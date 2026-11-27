@@ -22,11 +22,12 @@ use columbina_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::fill::{
-    content_op, finite, float, grown, is_left, joined, locked, no_layer, not_pixels, picture_box,
-    refused, set_of, store_refused, tile_rect, version_of, whole, Check,
+    finite, float, grown, is_left, joined, no_layer, picture_box, refused, set_of, store_refused,
+    tile_rect, version_of, whole, Check,
 };
 use super::{
-    Action, Changed, Commit, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec,
+    ops, target, Action, Changed, Commit, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal,
+    ToolSpec,
 };
 use crate::photo::jobs::EngineParts;
 
@@ -308,7 +309,7 @@ impl Planned {
         after: &LayerContent,
     ) -> Planned {
         Planned {
-            ops: vec![content_op(photo, layer, after)],
+            ops: vec![ops::set_content_json(photo, layer, after)],
             check: layer_unchanged(photo, version, layer, before),
         }
     }
@@ -358,15 +359,14 @@ pub(super) fn shown_layer(
     layer: &str,
 ) -> Result<(usize, LayerContent), ToolRefusal> {
     let (version, look) = version_of(seen.project, seen.photo)?;
-    let (_, held) = layers::find(&look.layers, layer).ok_or_else(|| no_layer(layer))?;
-    if held.locked {
-        return Err(locked(layer));
-    }
-    let shown = layers::find(&seen.look.layers, layer).map_or(held, |(_, found)| found);
-    if !matches!(shown.content, LayerContent::Pixel { .. }) {
-        return Err(not_pixels(layer));
-    }
-    Ok((version, shown.content.clone()))
+    let held = target::pixel_target_of(look, Some(layer))?
+        .layer
+        .ok_or_else(|| no_layer(layer))?;
+    let shown = layers::find(&seen.look.layers, layer)
+        .map(|(_, found)| &found.content)
+        .filter(|content| matches!(content, LayerContent::Pixel { .. }))
+        .unwrap_or(&held.content);
+    Ok((version, shown.clone()))
 }
 
 /// The current version of the photo that `seen` shows with the content of layer `layer` made
@@ -649,7 +649,11 @@ pub(super) mod tests {
         assert!(!(planned.check)(&project));
         let applied_first = applied(
             &project,
-            &[super::content_op("p1", "y1", &pending.layers[0].content)],
+            &[crate::photo::tools::ops::set_content_json(
+                "p1",
+                "y1",
+                &pending.layers[0].content,
+            )],
         );
         assert!((planned.check)(applied_first.project()));
         let ops = planned.ops;

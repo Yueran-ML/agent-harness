@@ -18,11 +18,13 @@ use columbina_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::fill::{
-    colour_of, content_op, entries, finite, is_left, luma, mask_op, picture_size, refused, set_of,
-    share_of, unchanged, version_of, within_of, Laying, Painted,
+    colour_of, entries, finite, is_left, luma, refused, set_of, share_of, unchanged, version_of,
+    within_of, Laying, Painted,
 };
+use super::input::Mapping;
 use super::{
-    Action, Changed, Commit, Paint, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec,
+    ops, Action, Changed, Commit, Paint, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal,
+    ToolSpec,
 };
 use crate::photo::jobs::EngineParts;
 use crate::photo::pictures::from_display;
@@ -104,7 +106,7 @@ impl Tool for Gradient {
                     photo: context.photo.to_owned(),
                     version,
                     selection: look.selection.clone(),
-                    picture: picture_size(context),
+                    picture: Mapping::of(context).picture_size(),
                     from: drag.from,
                     to: drag.to,
                     settings: self.settings,
@@ -358,7 +360,7 @@ impl Plan {
                 let colours = colours(&self.settings);
                 laying
                     .on_pixels(content, &|point| colours[step_of(self.share_at(point))])?
-                    .map(|laid| content_op(&self.photo, layer, &laid))
+                    .map(|laid| ops::set_content_json(&self.photo, layer, &laid))
             }
             Painted::Mask { layer, mask, .. } => {
                 let values = values(&self.settings);
@@ -366,7 +368,7 @@ impl Plan {
                     .on_mask(mask.as_ref(), &|point| {
                         values[step_of(self.share_at(point))]
                     })?
-                    .map(|laid| mask_op(&self.photo, layer, &laid))
+                    .map(|laid| ops::set_mask_json(&self.photo, layer, Some(&laid)))
             }
         };
         Ok(op.into_iter().collect())

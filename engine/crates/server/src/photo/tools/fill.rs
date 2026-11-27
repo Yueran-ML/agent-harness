@@ -10,14 +10,15 @@
 //! It also holds what the fill and the gradient share, and what the move and free transform tools
 //! take from them:
 //!
-//! - [`Painted`]: the layer that is painted and what is read of it, checked again under the lock
-//!   before the commit is applied ([`unchanged`]);
+//! - [`Painted`]: the layer that is painted (found by `target` as the brush finds it) and what is
+//!   read of it, checked again under the lock before the commit is applied ([`unchanged`]);
 //! - [`Laying`]: a colour laid with Normal over the pixels of a pixel layer (through its
-//!   transform) or over the values of a mask, tile by tile, scaled by masks of the picture (the
-//!   region filled, the selection) and by an opacity;
+//!   transform; its set grown as the brush grows it where it does not hold what is laid over) or
+//!   over the values of a mask, tile by tile, scaled by masks of the picture (the region filled,
+//!   the selection) and by an opacity;
 //! - the colours of the options (display sRGB, made linear Rec.2020 by
 //!   [`crate::photo::pictures::from_display`] as the brush makes them; on a mask, their luma), the
-//!   options read from JSON, the operations as JSON, rectangles of the picture, and the refusals.
+//!   options read from JSON, rectangles of the picture, and the refusals.
 
 use std::sync::Arc;
 
@@ -25,15 +26,17 @@ use columbina_model::layers::{self, Affine, Hash, LayerContent, Mask, Selection}
 use columbina_model::{Look, Project};
 use columbina_pixels::raster::{self, Combine};
 use columbina_pixels::{
-    read_r8, read_rgba, write_r8, write_rgba, Digest, Format, PixelsError, Plane, Rect, Store,
-    TileSet, TILE,
+    read_r8, read_rgba, write_r8, write_rgba, Digest, PixelsError, Plane, Rect, Store, TileSet,
+    TILE,
 };
 use columbina_view::{Button, Cursor, PointerKind};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
+use super::input::Mapping;
 use super::stroke::grown as grown_set;
 use super::{
-    Action, Changed, Commit, Paint, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec,
+    ops, target, Action, Changed, Commit, Paint, Tool, ToolContext, ToolEvent, ToolMarks,
+    ToolRefusal, ToolSpec,
 };
 use crate::photo::jobs::EngineParts;
 use crate::photo::pictures::from_display;
@@ -100,7 +103,7 @@ impl Tool for Fill {
             version,
             project: Arc::clone(context.project),
             selection: look.selection.clone(),
-            picture: picture_size(context),
+            picture: Mapping::of(context).picture_size(),
             at: event.output,
             own,
             settings: self.settings,
@@ -289,13 +292,13 @@ impl Plan {
                 let colour = [red, green, blue, 1.0];
                 laying
                     .on_pixels(content, &|_| colour)?
-                    .map(|laid| content_op(&self.photo, layer, &laid))
+                    .map(|laid| ops::set_content_json(&self.photo, layer, &laid))
             }
             Painted::Mask { layer, mask, .. } => {
                 let value = luma(self.settings.colour);
                 laying
                     .on_mask(mask.as_ref(), &|_| [value, 1.0])?
-                    .map(|laid| mask_op(&self.photo, layer, &laid))
+                    .map(|laid| ops::set_mask_json(&self.photo, layer, Some(&laid)))
             }
         };
         Ok(op.into_iter().collect())
@@ -332,27 +335,24 @@ impl Painted {
         layer: Option<&str>,
         paint: Paint,
     ) -> Result<Painted, ToolRefusal> {
-        let id = layer.ok_or_else(|| refused("layer", "the tool paints a layer: choose one"))?;
-        let (_, found) = layers::find(&look.layers, id).ok_or_else(|| no_layer(id))?;
-        if found.locked {
-            return Err(locked(id));
-        }
-        let pixels = matches!(found.content, LayerContent::Pixel { .. });
         match paint {
-            Paint::Pixels if pixels => Ok(Painted::Pixels {
-                layer: id.to_owned(),
-                content: found.content.clone(),
-            }),
-            Paint::Pixels => Err(not_pixels(id)),
-            Paint::Mask if matches!(found.content, LayerContent::Grade) => Err(refused(
-                "layer_kind",
-                "the grade layer has no mask to paint",
-            )),
-            Paint::Mask => Ok(Painted::Mask {
-                layer: id.to_owned(),
-                mask: found.mask.clone(),
-                pixels,
-            }),
+            Paint::Pixels => {
+                let found = target::pixel_target_of(look, layer)?
+                    .layer
+                    .ok_or_else(|| no_layer(layer.unwrap_or_default()))?;
+                Ok(Painted::Pixels {
+                    layer: found.id,
+                    content: found.content,
+                })
+            }
+            Paint::Mask => {
+                let found = target::mask_target_of(look, layer)?;
+                Ok(Painted::Mask {
+                    pixels: matches!(found.layer.content, LayerContent::Pixel { .. }),
+                    layer: found.layer.id,
+                    mask: found.mask,
+                })
+            }
         }
     }
 
@@ -485,7 +485,7 @@ impl Laying<'_> {
     ) -> Result<Option<Mask>, ToolRefusal> {
         let base = match mask {
             Some(mask) => TileSet::clone(&set_of(self.store, &mask.pixels)?),
-            None => reveal_all(self.picture),
+            None => target::reveal_all(self.picture),
         };
         let laid = self.lay_r8(&base, value)?;
         if mask.is_some() && laid == base {
@@ -863,14 +863,6 @@ pub(super) fn tile_rect(set: &TileSet, column: u32, row: u32) -> Rect {
     }
 }
 
-/// A mask of 255 of `picture` pixels (Reveal All): an `r8` set of cell 1 that holds no tile.
-pub(super) fn reveal_all(picture: (u32, u32)) -> TileSet {
-    TileSet {
-        fill: 255,
-        ..TileSet::new(Format::R8, picture.0.max(1), picture.1.max(1), 1)
-    }
-}
-
 /// The set that `hash` names.
 ///
 /// # Errors
@@ -906,16 +898,6 @@ pub(super) fn unstage_set(store: &Store, hash: &Hash) {
     store.unstage(&staged);
 }
 
-/// `set_layer` of the content of layer `layer` of the current version of `photo`.
-pub(super) fn content_op(photo: &str, layer: &str, content: &LayerContent) -> Value {
-    json!({"op": "set_layer", "photo": photo, "layer": layer, "content": content})
-}
-
-/// `set_layer` of the mask of layer `layer` of the current version of `photo`.
-pub(super) fn mask_op(photo: &str, layer: &str, mask: &Mask) -> Value {
-    json!({"op": "set_layer", "photo": photo, "layer": layer, "mask": mask})
-}
-
 /// The current version of `photo` in `project`, with its place.
 ///
 /// # Errors
@@ -933,22 +915,6 @@ pub(super) fn version_of<'a>(
         .current()
         .ok_or_else(|| refused("photo", format!("photo {photo} has no current version")))?;
     Ok((found.version, look))
-}
-
-/// The size of the picture (the still's stored size) that `context` draws: its framing's, less
-/// the rows that the legs of a reshape layer add at the bottom of the upright picture (along the
-/// stored width where the media's turn swaps the sides).
-pub(super) fn picture_size(context: &ToolContext<'_>) -> (u32, u32) {
-    let (width, height) = context.framing.stored;
-    if context.legs.is_none() {
-        return (width, height);
-    }
-    let grow = layers::growth(context.look);
-    if context.framing.upright.swaps() {
-        (width.saturating_sub(grow).max(1), height)
-    } else {
-        (width, height.saturating_sub(grow).max(1))
-    }
 }
 
 /// The value (0 to 1) that colour `colour` (display sRGB) paints into a mask: its luma, of the
@@ -1046,19 +1012,6 @@ pub(super) fn no_layer(layer: &str) -> ToolRefusal {
         "layer",
         format!("the current version of the photo has no layer {layer}"),
     )
-}
-
-/// The refusal of a locked layer (`layer_locked`).
-pub(super) fn locked(layer: &str) -> ToolRefusal {
-    refused(
-        "layer_locked",
-        format!("layer {layer} is locked: unlock it to change it"),
-    )
-}
-
-/// The refusal of a layer that is not a pixel layer (`layer_kind`).
-pub(super) fn not_pixels(layer: &str) -> ToolRefusal {
-    refused("layer_kind", format!("layer {layer} is not a pixel layer"))
 }
 
 /// The refusal of an option that is not one the tool takes (`options`).
@@ -1491,7 +1444,7 @@ pub(super) mod tests {
         let store = Store::in_memory();
         let pixels = empty_pixels(&store, (64, 32));
         let held = Mask {
-            pixels: put(&store, &super::reveal_all((64, 32))),
+            pixels: put(&store, &crate::photo::tools::target::reveal_all((64, 32))),
             enabled: true,
         };
         let mut masked = pixel_layer("y1", &pixels, Affine::IDENTITY);

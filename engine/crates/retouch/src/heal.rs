@@ -88,8 +88,8 @@ pub fn boundary_problem(
 }
 
 /// `source` corrected by `correction` (g, made harmonic from [`boundary_problem`]) laid into
-/// `dest` by `mask`: each pixel `D + m·(S + g − D)` with m the mask over 255, D itself where the
-/// mask is 0. `dest` as it is where the sizes differ.
+/// `dest` by `mask`: each pixel `(1 − m)·D + m·(S + g)` with m the mask over 255, so D itself
+/// where the mask is 0 and S + g itself where it is 255. `dest` as it is where the sizes differ.
 #[must_use]
 pub fn laid(
     dest: &Plane<[f32; 4]>,
@@ -111,7 +111,7 @@ pub fn laid(
                 return *d;
             }
             let k = f32::from(m) / 255.0;
-            std::array::from_fn(|c| d[c] + k * (s[c] + g[c] - d[c]))
+            std::array::from_fn(|c| (1.0 - k) * d[c] + k * (s[c] + g[c]))
         })
         .collect();
     Plane {

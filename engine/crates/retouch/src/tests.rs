@@ -484,3 +484,57 @@ fn proximity_finds_the_offset_of_a_planted_duplicate() {
     let nothing = plane(64, 64, |_, _| 0_u8);
     assert_eq!(heal::proximity_offset(&rgba, &nothing), (0, 0), "no hole");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Red eye
+// ---------------------------------------------------------------------------------------------
+
+/// How far the centre of pixel (x, y) is from (20, 20).
+fn from_twenty(x: u32, y: u32) -> f32 {
+    (x as f32 + 0.5 - 20.0).hypot(y as f32 + 0.5 - 20.0)
+}
+
+#[test]
+fn red_eye_darkens_a_red_disk_and_leaves_the_iris_ring() {
+    let display = plane(40, 40, |x, y| {
+        let r = from_twenty(x, y);
+        if r < 5.0 {
+            [0.8_f32, 0.1, 0.1, 1.0]
+        } else if r < 9.0 {
+            [0.05, 0.04, 0.04, 1.0]
+        } else if r < 14.0 {
+            [0.35, 0.22, 0.15, 1.0]
+        } else {
+            [0.6, 0.45, 0.4, 1.0]
+        }
+    });
+    let mut linear = display.clone();
+    let mask = redeye::correct(&display, &mut linear, [10, 10, 30, 30], 0.5, 0.5)
+        .expect("the red pupil is found");
+    for y in 0..40_u32 {
+        for x in 0..40_u32 {
+            let at = (y * 40 + x) as usize;
+            let (before, after) = (display.data[at], linear.data[at]);
+            let r = from_twenty(x, y);
+            if r < 4.0 {
+                assert_eq!(after[0], after[1], "no chroma at ({x}, {y})");
+                assert_eq!(after[1], after[2], "no chroma at ({x}, {y})");
+                assert!(luma(after) < 0.6 * luma(before), "darker at ({x}, {y})");
+                assert_eq!(mask.data[at], 255);
+            } else if r > 9.5 {
+                assert_eq!(
+                    after, before,
+                    "the iris and the skin are kept at ({x}, {y})"
+                );
+                assert_eq!(mask.data[at], 0);
+            }
+        }
+    }
+    let mut untouched = display.clone();
+    assert_eq!(
+        redeye::correct(&display, &mut untouched, [0, 0, 6, 6], 0.5, 0.5),
+        None,
+        "a box of skin holds no red eye"
+    );
+    assert_eq!(untouched, display);
+}

@@ -16,6 +16,7 @@
 //!   spot healing and the `fill` job fill holes with.
 //! - [`heal`]: the shifted source of healing, the boundary problem of its Laplace correction,
 //!   the corrected source laid in, and spot healing's proximity match.
+//! - [`redeye`]: the red pupil within a box found, grown and made a dark grey.
 //!
 //! # Conventions
 //!
@@ -46,6 +47,7 @@ pub mod filter;
 pub mod heal;
 pub mod inpaint;
 pub mod oklab;
+pub mod redeye;
 pub mod smooth;
 
 /// The luma of Rec.2020 (ITU-R BT.2020), here of linear colours.
@@ -71,6 +73,38 @@ pub(crate) fn channel(plane: &Plane<[f32; 3]>, index: usize) -> Plane<f32> {
 /// The luma of a linear colour of RGBA (of a premultiplied one, the luma times its alpha).
 pub(crate) fn luma(pixel: [f32; 4]) -> f32 {
     LUMA[0] * pixel[0] + LUMA[1] * pixel[1] + LUMA[2] * pixel[2]
+}
+
+/// The 8-connected regions of the samples of a plane of `width × height` where `inside` is
+/// true: the indices of the samples of each, the regions in the order of their first samples.
+pub(crate) fn regions(inside: &[bool], width: usize, height: usize) -> Vec<Vec<usize>> {
+    let n = (width * height).min(inside.len());
+    let mut seen = vec![false; n];
+    let mut found = Vec::new();
+    let mut stack = Vec::new();
+    for start in 0..n {
+        if !inside[start] || seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        stack.push(start);
+        let mut region = Vec::new();
+        while let Some(at) = stack.pop() {
+            region.push(at);
+            let (x, y) = (at % width, at / width);
+            for ny in y.saturating_sub(1)..(y + 2).min(height) {
+                for nx in x.saturating_sub(1)..(x + 2).min(width) {
+                    let next = ny * width + nx;
+                    if next < n && inside[next] && !seen[next] {
+                        seen[next] = true;
+                        stack.push(next);
+                    }
+                }
+            }
+        }
+        found.push(region);
+    }
+    found
 }
 
 /// The squared distance, in samples, from each sample of a plane of `width × height` to the

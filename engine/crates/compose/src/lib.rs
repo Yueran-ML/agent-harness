@@ -41,6 +41,7 @@ pub mod mosaic;
 pub mod neighbourhood;
 pub mod ocio;
 pub mod overlay;
+pub mod photo_effects;
 mod pipelines;
 pub mod poisson;
 mod ready;

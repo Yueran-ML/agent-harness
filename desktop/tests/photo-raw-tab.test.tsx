@@ -150,16 +150,28 @@ describe('the Raw tab', () => {
     expect(sent.at(-1)!.ops).toEqual([{ op: 'set_photo_raw', photo: 'p1', raw: { exposure: 1 } }]);
   });
 
-  it('sets a custom white balance with a menu, and takes a setting away or all of them', async () => {
+  it('sets a custom white balance with a menu, keeping what else the version sets', async () => {
     const { bridge, applied } = bridgeOf(got());
     tab(bridge, photoOf('m5', { exposure: 1 }));
     await settle();
     fireEvent.change(screen.getByTestId('raw-menu-white_balance'), { target: { value: 'custom' } });
     await settle();
     expect(applied().at(-1)!.ops).toEqual([{ op: 'set_photo_raw', photo: 'p1', raw: { exposure: 1, white_balance: 'custom' } }]);
+  });
+
+  it('takes a setting away from the version, so that the file says it again', async () => {
+    const { bridge, applied } = bridgeOf(got());
+    tab(bridge, photoOf('m5', { exposure: 1, tint: 4 }));
+    await settle();
     fireEvent.click(screen.getByTestId('raw-reset-exposure'));
     await settle();
-    expect(applied().at(-1)!.ops).toEqual([{ op: 'set_photo_raw', photo: 'p1', raw: null }]);
+    expect(applied().at(-1)!.ops).toEqual([{ op: 'set_photo_raw', photo: 'p1', raw: { tint: 4 } }]);
+  });
+
+  it('takes every setting away with Reset All', async () => {
+    const { bridge, applied } = bridgeOf(got());
+    tab(bridge, photoOf('m5', { exposure: 1, tint: 4 }));
+    await settle();
     fireEvent.click(screen.getByTestId('raw-tab-reset-all'));
     await settle();
     expect(applied().at(-1)!.ops).toEqual([{ op: 'set_photo_raw', photo: 'p1', raw: null }]);

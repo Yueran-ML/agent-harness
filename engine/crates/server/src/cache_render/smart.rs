@@ -5,8 +5,9 @@
 //! candidates, and what is measured decides:
 //!
 //! - **Candidates**, read from the model: a clip whose composition draws a picture of its own
-//!   (not the one that a clip has at first, its `MediaIn` straight into its `MediaOut`), or
-//!   whose stabilizer has its analysis ([`candidate`]).
+//!   (not the one that a clip has at first, its `MediaIn` straight into its `MediaOut`), whose
+//!   stabilizer has its analysis, or that is drawn through an intermediate picture of its source
+//!   (RC16: Optical Flow and camera raw, `columbina_model::render_cache::held`) ([`candidate`]).
 //! - **Measured by the renderer.** Before it stores a frame of a candidate, the renderer times
 //!   how long the frame took to make. A frame made in less than [`SLOW_PART`] of the length of a
 //!   frame of the timeline is not stored; after [`MEASURED`] frames of a source side, the side
@@ -23,7 +24,7 @@ use std::time::Duration;
 
 use columbina_cache::Key;
 use columbina_model::fusion::{Composition, Input, Kind};
-use columbina_model::project::Clip;
+use columbina_model::project::{Clip, Project};
 
 /// How many frames of a source side are measured before it is judged.
 pub(crate) const MEASURED: usize = 3;
@@ -48,10 +49,12 @@ fn passes_through(composition: &Composition) -> bool {
         .is_none_or(|from| from.kind.kind() == Kind::MediaIn)
 }
 
-/// Whether Smart mode may keep the source side of `clip`: it has a composition that draws a
-/// picture of its own, or a stabilizer with its analysis.
+/// Whether Smart mode may keep the source side of `clip` of `project`: it has a composition that
+/// draws a picture of its own, a stabilizer with its analysis, or it is drawn through an
+/// intermediate picture of its source (two pictures moved along their flows, or camera raw
+/// developed), which is heavy as such a composition is.
 #[must_use]
-pub(crate) fn candidate(clip: &Clip) -> bool {
+pub(crate) fn candidate(project: &Project, clip: &Clip) -> bool {
     let composed = clip
         .fusion
         .as_ref()
@@ -60,7 +63,7 @@ pub(crate) fn candidate(clip: &Clip) -> bool {
         .stabilize
         .as_ref()
         .is_some_and(|stabilize| stabilize.analysis.is_some());
-    composed || stabilized
+    composed || stabilized || columbina_model::render_cache::held(project, clip)
 }
 
 /// What was found of a source side.

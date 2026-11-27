@@ -68,6 +68,9 @@ pub fn grade_of<'a>(project: &'a Project, target: &Target) -> Option<&'a Grade> 
             .find(|p| p.id == *photo)
             .and_then(|p| p.current())
             .map(|look| &look.grade),
+        Target::Layer { photo, layer } => {
+            columbina_model::layers::adjust_grade(project, photo, layer).ok()
+        }
     }
 }
 

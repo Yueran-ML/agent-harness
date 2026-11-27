@@ -9,9 +9,11 @@ import { albumRows, photosOf } from '../photo/library';
 
 /**
  * What the Color page grades where it grades photos: the album whose photos its strip shows (All Photos where null) and the photo
- * that was made current last. The studio keeps it from page to page; null is the clips of the timeline.
+ * that was made current last; and the adjustment layer of that photo's current version whose grade it grades in place of the
+ * photo's (`{"level": "layer"}`), where the Photo tab opened it on one (`layer`, left out for none). The studio keeps it from page to
+ * page; null is the clips of the timeline.
  */
-export interface PhotoSubject { album: string | null; photo: string | null }
+export interface PhotoSubject { album: string | null; photo: string | null; layer?: string }
 
 /** The grade of the current version of a photo, as the edits name it. */
 export const photoTarget = (photo: string): Target => ({ level: 'photo', photo });

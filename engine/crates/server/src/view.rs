@@ -21,14 +21,17 @@
 //!
 //! A view takes the pointer while a connection of the desktop asks it to (`view.pointer`), for a
 //! tool of the page that is used on the picture; what the pointer does there is told to that
-//! connection alone, as `view.pointer` notifications ([`pointer`](mod@pointer)).
+//! connection alone, as `view.pointer` notifications ([`pointer`](mod@pointer)), and given whole
+//! to the tap of a tool of the engine bound to it ([`Tap`], [`Viewer::tap`]).
 //!
 //! A page of the desktop may have the view of the timeline monitor draw lines and dots over its
 //! picture (`view.overlay`): the motion path of a clip on the Edit page. They are that
 //! connection's, drawn until it says otherwise or closes, and given to a view made in place of
 //! the one that drew them.
 
-mod pointer;
+// Public within the crate, so that a tool of the engine names `view::pointer::Tap` as well as
+// `view::Tap`.
+pub mod pointer;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
@@ -49,6 +52,7 @@ use crate::queue;
 use crate::rpc::{self, Fault};
 use crate::session::Kind;
 use pointer::Pointers;
+pub use pointer::Tap;
 
 /// Where the view of the engine is, if one is attached: shared with the transport, which hands
 /// it pictures.
@@ -104,7 +108,8 @@ pub struct Viewer {
     viewports: std::sync::Mutex<[Viewport; 2]>,
     /// What a page has the view of each monitor draw over its picture, and the connection
     /// that asked: retained when a native window is replaced, until that connection closes.
-    overlays: std::sync::Mutex<[Option<Asked>; 2]>,
+    /// Shared with the photo monitor, which gives it back to the view ([`Viewer::page_marks`]).
+    overlays: Arc<std::sync::Mutex<[Option<Asked>; 2]>>,
 }
 
 /// The marks that a page has a view draw over its picture, with the connection that asked.
@@ -223,6 +228,8 @@ enum CursorName {
     Move,
     ResizeEw,
     ResizeNs,
+    /// No cursor: a tool of the engine draws its own over the picture.
+    None,
 }
 
 impl From<CursorName> for Cursor {
@@ -233,6 +240,7 @@ impl From<CursorName> for Cursor {
             CursorName::Move => Cursor::Move,
             CursorName::ResizeEw => Cursor::ResizeEw,
             CursorName::ResizeNs => Cursor::ResizeNs,
+            CursorName::None => Cursor::None,
         }
     }
 }
@@ -341,7 +349,7 @@ const PLACE: &str =
 const SHOW: &str = r#"{"monitor":"source"|"timeline", "shown": true | false}"#;
 const DISPLAY: &str = r#"{"hdr"?: true | false}"#;
 const VIEWPORT: &str = "query {monitor}; absolute {monitor,mode:fit|scale,...}; navigation {monitor,operation:prepare|zoom|pan|scale|fit,instance,...}; see PROTOCOL.md";
-const POINTER: &str = r#"{"monitor":"source"|"timeline", "on": true | false, "cursor"?: "arrow" | "crosshair" | "move" | "resize_ew" | "resize_ns"}"#;
+const POINTER: &str = r#"{"monitor":"source"|"timeline", "on": true | false, "cursor"?: "arrow" | "crosshair" | "move" | "resize_ew" | "resize_ns" | "none"}"#;
 const OVERLAY: &str = r#"{"monitor":"timeline", "overlay"?: {"canvas": [1920, 1080], "lines"?: [[[x, y], ...], ...], "dots"?: [{"kind": "tick" | "key" | "active" | "current", "at": [[x, y], ...]}, ...]} | null}"#;
 
 /// The most points that the lines and the dots of an overlay have together.
@@ -465,6 +473,8 @@ impl Drawn {
                     at: dots.at,
                 })
                 .collect(),
+            // The rings and the ants are the engine's own, never a page's.
+            ..Marks::default()
         })
     }
 }
@@ -502,7 +512,7 @@ impl Viewer {
             frames,
             next_instance: AtomicU64::new(0),
             viewports: std::sync::Mutex::new([Viewport::Fit; 2]),
-            overlays: std::sync::Mutex::new([None, None]),
+            overlays: Arc::new(std::sync::Mutex::new([None, None])),
         }
     }
 
@@ -548,6 +558,26 @@ impl Viewer {
         Ok(answer)
     }
 
+    /// What reads the marks that a page has the view of `monitor` draw over its picture
+    /// (`view.overlay`), as the viewer keeps them for a view made in its place: called whenever
+    /// marks of the engine's own were drawn there in their place and are done (the photo
+    /// monitor's, once a tool of the Photo page is let go and no selection is shown, photo spec
+    /// §7.5), it gives those that a page asked for last, or none. It locks what they are kept
+    /// in, which [`Viewer::overlay`] locks before the view's slot: it is never to be called while
+    /// the slot is locked.
+    #[must_use]
+    pub fn page_marks(
+        &self,
+        monitor: Monitor,
+    ) -> Arc<dyn Fn() -> Option<Arc<Marks>> + Send + Sync> {
+        let overlays = Arc::clone(&self.overlays);
+        Arc::new(move || {
+            overlays.lock().unwrap_or_else(PoisonError::into_inner)[monitor.index()]
+                .as_ref()
+                .map(|(_, marks)| Arc::clone(marks))
+        })
+    }
+
     /// `view.pointer`, of the connection `connection` of the desktop: have the view of a monitor
     /// take the pointer, and tell what it does there to this connection alone (in place of one
     /// that asked before), or let it go.
@@ -577,6 +607,16 @@ impl Viewer {
             before,
             previous_owner,
         })
+    }
+
+    /// Put `tap` on the sink of the pointer of `monitor`, where the pointer is told to
+    /// `connection` (after its `view.pointer`, or a binding that takes the pointer as it does):
+    /// what a tool of the engine takes of the pointer while it is bound to it. False where the
+    /// pointer is told to no one or to another connection, and nothing is put; none takes the tap
+    /// off without its `lost`. Once that sink is replaced, stopped or forgotten, the tap's `lost`
+    /// is called.
+    pub fn tap(&self, monitor: Monitor, connection: u64, tap: Option<Tap>) -> bool {
+        self.pointers.tap(monitor, connection, tap)
     }
 
     /// Forget a connection that has ended: the views that took the pointer for it let it go,
@@ -1115,5 +1155,49 @@ fn report(event: Event, monitor: Monitor) {
         ),
         Event::Gone => log("view_gone", &json!({"monitor": monitor})),
         Event::Pointer(_) | Event::Presented(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cursor_none_is_asked_for_and_written_by_its_name() {
+        let asked: TakePointer =
+            serde_json::from_value(json!({"monitor": "timeline", "on": true, "cursor": "none"}))
+                .unwrap();
+        assert_eq!(asked.cursor, CursorName::None);
+        assert_eq!(Cursor::from(asked.cursor), Cursor::None);
+        // Every other name as before.
+        for (name, cursor) in [
+            ("arrow", Cursor::Arrow),
+            ("crosshair", Cursor::Crosshair),
+            ("move", Cursor::Move),
+            ("resize_ew", Cursor::ResizeEw),
+            ("resize_ns", Cursor::ResizeNs),
+            ("none", Cursor::None),
+        ] {
+            let named: CursorName = serde_json::from_value(json!(name)).unwrap();
+            assert_eq!(Cursor::from(named), cursor, "{name}");
+            assert_eq!(json!(named), json!(name));
+        }
+        // Left out, the arrow.
+        let asked: TakePointer =
+            serde_json::from_value(json!({"monitor": "timeline", "on": true})).unwrap();
+        assert_eq!(Cursor::from(asked.cursor), Cursor::Arrow);
+    }
+
+    #[test]
+    fn the_marks_of_a_page_have_no_rings_and_no_ants() {
+        let drawn: Drawn = serde_json::from_value(json!({
+            "canvas": [1920, 1080],
+            "lines": [[[960, 810], [1200, 810]]],
+        }))
+        .unwrap();
+        let marks = drawn.marks().unwrap();
+        assert_eq!(marks.lines.len(), 1);
+        assert_eq!(marks.rings, Vec::<columbina_view::marks::Ring>::new());
+        assert_eq!(marks.ants, Vec::<Vec<[f64; 2]>>::new());
     }
 }

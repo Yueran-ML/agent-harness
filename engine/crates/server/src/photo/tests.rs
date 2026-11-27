@@ -600,6 +600,7 @@ async fn the_monitor_shows_a_photo_in_place_of_its_timeline_and_lets_it_go() {
         library: Library::default(),
         places: LutPlaces::with_library(dir.path(), vec![]),
         view: Arc::default(),
+        frames: crate::presentation::Registry::default(),
         held: Arc::clone(&held),
         scopes: Scopes::new(false, graphics),
         release: Arc::new({
@@ -697,6 +698,7 @@ async fn the_monitor_shows_a_photo_uncropped_and_compared_with_a_look_before_it(
         library: Library::default(),
         places: LutPlaces::with_library(dir.path(), vec![]),
         view: Arc::default(),
+        frames: crate::presentation::Registry::default(),
         held: Arc::new(AtomicBool::new(false)),
         scopes: Scopes::new(false, graphics),
         release: Arc::new(|| {}),

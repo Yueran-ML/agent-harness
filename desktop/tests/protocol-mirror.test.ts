@@ -62,6 +62,8 @@ const OF_THE_MAIN_PROCESS = [
   // The exchange of a timeline with other editors: written where Save As says, and read from a file chosen in the dialog of the
   // system, which the page knows only by a word of the shell's.
   'timeline.export', 'timeline.import',
+  // An AI model imported from a file chosen in the dialog of the system: the page never names the file.
+  'ai.import',
 ];
 
 /** Methods that the desktop does not call, and why. */
@@ -74,6 +76,9 @@ const NOT_CALLED: Record<string, string> = {
   // Until the dialogs that exchange a timeline with other editors are built (plan of phase 5, T20): these name files too.
   'transport.frame_digest': 'a hook of the tests of the engine (`--test-hooks`)',
   'view.detach': 'the view goes with its window',
+  // What the agent sees of photos: the page shows them itself, on the timeline monitor and in its filmstrip.
+  'photo.look': "the agent's look at a photo",
+  'photos.list': "the agent's list of photos",
 };
 
 describe('the TS mirror of the protocol', () => {
@@ -103,6 +108,21 @@ describe('the TS mirror of the protocol', () => {
     expect(notifications).toContain('cache.progress');
     expect(notifications).toContain('automation.written');
     expect(cells('| `trim` | `edge:in\\|out` |')).toEqual(['`trim`', '`edge:in\\|out`']);
+  });
+
+  it('has the tools, selections, jobs, analyses and AI models of photos, which the Photo page calls and the shell lets through', () => {
+    for (const method of [
+      'photo.tool', 'photo.tool.set', 'photo.tool.action', 'photo.select', 'photo.selection.copy', 'photo.empty', 'photo.job',
+      'photo.job.cancel', 'photo.analysis', 'photo.layer_thumbnails', 'ai.models', 'ai.configure', 'ai.remove', 'ai.verify',
+    ]) {
+      expect(methods, method).toContain(method);
+      expect(keysOf('PageMethods').has(method), method).toBe(true);
+      expect(electron, method).toContain(`'${method}'`);
+    }
+    for (const notification of ['photo.tool.state', 'photo.job.progress', 'photo.job.finished', 'ai.changed']) {
+      expect(notifications, notification).toContain(notification);
+      expect(keysOf('EngineNotifications').has(notification), notification).toBe(true);
+    }
   });
 
   it('has every method that the protocol lists, or says why the page does not call it', () => {

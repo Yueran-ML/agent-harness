@@ -771,9 +771,97 @@ textarea.photo-text {
   padding: 0;
 }
 
-.photo-viewer[data-drawn] > .viewer {
+/* The view, with the tool bar at its left while a photo is edited. */
+.photo-viewer[data-drawn] > .photo-viewer-body {
   flex: 1;
   min-height: 0;
+  display: flex;
+}
+
+.photo-viewer-body > .viewer {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.photo-tool-bar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--ink-1);
+}
+
+.photo-tool-options {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  background: var(--ink-1);
+}
+
+/* What the page says of the tool: why it was refused or let go, or that it needs a layer. */
+.photo-tool-note {
+  flex: none;
+  margin: 0;
+  padding: var(--s1) var(--s2);
+  background: var(--ink-1);
+  color: var(--moon-2);
+}
+
+/* Some pixels of the layers of the photo cannot be read: the engine draws them empty. */
+.photo-viewer-pixels {
+  flex: none;
+  margin: 0;
+  padding: var(--s1) var(--s2);
+  background: var(--warn-wash);
+  color: var(--moon-0);
+}
+
+/* --- The jobs on photos, beneath the viewer. */
+.photo-jobs {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--line);
+}
+
+.photo-job {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 28px;
+  padding: 0 var(--s2);
+  background: var(--ink-1);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.photo-job-kind {
+  font-weight: 600;
+  color: var(--moon-0);
+  white-space: nowrap;
+}
+
+.photo-job-progress {
+  flex: 1;
+  min-width: 60px;
+  accent-color: var(--accent);
+}
+
+.photo-job-share {
+  font-variant-numeric: tabular-nums;
+}
+
+.photo-job[data-outcome='failed'] .photo-job-outcome {
+  color: var(--bad);
+}
+
+.photo-job-why {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .photo-viewer-tools {

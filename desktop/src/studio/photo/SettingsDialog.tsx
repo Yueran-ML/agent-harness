@@ -22,9 +22,10 @@ function Check({ checked, mixed = false, disabled = false, onChange, label, test
 /**
  * The dialog of Copy Settings, Sync Settings and Reset Settings of the Photo page, as Lightroom's Copy Settings dialog and Resolve's
  * Paste Attributes have it: a box for each part of the settings of a photo (its frame; each slider of the Photo tab, in their
- * groups, and all of them; the nodes after the Photo tab; the last preset; its rating, flag, label, keywords, title and caption),
- * with Check All and Check None. Of Copy and Sync, the last preset can be chosen only where the photo copied has one as it left it
- * and the parts that it set are chosen too, so that its amount can be moved where it is pasted.
+ * groups, and all of them; the nodes after the Photo tab; the last preset; how its camera raw is developed; its lens corrections; its
+ * effects; its beauty and its reshaping, named Deformation, which come only where they are ticked; its rating, flag, label, keywords,
+ * title and caption), with Check All and Check None. Of Copy and Sync, the last preset can be chosen only where the photo copied has
+ * one as it left it and the parts that it set are chosen too, so that its amount can be moved where it is pasted.
  */
 export function SettingsDialog({ kind, parts, onParts, photo, onConfirm, onClose }: {
   kind: PartsDialog;
@@ -39,6 +40,10 @@ export function SettingsDialog({ kind, parts, onParts, photo, onConfirm, onClose
   const labels = words.label.studio.photoPage.settings;
   const sliders = words.label.studio.photoPage.basic;
   const said = words.hint.studio.photoPage.settings;
+  // The parts of the lens corrections, the effects, the beauty and the reshaping are named by the words of their own tabs.
+  const lens = words.label.studio.lens;
+  const effects = words.label.studio.photoEffects;
+  const beauty = words.label.studio.photoBeauty;
   const id = useId();
   // The last preset of the photo copied comes only with what it set; a reset takes it away whatever else is chosen.
   const look = photo === null ? undefined : photo.versions[photo.version];
@@ -90,6 +95,25 @@ export function SettingsDialog({ kind, parts, onParts, photo, onConfirm, onClose
       <fieldset className="photo-settings-group">
         <legend>{labels.raw}</legend>
         <Check checked={parts.raw} onChange={on => set('raw', on)} label={labels.rawParts} test="settings-raw" />
+      </fieldset>
+      <fieldset className="photo-settings-group">
+        <legend>{lens['Lens corrections']}</legend>
+        <Check checked={parts.lens} onChange={on => set('lens', on)} label={lens['Profile, manual corrections and Transform']}
+          test="settings-lens" />
+      </fieldset>
+      <fieldset className="photo-settings-group">
+        <legend>{effects.Effects}</legend>
+        <Check checked={parts.effects} onChange={on => set('effects', on)} label={effects['Sharpening, noise reduction, vignetting and grain']}
+          test="settings-effects" />
+      </fieldset>
+      <fieldset className="photo-settings-group">
+        <legend>{beauty.Beauty}</legend>
+        <Check checked={parts.beauty} onChange={on => set('beauty', on)} label={beauty.Beauty} test="settings-beauty" />
+        <Check checked={parts.reshape} onChange={on => set('reshape', on)} label={beauty.Deformation} test="settings-reshape"
+          describedBy={`${id}-reshape`} />
+        <p id={`${id}-reshape`} className="caption" data-test="settings-reshape-said">
+          {words.hint.studio.photoBeauty['Deformation is copied with the settings of a photo only where it is ticked.']}
+        </p>
       </fieldset>
       <fieldset className="photo-settings-group">
         <legend>{labels.written}</legend>

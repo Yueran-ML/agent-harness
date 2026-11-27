@@ -199,7 +199,7 @@ describe('the bridge of the main window', () => {
     const { exposed } = bridgeOf('electron/preload.cjs');
     const engine = exposed.columbina.engine as unknown as Record<string, Call>;
     expect(Object.keys(engine).sort()).toEqual(declared('src/bridge.d.ts', 'EngineBridge').sort());
-    expect(Object.keys(engine)).toHaveLength(32);
+    expect(Object.keys(engine)).toHaveLength(36);
   });
 
   it('offers the calls of the themes that the page is told of, and no other', () => {
@@ -382,6 +382,11 @@ describe('the bridge of the main window', () => {
     expect(handed('reveal', 'render-1', more)).toEqual(['columbina:engine-reveal', { job: 'render-1' }]);
     // The page names a root of LUTs, and nothing else goes over.
     expect(handed('openLutFolder', 'C:\luts', more)).toEqual(['columbina:engine-open-lut-folder', { path: 'C:\luts' }]);
+    // The AI models: a model or a runtime by its id, and no file, no address and no folder.
+    expect(handed('downloadModel', 'birefnet_lite', { url: 'https://example.com/x.onnx', ...more })).toEqual(['columbina:models-download', { model: 'birefnet_lite' }]);
+    expect(handed('cancelModelDownload', 'birefnet_lite', more)).toEqual(['columbina:models-cancel', { model: 'birefnet_lite' }]);
+    expect(handed('importModel', 'onnxruntime-directml', { path: 'C:/secret.dll', ...more })).toEqual(['columbina:models-import', { model: 'onnxruntime-directml' }]);
+    expect(handed('openModelLicence', 'migan', { path: 'C:/secret.txt' })).toEqual(['columbina:models-licence', { model: 'migan' }]);
     expect(handed('close', more)).toEqual(['columbina:engine-close']);
   });
 

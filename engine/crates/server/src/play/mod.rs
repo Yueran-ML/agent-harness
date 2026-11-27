@@ -308,6 +308,7 @@ impl Transport {
                 held,
                 scopes: scopes.clone(),
                 release: Arc::new(move || shown.redraw()),
+                page_marks: viewer.page_marks(Monitor::Timeline),
             })
         });
         let multicam = multicam::Shown {
@@ -507,19 +508,26 @@ impl Transport {
     }
 
     /// The project changed, and is now `project` at `revision`: the monitors that keep a
-    /// project are given the pointer that it is shared by, and none of them a copy of it.
+    /// project are given the pointer that it is shared by, and none of them a copy of it. The
+    /// photo monitor is told whether it shows a photo or not, so that it always knows the
+    /// revision of what it has (a tool's commit is drawn once a project of its revision is).
     pub fn project_changed(&self, project: &Arc<Project>, revision: u64) {
         self.audition.project_changed(project);
         self.source.project_changed(project);
         if let Some(timeline) = &self.timeline {
             timeline.project_changed(revision, project);
         }
-        if let Some(photo) = self
-            .photo
-            .as_ref()
-            .filter(|photo| photo.showing().is_some())
-        {
-            photo.project_changed(Arc::clone(project));
+        if let Some(photo) = &self.photo {
+            photo.project_changed(Arc::clone(project), revision);
+        }
+    }
+
+    /// The pixel store of the project, which the photo monitor reads the marching ants of a
+    /// selection from whether a tool is bound or not (photo spec §7.5): given once, as the
+    /// engine opens the store.
+    pub(crate) fn use_pixels(&self, store: &Arc<columbina_pixels::Store>) {
+        if let Some(photo) = &self.photo {
+            photo.use_store(Arc::clone(store));
         }
     }
     /// The render cache that the timeline monitor draws from and writes into, or none
@@ -564,6 +572,13 @@ impl Transport {
     #[must_use]
     pub fn photo_shown(&self) -> Option<String> {
         self.photo.as_ref().and_then(crate::photo::Monitor::showing)
+    }
+
+    /// The photo monitor, where the engine has one (not headless): what a tool of the Photo
+    /// page is bound to, and given the pointer through (photo spec §7.9b).
+    #[must_use]
+    pub fn photo_monitor(&self) -> Option<crate::photo::Monitor> {
+        self.photo.clone()
     }
 
     /// `viewer.photo`: show a photo of `project` on the timeline monitor in place of its
@@ -739,12 +754,13 @@ impl Transport {
             ));
         };
         let highlight = crate::highlight::Highlight::read(params)?;
-        // A mode of a node of a photo's grade is the photo monitor's; turned off, it is off of
-        // both.
+        // A mode of a node of a photo's grade, or of the grade of an adjustment layer of it, is
+        // the photo monitor's; turned off, it is off of both.
         let of_photo = highlight.as_ref().is_some_and(|highlight| {
             matches!(
                 highlight.grade,
                 columbina_model::grade::Target::Photo { .. }
+                    | columbina_model::grade::Target::Layer { .. }
             )
         });
         match (&self.photo, of_photo) {
@@ -838,10 +854,14 @@ impl Transport {
             return timeline.viewer_lut(on).await;
         }
         let preview = crate::viewer_preview::Preview::read(params)?;
-        // A preview on a node of a photo's grade is the photo monitor's; turned off, it is off
-        // of both.
+        // A preview on a node of a photo's grade, or of the grade of an adjustment layer of it, is
+        // the photo monitor's; turned off, it is off of both.
         let of_photo = preview.as_ref().is_some_and(|preview| {
-            matches!(preview.grade, columbina_model::grade::Target::Photo { .. })
+            matches!(
+                preview.grade,
+                columbina_model::grade::Target::Photo { .. }
+                    | columbina_model::grade::Target::Layer { .. }
+            )
         });
         match (&self.photo, of_photo) {
             (Some(photo), true) => photo.preview(preview).await,

@@ -68,13 +68,19 @@ def _written() -> list[dict[str, Any]]:
         edits.put_photos("l3", ["p1"], at=1),
         edits.take_photos("l3", ["p1"]),
         edits.move_photos("l3", ["p1"], 0),
+        edits.add_layer("p1", edits.pixel_layer("a" * 64), index=0),
+        edits.remove_layer("p1", "y20"),
+        edits.set_layer("p1", "y20", opacity=0.5, mask=None),
+        edits.move_layer("p1", "y20", 1),
+        edits.set_photo_selection("p1", "b" * 64),
+        edits.set_photo_effects("p1", {"grain": {"amount": 0.2, "size": 0.25, "roughness": 0.5}}),
     ]
 
 
 def test_every_operation_on_photos_is_of_the_protocol_with_the_fields_of_its_row() -> None:
     rows = _rows_of_operations()
     written = _written()
-    assert len({one["op"] for one in written}) == 17
+    assert len({one["op"] for one in written}) == 23
     wrong: list[str] = []
     for one in written:
         name = one["op"]
@@ -550,3 +556,76 @@ def test_the_settings_of_a_photo_are_copied_pasted_and_reset_as_the_protocol_say
         edits.paste_photo_settings(["p1"], {"basic": {"exposure": 6}})
     with pytest.raises(ValueError, match="one slider"):
         edits.paste_photo_settings(["p1"], {"basic": {}})
+
+
+def test_the_lens_the_effects_the_beauty_and_the_reshaping_are_copied_and_reset_whole() -> None:
+    photo = _photo_with_settings()
+    lens = edits.photo_lens(profile="none", rotate=1.5) | {"constrain": True}
+    effects = {"grain": {"amount": 0.2, "size": 0.25, "roughness": 0.5}}
+    beauty = {
+        "kind": "beauty",
+        "analysis": "e" * 64,
+        "style": "natural",
+        "smoothing": 0.4,
+        "texture": 0.9,
+        "brighten": 0.2,
+        "eyes": 0.3,
+        "teeth": 0.1,
+        "blemishes": "red",
+        "faces": [{"face": "f1", "off": True}],
+        "spots": [{"x": 10.0, "y": 20.0, "radius": 3.0}],
+        "rejected": [{"x": 5.0, "y": 5.0, "radius": 2.0}],
+    }
+    reshape = {
+        "kind": "reshape",
+        "analysis": "e" * 64,
+        "eyes": 0.2,
+        "face": 0.1,
+        "chin": 0.0,
+        "body": 0.3,
+        "legs": 0.1,
+        "protect": 1,
+        "band": [100.0, 400.0],
+        "person": "b1",
+        "faces": [{"face": "f1", "eyes": 0.5}],
+    }
+    photo["versions"][0] |= {
+        "lens": lens,
+        "effects": effects,
+        "layers": [
+            {"id": "y1", "content": beauty},
+            {"id": "y2", "content": reshape},
+            {"id": "grade", "content": {"kind": "grade"}},
+        ],
+    }
+    parts = ["lens", "effects", "beauty", "reshape"]
+    copied = edits.photo_settings(photo, parts=parts)
+    assert list(copied) == parts
+    assert copied["lens"] == lens
+    assert copied["effects"] == effects
+    # Of the beauty and the reshaping, the settings alone: not what is of the picture copied.
+    assert copied["beauty"] == {
+        "style": "natural",
+        "smoothing": 0.4,
+        "texture": 0.9,
+        "brighten": 0.2,
+        "eyes": 0.3,
+        "teeth": 0.1,
+        "blemishes": "red",
+    }
+    assert copied["reshape"] == {
+        "eyes": 0.2,
+        "face": 0.1,
+        "chin": 0.0,
+        "body": 0.3,
+        "legs": 0.1,
+        "protect": 1,
+    }
+    # A copy: changing it changes nothing of the photo.
+    copied["lens"]["transform"]["rotate"] = 5.0
+    assert lens["transform"]["rotate"] == 1.5
+    # A version that has none of them copies none, and a reset takes them away.
+    assert edits.photo_settings(edits.new_photo("m1", id="p2"), parts=parts) == dict.fromkeys(parts)
+    assert edits.reset_photo_settings(parts) == dict.fromkeys(parts)
+    pasted = edits.paste_photo_settings(["p2"], copied)
+    assert pasted == {"edit": "paste_photo_settings", "photos": ["p2"], "settings": copied}

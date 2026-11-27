@@ -1516,6 +1516,7 @@ pub(crate) mod samples {
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp, reason = "pixels that the tests hold to the bit")]
 mod tests {
     //! Guessed bounds of these tests (none has been run yet), in one place:
     //!

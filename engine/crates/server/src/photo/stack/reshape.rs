@@ -264,6 +264,10 @@ fn owns(person: &Person, face: [f64; 4]) -> bool {
 
 /// The rectangle `[x, y, width, height]` of the upright picture analysed that holds rectangle
 /// `rect` of the picture as it is stored.
+#[allow(
+    clippy::similar_names,
+    reason = "the corners of a rectangle, by their axes"
+)]
 fn upright_rect(analysis: &Analysis, rect: [f64; 4]) -> [f64; 4] {
     let [x, y, width, height] = rect;
     let corners = [
@@ -329,7 +333,8 @@ impl Pictures for Background<'_> {
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        reason = "pixels of a level, held within it"
+        clippy::similar_names,
+        reason = "pixels of a level, held within it, the corners of a rectangle by their axes"
     )]
     fn grey(&mut self, rect: [f64; 4], scale: f64) -> Option<Grey> {
         let media = self.media?;

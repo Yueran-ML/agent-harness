@@ -480,7 +480,8 @@ fn liquify(store: &Store, field: &Hash) -> Option<Field> {
 /// picture point `at`, bilinear; 1 where it cannot be read.
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "a pixel of the picture, floored"
+    clippy::similar_names,
+    reason = "a pixel of the picture, floored, and its two axes"
 )]
 fn mask_at(store: &Store, set: &TileSet, [x, y]: [f64; 2]) -> f64 {
     let (fx, fy) = (x - 0.5, y - 0.5);

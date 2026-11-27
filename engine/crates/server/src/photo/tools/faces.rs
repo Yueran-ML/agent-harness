@@ -10,9 +10,10 @@
 //! is not analysed. It is looked for again at every pointer event, so that an analysis that the
 //! engine puts in while the tool is bound is shown at the next move.
 //!
-//! A click tells `photo.tool.state {face}` by its binding's state where the framework of tools
-//! carries what a tool tells; the face chosen is kept, and drawn, until another is clicked, a click
-//! falls on no face, or the tool is reset or cancelled.
+//! The face chosen is kept, and drawn, until another is clicked, a click falls on no face, or the
+//! tool is reset or cancelled. The framework of tools (§7.9b) gives a tool no way yet to tell
+//! `photo.tool.state` a field of its own, so the `face` of the state waits for it: the tool keeps
+//! the face that it would tell.
 
 use std::sync::Arc;
 
@@ -138,7 +139,7 @@ impl Tool for Faces {
     }
 
     fn cursor(&self) -> Cursor {
-        Cursor::Arrow
+        Cursor::Crosshair
     }
 }
 

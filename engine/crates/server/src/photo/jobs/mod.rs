@@ -34,7 +34,7 @@ use std::sync::Arc;
 use columbina_model::Project;
 use serde::Deserialize;
 use serde_json::value::RawValue;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 pub use queue::Jobs;
 
@@ -201,8 +201,9 @@ pub fn is_method(method: &str) -> bool {
 #[serde(deny_unknown_fields)]
 struct Asked {
     photo: String,
-    /// The job, by its `kind`, with its fields.
-    job: Map<String, Value>,
+    /// The job, by its `kind`, with its fields: an object, else refused as of no kind
+    /// (`job_kind`) by [`Jobs::ask`].
+    job: Value,
     /// The revision that it was asked at: refused as stale where the project is at another.
     #[serde(default)]
     revision: Option<u64>,
@@ -257,7 +258,7 @@ pub async fn call(
         connection.id,
         &asked.photo,
         &job_kind,
-        Value::Object(asked.job),
+        asked.job,
         asked.name,
     )?;
     // Answered while the state is held: what is told of the job, which is told while it is held

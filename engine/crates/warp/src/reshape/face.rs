@@ -92,6 +92,7 @@ impl Slimming {
     /// The slimming of the face of `landmarks` (measured as `measured`, turned by `yaw`
     /// degrees) at the slider `value` (0 to 1), its radii at most `room` of their centres; none
     /// where nothing is drawn in.
+    #[must_use]
     pub fn of(
         landmarks: &[[f64; 3]],
         measured: &Measured,
@@ -152,7 +153,7 @@ impl Slimming {
             &mesh::LEFT_BROW_LOOP,
             &mesh::OUTER_LIPS,
         ];
-        let features = loops
+        let features: Vec<Vec<[f64; 2]>> = loops
             .iter()
             .map(|indices| {
                 indices

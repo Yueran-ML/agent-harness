@@ -49,6 +49,7 @@ impl Chin {
     /// The chin of the face of `landmarks` (measured as `measured`, tilted by `pitch` degrees)
     /// at the slider `value` (−1 to 1), its radii at most `room` of its centre; none where
     /// nothing is moved.
+    #[must_use]
     pub fn of(
         landmarks: &[[f64; 3]],
         measured: &Measured,

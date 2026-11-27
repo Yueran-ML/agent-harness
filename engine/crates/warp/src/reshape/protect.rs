@@ -214,34 +214,45 @@ pub fn crosses(line: &Segment, weights: &Weights, cell: f64) -> bool {
 /// The second level: the displacements of `part` (the samples of `window` of a plane of cells of
 /// `cell` picture pixels) lose, near each of `lines`, their component along its normal:
 /// `D′ = D − b·(D·n)·n` with `b = w(d / reach)` at the distance `d` from the line, one line after
-/// the other.
+/// the other, each over the samples within `reach` of it alone.
 pub fn straighten(part: &mut Field, window: Window, cell: f64, lines: &[Segment], reach: f64) {
-    if lines.is_empty() || reach <= 0.0 {
+    if lines.is_empty() || reach.is_nan() || reach <= 0.0 {
         return;
     }
-    for row in 0..part.data.height {
-        for column in 0..part.data.width {
-            let point = [
-                f64::from(window.i0 + column) * cell,
-                f64::from(window.j0 + row) * cell,
-            ];
-            let mut value = part.sample(column, row);
-            if value == [0.0, 0.0] {
-                continue;
-            }
-            for line in lines {
-                let near = w(line.distance(point) / reach);
-                if near <= 0.0 {
+    let size = (part.data.width, part.data.height);
+    let origin = [f64::from(window.i0) * cell, f64::from(window.j0) * cell];
+    for line in lines {
+        let normal = line.normal();
+        // The samples of the part within the line's bounds grown by the reach.
+        let around = [
+            line.from[0].min(line.to[0]) - reach - origin[0],
+            line.from[1].min(line.to[1]) - reach - origin[1],
+            line.from[0].max(line.to[0]) + reach - origin[0],
+            line.from[1].max(line.to[1]) + reach - origin[1],
+        ];
+        let Some(near) = Window::within(around, cell, size) else {
+            continue;
+        };
+        for row in near.j0..=near.j1 {
+            for column in near.i0..=near.i1 {
+                let value = part.sample(column, row);
+                if value == [0.0, 0.0] {
                     continue;
                 }
-                let normal = line.normal();
+                let point = [
+                    origin[0] + f64::from(column) * cell,
+                    origin[1] + f64::from(row) * cell,
+                ];
+                let held = w(line.distance(point) / reach);
+                if held <= 0.0 {
+                    continue;
+                }
                 let across = value[0] * normal[0] + value[1] * normal[1];
-                value = [
-                    value[0] - near * across * normal[0],
-                    value[1] - near * across * normal[1],
+                *part.data.at_mut(column, row) = [
+                    (value[0] - held * across * normal[0]) as f32,
+                    (value[1] - held * across * normal[1]) as f32,
                 ];
             }
-            *part.data.at_mut(column, row) = [value[0] as f32, value[1] as f32];
         }
     }
 }

@@ -20,10 +20,6 @@ pub const LAMBDA: f64 = 0.12;
 /// The share of the band's length that each of its two ramps takes, inside the band.
 pub const RAMP: f64 = 0.1;
 
-/// The most rows a picture is grown by, over its height: a band beyond any picture's rows is
-/// not let make an endless one.
-const MOST: u32 = 4;
-
 /// The rows of the grown upright picture.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rows {
@@ -92,12 +88,13 @@ pub fn grow(band: [f64; 2], legs: f64) -> u32 {
 
 /// The rows of the grown upright picture of `upright_height` rows whose legs are stretched over
 /// `band` (`[y0, y1]`, upright rows of the picture) by the slider `legs` (0 to 1): monotonic, the
-/// identity above the band, shifted by [`grow`] below it. A band partly beyond the picture is
-/// stretched where it lies in it, so that the picture still grows by `grow` rows; one wholly
-/// beyond it stretches the whole picture evenly.
+/// identity above the band, shifted by [`grow`] below it, `grow` being always the model's
+/// `Reshape::grow()` so that the grown picture is the size that the model checks crops against.
+/// A band partly beyond the picture is stretched where it lies in it, so that the picture still
+/// grows by `grow` rows; one wholly beyond it stretches the whole picture evenly.
 #[must_use]
 pub fn rows(band: [f64; 2], legs: f64, upright_height: u32) -> Rows {
-    let grow = grow(band, legs).min(upright_height.saturating_mul(MOST));
+    let grow = grow(band, legs);
     let stretch = Stretch::of(band, grow, f64::from(upright_height));
     let total = upright_height.saturating_add(grow);
     let source = (0..total)
@@ -249,8 +246,7 @@ pub fn crosses(band: [f64; 2], rect: [f64; 4]) -> bool {
 /// there becomes (0 above and below the band).
 #[must_use]
 pub fn rate(band: [f64; 2], legs: f64, upright_height: u32, t: f64) -> f64 {
-    let grow = grow(band, legs).min(upright_height.saturating_mul(MOST));
-    let stretch = Stretch::of(band, grow, f64::from(upright_height));
+    let stretch = Stretch::of(band, grow(band, legs), f64::from(upright_height));
     if stretch.even {
         stretch.grow / stretch.height
     } else {

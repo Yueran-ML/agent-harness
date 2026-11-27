@@ -119,7 +119,7 @@ pub mod mesh {
     ];
 }
 
-/// The keypoints of the pose (BlazePose's 33) that the reshapers read.
+/// The keypoints of the pose (the 33 of `BlazePose`) that the reshapers read.
 pub mod pose {
     /// The keypoints of a person.
     pub const POINTS: usize = 33;
@@ -622,6 +622,32 @@ fn faced(
     if gate <= 0.0 {
         return (None, done);
     }
+    let Some(shaped) = reshapers(scene, settings, measured, index, pictures, &mut done) else {
+        return (None, done);
+    };
+    let Some(mut part) = drawn(scene, &face.landmarks, own, &shaped, gate) else {
+        return (None, done);
+    };
+    done.share = jacobian::share(&part.field, LEAST);
+    if done.share < 1.0 {
+        part.scale(done.share);
+    }
+    (Some(part), done)
+}
+
+/// The reshapers of face `index` of `scene` at its sliders (its own where it has them), their
+/// radii held off the other faces, and what they do told in `done`; none for a face that is not
+/// measured.
+fn reshapers(
+    scene: &Scene,
+    settings: &Settings,
+    measured: &[Option<Measured>],
+    index: usize,
+    pictures: &mut dyn Pictures,
+    done: &mut Done,
+) -> Option<Shaped> {
+    let face = &scene.faces[index];
+    let own = measured.get(index).and_then(Option::as_ref)?;
     let others: Vec<&[[f64; 2]]> = measured
         .iter()
         .enumerate()
@@ -667,37 +693,36 @@ fn faced(
     if chin.is_some() {
         done.chin = chin_value;
     }
-    let bounds = [
-        eyes.as_ref().map(eyes::Eyes::bounds),
-        slimming.as_ref().map(face::Slimming::bounds),
-        chin.as_ref().map(chin::Chin::bounds),
-    ]
-    .into_iter()
-    .flatten()
-    .reduce(union);
-    let Some(bounds) = bounds else {
-        return (None, done);
-    };
+    Some(Shaped {
+        eyes,
+        chin,
+        slimming,
+    })
+}
+
+/// The part of the picture that `shaped` (the reshapers of the face of `landmarks`, measured as
+/// `own`) moves, its displacements times `gate` and held off the masks of other people than the
+/// face's own; none where it moves nothing.
+fn drawn(
+    scene: &Scene,
+    landmarks: &[[f64; 3]],
+    own: &Measured,
+    shaped: &Shaped,
+    gate: f64,
+) -> Option<Part> {
+    let bounds = shaped.bounds()?;
     let cell = f64::from(CELL);
     let size = crate::samples(scene.picture, CELL);
-    let Some(window) = Window::within(bounds, cell, size) else {
-        return (None, done);
-    };
-    let window = window.grown(1, size);
-    let person = own_person(scene, &face.landmarks);
-    let others_masks: Vec<&Plane<u8>> = scene
+    let window = Window::within(bounds, cell, size)?.grown(1, size);
+    let person = own_person(scene, landmarks);
+    let others: Vec<&Plane<u8>> = scene
         .people
         .iter()
         .enumerate()
         .filter(|&(place, _)| Some(place) != person)
         .filter_map(|(_, other)| other.mask.as_ref())
         .collect();
-    let apart = protect::apart(&others_masks, window, cell, 0.1 * own.width);
-    let shaped = Shaped {
-        eyes,
-        chin,
-        slimming,
-    };
+    let apart = protect::apart(&others, window, cell, 0.1 * own.width);
     let mut part = Part::zero(window, CELL as f32);
     for row in 0..window.rows() {
         for column in 0..window.columns() {
@@ -707,12 +732,7 @@ fn faced(
             *part.field.data.at_mut(column, row) = [value[0] as f32, value[1] as f32];
         }
     }
-    let share = jacobian::share(&part.field, LEAST);
-    if share < 1.0 {
-        part.scale(share);
-    }
-    done.share = share;
-    (Some(part), done)
+    Some(part)
 }
 
 /// The reshapers of one face.
@@ -723,6 +743,18 @@ struct Shaped {
 }
 
 impl Shaped {
+    /// The bounds `[x0, y0, x1, y1]` of what its reshapers move; none where none moves anything.
+    fn bounds(&self) -> Option<[f64; 4]> {
+        [
+            self.eyes.as_ref().map(eyes::Eyes::bounds),
+            self.slimming.as_ref().map(face::Slimming::bounds),
+            self.chin.as_ref().map(chin::Chin::bounds),
+        ]
+        .into_iter()
+        .flatten()
+        .reduce(union)
+    }
+
     /// The point of the picture that the reshaped face shows at `x`: through the eyes' map
     /// first, then the chin's, then the slimming's (the order body, face, chin, eyes of the
     /// picture, backwards).

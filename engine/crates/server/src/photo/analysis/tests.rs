@@ -43,11 +43,12 @@ use serde_json::{json, Value};
 use super::cache::{self, Made};
 use super::detect::{self, Pictures, Seen};
 use super::{
-    analyse, answer, claim, faces, filled, needed, outcome, outlines, people, release, wanted,
-    Runs, Steps,
+    after, analyse, answer, faces, filled, needed, outcome, outlines, people, wanted, Runs, Steps,
 };
 use crate::photo::geometry::Dihedral;
+use crate::photo::jobs::Jobs;
 use crate::photo::store::analysis_key;
+use crate::photo::Hooks;
 use crate::rpc::Fault;
 
 /// How far a face's rectangle and width may be from those painted, in pixels of the picture (a
@@ -734,12 +735,18 @@ fn a_change_of_the_lens_gives_another_key_and_wants_the_photo_analysed_again_onc
         wanted(&corrected, std::slice::from_ref(&other)),
         [] as [(String, String); 0]
     );
-    // One job of the engine's own per photo and key at a time: another is queued once it begins.
-    assert!(claim(&store, "p1", &new_key));
-    assert!(!claim(&store, "p1", &new_key));
-    release(&store, "p1", &new_key);
-    assert!(claim(&store, "p1", &new_key));
-    release(&store, "p1", &new_key);
+    // After the revision, one job of the engine's own for the photo and its new key, however
+    // often it is asked (the queue is not started: the job waits).
+    let hooks = Hooks {
+        jobs: Arc::new(Jobs::new()),
+        pixels: Arc::clone(&store),
+    };
+    after(&hooks, &corrected, std::slice::from_ref(&set));
+    after(&hooks, &corrected, std::slice::from_ref(&set));
+    let queued = hooks
+        .jobs
+        .ask_internal("p1", "analyze", json!({ "key": new_key }));
+    assert_eq!(queued, "pj1");
 }
 
 #[test]

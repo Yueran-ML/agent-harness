@@ -61,15 +61,12 @@ pub fn run(
     params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
     let asked = asked(params)?;
-    if let Some(key) = &asked.key {
-        analysis::release(&context.parts.pixels, photo, key);
-    }
     let (project, key) = analysis::current(context, photo)?;
     if let Some(queued) = &asked.key {
         // Of the engine's own: none where the picture has another key now (a job was queued for
         // it), or where no layer needs an analysis of it any more.
         if *queued != key || !analysis::needed(&project, photo, &key, &context.parts.pixels) {
-            return Ok(nothing());
+            return Ok(nothing(json!({"analysis": null, "faces": 0, "people": 0})));
         }
     }
     let (hash, found) = analysis::analysis_for(context, &project, photo, &key, asked.force)?;
@@ -78,6 +75,13 @@ pub fn run(
         "faces": found.faces.len(),
         "people": found.people.len(),
     });
+    // The analysis took long: the layers are read again, so that what was changed of them
+    // meanwhile is kept and takes the analysis too; none where the picture changed meanwhile, a
+    // job being queued for its key then.
+    let (project, now) = analysis::current(context, photo)?;
+    if now != key {
+        return Ok(nothing(result));
+    }
     Ok(analysis::outcome(
         &project,
         photo,
@@ -89,12 +93,12 @@ pub fn run(
     ))
 }
 
-/// The outcome of a job of the engine's own that has nothing to do: no change.
-fn nothing() -> JobOutcome {
+/// The outcome of a job that changes nothing, telling `result`.
+fn nothing(result: Value) -> JobOutcome {
     JobOutcome {
         changes: Vec::new(),
         check: Box::new(|_: &Project| true),
-        result: json!({"analysis": null, "faces": 0, "people": 0}),
+        result,
         unrecorded: true,
     }
 }

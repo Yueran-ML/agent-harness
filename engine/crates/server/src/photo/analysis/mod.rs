@@ -34,8 +34,7 @@ pub mod people;
 mod tests;
 
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
 
 use columbina_infer::models::Run;
 use columbina_infer::{Cancel, InferError, Input, Output, Registry, Runtime};
@@ -104,10 +103,6 @@ pub const MODELS: [Model; 5] = [
     POSE_LANDMARKS,
     PARTS_MODEL,
 ];
-
-/// How long a job of the engine's own that was queued for a photo and a key keeps another from
-/// being queued for them, at most: once it begins it lets go itself.
-const CLAIM_KEPT: Duration = Duration::from_mins(15);
 
 /// Why an analysis could not be made: the reason a job fails with (`model`, `cancelled`,
 /// `picture`, `pixels`), what happened, and the model that could not run, where one could not.
@@ -598,65 +593,16 @@ pub fn wanted(project: &Arc<Project>, done: &[Op]) -> Vec<(String, String)> {
 
 /// Fill in the analyses of the beauty and reshape layers after a revision (spec §13.2.5, §11.1):
 /// for each photo and key of [`wanted`], one job `analyze` of the engine's own (asked by none,
-/// told to nobody), one per photo and key at a time ([`claim`]). It never blocks and never locks
-/// `State`: it only queues jobs, whose queue has a lock of its own.
+/// told to nobody) with the key that it is for: one per photo and key at a time, since the queue
+/// gives the one that waits or runs already of the same photo, kind and fields
+/// (`Jobs::ask_internal`). It never blocks and never locks `State`: it only queues jobs, whose
+/// queue has a lock of its own.
 pub fn after(hooks: &Hooks, project: &Arc<Project>, done: &[Op]) {
     for (photo, key) in wanted(project, done) {
-        if claim(&hooks.pixels, &photo, &key) {
-            let _ = hooks
-                .jobs
-                .ask_internal(&photo, json!({ "kind": "analyze", "key": key }));
-        }
+        hooks
+            .jobs
+            .ask_internal(&photo, "analyze", json!({ "key": key }));
     }
-}
-
-/// A job of the engine's own queued for a photo and the key of its picture, by the store of the
-/// engine that queued it.
-struct Claim {
-    store: Weak<Store>,
-    photo: String,
-    key: String,
-    at: Instant,
-}
-
-impl Claim {
-    fn is(&self, store: &Arc<Store>, photo: &str, key: &str) -> bool {
-        std::ptr::eq(self.store.as_ptr(), Arc::as_ptr(store))
-            && self.photo == photo
-            && self.key == key
-    }
-}
-
-static CLAIMS: Mutex<Vec<Claim>> = Mutex::new(Vec::new());
-
-fn claims() -> MutexGuard<'static, Vec<Claim>> {
-    CLAIMS.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Claim the job of the engine whose store is `store` for photo `photo` and key `key`: false
-/// where one is queued already and has not begun (nor been queued more than [`CLAIM_KEPT`]
-/// ago, nor of an engine that is gone).
-pub(crate) fn claim(store: &Arc<Store>, photo: &str, key: &str) -> bool {
-    let mut claims = claims();
-    let now = Instant::now();
-    claims.retain(|claim| {
-        claim.store.strong_count() > 0 && now.duration_since(claim.at) < CLAIM_KEPT
-    });
-    if claims.iter().any(|claim| claim.is(store, photo, key)) {
-        return false;
-    }
-    claims.push(Claim {
-        store: Arc::downgrade(store),
-        photo: photo.to_owned(),
-        key: key.to_owned(),
-        at: now,
-    });
-    true
-}
-
-/// Let go of the claim of [`claim`]: the job begins, and a later revision may queue another.
-pub(crate) fn release(store: &Arc<Store>, photo: &str, key: &str) {
-    claims().retain(|claim| !claim.is(store, photo, key));
 }
 
 /// Whether `method` is this module's: `photo.analysis`.

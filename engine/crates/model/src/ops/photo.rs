@@ -25,6 +25,8 @@
 //!   a version starts from is a still, whose picture its frame is of. Media that a photo uses
 //!   so is not taken away (`in_use`).
 //! - `set_photo_frame` sets the frame of the current version of a photo, whole.
+//! - `set_photo_lens` sets the lens corrections of the current version of a photo, whole, or
+//!   takes them away (`null`).
 //! - `add_version`, `remove_version`, `set_version` and `choose_version` add a version of a
 //!   photo, take one away, rename one, and choose the current one. The current version stays
 //!   the current one where versions are added or taken away before it, and is not taken away.
@@ -116,6 +118,9 @@ fn check_look(project: &Project, look: &Look, media: &str) -> Result<(), OpError
     photo::check_grade(&look.grade)?;
     if let Some(preset) = &look.preset {
         preset.check()?;
+    }
+    if let Some(lens) = &look.lens {
+        lens.check()?;
     }
     look.frame.check(width, height)
 }
@@ -398,6 +403,25 @@ pub(super) fn set_photo_frame(
     Ok(Op::SetPhotoFrame {
         photo: id.into(),
         frame: old,
+    })
+}
+
+/// Set the lens corrections of the current version of photo `id`, whole, or take them away
+/// (`None`); its inverse sets them back.
+pub(super) fn set_photo_lens(
+    project: &mut Project,
+    id: &str,
+    lens: Option<crate::lens::Lens>,
+) -> Result<Op, OpError> {
+    let at = photo_at(project, id)?;
+    if let Some(lens) = &lens {
+        lens.check()?;
+    }
+    let look = project.photos[at].current_mut().ok_or(range("versions"))?;
+    let old = std::mem::replace(&mut look.lens, lens);
+    Ok(Op::SetPhotoLens {
+        photo: id.into(),
+        lens: old,
     })
 }
 

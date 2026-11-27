@@ -2468,6 +2468,7 @@ pub(crate) fn run_change(project: &mut Project, change: Change) -> Result<Expans
                     | Op::SetStabilizeSettings { .. }
                     | Op::SetPhotos { .. }
                     | Op::SetPhotoFrame { .. }
+                    | Op::SetPhotoLens { .. }
                     | Op::SetVersion { .. }
                     | Op::ChooseVersion { .. }
                     | Op::SetAlbum { .. }

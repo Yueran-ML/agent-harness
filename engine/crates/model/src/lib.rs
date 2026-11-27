@@ -14,6 +14,7 @@ pub mod fusion;
 pub mod grade;
 pub mod history;
 pub mod keyframes;
+pub mod lens;
 pub mod marker;
 pub mod media_audio;
 pub mod multicam;

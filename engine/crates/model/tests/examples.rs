@@ -1329,6 +1329,24 @@ fn photo_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
             })),
         ),
         (
+            "set_photo_lens of a profile named, its amounts, one's own and a Transform",
+            photos_in_albums(),
+            written_op(serde_json::json!({
+                "op": "set_photo_lens", "photo": "p13",
+                "lens": {
+                    "profile": {
+                        "kind": "named", "maker": "Canon", "model": "Canon EF 24-105mm f/4L IS USM",
+                    },
+                    "distortion": 1.0, "tca": 0.5, "vignetting": 1.25,
+                    "manual_distortion": -0.25, "manual_vignetting": 0.5,
+                    "transform": {
+                        "vertical": 0.5, "horizontal": -0.25, "rotate": 1.5, "scale": 1.125,
+                        "aspect": 0.0,
+                    },
+                },
+            })),
+        ),
+        (
             "add_version as a copy of the current one, before it",
             photos_in_albums(),
             copy.clone(),
@@ -3645,6 +3663,7 @@ fn the_examples_of_the_operations_are_as_the_engine_applies_them() {
         "remove_photos",
         "set_photos",
         "set_photo_frame",
+        "set_photo_lens",
         "add_version",
         "remove_version",
         "set_version",

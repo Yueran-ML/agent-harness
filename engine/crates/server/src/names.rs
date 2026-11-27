@@ -1545,6 +1545,7 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
             Ok(())
         }
         Op::SetPhotoFrame { photo, .. }
+        | Op::SetPhotoLens { photo, .. }
         | Op::RemoveVersion { photo, .. }
         | Op::ChooseVersion { photo, .. } => f(photo, Role::Names),
         // The album that an album goes into is one that is there, or one that an operation

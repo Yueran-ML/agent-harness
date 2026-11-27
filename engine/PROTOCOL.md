@@ -341,6 +341,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `viewer.photo` | `{"photo": "p1"}` to show a photo on the timeline monitor in place of its timeline, `{"photo": null}` for the timeline again, `{}` to ask; `"monitor"?: "timeline"`; with a photo, `"uncropped"?: true` (the crop tool), `"compare"?: {"before": "original" \| {"version": n}, "layout": "split" \| "side_by_side"}` or `"preset"?: {"preset": "builtin:film_warm", "amount"?: 100}` (a preset tried on it), one at a time | `{"monitor": "timeline", "photo": "p1" \| null, "version"?, "width"?, "height"?, "scale"?, "draft"?, "missing_luts"?, "uncropped"?, "compare"?, "preset"?}` (see Drawing photos, Presets of the Photo page) |
 | `photo.thumbnail` | `{"photos": ["p1", ...], "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"photo", "version", "width", "height", "png": "<base64>"} \| {"photo", "error": {"code", "message", "data"?}}, ...]}` (see Drawing photos) |
 | `photo.preset_thumbnails` | `{"photo": "p1", "presets": ["builtin:film_warm", ...], "amount"?: 100, "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"preset", "photo", "version", "width", "height", "png"} \| {"preset", "error"}, ...]}` (see Presets of the Photo page) |
+| `photo.lens` | `{"photo": "p1"}` | `{"photo", "database", "camera": {"maker", "model"} \| null, "lens": "…" \| null, "focal_length", "aperture", "distance" (each a number or `null`), "missing": [...], "found": {"maker", "model"} \| null, "embedded": {"distortion", "tca", "vignetting"} \| null, "profiles": [{"maker", "model", "distortion", "tca", "vignetting"}, ...]}` (see Lens corrections) |
 | `photo_presets.list` | none, or `{}` | `{"presets": [{"id", "name", "builtin", "category", "look"}, ...]}` (see Presets of the Photo page) |
 | `photo_presets.save` | `{"name", "photo", "parts": {"sliders", "grade"}}` | the preset |
 | `photo_presets.duplicate` | `{"preset", "name"}` | the copy |
@@ -2903,6 +2904,7 @@ tree is, which is what lets the inverses below put it back exactly.
 | `remove_photos` | `photos: [id, ...]` | `add_photos` of each where it was, the last first |
 | `set_photos` | `photos: [{id, rating?, flag?, label?, keywords?, title?, caption?, time?, place?, live_video?}, ...]` | `set_photos` of the values given as they were |
 | `set_photo_frame` | `photo`, `frame` (whole) | `set_photo_frame` of the frame as it was |
+| `set_photo_lens` | `photo`, `lens?` (whole, or `null` or left out for none: see Lens corrections) | `set_photo_lens` of the lens as it was |
 | `add_version` | `photo`, `look?` (`{name, grade, frame}`, or `null` or left out for a copy of the current one), `index?` | `remove_version` |
 | `remove_version` | `photo`, `index` | `add_version` of the look where it was |
 | `set_version` | `photo`, `index`, `name?`, `media?` (a still, or `null` for the photo's own), `live_video?` (a video, or `null` for the photo's), `preset?` (the last preset applied, whole, or `null` for none) | `set_version` of the values given as they were |

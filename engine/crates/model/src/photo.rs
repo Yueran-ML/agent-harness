@@ -209,6 +209,11 @@ pub struct Look {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<AppliedPreset>,
+    /// Its lens corrections and the Transform of its perspective ([`crate::lens`]), done to the
+    /// picture that it starts from before its frame. Written only where they are set, and may be
+    /// left out, as none: the picture as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lens: Option<crate::lens::Lens>,
 }
 
 impl Look {
@@ -223,6 +228,7 @@ impl Look {
             frame: Frame::default(),
             live_video: None,
             preset: None,
+            lens: None,
         }
     }
 }

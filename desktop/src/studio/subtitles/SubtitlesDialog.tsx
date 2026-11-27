@@ -4,7 +4,7 @@ import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import type { AiModels } from '../photoEngine';
 import {
-  givenRange, languageName, languagesWith, missingTranscripts, NEEDS_ASR, NEEDS_VAD, needTitles, outcomeLabel, pageLocale, QUEUED,
+  givenRange, languageNames, languagesWith, missingTranscripts, NEEDS_ASR, NEEDS_VAD, needTitles, outcomeLabel, pageLocale, QUEUED,
   reasonSentence, stageLabel, SUBTITLE_BOUNDS, subtitlesJob, subtitleSetupOf, timelineOf, typedNumber, unmetNeeds, useModels,
   useSpeechJob, type JobNews, type ModelNeed,
 } from '../ai/actions/speech';
@@ -84,10 +84,10 @@ export function LanguageChoice({ id, value, project, onChange, disabled, test }:
   onChange: (language: string) => void; disabled?: boolean; test: string;
 }) {
   const labels = useWords().label.studio.subtitles;
-  const locale = pageLocale();
+  const named = languageNames(pageLocale());
   return <select id={id} className="field" value={value} disabled={disabled} onChange={event => onChange(event.target.value)} data-test={test}>
     {project === '' && <option value="">{labels.Auto}</option>}
-    {languagesWith(value === '' ? project : value).map(tag => <option key={tag} value={tag}>{languageName(tag, locale)}</option>)}
+    {languagesWith(value === '' ? project : value).map(tag => <option key={tag} value={tag}>{named(tag)}</option>)}
   </select>;
 }
 

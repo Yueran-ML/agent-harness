@@ -219,13 +219,25 @@ export function pageLocale(): string {
   return document.documentElement.lang || 'en';
 }
 
-/** A language by its name in the language of the page, or its tag where the system has no name for it. */
-export function languageName(tag: string, locale: string): string {
+/** The names of languages in a locale, or null where the system has none for it. */
+function displayNames(locale: string): Intl.DisplayNames | null {
   try {
-    return new Intl.DisplayNames([locale], { type: 'language' }).of(tag) ?? tag;
+    return new Intl.DisplayNames([locale], { type: 'language' });
   } catch {
-    return tag;
+    return null;
   }
+}
+
+/** What names languages in the language of the page: a language by its name, or by its tag where the system has no name for it. */
+export function languageNames(locale: string): (tag: string) => string {
+  const names = displayNames(locale);
+  return (tag) => {
+    try {
+      return names?.of(tag) ?? tag;
+    } catch {
+      return tag;
+    }
+  };
 }
 
 // --- The models that a feature needs (§17.2).

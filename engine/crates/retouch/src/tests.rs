@@ -49,6 +49,12 @@ const TEXTURE_KEPT: f32 = 0.8;
 /// GUESS (a patch of the stripes matches exactly, so it should be 0).
 const STRIPES: f32 = 0.02;
 
+/// The least mean of the sclera's mask over the inside of a light grey region. GUESS.
+const SCLERA_KEPT: f32 = 0.8;
+
+/// The most mean of the sclera's mask over the inside of a light red region beside it. GUESS.
+const SCLERA_DROPPED: f32 = 0.2;
+
 // ---------------------------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------------------------
@@ -537,4 +543,158 @@ fn red_eye_darkens_a_red_disk_and_leaves_the_iris_ring() {
         "a box of skin holds no red eye"
     );
     assert_eq!(untouched, display);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tone items
+// ---------------------------------------------------------------------------------------------
+
+/// A plane of `OKLab` whose lightness runs from 0.5 at the left to 0.975 at the right, of a
+/// little yellow.
+fn lightness_ramp() -> Plane<[f32; 3]> {
+    plane(20, 10, |x, y| {
+        [0.5 + 0.025 * x as f32, 0.0, 0.001 * y as f32]
+    })
+}
+
+#[test]
+fn the_tone_items_at_zero_or_where_their_masks_are_empty_change_nothing() {
+    let lab = plane(16, 16, |x, y| {
+        [0.2 + 0.04 * x as f32, 0.01 * y as f32 - 0.05, 0.02]
+    });
+    let ones = plane(16, 16, |_, _| 1.0_f32);
+    let zeros = plane(16, 16, |_, _| 0.0_f32);
+    let mut out = lab.clone();
+    tone::brighten_skin(&mut out, &ones, 0.0);
+    tone::bright_eyes(&mut out, &ones, &ones, 3.0, 0.0, 0.9);
+    tone::white_teeth(&mut out, &ones, 0.0, 0.9);
+    assert_eq!(out, lab, "at v = 0");
+    tone::brighten_skin(&mut out, &zeros, 0.6);
+    tone::bright_eyes(&mut out, &zeros, &zeros, 3.0, 0.8, 0.9);
+    tone::white_teeth(&mut out, &zeros, 0.8, 0.9);
+    tone::catchlights(&mut out, &zeros);
+    assert_eq!(out, lab, "where the masks are 0");
+}
+
+#[test]
+fn bright_eyes_and_white_teeth_raise_lightness_to_the_cap_and_never_lower_it() {
+    let lab = lightness_ramp();
+    let ones = plane(20, 10, |_, _| 1.0_f32);
+    let zeros = plane(20, 10, |_, _| 0.0_f32);
+    let cap = 0.9;
+    let mut eyes = lab.clone();
+    tone::bright_eyes(&mut eyes, &ones, &zeros, 3.0, 1.0, cap);
+    let mut teeth = lab.clone();
+    tone::white_teeth(&mut teeth, &ones, 1.0, cap);
+    for changed in [&eyes, &teeth] {
+        for (after, before) in changed.data.iter().zip(&lab.data) {
+            assert!(after[0] >= before[0], "{after:?} from {before:?}");
+            assert!(
+                after[0] <= before[0].max(cap) + 1e-6,
+                "{after:?} from {before:?}"
+            );
+        }
+    }
+    assert!(
+        eyes.data[0][0] > lab.data[0][0] + 0.07,
+        "the sclera far below the cap is raised"
+    );
+    assert!(eyes.data[0][2] < lab.data[0][2] || lab.data[0][2] == 0.0);
+    let light = 15 + 20;
+    assert!(
+        teeth.data[light][0] > lab.data[light][0],
+        "a light tooth is whiter"
+    );
+    assert!(teeth.data[light][2] < lab.data[light][2], "and less yellow");
+}
+
+#[test]
+fn brighten_skin_lifts_the_middle_and_keeps_black_white_and_the_hue() {
+    let lab = plane(3, 1, |x, _| [[0.0_f32, 0.5, 1.0][x as usize], 0.04, 0.03]);
+    let ones = plane(3, 1, |_, _| 1.0_f32);
+    let mut out = lab.clone();
+    tone::brighten_skin(&mut out, &ones, 0.5);
+    assert_eq!(out.data[0][0], 0.0);
+    assert!((out.data[2][0] - 1.0).abs() < 1e-6);
+    assert!(out.data[1][0] > 0.55, "{}", out.data[1][0]);
+    let (before, after) = (lab.data[1], out.data[1]);
+    assert!(
+        (before[1] * after[2] - before[2] * after[1]).abs() < 1e-7,
+        "the hue is kept"
+    );
+    assert!(oklab::chroma(after) < oklab::chroma(before));
+}
+
+#[test]
+fn the_cap_is_a_twentieth_above_the_skins_95th_percentile_and_at_most_0_95() {
+    let skin = plane(20, 10, |_, _| 1.0_f32);
+    let dim = plane(20, 10, |x, _| [0.3 + 0.02 * x as f32, 0.0, 0.0]);
+    // 190 of the 200 samples lie in the 19 columns up to x = 18, whose lightness is 0.66.
+    assert!((tone::cap(&dim, &skin) - (0.66 + 0.05)).abs() < 1e-5);
+    assert_eq!(tone::cap(&lightness_ramp(), &skin), 0.95);
+    let none = plane(20, 10, |_, _| 0.0_f32);
+    assert_eq!(tone::cap(&dim, &none), 0.95);
+}
+
+#[test]
+fn the_sclera_keeps_a_bright_grey_region_and_drops_a_red_one_beside_it() {
+    let lab = plane(60, 30, |x, _| {
+        if x < 36 {
+            [0.3_f32, 0.01, 0.0]
+        } else if x < 48 {
+            [0.85, 0.0, 0.005]
+        } else {
+            [0.8, 0.12, 0.05]
+        }
+    });
+    let grown = plane(60, 30, |_, _| 1.0_f32);
+    let mask = tone::sclera(&lab, &grown, 40.0);
+    let mean = |from: u32, to: u32| {
+        let (mut sum, mut count) = (0.0, 0.0);
+        for y in 5..25_u32 {
+            for x in from..to {
+                sum += mask.data[(y * 60 + x) as usize];
+                count += 1.0;
+            }
+        }
+        sum / count
+    };
+    assert!(mean(39, 45) > SCLERA_KEPT, "the grey: {}", mean(39, 45));
+    assert!(mean(51, 57) < SCLERA_DROPPED, "the red: {}", mean(51, 57));
+    let outside = plane(60, 30, |x, _| if x < 50 { 1.0 } else { 0.0 });
+    let held = tone::sclera(&lab, &outside, 40.0);
+    assert_eq!(
+        held.data[10 * 60 + 55],
+        0.0,
+        "nothing outside the grown polygon"
+    );
+}
+
+#[test]
+fn catchlights_keep_the_order_of_lightness_and_stay_below_one() {
+    let mut values: Vec<f32> = (0..392).map(|i| 0.2 + 0.5 * i as f32 / 391.0).collect();
+    values.extend([0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3]);
+    let lab = Plane {
+        width: 400,
+        height: 1,
+        data: values.iter().map(|&l| [l, 0.0, 0.0]).collect(),
+    };
+    let eye = plane(400, 1, |_, _| 1.0_f32);
+    let mut out = lab.clone();
+    tone::catchlights(&mut out, &eye);
+    for pair in out.data.windows(2) {
+        assert!(pair[0][0] <= pair[1][0], "{pair:?}");
+    }
+    for pixel in &out.data {
+        assert!(pixel[0] < 1.0, "{pixel:?}");
+    }
+    assert_eq!(
+        out.data[..392],
+        lab.data[..392],
+        "below the knee nothing changes"
+    );
+    assert!(
+        out.data[399][0] > out.data[392][0],
+        "the catchlights are still apart"
+    );
 }

@@ -17,6 +17,8 @@
 //! - [`heal`]: the shifted source of healing, the boundary problem of its Laplace correction,
 //!   the corrected source laid in, and spot healing's proximity match.
 //! - [`redeye`]: the red pupil within a box found, grown and made a dark grey.
+//! - [`tone`]: the beauty layer's brighten skin, bright eyes and white teeth, with the sclera
+//!   found by its colour and catchlights compressed.
 //!
 //! # Conventions
 //!
@@ -49,6 +51,7 @@ pub mod inpaint;
 pub mod oklab;
 pub mod redeye;
 pub mod smooth;
+pub mod tone;
 
 /// The luma of Rec.2020 (ITU-R BT.2020), here of linear colours.
 pub(crate) const LUMA: [f32; 3] = [0.2627, 0.6780, 0.0593];
@@ -68,6 +71,48 @@ pub(crate) fn channel(plane: &Plane<[f32; 3]>, index: usize) -> Plane<f32> {
         height: plane.height,
         data: plane.data.iter().map(|pixel| pixel[index]).collect(),
     }
+}
+
+/// Hermite's smoothstep: 0 at or below `edge0`, 1 at or above `edge1` and `3t² − 2t³` between;
+/// a step at `edge0` where the two edges are not apart.
+pub(crate) fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    if edge1 <= edge0 {
+        return if x < edge0 { 0.0 } else { 1.0 };
+    }
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The value at `share` of the weight of `samples` (value, weight): the least value whose
+/// running weight, the values in order, reaches `share` of the whole. Samples of no weight or of
+/// no number are left out; none where no weight is left. The order of equal values is kept, so
+/// that the running weight is summed alike at every run.
+pub(crate) fn quantile(mut samples: Vec<(f32, f32)>, share: f32) -> Option<f32> {
+    samples.retain(|&(value, weight)| weight > 0.0 && value.is_finite());
+    samples.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let total: f64 = samples.iter().map(|&(_, weight)| f64::from(weight)).sum();
+    if total <= 0.0 {
+        return None;
+    }
+    let wanted = f64::from(share.clamp(0.0, 1.0)) * total;
+    let mut running = 0.0;
+    for &(value, weight) in &samples {
+        running += f64::from(weight);
+        if running >= wanted {
+            return Some(value);
+        }
+    }
+    samples.last().map(|&(value, _)| value)
+}
+
+/// The samples of channel `index` of `lab`, each weighed by `mask` held to 0..=1, for
+/// [`quantile`].
+pub(crate) fn weighed(lab: &Plane<[f32; 3]>, index: usize, mask: &Plane<f32>) -> Vec<(f32, f32)> {
+    lab.data
+        .iter()
+        .zip(&mask.data)
+        .map(|(pixel, &m)| (pixel[index], m.clamp(0.0, 1.0)))
+        .collect()
 }
 
 /// The luma of a linear colour of RGBA (of a premultiplied one, the luma times its alpha).

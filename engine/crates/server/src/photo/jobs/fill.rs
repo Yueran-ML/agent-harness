@@ -5,12 +5,14 @@
 //! (`columbina_retouch::inpaint::criminisi`, patches of 9 × 9 sought within 3 × the longer side of
 //! the hole's bounding box) from the picture about it, sampled "current and below" (§9.1: the
 //! zone-L composite of the background and the layers up to and including the Retouch layer,
-//! through `stack::composite_until`), at the pyramid level that makes the longer side of the
-//! hole's bounding box at most [`LONGEST`] pixels; the fill is resampled bicubically to the
-//! picture's pixels, its seam corrected by the Laplace equation (`retouch::seam_corrected`, on the
-//! prober's card), and written, opaque, into the Retouch layer (`retouch::write_patch`, which
-//! finds it, or plans a new one below the lowest warp: §3.11, §7.7), its tiles persisted. The
-//! outcome is that one `set_layer` or `add_layer`, applied as one transaction: one step.
+//! `tools::sample::sampled_in`), at the pyramid level that makes the longer side of the hole's
+//! bounding box at most [`LONGEST`] pixels; the fill is resampled bicubically to the picture's
+//! pixels, its seam corrected by the Laplace equation (`retouch::seam_corrected`, on the prober's
+//! card), and laid by the hole's soft edge into the Retouch layer (`retouch::write_patch`, which
+//! finds it as `tools::target::retouch_layer_of` does, or plans a new one below the lowest warp:
+//! §3.11, §7.7), its tiles persisted. The outcome is that one `set_layer` or `add_layer`, applied
+//! as one transaction: one step. A new layer is added as `$retouch`, which the result names, so
+//! that the result tells the id that the engine gave it.
 //!
 //! Before it is applied, the job's check holds the project to what it read: the same version
 //! current, the same selection, and the same Retouch layer of the same content (or still none);
@@ -21,8 +23,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use columbina_compose::Gpu;
-use columbina_model::layers::{self, Hash, LayerContent};
-use columbina_model::ops::{self as model_ops, Op};
+use columbina_model::layers::{Hash, LayerContent};
 use columbina_model::{Look, Project};
 use columbina_pixels::{raster, Digest, Plane, Rect, Store, TileSet, TILE};
 use columbina_retouch::{filter, inpaint};
@@ -30,8 +31,11 @@ use serde_json::{json, Value};
 
 use super::{JobContext, JobFailure, JobOutcome};
 use crate::photo::retouch::{self, RetouchWrite};
-use crate::photo::stack::{self, StackParts};
+use crate::photo::stack::StackParts;
 use crate::photo::still::Wanted;
+use crate::photo::tools::sample::{sampled_in, Sample};
+use crate::photo::tools::target::{retouch_layer_of, TargetLayer};
+use crate::photo::tools::ToolRefusal;
 use crate::photo::{draw, Library};
 use crate::rpc::Fault;
 
@@ -52,6 +56,10 @@ const MARGIN: i64 = 2;
 /// The name of a Retouch layer that the fill makes where the asker gives none.
 const RETOUCH_NAME: &str = "Retouch";
 
+/// The id that a new Retouch layer is added with: a name of the transaction (`$` and a word),
+/// which the engine gives an id of its own and the result of the job then tells.
+const NEW_LAYER: &str = "$retouch";
+
 /// How often the fill's share is told, in patches laid, and about how many pixels of a hole a
 /// patch fills (a third of the patch: what the share is reckoned by).
 const TELL_EVERY: u32 = 64;
@@ -62,6 +70,14 @@ const FILL_SHARE: f64 = 0.2;
 const WRITE_SHARE: f64 = 0.85;
 
 // --- Rectangles ------------------------------------------------------------------------------
+
+/// A rectangle that holds no pixel.
+const NOTHING: Rect = Rect {
+    x0: 0,
+    y0: 0,
+    x1: 0,
+    y1: 0,
+};
 
 /// Whether `rect` holds no pixel.
 fn is_empty(rect: Rect) -> bool {
@@ -226,6 +242,15 @@ fn upsampled(plane: &Plane<[f32; 4]>, region: Rect, level: u32, rect: Rect) -> P
 
 // --- Failures --------------------------------------------------------------------------------
 
+/// The failure of `reason`, saying `message`.
+fn failed(reason: &'static str, message: String) -> JobFailure {
+    JobFailure {
+        reason,
+        message,
+        result: None,
+    }
+}
+
 /// A fault of drawing or of the pixel store, as the job's failure: its reason where it is one
 /// that the page knows, else `failed`.
 fn failure(fault: &Fault) -> JobFailure {
@@ -236,6 +261,7 @@ fn failure(fault: &Fault) -> JobFailure {
         .and_then(Value::as_str);
     let reason = match reason {
         Some("missing_pixels") => "missing_pixels",
+        Some("pixels_format") => "pixels_format",
         Some("draw") => "draw",
         Some("missing") => "missing",
         _ => "failed",
@@ -243,13 +269,9 @@ fn failure(fault: &Fault) -> JobFailure {
     failed(reason, fault.message.clone())
 }
 
-/// The failure of `reason`, saying `message`.
-fn failed(reason: &'static str, message: String) -> JobFailure {
-    JobFailure {
-        reason,
-        message,
-        result: None,
-    }
+/// What the stack could not draw for the fill, as its failure.
+fn refused(refusal: ToolRefusal) -> JobFailure {
+    failed(refusal.reason, refusal.message)
 }
 
 /// The failure of a photo with nothing selected to fill.
@@ -287,38 +309,9 @@ fn picture_of(library: &Library, project: &Project, photo: &str) -> Result<(u32,
     Ok(library.picture(&Wanted::any(media, raw))?.still.size())
 }
 
-/// The Retouch layer that the fill writes into (§7.7, no layer chosen): the topmost pixel layer
-/// marked `retouch` below the grade layer, by its place, id and content; none where there is none
-/// (a new one is made).
-fn retouch_of(look: &Look) -> Option<(usize, String, LayerContent)> {
-    let stack = &look.layers;
-    let grade = layers::grade_index(stack).unwrap_or(stack.len());
-    stack[..grade]
-        .iter()
-        .enumerate()
-        .rev()
-        .find(|(_, layer)| matches!(layer.content, LayerContent::Pixel { retouch: true, .. }))
-        .map(|(at, layer)| (at, layer.id.clone(), layer.content.clone()))
-}
-
-/// How many layers of `look` lie below what the fill samples "current and below": those up to
-/// and including its Retouch layer, or those below where a new one goes (§3.11: directly below
-/// the lowest warp below the grade layer, else directly below the grade layer).
-fn below_retouch(look: &Look) -> usize {
-    if let Some((at, _, _)) = retouch_of(look) {
-        return at + 1;
-    }
-    let stack = &look.layers;
-    let grade = layers::grade_index(stack).unwrap_or(stack.len());
-    stack[..grade]
-        .iter()
-        .position(|layer| {
-            matches!(
-                layer.content,
-                LayerContent::Liquify { .. } | LayerContent::Reshape(_)
-            )
-        })
-        .unwrap_or(grade)
+/// The content of the Retouch layer `target`, where it is a layer there is.
+fn content_of(target: &TargetLayer) -> Option<&LayerContent> {
+    target.layer.as_ref().map(|layer| &layer.content)
 }
 
 /// The rectangle of the picture that the tiles of `set` cover (all of it where the set's fill is
@@ -347,24 +340,14 @@ fn tiles_area(set: &TileSet, picture: (u32, u32)) -> Rect {
     area.map_or(NOTHING, |area| common(area, whole(picture)))
 }
 
-/// A rectangle that holds no pixel.
-const NOTHING: Rect = Rect {
-    x0: 0,
-    y0: 0,
-    x1: 0,
-    y1: 0,
-};
-
 /// What the fill reads of the project (§9.5): the photo's current version, its selection and its
 /// Retouch layer, and the hole that the selection makes.
 struct Planned<'p> {
     look: &'p Look,
     version: usize,
     selection: Hash,
-    /// The Retouch layer, by its id and content; none where a new one is made.
-    retouch: Option<(String, LayerContent)>,
-    /// How many layers are composited below what the fill writes.
-    until: usize,
+    /// The Retouch layer as `retouch::write_patch` finds it (none of the page's choosing).
+    target: TargetLayer,
     picture: (u32, u32),
     /// The bounding box of the hole.
     bounds: Rect,
@@ -410,8 +393,7 @@ impl<'p> Planned<'p> {
             look,
             version,
             selection,
-            retouch: retouch_of(look).map(|(_, id, content)| (id, content)),
-            until: below_retouch(look),
+            target: retouch_layer_of(look, None),
             picture,
             bounds,
             area,
@@ -444,8 +426,8 @@ struct Around {
 /// that level's pixels).
 fn read_around(
     planned: &Planned<'_>,
-    read: &mut dyn FnMut(Rect, u32) -> Result<Plane<[f32; 4]>, Fault>,
-) -> Result<Around, Fault> {
+    read: &mut dyn FnMut(Rect, u32) -> Result<Plane<[f32; 4]>, ToolRefusal>,
+) -> Result<Around, ToolRefusal> {
     let (picture, bounds) = (planned.picture, planned.bounds);
     let long = (bounds.x1 - bounds.x0).max(bounds.y1 - bounds.y0).max(1);
     let level = level_for(long);
@@ -477,8 +459,8 @@ fn read_around(
     })
 }
 
-/// What the fill writes: the pixels of a rectangle of the picture as they are to be seen
-/// (opaque), the top left corner of it, and where they are written (255).
+/// What the fill lays into the Retouch layer: the pixels of a rectangle of the picture, the top
+/// left corner of it, and the mask that lays them (the hole, its edge soft).
 struct Patch {
     origin: (i64, i64),
     pixels: Plane<[f32; 4]>,
@@ -486,70 +468,49 @@ struct Patch {
 }
 
 /// The hole of `around` filled (`filled`, at its level) resampled to the picture's pixels and
-/// corrected about its seam (on `gpu`, else on the processor): what is written.
+/// corrected about its seam (on `gpu`, else on the processor): what is laid, by the hole's mask.
 fn corrected(around: &Around, filled: &Plane<[f32; 4]>, gpu: Option<&Arc<Gpu>>) -> Patch {
     let source = upsampled(filled, around.region, around.level, around.rect);
     Patch {
         origin: (around.rect.x0, around.rect.y0),
         pixels: retouch::seam_corrected(gpu, &around.dest, &source, &around.mask),
-        mask: Plane {
-            width: around.mask.width,
-            height: around.mask.height,
-            data: around
-                .mask
-                .data
-                .iter()
-                .map(|value| if *value == 0 { 0 } else { 255 })
-                .collect(),
-        },
+        mask: around.mask.clone(),
     }
 }
 
 /// Whether photo `photo` of `project` is as the fill read it: version `version` current, the
-/// selection `selection`, and the Retouch layer `retouch` (its id and content; or still none).
+/// selection `selection`, and the Retouch layer `target` (its id and content; or still none).
 fn holds(
     project: &Project,
     photo: &str,
     version: usize,
     selection: &Hash,
-    retouch: Option<&(String, LayerContent)>,
+    target: &TargetLayer,
 ) -> bool {
     let Ok((look, now)) = current(project, photo) else {
         return false;
     };
     let selected = look.selection.as_ref().map(|chosen| &chosen.mask);
-    let found = retouch_of(look).map(|(_, id, content)| (id, content));
-    now == version && selected == Some(selection) && found.as_ref() == retouch
+    let found = retouch_layer_of(look, None);
+    now == version
+        && selected == Some(selection)
+        && found.id() == target.id()
+        && content_of(&found) == content_of(target)
 }
 
-/// The id that the model gives the new Retouch layer that `write` adds to photo `photo`: its
-/// operation applied to a copy of `project`, as the transaction will apply it.
-fn made_layer(project: &Project, photo: &str, write: &RetouchWrite) -> Result<String, JobFailure> {
-    let op: Op = serde_json::from_value(write.op.clone())
-        .map_err(|error| failed("refused", error.to_string()))?;
-    let mut trial = project.clone();
-    model_ops::apply(&mut trial, op).map_err(|error| failed("refused", error.to_string()))?;
-    let (look, _) = current(&trial, photo).map_err(|fault| failure(&fault))?;
-    look.layers
-        .iter()
-        .find(|layer| layer.content == write.content)
-        .map(|layer| layer.id.clone())
-        .ok_or_else(|| failed("refused", "the Retouch layer was not made".to_owned()))
-}
-
-/// The outcome of the fill of photo `photo`: `patch` written, its tiles persisted in `store`,
-/// into the Retouch layer (or a new one named `name`), as one change; its check; and the layer it
-/// wrote into.
+/// The outcome of the fill of photo `photo`: `patch` laid, its tiles persisted in `store`, into
+/// the Retouch layer (or a new one named `name`, added as [`NEW_LAYER`]), as one change; its
+/// check; and the layer it laid it into, as its result.
 fn outcome(
-    project: &Project,
     photo: &str,
     planned: &Planned<'_>,
     patch: &Patch,
     store: &Store,
     name: &str,
 ) -> Result<JobOutcome, JobFailure> {
-    let write = retouch::write_patch(
+    let RetouchWrite { layer, mut op, .. } = retouch::write_patch(
         store,
+        photo,
         planned.look,
         None,
         name,
@@ -560,21 +521,20 @@ fn outcome(
         true,
     )
     .map_err(|fault| failure(&fault))?;
-    let layer = write
-        .layer
-        .clone()
-        .map_or_else(|| made_layer(project, photo, &write), Ok)?;
-    let (photo, version, selection, retouch) = (
+    let layer = layer.unwrap_or_else(|| {
+        op["layer"]["id"] = json!(NEW_LAYER);
+        NEW_LAYER.to_owned()
+    });
+    let (photo, version, selection, target) = (
         photo.to_owned(),
         planned.version,
         planned.selection.clone(),
-        planned.retouch.clone(),
+        planned.target.clone(),
     );
-    let check = Box::new(move |project: &Project| {
-        holds(project, &photo, version, &selection, retouch.as_ref())
-    });
+    let check =
+        Box::new(move |project: &Project| holds(project, &photo, version, &selection, &target));
     Ok(JobOutcome {
-        changes: vec![write.op],
+        changes: vec![op],
         check,
         result: json!({ "layer": layer }),
         unrecorded: false,
@@ -620,11 +580,18 @@ pub fn run(
                 photo,
                 look: planned.look,
             };
-            read_around(&planned, &mut |rect, level| {
-                stack::composite_until(&mut stack, planned.until, rect, level)
-            })
+            Ok(read_around(&planned, &mut |rect, level| {
+                sampled_in(
+                    &mut stack,
+                    Sample::CurrentAndBelow,
+                    &planned.target,
+                    rect,
+                    level,
+                )
+            }))
         })
-        .map_err(|fault| failure(&fault))?;
+        .map_err(|fault| failure(&fault))?
+        .map_err(refused)?;
     (context.progress)("fill", FILL_SHARE);
     let hole = around.hole.data.iter().filter(|value| **value != 0).count();
     let hole = u32::try_from(hole).unwrap_or(u32::MAX);
@@ -656,14 +623,7 @@ pub fn run(
         .clone()
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| RETOUCH_NAME.to_owned());
-    outcome(
-        &project,
-        photo,
-        &planned,
-        &patch,
-        parts.pixels.as_ref(),
-        &name,
-    )
+    outcome(photo, &planned, &patch, parts.pixels.as_ref(), &name)
 }
 
 #[cfg(test)]
@@ -675,6 +635,7 @@ mod tests {
     //! | `FLAT` | a pixel of a flat picture filled from it, through the processor's Poisson pass | 1e-3 |
 
     use columbina_model::layers::{Affine, Layer, Selection, GRADE_LAYER};
+    use columbina_model::ops::{self as model_ops, Op};
     use columbina_model::{Media, Photo};
     use columbina_pixels::Format;
 
@@ -739,19 +700,34 @@ mod tests {
         }
     }
 
-    /// The picture read flat, at any level.
-    fn flat(rect: Rect, _level: u32) -> Result<Plane<[f32; 4]>, Fault> {
-        let (width, height) = size_of(rect);
-        Ok(Plane::new(width, height, [0.25, 0.5, 0.75, 1.0]))
+    /// What reads the picture flat, at any level.
+    fn flat() -> impl FnMut(Rect, u32) -> Result<Plane<[f32; 4]>, ToolRefusal> {
+        |rect, _| {
+            let (width, height) = size_of(rect);
+            Ok(Plane::new(width, height, [0.25, 0.5, 0.75, 1.0]))
+        }
     }
 
     /// The outcome of the fill of `project`'s photo `p1`, its picture read flat.
     fn filled_outcome(project: &Project, store: &Store) -> JobOutcome {
         let planned = Planned::of(project, "p1", store, PICTURE).unwrap();
-        let around = read_around(&planned, &mut flat).unwrap();
+        let around = read_around(&planned, &mut flat()).unwrap();
         let filled = inpainted(&around, &|| false).unwrap();
         let patch = corrected(&around, &filled, None);
-        outcome(project, "p1", &planned, &patch, store, "Retouch").unwrap()
+        outcome("p1", &planned, &patch, store, "Retouch").unwrap()
+    }
+
+    /// `project` with the change of the fill `made` applied by the model, its new layer given an
+    /// id as the engine gives one to a `$` name.
+    fn applied(project: &Project, made: &JobOutcome) -> Project {
+        let mut change = made.changes[0].clone();
+        if change["layer"]["id"] == json!(NEW_LAYER) {
+            change["layer"]["id"] = json!("");
+        }
+        let op: Op = serde_json::from_value(change).unwrap();
+        let mut applied = project.clone();
+        model_ops::apply(&mut applied, op).unwrap();
+        applied
     }
 
     #[test]
@@ -772,10 +748,7 @@ mod tests {
             mask: Hash("12".repeat(32)),
         });
         assert!(!(made.check)(&reselected));
-        let op: Op = serde_json::from_value(made.changes[0].clone()).unwrap();
-        let mut applied = project.clone();
-        model_ops::apply(&mut applied, op).unwrap();
-        assert!(!(made.check)(&applied));
+        assert!(!(made.check)(&applied(&project, &made)));
     }
 
     #[test]
@@ -794,23 +767,21 @@ mod tests {
             &selection,
         ));
         let planned = Planned::of(&project, "p1", &store, PICTURE).unwrap();
-        assert_eq!(planned.until, 0);
-        assert_eq!(planned.retouch, None);
+        assert_eq!(planned.target.layer, None);
+        assert_eq!(planned.target.index, 0);
         let made = filled_outcome(&project, &store);
-        let op: Op = serde_json::from_value(made.changes[0].clone()).unwrap();
-        let mut applied = project.clone();
-        model_ops::apply(&mut applied, op).unwrap();
-        let stack = &applied.photos[0].current().unwrap().layers;
+        assert_eq!(made.result, json!({ "layer": NEW_LAYER }));
+        let after = applied(&project, &made);
+        let stack = &after.photos[0].current().unwrap().layers;
         assert!(
             matches!(stack[0].content, LayerContent::Pixel { retouch: true, .. }),
             "{stack:?}"
         );
         assert_eq!(stack[1].id, "y1");
-        assert_eq!(made.result, json!({ "layer": stack[0].id }));
     }
 
     #[test]
-    fn the_fill_writes_into_the_topmost_retouch_layer_below_the_grade_layer() {
+    fn the_fill_lays_into_the_topmost_retouch_layer_below_the_grade_layer() {
         let store = Store::in_memory();
         let selection = selection_of(&store, [20.0, 16.0, 8.0, 8.0]);
         let pixel = |retouch: bool| LayerContent::Pixel {
@@ -819,7 +790,7 @@ mod tests {
             retouch,
             generated: false,
         };
-        let look = look_of(
+        let project = project_with(look_of(
             vec![
                 layer("y1", pixel(true)),
                 layer("y2", pixel(false)),
@@ -827,10 +798,10 @@ mod tests {
                 layer("y3", pixel(true)),
             ],
             &selection,
-        );
-        assert_eq!(below_retouch(&look), 1);
-        let (at, id, _) = retouch_of(&look).unwrap();
-        assert_eq!((at, id.as_str()), (0, "y1"));
+        ));
+        let planned = Planned::of(&project, "p1", &store, PICTURE).unwrap();
+        assert_eq!(planned.target.id(), Some("y1"));
+        assert_eq!(planned.target.index, 0);
     }
 
     #[test]
@@ -854,7 +825,7 @@ mod tests {
     }
 
     #[test]
-    fn a_flat_picture_is_filled_flat_and_written_only_in_the_hole() {
+    fn a_flat_picture_is_filled_flat_and_laid_only_in_the_hole() {
         let store = Store::in_memory();
         let selection = selection_of(&store, [20.0, 16.0, 8.0, 8.0]);
         let project = project_with(look_of(
@@ -862,27 +833,21 @@ mod tests {
             &selection,
         ));
         let planned = Planned::of(&project, "p1", &store, PICTURE).unwrap();
-        let around = read_around(&planned, &mut flat).unwrap();
+        let around = read_around(&planned, &mut flat()).unwrap();
         assert_eq!(around.level, 0);
         let filled = inpainted(&around, &|| false).unwrap();
         let patch = corrected(&around, &filled, None);
-        let mut written_pixels = 0;
-        for ((pixel, written), hole) in patch
-            .pixels
-            .data
-            .iter()
-            .zip(&patch.mask.data)
-            .zip(&around.mask.data)
-        {
-            assert_eq!(*written == 255, *hole > 0);
-            if *written == 255 {
-                written_pixels += 1;
+        assert_eq!(patch.mask, around.mask);
+        let mut laid = 0;
+        for (pixel, share) in patch.pixels.data.iter().zip(&patch.mask.data) {
+            if *share > 0 {
+                laid += 1;
                 for (got, want) in pixel.iter().zip([0.25, 0.5, 0.75, 1.0]) {
                     assert!((got - want).abs() < FLAT, "{pixel:?}");
                 }
             }
         }
-        assert!(written_pixels >= 64, "{written_pixels}");
+        assert!(laid >= 64, "{laid}");
     }
 
     #[test]

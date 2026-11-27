@@ -5,15 +5,16 @@
 //! # The healing brush
 //!
 //! Alt+click sets the source point. A stroke lays round dabs of the tool's size along the
-//! pointer (§7.9a's spacing and smoothing), their edges soft by its hardness; the union of them
-//! is the stroke's mask M. While it is drawn, the pixels of the source shifted by the stroke's
-//! offset Δ (the destination less the source, in whole pixels) are shown inside M through a
-//! pending look of the Retouch layer. On up, off the monitor's thread (`Commit::finish`), D (the
-//! destination) and S (the source shifted by Δ) are sampled as the tool samples (§9.1); S is
-//! corrected by g, harmonic inside M and D − S on its edge (`retouch::seam_corrected`, on the
-//! card that the commit captured, on the processor where that fails); the result is laid into D
-//! by M's soft edge and written, opaque, into the Retouch layer: one `set_layer`, or the
-//! `add_layer` of a new Retouch layer placed below the lowest warp (§3.11), one step.
+//! pointer, placed and shaped by the brush engine (`stroke::Dabber` and `stroke::coverage`,
+//! §7.9a), their edges soft by its hardness; the union of them is the stroke's mask M. While it is
+//! drawn, the pixels of the source shifted by the stroke's offset Δ (the destination less the
+//! source, in whole pixels) are shown inside M through a pending look of the Retouch layer. On
+//! up, off the monitor's thread (`Commit::finish`), D (the destination) and S (the source shifted
+//! by Δ) are sampled as the tool samples (§9.1, `sample::sampled_in`); S is corrected by g,
+//! harmonic inside M and D − S on its edge (`retouch::seam_corrected`, on the card that the
+//! commit captured, on the processor where that fails), and laid into the Retouch layer by M's
+//! soft edge (`retouch::write_patch`): one `set_layer`, or the `add_layer` of a new Retouch layer
+//! placed below the lowest warp (§3.11), one step.
 //!
 //! Aligned, Δ is set by the first stroke after an Alt+click and kept for every stroke after it,
 //! so that the source follows the brush; not aligned, each stroke samples from the source point
@@ -21,17 +22,16 @@
 //!
 //! # What the retouching tools share
 //!
-//! - [`Target`]: the Retouch layer of §7.7 (the layer that the page chose where it is an
-//!   unlocked pixel layer, else the topmost pixel layer marked `retouch` below the grade layer),
-//!   or the new one that the first stroke makes, as `retouch::write_patch` finds or plans it.
-//! - [`Pixels`]: what the tools sample (§9.1): "current and below" (the zone-L composite of the
-//!   background and the layers up to and including the Retouch layer), the Retouch layer alone,
-//!   or zone L whole; [`Stacked`] reads them through `stack::composite_until`.
-//! - [`Path`] and [`Coverage`]: the dabs of a stroke and what they cover.
-//! - [`Patch`], [`Healing`] and [`commit`]: what a stroke writes, the Laplace correction, and the
-//!   commit, whose work reads the project again off the monitor's thread, so that a stroke that
-//!   follows one still being committed lays its pixels over it; a stroke is refused as stale only
-//!   where its version, or its Retouch layer, changed between that reading and the transaction.
+//! - The Retouch layer of §7.7 as `target::retouch_layer_of` finds it (the one that
+//!   `retouch::write_patch` writes into), and what the tools read of the picture about it:
+//!   [`Pixels`], which [`Stacked`] answers through `sample::sampled_in` ("current and below",
+//!   the Retouch layer alone, or zone L whole).
+//! - [`Coverage`]: what the dabs of a stroke cover, by their union or by their flow.
+//! - [`Patch`], [`Healing`] and [`commit`]: what a stroke lays into the Retouch layer, the
+//!   Laplace correction, and the commit, whose work reads the project again off the monitor's
+//!   thread, so that a stroke that follows one still being committed lays its pixels over it; a
+//!   stroke is refused as stale only where its version, or its Retouch layer, changed between that
+//!   reading and the transaction.
 //! - [`with_write`] and [`Staged`]: the pending look of a stroke and what it stages (§5.3).
 
 use std::collections::BTreeMap;
@@ -40,19 +40,22 @@ use std::time::{Duration, Instant};
 
 use columbina_compose::Gpu;
 use columbina_model::grade::Composite;
-use columbina_model::layers::{self, Hash, Layer, LayerContent, GRADE_LAYER};
+use columbina_model::layers::{Hash, Layer, LayerContent, GRADE_LAYER};
 use columbina_model::{Look, Project};
 use columbina_pixels::{Digest, PixelsError, Plane, Rect, Store};
 use columbina_view::{Button, Cursor, PointerKind};
 use serde_json::Value;
 
+use super::sample::{sampled_in, Sample};
+use super::stroke::{coverage, Dabber};
+use super::target::{planned_retouch, retouch_layer_of, TargetLayer};
 use super::{
     Action, Changed, Commit, Paint, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec,
 };
 use crate::photo::draw;
 use crate::photo::jobs::EngineParts;
 use crate::photo::retouch::{self, RetouchWrite};
-use crate::photo::stack::{self, StackParts};
+use crate::photo::stack::StackParts;
 use crate::photo::still::Wanted;
 use crate::photo::Library;
 use crate::rpc::Fault;
@@ -79,8 +82,8 @@ pub(super) const PREVIEW_EVERY: Duration = Duration::from_millis(16);
 
 /// The spacing of the dabs, of the brush's size, and the smoothing of the points of a stroke
 /// (§7.9a, as the brush has them).
-pub(super) const SPACING: f64 = 0.25;
-pub(super) const SMOOTHING: f64 = 0.1;
+const SPACING: f64 = 0.25;
+const SMOOTHING: f64 = 0.1;
 
 /// The least and the most that a brush is across, in picture pixels (§7.7's `size`).
 pub(super) const SIZES: (f64, f64) = (1.0, 5000.0);
@@ -157,6 +160,16 @@ pub(super) fn word(
         .ok_or_else(|| bad_option(key))
 }
 
+/// The option `sample` of `options` (§7.7: `current_and_below`, `current` or `all`), where it is
+/// given.
+///
+/// # Errors
+/// It is given and is none of them (`options`).
+pub(super) fn sample_of(options: &Value) -> Result<Option<Sample>, ToolRefusal> {
+    let given = word(options, "sample", &["current_and_below", "current", "all"])?;
+    Ok(given.and_then(Sample::named))
+}
+
 /// Refuse a binding that asks a retouching tool to paint a mask: they paint the pixels of the
 /// Retouch layer (§7.7).
 ///
@@ -182,33 +195,6 @@ pub(super) fn name_of(spec: &ToolSpec) -> String {
         .unwrap_or_else(|| RETOUCH_NAME.to_owned())
 }
 
-/// What a retouching tool samples (§9.1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Sample {
-    /// The zone-L composite of the background and the layers up to and including the Retouch
-    /// layer (the grade layer, and the layers above the Retouch layer, left out).
-    CurrentAndBelow,
-    /// The Retouch layer alone.
-    Current,
-    /// The composite of zone L whole.
-    All,
-}
-
-impl Sample {
-    /// The option `sample` of `options`, where it is given.
-    ///
-    /// # Errors
-    /// It is not one of `current_and_below`, `current` and `all` (`options`).
-    pub(super) fn of(options: &Value) -> Result<Option<Sample>, ToolRefusal> {
-        let given = word(options, "sample", &["current_and_below", "current", "all"])?;
-        Ok(given.map(|word| match word {
-            "current" => Sample::Current,
-            "all" => Sample::All,
-            _ => Sample::CurrentAndBelow,
-        }))
-    }
-}
-
 // --- Refusals and faults --------------------------------------------------------------------
 
 /// A fault of drawing or of the pixel store, as a tool's refusal: its reason where it is one
@@ -221,6 +207,7 @@ pub(super) fn refusal(fault: &Fault) -> ToolRefusal {
         .and_then(Value::as_str);
     let reason = match reason {
         Some("missing_pixels") => "missing_pixels",
+        Some("pixels_format") => "pixels_format",
         Some("pixels") => "pixels",
         Some("draw") => "draw",
         Some("missing") => "missing",
@@ -232,13 +219,12 @@ pub(super) fn refusal(fault: &Fault) -> ToolRefusal {
     }
 }
 
-/// What the pixel store could not do, as a fault (`-32002`, `pixels`).
-pub(super) fn pixels_fault(error: &PixelsError) -> Fault {
-    Fault::new(
-        crate::rpc::CANNOT_READ,
-        format!("the pixels of the photo cannot be read or written: {error}"),
-    )
-    .with_data(serde_json::json!({ "reason": "pixels" }))
+/// What the pixel store could not do, as a tool's refusal (`pixels`).
+pub(super) fn pixels_refusal(error: &PixelsError) -> ToolRefusal {
+    ToolRefusal {
+        reason: "pixels",
+        message: format!("the pixels of the photo cannot be read or written: {error}"),
+    }
 }
 
 /// The refusal of a stroke whose photo changed under it (§7.6 step 3: `stale`).
@@ -317,11 +303,6 @@ pub(super) fn single(value: f64) -> f32 {
 )]
 pub(super) fn byte(share: f32) -> u8 {
     (share.clamp(0.0, 1.0) * 255.0).round() as u8
-}
-
-/// A byte of a mask as a share from 0 to 1.
-pub(super) fn share(value: u8) -> f32 {
-    f32::from(value) / 255.0
 }
 
 /// The offset from `from` to `to` in whole pixels.
@@ -486,76 +467,32 @@ pub(super) struct Dab {
     pub(super) radius: f64,
 }
 
-/// Where a stroke lays its dabs (§7.9a): the points it is given smoothed by an exponential
-/// moving average of weight `1 − smoothing` each, a dab every `spacing · size` pixels (half a
-/// pixel at least) along the line through them, the first at the down.
+/// The dabs of a stroke (§7.9a), placed by the brush engine (`stroke::Dabber`): its points
+/// smoothed, a dab every [`SPACING`] of the brush's size along them, the first at the down, each
+/// of the brush's radius.
 #[derive(Clone, Debug)]
-pub(super) struct Path {
-    /// The last point, smoothed.
-    at: [f64; 2],
+pub(super) struct Dabs {
+    dabber: Dabber,
     radius: f64,
-    step: f64,
-    smoothing: f64,
-    /// How far the stroke has gone since its last dab.
-    since: f64,
 }
 
-impl Path {
-    /// The path of a stroke begun at `at` by a brush of `size` pixels across, and its first dab.
-    pub(super) fn start(at: [f64; 2], size: f64, spacing: f64, smoothing: f64) -> (Path, Dab) {
-        let radius = 0.5 * size;
-        let path = Path {
-            at,
-            radius,
-            step: (spacing * size).max(0.5),
-            smoothing: smoothing.clamp(0.0, 0.99),
-            since: 0.0,
-        };
-        (path, Dab { centre: at, radius })
+impl Dabs {
+    /// The dabs of a stroke of a brush `size` pixels across.
+    pub(super) fn new(size: f64) -> Dabs {
+        Dabs {
+            dabber: Dabber::new(SPACING * size, SMOOTHING),
+            radius: 0.5 * size,
+        }
     }
 
-    /// The dabs that the stroke lays as it goes on to `point`.
+    /// The dabs that the stroke lays as it goes on to `point` (of the first point, one at it).
     pub(super) fn to(&mut self, point: [f64; 2]) -> Vec<Dab> {
-        let weight = 1.0 - self.smoothing;
-        let next = [
-            self.at[0] + weight * (point[0] - self.at[0]),
-            self.at[1] + weight * (point[1] - self.at[1]),
-        ];
-        let length = (next[0] - self.at[0]).hypot(next[1] - self.at[1]);
-        let mut dabs = vec![];
-        let mut travelled = 0.0;
-        while self.since + (length - travelled) >= self.step {
-            travelled += self.step - self.since;
-            self.since = 0.0;
-            let along = travelled / length;
-            dabs.push(Dab {
-                centre: [
-                    self.at[0] + along * (next[0] - self.at[0]),
-                    self.at[1] + along * (next[1] - self.at[1]),
-                ],
-                radius: self.radius,
-            });
-        }
-        if length.is_finite() {
-            self.since += length - travelled;
-            self.at = next;
-        }
-        dabs
-    }
-}
-
-/// The coverage of a dab of radius `radius` at `distance` from its centre (§7.9a): 1 within
-/// `hardness · radius`, falling by a smoothstep to 0 at `radius`, 0 beyond.
-#[must_use]
-pub(super) fn falloff(distance: f64, radius: f64, hardness: f64) -> f64 {
-    let inner = hardness.clamp(0.0, 1.0) * radius;
-    if distance <= inner {
-        1.0
-    } else if distance >= radius {
-        0.0
-    } else {
-        let t = (distance - radius) / (inner - radius);
-        t * t * (3.0 - 2.0 * t)
+        let radius = self.radius;
+        self.dabber
+            .add(point, 1.0)
+            .into_iter()
+            .map(|(centre, _)| Dab { centre, radius })
+            .collect()
     }
 }
 
@@ -577,9 +514,9 @@ pub(super) struct Coverage {
 }
 
 impl Coverage {
-    /// `dab` laid in by `lay`, its edge soft by `hardness`, sampled at the centres of the
-    /// pixels of a picture of `picture` pixels: the rectangle of it that the dab reached, none
-    /// where it lies beyond it.
+    /// `dab` laid in by `lay`, its edge soft by `hardness` (`stroke::coverage`: 1 within
+    /// `hardness · r`, a smoothstep to 0 at r), sampled at the centres of the pixels of a picture
+    /// of `picture` pixels: the rectangle of it that the dab reached, none where it lies beyond.
     pub(super) fn lay(
         &mut self,
         dab: Dab,
@@ -606,7 +543,7 @@ impl Coverage {
                 for x in part.x0..part.x1 {
                     let distance =
                         (float(x) + 0.5 - dab.centre[0]).hypot(float(y) + 0.5 - dab.centre[1]);
-                    let covered = single(falloff(distance, dab.radius, hardness));
+                    let covered = single(coverage(distance, dab.radius, hardness));
                     if covered <= 0.0 {
                         continue;
                     }
@@ -660,99 +597,7 @@ impl Coverage {
     }
 }
 
-// --- The Retouch layer -----------------------------------------------------------------------
-
-/// The Retouch layer of a stroke (§7.7) in the stack as it is: a layer there, by its id and its
-/// place; or the new one that the stroke makes, by the place it would be put at (§3.11).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Target {
-    Layer { id: String, index: usize },
-    New { index: usize },
-}
-
-impl Target {
-    /// The Retouch layer of `look` as §7.7 finds it, where the page chose the layer `chosen`
-    /// (`photo.tool`'s `layer`): that layer where it is an unlocked pixel layer; else the topmost
-    /// pixel layer marked `retouch` below the grade layer; else a new one, directly below the
-    /// lowest warp below the grade layer, or directly below the grade layer where there is none.
-    #[must_use]
-    pub(super) fn of(look: &Look, chosen: Option<&str>) -> Target {
-        let stack = &look.layers;
-        let picked = chosen
-            .and_then(|id| layers::find(stack, id))
-            .filter(|(_, layer)| {
-                matches!(layer.content, LayerContent::Pixel { .. }) && !layer.locked
-            });
-        if let Some((index, layer)) = picked {
-            return Target::Layer {
-                id: layer.id.clone(),
-                index,
-            };
-        }
-        let grade = layers::grade_index(stack).unwrap_or(stack.len());
-        let below_grade = &stack[..grade];
-        let marked = below_grade
-            .iter()
-            .rposition(|layer| matches!(layer.content, LayerContent::Pixel { retouch: true, .. }));
-        if let Some(index) = marked {
-            return Target::Layer {
-                id: below_grade[index].id.clone(),
-                index,
-            };
-        }
-        Target::New {
-            index: placed(stack),
-        }
-    }
-
-    /// How many layers of the stack lie below what is sampled "current and below": the layers
-    /// up to and including the Retouch layer, or those below where the new one goes.
-    fn below(&self) -> usize {
-        match self {
-            Target::Layer { index, .. } => index + 1,
-            Target::New { index } => *index,
-        }
-    }
-
-    /// Whether it is the layer that `other` is: of the same id, or both new.
-    fn same(&self, other: &Target) -> bool {
-        match (self, other) {
-            (Target::Layer { id, .. }, Target::Layer { id: theirs, .. }) => id == theirs,
-            (Target::New { .. }, Target::New { .. }) => true,
-            _ => false,
-        }
-    }
-}
-
-/// Whether a content warps what is below it: a liquify or a reshape layer.
-fn is_warp(content: &LayerContent) -> bool {
-    matches!(
-        content,
-        LayerContent::Liquify { .. } | LayerContent::Reshape(_)
-    )
-}
-
-/// Where a new Retouch layer goes in `stack` (§3.11): directly below the lowest warp layer below
-/// the grade layer, else directly below the grade layer (at 0 of an empty stack).
-fn placed(stack: &[Layer]) -> usize {
-    let grade = layers::grade_index(stack).unwrap_or(stack.len());
-    stack[..grade]
-        .iter()
-        .position(|layer| is_warp(&layer.content))
-        .unwrap_or(grade)
-}
-
-/// The layers of `look` that `sample` composites over the background for `target`: those of
-/// `look.layers[..until]` (`stack::composite_until` leaves the grade layer out); none where it
-/// is the Retouch layer alone.
-fn until(look: &Look, target: &Target, sample: Sample) -> Option<usize> {
-    let below = target.below();
-    match sample {
-        Sample::CurrentAndBelow => Some(below),
-        Sample::Current => None,
-        Sample::All => Some(below.max(layers::grade_index(&look.layers).unwrap_or(0))),
-    }
-}
+// --- The pending look ------------------------------------------------------------------------
 
 /// A layer of `content` with nothing else set: no mask, opaque, Normal, shown, not locked.
 fn plain_layer(id: &str, name: &str, content: LayerContent) -> Layer {
@@ -769,8 +614,9 @@ fn plain_layer(id: &str, name: &str, content: LayerContent) -> Layer {
 }
 
 /// `look` with the content of its Retouch layer as `write` made it: that layer's own replaced;
-/// or a new layer `name` (of the id [`PENDING_LAYER`], in no step) put where §3.11 puts it, the
-/// grade layer made above it where the stack was empty. What a stroke shows while it is drawn.
+/// or a new layer `name` (of the id [`PENDING_LAYER`], in no step) put where §3.11 puts it
+/// (`target::planned_retouch`), the grade layer made above it where the stack was empty. What a
+/// stroke shows while it is drawn; its next update finds that new layer as its Retouch layer.
 #[must_use]
 pub(super) fn with_write(look: &Look, write: &RetouchWrite, name: &str) -> Look {
     let mut look = look.clone();
@@ -784,7 +630,7 @@ pub(super) fn with_write(look: &Look, write: &RetouchWrite, name: &str) -> Look 
         look.layers
             .push(plain_layer(GRADE_LAYER, "", LayerContent::Grade));
     }
-    let at = placed(&look.layers);
+    let at = planned_retouch(&look.layers);
     look.layers
         .insert(at, plain_layer(PENDING_LAYER, name, write.content.clone()));
     look
@@ -866,13 +712,13 @@ pub(super) trait Pixels {
     ///
     /// # Errors
     /// They cannot be drawn or read.
-    fn level(&mut self, rect: Rect, level: u32) -> Result<Plane<[f32; 4]>, Fault>;
+    fn level(&mut self, rect: Rect, level: u32) -> Result<Plane<[f32; 4]>, ToolRefusal>;
 
     /// The pixels of `rect` of the picture itself.
     ///
     /// # Errors
     /// They cannot be drawn or read.
-    fn at(&mut self, rect: Rect) -> Result<Plane<[f32; 4]>, Fault> {
+    fn at(&mut self, rect: Rect) -> Result<Plane<[f32; 4]>, ToolRefusal> {
         self.level(rect, 0)
     }
 
@@ -881,7 +727,7 @@ pub(super) trait Pixels {
     ///
     /// # Errors
     /// They cannot be drawn or read.
-    fn shifted(&mut self, rect: Rect, offset: (i64, i64)) -> Result<Plane<[f32; 4]>, Fault> {
+    fn shifted(&mut self, rect: Rect, offset: (i64, i64)) -> Result<Plane<[f32; 4]>, ToolRefusal> {
         let read = held(moved(rect, (-offset.0, -offset.1)), self.picture());
         let plane = self.at(read)?;
         Ok(columbina_retouch::heal::shifted(
@@ -897,12 +743,11 @@ pub(super) trait Pixels {
     }
 }
 
-/// The pixels of a version's stack as a retouching tool samples them (§9.1):
-/// `stack::composite_until` of the layers up to and including its Retouch layer, or of zone L
-/// whole; or that layer alone (`stack::apply_layers` over nothing; nothing of a new one).
+/// The pixels of a version's stack as a retouching tool samples them about its Retouch layer
+/// `target` (§9.1, `sample::sampled_in`).
 pub(super) struct Stacked<'s, 'p> {
     pub(super) parts: &'s mut StackParts<'p>,
-    pub(super) target: &'s Target,
+    pub(super) target: &'s TargetLayer,
     pub(super) sample: Sample,
     pub(super) picture: (u32, u32),
 }
@@ -912,22 +757,8 @@ impl Pixels for Stacked<'_, '_> {
         self.picture
     }
 
-    fn level(&mut self, rect: Rect, level: u32) -> Result<Plane<[f32; 4]>, Fault> {
-        let look: &Look = self.parts.look;
-        if let Some(count) = until(look, self.target, self.sample) {
-            return stack::composite_until(self.parts, count, rect, level);
-        }
-        let (width, height) = size_of(rect);
-        let nothing = Plane::new(width, height, [0.0_f32; 4]);
-        let alone = match self.target {
-            Target::Layer { index, .. } => look.layers.get(*index),
-            Target::New { .. } => None,
-        };
-        if let Some(layer) = alone {
-            stack::apply_layers(self.parts, nothing, &[layer], rect, level)
-        } else {
-            Ok(nothing)
-        }
+    fn level(&mut self, rect: Rect, level: u32) -> Result<Plane<[f32; 4]>, ToolRefusal> {
+        sampled_in(self.parts, self.sample, self.target, rect, level)
     }
 }
 
@@ -960,9 +791,10 @@ pub(super) fn picture_of(
 
 // --- What is written -------------------------------------------------------------------------
 
-/// What a retouching stroke writes into the Retouch layer (§9.1): the pixels of a rectangle of
-/// the picture as they are to be seen (premultiplied linear Rec.2020, opaque where written), the
-/// top left corner of that rectangle, and where they are written (255; 0 keeps the layer's own).
+/// What a retouching stroke lays into the Retouch layer (§9.1): the pixels of a rectangle of the
+/// picture (premultiplied linear Rec.2020), the top left corner of that rectangle, and the mask
+/// that lays them (`retouch::write_patch`: each pixel of the layer moved toward the patch's by the
+/// mask over 255; 0 keeps the layer's own).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Patch {
     pub(super) origin: (i64, i64),
@@ -970,39 +802,7 @@ pub(super) struct Patch {
     pub(super) mask: Plane<u8>,
 }
 
-/// `dest` with `source` laid over it by `weight` (0 to 1) at each pixel: `source` itself where
-/// the weight is 1, `dest` itself where it is 0.
-#[must_use]
-pub(super) fn mixed(
-    dest: &Plane<[f32; 4]>,
-    source: &Plane<[f32; 4]>,
-    weight: &Plane<f32>,
-) -> Plane<[f32; 4]> {
-    let data = dest
-        .data
-        .iter()
-        .zip(&source.data)
-        .zip(&weight.data)
-        .map(|((under, over), &by)| {
-            if by <= 0.0 {
-                *under
-            } else if by >= 1.0 {
-                *over
-            } else {
-                std::array::from_fn(|channel| {
-                    under[channel] + by * (over[channel] - under[channel])
-                })
-            }
-        })
-        .collect();
-    Plane {
-        width: dest.width,
-        height: dest.height,
-        data,
-    }
-}
-
-/// Where a patch is written: 255 where `mask` is not 0, else 0.
+/// Where a patch is laid wholly: 255 where `mask` is not 0, else 0.
 #[must_use]
 pub(super) fn written(mask: &Plane<u8>) -> Plane<u8> {
     Plane {
@@ -1013,16 +813,6 @@ pub(super) fn written(mask: &Plane<u8>) -> Plane<u8> {
             .iter()
             .map(|value| if *value == 0 { 0 } else { 255 })
             .collect(),
-    }
-}
-
-/// A mask as shares from 0 to 1.
-#[must_use]
-pub(super) fn shares(mask: &Plane<u8>) -> Plane<f32> {
-    Plane {
-        width: mask.width,
-        height: mask.height,
-        data: mask.data.iter().map(|value| share(*value)).collect(),
     }
 }
 
@@ -1046,7 +836,7 @@ impl Healing {
         rect: Rect,
         mask: Plane<u8>,
         offset: (i64, i64),
-    ) -> Result<Healing, Fault> {
+    ) -> Result<Healing, ToolRefusal> {
         let dest = pixels.at(rect)?;
         let source = pixels.shifted(rect, offset)?;
         Ok(Healing {
@@ -1057,24 +847,24 @@ impl Healing {
         })
     }
 
-    /// S corrected by g (harmonic in M, D − S on its edge) and laid into D by M's soft edge,
-    /// written where M is: what the stroke leaves (§9.2). On `gpu`, else on the processor.
+    /// S corrected by g (harmonic in M, D − S on its edge: D itself outside M), laid by M's soft
+    /// edge: what the stroke leaves (§9.2). On `gpu`, else on the processor.
     #[must_use]
-    pub(super) fn healed(&self, gpu: Option<&Arc<Gpu>>) -> Patch {
+    pub(super) fn healed(self, gpu: Option<&Arc<Gpu>>) -> Patch {
         Patch {
             origin: (self.rect.x0, self.rect.y0),
             pixels: retouch::seam_corrected(gpu, &self.dest, &self.source, &self.mask),
-            mask: written(&self.mask),
+            mask: self.mask,
         }
     }
 
-    /// S laid into D by M, uncorrected: what a stroke shows while it is drawn.
+    /// S laid by M, uncorrected: what a stroke shows while it is drawn.
     #[must_use]
-    pub(super) fn previewed(&self) -> Patch {
+    pub(super) fn previewed(self) -> Patch {
         Patch {
             origin: (self.rect.x0, self.rect.y0),
-            pixels: mixed(&self.dest, &self.source, &shares(&self.mask)),
-            mask: written(&self.mask),
+            pixels: self.source,
+            mask: self.mask,
         }
     }
 }
@@ -1087,28 +877,22 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// What the work of a commit read of the photo, which its check holds the project to (§7.6 step
-/// 3): the version current, which layer was the Retouch layer, and that layer's content.
+/// 3): the version current, the Retouch layer (by its id; none for a new one), and its content.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Read {
     version: usize,
-    target: Target,
+    layer: Option<String>,
     content: Option<LayerContent>,
 }
 
 impl Read {
-    /// What is read of `look`, version `version`, whose Retouch layer is `target`.
+    /// What is read of a version `version` whose Retouch layer is `target`.
     #[must_use]
-    pub(super) fn of(look: &Look, version: usize, target: &Target) -> Read {
-        let content = match target {
-            Target::Layer { id, .. } => {
-                layers::find(&look.layers, id).map(|(_, layer)| layer.content.clone())
-            }
-            Target::New { .. } => None,
-        };
+    pub(super) fn of(target: &TargetLayer, version: usize) -> Read {
         Read {
             version,
-            target: target.clone(),
-            content,
+            layer: target.id().map(str::to_owned),
+            content: target.layer.as_ref().map(|layer| layer.content.clone()),
         }
     }
 
@@ -1119,10 +903,7 @@ impl Read {
         let Ok((look, version)) = current(project, photo) else {
             return false;
         };
-        let target = Target::of(look, chosen);
-        version == self.version
-            && target.same(&self.target)
-            && Read::of(look, version, &target).content == self.content
+        Read::of(&retouch_layer_of(look, chosen), version) == *self
     }
 }
 
@@ -1145,14 +926,14 @@ pub(super) struct Job {
 
 /// The commit of a stroke (§7.6 step 3). Its work, on a blocking task, reads the project as it
 /// is then (so that a stroke lays its pixels over one committed before it), `read` samples what
-/// the stroke needs through the prober's drawer, `make` makes what is written of it (on the
-/// processor, or on the card it is given), and that is written into the Retouch layer, its tiles
+/// the stroke needs through the prober's drawer, `make` makes what is laid of it (on the
+/// processor, or on the card it is given), and that is laid into the Retouch layer, its tiles
 /// persisted: one `set_layer` or `add_layer`, one step. Its check holds the project to what the
 /// work read; `staged` is what the stroke's preview staged.
 pub(super) fn commit<T: Send + 'static>(
     job: Job,
     staged: Vec<Digest>,
-    read: impl FnOnce(&mut dyn Pixels) -> Result<T, Fault> + Send + 'static,
+    read: impl FnOnce(&mut dyn Pixels) -> Result<T, ToolRefusal> + Send + 'static,
     make: impl FnOnce(T, Option<&Arc<Gpu>>) -> Result<Patch, ToolRefusal> + Send + 'static,
 ) -> Commit {
     let reading = Reading::default();
@@ -1176,7 +957,7 @@ fn finished<T>(
     parts: &EngineParts,
     job: &Job,
     reading: &Reading,
-    read: impl FnOnce(&mut dyn Pixels) -> Result<T, Fault>,
+    read: impl FnOnce(&mut dyn Pixels) -> Result<T, ToolRefusal>,
     make: impl FnOnce(T, Option<&Arc<Gpu>>) -> Result<Patch, ToolRefusal>,
 ) -> Result<Vec<Value>, ToolRefusal> {
     let project = parts.state.blocking_lock().snapshot();
@@ -1184,8 +965,8 @@ fn finished<T>(
     if version != job.version {
         return Err(stale());
     }
-    let target = Target::of(look, job.chosen.as_deref());
-    *lock(reading) = Some(Read::of(look, version, &target));
+    let target = retouch_layer_of(look, job.chosen.as_deref());
+    *lock(reading) = Some(Read::of(&target, version));
     let picture = picture_of(parts.prober.library(), &project, &job.photo)
         .map_err(|fault| refusal(&fault))?;
     let got = parts
@@ -1198,17 +979,18 @@ fn finished<T>(
                 photo: &job.photo,
                 look,
             };
-            read(&mut Stacked {
+            Ok(read(&mut Stacked {
                 parts: &mut stack,
                 target: &target,
                 sample: job.sample,
                 picture,
-            })
+            }))
         })
-        .map_err(|fault| refusal(&fault))?;
+        .map_err(|fault| refusal(&fault))??;
     let patch = make(got, Some(&job.gpu))?;
     let write = retouch::write_patch(
         parts.pixels.as_ref(),
+        &job.photo,
         look,
         job.chosen.as_deref(),
         &job.name,
@@ -1222,25 +1004,33 @@ fn finished<T>(
     Ok(vec![write.op])
 }
 
-/// A stroke's preview `patch` written, staged, into the Retouch layer of `pending` (the look that
-/// the stroke shows, whose Retouch layer `retouch::write_patch` finds as it finds it in the
-/// project): the look to show now, its staged digests handed to `staged`.
+/// Where a stroke's preview is laid: the photo, the look that the stroke shows (whose Retouch
+/// layer `retouch::write_patch` finds as it finds it in the project), the layer that the page
+/// chose, and the name of a Retouch layer that the stroke makes.
+pub(super) struct Shown<'a> {
+    pub(super) photo: &'a str,
+    pub(super) pending: &'a Look,
+    pub(super) chosen: Option<&'a str>,
+    pub(super) name: &'a str,
+}
+
+/// A stroke's preview `patch` laid, staged, into the Retouch layer of `shown.pending`: the look
+/// to show now, its staged digests handed to `staged`.
 ///
 /// # Errors
 /// The pixels cannot be written.
 pub(super) fn previewed_in(
     store: &Store,
-    pending: &Look,
-    chosen: Option<&str>,
-    name: &str,
+    shown: &Shown<'_>,
     patch: &Patch,
     staged: &mut Staged,
 ) -> Result<Look, ToolRefusal> {
     let write = retouch::write_patch(
         store,
-        pending,
-        chosen,
-        name,
+        shown.photo,
+        shown.pending,
+        shown.chosen,
+        shown.name,
         patch.origin,
         &patch.pixels,
         &patch.mask,
@@ -1250,7 +1040,7 @@ pub(super) fn previewed_in(
     .map_err(|fault| refusal(&fault))?;
     let now = pixels_of(&write.content).map_or_else(Vec::new, |hash| provisional(store, hash));
     staged.update(store, now);
-    Ok(with_write(pending, &write, name))
+    Ok(with_write(shown.pending, &write, shown.name))
 }
 
 // --- The healing brush and the clone stamp ---------------------------------------------------
@@ -1287,9 +1077,9 @@ struct Stroke {
     base: Look,
     version: usize,
     picture: (u32, u32),
-    target: Target,
+    target: TargetLayer,
     offset: (i64, i64),
-    path: Path,
+    dabs: Dabs,
     coverage: Coverage,
     /// The look shown while it is drawn, and what that stages.
     pending: Look,
@@ -1300,14 +1090,17 @@ struct Stroke {
 }
 
 impl Stroke {
-    /// `dab` laid into its coverage as `laying` lays it.
-    fn lay(&mut self, dab: Dab, hardness: f64, laying: Laying) {
+    /// The dabs that the stroke lays as it goes on to `point`, laid into its coverage as
+    /// `laying` lays them.
+    fn go(&mut self, point: [f64; 2], hardness: f64, laying: Laying) {
         let lay = match laying {
             Laying::Healed => Lay::Union,
             Laying::Copied { flow, .. } => Lay::Flow(flow),
         };
-        if let Some(rect) = self.coverage.lay(dab, hardness, lay, self.picture) {
-            self.unshown = Some(self.unshown.map_or(rect, |unshown| union(unshown, rect)));
+        for dab in self.dabs.to(point) {
+            if let Some(rect) = self.coverage.lay(dab, hardness, lay, self.picture) {
+                self.unshown = Some(self.unshown.map_or(rect, |unshown| union(unshown, rect)));
+            }
         }
     }
 }
@@ -1368,7 +1161,7 @@ impl Sourced {
         let size = number(options, "size", SIZES.0, SIZES.1)?;
         let hardness = number(options, "hardness", 0.0, 1.0)?;
         let aligned = flag(options, "aligned")?;
-        let sample = Sample::of(options)?;
+        let sample = sample_of(options)?;
         let laying = match self.laying {
             Laying::Healed => Laying::Healed,
             Laying::Copied { opacity, flow } => Laying::Copied {
@@ -1410,21 +1203,20 @@ impl Sourced {
         let picture = picture_of(context.drawer.library(), project, &self.photo)
             .map_err(|fault| refusal(&fault))?;
         self.kept = kept;
-        let (path, dab) = Path::start(event.at_target, self.size, SPACING, SMOOTHING);
         let mut stroke = Stroke {
             base: look.clone(),
             version,
             picture,
-            target: Target::of(look, self.chosen.as_deref()),
+            target: retouch_layer_of(look, self.chosen.as_deref()),
             offset,
-            path,
+            dabs: Dabs::new(self.size),
             coverage: Coverage::default(),
             pending: look.clone(),
             staged: Staged::default(),
             unshown: None,
             shown_at: None,
         };
-        stroke.lay(dab, self.hardness, self.laying);
+        stroke.go(event.at_target, self.hardness, self.laying);
         self.stroke = Some(stroke);
         self.show(context, true)
     }
@@ -1439,9 +1231,7 @@ impl Sourced {
         let Some(stroke) = self.stroke.as_mut() else {
             return Ok(Changed::Marks);
         };
-        for dab in stroke.path.to(at) {
-            stroke.lay(dab, hardness, laying);
-        }
+        stroke.go(at, hardness, laying);
         self.show(context, false)
     }
 
@@ -1474,17 +1264,16 @@ impl Sourced {
                 sample,
                 picture: stroke.picture,
             };
-            shown_patch(&mut pixels, &stroke.coverage, stroke.offset, laying, rect)
-        }
-        .map_err(|fault| refusal(&fault))?;
-        stroke.pending = previewed_in(
-            context.store.as_ref(),
-            &stroke.pending,
-            self.chosen.as_deref(),
-            &self.name,
-            &patch,
-            &mut stroke.staged,
-        )?;
+            shown_patch(&mut pixels, &stroke.coverage, stroke.offset, laying, rect)?
+        };
+        let shown = Shown {
+            photo: &self.photo,
+            pending: &stroke.pending,
+            chosen: self.chosen.as_deref(),
+            name: &self.name,
+        };
+        let pending = previewed_in(context.store.as_ref(), &shown, &patch, &mut stroke.staged)?;
+        stroke.pending = pending;
         stroke.unshown = None;
         stroke.shown_at = Some(Instant::now());
         *context.serial += 1;
@@ -1501,9 +1290,7 @@ impl Sourced {
         let Some(mut stroke) = self.stroke.take() else {
             return Changed::Marks;
         };
-        for dab in stroke.path.to(at) {
-            stroke.lay(dab, hardness, laying);
-        }
+        stroke.go(at, hardness, laying);
         self.committed(context, stroke)
     }
 
@@ -1558,7 +1345,7 @@ fn shown_patch(
     offset: (i64, i64),
     laying: Laying,
     rect: Rect,
-) -> Result<Patch, Fault> {
+) -> Result<Patch, ToolRefusal> {
     match laying {
         Laying::Healed => Ok(Healing::read(pixels, rect, coverage.mask(rect), offset)?.previewed()),
         Laying::Copied { opacity, .. } => {
@@ -1683,6 +1470,7 @@ pub(super) mod tests {
     //! |---|---|---|
     //! | `SEAM` | a healed pixel from the picture without the planted spot, through the processor's Poisson pass | 1e-3 |
 
+    use columbina_model::layers::Affine;
     use columbina_pixels::{Format, Kind, Tile};
 
     use super::*;
@@ -1702,7 +1490,7 @@ pub(super) mod tests {
             self.picture
         }
 
-        fn level(&mut self, rect: Rect, level: u32) -> Result<Plane<[f32; 4]>, Fault> {
+        fn level(&mut self, rect: Rect, level: u32) -> Result<Plane<[f32; 4]>, ToolRefusal> {
             let scale = f64::from(1_u32 << level);
             let (width, height) = size_of(rect);
             let mut data = Vec::with_capacity(width as usize * height as usize);
@@ -1763,29 +1551,32 @@ pub(super) mod tests {
         );
         let rect = grown(coverage.bounds().unwrap(), MARGIN, picture);
         let healing = Healing::read(&mut pixels, rect, coverage.mask(rect), (20, 0)).unwrap();
+        let dest = healing.dest.clone();
         let patch = healing.healed(None);
         assert_eq!(patch.origin, (rect.x0, rect.y0));
-        let mut written_pixels = 0;
+        let mut laid = 0;
         for y in rect.y0..rect.y1 {
             for x in rect.x0..rect.x1 {
                 let at = index_in(rect, x, y).unwrap();
-                let clean = smooth(float(x) + 0.5, float(y) + 0.5);
-                if patch.mask.data[at] == 0 {
-                    assert_eq!(patch.pixels.data[at], healing.dest.data[at], "({x}, {y})");
-                    continue;
-                }
-                written_pixels += 1;
+                // Outside the mask the patch is the destination; inside it, the picture as it is
+                // without the spot: no seam at the edge of the mask, and the spot gone.
+                let want = if patch.mask.data[at] == 0 {
+                    dest.data[at]
+                } else {
+                    laid += 1;
+                    smooth(float(x) + 0.5, float(y) + 0.5)
+                };
                 for channel in 0..4 {
-                    let off = (patch.pixels.data[at][channel] - clean[channel]).abs();
+                    let off = (patch.pixels.data[at][channel] - want[channel]).abs();
                     assert!(off < SEAM, "({x}, {y}) channel {channel}: {off}");
                 }
             }
         }
-        assert!(written_pixels > 400, "{written_pixels}");
+        assert!(laid > 400, "{laid}");
     }
 
     #[test]
-    fn a_healing_preview_shows_the_source_inside_the_mask_and_the_destination_about_it() {
+    fn a_healing_preview_lays_the_source_by_the_mask_of_the_stroke() {
         let picture = (64, 64);
         let mut pixels = Painted {
             picture,
@@ -1815,7 +1606,6 @@ pub(super) mod tests {
         let corner = index_in(rect, rect.x0, rect.y0).unwrap();
         assert_eq!(patch.pixels.data[centre], [1.0, 0.0, 0.0, 1.0]);
         assert_eq!(patch.mask.data[centre], 255);
-        assert_eq!(patch.pixels.data[corner], [0.0, 0.0, 1.0, 1.0]);
         assert_eq!(patch.mask.data[corner], 0);
     }
 
@@ -1851,19 +1641,23 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn dabs_are_laid_every_spacing_of_the_size_along_a_stroke_the_first_at_the_down() {
-        let (mut path, first) = Path::start([0.0, 0.0], 40.0, 0.25, 0.0);
-        assert_eq!(first.centre, [0.0, 0.0]);
-        assert_eq!(first.radius, 20.0);
-        let dabs = path.to([25.0, 0.0]);
-        let centres: Vec<[f64; 2]> = dabs.iter().map(|dab| dab.centre).collect();
-        assert_eq!(centres, vec![[10.0, 0.0], [20.0, 0.0]]);
-        let more = path.to([31.0, 0.0]);
+    fn a_stroke_lays_its_first_dab_at_the_down_and_more_along_its_way() {
+        let mut dabs = Dabs::new(40.0);
+        let first = dabs.to([0.0, 0.0]);
         assert_eq!(
-            more.iter().map(|dab| dab.centre).collect::<Vec<_>>(),
-            vec![[30.0, 0.0]]
+            first,
+            vec![Dab {
+                centre: [0.0, 0.0],
+                radius: 20.0
+            }]
         );
-        assert_eq!(path.to([31.0, 0.0]), [] as [Dab; 0]);
+        let along = dabs.to([100.0, 0.0]);
+        assert_ne!(along, [] as [Dab; 0]);
+        let rows: Vec<(f64, f64)> = along
+            .iter()
+            .map(|dab| (dab.centre[1], dab.radius))
+            .collect();
+        assert_eq!(rows, vec![(0.0, 20.0); along.len()]);
     }
 
     #[test]
@@ -1914,7 +1708,7 @@ pub(super) mod tests {
             id,
             LayerContent::Pixel {
                 pixels: Hash("ab".repeat(32)),
-                transform: layers::Affine::IDENTITY,
+                transform: Affine::IDENTITY,
                 retouch,
                 generated: false,
             },
@@ -1944,120 +1738,39 @@ pub(super) mod tests {
         layer(GRADE_LAYER, LayerContent::Grade)
     }
 
-    #[test]
-    fn the_retouch_layer_is_the_chosen_pixel_layer_else_the_topmost_marked_one_else_a_new_one() {
-        let stack = vec![
-            pixel_layer("y1", true),
-            pixel_layer("y2", false),
-            pixel_layer("y3", true),
-            grade_layer(),
-            pixel_layer("y4", false),
-        ];
-        let look = look_of(stack);
-        assert_eq!(
-            Target::of(&look, Some("y2")),
-            Target::Layer {
-                id: "y2".into(),
-                index: 1
-            }
-        );
-        assert_eq!(
-            Target::of(&look, Some("y4")),
-            Target::Layer {
-                id: "y4".into(),
-                index: 4
-            }
-        );
-        assert_eq!(
-            Target::of(&look, None),
-            Target::Layer {
-                id: "y3".into(),
-                index: 2
-            }
-        );
-        let mut locked = look.clone();
-        locked.layers[1].locked = true;
-        assert_eq!(
-            Target::of(&locked, Some("y2")),
-            Target::Layer {
-                id: "y3".into(),
-                index: 2
-            }
-        );
-    }
-
-    #[test]
-    fn a_new_retouch_layer_is_planned_below_the_lowest_warp_below_the_grade_layer() {
-        let look = look_of(vec![
-            pixel_layer("y1", false),
-            liquify_layer("y2"),
-            liquify_layer("y3"),
-            grade_layer(),
-        ]);
-        assert_eq!(Target::of(&look, None), Target::New { index: 1 });
-        let plain = look_of(vec![pixel_layer("y1", false), grade_layer()]);
-        assert_eq!(Target::of(&plain, None), Target::New { index: 1 });
-        assert_eq!(Target::of(&Look::new("v1"), None), Target::New { index: 0 });
-    }
-
-    #[test]
-    fn current_and_below_samples_up_to_the_retouch_layer_and_all_samples_zone_l_whole() {
-        let look = look_of(vec![
-            pixel_layer("y1", true),
-            liquify_layer("y2"),
-            grade_layer(),
-            pixel_layer("y3", false),
-        ]);
-        let target = Target::of(&look, None);
-        assert_eq!(until(&look, &target, Sample::CurrentAndBelow), Some(1));
-        assert_eq!(until(&look, &target, Sample::All), Some(2));
-        assert_eq!(until(&look, &target, Sample::Current), None);
-        let above = Target::of(&look, Some("y3"));
-        assert_eq!(until(&look, &above, Sample::CurrentAndBelow), Some(4));
-        let new = Target::New { index: 1 };
-        assert_eq!(until(&look, &new, Sample::CurrentAndBelow), Some(1));
+    /// A content of pixels of the set `hash`, marked `retouch`.
+    fn retouch_content(hash: &str) -> LayerContent {
+        LayerContent::Pixel {
+            pixels: Hash(hash.repeat(32)),
+            transform: Affine::IDENTITY,
+            retouch: true,
+            generated: false,
+        }
     }
 
     #[test]
     fn a_strokes_pending_look_puts_a_new_retouch_layer_below_the_lowest_warp() {
-        let content = LayerContent::Pixel {
-            pixels: Hash("ef".repeat(32)),
-            transform: layers::Affine::IDENTITY,
-            retouch: true,
-            generated: false,
-        };
         let write = RetouchWrite {
             layer: None,
-            content: content.clone(),
+            content: retouch_content("ef"),
             op: Value::Null,
         };
         let look = look_of(vec![liquify_layer("y2"), grade_layer()]);
         let shown = with_write(&look, &write, "Retouch");
         let ids: Vec<&str> = shown.layers.iter().map(|layer| layer.id.as_str()).collect();
         assert_eq!(ids, ["pending", "y2", "grade"]);
-        assert_eq!(shown.layers[0].content, content);
+        assert_eq!(shown.layers[0].content, retouch_content("ef"));
         assert_eq!(shown.layers[0].name, "Retouch");
         let empty = with_write(&Look::new("v1"), &write, "Retouch");
         let ids: Vec<&str> = empty.layers.iter().map(|layer| layer.id.as_str()).collect();
         assert_eq!(ids, ["pending", "grade"]);
         // The next update finds the pending layer as the Retouch layer and replaces its content.
-        assert_eq!(
-            Target::of(&shown, None),
-            Target::Layer {
-                id: "pending".into(),
-                index: 0
-            }
-        );
+        assert_eq!(retouch_layer_of(&shown, None).id(), Some("pending"));
         let again = with_write(
             &shown,
             &RetouchWrite {
                 layer: Some("pending".into()),
-                content: LayerContent::Pixel {
-                    pixels: Hash("01".repeat(32)),
-                    transform: layers::Affine::IDENTITY,
-                    retouch: true,
-                    generated: false,
-                },
+                content: retouch_content("01"),
                 op: Value::Null,
             },
             "Retouch",
@@ -2077,14 +1790,10 @@ pub(super) mod tests {
         photo.versions[0] = look_of(vec![pixel_layer("y1", true), grade_layer()]);
         project.photos.push(photo.into());
         let (look, version) = current(&project, "p1").unwrap();
-        let read = Read::of(look, version, &Target::of(look, None));
+        let read = Read::of(&retouch_layer_of(look, None), version);
         assert!(read.holds(&project, "p1", None));
         let mut painted = project.clone();
-        if let LayerContent::Pixel { pixels, .. } =
-            &mut painted.photos[0].current_mut().unwrap().layers[0].content
-        {
-            *pixels = Hash("99".repeat(32));
-        }
+        painted.photos[0].current_mut().unwrap().layers[0].content = retouch_content("99");
         assert!(!read.holds(&painted, "p1", None));
         let mut other = project.clone();
         let copy = other.photos[0].versions[0].clone();
@@ -2113,14 +1822,14 @@ pub(super) mod tests {
         let options = serde_json::json!({"size": 12.0, "sample": "all", "aligned": false});
         assert_eq!(number(&options, "size", 1.0, 5000.0), Ok(Some(12.0)));
         assert_eq!(number(&options, "hardness", 0.0, 1.0), Ok(None));
-        assert_eq!(Sample::of(&options), Ok(Some(Sample::All)));
+        assert_eq!(sample_of(&options), Ok(Some(Sample::All)));
         assert_eq!(flag(&options, "aligned"), Ok(Some(false)));
         let bad = serde_json::json!({"size": 0.0, "sample": "below", "aligned": 1});
         assert_eq!(
             number(&bad, "size", 1.0, 5000.0).unwrap_err().reason,
             "options"
         );
-        assert_eq!(Sample::of(&bad).unwrap_err().reason, "options");
+        assert_eq!(sample_of(&bad).unwrap_err().reason, "options");
         assert_eq!(flag(&bad, "aligned").unwrap_err().reason, "options");
     }
 }

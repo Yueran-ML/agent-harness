@@ -19,11 +19,11 @@ use serde_json::Value;
 
 use super::heal::{
     above, below, clipped, commit, current, float, grown, is_empty, name_of, picture_of,
-    pixels_only, refusal, share_of, written, Job, Patch, Pixels, Sample, MARGIN,
+    pixels_only, refusal, share_of, written, Job, Patch, Pixels, MARGIN,
 };
+use super::sample::Sample;
 use super::{Action, Changed, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec};
 use crate::photo::pictures;
-use crate::rpc::Fault;
 
 /// How much the pupil is grown, of its radius, and how much it is darkened, unless set (§7.7).
 const PUPIL: f32 = 0.5;
@@ -72,7 +72,7 @@ struct Eye {
 }
 
 /// The pixels about `eye` that red eye needs, the pupil being grown by `pupil` of its radius.
-fn read_eye(pixels: &mut dyn Pixels, eye: Rect, pupil: f32) -> Result<Eye, Fault> {
+fn read_eye(pixels: &mut dyn Pixels, eye: Rect, pupil: f32) -> Result<Eye, ToolRefusal> {
     let picture = pixels.picture();
     let long = (eye.x1 - eye.x0).max(eye.y1 - eye.y0);
     let reach = above(f64::from(pupil.max(0.0)) * float(long)) + MARGIN + 1;

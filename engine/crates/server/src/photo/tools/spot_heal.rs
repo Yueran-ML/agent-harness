@@ -16,8 +16,8 @@
 //!   hole fits best (`columbina_retouch::heal::proximity_offset`), then healed from there as the
 //!   healing brush heals.
 //!
-//! The result is written, opaque, into the Retouch layer: one `set_layer` (or the `add_layer` of
-//! a new one, below the lowest warp), one step.
+//! The result is laid into the Retouch layer by the hole's soft edge: one `set_layer` (or the
+//! `add_layer` of a new one, below the lowest warp), one step.
 
 use std::f64::consts::PI;
 use std::sync::Arc;
@@ -33,13 +33,12 @@ use serde_json::Value;
 
 use super::heal::{
     above, clipped, commit, common, cropped, current, grown, index_in, name_of, number, picture_of,
-    pixels_fault, pixels_only, provisional, refusal, size_of, union, word, xywh, Coverage, Dab,
-    Healing, Job, Lay, Patch, Path, Pixels, Sample, Staged, MARGIN, PREVIEW_EVERY, SIZES,
-    SMOOTHING, SPACING,
+    pixels_only, pixels_refusal, provisional, refusal, size_of, union, word, xywh, Coverage, Dab,
+    Dabs, Healing, Job, Lay, Patch, Pixels, Staged, MARGIN, PREVIEW_EVERY, SIZES,
 };
+use super::sample::Sample;
 use super::{Action, Changed, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec};
 use crate::photo::pending::Tint;
-use crate::rpc::Fault;
 
 /// The size and the hardness of the brush unless set (§7.7).
 const SIZE: f64 = 30.0;
@@ -184,7 +183,7 @@ fn around(
     mask_of: &dyn Fn(Rect) -> Plane<u8>,
     bounds: Rect,
     longest: i64,
-) -> Result<Around, Fault> {
+) -> Result<Around, ToolRefusal> {
     let picture = pixels.picture();
     let long = (bounds.x1 - bounds.x0).max(bounds.y1 - bounds.y0).max(1);
     let level = level_for(long, longest);
@@ -246,7 +245,7 @@ struct Near {
 
 /// The pixels and the mask that proximity spot healing compares, of the hole that `coverage`
 /// holds within `bounds`.
-fn near(pixels: &mut dyn Pixels, coverage: &Coverage, bounds: Rect) -> Result<Near, Fault> {
+fn near(pixels: &mut dyn Pixels, coverage: &Coverage, bounds: Rect) -> Result<Near, ToolRefusal> {
     let picture = pixels.picture();
     let area = coverage
         .mask(bounds)
@@ -290,7 +289,7 @@ impl Near {
 struct Spot {
     version: usize,
     picture: (u32, u32),
-    path: Path,
+    dabs: Dabs,
     coverage: Coverage,
     /// The project's current look at the down, which the tint is shown over.
     base: Look,
@@ -303,6 +302,13 @@ struct Spot {
 }
 
 impl Spot {
+    /// The dabs that the stroke lays as it goes on to `point`, laid into the hole.
+    fn go(&mut self, point: [f64; 2], hardness: f64) {
+        for dab in self.dabs.to(point) {
+            self.lay(dab, hardness);
+        }
+    }
+
     /// `dab` laid into the hole.
     fn lay(&mut self, dab: Dab, hardness: f64) {
         if let Some(rect) = self.coverage.lay(dab, hardness, Lay::Union, self.picture) {
@@ -356,11 +362,10 @@ impl Spotting {
         let (look, version) = current(project, &self.photo).map_err(|fault| refusal(&fault))?;
         let picture = picture_of(context.drawer.library(), project, &self.photo)
             .map_err(|fault| refusal(&fault))?;
-        let (path, dab) = Path::start(at, self.size, SPACING, SMOOTHING);
         let mut spot = Spot {
             version,
             picture,
-            path,
+            dabs: Dabs::new(self.size),
             coverage: Coverage::default(),
             base: look.clone(),
             tint: Arc::new(TileSet::new(Format::R8, picture.0, picture.1, 1)),
@@ -368,7 +373,7 @@ impl Spotting {
             unshown: None,
             shown_at: None,
         };
-        spot.lay(dab, self.hardness);
+        spot.go(at, self.hardness);
         self.stroke = Some(spot);
         self.show(context.serial, true)
     }
@@ -383,9 +388,7 @@ impl Spotting {
         let Some(spot) = self.stroke.as_mut() else {
             return Ok(Changed::Marks);
         };
-        for dab in spot.path.to(at) {
-            spot.lay(dab, hardness);
-        }
+        spot.go(at, hardness);
         self.show(context.serial, false)
     }
 
@@ -410,11 +413,9 @@ impl Spotting {
             &spot.coverage.mask(rect),
             false,
         )
-        .map_err(|error| refusal(&pixels_fault(&error)))?;
+        .map_err(|error| pixels_refusal(&error))?;
         let digest = store.stage_set(tint);
-        spot.tint = store
-            .set(&digest)
-            .map_err(|error| refusal(&pixels_fault(&error)))?;
+        spot.tint = store.set(&digest).map_err(|error| pixels_refusal(&error))?;
         let mask = Hash(digest.hex());
         spot.staged.update(store, provisional(store, &mask));
         spot.unshown = None;
@@ -437,9 +438,7 @@ impl Spotting {
         let Some(mut spot) = self.stroke.take() else {
             return Changed::Marks;
         };
-        for dab in spot.path.to(at) {
-            spot.lay(dab, hardness);
-        }
+        spot.go(at, hardness);
         self.committed(context, spot)
     }
 

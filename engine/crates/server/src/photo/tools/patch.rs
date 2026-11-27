@@ -21,8 +21,10 @@ use serde_json::Value;
 use super::heal::{
     above, below, clipped, commit, cropped, current, float, grown, index_in, is_empty, moved,
     name_of, offset_between, picture_of, pixels_only, previewed_in, refusal, size_of, union, word,
-    xywh, Healing, Job, Sample, Stacked, Staged, Target, MARGIN, PREVIEW_EVERY,
+    xywh, Healing, Job, Shown, Stacked, Staged, MARGIN, PREVIEW_EVERY,
 };
+use super::sample::Sample;
+use super::target::{retouch_layer_of, TargetLayer};
 use super::{Action, Changed, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec};
 use crate::photo::stack::StackParts;
 
@@ -126,7 +128,7 @@ struct Drag {
     base: Look,
     version: usize,
     picture: (u32, u32),
-    target: Target,
+    target: TargetLayer,
     staged: Staged,
     /// The rectangle of the picture that the last preview showed, and when.
     last: Option<Rect>,
@@ -224,7 +226,7 @@ impl Patching {
             base: look.clone(),
             version,
             picture,
-            target: Target::of(look, self.chosen.as_deref()),
+            target: retouch_layer_of(look, self.chosen.as_deref()),
             staged: std::mem::take(&mut self.held),
             last: None,
             shown_at: None,
@@ -301,18 +303,16 @@ impl Patching {
                 rect,
                 placed_mask(&drag.region, dest, rect),
                 offset,
-            )
-        }
-        .map_err(|fault| refusal(&fault))?
-        .previewed();
-        let pending = previewed_in(
-            context.store.as_ref(),
-            &drag.base,
-            self.chosen.as_deref(),
-            &self.name,
-            &patch,
-            &mut drag.staged,
-        )?;
+            )?
+            .previewed()
+        };
+        let shown = Shown {
+            photo: &self.photo,
+            pending: &drag.base,
+            chosen: self.chosen.as_deref(),
+            name: &self.name,
+        };
+        let pending = previewed_in(context.store.as_ref(), &shown, &patch, &mut drag.staged)?;
         let dirty = drag.last.map_or(rect, |last| union(last, rect));
         drag.last = Some(rect);
         drag.shown_at = Some(Instant::now());

@@ -29,7 +29,7 @@ use columbina_model::photo_effects::{Effects, Sharpen, GRAIN_DEFAULT, SHARPEN_DE
 use columbina_model::photo_settings::{CopiedFrame, Settings};
 use columbina_model::{
     apply, apply_done, expand, Edit, EditError, Frame, Grade, History, Look, Media, Op, OpError,
-    Photo, PhotoPlace, Project, Rect, Target,
+    Photo, PhotoPlace, Project, Rect, Target, TransactionError,
 };
 use serde_json::json;
 
@@ -731,7 +731,6 @@ fn set_layer_sets_what_is_given_and_its_inverse_sets_it_back() {
     );
     assert_eq!(layer_of(&project, "p10", &id).mask, None);
     // Setting a layer to what it is makes no step.
-    let mut history = History::new(project.clone());
     let same = set(
         "p10",
         &id,
@@ -740,10 +739,20 @@ fn set_layer_sets_what_is_given_and_its_inverse_sets_it_back() {
             ..Change::default()
         },
     );
-    assert_eq!(
-        history.apply(vec![same], "desktop"),
-        Err(columbina_model::TransactionError::Empty)
-    );
+    assert_eq!(nothing_done(&project, same), Some(TransactionError::Empty));
+}
+
+/// What a transaction of `op` alone is refused for, sent to a history of `project`: `empty`
+/// where it changes nothing.
+fn nothing_done(project: &Project, op: Op) -> Option<TransactionError> {
+    let mut history = History::new(project.clone());
+    history
+        .change(
+            vec![columbina_model::Change::Op(op)],
+            "desktop",
+            |change, _| change,
+        )
+        .err()
 }
 
 #[test]
@@ -987,6 +996,10 @@ fn every_refusal_of_a_stack_names_what_is_wrong() {
             range("layer_above_grade"),
         ),
         (
+            add("p10", new_layer(pixels(2)), Some(3)),
+            OpError::OutOfList { at: 3, len: 2 },
+        ),
+        (
             add("p10", Layer::new(first.as_str(), pixels(2)), None),
             OpError::Taken {
                 what: "layer",
@@ -1067,6 +1080,37 @@ fn every_refusal_of_a_stack_names_what_is_wrong() {
 }
 
 #[test]
+fn every_refusal_of_the_layers_says_what_is_wrong_in_a_sentence_of_its_own() {
+    let whats = [
+        "hash",
+        "layers",
+        "layer_kind",
+        "layer_opacity",
+        "layer_transform",
+        "layer_above_grade",
+        "layer_unique",
+        "layer_locked",
+        "layer_grade",
+        "layer_media",
+        "smooth",
+        "beauty",
+        "reshape",
+        "effects",
+    ];
+    let sentences: std::collections::HashSet<String> = whats
+        .into_iter()
+        .map(|what| range(what).to_string())
+        .collect();
+    assert_eq!(sentences.len(), whats.len());
+    for what in whats {
+        assert_ne!(
+            range(what).to_string(),
+            format!("the {what} is out of its range")
+        );
+    }
+}
+
+#[test]
 fn a_look_given_whole_is_refused_where_its_stack_is_not_one() {
     let mut project = studio();
     let with = |layers: Vec<Layer>| Op::AddVersion {
@@ -1100,6 +1144,10 @@ fn a_look_given_whole_is_refused_where_its_stack_is_not_one() {
                 what: "layer",
                 id: "y5".into(),
             },
+        ),
+        (
+            vec![Layer::new(GRADE_LAYER, pixels(1)), Layer::grade()],
+            range("layer_kind"),
         ),
         (
             vec![Layer::new(String::new(), pixels(1)), Layer::grade()],
@@ -1337,7 +1385,6 @@ fn a_beauty_or_reshape_content_of_no_analysis_keeps_the_layers_own_and_is_done_w
         Some(&hash(1))
     );
     // A content of no analysis as the layer is, but for it, changes nothing and makes no step.
-    let mut history = History::new(project.clone());
     let same = set(
         "p10",
         &beauty_layer,
@@ -1349,10 +1396,7 @@ fn a_beauty_or_reshape_content_of_no_analysis_keeps_the_layers_own_and_is_done_w
             ..Change::default()
         },
     );
-    assert_eq!(
-        history.apply(vec![same], "desktop"),
-        Err(columbina_model::TransactionError::Empty)
-    );
+    assert_eq!(nothing_done(&project, same), Some(TransactionError::Empty));
 }
 
 #[test]

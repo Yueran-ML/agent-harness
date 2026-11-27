@@ -2,6 +2,12 @@
 //! each operation does, what it gives back as done and as its inverse, what it refuses, how the
 //! grade of a photo is changed by the operations and edits of grades, and how the sliders of the
 //! Photo tab make and set its node of the Photo tab, first in its grade.
+//!
+//! Bounds of this file that are guesses (not yet run):
+//!
+//! | test | bound |
+//! |---|---|
+//! | random operations on photos | each operation of the layers, the selection and the effects done 5 times in 3000 |
 
 #![allow(
     clippy::needless_pass_by_value,
@@ -9,17 +15,21 @@
     reason = "an operation is given as a client gives it; a chain of steps, or refusals"
 )]
 
+use columbina_model::beauty::{Beauty, Reshape, Style};
 use columbina_model::grade::window::tracking::WindowTracking;
 use columbina_model::grade::{
     Basic, BasicChange, Interp, Key, Kind, Link, Node, NodeKind, Param, Port, Window, WindowShape,
 };
+use columbina_model::layers::{Affine, Hash, Smooth};
 use columbina_model::photo::{
     Location, Taken, FIRST_VERSION, LATEST_TIME, LONGEST_CAPTION, LONGEST_TITLE, MOST_ALBUM_DEPTH,
     MOST_OFFSET, MOST_STARS,
 };
+use columbina_model::photo_effects::{Effects, GRAIN_DEFAULT};
 use columbina_model::{
-    apply, apply_done, Album, AlbumPlace, Change, Edit, Flag, Frame, Grade, History, Label, Look,
-    Media, Op, OpError, Photo, PhotoChange, PhotoPlace, Project, Rect, Target, TransactionError,
+    apply, apply_done, Album, AlbumPlace, Change, Composite, Edit, Flag, Frame, Grade, History,
+    Label, Layer, LayerContent, Look, Mask, Media, Op, OpError, Photo, PhotoChange, PhotoPlace,
+    Project, Rect, Selection, Target, TransactionError,
 };
 use serde_json::json;
 
@@ -2490,7 +2500,16 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
         .iter()
         .find(|p| p.id == photo_id)
         .map_or(1, |p| p.versions.len());
-    match n[0] % 16 {
+    // The layers of its current version, and now and then one that is not there.
+    let layers: Vec<String> = project
+        .photos
+        .iter()
+        .find(|p| p.id == photo_id)
+        .and_then(|p| p.current())
+        .map(|look| look.layers.iter().map(|layer| layer.id.clone()).collect())
+        .unwrap_or_default();
+    let layer_id = pick(&layers, n[3], "y99");
+    match n[0] % 22 {
         0 | 1 => Op::AddPhotos {
             photos: (0..=n[1] % 3)
                 .map(|k| PhotoPlace {
@@ -2653,11 +2672,105 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
                 n[1],
             ),
         },
-        _ => Op::MovePhotos {
+        15 => Op::MovePhotos {
             album: album_id,
             photos: some(&held, n[1]),
             at: n[3] % 4,
         },
+        16 => Op::AddLayer {
+            photo: photo_id,
+            layer: Layer {
+                opacity: if n[1].is_multiple_of(5) { 0.5 } else { 1.0 },
+                ..Layer::new("", layer_content(n[2], n[3]))
+            },
+            // Now and then at a place of its own, past the end now and then.
+            index: n[1].is_multiple_of(3).then_some(n[3] % (layers.len() + 2)),
+        },
+        17 => Op::RemoveLayer {
+            photo: photo_id,
+            layer: layer_id,
+        },
+        18 => Op::SetLayer {
+            photo: photo_id,
+            layer: layer_id,
+            name: n[1]
+                .is_multiple_of(2)
+                .then(|| format!("Layer {}", n[3] % 3)),
+            opacity: n[2].is_multiple_of(3).then(|| number(n[3] % 3) / 2.0),
+            blend: (n[1] % 5 == 3).then_some(Composite::Multiply),
+            visible: (n[3] % 4 == 1).then_some(n[1].is_multiple_of(2)),
+            locked: (n[2] % 5 == 2).then_some(n[3].is_multiple_of(2)),
+            mask: (n[1] % 3 == 1).then(|| {
+                n[2].is_multiple_of(2).then(|| Mask {
+                    pixels: hash_of(n[3]),
+                    enabled: true,
+                })
+            }),
+            // Now and then a content, of another kind (which is refused) or of its own.
+            content: n[3].is_multiple_of(7).then(|| layer_content(n[2], n[1])),
+        },
+        19 => Op::MoveLayer {
+            photo: photo_id,
+            layer: layer_id,
+            index: n[2] % (layers.len() + 1),
+        },
+        20 => Op::SetPhotoSelection {
+            photo: photo_id,
+            selection: n[2].is_multiple_of(2).then(|| Selection {
+                mask: hash_of(n[3]),
+            }),
+        },
+        // Effects of a group, of none (which are kept as none), or none.
+        _ => Op::SetPhotoEffects {
+            photo: photo_id,
+            effects: match n[2] % 3 {
+                0 => None,
+                1 => Some(Effects {
+                    grain: Some(GRAIN_DEFAULT),
+                    ..Effects::default()
+                }),
+                _ => Some(Effects::default()),
+            },
+        },
+    }
+}
+
+/// A hash of the pixel store made of `n`: its last byte written 32 times.
+fn hash_of(n: usize) -> Hash {
+    Hash(format!("{:02x}", n % 256).repeat(32))
+}
+
+/// The content of a layer made of `kind` and `n`: pixels, the pixels that the retouching tools
+/// paint into (moved to the right), smoothing, an adjustment of no node, beauty as Natural sets it,
+/// or a reshaping as Refined sets it whose legs grow the picture by 6 rows.
+fn layer_content(kind: usize, n: usize) -> LayerContent {
+    match kind % 6 {
+        0 => LayerContent::Pixel {
+            pixels: hash_of(n),
+            transform: Affine::IDENTITY,
+            retouch: false,
+            generated: false,
+        },
+        1 => LayerContent::Pixel {
+            pixels: hash_of(n),
+            transform: Affine([1.0, 0.0, 0.0, 1.0, number(n % 50), 0.0]),
+            retouch: true,
+            generated: false,
+        },
+        2 => LayerContent::Smooth(Smooth {
+            strength: 0.5,
+            texture: 0.75,
+            radius: 12.0,
+        }),
+        3 => LayerContent::Adjust {
+            grade: Grade::default(),
+        },
+        4 => LayerContent::Beauty(Box::new(Beauty::styled(Style::Natural, 1.0))),
+        _ => LayerContent::Reshape(Box::new(Reshape {
+            legs: 0.5,
+            band: Some([0.0, 100.0]),
+            ..Reshape::styled(Style::Refined, 1.0)
+        })),
     }
 }
 
@@ -2703,7 +2816,9 @@ fn random_operations_on_photos_are_taken_back_by_their_inverses_or_change_nothin
             refusals += 1;
         }
     }
-    assert_eq!(done_by_kind.len(), 15, "{done_by_kind:?}");
+    // Every kind, the six of the layers, selections and effects among them; each done 5 times at
+    // least (a guess for those six, which share the 3000 with the others since they came).
+    assert_eq!(done_by_kind.len(), 21, "{done_by_kind:?}");
     assert!(
         done_by_kind.values().all(|&count| count >= 5),
         "{done_by_kind:?}"

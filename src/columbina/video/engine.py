@@ -10,7 +10,9 @@ connection to it.
 and is one step of the history of the project. A timeline is rendered by the engine too, in the
 background, :meth:`Engine.render`: what it tells of the render is followed by the
 :class:`Rendering` that is returned. A track runs there too, :meth:`Engine.track`, followed by
-the :class:`Tracking` that is returned.
+the :class:`Tracking` that is returned. So do the jobs of video AI, :meth:`Engine.video_job`,
+whose end is waited for: they belong to the project, and what is told of them is told to every
+client.
 
 **Reaching it.** The engine that has a project open says where it listens in ``engine.lock`` of
 the project. That address is tried first, and once more a moment later, since it may name an
@@ -46,6 +48,7 @@ import os
 import random
 import re
 import secrets
+import struct
 import subprocess
 import sys
 import tempfile
@@ -78,17 +81,23 @@ __all__ = [
     "AnalysedPerson",
     "Applied",
     "AudioCodec",
+    "AutoBin",
+    "BinMembers",
     "Changed",
     "Changes",
     "Channel",
     "Chroma",
+    "DetectedFace",
+    "DialogueProfile",
     "EmptySet",
     "Engine",
     "EngineError",
     "ExchangeFormat",
     "ExchangeSource",
     "KeyAlign",
+    "ListedPerson",
     "ListedPhoto",
+    "ListedVideoJob",
     "LookArea",
     "LookClipped",
     "LookStats",
@@ -97,10 +106,16 @@ __all__ = [
     "LutLibrary",
     "LutRoot",
     "LutStatus",
+    "MediaBeats",
+    "MediaTranscript",
     "NodeSide",
+    "NoiseAnalysis",
     "Normalization",
     "NormalizeMode",
     "Paged",
+    "PeopleList",
+    "PersonAssigned",
+    "PersonSample",
     "PhotoAlbum",
     "PhotoAnalysis",
     "PhotoFlag",
@@ -111,6 +126,7 @@ __all__ = [
     "PhotoSelected",
     "PhotosPage",
     "PixelFormat",
+    "PoolAdded",
     "PresetSettings",
     "Progress",
     "QueueRun",
@@ -123,17 +139,33 @@ __all__ = [
     "RenderState",
     "Rendering",
     "ReshapeHints",
+    "SceneProbabilities",
     "SelectMode",
     "SelectionCopied",
+    "SmartBinMembers",
     "SoundAnalysis",
     "Statistics",
     "StillFormat",
     "StillKeyframes",
     "StillLevel",
     "StillMode",
+    "SubtitleFormat",
+    "SubtitlesImported",
     "SyncMethod",
+    "TextCut",
+    "TimelineTranscript",
+    "TimelineWord",
     "Tracking",
+    "TranscriptFormat",
+    "TranscriptStep",
+    "VideoCache",
+    "VideoCacheKind",
+    "VideoJobProgress",
+    "VideoJobState",
+    "VideoLane",
+    "VideoSeries",
     "not_found",
+    "probabilities_of",
     "program_of",
     "unsupported",
 ]
@@ -2399,6 +2431,722 @@ def _ai_models(said: dict[str, Any]) -> AiModels:
         # The registry leaves out a purpose of none, and a source or a memory that it lacks.
         _maybe(model, method, purpose=_is_texts, licence_missing=_is_yes)
     return cast("AiModels", said)
+
+
+# Video AI, as the agent reaches it (PROTOCOL.md, "Video AI": "Video jobs", "The cache of AI",
+# "Transcripts", "Speakers", "Subtitles from audio", "Text-based editing", "Scene cuts", "People",
+# "Smart bins, sound classes and beats", "Super Scale and UltraNR", "Dialogue Leveler and
+# Dialogue Matcher", "Face Refinement"). Each answer is kept as the engine wrote it, checked
+# against what the protocol says, and typed.
+
+VideoJobState = Literal["queued", "running"]
+"""Where a video job that has not ended stands: waiting in its lane, or running."""
+
+VideoLane = Literal["gpu", "cpu"]
+"""The lane of a video job: that of the graphics card, where its main model runs there, or that
+of the processor. Each lane runs one job at a time."""
+
+TranscriptFormat = Literal["text", "srt", "vtt"]
+"""What a transcript is exported as: a line of text a sentence, with its timecode and its speaker,
+or subtitles of SRT or of WebVTT broken from its words."""
+
+SubtitleFormat = Literal["srt", "vtt"]
+"""What a track of subtitles is exported as: SRT or WebVTT."""
+
+_VIDEO_JOB_STATES: tuple[VideoJobState, ...] = ("queued", "running")
+_VIDEO_LANES: tuple[VideoLane, ...] = ("gpu", "cpu")
+
+
+class VideoJobProgress(TypedDict):
+    """How far a video job has come, as ``video.job.progress`` tells it to every client.
+
+    Attributes:
+        job: The job: ``vj`` and a number.
+        kind: Its kind: ``transcribe``, ``scene_cuts`` …
+        subject: What it is of: ``{"media"}`` (an id, or a list of them), ``{"timeline"}``,
+            ``{"timeline", "clip"}``, or ``{"timeline", "clip", "node"}`` of a node of a grade or
+            of a composition.
+        stage: Where it is: ``queued`` first, then the stages of its kind.
+        share: How far it is within the stage, from 0 to 1.
+        done: Of a kind that makes a series, the runs of what is made, ``[[first, last], …]``
+            (source frames, or blocks of sound), so that what is analysed can be drawn.
+        eta: How many seconds it has left, as its kind estimates them.
+        own: ``True`` of a job that the engine asked itself, to fill what the project asks.
+    """
+
+    job: str
+    kind: str
+    subject: dict[str, Any]
+    stage: str
+    share: float
+    done: NotRequired[list[list[int]]]
+    eta: NotRequired[float]
+    own: NotRequired[bool]
+
+
+class ListedVideoJob(TypedDict):
+    """A video job that has not ended, as ``video.jobs`` lists it.
+
+    Attributes:
+        job: The job: ``vj`` and a number.
+        kind: Its kind.
+        subject: What it is of, as :class:`VideoJobProgress` says.
+        lane: The lane that it waits or runs in.
+        state: Whether it waits (``queued``) or runs.
+        stage: Where it is, as it was told last.
+        share: How far it is within the stage, from 0 to 1.
+        own: Whether the engine asked it itself.
+        asker: The kind of client that asked it: ``desktop``, ``agent`` or ``cli``; left out of
+            one that the engine asked.
+    """
+
+    job: str
+    kind: str
+    subject: dict[str, Any]
+    lane: VideoLane
+    state: VideoJobState
+    stage: str
+    share: float
+    own: bool
+    asker: NotRequired[str]
+
+
+class VideoCacheKind(TypedDict):
+    """What the cache of AI holds of one kind of series, as ``video.cache`` tells it.
+
+    Attributes:
+        kind: The kind of the series: ``scene``, ``mask``, ``depth``, ``stems`` …
+        bytes: How many bytes they take.
+        series: How many series of the kind there are.
+    """
+
+    kind: str
+    bytes: int
+    series: int
+
+
+class VideoCache(TypedDict):
+    """The cache of AI of the project (``cache/ai/``), as ``video.cache`` answers it.
+
+    It holds the series of results by frame and by block of sound that the video jobs make: what
+    is deleted of it is made again where it is wanted.
+
+    Attributes:
+        bytes: How many bytes it takes.
+        room: How many it may take before the least used are deleted.
+        kinds: What it holds, by the kind of the series.
+    """
+
+    bytes: int
+    room: int
+    kinds: list[VideoCacheKind]
+
+
+class VideoSeries(TypedDict):
+    """What is held of a series that a job would make, as ``video.series`` tells it.
+
+    Attributes:
+        media: The media that the series is of.
+        done: The runs of its items that are held, ``[[first, last], …]``: source frames, or
+            blocks of sound.
+    """
+
+    media: str
+    done: list[list[int]]
+
+
+class MediaTranscript(TypedDict):
+    """The transcript of media, as ``media.transcript`` answers it.
+
+    Attributes:
+        media: The media.
+        transcript: The transcript as the pixel store of the project keeps it: its ``version``,
+            ``kind``, the identity digest of the ``media`` that it was made of, ``language``,
+            ``engine``, ``words`` (each with ``start_us`` and ``end_us`` in media time and its
+            ``text``, and where they hold ``joined``, ``silence``, ``deleted``, ``speaker`` and
+            ``confidence``) and ``sentences`` (``[first word, end)``); ``None`` where the media
+            has none.
+        digest: What the project names it by, where it names one.
+        stale: ``True`` where it was made of another file than the media's now.
+    """
+
+    media: str
+    transcript: dict[str, Any] | None
+    digest: NotRequired[str]
+    stale: NotRequired[bool]
+
+
+class TranscriptStep(TypedDict):
+    """A transcript changed, as ``transcript.edit`` and ``transcript.import`` answer it.
+
+    Attributes:
+        revision: The revision of the step that changed it.
+        digest: What the media's transcript is named by now.
+    """
+
+    revision: int
+    digest: str
+
+
+TimelineWord = TypedDict(
+    "TimelineWord",
+    {
+        "clip": str,
+        "track": str,
+        "media": str,
+        "word": int,
+        "from": int,
+        "to": int,
+        "text": str,
+        "joined": NotRequired[bool],
+        "silence": NotRequired[bool],
+        "deleted": NotRequired[bool],
+        "speaker": NotRequired[str],
+    },
+)
+"""A word that a timeline plays, as ``timeline.transcript`` tells it: the ``clip`` that plays it,
+its ``track`` and its ``media``; its place among the words of the media's transcript (``word``,
+from 0); the frames of the timeline that it is said over, ``from`` to ``to``; its ``text``; and,
+where they hold, that it is ``joined`` to the word before it with no space, a ``silence``,
+``deleted``, and its ``speaker``."""
+
+
+class TimelineTranscript(TypedDict):
+    """The words that a timeline plays, as ``timeline.transcript`` answers them.
+
+    Attributes:
+        revision: The revision of the project that they are of.
+        words: The words, in the order of the timeline: by their first frame, then by the place
+            of their track.
+        pending: The clips whose media has no transcript yet.
+    """
+
+    revision: int
+    words: list[TimelineWord]
+    pending: list[str]
+
+
+class TextCut(TypedDict):
+    """Words cut out of a timeline as one step, as ``timeline.text_edit`` answers it.
+
+    Attributes:
+        revision: The revision of the step.
+        removed: How many frames of the timeline were taken out.
+    """
+
+    revision: int
+    removed: int
+
+
+class SubtitlesImported(TypedDict):
+    """Subtitles read into a track as one step, as ``subtitles.import`` answers it.
+
+    Attributes:
+        revision: The revision of the step.
+        track: The subtitle track that holds them: a new one, or the one whose were replaced.
+        cues: How many subtitles it holds.
+    """
+
+    revision: int
+    track: str
+    cues: int
+
+
+SceneProbabilities = TypedDict(
+    "SceneProbabilities",
+    {"media": str, "method": str, "from": int, "values": str, "done": list[list[int]]},
+)
+"""The probabilities of a cut of media, as ``scene.probabilities`` answers them: of ``media``,
+found by ``method`` (``model``, by TransNetV2, or ``classic``), of each source frame from
+``from``, as ``values``: the base64 of 32-bit floats of little endian, which
+:func:`probabilities_of` reads; and ``done``, the runs of source frames that its series holds."""
+
+
+class PoolAdded(TypedDict):
+    """Shots of media added to the media pool as one step, as ``scene.add_to_pool`` answers it.
+
+    Attributes:
+        revision: The revision of the step.
+        added: The new media, one a shot, in the order of the shots.
+    """
+
+    revision: int
+    added: list[str]
+
+
+class PersonSample(TypedDict):
+    """Where the face that is shown of a person was seen.
+
+    Attributes:
+        media: The media that it was seen in,
+        frame: at this source frame,
+        rect: there: ``[x, y, width, height]`` in shares of the upright picture.
+    """
+
+    media: str
+    frame: int
+    rect: list[float]
+
+
+class ListedPerson(TypedDict):
+    """A person of the project, as ``people.list`` lists it.
+
+    Attributes:
+        id: ``pe-`` and 8 hexadecimal digits where a job or a page made it.
+        name: Its name; empty for one that is not named.
+        role: Its role, as the People Management window shows it; empty for none.
+        media: The media that its faces were seen in.
+        tracks: How many tracks of faces are its.
+        sample: Where the face that is shown of it was seen; left out (or ``None``) where it has
+            no face.
+    """
+
+    id: str
+    name: str
+    role: str
+    media: list[str]
+    tracks: int
+    sample: NotRequired[PersonSample | None]
+
+
+class PeopleList(TypedDict):
+    """The people of the project, as ``people.list`` answers them: no face leaves the project.
+
+    Attributes:
+        people: The people, named or not, in the order found.
+        unassigned: How many tracks of faces are of no person.
+    """
+
+    people: list[ListedPerson]
+    unassigned: int
+
+
+class PersonAssigned(TypedDict):
+    """Tracks of faces given to a person as one step, as ``people.assign`` answers it.
+
+    Attributes:
+        revision: The revision of the step.
+        person: The person that they are of now: the one named, or the new one; ``None`` where
+            they were untagged.
+    """
+
+    revision: int
+    person: str | None
+
+
+class BinMembers(TypedDict):
+    """The media that a smart bin of the project holds, as ``smart_bins.members`` tells it.
+
+    Attributes:
+        id: The smart bin.
+        media: The media that falls in it by its rules, in the order of the project.
+    """
+
+    id: str
+    media: list[str]
+
+
+class AutoBin(TypedDict):
+    """A collection that the engine makes by itself, as ``smart_bins.members`` tells it.
+
+    Attributes:
+        id: ``people:`` and the id of a person, ``sound:`` and a category of sound, or
+            ``sound_label:`` and a label of sound.
+        name: What it is shown by.
+        media: The media that it holds.
+    """
+
+    id: str
+    name: str
+    media: list[str]
+
+
+class SmartBinMembers(TypedDict):
+    """What each smart bin and automatic collection holds, as ``smart_bins.members`` answers.
+
+    Attributes:
+        bins: Each smart bin of the project, in its order.
+        auto: The collections of people and of sounds that the project's Automatic Smart Bins
+            turn on.
+    """
+
+    bins: list[BinMembers]
+    auto: list[AutoBin]
+
+
+class MediaBeats(TypedDict):
+    """The beats of media, as ``media.beats`` answers them.
+
+    Attributes:
+        beats_us: When each beat is, in microseconds of media time, in order.
+        downbeats: The places in ``beats_us`` of the first beats of bars.
+        bpm: The tempo, in beats a minute.
+        meter: How many beats a bar has: 3 or 4, or 0 where it is not told.
+    """
+
+    beats_us: list[int]
+    downbeats: list[int]
+    bpm: float
+    meter: int
+
+
+class NoiseAnalysis(TypedDict):
+    """The noise of a frame of a clip, as ``video.nr_analyze`` measures it for UltraNR.
+
+    Attributes:
+        luma: The Luma Threshold that the noise asks for, from 0 to 100.
+        chroma: The Chroma Threshold that it asks for, from 0 to 100.
+        patch: The patch of the picture that was measured: the one given, or the flattest found.
+    """
+
+    luma: float
+    chroma: float
+    patch: list[float]
+
+
+class DialogueProfile(TypedDict):
+    """What the dialogue of a clip sounds like, as ``sound.dialogue_profile`` captures it.
+
+    It is given to ``sound.match_dialogue`` as it was answered.
+
+    Attributes:
+        loudness: Its integrated loudness over its speech, in LUFS; ``None`` where none is heard.
+        spectrum: Its long-term level by third of an octave, 31 bands from 20 Hz to 20 kHz, in
+            dB; ``None`` of a band that holds nothing.
+        rt60: How long its reverberation takes to fall by 60 dB, in seconds; ``None`` where that
+            cannot be told.
+        model: What measured it: ``dsp/1``.
+    """
+
+    loudness: float | None
+    spectrum: list[float | None]
+    rt60: float | None
+    model: str
+
+
+class DetectedFace(TypedDict):
+    """A face found at a frame of a clip, as ``face.detect`` tells it.
+
+    Attributes:
+        rect: Where it is: ``[x, y, width, height]`` in shares of the upright picture.
+        score: How sure the finding is, from 0 to 1.
+    """
+
+    rect: list[float]
+    score: float
+
+
+def _is_wholes(value: object) -> bool:
+    return isinstance(value, list) and all(_is_whole(one) for one in cast("list[object]", value))
+
+
+def _is_runs(value: object) -> bool:
+    """Whether ``value`` is runs of whole numbers: ``[[first, last], …]``."""
+    return isinstance(value, list) and all(
+        _is_wholes(one) and len(cast("list[object]", one)) == 2
+        for one in cast("list[object]", value)
+    )
+
+
+def _is_number_or_none(value: object) -> bool:
+    return value is None or _is_number(value)
+
+
+def _is_levels(value: object) -> bool:
+    """Whether ``value`` is levels: numbers, or ``None`` of one that is no number."""
+    return isinstance(value, list) and all(
+        _is_number_or_none(one) for one in cast("list[object]", value)
+    )
+
+
+def _is_lane(value: object) -> bool:
+    return value in _VIDEO_LANES
+
+
+def _is_job_state(value: object) -> bool:
+    return value in _VIDEO_JOB_STATES
+
+
+def _is_floats(value: object) -> bool:
+    """Whether ``value`` is 32-bit floats in base64: whole groups of four bytes."""
+    if not isinstance(value, str):
+        return False
+    try:
+        data = base64.b64decode(value, validate=True)
+    except ValueError:
+        return False
+    return len(data) % 4 == 0
+
+
+def _video_job_progress(params: Mapping[str, Any]) -> VideoJobProgress | None:
+    """Read ``video.job.progress``; ``None`` where it is not what the protocol says."""
+    texts = all(_is_text(params.get(key)) for key in ("job", "kind", "stage"))
+    if not texts or not _is_object(params.get("subject")) or not _is_number(params.get("share")):
+        return None
+    for key, kind in (("done", _is_runs), ("eta", _is_number), ("own", _is_yes)):
+        if params.get(key) is not None and not kind(params[key]):
+            return None
+    return cast("VideoJobProgress", dict(params))
+
+
+def _video_job_finished(params: Mapping[str, Any]) -> dict[str, Any]:
+    """Read ``video.job.finished`` of a job that is waited for: what it told, where it was done.
+
+    Raises:
+        EngineError: The job failed or was cancelled (:data:`UNEXPECTED`, with what was told of
+            it as ``data``), or what was told is not what the protocol says.
+    """
+    told = "video.job.finished"
+    _held(params, told, job=_is_text, kind=_is_text, subject=_is_object, outcome=_is_outcome)
+    _maybe(params, told, revision=_is_whole, reason=_is_text, message=_is_text)
+    _maybe(params, told, result=_is_object, own=_is_yes)
+    said = dict(params)
+    if said["outcome"] == "done":
+        return said
+    reason, message = said.get("reason"), said.get("message")
+    why = f": {reason}" if isinstance(reason, str) else ""
+    if isinstance(message, str):
+        why += f" ({message})"
+    raise EngineError(
+        f"the {said['kind']} job {said['job']} {said['outcome']}{why}", code=UNEXPECTED, data=said
+    )
+
+
+def _listed_video_jobs(said: dict[str, Any]) -> list[ListedVideoJob]:
+    """Check the answer of ``video.jobs``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "video.jobs"
+    jobs = _objects(said.get("jobs"), method)
+    for job in jobs:
+        _held(job, method, job=_is_text, kind=_is_text, subject=_is_object, stage=_is_text)
+        _held(job, method, lane=_is_lane, state=_is_job_state, share=_is_number, own=_is_yes)
+        _maybe(job, method, asker=_is_text)
+    return cast("list[ListedVideoJob]", jobs)
+
+
+def _video_cache(said: dict[str, Any]) -> VideoCache:
+    """Check the answer of ``video.cache``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "video.cache"
+    _held(said, method, bytes=_is_whole, room=_is_whole)
+    for one in _objects(said.get("kinds"), method):
+        _held(one, method, kind=_is_text, bytes=_is_whole, series=_is_whole)
+    return cast("VideoCache", said)
+
+
+def _video_series(said: dict[str, Any]) -> list[VideoSeries]:
+    """Check the answer of ``video.series``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "video.series"
+    series = _objects(said.get("series"), method)
+    for one in series:
+        _held(one, method, media=_is_text, done=_is_runs)
+    return cast("list[VideoSeries]", series)
+
+
+def _media_transcript(said: dict[str, Any]) -> MediaTranscript:
+    """Check the answer of ``media.transcript``: the words of its transcript among it.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "media.transcript"
+    _held(said, method, media=_is_text, transcript=_is_object_or_none)
+    _maybe(said, method, digest=_is_hash, stale=_is_yes)
+    if said["transcript"] is not None:
+        for word in _objects(_object(said["transcript"], method).get("words"), method):
+            _held(word, method, start_us=_is_whole, end_us=_is_whole, text=_is_text)
+    return cast("MediaTranscript", said)
+
+
+def _transcript_step(said: dict[str, Any], method: str) -> TranscriptStep:
+    """Check the answer of ``transcript.edit`` or ``transcript.import``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    _held(said, method, revision=_is_whole, digest=_is_hash)
+    return cast("TranscriptStep", said)
+
+
+def _timeline_transcript(said: dict[str, Any]) -> TimelineTranscript:
+    """Check the answer of ``timeline.transcript``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "timeline.transcript"
+    _held(said, method, revision=_is_whole, pending=_is_texts)
+    for word in _objects(said.get("words"), method):
+        _held(word, method, clip=_is_text, track=_is_text, media=_is_text, text=_is_text)
+        _held(word, method, word=_is_whole, to=_is_whole)
+        _maybe(word, method, joined=_is_yes, silence=_is_yes, deleted=_is_yes, speaker=_is_text)
+        # `from` is no name of a keyword argument.
+        if not _is_whole(word.get("from")):
+            raise _unexpected(method)
+    return cast("TimelineTranscript", said)
+
+
+def _text_cut(said: dict[str, Any]) -> TextCut:
+    """Check the answer of ``timeline.text_edit``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    _held(said, "timeline.text_edit", revision=_is_whole, removed=_is_whole)
+    return cast("TextCut", said)
+
+
+def _subtitles_imported(said: dict[str, Any]) -> SubtitlesImported:
+    """Check the answer of ``subtitles.import``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    _held(said, "subtitles.import", revision=_is_whole, track=_is_text, cues=_is_whole)
+    return cast("SubtitlesImported", said)
+
+
+def _scene_probabilities(said: dict[str, Any]) -> SceneProbabilities:
+    """Check the answer of ``scene.probabilities``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "scene.probabilities"
+    _held(said, method, media=_is_text, values=_is_floats, done=_is_runs)
+    # `method` and `from` are no names of keyword arguments of `_held`.
+    if not _is_text(said.get("method")) or not _is_whole(said.get("from")):
+        raise _unexpected(method)
+    return cast("SceneProbabilities", said)
+
+
+def _pool_added(said: dict[str, Any]) -> PoolAdded:
+    """Check the answer of ``scene.add_to_pool``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    _held(said, "scene.add_to_pool", revision=_is_whole, added=_is_texts)
+    return cast("PoolAdded", said)
+
+
+def _people_list(said: dict[str, Any]) -> PeopleList:
+    """Check the answer of ``people.list``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "people.list"
+    _held(said, method, unassigned=_is_whole)
+    for person in _objects(said.get("people"), method):
+        _held(person, method, id=_is_text, name=_is_text, role=_is_text, media=_is_texts)
+        _held(person, method, tracks=_is_whole)
+        if person.get("sample") is not None:
+            sample = _object(person["sample"], method)
+            _held(sample, method, media=_is_text, frame=_is_whole, rect=_is_rect)
+    return cast("PeopleList", said)
+
+
+def _person_assigned(said: dict[str, Any]) -> PersonAssigned:
+    """Check the answer of ``people.assign``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    _held(said, "people.assign", revision=_is_whole, person=_is_text_or_none)
+    return cast("PersonAssigned", said)
+
+
+def _smart_bin_members(said: dict[str, Any]) -> SmartBinMembers:
+    """Check the answer of ``smart_bins.members``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "smart_bins.members"
+    for one in _objects(said.get("bins"), method):
+        _held(one, method, id=_is_text, media=_is_texts)
+    for one in _objects(said.get("auto"), method):
+        _held(one, method, id=_is_text, name=_is_text, media=_is_texts)
+    return cast("SmartBinMembers", said)
+
+
+def _media_beats(said: dict[str, Any]) -> MediaBeats:
+    """Check the answer of ``media.beats``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "media.beats"
+    _held(said, method, beats_us=_is_wholes, downbeats=_is_wholes)
+    _held(said, method, bpm=_is_number, meter=_is_whole)
+    return cast("MediaBeats", said)
+
+
+def _noise_analysis(said: dict[str, Any]) -> NoiseAnalysis:
+    """Check the answer of ``video.nr_analyze``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    _held(said, "video.nr_analyze", luma=_is_number, chroma=_is_number, patch=_is_rect)
+    return cast("NoiseAnalysis", said)
+
+
+def _dialogue_profile(said: dict[str, Any]) -> DialogueProfile:
+    """Check the answer of ``sound.dialogue_profile``, and read its profile.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "sound.dialogue_profile"
+    profile = _object(said.get("profile"), method)
+    _held(profile, method, loudness=_is_number_or_none, spectrum=_is_levels)
+    _held(profile, method, rt60=_is_number_or_none, model=_is_text)
+    return cast("DialogueProfile", profile)
+
+
+def _detected_faces(said: dict[str, Any]) -> list[DetectedFace]:
+    """Check the answer of ``face.detect``, and read its faces.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "face.detect"
+    faces = _objects(said.get("faces"), method)
+    for face in faces:
+        _held(face, method, rect=_is_rect, score=_is_number)
+    return cast("list[DetectedFace]", faces)
+
+
+def _text_of(said: dict[str, Any], method: str) -> str:
+    """The ``text`` of an answer of ``method``: what a file would hold.
+
+    Raises:
+        EngineError: It is not there, or is no text.
+    """
+    _held(said, method, text=_is_text)
+    return str(said["text"])
+
+
+def probabilities_of(said: SceneProbabilities) -> list[float]:
+    """The probabilities of a cut that ``scene.probabilities`` answered, read out of their base64.
+
+    One is of each source frame of the media from that of ``from`` on, and lies from 0 (no cut)
+    to 1.
+    """
+    data = base64.b64decode(said["values"], validate=True)
+    return list(struct.unpack(f"<{len(data) // 4}f", data))
 
 
 def program_of(configured: str | None, search: str, outside: Sequence[Path]) -> str | None:
@@ -4901,6 +5649,707 @@ class Engine:
         """
         method = "ai.models"
         return _ai_models(await self._call(method))
+
+    # Video AI (PROTOCOL.md, "Video AI"): its jobs, the cache of AI, transcripts and subtitles,
+    # the words of timelines, scene cuts, people, smart bins and beats, and the measures of noise,
+    # of faces and of dialogue
+
+    async def video_job(
+        self,
+        params: Mapping[str, Any],
+        *,
+        revision: int | None = None,
+        wait: bool = True,
+        progress: Callable[[VideoJobProgress], object] | None = None,
+        session: int | None = None,
+    ) -> dict[str, Any]:
+        """Have the engine run a job of video AI, and wait for it to end.
+
+        ``params`` is the job, by its ``kind``, with its fields (``PROTOCOL.md``, Video jobs): of
+        speech ``transcribe``, ``speakers``, ``subtitles``, ``intelliscript``,
+        ``remove_silence`` and ``checkerboard``; of editing ``scene_cuts``, ``detect_cuts``,
+        ``people``, ``classify_sound``, ``beats``, ``reframe`` and ``smart_switch``; of pictures
+        ``speed_warp``, ``smooth_cut``, ``super_scale`` and ``ultra_nr``; of regions
+        ``magic_mask``, ``parts``, ``depth``, ``normals``, ``object_removal`` and
+        ``face_track``; of sound ``stems``, ``leveler``, ``audio_assistant``, ``music_edit`` and
+        ``audio_pan``. The jobs belong to the project, not to a connection: they wait and run in
+        the engine's two lanes, the card's and the processor's, one at a time in each, and what
+        is told of them is told to every client. The same kind asked again with the same fields
+        while one waits or runs is that one. What a job changes is committed as it ends, as one
+        step of the history where it changes the project, once it has checked that what it read
+        is as it was. What the engine tells of the job is followed from before it is asked for;
+        a caller that gives up has the job cancelled, whoever else waits for it.
+
+        Args:
+            params: The job: its ``kind`` and its fields.
+            revision: The revision of the project that it is asked at, which the engine holds
+                it to.
+            wait: Whether its end is waited for. Where it is not, the answer of ``video.job`` is
+                returned at once, and the job goes on in the engine.
+            progress: What is called with each ``video.job.progress`` of the job, as it comes,
+                while its end is waited for.
+            session: The :attr:`session` that ``revision`` was read in; as with :meth:`apply`,
+                a new engine refuses the request before it is sent.
+
+        Returns:
+            What ``video.job.finished`` told of the job, which was done: its ``job``, ``kind``,
+            ``subject`` and ``outcome``, the ``revision`` of its step where it made one, and the
+            ``result`` of its kind (``{"transcript", "language", "words", "engine"}`` of
+            ``transcribe``, ``{"done"}`` of a kind that makes a series …). Where its end is not
+            waited for, ``{"job"}``: what the engine knows it by.
+
+        Raises:
+            EngineError: The engine refused the job (``-32602`` with ``job_kind`` or
+                ``job_fields``, or ``stale_revision``); it failed or was cancelled
+                (:data:`UNEXPECTED`, with what ``video.job.finished`` told of it as ``data``:
+                its ``reason``, such as ``model`` with the ``result`` ``{"model", "or"}`` that
+                names the models of which one is to be installed, ``stale`` or ``cancelled``,
+                and its ``message``); or the connection was lost or closed before it ended, and
+                the job goes on in the engine.
+        """
+        method = "video.job"
+        asked: dict[str, Any] = {"job": dict(params)}
+        if revision is not None:
+            asked["revision"] = revision
+        heard = self.changes()
+        try:
+            wire = await self._ensure()
+            self._fresh(session)
+            number, sent = self._sent(wire, method, asked)
+            try:
+                # Shielded as a render's answer is: a caller that gives up before the job is
+                # named still has it cancelled.
+                answer: object = await asyncio.shield(sent.answer)
+            except asyncio.CancelledError:
+                await self._stopped(sent.answer, "video.job.cancel")
+                raise
+            finally:
+                self._asked.pop(number, None)
+            said = cast("dict[str, Any]", answer) if isinstance(answer, dict) else {}
+            job = said.get("job")
+            if not isinstance(job, str):
+                raise EngineError(f"the engine answered {method} with no job", code=UNEXPECTED)
+            if not wait:
+                return said
+            return await self._video_job_ended(heard, job, progress)
+        finally:
+            await heard.aclose()
+
+    async def video_job_cancel(self, job: str) -> None:
+        """Ask the engine to cancel a video job: it ends ``cancelled``, and nothing is committed.
+
+        What it made of a series is kept: the same job asked again goes on from there.
+
+        Raises:
+            EngineError: The engine refused, as for a job that it does not know.
+        """
+        await self._call("video.job.cancel", {"job": job})
+
+    async def video_jobs(self) -> list[ListedVideoJob]:
+        """Return the video jobs of the project that wait or run, whoever asked them.
+
+        Raises:
+            EngineError: The engine answered what the protocol does not say.
+        """
+        method = "video.jobs"
+        return _listed_video_jobs(await self._call(method))
+
+    async def video_cache(self) -> VideoCache:
+        """Return what the cache of AI of the project holds, by the kind of its series.
+
+        Raises:
+            EngineError: The engine answered what the protocol does not say.
+        """
+        method = "video.cache"
+        return _video_cache(await self._call(method))
+
+    async def video_cache_clear(self, *, kind: str | None = None, media: str | None = None) -> int:
+        """Delete series of the cache of AI, and return how many bytes were deleted.
+
+        They are made again where they are wanted: nothing of the project changes.
+
+        Args:
+            kind: Only the series of this kind (``scene``, ``mask``, ``depth`` …); of every kind
+                where none is given.
+            media: Only those of this media; of all where none is given.
+
+        Raises:
+            EngineError: The engine refused the params, or answered what the protocol does not
+                say.
+        """
+        method = "video.cache.clear"
+        params: dict[str, Any] = {}
+        if kind is not None:
+            params["kind"] = kind
+        if media is not None:
+            params["media"] = media
+        return _whole(await self._call(method, params), "bytes")
+
+    async def video_series(self, job: Mapping[str, Any]) -> list[VideoSeries]:
+        """Return what is held of each series that a job would make, without running it.
+
+        Args:
+            job: The job, as :meth:`video_job` is given it: its ``kind`` and its fields.
+
+        Returns:
+            Of each series that it would make, its media and the runs held: what a page draws as
+            analysed. Of a kind that makes no series, none.
+
+        Raises:
+            EngineError: The engine refused the job, as ``video.job`` refuses one, or answered
+                what the protocol does not say.
+        """
+        method = "video.series"
+        return _video_series(await self._call(method, {"job": dict(job)}))
+
+    async def media_transcript(self, media: str) -> MediaTranscript:
+        """Return the transcript of media, as the engine keeps it; none is made here.
+
+        Raises:
+            EngineError: The media is not there (``-32602``), or the engine answered what the
+                protocol does not say.
+        """
+        method = "media.transcript"
+        return _media_transcript(await self._call(method, {"media": media}))
+
+    async def transcript_edit(
+        self,
+        media: str,
+        changes: Sequence[Mapping[str, Any]],
+        *,
+        revision: int | None = None,
+        session: int | None = None,
+    ) -> TranscriptStep:
+        """Change the transcript of media, as one step of the history of the project.
+
+        Each change names itself by its ``kind`` (``PROTOCOL.md``, Speakers): ``text`` (the
+        ``text`` of one ``word``), ``delete`` and ``undelete`` (the words ``from`` to ``to``
+        struck out or back, silences too), ``speaker`` (the words ``from`` to ``to`` given a
+        ``speaker`` of the project, or none) and ``replace`` (each ``find`` in the words that
+        are not struck out made ``with``, as ``whole`` words only where asked). A speaker is
+        renamed by the operation ``set_speaker``: no transcript changes then.
+
+        Args:
+            media: The media.
+            changes: The changes, in the order that they are made.
+            revision: The revision of the project that they are asked at, which the engine
+                holds them to.
+            session: The :attr:`session` that ``revision`` was read in; as with :meth:`apply`,
+                a new engine refuses the request before it is sent.
+
+        Raises:
+            EngineError: The media has no transcript, or another than the one read (``stale``),
+                a change is out of its words (``out_of_range``), or the project is no longer at
+                ``revision``; or the engine answered what the protocol does not say.
+        """
+        method = "transcript.edit"
+        params: dict[str, Any] = {"media": media, "changes": [dict(one) for one in changes]}
+        if revision is not None:
+            params["revision"] = revision
+        return _transcript_step(await self._video_call(method, params, session), method)
+
+    async def transcript_export(
+        self,
+        *,
+        media: str | None = None,
+        timeline: str | None = None,
+        tracks: Sequence[str] | None = None,
+        format: TranscriptFormat | None = None,
+        speakers: bool | None = None,
+        timecodes: bool | None = None,
+        deleted: bool | None = None,
+        max_line: int | None = None,
+        lines: int | None = None,
+        gap_frames: int | None = None,
+    ) -> str:
+        """Return the transcript of media, or the words that a timeline plays, as a file's text.
+
+        As ``text``, a line a sentence: ``[timecode] Speaker: text``, the timecodes of the
+        media, or of the timeline, and the speakers by their names, or "Speaker 1" … by their
+        places. As ``srt`` or ``vtt`` (Export Subtitles of the Transcription window), the words
+        broken into subtitles as Create Subtitles from Audio breaks them, in media time or in
+        the time of the timeline; the words struck out are left out of them. Nothing is written
+        here: the caller writes the text where it is wanted.
+
+        Args:
+            media: The media whose transcript it is, or
+            timeline: the timeline whose words it is: one of the two.
+            tracks: Of a timeline, the tracks of sound whose words it holds; those that are on
+                where none are given.
+            format: ``text``, ``srt`` or ``vtt``; ``text`` where none is given.
+            speakers: Of text, whether the speakers are written; they are where it is not given.
+            timecodes: Of text, whether the timecodes are written; they are where it is not
+                given.
+            deleted: Of text, whether the words struck out are written; they are not where it is
+                not given.
+            max_line: Of subtitles, the most characters of a line; where it is not given, that of
+                the project's Subtitles and Transcription settings, as of the next two.
+            lines: Of subtitles, the most lines of one: 1 or 2.
+            gap_frames: Of subtitles, the frames left between two.
+
+        Raises:
+            ValueError: Neither media nor a timeline is given, or both are.
+            EngineError: The media or the timeline is not there, the media has no transcript,
+                or the engine refused the params (``-32602``) or answered what the protocol
+                does not say.
+        """
+        if (media is None) == (timeline is None):
+            raise ValueError("transcript_export takes media or a timeline: one of the two")
+        method = "transcript.export"
+        params: dict[str, Any] = {"media": media} if timeline is None else {"timeline": timeline}
+        if tracks is not None:
+            params["tracks"] = list(tracks)
+        given: dict[str, object] = {
+            "format": format,
+            "speakers": speakers,
+            "timecodes": timecodes,
+            "deleted": deleted,
+            "max_line": max_line,
+            "lines": lines,
+            "gap_frames": gap_frames,
+        }
+        params.update({key: value for key, value in given.items() if value is not None})
+        return _text_of(await self._call(method, params), method)
+
+    async def transcript_import(
+        self,
+        media: str,
+        text: str,
+        *,
+        name: str | None = None,
+        revision: int | None = None,
+        session: int | None = None,
+    ) -> TranscriptStep:
+        """Make the subtitles of an SRT or a WebVTT text the transcript of media, as one step.
+
+        Import Subtitles of the Transcription window: the text of each subtitle is split into
+        its words (Chinese and Japanese by the character), its time spread over them by their
+        characters; a pause of half a second or more between two subtitles is a silence, and
+        each subtitle ends a sentence. The times are the file's, taken as media time from the
+        start of the media. The caller reads the file: the engine is given its text alone.
+
+        Args:
+            media: The media.
+            text: The text of the file, told apart as SRT or WebVTT by what it holds.
+            name: The name of the file, which may say the language (``talk.zh.srt``).
+            revision: The revision of the project that it is asked at, which the engine holds
+                it to.
+            session: The :attr:`session` that ``revision`` was read in; as with :meth:`apply`,
+                a new engine refuses the request before it is sent.
+
+        Raises:
+            EngineError: The text holds no subtitle, or times that run past the media
+                (``out_of_range``, ``srt``), the media is not there, or the project is no longer
+                at ``revision``; or the engine answered what the protocol does not say.
+        """
+        method = "transcript.import"
+        params: dict[str, Any] = {"media": media, "text": text}
+        if name is not None:
+            params["name"] = name
+        if revision is not None:
+            params["revision"] = revision
+        return _transcript_step(await self._video_call(method, params, session), method)
+
+    async def timeline_transcript(
+        self,
+        timeline: str,
+        *,
+        tracks: Sequence[str] | None = None,
+        frames: tuple[int, int] | None = None,
+    ) -> TimelineTranscript:
+        """Return the words that a timeline plays, in frames of the timeline.
+
+        Of each clip of its tracks of sound, the words of its media's transcript whose middle
+        the clip shows, at the frames that the clip plays them at (``PROTOCOL.md``, Text-based
+        editing); the clips whose media has no transcript are pending.
+
+        Args:
+            timeline: The timeline.
+            tracks: The tracks of sound whose words are given; those that are on where none are.
+            frames: Only the words within the frames ``[from, to)`` of the timeline.
+
+        Raises:
+            EngineError: The timeline or a track is not there (``-32602``), or the engine
+                answered what the protocol does not say.
+        """
+        method = "timeline.transcript"
+        params: dict[str, Any] = {"timeline": timeline}
+        if tracks is not None:
+            params["tracks"] = list(tracks)
+        if frames is not None:
+            params["from"], params["to"] = frames
+        return _timeline_transcript(await self._call(method, params))
+
+    async def timeline_text_edit(
+        self,
+        timeline: str,
+        words: Sequence[tuple[str, int, int]],
+        *,
+        tracks: Sequence[str] | None = None,
+        revision: int | None = None,
+        session: int | None = None,
+    ) -> TextCut:
+        """Cut words out of a timeline as one step: the timeline closes over where they were.
+
+        Delete of the Transcription window in timeline mode: the frames of the words, kept a
+        little beside the words that stay and joined over short pauses, are rippled out of the
+        tracks, the clips linked to theirs along.
+
+        Args:
+            timeline: The timeline.
+            words: Each run of words that is cut: ``(clip, first, last)``, the places of its
+                first and its last word among the words of the transcript of the clip's media,
+                as :meth:`timeline_transcript` tells them.
+            tracks: The tracks that the frames are taken out of; those that are not locked
+                where none are given.
+            revision: The revision of the project that it is asked at, which the engine holds
+                it to.
+            session: The :attr:`session` that ``revision`` was read in; as with :meth:`apply`,
+                a new engine refuses the request before it is sent.
+
+        Raises:
+            EngineError: A clip or a word is not there, a track is locked, or the project is no
+                longer at ``revision``; or the engine answered what the protocol does not say.
+        """
+        method = "timeline.text_edit"
+        params: dict[str, Any] = {
+            "timeline": timeline,
+            "words": [{"clip": clip, "first": first, "last": last} for clip, first, last in words],
+            "action": "delete",
+        }
+        if tracks is not None:
+            params["tracks"] = list(tracks)
+        if revision is not None:
+            params["revision"] = revision
+        return _text_cut(await self._video_call(method, params, session))
+
+    async def subtitles_import(
+        self,
+        timeline: str,
+        text: str,
+        *,
+        name: str | None = None,
+        track: str | None = None,
+        revision: int | None = None,
+        session: int | None = None,
+    ) -> SubtitlesImported:
+        """Read the subtitles of an SRT or a WebVTT text into a subtitle track, as one step.
+
+        Their tags are taken away, their times made frames of the timeline, and a subtitle that
+        overlaps the next is cut where the next begins. The caller reads the file: the engine is
+        given its text alone, of 16 MiB at most.
+
+        Args:
+            timeline: The timeline.
+            text: The text of the file, told apart as SRT or WebVTT by what it holds.
+            name: The name of the file, whose language a new track takes: ``zh`` of
+                ``talk.zh.srt``.
+            track: The subtitle track whose subtitles are replaced; a new one where none is
+                given.
+            revision: The revision of the project that it is asked at, which the engine holds
+                it to.
+            session: The :attr:`session` that ``revision`` was read in; as with :meth:`apply`,
+                a new engine refuses the request before it is sent.
+
+        Raises:
+            EngineError: The text holds no subtitle, the timeline or the track is not there, or
+                the project is no longer at ``revision``; or the engine answered what the
+                protocol does not say.
+        """
+        method = "subtitles.import"
+        params: dict[str, Any] = {"timeline": timeline, "text": text}
+        if name is not None:
+            params["name"] = name
+        if track is not None:
+            params["track"] = track
+        if revision is not None:
+            params["revision"] = revision
+        return _subtitles_imported(await self._video_call(method, params, session))
+
+    async def subtitles_export(
+        self, timeline: str, track: str, format: SubtitleFormat = "srt"
+    ) -> str:
+        """Return the subtitles of a track as the text of an SRT or a WebVTT file.
+
+        Nothing is written here: the caller writes the text where it is wanted.
+
+        Raises:
+            EngineError: The timeline or the track is not there, or is no subtitle track
+                (``-32602``), or the engine answered what the protocol does not say.
+        """
+        method = "subtitles.export"
+        params = {"timeline": timeline, "track": track, "format": format}
+        return _text_of(await self._call(method, params), method)
+
+    async def scene_probabilities(
+        self, media: str, *, frames: tuple[int, int] | None = None
+    ) -> SceneProbabilities:
+        """Return the probabilities of a cut that the scene series of media holds.
+
+        The job ``scene_cuts`` makes them; none is made here. :func:`probabilities_of` reads
+        them out of their base64.
+
+        Args:
+            media: The media.
+            frames: Only those of the source frames ``[from, to)``.
+
+        Raises:
+            EngineError: The media is not there (``-32602``), or the engine answered what the
+                protocol does not say.
+        """
+        method = "scene.probabilities"
+        params: dict[str, Any] = {"media": media}
+        if frames is not None:
+            params["from"], params["to"] = frames
+        return _scene_probabilities(await self._call(method, params))
+
+    async def scene_add_to_pool(
+        self,
+        media: str,
+        cuts: Sequence[int],
+        *,
+        bin: str | None = None,
+        revision: int | None = None,
+        session: int | None = None,
+    ) -> PoolAdded:
+        """Add a media of each shot of media to the media pool, as one step.
+
+        Add Cuts to Media Pool of the Scene Detect window: of each shot between the cuts, a
+        media of the same file, named "<name> 1", "<name> 2" …, whose marks In and Out are the
+        shot's.
+
+        Args:
+            media: The media.
+            cuts: The source frames that its shots begin at.
+            bin: The bin that the shots go into.
+            revision: The revision of the project that it is asked at, which the engine holds
+                it to.
+            session: The :attr:`session` that ``revision`` was read in; as with :meth:`apply`,
+                a new engine refuses the request before it is sent.
+
+        Raises:
+            EngineError: The media or the bin is not there, a cut is outside the media, or the
+                project is no longer at ``revision``; or the engine answered what the protocol
+                does not say.
+        """
+        method = "scene.add_to_pool"
+        params: dict[str, Any] = {"media": media, "cuts": list(cuts)}
+        if bin is not None:
+            params["bin"] = bin
+        if revision is not None:
+            params["revision"] = revision
+        return _pool_added(await self._video_call(method, params, session))
+
+    async def people_list(self) -> PeopleList:
+        """Return the people of the project, named or not, and how many faces are of no one.
+
+        Their names and counts only: no face, and no embedding of one, leaves the project.
+
+        Raises:
+            EngineError: The engine answered what the protocol does not say.
+        """
+        method = "people.list"
+        return _people_list(await self._call(method))
+
+    async def people_assign(
+        self,
+        media: str,
+        tracks: Sequence[int],
+        person: str | None = None,
+        *,
+        new: str | None = None,
+        revision: int | None = None,
+        session: int | None = None,
+    ) -> PersonAssigned:
+        """Give tracks of faces of media to a person, as one step; clustering moves them no more.
+
+        Args:
+            media: The media that the faces were seen in.
+            tracks: Its tracks of faces, by their numbers within the media.
+            person: The person that they are given to; ``None``, with no ``new``, untags them.
+            new: The name of a new person that they are given to (New Person), in place of
+                ``person``.
+            revision: The revision of the project that it is asked at, which the engine holds
+                it to.
+            session: The :attr:`session` that ``revision`` was read in; as with :meth:`apply`,
+                a new engine refuses the request before it is sent.
+
+        Raises:
+            ValueError: Both a person and a new one are given.
+            EngineError: The media, a track or the person is not there, or the project is no
+                longer at ``revision``; or the engine answered what the protocol does not say.
+        """
+        if person is not None and new is not None:
+            raise ValueError("people_assign gives faces to a person or to a new one, not both")
+        method = "people.assign"
+        chosen: object = person if new is None else {"new": {"name": new}}
+        params: dict[str, Any] = {"media": media, "tracks": list(tracks), "person": chosen}
+        if revision is not None:
+            params["revision"] = revision
+        return _person_assigned(await self._video_call(method, params, session))
+
+    async def people_reset(self, *, revision: int | None = None, session: int | None = None) -> int:
+        """Forget every face and every person of the project (Reset Face Database), as one step.
+
+        Args:
+            revision: The revision of the project that it is asked at, which the engine holds
+                it to.
+            session: The :attr:`session` that ``revision`` was read in; as with :meth:`apply`,
+                a new engine refuses the request before it is sent.
+
+        Returns:
+            The revision of the step.
+
+        Raises:
+            EngineError: The project is no longer at ``revision``, or the engine answered what
+                the protocol does not say.
+        """
+        method = "people.reset"
+        params: dict[str, Any] = {} if revision is None else {"revision": revision}
+        return _whole(await self._video_call(method, params, session), "revision")
+
+    async def smart_bins_members(self) -> SmartBinMembers:
+        """Return the media that each smart bin and each automatic collection of the project holds.
+
+        Raises:
+            EngineError: The engine answered what the protocol does not say.
+        """
+        method = "smart_bins.members"
+        return _smart_bin_members(await self._call(method))
+
+    async def media_beats(self, media: str) -> MediaBeats:
+        """Return the beats of media, as the job ``beats`` found them; none are found here.
+
+        Raises:
+            EngineError: The media is not there, or has no beats (``no_beats``), or the engine
+                answered what the protocol does not say.
+        """
+        method = "media.beats"
+        return _media_beats(await self._call(method, {"media": media}))
+
+    async def nr_analyze(
+        self, timeline: str, clip: str, frame: int, *, patch: Sequence[float] | None = None
+    ) -> NoiseAnalysis:
+        """Measure the noise of a frame of a clip, for the thresholds of its UltraNR (Analyze).
+
+        Of the picture of the original at the clip's frame, in the patch given, or in the
+        flattest that is found; nothing of the project changes: the thresholds are set by
+        ``set_node``.
+
+        Args:
+            timeline: The timeline.
+            clip: The clip.
+            frame: The frame of the timeline.
+            patch: Where the noise is measured; the flattest patch that is found where none is
+                given.
+
+        Raises:
+            EngineError: The timeline, the clip or the frame is not there (``-32602``), or the
+                engine answered what the protocol does not say.
+        """
+        method = "video.nr_analyze"
+        params: dict[str, Any] = {"timeline": timeline, "clip": clip, "frame": frame}
+        if patch is not None:
+            params["patch"] = list(patch)
+        return _noise_analysis(await self._call(method, params))
+
+    async def dialogue_profile(self, timeline: str, clip: str) -> DialogueProfile:
+        """Capture what the dialogue of a clip sounds like (Dialogue Matcher's Capture).
+
+        Raises:
+            EngineError: The timeline or the clip is not there (``-32602``), or the engine
+                answered what the protocol does not say.
+        """
+        method = "sound.dialogue_profile"
+        return _dialogue_profile(await self._call(method, {"timeline": timeline, "clip": clip}))
+
+    async def match_dialogue(
+        self,
+        timeline: str,
+        clips: Sequence[str],
+        profile: Mapping[str, Any],
+        *,
+        revision: int | None = None,
+        session: int | None = None,
+    ) -> Applied:
+        """Match the dialogue of clips to a profile, as one step (Dialogue Matcher's Apply).
+
+        Each clip's gain is set by the difference of loudness, its equaliser fitted to the
+        difference of spectrum, and the ambience of its Dialogue Separator lowered where the
+        profile is drier.
+
+        Args:
+            timeline: The timeline.
+            clips: The clips.
+            profile: The profile, as :meth:`dialogue_profile` captured it.
+            revision: The revision of the project that it is asked at, which the engine holds
+                it to.
+            session: The :attr:`session` that ``revision`` was read in; as with :meth:`apply`,
+                a new engine refuses the request before it is sent.
+
+        Raises:
+            EngineError: The timeline or a clip is not there, the project refused the change,
+                or is no longer at ``revision``; or the engine answered what the protocol does
+                not say.
+        """
+        method = "sound.match_dialogue"
+        params: dict[str, Any] = {
+            "timeline": timeline,
+            "clips": list(clips),
+            "profile": dict(profile),
+        }
+        if revision is not None:
+            params["revision"] = revision
+        said = await self._video_call(method, params, session)
+        return _applied(said, said.get("names", {}))
+
+    async def face_detect(self, timeline: str, clip: str, frame: int) -> list[DetectedFace]:
+        """Find the faces at a frame of a clip (Face Refinement's Detect Faces in Frame).
+
+        Raises:
+            EngineError: The timeline, the clip or the frame is not there (``-32602``), or the
+                engine answered what the protocol does not say.
+        """
+        method = "face.detect"
+        params = {"timeline": timeline, "clip": clip, "frame": frame}
+        return _detected_faces(await self._call(method, params))
+
+    async def _video_job_ended(
+        self, heard: Changes, job: str, progress: Callable[[VideoJobProgress], object] | None
+    ) -> dict[str, Any]:
+        """Follow a video job until it ends, and cancel it where the wait is given up on.
+
+        Raises:
+            EngineError: It failed or was cancelled, its end is not what the protocol says, or
+                the connection was lost or closed first: the job goes on in the engine then.
+        """
+        try:
+            async for told in heard:
+                if told.params.get("job") != job:
+                    continue
+                if told.method == "video.job.progress":
+                    news = _video_job_progress(told.params)
+                    if news is not None and progress is not None:
+                        progress(news)
+                elif told.method == "video.job.finished":
+                    return _video_job_finished(told.params)
+        except asyncio.CancelledError:
+            with contextlib.suppress(EngineError, TimeoutError):
+                async with asyncio.timeout(_STOP_SECONDS):
+                    await self.video_job_cancel(job)
+            raise
+        raise EngineError(
+            f"the connection to the engine was closed before the job {job} ended",
+            code=UNREACHABLE,
+        )
+
+    async def _video_call(
+        self, method: str, params: Mapping[str, Any], session: int | None
+    ) -> dict[str, Any]:
+        """Ask ``method``, refused here as :meth:`apply` refuses a revision of another session."""
+        wire = await self._ensure()
+        self._fresh(session)
+        return await self._asked_on(wire, method, params)
 
     async def _photo_job_ended(
         self, heard: Changes, job: str, told: Callable[[PhotoJobProgress], object] | None

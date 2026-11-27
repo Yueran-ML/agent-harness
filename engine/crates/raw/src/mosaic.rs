@@ -308,7 +308,11 @@ impl SensorLevels {
         }
     }
 
-    /// A black for each colour (red, green, blue), under a pattern.
+    /// A black for each colour (red, green, blue), under a Bayer pattern. The colours of X-Trans
+    /// do not keep to the four sites of two by two that the levels hold: of an X-Trans pattern
+    /// these are the blacks of the colours of its first four sites, and a reader of X-Trans whose
+    /// colours have blacks of their own takes them from its samples instead (as
+    /// `columbina_libraw` does).
     #[must_use]
     pub fn of_channels(cfa: Cfa, black: [f32; 3], white: f32) -> SensorLevels {
         SensorLevels {

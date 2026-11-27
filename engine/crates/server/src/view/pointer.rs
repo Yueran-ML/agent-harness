@@ -7,6 +7,13 @@
 //! moment later by a thread of its own (`columbina-pointer`), so that the last place the pointer
 //! stopped at is always told. A client that reads slowly is told fewer moves, and is never closed
 //! for them.
+//!
+//! A tool of the engine that runs on the picture itself (the tools of the Photo page, on the
+//! photo monitor's thread) is given the pointer without a round trip through the page: its
+//! [`Tap`], put on the sink that the pointer is told to, is handed every pointer before the
+//! notification is made, moves not merged, for as long as the sink is that one. The tap belongs
+//! to the sink, not to the monitor: once the sink is replaced, stopped or forgotten, the tap is
+//! told that it lost the pointer, and the tool is unbound.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -49,6 +56,30 @@ struct Sink {
     held: Option<rpc::Line>,
     /// Whether the thread that tells the moves held was started.
     started: bool,
+    /// What a tool of the engine bound to this pointer is given of it.
+    tap: Option<Tap>,
+}
+
+/// What a tool of the engine is given of the pointer of a view while it is bound to it: every
+/// pointer, and word once the pointer is no longer its own.
+#[derive(Clone)]
+#[allow(
+    dead_code,
+    reason = "made by the tool session of photos when it binds a tool; only the tests make one yet"
+)]
+pub struct Tap {
+    /// Every pointer of the view while the sink is this one: moves not merged; never blocks.
+    pub pointer: Arc<dyn Fn(u64, &Pointer) + Send + Sync>,
+    /// Called once, outside the sinks' lock, when the sink is replaced (`tell`), stopped (`stop`)
+    /// or forgotten (`forget`): the tool is unbound then.
+    pub lost: Arc<dyn Fn() + Send + Sync>,
+}
+
+/// Tell each tap that its sink is gone: outside the sinks' lock, which a tap may take.
+fn lose(taps: impl IntoIterator<Item = Tap>) {
+    for tap in taps {
+        (tap.lost)();
+    }
 }
 
 impl Pointers {
@@ -92,7 +123,8 @@ impl Pointers {
         }
     }
 
-    /// Tell `connection` what the pointer does on the view of `monitor` from now on.
+    /// Tell `connection` what the pointer does on the view of `monitor` from now on. A tap on the
+    /// sink that this one replaces (whoever's it was) has lost the pointer.
     pub fn tell(
         &self,
         monitor: Monitor,
@@ -101,22 +133,50 @@ impl Pointers {
         cursor: Option<Cursor>,
     ) {
         self.0.frames.stop_input(monitor);
-        let mut sinks = self.sinks();
-        let started = sinks.sinks.iter().flatten().any(|sink| sink.started);
-        sinks.sinks[monitor.index()] = Some(Sink {
-            connection,
-            sender,
-            cursor: cursor.unwrap_or_default(),
-            queued: None,
-            held: None,
-            started,
-        });
+        let lost = {
+            let mut sinks = self.sinks();
+            let started = sinks.sinks.iter().flatten().any(|sink| sink.started);
+            sinks.sinks[monitor.index()]
+                .replace(Sink {
+                    connection,
+                    sender,
+                    cursor: cursor.unwrap_or_default(),
+                    queued: None,
+                    held: None,
+                    started,
+                    tap: None,
+                })
+                .and_then(|sink| sink.tap)
+        };
+        lose(lost);
     }
 
-    /// Tell no one what the pointer does on the view of `monitor`.
+    /// Tell no one what the pointer does on the view of `monitor`; a tap on its sink has lost the
+    /// pointer.
     pub fn stop(&self, monitor: Monitor) {
-        self.sinks().sinks[monitor.index()] = None;
+        let lost = self.sinks().sinks[monitor.index()]
+            .take()
+            .and_then(|sink| sink.tap);
         self.0.frames.stop_input(monitor);
+        lose(lost);
+    }
+
+    /// Put `tap` on the sink of `monitor` where it is `connection`'s (false where it is not, or
+    /// where no one is told, and nothing is put); none takes it off without calling `lost`, and a
+    /// tap put in place of another takes its place without calling the other's.
+    pub fn tap(&self, monitor: Monitor, connection: u64, tap: Option<Tap>) -> bool {
+        let mut sinks = self.sinks();
+        let Some(sink) = sinks.sinks[monitor.index()]
+            .as_mut()
+            .filter(|sink| sink.connection == connection)
+        else {
+            return false;
+        };
+        let before = std::mem::replace(&mut sink.tap, tap);
+        drop(sinks);
+        // The tap taken off is let go outside the lock, which what it holds may take.
+        drop(before);
+        true
     }
 
     /// The cursor of the view of `monitor`, where it takes the pointer.
@@ -127,17 +187,18 @@ impl Pointers {
     }
 
     /// Tell no more to `connection`, which ended: the monitors whose views took the pointer for
-    /// it.
+    /// it. A tap on a sink of its has lost the pointer.
     pub fn forget(&self, connection: u64) -> Vec<Monitor> {
         let mut sinks = self.sinks();
         let mut forgotten = Vec::new();
+        let mut lost = Vec::new();
         for monitor in [Monitor::Source, Monitor::Timeline] {
             let slot = &mut sinks.sinks[monitor.index()];
             if slot
                 .as_ref()
                 .is_some_and(|sink| sink.connection == connection)
             {
-                *slot = None;
+                lost.extend(slot.take().and_then(|sink| sink.tap));
                 forgotten.push(monitor);
             }
         }
@@ -145,13 +206,15 @@ impl Pointers {
         for monitor in &forgotten {
             self.0.frames.stop_input(*monitor);
         }
+        lose(lost);
         forgotten
     }
 
-    /// What the pointer did on the view of `monitor`: told to whoever asked, if anyone did. It is
-    /// called on the view's thread of its window, and never waits.
+    /// What the pointer did on the view of `monitor`: given first to the tap of its sink, if it
+    /// has one, as it is; then told to whoever asked, if anyone did. It is called on the view's
+    /// thread of its window, and never waits.
     pub fn told(&self, monitor: Monitor, instance: u64, pointer: &Pointer) {
-        let owner = {
+        let (owner, tap) = {
             let sinks = self.sinks();
             if sinks.instances[monitor.index()] != Some(instance) {
                 return;
@@ -159,8 +222,16 @@ impl Pointers {
             let Some(sink) = &sinks.sinks[monitor.index()] else {
                 return;
             };
-            sink.connection
+            (
+                sink.connection,
+                sink.tap.as_ref().map(|tap| Arc::clone(&tap.pointer)),
+            )
         };
+        // Outside the lock, every pointer: what the notifications merge, a tool of the engine
+        // takes whole.
+        if let Some(tap) = tap {
+            tap(instance, pointer);
+        }
         let snapshot = self
             .0
             .frames
@@ -277,13 +348,21 @@ fn written(
         "shift": pointer.shift,
         "ctrl": pointer.ctrl,
         "alt": pointer.alt,
+        "pen": pointer.pen.map(|pen| json!({
+            "pressure": pen.pressure,
+            "tilt": pen.tilt,
+            "eraser": pen.eraser,
+            "barrel": pen.barrel,
+        })),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use columbina_view::Button;
+    use columbina_view::{Button, Pen};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Instant;
 
     fn pointer(kind: PointerKind, x: f64) -> Pointer {
         Pointer {
@@ -453,5 +532,195 @@ mod tests {
         assert_eq!(pointers.forget(7), vec![Monitor::Timeline]);
         pointers.told(Monitor::Timeline, 3, &pointer(PointerKind::Down, 1.0));
         assert_eq!(read(&mut receiver), Vec::<serde_json::Value>::new());
+    }
+
+    #[test]
+    fn a_pointer_is_written_with_what_its_pen_told_and_null_for_the_mouse() {
+        let mut event = pointer(PointerKind::Move, 2.0);
+        assert_eq!(
+            written(Monitor::Timeline, 3, &event, None)["pen"],
+            serde_json::Value::Null
+        );
+        event.pen = Some(Pen {
+            pressure: 0.25,
+            tilt: [-30.0, 45.0],
+            eraser: true,
+            barrel: false,
+        });
+        assert_eq!(
+            written(Monitor::Timeline, 3, &event, None)["pen"],
+            json!({"pressure": 0.25, "tilt": [-30.0, 45.0], "eraser": true, "barrel": false})
+        );
+        event.pen = Some(Pen::TOUCH);
+        assert_eq!(
+            written(Monitor::Timeline, 3, &event, None)["pen"],
+            json!({"pressure": 1.0, "tilt": [0.0, 0.0], "eraser": false, "barrel": false})
+        );
+    }
+
+    /// What a tap was given and told: the instance and the pointer of each call, in order; how
+    /// many times it lost the pointer; and how many of its calls came while the sinks were
+    /// locked, which is to be none.
+    #[derive(Default)]
+    struct Taken {
+        given: Mutex<Vec<(u64, Pointer)>>,
+        lost: AtomicUsize,
+        locked: AtomicUsize,
+    }
+
+    impl Taken {
+        fn given(&self) -> Vec<(u64, PointerKind, Option<(f64, f64)>)> {
+            self.given
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(instance, pointer)| (*instance, pointer.kind, pointer.picture))
+                .collect()
+        }
+
+        fn lost(&self) -> usize {
+            self.lost.load(Ordering::SeqCst)
+        }
+    }
+
+    /// A tap that keeps in `taken` what it is given and told.
+    fn tap_into(pointers: &Pointers, taken: &Arc<Taken>) -> Tap {
+        let inner = Arc::downgrade(&pointers.0);
+        // Whether the sinks stay locked: the thread that tells the moves held takes the lock for
+        // a moment now and then, the caller's thread for as long as it calls.
+        let locked = move || {
+            inner.upgrade().is_some_and(|inner| {
+                let until = Instant::now() + Duration::from_millis(200);
+                while inner.sinks.try_lock().is_err() {
+                    if Instant::now() >= until {
+                        return true;
+                    }
+                    std::thread::yield_now();
+                }
+                false
+            })
+        };
+        let pointer = {
+            let taken = Arc::clone(taken);
+            let locked = locked.clone();
+            move |instance: u64, pointer: &Pointer| {
+                if locked() {
+                    taken.locked.fetch_add(1, Ordering::SeqCst);
+                }
+                taken.given.lock().unwrap().push((instance, *pointer));
+            }
+        };
+        let lost = {
+            let taken = Arc::clone(taken);
+            move || {
+                if locked() {
+                    taken.locked.fetch_add(1, Ordering::SeqCst);
+                }
+                taken.lost.fetch_add(1, Ordering::SeqCst);
+            }
+        };
+        Tap {
+            pointer: Arc::new(pointer),
+            lost: Arc::new(lost),
+        }
+    }
+
+    #[test]
+    fn a_tap_is_given_every_pointer_outside_the_lock_while_the_notifications_merge_moves() {
+        let pointers = Pointers::new(crate::presentation::Registry::default());
+        let (sender, mut receiver) = queue::queue(queue::Limits {
+            messages: 100,
+            bytes: 1 << 20,
+        });
+        pointers.activate(Monitor::Timeline, Some(3));
+        pointers.tell(Monitor::Timeline, 7, sender, Some(Cursor::None));
+        assert_eq!(pointers.cursor(Monitor::Timeline), Some(Cursor::None));
+        let taken = Arc::new(Taken::default());
+        assert!(pointers.tap(Monitor::Timeline, 7, Some(tap_into(&pointers, &taken))));
+        pointers.told(Monitor::Timeline, 3, &pointer(PointerKind::Down, 1.0));
+        for x in 2..10 {
+            pointers.told(
+                Monitor::Timeline,
+                3,
+                &pointer(PointerKind::Move, f64::from(x)),
+            );
+        }
+        pointers.told(Monitor::Timeline, 3, &pointer(PointerKind::Up, 9.5));
+        // A pointer of a view that was replaced is no one's.
+        pointers.told(Monitor::Timeline, 2, &pointer(PointerKind::Move, 20.0));
+        // The tap: each pointer of the view, in order, with its instance.
+        let mut wanted = vec![(3, PointerKind::Down, Some((1.0, 2.5)))];
+        wanted.extend((2..10).map(|x| (3, PointerKind::Move, Some((f64::from(x), 2.5)))));
+        wanted.push((3, PointerKind::Up, Some((9.5, 2.5))));
+        assert_eq!(taken.given(), wanted);
+        assert_eq!(taken.lost(), 0);
+        assert_eq!(taken.locked.load(Ordering::SeqCst), 0);
+        // The notifications: the press, the first move, the last move held, the release.
+        let told: Vec<_> = read(&mut receiver)
+            .iter()
+            .map(|told| (told["kind"].clone(), told["x"].clone()))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (json!("down"), json!(1.0)),
+                (json!("move"), json!(2.0)),
+                (json!("move"), json!(9.0)),
+                (json!("up"), json!(9.5)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_tap_is_lost_once_as_its_sink_is_replaced_stopped_or_forgotten_and_never_taken_off() {
+        let pointers = Pointers::new(crate::presentation::Registry::default());
+        let (sender, _receiver) = queue::queue(queue::Limits {
+            messages: 100,
+            bytes: 1 << 20,
+        });
+        pointers.activate(Monitor::Timeline, Some(1));
+        let taken = Arc::new(Taken::default());
+        let nothing = Vec::<(u64, PointerKind, Option<(f64, f64)>)>::new();
+        // Where no one is told, or the sink is another connection's, nothing is put.
+        assert!(!pointers.tap(Monitor::Timeline, 7, Some(tap_into(&pointers, &taken))));
+        pointers.tell(Monitor::Timeline, 7, sender.clone(), Some(Cursor::None));
+        assert!(!pointers.tap(Monitor::Timeline, 8, Some(tap_into(&pointers, &taken))));
+        assert!(!pointers.tap(Monitor::Source, 7, Some(tap_into(&pointers, &taken))));
+        pointers.told(Monitor::Timeline, 1, &pointer(PointerKind::Down, 1.0));
+        assert_eq!(taken.given(), nothing);
+        assert_eq!(taken.lost(), 0);
+        // Another connection's view.pointer (or window.bind) replaces the sink: lost, once.
+        assert!(pointers.tap(Monitor::Timeline, 7, Some(tap_into(&pointers, &taken))));
+        pointers.tell(Monitor::Timeline, 8, sender.clone(), None);
+        assert_eq!(taken.lost(), 1);
+        // The new sink has no tap; the same connection asking again replaces it as well.
+        pointers.told(Monitor::Timeline, 1, &pointer(PointerKind::Move, 2.0));
+        assert_eq!(taken.given(), nothing);
+        assert!(pointers.tap(Monitor::Timeline, 8, Some(tap_into(&pointers, &taken))));
+        pointers.tell(Monitor::Timeline, 8, sender.clone(), None);
+        assert_eq!(taken.lost(), 2);
+        // Stopped: lost once; stopped again, nothing more.
+        assert!(pointers.tap(Monitor::Timeline, 8, Some(tap_into(&pointers, &taken))));
+        pointers.stop(Monitor::Timeline);
+        pointers.stop(Monitor::Timeline);
+        assert_eq!(taken.lost(), 3);
+        // Forgotten with its connection, once; another connection's end loses nothing.
+        pointers.tell(Monitor::Timeline, 9, sender.clone(), None);
+        assert!(pointers.tap(Monitor::Timeline, 9, Some(tap_into(&pointers, &taken))));
+        assert_eq!(pointers.forget(7), Vec::<Monitor>::new());
+        assert_eq!(taken.lost(), 3);
+        assert_eq!(pointers.forget(9), vec![Monitor::Timeline]);
+        assert_eq!(taken.lost(), 4);
+        // Put in place of another, or taken off: never lost, and given nothing once off.
+        pointers.tell(Monitor::Timeline, 9, sender, None);
+        assert!(pointers.tap(Monitor::Timeline, 9, Some(tap_into(&pointers, &taken))));
+        assert!(pointers.tap(Monitor::Timeline, 9, Some(tap_into(&pointers, &taken))));
+        assert!(pointers.tap(Monitor::Timeline, 9, None));
+        pointers.told(Monitor::Timeline, 1, &pointer(PointerKind::Move, 3.0));
+        pointers.stop(Monitor::Timeline);
+        assert_eq!(taken.lost(), 4);
+        assert_eq!(taken.given(), nothing);
+        // Each call came with the sinks let go.
+        assert_eq!(taken.locked.load(Ordering::SeqCst), 0);
     }
 }

@@ -21,7 +21,8 @@
 //!
 //! A view takes the pointer while a connection of the desktop asks it to (`view.pointer`), for a
 //! tool of the page that is used on the picture; what the pointer does there is told to that
-//! connection alone, as `view.pointer` notifications ([`pointer`](mod@pointer)).
+//! connection alone, as `view.pointer` notifications ([`pointer`](mod@pointer)), and given whole
+//! to the tap of a tool of the engine bound to it ([`Tap`], [`Viewer::tap`]).
 //!
 //! A page of the desktop may have the view of the timeline monitor draw lines and dots over its
 //! picture (`view.overlay`): the motion path of a clip on the Edit page. They are that
@@ -49,6 +50,7 @@ use crate::queue;
 use crate::rpc::{self, Fault};
 use crate::session::Kind;
 use pointer::Pointers;
+pub use pointer::Tap;
 
 /// Where the view of the engine is, if one is attached: shared with the transport, which hands
 /// it pictures.
@@ -223,6 +225,8 @@ enum CursorName {
     Move,
     ResizeEw,
     ResizeNs,
+    /// No cursor: a tool of the engine draws its own over the picture.
+    None,
 }
 
 impl From<CursorName> for Cursor {
@@ -233,6 +237,7 @@ impl From<CursorName> for Cursor {
             CursorName::Move => Cursor::Move,
             CursorName::ResizeEw => Cursor::ResizeEw,
             CursorName::ResizeNs => Cursor::ResizeNs,
+            CursorName::None => Cursor::None,
         }
     }
 }
@@ -341,7 +346,7 @@ const PLACE: &str =
 const SHOW: &str = r#"{"monitor":"source"|"timeline", "shown": true | false}"#;
 const DISPLAY: &str = r#"{"hdr"?: true | false}"#;
 const VIEWPORT: &str = "query {monitor}; absolute {monitor,mode:fit|scale,...}; navigation {monitor,operation:prepare|zoom|pan|scale|fit,instance,...}; see PROTOCOL.md";
-const POINTER: &str = r#"{"monitor":"source"|"timeline", "on": true | false, "cursor"?: "arrow" | "crosshair" | "move" | "resize_ew" | "resize_ns"}"#;
+const POINTER: &str = r#"{"monitor":"source"|"timeline", "on": true | false, "cursor"?: "arrow" | "crosshair" | "move" | "resize_ew" | "resize_ns" | "none"}"#;
 const OVERLAY: &str = r#"{"monitor":"timeline", "overlay"?: {"canvas": [1920, 1080], "lines"?: [[[x, y], ...], ...], "dots"?: [{"kind": "tick" | "key" | "active" | "current", "at": [[x, y], ...]}, ...]} | null}"#;
 
 /// The most points that the lines and the dots of an overlay have together.
@@ -579,6 +584,20 @@ impl Viewer {
             before,
             previous_owner,
         })
+    }
+
+    /// Put `tap` on the sink of the pointer of `monitor`, where the pointer is told to
+    /// `connection` (after its `view.pointer`, or a binding that takes the pointer as it does):
+    /// what a tool of the engine takes of the pointer while it is bound to it. False where the
+    /// pointer is told to no one or to another connection, and nothing is put; none takes the tap
+    /// off without its `lost`. Once that sink is replaced, stopped or forgotten, the tap's `lost`
+    /// is called.
+    #[allow(
+        dead_code,
+        reason = "called by the tool session of photos as it binds a tool; only the tests put one yet"
+    )]
+    pub fn tap(&self, monitor: Monitor, connection: u64, tap: Option<Tap>) -> bool {
+        self.pointers.tap(monitor, connection, tap)
     }
 
     /// Forget a connection that has ended: the views that took the pointer for it let it go,
@@ -1117,5 +1136,49 @@ fn report(event: Event, monitor: Monitor) {
         ),
         Event::Gone => log("view_gone", &json!({"monitor": monitor})),
         Event::Pointer(_) | Event::Presented(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cursor_none_is_asked_for_and_written_by_its_name() {
+        let asked: TakePointer =
+            serde_json::from_value(json!({"monitor": "timeline", "on": true, "cursor": "none"}))
+                .unwrap();
+        assert_eq!(asked.cursor, CursorName::None);
+        assert_eq!(Cursor::from(asked.cursor), Cursor::None);
+        // Every other name as before.
+        for (name, cursor) in [
+            ("arrow", Cursor::Arrow),
+            ("crosshair", Cursor::Crosshair),
+            ("move", Cursor::Move),
+            ("resize_ew", Cursor::ResizeEw),
+            ("resize_ns", Cursor::ResizeNs),
+            ("none", Cursor::None),
+        ] {
+            let named: CursorName = serde_json::from_value(json!(name)).unwrap();
+            assert_eq!(Cursor::from(named), cursor, "{name}");
+            assert_eq!(json!(named), json!(name));
+        }
+        // Left out, the arrow.
+        let asked: TakePointer =
+            serde_json::from_value(json!({"monitor": "timeline", "on": true})).unwrap();
+        assert_eq!(Cursor::from(asked.cursor), Cursor::Arrow);
+    }
+
+    #[test]
+    fn the_marks_of_a_page_have_no_rings_and_no_ants() {
+        let drawn: Drawn = serde_json::from_value(json!({
+            "canvas": [1920, 1080],
+            "lines": [[[960, 810], [1200, 810]]],
+        }))
+        .unwrap();
+        let marks = drawn.marks().unwrap();
+        assert_eq!(marks.lines.len(), 1);
+        assert_eq!(marks.rings, Vec::<columbina_view::marks::Ring>::new());
+        assert_eq!(marks.ants, Vec::<Vec<[f64; 2]>>::new());
     }
 }

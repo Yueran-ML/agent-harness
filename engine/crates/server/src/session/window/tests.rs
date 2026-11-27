@@ -871,6 +871,7 @@ fn fixture() -> (State, Registry, Arc<Pin>, Arc<FrameSnapshot>) {
         shift: false,
         ctrl: false,
         alt: false,
+        pen: None,
     };
     let event = registry.input(Monitor::Timeline, 7, 1, pointer, Some(frame.clone()));
     let pin = registry.claim(7, event).unwrap();
@@ -2393,6 +2394,7 @@ fn clicking_a_different_circle_reports_its_local_id_without_rebinding() {
         shift: false,
         ctrl: false,
         alt: false,
+        pen: None,
     };
     let event = registry.input(Monitor::Timeline, 7, 1, pointer, Some(frame));
     let pin = registry.claim(7, event).unwrap();

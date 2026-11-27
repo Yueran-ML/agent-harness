@@ -8,7 +8,7 @@ use columbina_raw::{Area, CameraColour, Cfa, Channel, SensorLevels, XTrans};
 
 use super::*;
 use crate::ffi::Info;
-use crate::synthetic::Dng;
+use crate::synthetic::{Dng, Exif};
 
 // ---------------------------------------------------------------------------------------------
 // The bounds of this file. Those marked GUESS were written without the tests having run.
@@ -17,6 +17,10 @@ use crate::synthetic::Dng;
 /// How far a value of a matrix read back may be from what was written: a rational over 10 000
 /// in the file, a float of 32 bits in `LibRaw`. GUESS.
 const MATRIX: f64 = 2e-4;
+
+/// How far a focal length or an f-number of EXIF read back may be from what was written: a
+/// rational over 10 000 in the file, a float of 32 bits in `LibRaw`. GUESS.
+const SHOT: f32 = 1e-3;
 
 /// How far two matrices are apart at most.
 fn apart(a: &Matrix, b: &Matrix) -> f64 {
@@ -615,4 +619,154 @@ fn the_raw_files_of_cameras_are_read_as_mosaics_behind_bayer_patterns() {
         );
         assert!(raw.sensor.levels.white > raw.sensor.levels.black[0]);
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// What a file says of its camera and its lens.
+// ---------------------------------------------------------------------------------------------
+
+/// What the EXIF of a DNG of these tests says of its lens and of its shot.
+fn lens_exif() -> Exif {
+    Exif {
+        lens: Some("EF24-105mm f/4L IS USM".to_owned()),
+        lens_make: Some("Canon".to_owned()),
+        focal_length: Some(50.0),
+        focal_35: Some(80),
+        aperture: Some(5.6),
+    }
+}
+
+/// A text of C written into a field of an info made by hand, which is all zeros.
+fn put(field: &mut [u8], text: &str) {
+    field[..text.len()].copy_from_slice(text.as_bytes());
+}
+
+#[test]
+fn the_lens_that_the_exif_of_a_dng_names_is_said_with_its_focal_lengths_and_its_aperture() {
+    let mut dng = counting();
+    dng.exif = lens_exif();
+    let described = identify(dng.bytes()).unwrap();
+    assert_eq!(described.lens.as_deref(), Some("EF24-105mm f/4L IS USM"));
+    assert_eq!(described.lens_maker.as_deref(), Some("Canon"));
+    assert_eq!(described.focal_35, Some(80.0));
+    let focal = described.focal_length.unwrap();
+    assert!((focal - 50.0).abs() < SHOT, "{focal}");
+    let aperture = described.aperture.unwrap();
+    assert!((aperture - 5.6).abs() < SHOT, "{aperture}");
+    // Read whole, it says the same of its lens.
+    assert_eq!(read(dng.bytes()).unwrap().described.lens, described.lens);
+    // And so does what is read of its camera and its lens alone.
+    let said = metadata(dng.bytes()).unwrap();
+    assert_eq!(
+        said,
+        Metadata {
+            make: "Columbina".to_owned(),
+            model: "Synthetic".to_owned(),
+            lens: described.lens.clone(),
+            lens_maker: described.lens_maker.clone(),
+            focal_length: described.focal_length,
+            focal_35: Some(80.0),
+            aperture: described.aperture,
+        }
+    );
+}
+
+#[test]
+fn a_dng_whose_exif_names_no_lens_says_none() {
+    let described = identify(counting().bytes()).unwrap();
+    assert_eq!(
+        (described.lens, described.lens_maker, described.focal_35),
+        (None, None, None)
+    );
+    let said = metadata(counting().bytes()).unwrap();
+    assert_eq!((said.lens, said.lens_maker), (None, None));
+    assert_eq!(
+        (said.focal_length, said.focal_35, said.aperture),
+        (None, None, None)
+    );
+}
+
+#[test]
+fn the_camera_and_the_lens_of_a_linear_dng_are_read_where_identify_refuses_it() {
+    let mut dng = Dng::plain(32, 24);
+    dng.linear = true;
+    dng.samples = vec![2048; 32 * 24 * 3];
+    dng.exif = lens_exif();
+    let refused = identify(dng.bytes()).unwrap_err();
+    assert!(matches!(refused, LibRawError::NotMosaic(_)), "{refused:?}");
+    let said = metadata(dng.bytes()).unwrap();
+    assert_eq!(
+        (said.make.as_str(), said.model.as_str()),
+        ("Columbina", "Synthetic")
+    );
+    assert_eq!(said.lens.as_deref(), Some("EF24-105mm f/4L IS USM"));
+    assert_eq!(said.focal_35, Some(80.0));
+}
+
+#[test]
+fn what_libraw_read_of_a_camera_and_its_lens_is_said_whatever_is_behind_its_sensor() {
+    let mut info = made();
+    info.is_foveon = 1;
+    put(&mut info.make, "Sigma");
+    put(&mut info.model, "sd Quattro H");
+    // The maker's notes name the lens and its focal length in film, the EXIF does not.
+    put(
+        &mut info.makernotes_lens,
+        "Sigma 24-70mm F2.8 DG OS HSM | Art",
+    );
+    info.makernotes_focal_35 = 52.5;
+    info.focal_len = 40.0;
+    info.aperture = 4.0;
+    assert!(matches!(
+        described_of(&info),
+        Err(LibRawError::NotMosaic(_))
+    ));
+    assert_eq!(
+        metadata_of(&info),
+        Metadata {
+            make: "Sigma".to_owned(),
+            model: "sd Quattro H".to_owned(),
+            lens: Some("Sigma 24-70mm F2.8 DG OS HSM | Art".to_owned()),
+            lens_maker: None,
+            focal_length: Some(40.0),
+            focal_35: Some(52.5),
+            aperture: Some(4.0),
+        }
+    );
+    // What the EXIF says comes first.
+    put(&mut info.lens, "24-70mm F2.8 DG OS HSM | Art 017");
+    put(&mut info.lens_make, "SIGMA");
+    info.focal_35 = 52;
+    let said = metadata_of(&info);
+    assert_eq!(
+        said.lens.as_deref(),
+        Some("24-70mm F2.8 DG OS HSM | Art 017")
+    );
+    assert_eq!(said.lens_maker.as_deref(), Some("SIGMA"));
+    assert_eq!(said.focal_35, Some(52.0));
+    // What is not said, or is not a number, is none.
+    let mut nothing = made();
+    nothing.aperture = f32::NAN;
+    nothing.makernotes_focal_35 = -1.0;
+    assert_eq!(metadata_of(&nothing), Metadata::default());
+}
+
+#[test]
+fn the_camera_and_the_lens_of_a_dng_are_read_from_its_path_as_from_its_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("photo.dng");
+    let mut dng = counting();
+    dng.exif = lens_exif();
+    std::fs::write(&path, dng.bytes()).unwrap();
+    assert_eq!(
+        metadata_file(&path).unwrap(),
+        metadata(dng.bytes()).unwrap()
+    );
+    let missing = metadata_file(&dir.path().join("none.dng")).unwrap_err();
+    assert!(matches!(missing, LibRawError::Io(_)), "{missing:?}");
+    let unknown = metadata(b"no raw file at all, but some words".to_vec()).unwrap_err();
+    assert!(
+        matches!(unknown, LibRawError::Code { what: "open", .. }),
+        "{unknown:?}"
+    );
 }

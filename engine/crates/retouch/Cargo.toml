@@ -1,0 +1,13 @@
+[package]
+name = "columbina-retouch"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The planes of samples that the server, the warping and the retouching share
+# (src/lib.rs: `Plane`). Nothing else: the retouching reads no file and knows no project.
+columbina-pixels = { path = "../pixels" }

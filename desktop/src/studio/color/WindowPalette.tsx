@@ -79,7 +79,8 @@ export function useWindows({ bridge = null, session, revision, timeline, photo =
     ? windows.find(each => each.id === choice.id && supported(each) && each.id !== unconfirmed)
     : windows.find(each => each.shape.kind === 'circular' && each.id !== unconfirmed)
       ?? windows.find(each => supported(each) && each.id !== unconfirmed)) ?? null;
-  // A photo's grade has no timeline: its windows are bound on the photo that the viewer shows, by the photo.
+  // A photo's grade, of its current version or of an adjustment layer of it, has no timeline: its windows are bound on the photo
+  // that the viewer shows, by the photo.
   const graded = photoOf(target);
   const enabled = !!target && (!!timeline || graded !== null) && node?.kind === 'corrector' && node.enabled && !node.locked;
   const now = useRef({ identity, object, revision, session, timeline, target, clip, node, realNode, editing, enabled, windows, selected });

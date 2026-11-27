@@ -189,6 +189,15 @@ pub struct Engine {
     cache_render: crate::cache_render::Renderer,
     /// The project as `project.get` answers it, written once for a revision (`got`).
     got: got::Shared,
+    /// The pixel store of the project: the bitmaps of the layers of its photos (photo spec §5).
+    pixels: Arc<columbina_pixels::Store>,
+    /// What runs the models of the Photo page (photo spec §12).
+    ai: Arc<columbina_infer::Runtime>,
+    /// The jobs on photos, run one at a time (photo spec §11).
+    photo_jobs: Arc<crate::photo::jobs::Jobs>,
+    /// What of the engine the jobs and the tools of photos hold: made the first time that it is
+    /// wanted within the runtime ([`Engine::parts`]).
+    parts: std::sync::OnceLock<Arc<crate::photo::jobs::EngineParts>>,
 }
 
 #[derive(Default)]
@@ -231,6 +240,9 @@ pub struct State {
     told_at: Option<Instant>,
     /// When what is held is to be told, once a task waits for it.
     tell_at: Option<Instant>,
+    /// What every revision tells the modules of photos (`crate::photo::analysis::after`): none
+    /// in the tests that give none.
+    photo: Option<crate::photo::Hooks>,
 }
 
 /// What a gesture changed that is not told yet: the revision that it applies to, and what was
@@ -321,6 +333,15 @@ impl Engine {
         proxy_setup: &proxy::Setup,
     ) -> Engine {
         let proxies = Proxies::new(proxy_setup, Path::new(&project));
+        // The pixel store of the project, what runs the models and the jobs on photos (photo spec
+        // §5, §11, §12); and when the engine started, before which the garbage of the store may
+        // delete what nothing keeps.
+        let started = std::time::SystemTime::now();
+        let pixels = Arc::new(crate::photo::store::open(Path::new(&project)));
+        let ai = Arc::new(columbina_infer::Runtime::new(
+            columbina_infer::Paths::from_env(),
+        ));
+        let photo_jobs = Arc::new(crate::photo::jobs::Jobs::new());
         let state = Arc::new(Mutex::new(State {
             history,
             window: window::WindowState::default(),
@@ -336,6 +357,10 @@ impl Engine {
             held: None,
             told_at: None,
             tell_at: None,
+            photo: Some(crate::photo::Hooks {
+                jobs: Arc::clone(&photo_jobs),
+                pixels: Arc::clone(&pixels),
+            }),
         }));
         let graphics = Graphics::new();
         let viewer = Viewer::new(headless, Arc::clone(&graphics));
@@ -400,8 +425,10 @@ impl Engine {
         ));
         let scopes = Scopes::new(headless, Arc::clone(&graphics));
         let probe = Arc::new(Probe::new(Arc::clone(&graphics), luts.clone()));
-        // The pictures of photos, read once for the photo monitor and for what draws them apart.
+        // The pictures of photos, read once for the photo monitor and for what draws them apart;
+        // every drawer made with it reads the layers of photos from the project's pixel store.
         let library = crate::photo::Library::default();
+        library.use_pixels(Arc::clone(&pixels));
         let photos = Arc::new(crate::photo::Prober::new(
             Arc::clone(&graphics),
             library.clone(),
@@ -424,6 +451,9 @@ impl Engine {
             &scopes,
             library,
         );
+        // The photo monitor reads the ants of a selection from the project's pixel store, whether
+        // a tool is bound or not (photo spec §7.5).
+        transport.use_pixels(&pixels);
         // A pass of the recording of automation (T16) is written as one transaction.
         transport.on_record(passes_written(&state, limits));
         let project_now = {
@@ -515,7 +545,23 @@ impl Engine {
             },
         );
         let streams = facts::Reader::start(&state, limits);
-        Engine {
+        // The files of the pixel store that nothing of this session names, a minute after the
+        // project is opened (photo spec §5.6).
+        crate::photo::store::start_garbage(crate::photo::store::Garbage {
+            store: Arc::downgrade(&pixels),
+            jobs: Arc::downgrade(&photo_jobs),
+            opened: Arc::clone(&project_now),
+            started,
+            now: Box::new({
+                let state = Arc::downgrade(&state);
+                move || {
+                    let state = state.upgrade()?;
+                    let locked = state.blocking_lock();
+                    Some((locked.history.snapshot(), steps_json(&locked.history)))
+                }
+            }),
+        });
+        let engine = Engine {
             state,
             project,
             pid: std::process::id(),
@@ -543,7 +589,17 @@ impl Engine {
             cache_folder,
             cache_render,
             got: got::Shared::default(),
+            pixels,
+            ai,
+            photo_jobs,
+            parts: std::sync::OnceLock::new(),
+        };
+        // Within the runtime (as in the tests) the jobs on photos are made ready at once; else at
+        // the first connection (`Engine::arrive`).
+        if tokio::runtime::Handle::try_current().is_ok() {
+            engine.parts();
         }
+        engine
     }
 
     /// Whether work done unasked may be done now (`crate::background`).
@@ -576,9 +632,63 @@ impl Engine {
         &self.queue
     }
 
+    /// The transport of both monitors, whose photo monitor the tools of photos are bound
+    /// through (photo spec §11.1).
+    pub(crate) fn transport(&self) -> &crate::play::Transport {
+        &self.transport
+    }
+
+    /// The view that the picture is drawn in, and its pointers.
+    pub(crate) fn viewer(&self) -> &crate::view::Viewer {
+        &self.viewer
+    }
+
+    /// What draws photos apart from the monitors (the jobs, the selections and the tools draw
+    /// with it).
+    pub(crate) fn prober(&self) -> &Arc<crate::photo::Prober> {
+        &self.photos
+    }
+
+    /// The pixel store of the project (photo spec §5).
+    pub(crate) fn pixels(&self) -> &Arc<columbina_pixels::Store> {
+        &self.pixels
+    }
+
+    /// What runs the models of the Photo page (photo spec §12).
+    pub(crate) fn ai(&self) -> &Arc<columbina_infer::Runtime> {
+        &self.ai
+    }
+
+    /// The jobs on photos (photo spec §11).
+    pub(crate) fn photo_jobs(&self) -> &Arc<crate::photo::jobs::Jobs> {
+        &self.photo_jobs
+    }
+
+    /// What of the engine the jobs and the tools of photos hold: made the first time that it is
+    /// wanted, which starts the threads of the jobs. It is made within the runtime of the engine
+    /// (its handle is one of the parts): at the first connection at the latest.
+    pub(crate) fn parts(&self) -> Arc<crate::photo::jobs::EngineParts> {
+        let parts = self.parts.get_or_init(|| {
+            let parts = Arc::new(crate::photo::jobs::EngineParts {
+                state: Arc::clone(&self.state),
+                pixels: Arc::clone(self.pixels()),
+                ai: Arc::clone(self.ai()),
+                prober: Arc::clone(self.prober()),
+                jobs: Arc::clone(self.photo_jobs()),
+                project: PathBuf::from(&self.project),
+                runtime: tokio::runtime::Handle::current(),
+            });
+            crate::photo::jobs::Jobs::attach(&parts.jobs, &parts);
+            parts
+        });
+        Arc::clone(parts)
+    }
+
     /// Cancel analysis and stop the proxy being made, deleting its partial output. This
     /// blocks for a few seconds at most; the state must not be locked meanwhile.
     pub fn stop_background(&self) {
+        // The job on a photo that runs is cancelled, and no other is taken.
+        self.photo_jobs.stop();
         self.scopes.stop();
         // Before the exports: the job of the queue that they cancel is kept as interrupted.
         self.queue.stop();
@@ -608,6 +718,9 @@ impl Engine {
     /// Count a new connection as connected, and give it a number; none if the engine is
     /// ending, and the connection is to be closed at once.
     pub fn arrive(&self, stop: watch::Sender<bool>) -> Option<u64> {
+        // The jobs on photos are made ready within the runtime, by the first connection at the
+        // latest: the engine's own jobs asked before then run once they are.
+        self.parts();
         let mut connections = self.connections();
         if connections.closing {
             return None;
@@ -649,6 +762,10 @@ impl Engine {
             .send_modify(|presence| presence.connected -= 1);
         self.end_preview_of(id).await;
         self.viewer.forget(id).await;
+        // The tool of photos that it bound, and the jobs on photos that it asked (photo spec
+        // §11.1).
+        crate::photo::tools::session::left(self, id).await;
+        crate::photo::jobs::left(self, id);
     }
 
     /// End the Live Preview that the connection `id` turned on last, as it ends.
@@ -1361,6 +1478,7 @@ impl State {
             applied.next_id,
         );
         self.took_media(&applied.done, &applied.by);
+        self.photos_changed(&applied.done);
         done
     }
 
@@ -1382,6 +1500,7 @@ impl State {
             self.flush();
         }
         self.save_and_draw(applied);
+        self.photos_changed(&applied.done);
         let done = serde_json::value::to_raw_value(&applied.done)
             .expect("an operation is written as JSON");
         let held = self.held.get_or_insert_with(|| Held {
@@ -1519,6 +1638,81 @@ impl State {
             sidecars.configure(on);
         }
         sidecars.on()
+    }
+
+    /// Tell the modules of photos of a revision, with the project that it is at (photo spec
+    /// §11.1): the analyses that its beauty and reshape layers need are asked of the jobs. That
+    /// never waits, and never takes the state.
+    fn photos_changed(&self, done: &[Op]) {
+        if let Some(hooks) = &self.photo {
+            crate::photo::analysis::after(hooks, &self.history.snapshot(), done);
+        }
+    }
+
+    /// The project as it is now, by the pointer that it is shared by.
+    pub(crate) fn snapshot(&self) -> Arc<Project> {
+        self.history.snapshot()
+    }
+
+    /// The revision that the project is at.
+    pub(crate) fn revision(&self) -> u64 {
+        self.history.revision()
+    }
+
+    /// Changes (operations and edits, as the wire writes them) applied as one transaction of a
+    /// client of `kind`: one step, saved, published and told, as `transaction.apply` applies one
+    /// given no revision (photo spec §11.1). Its revision.
+    ///
+    /// # Errors
+    /// A change is none, or the transaction is refused.
+    pub(crate) fn apply_for(&mut self, kind: Kind, changes: Vec<Value>) -> Result<u64, Fault> {
+        self.apply_for_named(kind, changes)
+            .map(|(revision, _)| revision)
+    }
+
+    /// [`State::apply_for`], with the ids that the names of the transaction (`$layer`) were
+    /// given, as `transaction.apply` answers them.
+    ///
+    /// # Errors
+    /// As [`State::apply_for`].
+    pub(crate) fn apply_for_named(
+        &mut self,
+        kind: Kind,
+        changes: Vec<Value>,
+    ) -> Result<(u64, BTreeMap<String, String>), Fault> {
+        match self.apply_changes_locked(kind, None, None, Instant::now(), |_| Ok(changes)) {
+            Ok(result) => Ok((result.revision, result.names)),
+            Err(WorkedOutError::Input(fault) | WorkedOutError::Apply(fault)) => Err(fault),
+        }
+    }
+
+    /// Operations of the engine's own that are no step (`History::apply_unrecorded`, as the
+    /// streams of media that the engine read are set), saved, published and told. Its revision.
+    ///
+    /// # Errors
+    /// The operations are refused.
+    pub(crate) fn apply_engine_own(&mut self, ops: Vec<Op>) -> Result<u64, Fault> {
+        let applied = self
+            .history
+            .apply_unrecorded(ops, "engine")
+            .map_err(|error| Fault::refused(&error))?;
+        self.publish(&applied);
+        Ok(applied.revision)
+    }
+
+    /// A notification to the connection `connection` alone, as the Window controls tell the
+    /// connection that bound them: dropped where it is gone, and the connection closed where it
+    /// cannot take it. Not `tell`, which tells every connection of a change.
+    pub(crate) fn tell_connection(&self, connection: u64, method: &str, params: &Value) {
+        if let Some(peer) = self.peers.get(&connection) {
+            if peer
+                .queue
+                .push(rpc::notification_line(method, params))
+                .is_err()
+            {
+                let _ = peer.stop.send(true);
+            }
+        }
     }
 
     /// End the gesture that is going on where it was sent nothing for [`GESTURE_IDLE`].
@@ -1934,6 +2128,32 @@ async fn dispatch(
         }
         "luts.list" | "grade.export_lut" | "luts.preview" => {
             luts_call(engine, connection, id, method, params).await
+        }
+        // The layers of photos (photo spec §18): their tools, selections, jobs, analyses and
+        // thumbnails, the agent's look at photos and its list of them, and inference.
+        _ if crate::photo::tools::is_method(method) => {
+            crate::photo::tools::call(engine, connection, kind, id, method, params).await
+        }
+        _ if crate::photo::select::is_method(method) => {
+            crate::photo::select::call(engine, connection, kind, id, method, params).await
+        }
+        _ if crate::photo::jobs::is_method(method) => {
+            crate::photo::jobs::call(engine, connection, kind, id, method, params).await
+        }
+        _ if crate::photo::analysis::is_method(method) => {
+            crate::photo::analysis::call(engine, connection, kind, id, method, params).await
+        }
+        _ if crate::photo::layer_thumbnails::is_method(method) => {
+            crate::photo::layer_thumbnails::call(engine, connection, kind, id, method, params).await
+        }
+        _ if crate::photo::look::is_method(method) => {
+            crate::photo::look::call(engine, connection, kind, id, method, params).await
+        }
+        _ if crate::photo::listing::is_method(method) => {
+            crate::photo::listing::call(engine, connection, kind, id, method, params).await
+        }
+        _ if crate::ai::is_method(method) => {
+            crate::ai::call(engine, connection, kind, id, method, params).await
         }
         _ if crate::photo_presets::is_method(method) => {
             crate::photo_presets::call(engine, connection, kind, id, method, params).await
@@ -2579,8 +2799,8 @@ async fn photo_lens(
 }
 
 /// The photo that `view.sample` or `scopes.statistics` measure, if they measure one: the one
-/// named; else the one whose grade the node named is of; else, of the timeline monitor, the
-/// photo that it shows in place of its timeline.
+/// named; else the one whose grade the node named is of (of its version, or of an adjustment
+/// layer of it); else, of the timeline monitor, the photo that it shows in place of its timeline.
 fn photo_named(
     engine: &Engine,
     named: Option<String>,
@@ -2589,7 +2809,9 @@ fn photo_named(
 ) -> Option<String> {
     named
         .or_else(|| match grade {
-            Some(GradeTarget::Photo { photo }) => Some(photo.clone()),
+            Some(GradeTarget::Photo { photo } | GradeTarget::Layer { photo, .. }) => {
+                Some(photo.clone())
+            }
             _ => None,
         })
         .or_else(|| {
@@ -3323,8 +3545,8 @@ async fn photo_export(
 }
 
 /// The refusal of a request prepared by the project at revision `expected`, which is now at
-/// `actual`: `transaction.apply` and `render.start` given a `revision`.
-fn stale_revision(expected: u64, actual: u64) -> Fault {
+/// `actual`: `transaction.apply`, `render.start` and `photo.job` given a `revision`.
+pub(crate) fn stale_revision(expected: u64, actual: u64) -> Fault {
     Fault::new(
         rpc::REFUSED,
         "the project changed since this request was prepared",
@@ -3368,6 +3590,9 @@ async fn transaction_apply(
         ops.push(op);
     }
     check_proxies(&ops, &proxy::proxy_dir(Path::new(&engine.project)))?;
+    // What the operations name of the pixel store is there, of the kind and the size that its
+    // places take (photo spec §5.5).
+    crate::photo::store::check_transaction(engine, &ops).await?;
     let names = names::prepare(&mut ops).map_err(|error| {
         Fault::params(error.to_string()).with_data(json!({
             "index": error.index,
@@ -3424,6 +3649,33 @@ pub(crate) async fn read_project<T>(engine: &Engine, read: impl FnOnce(&Project)
 /// once the state is let go, on a thread of its own. Nothing of the project is copied.
 pub(crate) async fn snapshot(engine: &Engine) -> Arc<Project> {
     engine.state.lock().await.history.snapshot()
+}
+
+/// The operations of every step of `history` that can be undone or redone, done and inverse,
+/// each written as JSON on a line of its own: what the garbage of the pixel store keeps the
+/// hashes of (photo spec §5.6).
+fn steps_json(history: &History) -> Vec<u8> {
+    let mut written = Vec::new();
+    for op in history.steps() {
+        if serde_json::to_writer(&mut written, op).is_ok() {
+            written.push(b'\n');
+        }
+    }
+    written
+}
+
+#[cfg(test)]
+impl State {
+    /// A state of the sample project with no saver, transport, peer or hooks of photos, for the
+    /// tests of what the session gives the modules of photos (`crate::photo::jobs`).
+    pub(crate) fn for_tests() -> State {
+        tests::state()
+    }
+
+    /// Its history, for those tests.
+    pub(crate) fn history_for_tests(&self) -> &History {
+        &self.history
+    }
 }
 
 /// What a transaction worked out by the engine is made of: operations and edits written as the

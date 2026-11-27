@@ -1521,3 +1521,54 @@ impl Movement {
         json!({"op":"set_node","grade":selection.target,"id":selection.node,"params":{"windows":windows}})
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_windows_of_the_grade_of_a_photo_or_of_an_adjustment_layer_of_one_are_taken_by_the_photo_alone_while_the_monitor_shows_it(
+    ) {
+        let project = Project::sample();
+        for target in [
+            Target::Photo { photo: "p1".into() },
+            Target::Layer {
+                photo: "p1".into(),
+                layer: "y5".into(),
+            },
+        ] {
+            let selection = Selection {
+                monitor: Monitor::Timeline,
+                revision: 0,
+                timeline: String::new(),
+                photo: Some("p1".into()),
+                target,
+                clip: None,
+                node: "n1".into(),
+                selected: None,
+                visible: true,
+                outline: true,
+                tool: Tool::Window,
+                binding: 0,
+                chosen: None,
+                band: None,
+            };
+            for shown in [None, Some("p2")] {
+                let fault = selection.validate(&project, 0, shown).unwrap_err();
+                assert_eq!(fault, refused("monitor"));
+            }
+            let on_a_timeline = Selection {
+                timeline: "t1".into(),
+                ..selection.clone()
+            };
+            let fault = on_a_timeline.validate(&project, 0, Some("p1")).unwrap_err();
+            assert_eq!(fault, refused("target"));
+            let unnamed = Selection {
+                photo: None,
+                ..selection
+            };
+            let fault = unnamed.validate(&project, 0, Some("p1")).unwrap_err();
+            assert_eq!(fault, refused("target"));
+        }
+    }
+}

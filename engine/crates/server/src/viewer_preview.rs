@@ -81,8 +81,10 @@ impl Preview {
     ///
     /// # Errors
     /// They are not those of the method (`-32602`): the source monitor (`reason: monitor`), a
-    /// preview on without its grade, node and LUT (`reason: lut`), or a LUT that is not named
-    /// relative to the folders of LUTs (`reason: name`).
+    /// preview on without its grade, node and LUT (`reason: lut`), one on a node of the grade of
+    /// an adjustment layer of a photo, which the photo monitor does not show apart from the stack
+    /// of the photo's layers (`reason: layer`), or a LUT that is not named relative to the
+    /// folders of LUTs (`reason: name`).
     pub fn read(params: Option<&RawValue>) -> Result<Option<Preview>, Fault> {
         let asked: Asked = rpc::params(
             "viewer.preview",
@@ -101,6 +103,14 @@ impl Preview {
             )
             .with_data(json!({ "reason": "lut" })));
         };
+        // The photo monitor shows a LUT on a node of the grade of the photo's version.
+        if matches!(grade, GradeTarget::Layer { .. }) {
+            return Err(Fault::params(
+                "a Live Preview shows a LUT on a node of the grade of a photo's version, not of an \
+                 adjustment layer",
+            )
+            .with_data(json!({ "reason": "layer" })));
+        }
         if crate::lut_preview::Request::read(Some(
             &RawValue::from_string(json!({ "luts": [lut] }).to_string())
                 .map_err(|error| Fault::params(error.to_string()))?,
@@ -247,6 +257,20 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(preview.grade, GradeTarget::Photo { photo: "p1".into() });
+    }
+
+    #[test]
+    fn a_preview_of_a_node_of_the_grade_of_an_adjustment_layer_is_refused_and_ended_as_any() {
+        let grade = json!({"level": "layer", "photo": "p1", "layer": "y5"});
+        let fault = Preview::read(Some(&raw(&json!({
+            "grade": grade, "node": "n1", "lut": "Film/Look.cube",
+        }))))
+        .unwrap_err();
+        assert_eq!(reason(fault), Some(json!("layer")));
+        assert_eq!(
+            Preview::read(Some(&raw(&json!({"on": false, "grade": grade})))).unwrap(),
+            None
+        );
     }
 
     #[test]

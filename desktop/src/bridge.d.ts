@@ -2,6 +2,7 @@ import type {
   EngineAnswer, EngineEvent, EngineOpened, Imported, LutExported, Monitor, PageMethod, PhotoExportParams, PhotoImported, PresetsExported,
   PresetsImported, RenderOptions, RenderStarted, StillsExported, StillsImported, ViewRect, WatermarkChosen,
 } from './studio/engine';
+import type { AiModelStood } from './studio/photoEngine';
 import type { DeliverFolder, QueueAdded, QueueJobAsked, QueueNameAsked, QueueNamed, RenderJob, RenderPreset } from './studio/render/queue';
 import type { TimelineChosen, TimelineExportAsked, TimelineExported, TimelineImportAsked, TimelineImported } from './studio/exchange/exchange';
 import type { ThemeChoice, ThemeColors, ThemeId } from './themes';
@@ -444,6 +445,26 @@ export interface EngineBridge {
    * folder only where it is one of them and is there; false where it is not.
    */
   openLutFolder(folder: string): Promise<boolean>;
+  // --- The AI models (spec of the photo tiers, §12.7). ---
+  /**
+   * Download every file of a model or a runtime, named by its id, that is not in place, its licence files among them: from the
+   * hosts that the registry names, into the folder of AI on this computer, each checked by its size and SHA-256 as it comes, and the
+   * entry then checked again by the engine (`ai.verify`). How far it has come and how it ended is told among the events of the
+   * engine (`ModelDownloadEvent`). An entry that holds a file of no SHA-256 is refused before anything is fetched (reason
+   * `unpinned`), and so is one that names another host (`host`) or a place outside the folder of AI (`path`). The answer is how the
+   * entry stands, as `ai.verify` says it (null where no engine could say).
+   */
+  downloadModel?(model: string): Promise<EngineAnswer<AiModelStood | null>>;
+  /** Cancel the download of a model or a runtime that runs: its part is deleted. False where none runs. */
+  cancelModelDownload?(model: string): Promise<boolean>;
+  /**
+   * Let the user choose files of a model or a runtime in the dialog of the system, titled in the language of the page, and have the
+   * engine take each in as the file of its name (`ai.import`). The answer is how the entry stands after the last of them, or the
+   * first refusal; null where nothing was chosen.
+   */
+  importModel?(model: string): Promise<EngineAnswer<AiModelStood | null>>;
+  /** Open the licence that came with a model or a runtime with the viewer of the system. False where it is not there. */
+  openModelLicence?(model: string): Promise<boolean>;
   /**
    * Say where the viewer lies, in device pixels from the corner of the client area. The view is
    * made there once an engine is open, and moved there as it changes.
@@ -463,6 +484,22 @@ export interface EngineBridge {
   close(): Promise<void>;
   /** Hear what the engine tells, and how it stands, in order. */
   onEvent(listener: (event: EngineEvent) => void): () => void;
+}
+
+/**
+ * How a download of a model or a runtime goes (`downloadModel`), as the shell tells it among the events of the engine: the file
+ * that is being fetched, its bytes so far and in all (null where neither the registry nor the server says how many), and how it
+ * stands; why it failed, where it failed. Told of whatever project is open: the models are this computer's.
+ */
+export interface ModelDownloadEvent {
+  kind: 'model-download';
+  session: number | null;
+  model: string;
+  file: string | null;
+  received: number;
+  total: number | null;
+  state: 'running' | 'done' | 'failed' | 'cancelled';
+  reason?: string;
 }
 
 /** A pet that can be chosen. */

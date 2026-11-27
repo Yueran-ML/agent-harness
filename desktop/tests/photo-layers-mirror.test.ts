@@ -162,6 +162,16 @@ describe('the operations of the layers of a version in the copy of the project',
     expect(lookOf(written).layers![0]).toStrictEqual(pixel('y30'));
   });
 
+  it('writes a beauty and a reshape layer as the engine writes them, what is none, empty or as at first left out', () => {
+    const plain = beauty('y30', { strength: 1, moles: false, edited: [], faces: [], spots: [], rejected: [] });
+    expect(lookOf(applyOp(withLook(), addLayer('p11', plain, 0))).layers![0]).toStrictEqual(beauty('y30'));
+    const shaped = reshape('y31', { strength: 1, protect: 2, all_faces: false, edited: [], faces: [] });
+    expect(lookOf(applyOp(withLook(), addLayer('p11', shaped, 0))).layers![0]).toStrictEqual(reshape('y31'));
+    // A strength of its own, the first protection, every face, the items set by hand, the band and the person are written.
+    const own = reshape('y31', { strength: 0.5, protect: 1, all_faces: true, edited: ['legs'], band: [1200, 3400], person: 'b1' });
+    expect(lookOf(applyOp(withLook(), addLayer('p11', own, 0))).layers![0]).toStrictEqual(own);
+  });
+
   it('changes the grade of an adjustment layer by the operations of grades, its links in the engine\'s order', () => {
     const before = withLook({ layers: [adjust('y30'), pixel('y31'), gradeLayer()] });
     const grade = layerGrade('p11', 'y30');

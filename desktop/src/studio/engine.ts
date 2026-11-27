@@ -3859,7 +3859,18 @@ function keptContent(content: PhotoLayerContent): PhotoLayerContent {
     if (content.generated !== true) delete written.generated;
   }
   if (content.kind === 'liquify' && content.freeze == null) delete written.freeze;
+  if (content.kind === 'beauty' || content.kind === 'reshape') keptBeautyOf(written);
   return written as unknown as PhotoLayerContent;
+}
+
+/** The settings of a beauty or a reshape layer as they are at first, which the engine does not write. */
+const BEAUTY_FIRST: Readonly<Record<string, unknown>> = { strength: 1, protect: 2, moles: false, all_faces: false };
+
+/** The settings of a beauty or a reshape layer as the engine writes them: none of those that are none, empty or as at first. */
+function keptBeautyOf(written: Record<string, unknown>): void {
+  for (const [key, value] of Object.entries(written)) {
+    if (value == null || (Array.isArray(value) && value.length === 0) || BEAUTY_FIRST[key] === value) delete written[key];
+  }
 }
 
 /** The settings of a layer as they are at first, which the engine does not write. */

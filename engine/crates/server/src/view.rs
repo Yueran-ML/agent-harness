@@ -29,7 +29,9 @@
 //! connection's, drawn until it says otherwise or closes, and given to a view made in place of
 //! the one that drew them.
 
-mod pointer;
+// Public within the crate, so that a tool of the engine names `view::pointer::Tap` as well as
+// `view::Tap`.
+pub mod pointer;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};

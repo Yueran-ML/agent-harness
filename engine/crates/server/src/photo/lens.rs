@@ -31,7 +31,7 @@ use columbina_compose::lens::{window_of, LensPass, Part, Window};
 use columbina_compose::{ComposeError, Gpu};
 use columbina_media::lens::{self, lensfun, Correction, Embedded, Facts, Profiled};
 use columbina_media::{photo, Alpha, ColorRange, NativePicture, PictureFormat};
-use columbina_model::lens::LensProfile;
+use columbina_model::lens::{Lens as Settings, LensProfile, Transform};
 use columbina_model::{Look, Media, Project};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -130,8 +130,23 @@ fn upright_matrix(dihedral: Dihedral) -> [[f64; 2]; 2] {
     [[first.0, second.0], [first.1, second.1]]
 }
 
+/// The matrix that takes a direction of the stored picture of `media` to the one that `look`
+/// shows, as `columbina_media::lens::transform_inverse` takes it: the turn and the mirror of its
+/// media, then the turns and the flips of its frame. The Transform is made in this orientation.
+#[must_use]
+pub fn shown_matrix(media: &Media, look: &Look) -> [[f64; 2]; 2] {
+    let frame = &look.frame;
+    upright_matrix(super::draw::upright_of(media).then(Dihedral::of_frame(
+        frame.turns,
+        frame.flip_horizontal,
+        frame.flip_vertical,
+    )))
+}
+
 /// The correction of `still`, the picture of `media`, by the lens settings of `look`; none where
-/// it has none, or they change nothing.
+/// it has none, or they change nothing. Where they constrain the crop, the picture corrected is
+/// enlarged about its middle until no edge of nothing shows
+/// (`columbina_media::lens::Correction::constrain_scale`): a scale folded into the Transform's.
 #[must_use]
 pub fn correction(media: &Media, still: &Still, look: &Look) -> Option<Correction> {
     let settings = look.lens.as_ref()?;
@@ -139,12 +154,6 @@ pub fn correction(media: &Media, still: &Still, look: &Look) -> Option<Correctio
         return None;
     }
     let size = still.size();
-    let frame = &look.frame;
-    let shown = super::draw::upright_of(media).then(Dihedral::of_frame(
-        frame.turns,
-        frame.flip_horizontal,
-        frame.flip_vertical,
-    ));
     let profiled = settings.profile != LensProfile::None
         && (settings.distortion != 0.0 || settings.tca != 0.0 || settings.vignetting != 0.0);
     let (profile, embedded) = if profiled {
@@ -171,8 +180,33 @@ pub fn correction(media: &Media, still: &Still, look: &Look) -> Option<Correctio
     } else {
         (None, None)
     };
-    let correction = Correction::new(settings, size, profile, embedded, upright_matrix(shown));
-    (!correction.is_identity()).then_some(correction)
+    let upright = shown_matrix(media, look);
+    if !settings.constrain {
+        let correction = Correction::new(settings, size, profile, embedded, upright);
+        return (!correction.is_identity()).then_some(correction);
+    }
+    let correction = Correction::new(settings, size, profile, embedded.clone(), upright);
+    if correction.is_identity() {
+        return None;
+    }
+    let factor = correction.constrain_scale();
+    if factor <= 1.0 {
+        return Some(correction);
+    }
+    let constrained = Settings {
+        transform: Transform {
+            scale: settings.transform.scale * factor,
+            ..settings.transform
+        },
+        ..settings.clone()
+    };
+    Some(Correction::new(
+        &constrained,
+        size,
+        profile,
+        embedded,
+        upright,
+    ))
 }
 
 /// The value of channel `channel` of level `of` (of `width` × `height`) at `(x, y)` in its
@@ -595,5 +629,92 @@ mod tests {
             ..Settings::default()
         });
         assert_eq!(correction(&media, &still, &look), None);
+        // Constraining a crop of nothing changes nothing either.
+        look.lens = Some(Settings {
+            profile: LensProfile::None,
+            constrain: true,
+            ..Settings::default()
+        });
+        assert_eq!(correction(&media, &still, &look), None);
+    }
+
+    #[test]
+    fn a_lens_that_constrains_its_crop_is_corrected_enlarged_until_no_edge_of_nothing_shows() {
+        let still = ramp(60, 40);
+        let media = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
+        let turned = Settings {
+            profile: LensProfile::None,
+            transform: Transform {
+                rotate: 5.0,
+                ..Transform::default()
+            },
+            ..Settings::default()
+        };
+        let mut look = Look::new("Version 1");
+        look.lens = Some(turned.clone());
+        let loose = correction(&media, &still, &look).expect("a correction");
+        look.lens = Some(Settings {
+            constrain: true,
+            ..turned.clone()
+        });
+        let constrained = correction(&media, &still, &look).expect("a correction");
+        // Turned, a corner of the picture shows nothing; constrained, every pixel shows the
+        // picture, the Transform's scale made cos 5° + 1.5 sin 5° times as large.
+        let whole =
+            |correction: &Correction| corrected_part(&still, 0, [0, 0, 60, 40], false, correction);
+        assert!(pixel_of(&whole(&loose), 0, 0)[3].abs() < 1e-6);
+        let part = whole(&constrained);
+        for y in 0..40 {
+            for x in 0..60 {
+                let alpha = pixel_of(&part, x, y)[3];
+                assert!((alpha - 1.0).abs() < 1e-3, "{x} {y} {alpha}");
+            }
+        }
+        let factor = Correction::new(&turned, still.size(), None, None, [[1.0, 0.0], [0.0, 1.0]])
+            .constrain_scale();
+        let folded = Settings {
+            transform: Transform {
+                scale: factor,
+                ..turned.transform
+            },
+            ..turned
+        };
+        let expected = Correction::new(
+            &folded,
+            still.size(),
+            None,
+            None,
+            shown_matrix(&media, &look),
+        );
+        assert_eq!(constrained, expected);
+    }
+
+    #[test]
+    fn constraining_a_correction_that_leaves_no_edge_of_nothing_changes_nothing() {
+        let still = ramp(40, 30);
+        let media = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
+        let vignetted = Settings {
+            profile: LensProfile::None,
+            manual_vignetting: 0.5,
+            ..Settings::default()
+        };
+        let mut look = Look::new("Version 1");
+        look.lens = Some(vignetted.clone());
+        let loose = correction(&media, &still, &look);
+        look.lens = Some(Settings {
+            constrain: true,
+            ..vignetted
+        });
+        assert_ne!(loose, None);
+        assert_eq!(correction(&media, &still, &look), loose);
+    }
+
+    #[test]
+    fn the_transform_is_made_in_the_picture_as_the_frame_turns_and_flips_it() {
+        let media = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
+        let mut look = Look::new("Version 1");
+        assert_eq!(shown_matrix(&media, &look), [[1.0, 0.0], [0.0, 1.0]]);
+        look.frame.turns = 1;
+        assert_eq!(shown_matrix(&media, &look), [[0.0, -1.0], [1.0, 0.0]]);
     }
 }

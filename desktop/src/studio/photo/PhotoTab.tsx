@@ -9,8 +9,10 @@ import {
 } from '../engine';
 import type { Change } from '../timeline/commands';
 import { useAudioGesture } from '../timeline/useAudioGesture';
+import { adjustLayerOf, filled, layerName } from './layers/layers';
 import { appliedName } from './presets';
 import { SLIDER_GROUPS } from './settings';
+import './layers/layers.css';
 
 /** How a slider of the Photo tab is shown and stepped: its decimals, and what an arrow key adds (a tenth of it with Shift). */
 export const SLIDER_STEPS: Readonly<Record<PhotoBasicSetting, { digits: number; step: number }>> = Object.fromEntries(
@@ -230,8 +232,12 @@ function Histogram({ histogram, label }: { histogram: ScopeStatistics['histogram
  * has none; a change goes to every photo chosen, the same value to each, by `set_photo_basic` (a drag, or a run of keys, one step
  * to undo however many photos). The sliders that the last preset applied set, while it is as it left them, are marked. Reset All
  * puts every slider of the photos chosen back to 0, once that is confirmed.
+ *
+ * Where the layer chosen in the Layers panel is an adjustment layer of the current version, the sliders are those of the node of the
+ * Photo tab of that layer's grade (`set_photo_basic` with `layer`; the engine makes the node, first, where the grade has none), of
+ * this photo alone, under a line that names the layer, with Open in Color page, which opens the Color page on that layer's grade.
  */
-export function PhotoTab({ bridge, session, revision, photo, look, chosen, onApply, onProblem }: {
+export function PhotoTab({ bridge, session, revision, photo, look, chosen, onApply, onProblem, layer = null, onOpenInColor }: {
   bridge: Pick<EngineBridge, 'call'>;
   session: number;
   revision: number;
@@ -242,6 +248,13 @@ export function PhotoTab({ bridge, session, revision, photo, look, chosen, onApp
   chosen: readonly Photo[];
   onApply: (ops: Op[]) => Promise<boolean>;
   onProblem: (failure: unknown) => void;
+  /** The layer chosen in the Layers panel, which the page keeps: an adjustment layer's sliders are shown in place of the photo's. */
+  layer?: string | null;
+  /**
+   * Open in Color page, where the studio has the Color page: the Color page grades `photo`, or its adjustment layer `layer`, among the
+   * photos of an album (none here: the one that the page shows).
+   */
+  onOpenInColor?: (photo: string, album: string | null, layer?: string) => void;
 }) {
   const words = useWords();
   const labels = words.label.studio.photoPage.basic;
@@ -250,36 +263,50 @@ export function PhotoTab({ bridge, session, revision, photo, look, chosen, onApp
   const [resetting, setResetting] = useState(false);
   const figures = useHistogram(bridge, session, photo?.id ?? null, look);
   const version = photo === null ? undefined : photo.versions[photo.version];
-  const basic = version === undefined ? newPhotoBasic() : photoBasicOf(version.grade);
-  const locked = version !== undefined && photoBasicNode(version.grade)?.locked === true;
-  const targets = useMemo(() => (chosen.length > 0 ? chosen : photo === null ? [] : [photo]), [chosen, photo]);
+  // The adjustment layer whose sliders these are, where one is chosen; else those of the grade of the version.
+  const adjust = adjustLayerOf(photo, layer);
+  const adjusted = adjust?.id;
+  const grade = adjust !== null ? adjust.content.grade : version?.grade;
+  const basic = grade === undefined ? newPhotoBasic() : photoBasicOf(grade);
+  const locked = grade !== undefined && photoBasicNode(grade)?.locked === true;
+  const layerLocked = adjust?.locked === true;
+  const targets = useMemo(() => (adjusted !== undefined ? (photo === null ? [] : [photo]) : chosen.length > 0 ? chosen : photo === null ? [] : [photo]),
+    [adjusted, chosen, photo]);
   // The values dragged or typed, shown until the copy is told of them.
   const [live, setLive] = useState<Partial<PhotoBasic>>({});
   const holding = useRef(false);
-  useEffect(() => { if (!holding.current) setLive({}); }, [revision, photo?.id]);
+  useEffect(() => { if (!holding.current) setLive({}); }, [revision, photo?.id, adjusted]);
   const gesture = useAudioGesture({
-    bridge, session, revision, identity: `photo-basic/${targets.map(each => each.id).join(',')}`, locked: locked || targets.length === 0,
-    onFailure: (failure) => { setLive({}); onProblem(failure); },
+    bridge, session, revision, identity: `photo-basic/${targets.map(each => each.id).join(',')}${adjusted === undefined ? '' : `/${adjusted}`}`,
+    locked: locked || layerLocked || targets.length === 0, onFailure: (failure) => { setLive({}); onProblem(failure); },
   });
-  const edits = (name: PhotoBasicSetting, value: number): Change[] => targets.map(each => setPhotoBasic(each.id, { [name]: value }) as unknown as Change);
+  const edits = (name: PhotoBasicSetting, value: number): Change[] => targets.map(each => setPhotoBasic(each.id, { [name]: value }, adjusted) as unknown as Change);
   const restore = (name: PhotoBasicSetting): Change[] => targets.map((each) => {
+    if (adjusted !== undefined) return setPhotoBasic(each.id, { [name]: basic[name] }, adjusted) as unknown as Change;
     const look = each.versions[each.version];
     return setPhotoBasic(each.id, { [name]: look === undefined ? 0 : photoBasicOf(look.grade)[name] }) as unknown as Change;
   });
-  // The last preset applied, as it left its sliders: those are marked.
-  const applied = version?.preset;
+  // The last preset applied, as it left its sliders: those are marked. A preset sets the version's grade, never a layer's.
+  const applied = adjust === null ? version?.preset : undefined;
   const presetMark = version !== undefined && applied !== undefined && presetIsLive(version.grade, applied)
     ? `${labels.setByPreset}: ${appliedName(applied.preset, applied.name, words.label.studio.photoPage.presets.names)}` : null;
   const presetSliders = new Set(applied !== undefined && presetMark !== null ? Object.keys(applied.look.basic ?? {}) : []);
-  const resettable = targets.filter((each) => {
+  const resettable = adjust !== null ? (moved(basic).length > 0 ? targets : []) : targets.filter((each) => {
     const look = each.versions[each.version];
     return look !== undefined && moved(photoBasicOf(look.grade)).length > 0;
   });
   if (photo === null) return <p className="caption" data-test="basic-empty">{words.hint.studio.photoPage.noPhoto}</p>;
-  const disabled = locked;
-  return <div className="photo-basic" data-test="photo-tab">
+  const disabled = locked || layerLocked;
+  const layerWords = words.label.studio.photoLayers;
+  return <div className="photo-basic" data-test="photo-tab" data-layer={adjusted}>
+    {adjust !== null && <div className="photo-basic-layer" role="status" data-test="basic-layer">
+      <p>{filled(words.hint.studio.photoLayers['These sliders change the adjustment layer “{name}”.'], { name: layerName(adjust, layerWords) })}</p>
+      {onOpenInColor !== undefined && <button type="button" className="btn" onClick={() => onOpenInColor(photo.id, null, adjust.id)}
+        data-test="basic-layer-color">{words.label.studio.colorPage.photos.openInColor}</button>}
+    </div>}
     {figures !== null && figures.look === look && <Histogram histogram={figures.histogram} label={labels.histogram} />}
     {targets.length > 1 && <p className="caption" data-test="basic-chosen">{words.label.studio.media.selected(targets.length)}</p>}
+    {layerLocked && <p className="caption" data-test="basic-layer-locked">{words.hint.studio.photoJobs['The layer is locked.']}</p>}
     {locked && <p className="caption" data-test="basic-locked">{said.locked}</p>}
     <p id={`${id}-keys`} className="sr-only">{said.keys}</p>
     {SLIDER_GROUPS.map(group => <section key={group.id} className="photo-basic-group" aria-labelledby={`${id}-${group.id}`}
@@ -307,7 +334,7 @@ export function PhotoTab({ bridge, session, revision, photo, look, chosen, onApp
       <button type="button" className="btn btn-bad" onClick={() => {
         setResetting(false);
         setLive({});
-        void onApply(resettable.map(each => setPhotoBasic(each.id, newPhotoBasic()) as unknown as Op));
+        void onApply(resettable.map(each => setPhotoBasic(each.id, newPhotoBasic(), adjusted) as unknown as Op));
       }} data-test="basic-reset-confirm">{labels.resetConfirm}</button>
     </>}>
       <p data-test="basic-reset-words">{said.resetAll}</p>

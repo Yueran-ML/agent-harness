@@ -5,14 +5,14 @@
  */
 import {
   LENS_SCALE, MOST_LENS_AMOUNT, MOST_LENS_MANUAL, MOST_LENS_ROTATE, newPhotoLens, type PhotoLens, type PhotoLensFact,
-  type PhotoLensInfo, type PhotoLensProfile, type PhotoLook, type PhotoTransform,
+  type PhotoLensInfo, type PhotoLensProfile, type PhotoLook, type PhotoTransform, type PhotoUpright,
 } from '../engine';
 
 /** A slider of the Lens section: an amount of the profile, a correction of one's own, or a part of the Transform. */
 export type LensSetting = ProfileSetting | TransformSetting;
 /** The sliders that are fields of the lens itself, and those of its Transform. */
 export type ProfileSetting = 'distortion' | 'tca' | 'vignetting' | 'manual_distortion' | 'manual_vignetting';
-export type TransformSetting = keyof PhotoTransform;
+export type TransformSetting = Exclude<keyof PhotoTransform, 'upright'>;
 
 /**
  * How a slider is shown: its bounds and where it starts, in what it shows (the engine's value times `factor`), how many decimals
@@ -171,4 +171,49 @@ export function factText(info: PhotoLensInfo, fact: PhotoLensFact): string | nul
     case 'aperture': return info.aperture === null ? null : `f/${decimals(info.aperture, 1)}`;
     case 'distance': return info.distance === null ? null : `${decimals(info.distance, 2)} m`;
   }
+}
+
+// Constrain Crop and Upright (spec of 2026-11-27 §14.4; PROTOCOL.md, "Lens corrections"), and what a change of the lens moves.
+
+/** The modes of Upright that the section offers, in Lightroom's order; Off is beside them. */
+export const UPRIGHT_MODES: readonly PhotoUpright[] = ['auto', 'level', 'vertical', 'full'];
+
+/** The Transform at rest: what Upright's Off sets, with no mode. */
+export function restingTransform(): PhotoTransform {
+  return { vertical: 0, horizontal: 0, rotate: 0, scale: 1, aspect: 0 };
+}
+
+/** Whether a Transform leaves the picture as it is: its five values, whichever mode of Upright set them, as the engine tells it. */
+export function transformAtRest(transform: PhotoTransform): boolean {
+  return transform.vertical === 0 && transform.horizontal === 0 && transform.rotate === 0 && transform.scale === 1 && transform.aspect === 0;
+}
+
+/** `lens` with its Transform at rest and no mode of Upright (Upright's Off); null where it is so already. */
+export function withoutUpright(lens: PhotoLens): PhotoLens | null {
+  return transformAtRest(lens.transform) && lens.transform.upright === undefined ? null : { ...lens, transform: restingTransform() };
+}
+
+/** `lens` constraining its crop or not, written as the engine writes it: no `constrain` where it does not. */
+export function withConstrain(lens: PhotoLens, on: boolean): PhotoLens {
+  const { constrain: _was, ...rest } = lens;
+  return on ? { ...rest, constrain: true } : rest;
+}
+
+/**
+ * Whether the current version of a photo holds a bitmap that lies on its picture (spec §2, §14.4.3): a pixel layer, a liquify
+ * layer, a mask of any layer, or a selection. These stay where they are while a change of the lens corrections moves the picture
+ * under them.
+ */
+export function holdsBitmaps(look: PhotoLook | undefined): boolean {
+  if (look === undefined) return false;
+  if (look.selection !== undefined) return true;
+  return (look.layers ?? []).some(layer => layer.mask !== undefined || layer.content.kind === 'pixel' || layer.content.kind === 'liquify');
+}
+
+/**
+ * Whether a turn or a flip of the frame of the current version of a photo moves its picture under its bitmaps: where it holds one,
+ * and its Transform, which is made in the orientation shown, is not at rest.
+ */
+export function turnsMoveBitmaps(look: PhotoLook | undefined): boolean {
+  return holdsBitmaps(look) && look?.lens !== undefined && !transformAtRest(look.lens.transform);
 }

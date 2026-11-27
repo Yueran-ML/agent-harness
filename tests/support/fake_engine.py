@@ -67,6 +67,17 @@ timeline or a clip with none is written without ``markers``. A clip whose name i
 written without one, and a timeline set to start at ``00:00:00:00`` without ``start_timecode``,
 as the engine writes them.
 
+Photos are kept as simply, from the ``photos`` and ``albums`` of the project that a test puts in:
+``photos.list`` pages them; ``photo.look`` draws a PNG all of one grey, of the bits asked;
+``photo.empty`` answers a hash made of the format, the size and the cell of the set; a selection
+is kept as its bounds alone, the rectangle about what it selects whatever the shape, and
+``photo.select`` sets the selection of the current version as one step; and
+``photo.selection.copy`` answers a pixel layer of a new hash. A job on a photo (``photo.job``)
+tells the connection that asked it, and no other, that it is queued and that it reads, then that
+it is done with a result of its kind, or that it failed as a test says; a selection by AI selects
+the middle of the photo as ``photo.select`` would, and the other kinds change nothing.
+``photo.analysis`` answers what a test put in ``analyses``, and ``ai.models`` what ``ai`` holds.
+
 In a test, :func:`served` serves a project in the loop of the test. As a program, run it the way
 the engine is run, ``python fake_engine.py --project DIR --headless [--idle-seconds N]``, and with
 ``--mode`` it ends as an engine that cannot start ends instead:
@@ -95,6 +106,7 @@ import asyncio
 import base64
 import contextlib
 import copy
+import hashlib
 import json
 import os
 import re
@@ -433,6 +445,39 @@ _EDITS = (
     }
 )
 
+_PHOTO_JOB_KINDS = (
+    "merge", "flatten", "fill", "subject", "people", "object", "sky", "remove", "upscale",
+    "analyze", "beauty", "skin", "blemishes", "upright",
+)  # fmt: skip
+"""The kinds of the jobs on photos (``PROTOCOL.md``, Jobs on photos)."""
+
+_AI_SELECTIONS = ("subject", "people", "object", "sky")
+"""The kinds of the jobs on photos that select by AI."""
+
+_SHAPES = (
+    "rect", "ellipse", "polygon", "wand", "range", "all", "none", "invert", "layer", "modify",
+)  # fmt: skip
+"""The kinds of the shapes that ``photo.select`` selects."""
+
+_SELECT_MODES = ("replace", "add", "subtract", "intersect")
+"""How ``photo.select`` puts what it selects together with the selection there is."""
+
+_CELLS: dict[str, tuple[int, ...]] = {"rgba16f": (1,), "r8": (1, 4), "rg16f": (4,)}
+"""The cells that a set of each format of the pixel store may be of: the first where none is
+asked."""
+
+_PHOTOS_PAGE = 100
+"""The photos of a page of ``photos.list`` where no limit is given, as the engine's."""
+
+_PHOTOS_MOST = 500
+"""The photos of a page of ``photos.list`` at most."""
+
+_LOOK_MOST = 2048
+"""The most pixels that ``photo.look`` draws on a side."""
+
+_UNMOVED = {"vertical": 0.0, "horizontal": 0.0, "rotate": 0.0, "scale": 1.0, "aspect": 0.0}
+"""The Transform of the lens corrections that leaves the picture of a photo as it is."""
+
 
 class Fake:
     """The engine: one project, its connections, and what a test makes it do.
@@ -509,6 +554,22 @@ class Fake:
         gestures: The ``gesture`` of every ``transaction.apply``, or ``None``, in order.
         measure: What ``scopes.statistics`` of a frame drawn off screen answers, from its
             params and the project; a grey frame unless a test says.
+        photo_calls: What each method of photos and of inference was asked, in order, each
+            with the name of its method.
+        selection_bounds: The bounds of each selection that the fake made, by its hash:
+            ``[x, y, width, height]`` in output pixels.
+        photo_job_plans: Each job on a photo, by its id: its ``photo``, ``kind``, ``job``,
+            ``name`` and the connection ``asking``; its state is in ``jobs``.
+        photo_job_hold: Whether a job on a photo holds on once it has told that it reads, until
+            it is cancelled.
+        photo_job_failure: What a job on a photo that fails tells besides its job, photo, kind
+            and outcome (``reason``, ``message``, ``result``); none, and the jobs are done.
+        photo_job_results: The result that a job on a photo of a kind tells where it is done,
+            by its kind, in place of the fake's own.
+        analyses: What ``photo.analysis`` answers of a photo besides its id and ``analysed``
+            (``faces``, ``people``, ``reshape``), by photo; none unless a test says.
+        ai: What ``ai.models`` answers: no runtime that can run, and two models whose files
+            are not pinned, unless a test says.
     """
 
     def __init__(self, directory: Path, address: str) -> None:
@@ -590,6 +651,14 @@ class Fake:
         self.measure: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] = (
             lambda params, project: grey_frame(int(params.get("bins", 256)))
         )
+        self.photo_calls: list[tuple[str, dict[str, Any]]] = []
+        self.selection_bounds: dict[str, list[float]] = {}
+        self.photo_job_plans: dict[str, dict[str, Any]] = {}
+        self.photo_job_hold = False
+        self.photo_job_failure: dict[str, Any] | None = None
+        self.photo_job_results: dict[str, dict[str, Any]] = {}
+        self.analyses: dict[str, dict[str, Any]] = {}
+        self.ai: dict[str, Any] = _ai_models(directory / "ai")
         self.last_left = time.monotonic()
         self.log: Callable[[dict[str, Any]], None] = lambda line: None
 
@@ -1658,6 +1727,418 @@ class Fake:
             "embedded": None,
             "profiles": [],
         }
+
+    # Photos, as the agent reaches them (``PROTOCOL.md``, The agent's look at photos, Selections
+    # of photos, The pixel store of a project, Jobs on photos, Beauty of photos, Inference)
+
+    def photos_list(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """Every album of the project and a page of its photos, of an album where one is named,
+        as the engine answers them: 100 a page where no limit is given, and 500 at most."""
+        self.photo_calls.append(("photos.list", copy.deepcopy(params)))
+        _paging_checked(params, {"album", "offset", "limit"})
+        photos: list[dict[str, Any]] = self.project.get("photos", [])
+        albums: list[dict[str, Any]] = self.project.get("albums", [])
+        held = params.get("album")
+        found = photos
+        if held is not None:
+            album = next((one for one in albums if one["id"] == held), None)
+            if album is None:
+                message = f"there is no album {held} in the project"
+                raise RefusedError(-32602, message, {"reason": "missing", "album": held})
+            by_id = {one["id"]: one for one in photos}
+            found = [by_id[id] for id in album.get("photos", []) if id in by_id]
+        offset = int(params.get("offset", 0))
+        limit = min(int(params.get("limit", _PHOTOS_PAGE)), _PHOTOS_MOST)
+        return {
+            "albums": [_album_row(one) for one in albums],
+            "photos": [self._photo_row(one) for one in found[offset : offset + limit]],
+            "total": len(found),
+            "offset": offset,
+        }
+
+    def photo_look(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """A part of a photo as it is shown, as the engine draws it for the agent: here a PNG all
+        of one grey (128 of 255), of the bits asked, whose figures say so, of 2048 by 2048 at
+        most: a scale that would draw more is lowered."""
+        self.photo_calls.append(("photo.look", copy.deepcopy(params)))
+        photo = self._photo(params)
+        bits = params.get("bits", 16)
+        if bits not in (8, 16):
+            raise RefusedError(-32602, f"bits is 16 or 8, not {bits}", {"reason": "bits"})
+        looks: list[dict[str, Any]] = photo["versions"]
+        version = params.get("version", photo.get("version", 0))
+        if not isinstance(version, int) or not 0 <= version < len(looks):
+            message = f"photo {photo['id']} has no version {version}"
+            raise RefusedError(-32602, message, {"reason": "out_of_range", "what": "version"})
+        wide, high = _framed(looks[version], self._media_of(photo, looks[version]))
+        area = cast("dict[str, Any]", params.get("area") or {})
+        # In whole output pixels, as the engine takes and tells an area.
+        drawn = {
+            "x": int(area.get("x", 0)),
+            "y": int(area.get("y", 0)),
+            "width": int(area.get("width", wide)),
+            "height": int(area.get("height", high)),
+        }
+        if drawn["width"] <= 0 or drawn["height"] <= 0:
+            message = "an area of a look is a pixel wide and high at least"
+            raise RefusedError(-32602, message, {"reason": "area"})
+        fitted = 1.0 if "area" in params else min(1.0, 1024 / max(wide, high))
+        scale = min(
+            float(params.get("scale", fitted)),
+            _LOOK_MOST / drawn["width"],
+            _LOOK_MOST / drawn["height"],
+        )
+        width = max(1, round(drawn["width"] * scale))
+        height = max(1, round(drawn["height"] * scale))
+        grey = 128 / 255
+        png = png_of_grey(width, height, 128, bits=int(bits))
+        return {
+            "photo": photo["id"],
+            "version": version,
+            "width": width,
+            "height": height,
+            "area": drawn,
+            "scale": scale,
+            "bits": bits,
+            "png": base64.b64encode(png).decode(),
+            "stats": {
+                "min": [grey] * 3,
+                "mean": [grey] * 3,
+                "max": [grey] * 3,
+                "clipped": {"shadows": [0.0] * 3, "highlights": [0.0] * 3},
+            },
+        }
+
+    def photo_select(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """Select of the current version of a photo, as one step where it changes anything. The
+        fake keeps the bounds of a selection alone, put together with those of the selection
+        there is by the mode: the rectangle about both of ``add``, the old one of ``subtract``
+        unless the new covers it, what both cover of ``intersect``."""
+        self.photo_calls.append(("photo.select", copy.deepcopy(params)))
+        photo = self._photo(params)
+        self._revision_held(params)
+        shape = params.get("shape")
+        kind = cast("dict[str, Any]", shape).get("kind") if isinstance(shape, dict) else None
+        if kind not in _SHAPES:
+            raise RefusedError(-32602, f"there is no shape {kind}", {"reason": "shape"})
+        mode = params.get("mode", "replace")
+        if mode not in _SELECT_MODES:
+            raise RefusedError(-32602, f"there is no mode {mode}", {"reason": "mode"})
+        look = _current_look(photo)
+        whole = self._whole_photo(photo, look)
+        old = self._bounds_of(look, whole)
+        try:
+            new = _shape_bounds(cast("dict[str, Any]", shape), old, whole)
+        except (KeyError, IndexError, TypeError, ValueError) as error:
+            message = f"the shape {kind} cannot be read: {error!r}"
+            raise RefusedError(-32602, message, {"reason": "shape"}) from error
+        bounds = _combined(old, new, str(mode))
+        self._select(str(asking.client), photo, bounds)
+        return {"revision": self.revision, "empty": bounds is None, "bounds": bounds}
+
+    def photo_selection_copy(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The selected pixels of a pixel layer of the current version of a photo, or of all
+        below its grade layer (``merged``), as a pixel layer of a new hash that is not added (all
+        of them where nothing is selected, as Layer via Copy of Photoshop takes them); ``cut``
+        gives the layer that they are cut from a new hash too, as one step."""
+        self.photo_calls.append(("photo.selection.copy", copy.deepcopy(params)))
+        photo = self._photo(params)
+        self._revision_held(params)
+        look = _current_look(photo)
+        selection = look.get("selection")
+        merged, cut = params.get("merged") is True, params.get("cut") is True
+        if merged == ("layer" in params):
+            message = "a copy names the pixel layer whose selected pixels it takes, or is merged"
+            raise RefusedError(-32602, message, {"reason": "layer"})
+        source: dict[str, Any] | None = None
+        if not merged:
+            layers: list[dict[str, Any]] = look.get("layers", [])
+            wanted = params["layer"]
+            source = next((one for one in layers if one["id"] == wanted), None)
+            if source is None:
+                message = f"there is no layer {wanted} of photo {photo['id']}"
+                raise RefusedError(-32602, message, {"reason": "missing", "layer": wanted})
+            if source["content"].get("kind") != "pixel":
+                message = f"layer {wanted} is no pixel layer: only its pixels are copied"
+                raise RefusedError(-32602, message, {"reason": "layer"})
+        pixels = _hash_of("copied", photo["id"], params.get("layer"), selection)
+        made = {"id": "", "content": {"kind": "pixel", "pixels": pixels}}
+        answer: dict[str, Any] = {"layer": made}
+        if cut:
+            if source is None:
+                raise RefusedError(-32602, "what is merged is not cut", {"reason": "cut"})
+            before = copy.deepcopy(self.project)
+            cleared = _hash_of("cut", source["content"]["pixels"], selection)
+            content: dict[str, Any] = {**source["content"], "pixels": cleared}
+            source["content"] = content
+            done = [
+                {
+                    "op": "set_layer",
+                    "photo": photo["id"],
+                    "layer": source["id"],
+                    "content": copy.deepcopy(content),
+                }
+            ]
+            self.changed(str(asking.client), done, before)
+            answer["revision"] = self.revision
+        return answer
+
+    def photo_empty(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The empty set of a format for the picture of the current version of a photo, named by
+        a hash made of what it is, so that two of one size are one: of cell 1 of the picture's
+        size, of cell 4 its corner samples (``ceil(W/4) + 1`` by ``ceil(H/4) + 1``)."""
+        self.photo_calls.append(("photo.empty", copy.deepcopy(params)))
+        photo = self._photo(params)
+        format = str(params.get("format"))
+        cells = _CELLS.get(format)
+        if cells is None:
+            raise RefusedError(-32602, f"there is no format {format}", {"reason": "format"})
+        cell, fill = params.get("cell", cells[0]), params.get("fill", 0)
+        if cell not in cells:
+            message = f"a set of {format} is not of cell {cell}"
+            raise RefusedError(-32602, message, {"reason": "cell"})
+        if fill not in (0, 255) or (fill and format != "r8"):
+            message = f"a set of {format} is not filled with {fill}"
+            raise RefusedError(-32602, message, {"reason": "fill"})
+        width, height = _picture(self._media_of(photo, _current_look(photo)))
+        step = int(cell)
+        if step > 1:
+            width, height = (width + step - 1) // step + 1, (height + step - 1) // step + 1
+        digest = _hash_of("empty", format, width, height, step, int(fill))
+        return {"hash": digest, "width": width, "height": height, "cell": step}
+
+    def photo_job(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """A job on a photo, named ``pj`` and a number; what it tells comes after the answer, to
+        the connection that asked it alone, a moment apart."""
+        self.photo_calls.append(("photo.job", copy.deepcopy(params)))
+        self._revision_held(params)
+        photo = self._photo(params)
+        job = params.get("job")
+        kind = cast("dict[str, Any]", job).get("kind") if isinstance(job, dict) else None
+        if kind not in _PHOTO_JOB_KINDS:
+            message = f"there is no job of kind {kind}"
+            raise RefusedError(-32602, message, {"reason": "job_kind", "kind": kind})
+        made = f"pj{len(self.photo_job_plans) + 1}"
+        self.jobs[made] = "running"
+        self.photo_job_plans[made] = {
+            "asking": asking,
+            "photo": photo["id"],
+            "kind": kind,
+            "job": copy.deepcopy(job),
+            "name": params.get("name"),
+        }
+        asyncio.get_running_loop().call_later(0.01, self._photo_job_went, made, 0)
+        return {"job": made}
+
+    def photo_job_cancel(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """Cancel a job on a photo: one that runs ends ``cancelled`` right after the answer, one
+        that ended is left as it ended, and one that the fake never ran is refused."""
+        self.photo_calls.append(("photo.job.cancel", copy.deepcopy(params)))
+        job = str(params.get("job"))
+        if job not in self.photo_job_plans:
+            raise RefusedError(-32602, f"there is no job {job}", {"reason": "missing", "job": job})
+        if self.jobs.get(job) == "running":
+            self.jobs[job] = "cancelled"
+            told: dict[str, Any] = {"outcome": "cancelled", "reason": "cancelled"}
+            asyncio.get_running_loop().call_soon(self._job_tell, "photo.job.finished", job, told)
+        return {}
+
+    def photo_analysis(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The analysis of a photo that a test put in ``analyses``; none of any other."""
+        self.photo_calls.append(("photo.analysis", copy.deepcopy(params)))
+        photo = self._photo(params)
+        told: dict[str, Any] = {"photo": photo["id"], "analysed": False, "faces": [], "people": []}
+        planted = self.analyses.get(photo["id"])
+        if planted is not None:
+            told.update(copy.deepcopy(planted))
+            told["analysed"] = True
+        return told
+
+    def ai_models(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The runtime of inference and the models of its registry, as ``ai`` holds them."""
+        self.photo_calls.append(("ai.models", copy.deepcopy(params)))
+        return copy.deepcopy(self.ai)
+
+    def _photo(self, params: dict[str, Any]) -> dict[str, Any]:
+        """The photo that a request names, refused as the engine refuses one that is not there."""
+        wanted = str(params.get("photo"))
+        found = self._photo_or_none(wanted)
+        if found is None:
+            message = f"there is no photo {wanted} in the project"
+            raise RefusedError(-32602, message, {"reason": "missing", "photo": wanted})
+        return found
+
+    def _photo_or_none(self, id: str) -> dict[str, Any] | None:
+        """The photo ``id`` of the project, if it is there."""
+        photos: list[dict[str, Any]] = self.project.get("photos", [])
+        return next((one for one in photos if one["id"] == id), None)
+
+    def _media_of(self, photo: dict[str, Any], look: dict[str, Any]) -> dict[str, Any]:
+        """The media that a version of a photo starts from: its own, else the photo's; nothing
+        where neither is in the project, as a test may leave it out."""
+        wanted = look.get("media") or photo.get("media")
+        media: list[dict[str, Any]] = self.project["media"]
+        found = next((one for one in media if one["id"] == wanted), None)
+        return {} if found is None else found
+
+    def _whole_photo(self, photo: dict[str, Any], look: dict[str, Any]) -> list[float]:
+        """The bounds of all of a version of a photo as its frame shows it, in output pixels."""
+        wide, high = _framed(look, self._media_of(photo, look))
+        return [0.0, 0.0, float(wide), float(high)]
+
+    def _bounds_of(self, look: dict[str, Any], whole: list[float]) -> list[float] | None:
+        """The bounds of the selection of a version: those that the fake made it of, or all of
+        the photo where a test put one in; none where it has none."""
+        selection = look.get("selection")
+        if not isinstance(selection, dict):
+            return None
+        mask = str(cast("dict[str, Any]", selection).get("mask"))
+        return self.selection_bounds.get(mask, whole)
+
+    def _select(self, by: str, photo: dict[str, Any], bounds: list[float] | None) -> None:
+        """Set the selection of the current version of a photo to one of ``bounds`` (none of no
+        bounds) as one step, told as every change is; nothing where it is as it was."""
+        look = _current_look(photo)
+        selection: dict[str, Any] | None = None
+        if bounds is not None:
+            mask = _hash_of("selection", photo["id"], *bounds)
+            self.selection_bounds[mask] = bounds
+            selection = {"mask": mask}
+        if look.get("selection") == selection:
+            return
+        before = copy.deepcopy(self.project)
+        if selection is None:
+            look.pop("selection", None)
+        else:
+            look["selection"] = selection
+        done = [
+            {
+                "op": "set_photo_selection",
+                "photo": photo["id"],
+                "selection": copy.deepcopy(selection),
+            }
+        ]
+        self.changed(by, done, before)
+
+    def _revision_held(self, params: dict[str, Any]) -> None:
+        """Refuse a request at a revision that the project is no longer at, as a transaction is."""
+        revision = params.get("revision")
+        if revision is not None and revision != self.revision:
+            told = {"reason": "stale_revision", "expected": revision, "actual": self.revision}
+            raise RefusedError(-32001, "the project changed", told)
+
+    def _photo_row(self, photo: dict[str, Any]) -> dict[str, Any]:
+        """What ``photos.list`` tells of a photo: of its current version, the still that it is
+        drawn from and the size of the photo as its frame shows it, how many layers it has but
+        the grade layer, whether it is edited and whether it has a selection."""
+        look = _current_look(photo)
+        media = self._media_of(photo, look)
+        width, height = _framed(look, media)
+        layers: list[dict[str, Any]] = look.get("layers", [])
+        return {
+            "id": photo["id"],
+            "media": look.get("media") or photo["media"],
+            "file": str(media.get("path", "")),
+            "width": width,
+            "height": height,
+            "rating": photo.get("rating", 0),
+            "flag": photo.get("flag", "none"),
+            "label": photo.get("label"),
+            "version": photo.get("version", 0),
+            "versions": len(photo["versions"]),
+            "layers": sum(1 for one in layers if one["id"] != "grade"),
+            "edited": _edited(look),
+            "selection": look.get("selection") is not None,
+        }
+
+    def _job_tell(self, method: str, job: str, params: dict[str, Any]) -> None:
+        """Tell the connection that asked a job on a photo, and no other, as the engine tells it,
+        with the job, its photo and its kind."""
+        plan = self.photo_job_plans[job]
+        asking = cast("Connection", plan["asking"])
+        told = {"job": job, "photo": plan["photo"], "kind": plan["kind"], **params}
+        if asking in self.connections:
+            asking.send({"jsonrpc": "2.0", "method": method, "params": told})
+
+    def _photo_job_went(self, job: str, step: int) -> None:
+        """Tell that a job on a photo is queued, then that it reads its picture, then end it, a
+        moment apart; one that holds stops once it reads, until it is cancelled."""
+        if self.jobs.get(job) != "running":
+            return
+        if step == 0:
+            self._job_tell("photo.job.progress", job, {"stage": "queued", "share": 0.0})
+        elif step == 1:
+            self._job_tell("photo.job.progress", job, {"stage": "reading", "share": 0.5})
+            if self.photo_job_hold:
+                return
+        else:
+            self._photo_job_ended(job)
+            return
+        asyncio.get_running_loop().call_later(0.01, self._photo_job_went, job, step + 1)
+
+    def _photo_job_ended(self, job: str) -> None:
+        """End a job on a photo: failed as a test says, or done with a result of its kind; a
+        selection by AI selects the middle quarter of the photo, as one step, put together
+        with the selection there is by its mode."""
+        plan = self.photo_job_plans[job]
+        photo = self._photo_or_none(str(plan["photo"]))
+        if self.photo_job_failure is not None or photo is None:
+            self.jobs[job] = "failed"
+            gone = {"reason": "stale", "message": "the photo was taken away"}
+            failure = gone if self.photo_job_failure is None else self.photo_job_failure
+            self._job_tell("photo.job.finished", job, {"outcome": "failed", **failure})
+            return
+        self.jobs[job] = "done"
+        kind = str(plan["kind"])
+        told: dict[str, Any] = {"outcome": "done"}
+        if kind in _AI_SELECTIONS:
+            look = _current_look(photo)
+            whole = self._whole_photo(photo, look)
+            middle = [whole[2] / 4, whole[3] / 4, whole[2] / 2, whole[3] / 2]
+            mode = str(cast("dict[str, Any]", plan["job"]).get("mode", "replace"))
+            bounds = _combined(self._bounds_of(look, whole), middle, mode)
+            revision = self.revision
+            self._select(str(cast("Connection", plan["asking"]).client), photo, bounds)
+            if self.revision != revision:
+                told["revision"] = self.revision
+            result: dict[str, Any] = {"empty": bounds is None}
+        else:
+            result = self._job_result(kind, photo, plan)
+        told["result"] = copy.deepcopy(self.photo_job_results.get(kind, result))
+        self._job_tell("photo.job.finished", job, told)
+
+    def _job_result(self, kind: str, photo: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
+        """What a job on a photo of a kind that changes nothing here tells that it made: the
+        layer below the one merged, or a layer of the next id; the next version and media of an
+        upscale; the faces and the people of the analysis that a test put in ``analyses``
+        counted, and its subjects beautified; no spots; and the Transform that moves nothing."""
+        made = self.project["next_id"]
+        planted = self.analyses.get(photo["id"], {})
+        faces: list[dict[str, Any]] = planted.get("faces", [])
+        if kind == "merge":
+            layers: list[dict[str, Any]] = _current_look(photo).get("layers", [])
+            ids = [str(one["id"]) for one in layers]
+            named = cast("dict[str, Any]", plan["job"]).get("layer")
+            at = ids.index(named) if named in ids else 0
+            return {"layer": ids[at - 1] if at > 0 else f"y{made}"}
+        if kind == "upscale":
+            return {"version": len(photo["versions"]), "media": f"m{made}"}
+        if kind == "analyze":
+            people: list[dict[str, Any]] = planted.get("people", [])
+            analysis = _hash_of("analysis", photo["id"])
+            return {"analysis": analysis, "faces": len(faces), "people": len(people)}
+        if kind == "beauty":
+            items = ["smoothing", "brighten", "eyes", "teeth"]
+            subjects = [one["id"] for one in faces if one.get("subject", True)]
+            return {
+                "layers": [f"y{made}"],
+                "faces": [{"face": one, "items": items} for one in subjects],
+            }
+        if kind == "blemishes":
+            return {"spots": 0}
+        if kind == "upright":
+            return {"transform": dict(_UNMOVED)}
+        return {"layer": f"y{made}"}
 
     def render_cancel(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         job = str(params.get("job"))
@@ -4195,15 +4676,17 @@ def frame_of(pixels: list[tuple[float, float, float]], bins: int) -> dict[str, A
     }
 
 
-def png_of_grey(width: int, height: int, level: int) -> bytes:
-    """An opaque PNG of R'G'B' of 8 bits, every pixel the grey ``level``, as a thumbnail is."""
+def png_of_grey(width: int, height: int, level: int, *, bits: int = 8) -> bytes:
+    """An opaque PNG of R'G'B' of 8 bits, every pixel the grey ``level``, as a thumbnail is; or
+    of 16 bits, as ``photo.look`` draws one, the grey widened to ``level`` times 257."""
 
     def chunk(kind: bytes, body: bytes) -> bytes:
         crc = zlib.crc32(kind + body) & 0xFFFFFFFF
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
 
-    row = b"\x00" + bytes([level]) * (width * 3)
-    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    sample = bytes([level]) if bits == 8 else (level * 257).to_bytes(2, "big")
+    row = b"\x00" + sample * (width * 3)
+    header = struct.pack(">IIBBBBB", width, height, bits, 2, 0, 0, 0)
     return b"".join(
         (
             b"\x89PNG\r\n\x1a\n",
@@ -4212,6 +4695,189 @@ def png_of_grey(width: int, height: int, level: int) -> bytes:
             chunk(b"IEND", b""),
         )
     )
+
+
+def _current_look(photo: dict[str, Any]) -> dict[str, Any]:
+    """The current version of a photo: the look that it shows."""
+    looks: list[dict[str, Any]] = photo["versions"]
+    return looks[int(photo.get("version", 0))]
+
+
+def _picture(media: dict[str, Any]) -> tuple[int, int]:
+    """The size of the picture of a still as it is stored, as its facts say it: 16 by 16, as the
+    media of the fake are, where they say none."""
+    facts = cast("dict[str, Any]", media.get("facts") or {})
+    video = cast("dict[str, Any]", facts.get("video") or {})
+    return int(video.get("width", 16)), int(video.get("height", 16))
+
+
+def _framed(look: dict[str, Any], media: dict[str, Any]) -> tuple[int, int]:
+    """The size of a version of a photo as its frame shows it (output pixels): of its crop, else
+    of its picture turned upright by its media and by the quarter turns of the frame."""
+    frame: dict[str, Any] = look.get("frame") or {}
+    crop = frame.get("crop")
+    if isinstance(crop, dict):
+        cropped = cast("dict[str, Any]", crop)
+        return max(1, round(float(cropped["width"]))), max(1, round(float(cropped["height"])))
+    width, height = _picture(media)
+    facts = cast("dict[str, Any]", media.get("facts") or {})
+    video = cast("dict[str, Any]", facts.get("video") or {})
+    quarters = int(frame.get("turns", 0)) + int(video.get("rotation", 0)) // 90
+    return (height, width) if quarters % 2 else (width, height)
+
+
+def _edited(look: dict[str, Any]) -> bool:
+    """Whether a version of a photo is edited, as the engine tells it: its grade has a node, its
+    frame is other than the whole picture as it stands, or it holds a preset, camera raw, lens
+    corrections, layers, a selection or effects."""
+    frame: dict[str, Any] = look.get("frame") or {}
+    grade: dict[str, Any] = look.get("grade") or {}
+    turned = ("angle", "turns", "flip_horizontal", "flip_vertical")
+    framed = frame.get("crop") is not None or any(frame.get(key) for key in turned)
+    kept = ("preset", "raw", "lens", "layers", "selection", "effects")
+    return framed or any(key in look for key in kept) or bool(grade.get("nodes"))
+
+
+def _album_row(album: dict[str, Any]) -> dict[str, Any]:
+    """What ``photos.list`` tells of an album: its id, its name, its parent where it has one,
+    and its photos."""
+    row: dict[str, Any] = {"id": album["id"], "name": album.get("name", "")}
+    if album.get("parent") is not None:
+        row["parent"] = album["parent"]
+    row["photos"] = list(album.get("photos", []))
+    return row
+
+
+def _hash_of(*parts: object) -> str:
+    """A hash of the form of the pixel store's (64 lowercase hexadecimal digits), the same for
+    the same parts: the SHA-256 of them written as JSON."""
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def _shape_bounds(
+    shape: dict[str, Any], old: list[float] | None, whole: list[float]
+) -> list[float] | None:
+    """The bounds of what a shape of ``photo.select`` selects, within the photo ``whole``: the
+    rectangle about a rectangle, an ellipse or a polygon; all of the photo of a shape that
+    selects by the pixels; none of ``none``; and of ``invert`` and ``modify`` what they make of
+    the bounds of the selection there is, ``old``."""
+    kind = shape["kind"]
+    if kind in ("rect", "ellipse"):
+        box = [float(shape[key]) for key in ("x", "y", "width", "height")]
+    elif kind == "polygon":
+        points = cast("list[list[float]]", shape["points"])
+        if len(points) < 3:
+            raise RefusedError(-32602, "a polygon is of 3 points or more", {"reason": "shape"})
+        xs, ys = [float(one[0]) for one in points], [float(one[1]) for one in points]
+        box = [min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)]
+    elif kind == "none":
+        return None
+    elif kind == "invert":
+        return None if old == whole else whole
+    elif kind == "modify":
+        if old is None:
+            return None
+        grown = {"expand": 1.0, "contract": -1.0}.get(str(shape.get("by")), 0.0)
+        by = grown * float(shape.get("px", 0))
+        box = [old[0] - by, old[1] - by, old[2] + 2 * by, old[3] + 2 * by]
+    else:
+        box = whole
+    return _meet(box, whole)
+
+
+def _meet(one: list[float], other: list[float]) -> list[float] | None:
+    """The rectangle that two rectangles ``[x, y, width, height]`` share, or none."""
+    left, top = max(one[0], other[0]), max(one[1], other[1])
+    right = min(one[0] + one[2], other[0] + other[2])
+    bottom = min(one[1] + one[3], other[1] + other[3])
+    if right <= left or bottom <= top:
+        return None
+    return [left, top, right - left, bottom - top]
+
+
+def _combined(old: list[float] | None, new: list[float] | None, mode: str) -> list[float] | None:
+    """The bounds of a selection made of the bounds of a new one and of the old by a mode of
+    ``photo.select``: the new in place of the old, the rectangle about both, the old where the
+    new leaves any of it, or what both cover."""
+    if mode == "replace":
+        return new
+    if old is None:
+        return new if mode == "add" else None
+    if new is None:
+        return None if mode == "intersect" else old
+    if mode == "add":
+        left, top = min(old[0], new[0]), min(old[1], new[1])
+        right = max(old[0] + old[2], new[0] + new[2])
+        bottom = max(old[1] + old[3], new[1] + new[3])
+        return [left, top, right - left, bottom - top]
+    if mode == "subtract":
+        return None if _meet(old, new) == old else old
+    return _meet(old, new)
+
+
+def _ai_models(home: Path) -> dict[str, Any]:
+    """What ``ai.models`` answers of a machine where no runtime of inference can run: the
+    runtime of DirectML for the card, and the models of Select Subject and of AI remove, none
+    of whose files are pinned yet, so that none can be downloaded (``home`` is the folder of AI
+    that their paths are under)."""
+
+    def file(holder: Path, name: str, role: str | None = None) -> dict[str, Any]:
+        told: dict[str, Any] = {
+            "name": name,
+            "size": None,
+            "sha256": None,
+            "urls": [f"https://models.invalid/{holder.parent.name}-{holder.name}-{name}"],
+            "path": str(holder / name),
+            "part": str(holder / f"{name}.part"),
+            "state": "missing",
+        }
+        if role is not None:
+            told["role"] = role
+        return told
+
+    def model(id: str, title: str, purpose: str, memory: int) -> dict[str, Any]:
+        holder = home / "models" / id / "1"
+        return {
+            "id": id,
+            "version": "1",
+            "title": title,
+            "purpose": [purpose],
+            "licence": "Apache-2.0",
+            "source": f"https://models.invalid/{id}",
+            "memory": memory,
+            "files": [file(holder, f"{id}.onnx"), file(holder, "LICENSE", "licence")],
+            "state": "unpinned",
+            "loaded": False,
+        }
+
+    runtime = home / "runtime" / "onnxruntime-directml" / "1.24.4"
+    return {
+        "runtime": {
+            "available": False,
+            "device": "cpu",
+            "wanted": "cpu",
+            "loaded": None,
+            "cpu": None,
+            "gpu": {"installed": False, "version": "1.24.4"},
+            "problem": "no_runtime",
+            "detail": "there is no onnxruntime.dll beside the engine",
+            "memory": {"models": 0},
+        },
+        "runtimes": [
+            {
+                "id": "onnxruntime-directml",
+                "version": "1.24.4",
+                "title": "ONNX Runtime with DirectML",
+                "licence": "MIT",
+                "files": [file(runtime, "onnxruntime.dll"), file(runtime, "DirectML.dll")],
+                "state": "unpinned",
+            }
+        ],
+        "models": [
+            model("birefnet_lite", "BiRefNet lite", "subject", 2 << 30),
+            model("migan", "MI-GAN", "remove", 512 << 20),
+        ],
+    }
 
 
 def _same_project(one: dict[str, Any], other: dict[str, Any]) -> bool:

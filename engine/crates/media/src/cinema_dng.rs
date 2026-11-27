@@ -935,6 +935,26 @@ fn probed(path: &Path, rate: Option<Rate>) -> Result<Probed, MediaError> {
     })
 }
 
+/// How many bytes of the head of a frame are read first for its tags, for its sound alone.
+const HEAD_BYTES: u64 = 1 << 20;
+
+/// The tags of `CinemaDNG` of the frame at `path`, of `size` bytes, read from its head where both
+/// the rate and the timecode are found there, else from the whole of it.
+fn head_tags(path: &Path, size: u64) -> Result<CinemaTags, MediaError> {
+    use std::io::Read as _;
+    if size > HEAD_BYTES {
+        let mut head = Vec::new();
+        std::fs::File::open(path)?
+            .take(HEAD_BYTES)
+            .read_to_end(&mut head)?;
+        let tags = cinema_tags(&head);
+        if tags.frame_rate.is_some() && tags.time_code.is_some() {
+            return Ok(tags);
+        }
+    }
+    Ok(cinema_tags(&std::fs::read(path)?))
+}
+
 /// What a sequence holds for its sound alone, from the tags of its first frame and not from its
 /// samples, which are not decoded: its frames at the rate that the tags say (that of [`NO_RATE`]
 /// where they say none, as [`RawSource::probe`] of the source takes it), its timecode, and the WAV
@@ -952,7 +972,7 @@ fn heard(path: &Path) -> Result<(RawFacts, Option<sound::Beside>), MediaError> {
             "its first frame is {size} bytes, more than a frame of CinemaDNG is read with"
         )));
     }
-    let tags = cinema_tags(&std::fs::read(&first_path)?);
+    let tags = head_tags(&first_path, size)?;
     let rate = tags
         .frame_rate
         .and_then(|(num, den)| rate_of(num, den))

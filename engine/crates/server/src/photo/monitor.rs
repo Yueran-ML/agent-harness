@@ -179,7 +179,8 @@ enum Order {
     Tool(ToolOrder),
     /// A pointer of the view, from the tap of the tool bound: the instance of the view, and it.
     Pointer(u64, Pointer),
-    /// The pixel store of the project, which the ants of a selection are read from.
+    /// The pixel store of the project, which the layers drawn and the ants of a selection are
+    /// read from.
     Store(Arc<Store>),
     Stop,
 }
@@ -366,8 +367,8 @@ impl Monitor {
         let _ = self.send(Order::Pointer(instance, *pointer));
     }
 
-    /// The pixel store of the project, which the marching ants of a selection are read from
-    /// whether a tool is bound or not (a binding gives it too).
+    /// The pixel store of the project, which the layers of its photos and the marching ants of a
+    /// selection are read from whether a tool is bound or not (a binding gives it too).
     pub fn use_store(&self, store: Arc<Store>) {
         let _ = self.send(Order::Store(store));
     }
@@ -472,7 +473,8 @@ struct Worker {
     pended: Option<Pended>,
     /// A number that grows with every pending look made (`ToolContext::serial`).
     serial: u64,
-    /// The pixel store of the project, which the ants of a selection are read from.
+    /// The pixel store of the project, which the layers drawn and the ants of a selection are
+    /// read from.
     store: Option<Arc<Store>>,
     /// The picture handed to the view last, and what it was drawn of: what a partial redraw
     /// copies and draws over (photo spec §7.6 step 2).
@@ -804,10 +806,7 @@ impl Worker {
             }
             Order::Tool(order) => self.tool(order, turn),
             Order::Pointer(instance, pointer) => self.pointer(instance, pointer, turn),
-            Order::Store(store) => {
-                self.store = Some(store);
-                turn.marks = true;
-            }
+            Order::Store(store) => self.use_store(&store, turn),
         }
         true
     }
@@ -1418,16 +1417,41 @@ impl Worker {
             .as_ref()
             .is_none_or(|drawer| !Arc::ptr_eq(drawer.gpu(), gpu))
         {
-            self.drawer = Some(Drawer::new(
-                Arc::clone(gpu),
-                self.library.clone(),
-                self.places.clone(),
-            ));
+            let mut drawer =
+                Drawer::new(Arc::clone(gpu), self.library.clone(), self.places.clone());
+            // The layers of the photos that it draws, and the pending looks of the tools, are
+            // read from the pixel store of the project.
+            if let Some(store) = &self.store {
+                drawer.set_pixels(Arc::clone(store));
+            }
+            self.drawer = Some(drawer);
             self.viewed.clear();
             self.parts.clear();
             self.current = None;
             self.presented = None;
         }
+    }
+
+    /// The pixel store of the project from now on: what the ants of a selection are read from,
+    /// and the layers of the photos that the drawer draws and the sets that a tool stages
+    /// (`Drawer::set_pixels`). A photo shown is drawn again where it is another store than the
+    /// one before.
+    fn use_store(&mut self, store: &Arc<Store>, turn: &mut Turn) {
+        if self
+            .store
+            .as_ref()
+            .is_some_and(|kept| Arc::ptr_eq(kept, store))
+        {
+            return;
+        }
+        self.store = Some(Arc::clone(store));
+        if let Some(drawer) = &mut self.drawer {
+            drawer.set_pixels(Arc::clone(store));
+        }
+        if self.photo.is_some() {
+            turn.draw_whole(Quality::Sharp);
+        }
+        turn.marks = true;
     }
 
     /// Whether the photo is shown as it is: neither uncropped nor compared (photo spec §7.5).
@@ -1610,7 +1634,7 @@ impl Worker {
                 message: format!("the timeline monitor does not show photo {photo}"),
             });
         }
-        self.store = Some(Arc::clone(&store));
+        self.use_store(&store, turn);
         let tool = self
             .in_context(photo, &store, None, |context| tools::make(&spec, context))
             .map_err(|fault| refusal(&fault))??;

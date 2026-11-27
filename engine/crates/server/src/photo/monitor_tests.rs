@@ -18,6 +18,7 @@
 //! | --- | --- | --- |
 //! | `a_partial_redraw_never_hands_the_view_a_picture_it_holds_and_keeps_that_picture_where_nothing_changed` | the pixels of `x ≥ 96` are those held, to the bit | the parts reach 40 picture pixels about a change at `x` 8 to 16 (16 + 4 pixels of level 1), worked out by hand; 96 leaves room |
 //! | the same | within `2e-3` of the photo drawn whole with the look of the stroke, inside the change | as a photo drawn in tiles is held to the photo drawn whole |
+//! | the same | three targets in the pool after the fourth partial redraw | the sample project shows no Color Viewer LUT, so that the picture drawn whole is the drawer's own and not one of the pool |
 
 use std::path::Path;
 

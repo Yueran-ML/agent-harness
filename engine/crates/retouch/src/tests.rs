@@ -275,7 +275,8 @@ fn bicubic_keeps_a_constant_and_a_ramp_and_makes_the_size_asked() {
     let ramp = plane(16, 4, |x, _| x as f32);
     let doubled = filter::resample(&ramp, 32, 4);
     for (i, &got) in doubled.data.iter().enumerate().take(28).skip(4) {
-        let want = (i as f32 + 0.5) / 2.0 - 0.5;
+        // Sample i of the new size lies at (i + ½)·16/32 − ½ = i/2 − ¼ of the old.
+        let want = 0.5 * i as f32 - 0.25;
         assert!((got - want).abs() < RAMP, "sample {i}: {got} for {want}");
     }
 }
@@ -474,13 +475,17 @@ fn healing_lays_the_corrected_source_in_by_the_mask() {
 
 #[test]
 fn proximity_finds_the_offset_of_a_planted_duplicate() {
+    // The hole is the disc of the 52 pixels within 4 of (32, 32), of a radius R of 4.07, so the
+    // ring of offsets runs from 6.1 to 12.2; its band, 2 pixels wide, and the hole lie within
+    // [26, 38)². That square is duplicated where the offset (−12, 1) takes its source from,
+    // which lies wholly apart from it: there, and only there, the band matches its source.
     let original = colours(64, 64, 21);
-    let planted = (8_i64, -5_i64);
+    let planted = (-12_i64, 1_i64);
     let mut rgba = original.clone();
-    for y in 23..42_i64 {
-        for x in 23..42_i64 {
-            let from = ((y - planted.1) * 64 + (x - planted.0)) as usize;
-            rgba.data[(y * 64 + x) as usize] = original.data[from];
+    for y in 26..38_i64 {
+        for x in 26..38_i64 {
+            let source = ((y - planted.1) * 64 + (x - planted.0)) as usize;
+            rgba.data[source] = original.data[(y * 64 + x) as usize];
         }
     }
     let mask = plane(64, 64, |x, y| {
@@ -678,8 +683,11 @@ fn the_sclera_keeps_a_bright_grey_region_and_drops_a_red_one_beside_it() {
 
 #[test]
 fn catchlights_keep_the_order_of_lightness_and_stay_below_one() {
-    let mut values: Vec<f32> = (0..392).map(|i| 0.2 + 0.5 * i as f32 / 391.0).collect();
-    values.extend([0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3]);
+    // 395 lightnesses of the iris and the sclera up to 0.7, then five catchlights up to 1.3:
+    // the eye's 98th percentile (the 392nd or the 393rd of the 400) is among the first, about
+    // 0.7, so that the catchlights end below it + 0.1 whatever they were.
+    let mut values: Vec<f32> = (0..395).map(|i| 0.2 + 0.5 * i as f32 / 394.0).collect();
+    values.extend([0.9, 1.0, 1.1, 1.2, 1.3]);
     let lab = Plane {
         width: 400,
         height: 1,
@@ -699,8 +707,18 @@ fn catchlights_keep_the_order_of_lightness_and_stay_below_one() {
         lab.data[..392],
         "below the knee nothing changes"
     );
+    for (after, before) in out.data[395..].iter().zip(&lab.data[395..]) {
+        assert!(
+            after[0] < before[0],
+            "a catchlight is compressed: {after:?}"
+        );
+        assert!(
+            after[0] < 0.7 + 0.1,
+            "within a tenth of the knee: {after:?}"
+        );
+    }
     assert!(
-        out.data[399][0] > out.data[392][0],
+        out.data[399][0] > out.data[395][0],
         "the catchlights are still apart"
     );
 }

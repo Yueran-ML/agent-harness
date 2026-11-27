@@ -45,7 +45,7 @@ use std::sync::Arc;
 
 use columbina_model::grade::Qualifier;
 use columbina_model::layers::{self, Affine, Hash, Layer};
-use columbina_model::{Frame, Look, Photo, Project};
+use columbina_model::{Look, Photo, Project};
 use columbina_pixels::raster::{self, Combine};
 use columbina_pixels::{
     read_r8, write_r8, Digest, Format, PixelsError, Plane, Rect, Store, TileSet,
@@ -486,6 +486,13 @@ impl Placement {
 /// There is no such photo or version, or a layer that the shape names (`-32602`); a shape out of
 /// its bounds; a set that it reads is not in the store or not of its kind (`missing_pixels`,
 /// `pixels_format`); the picture cannot be read (`-32002`) or drawn (`-32004`).
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "the selection tools and the fill of the next wave call it as a stroke ends"
+    )
+)]
 pub fn selected(
     store: &Store,
     drawer: &mut Drawer,
@@ -507,6 +514,13 @@ pub fn selected(
 /// # Errors
 /// The selection now is not in the store or not a mask (`missing_pixels`, `pixels_format`), or a
 /// set cannot be written.
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "the selections by AI of the next wave lay their masks on the selection by it"
+    )
+)]
 pub fn combined(
     store: &Store,
     old: Option<&Hash>,
@@ -540,6 +554,13 @@ pub fn selection_op(photo: &str, mask: Option<&Hash>) -> Value {
 ///
 /// # Errors
 /// There is no such photo or version (`-32602`), or its picture cannot be read (`-32002`).
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "the selections by AI of the next wave take their points to the picture by it"
+    )
+)]
 pub fn picture_of_output(
     project: &Project,
     drawer: &Drawer,
@@ -618,30 +639,13 @@ fn mask_of(
 }
 
 /// The picture size of the current version of photo `photo` of `project` (spec §2): the stored
-/// size of the still that it starts from, which `drawer` reads where it is not kept. The drawer
-/// tells it as the output size of the version neither framed nor grown, which is the still put
-/// upright, turned back.
+/// size of the still that it starts from, read through the library of `drawer` where it is not
+/// kept.
 ///
 /// # Errors
 /// There is no such photo or version (`-32602`), or its picture cannot be read (`-32002`).
-///
-/// # Panics
-/// Never: the photo is found before it is changed.
 fn picture_size(project: &Project, drawer: &Drawer, photo: &str) -> Result<(u32, u32), Fault> {
-    let (found, media) = draw::photo_of(project, photo)?;
-    let mut plain = project.clone();
-    let at = plain
-        .photos
-        .iter()
-        .position(|candidate| candidate.id == found.id)
-        .expect("found above");
-    let look = plain.photos[at]
-        .current_mut()
-        .ok_or_else(|| no_version(found))?;
-    look.frame = Frame::default();
-    look.layers.clear();
-    let upright = drawer.output_size(&plain, photo)?;
-    Ok(draw::upright_of(media).size(upright))
+    empty::picture_of(drawer.library(), project, photo)
 }
 
 /// The current version of photo `photo` of `project`.
@@ -1016,6 +1020,9 @@ async fn select(
     blocking(move || {
         let project = begun(&parts, revision)?;
         let (mask, bounds) = parts.prober.with(|drawer| {
+            // The wand and the range draw the photo with its layers, read from the project's
+            // pixel store.
+            drawer.set_pixels(Arc::clone(&parts.pixels));
             let (made, placement) =
                 mask_of(&parts.pixels, drawer, &project, &photo, &shape, &options)?;
             let bounds = made

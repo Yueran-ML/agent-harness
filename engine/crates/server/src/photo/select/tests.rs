@@ -31,7 +31,7 @@ use columbina_model::beauty::{Reshape, Style};
 use columbina_model::grade::{Composite, Param, QualifierMode, Range as Band};
 use columbina_model::layers::{LayerContent, Selection};
 use columbina_model::photo_effects::{Effects, SHARPEN_DEFAULT};
-use columbina_model::{History, Op};
+use columbina_model::{Frame, History, Op};
 use columbina_pixels::{read_rgba, write_rgba, Placed};
 
 use super::*;

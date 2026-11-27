@@ -126,7 +126,11 @@ fn name_of(format: Format) -> &'static str {
 ///
 /// # Errors
 /// There is no such photo or version (`-32602`), or its picture cannot be read (`-32002`).
-fn picture_of(library: &Library, project: &Project, photo: &str) -> Result<(u32, u32), Fault> {
+pub(super) fn picture_of(
+    library: &Library,
+    project: &Project,
+    photo: &str,
+) -> Result<(u32, u32), Fault> {
     let (found, media) = draw::photo_of(project, photo)?;
     let look = found.current().ok_or_else(|| no_version(found))?;
     let picture = library.picture(&Wanted::any(media, look.raw.as_ref()))?;

@@ -983,12 +983,14 @@ fn the_presets_of_the_studio_are_drawn_on_a_chart_where_they_are_asked_for() {
 /// drawn as before to the bit, as is one whose layers change nothing; a stack drawn in tiles is
 /// the stack drawn whole; the layers above the grade layer are not graded; a pending look is drawn
 /// and never kept as a thumbnail; the legs grow the picture; the zone-L composite stops below the
-/// layer given; a picture for a model is upright, its affine taking it back to the picture; and
-/// the effects of a version change it alike in tiles.
+/// layer given; a picture for a model is upright, its affine taking it back to the picture; an
+/// adjustment layer grades as the grade of its version would, its media turned or not; and the
+/// effects of a version change it alike in tiles.
 ///
 /// The bounds that are guesses until the tests are run: `4e-3` between a tile and the whole (the
 /// tolerance of the tiles of photos), `0.9` and `0.1` for a colour seen as red or blue and `0.02`
-/// for a grey, `0.05` for what a vignette darkens.
+/// for a grey, `0.05` for what a vignette darkens, `1e-2` between an adjustment layer and the
+/// grade of its version (half floats through the working space and back).
 mod layers {
     use std::sync::Arc;
 
@@ -1284,6 +1286,50 @@ mod layers {
         }
         let drawn = drawer.draw(&stacked, &Request::whole("p1", 1.0)).unwrap();
         assert!(!drawn.missing_pixels);
+    }
+
+    #[test]
+    fn an_adjustment_layer_grades_what_is_below_it_as_the_grade_of_its_version_would() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        png(&path, 60, 40, |x, y| {
+            [
+                u8::try_from(x * 4).unwrap(),
+                u8::try_from(y * 6).unwrap(),
+                90,
+            ]
+        });
+        let mut drawer = drawer(gpu, dir.path());
+        let whole = Request::whole("p1", 1.0);
+        // Its media turned a quarter or not: the window of the grade on the upright picture.
+        for rotation in [0, 90] {
+            let plain = project(&path, (60, 40), rotation, false);
+            let (version, size) =
+                floats(&mut drawer, &graded(&plain, grey_window_blurred()), &whole);
+            let adjusted = layered(
+                &plain,
+                vec![
+                    layer(
+                        "y1",
+                        LayerContent::Adjust {
+                            grade: grey_window_blurred(),
+                        },
+                    ),
+                    grade_layer(),
+                ],
+            );
+            let (layer_drawn, layer_size) = floats(&mut drawer, &adjusted, &whole);
+            assert_eq!(layer_size, size);
+            let worst = version
+                .iter()
+                .zip(&layer_drawn)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f32, f32::max);
+            assert!(worst < 1e-2, "turned {rotation}: {worst}");
+        }
     }
 
     #[test]

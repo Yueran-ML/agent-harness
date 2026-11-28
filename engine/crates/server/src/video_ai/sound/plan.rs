@@ -415,6 +415,10 @@ fn sample_at(timeline: &Timeline, frame: i64) -> i64 {
 /// # Errors
 /// A job that failed, as it failed (a model missing: `model`, with the model's id); the export
 /// cancelled (`cancelled`).
+#[allow(
+    dead_code,
+    reason = "called by an export before its sound (`render.rs`), which V2-09 writes"
+)]
 pub fn ensure_for_export(
     hooks: &Hooks,
     project: &Project,

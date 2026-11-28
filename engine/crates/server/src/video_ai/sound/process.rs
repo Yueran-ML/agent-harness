@@ -1051,6 +1051,23 @@ mod tests {
     }
 
     #[test]
+    fn a_cancel_set_while_wpe_runs_stops_the_dry_dialogue() {
+        // WPE tells the last fifth of the work of a piece, from 0.8 on: the cancel is set a
+        // quarter of the way through its bands, and WPE stops at the next.
+        let cancel = Cancel::new();
+        let mut told = Vec::new();
+        let failure = separate_by(&Fake::new(), &sine(SECOND, 440.0), &cancel, &mut |share| {
+            told.push(share);
+            if share > 0.85 {
+                cancel.cancel();
+            }
+        })
+        .unwrap_err();
+        assert_eq!(failure.reason, "cancelled");
+        assert!(told.last().is_some_and(|share| *share < 0.9), "{told:?}");
+    }
+
+    #[test]
     fn a_run_that_fails_fails_with_its_model_and_a_run_cancelled_as_cancelled() {
         let sound = sine(SECOND, 1_000.0);
         let broken = Fake {

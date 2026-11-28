@@ -626,10 +626,9 @@ fn text_plus() -> &'static [Entry] {
 /// `media_in` and a `media_out` have none, and neither has a `tracker` nor a
 /// `planar_tracker`, whose numbers take no keys: their paths are what moves them; nor has a node
 /// of models (`magic_mask`, `depth_map`, `relight`, `object_removal`), none of whose settings
-/// takes keys. A point of
-/// a Polygon is listed with a star for its place in the list of points: `points.*.x`. A
-/// `text_plus` has those of its outline, of its border and of its follower listed whether it
-/// has them or not.
+/// takes keys. A point of a Polygon is listed with a star for its place in the list of points:
+/// `points.*.x`. A `text_plus` has those of its outline, of its border and of its follower
+/// listed whether it has them or not.
 #[must_use]
 pub fn fusion(kind: crate::fusion::Kind) -> &'static [Entry] {
     use crate::fusion::bounds as f;

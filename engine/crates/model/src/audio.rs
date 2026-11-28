@@ -1086,7 +1086,8 @@ pub(crate) fn settings_of_strip(strip: &Strip) -> serde_json::Value {
     let Some(object) = view.as_object_mut() else {
         return serde_json::Value::Null;
     };
-    // The sound by models has no lane, ever: the mix reads it as stems made offline.
+    // The sends, outputs and inserts are laid out below by what they are known by; the sound by
+    // models has no lane at all, as the mix reads it as stems made offline.
     for name in ["order", "vcas", "sends", "outputs", "inserts", "sound_ai"] {
         object.remove(name);
     }

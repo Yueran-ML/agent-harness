@@ -26,7 +26,7 @@
 //!    `BiRefNet_lite`; and faces by `BlazeFace` where it is installed), made tracks, and the
 //!    track of most weight the shot's subject ([`reframe::subject`]). Reference Point (a box drawn
 //!    at a source frame): that box followed from its frame to both ends of the clip, by
-//!    `VitTrack`, else by the predictor of `EdgeTAM` given the box's middle as a click, else by
+//!    `VitTrack`, else by the predictor of `EdgeTAM` given the box by its corners, else by
 //!    the point tracker of `columbina-track` on the box's corners ([`Follower`]).
 //! 4. Each shot's path, still, a pan or a follow, held within the picture ([`reframe::path`]),
 //!    made keys ([`reframe::keys`]): `transform.scale` the fill, once; `transform.x` and
@@ -748,16 +748,8 @@ impl<'r> Follower<'r> {
                 let mut track = Box::new(video_seg::Track::new("subject"));
                 let encoded =
                     video_seg::encode(picture, &graphs).map_err(|error| inferred(&error))?;
-                let middle = reframe::centre(rect).map(|value| value as f32);
-                video_seg::step(
-                    &encoded,
-                    &mut track,
-                    frame,
-                    &[(middle, true)],
-                    &graphs,
-                    &geometry,
-                )
-                .map_err(|error| inferred(&error))?;
+                video_seg::step_box(&encoded, &mut track, frame, narrow, &graphs, &geometry)
+                    .map_err(|error| inferred(&error))?;
                 Ok(Following::Predictor {
                     graphs,
                     geometry,

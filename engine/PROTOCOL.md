@@ -4501,7 +4501,8 @@ which the clip shows, of one clip. Of each clip:
   there, 0 at a corner), times 3 for a face, 2 for a person and 1 for another thing. A Reference
   Point is followed from its frame to both ends of the clip: by `vittrack` from frame to frame
   (lost where its score is below 0.2), else by `edgetam_video` from sample to sample given the
-  box's middle as a click, else by the point tracker on the box's corners, which needs no model.
+  box by its corners, as SAM 2 is, else by the point tracker on the box's corners, which needs no
+  model.
   A sample where nothing was found takes the place between its neighbours that were.
 - The window of a shot stays still at the mean place where what it follows moves less than a
   tenth of the window's free travel each way; pans on the line of least squares where it goes one

@@ -6,6 +6,9 @@
 //!   preview) put together into a [`Target`]: a texture that a view shows, or a picture of NV12
 //!   or P010 read back for an encoder. Playing and rendering a timeline go through it alike, so
 //!   that what is rendered is what was seen.
+//! - [`captions`]: the subtitles of a track of subtitles with a style (AI Animated Subtitles),
+//!   drawn over the subtitles by the text machinery of titles, their words animated as they are
+//!   said.
 //! - [`color`]: the stages of colour of a frame, in the order of `DaVinci Resolve`: how a picture
 //!   is decoded ([`YuvCoding`]), and the input transform, grade, timeline grade and output
 //!   transform ([`Stage`]), with how later work plugs into them.
@@ -28,6 +31,7 @@
 //! - [`yuv`]: the planes of a picture on the card, and the shader that makes them R'G'B', which
 //!   the view draws with too.
 
+pub mod captions;
 pub mod color;
 mod compose;
 pub mod flow;

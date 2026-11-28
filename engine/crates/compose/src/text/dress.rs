@@ -19,6 +19,15 @@
 //! always were, or, where a run's colour is of another opacity, each pixel as the letters drawn
 //! in it are.
 //!
+//! A caption (a subtitle of a track with a style, `crate::captions`) is drawn here too, with its
+//! outline as a stroke and its box, and with a look for each of its words at the frame
+//! ([`WordLook`]): the letters of each word are known by its number, given to cosmic-text as the
+//! metadata of their attributes, which neither changes how the text is shaped nor where its
+//! letters lie; so a word not seen keeps its place, unseen, and unstroked; a word made smaller
+//! is drawn smaller about its own middle, the others where they are; and a word filled is drawn
+//! in the colour of its fill as far across it as the fill reaches, the letter at that edge in both
+//! colours, each on its side. A title has no words, and is drawn as it was.
+//!
 //! [`TitleStyle`]: columbina_model::project::TitleStyle
 
 use std::collections::HashMap;
@@ -27,7 +36,8 @@ use std::sync::PoisonError;
 
 use columbina_model::project::Styled;
 use cosmic_text::{
-    Attrs, CacheKey, Color, Family, FontSystem, Metrics, PhysicalGlyph, Style, SwashCache, Weight,
+    Attrs, CacheKey, Color, Family, FontSystem, LayoutGlyph, LayoutRun, Metrics, PhysicalGlyph,
+    Style, SwashCache, Weight,
 };
 
 use super::{
@@ -36,7 +46,8 @@ use super::{
 };
 
 /// What a title has about its letters, each length in pixels drawn; nothing for subtitles and
-/// for a title that has none of it ([`Dress::is_bare`]).
+/// for a title that has none of it ([`Dress::is_bare`]). A caption has its stroke, its box and
+/// the looks of its words.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Dress {
     /// The stroke about its letters.
@@ -47,6 +58,29 @@ pub(crate) struct Dress {
     pub background: Option<Backing>,
     /// The runs of its text drawn otherwise than the rest, in order and apart.
     pub runs: Vec<Run>,
+    /// How each word of a caption is drawn at the frame, in order and apart; none for a title,
+    /// and for a caption drawn whole.
+    pub words: Vec<WordLook>,
+}
+
+/// How the letters of a word of a caption are drawn at a frame (`crate::captions`): its bytes in
+/// the text, whether they are seen (a word not seen keeps its place), how many times as large
+/// they are drawn about the middle of the word (from 0 to 1: never beyond where they are laid
+/// out), and the fill of their colour.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct WordLook {
+    pub bytes: Range<usize>,
+    pub seen: bool,
+    pub scale: f32,
+    pub fill: Option<Fill>,
+}
+
+/// The fill of a word: its colour, R'G'B'A, and how far across the word it reaches from the
+/// side that its line begins on, from 0 (none of it) to 1 (all of it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Fill {
+    pub color: [u8; 4],
+    pub share: f32,
 }
 
 /// A stroke: its colour, R'G'B'A, and how far beyond the edges of the letters it reaches.
@@ -137,6 +171,7 @@ impl Dress {
                 radius: drawn(back.radius),
             }),
             runs,
+            words: Vec::new(),
         }
     }
 
@@ -146,6 +181,7 @@ impl Dress {
             && self.shadow.is_none()
             && self.background.is_none()
             && self.runs.is_empty()
+            && self.words.is_empty()
     }
 
     /// How high the largest letters of a title whose letters are `size` high are.
@@ -154,12 +190,18 @@ impl Dress {
     }
 
     /// How opaque all the letters of a title in a colour of opacity `alpha` are, where all are
-    /// alike; none where a run's colour is of another opacity.
+    /// alike; none where a run's colour, or the fill of a word of a caption, is of another
+    /// opacity.
     fn uniform(&self, alpha: u8) -> Option<u8> {
-        self.runs
+        let runs = self
+            .runs
             .iter()
-            .all(|run| run.color.is_none_or(|color| color[3] == alpha))
-            .then_some(alpha)
+            .all(|run| run.color.is_none_or(|color| color[3] == alpha));
+        let words = self
+            .words
+            .iter()
+            .all(|word| word.fill.is_none_or(|fill| fill.color[3] == alpha));
+        (runs && words).then_some(alpha)
     }
 
     /// How many pixels beyond the edge of the letters their stroke may cover.
@@ -215,6 +257,15 @@ impl Dress {
         if let Some(back) = self.background {
             let color = u32::from_be_bytes(back.color);
             lengths.extend([3, color, back.padding.to_bits(), back.radius.to_bits()]);
+        }
+        for word in &self.words {
+            let [from, to] =
+                [word.bytes.start, word.bytes.end].map(|at| u32::try_from(at).unwrap_or(u32::MAX));
+            let fill = word.fill.map_or([0; 3], |fill| {
+                [1, u32::from_be_bytes(fill.color), fill.share.to_bits()]
+            });
+            lengths.extend([4, from, to, u32::from(word.seen), word.scale.to_bits()]);
+            lengths.extend(fill);
         }
         let runs = self
             .runs
@@ -285,6 +336,44 @@ pub(super) fn pieces<'t>(
         pieces.push((after, whole.clone()));
     }
     pieces
+}
+
+/// The text of a caption cut into pieces for cosmic-text, each with the attributes of the rest
+/// of the text, `whole`: those of its words with the number of each (from 1, in their order) as
+/// their metadata, which the letters laid out keep, so that each letter is known as one of its
+/// word when it is drawn ([`WordLook`]). The metadata changes neither how the text is shaped
+/// nor where its letters lie.
+pub(super) fn tagged<'t>(
+    text: &'t str,
+    words: &[WordLook],
+    whole: &Attrs<'t>,
+) -> Vec<(&'t str, Attrs<'t>)> {
+    let mut pieces = Vec::with_capacity(2 * words.len() + 1);
+    let mut done = 0;
+    for (number, word) in (1..).zip(words) {
+        let from = word.bytes.start.clamp(done, text.len());
+        let to = word.bytes.end.clamp(from, text.len());
+        if let Some(before) = text.get(done..from).filter(|piece| !piece.is_empty()) {
+            pieces.push((before, whole.clone()));
+        }
+        if let Some(own) = text.get(from..to).filter(|piece| !piece.is_empty()) {
+            pieces.push((own, whole.clone().metadata(number)));
+        }
+        done = to;
+    }
+    if let Some(after) = text.get(done..).filter(|piece| !piece.is_empty()) {
+        pieces.push((after, whole.clone()));
+    }
+    pieces
+}
+
+/// A letter of a text laid out, to be drawn: where, in what colour, and over which pixels across
+/// the block (as the letter is placed): all of them, or those on one side of the edge of the fill
+/// of its word.
+struct Letter {
+    physical: PhysicalGlyph,
+    color: Color,
+    across: Option<Range<i32>>,
 }
 
 /// The fonts and the caches that the letters of a draw are drawn from.
@@ -434,9 +523,11 @@ fn boxed(laid: &Laid, back: &Backing, region: [i64; 4]) -> Vec<[u8; 4]> {
 
 /// The letters that may reach into `region` of the full pixels of a title laid out, each with
 /// its colour: a letter reaches at most the size of the largest, and `extra` more, beyond its
-/// box.
+/// box. Those of a word of a caption are as its look says ([`worded`]), all of them where any
+/// part of the word may reach into the region, since a letter drawn smaller moves within its
+/// word.
 #[allow(clippy::cast_precision_loss, reason = "pixels of a block of text")]
-fn letters_near(laid: &Laid, region: [i64; 4], extra: u32) -> Vec<(PhysicalGlyph, Color)> {
+fn letters_near(laid: &Laid, region: [i64; 4], extra: u32) -> Vec<Letter> {
     let spec = &laid.spec;
     let reach = f64::from(spec.dress.largest(spec.size)) + f64::from(extra);
     let pad = f64::from(laid.pad);
@@ -447,6 +538,7 @@ fn letters_near(laid: &Laid, region: [i64; 4], extra: u32) -> Vec<(PhysicalGlyph
     );
     let [red, green, blue, alpha] = spec.color;
     let base = Color::rgba(red, green, blue, alpha);
+    let words = &spec.dress.words;
     let mut near = Vec::new();
     for run in laid.buffer.layout_runs() {
         let (top, bottom) = (
@@ -456,18 +548,132 @@ fn letters_near(laid: &Laid, region: [i64; 4], extra: u32) -> Vec<(PhysicalGlyph
         if bottom < seen_y.start || top > seen_y.end {
             continue;
         }
+        let extents = word_extents(&run, words.len());
         for glyph in run.glyphs {
+            let color = glyph.color_opt.unwrap_or(base);
+            let word = glyph.metadata.checked_sub(1).and_then(|at| {
+                let extent = extents.get(at).copied().flatten();
+                words.get(at).zip(extent)
+            });
+            if let Some((look, extent)) = word {
+                let (left, right) = (f64::from(extent.0), f64::from(extent.1));
+                if right >= seen_x.start && left <= seen_x.end {
+                    worded(&mut near, glyph, &run, (look, extent), color);
+                }
+                continue;
+            }
             let (left, right) = (f64::from(glyph.x), f64::from(glyph.x + glyph.w));
             if right < seen_x.start || left > seen_x.end {
                 continue;
             }
-            near.push((
-                glyph.physical((0.0, run.line_y), 1.0),
-                glyph.color_opt.unwrap_or(base),
-            ));
+            near.push(Letter {
+                physical: glyph.physical((0.0, run.line_y), 1.0),
+                color,
+                across: None,
+            });
         }
     }
     near
+}
+
+/// How far across line `run` each word of a caption reaches, from the left edge of its leftmost
+/// letter to the right edge of its rightmost, by the number of the word among `count` (its
+/// metadata less 1); none for a word that has no letter on the line.
+fn word_extents(run: &LayoutRun<'_>, count: usize) -> Vec<Option<(f32, f32)>> {
+    let mut extents: Vec<Option<(f32, f32)>> = vec![None; count];
+    if count == 0 {
+        return extents;
+    }
+    for glyph in run.glyphs {
+        let Some(extent) = glyph
+            .metadata
+            .checked_sub(1)
+            .and_then(|at| extents.get_mut(at))
+        else {
+            continue;
+        };
+        let (left, right) = (glyph.x, glyph.x + glyph.w);
+        *extent = Some(extent.map_or((left, right), |(low, high)| {
+            (low.min(left), high.max(right))
+        }));
+    }
+    extents
+}
+
+/// Put the letters of `glyph`, a letter of a word of a caption on line `run`, into `near` as the
+/// look of the word says at the frame: none where the word is not seen; drawn smaller or larger
+/// about the middle of the word, whose letters reach across the line over `extent` (and down
+/// the middle of the line); and in the colour of the fill of the word from the side that the
+/// line begins on, as far across the word as the fill reaches, the letter at the edge of the fill
+/// drawn twice, in each colour on its side of the edge.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the edge of a fill, a pixel of a block of text"
+)]
+fn worded(
+    near: &mut Vec<Letter>,
+    glyph: &LayoutGlyph,
+    run: &LayoutRun<'_>,
+    (look, extent): (&WordLook, (f32, f32)),
+    color: Color,
+) {
+    if !look.seen {
+        return;
+    }
+    let middle = f32::midpoint(extent.0, extent.1);
+    let physical = if (look.scale - 1.0).abs() > f32::EPSILON {
+        // A point at p of the line is drawn at m + (p − m) × scale, m the middle of the word.
+        let down = run.line_top + run.line_height / 2.0;
+        let kept = 1.0 - look.scale;
+        glyph.physical(
+            (middle * kept, run.line_y * look.scale + down * kept),
+            look.scale,
+        )
+    } else {
+        glyph.physical((0.0, run.line_y), 1.0)
+    };
+    let Some(fill) = look.fill.filter(|fill| fill.share > 0.0) else {
+        near.push(Letter {
+            physical,
+            color,
+            across: None,
+        });
+        return;
+    };
+    let [red, green, blue, alpha] = fill.color;
+    let filled = Color::rgba(red, green, blue, alpha);
+    if fill.share >= 1.0 {
+        near.push(Letter {
+            physical,
+            color: filled,
+            across: None,
+        });
+        return;
+    }
+    let width = extent.1 - extent.0;
+    let edge = if run.rtl {
+        extent.1 - fill.share * width
+    } else {
+        extent.0 + fill.share * width
+    };
+    // Where the edge is drawn, the word drawn as large as it is.
+    let edge = (middle + (edge - middle) * look.scale).round() as i32;
+    let (before, after) = (i32::MIN..edge, edge..i32::MAX);
+    let (inked, rest) = if run.rtl {
+        (after, before)
+    } else {
+        (before, after)
+    };
+    near.push(Letter {
+        physical: physical.clone(),
+        color: filled,
+        across: Some(inked),
+    });
+    near.push(Letter {
+        physical,
+        color,
+        across: Some(rest),
+    });
 }
 
 /// The letters of a title laid out and the stroke about them, R'G'B'A premultiplied, over the
@@ -495,10 +701,16 @@ fn body(laid: &Laid, ink: &mut Ink<'_>, region: [i64; 4]) -> Vec<[u8; 4]> {
     // 255ths of 255ths: kept only where they are not all alike.
     let mut weights = vec![0_u16; if uniform.is_some() { 0 } else { paint.len() }];
     let (wide, high) = (columns as i64, rows as i64);
-    for (physical, color) in &near {
+    for letter in &near {
+        let (physical, color) = (&letter.physical, letter.color);
         let opacity = u32::from(color.a());
+        // A letter at the edge of the fill of its word is drawn on its side of the edge alone.
+        let within = letter.across.as_ref();
         ink.glyphs
-            .with_pixels(ink.system, physical.cache_key, *color, |x, y, pixel| {
+            .with_pixels(ink.system, physical.cache_key, color, |x, y, pixel| {
+                if within.is_some_and(|within| !within.contains(&(physical.x + x))) {
+                    return;
+                }
                 let across = i64::from(physical.x + x) + origin.0;
                 let down = i64::from(physical.y + y) + origin.1;
                 if across < 0 || down < 0 || across >= wide || down >= high {
@@ -587,14 +799,14 @@ fn finish(
 )]
 fn stroked(
     ink: &mut Ink<'_>,
-    near: &[(PhysicalGlyph, Color)],
+    near: &[Letter],
     width: f32,
     origin: (i64, i64),
     (columns, rows): (usize, usize),
 ) -> Vec<u8> {
     let mut cover = vec![0_u8; columns * rows];
     let (system, glyphs, strokes) = (&mut *ink.system, &mut *ink.glyphs, &mut *ink.strokes);
-    for (physical, _) in near {
+    for Letter { physical, .. } in near {
         let made = strokes
             .entry((physical.cache_key, width.to_bits()))
             .or_insert_with(|| stroke_of(system, glyphs, physical.cache_key, width));

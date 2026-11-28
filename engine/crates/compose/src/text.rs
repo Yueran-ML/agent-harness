@@ -22,7 +22,10 @@
 //!
 //! A title may have a stroke about its letters, a shadow of them, a box behind them and runs of
 //! its text drawn otherwise than the rest ([`Dress`]): one that has any of them is laid out and
-//! drawn as [`dress`] says, and one that has none is drawn as it always was.
+//! drawn as [`dress`] says, and one that has none is drawn as it always was. A caption, a
+//! subtitle of a track with a style (`crate::captions`), is drawn so too, with a look for each of
+//! its words at the frame ([`WordLook`]); subtitles of a track without one are drawn as they
+//! always were.
 //!
 //! The Text+ of a composition is laid out by the same fonts, and drawn glyph by glyph through
 //! the map of each, with the stroke and the box of a title as its outline and its border
@@ -34,7 +37,7 @@ mod dress;
 mod planes;
 mod plus;
 
-pub(crate) use dress::Dress;
+pub(crate) use dress::{Backing, Dress, Fill, Stroke, WordLook};
 pub(crate) use plus::{draw as draw_plus, key as lettering_key, Lettering, LetteringKey};
 
 use std::ops::Range;
@@ -288,7 +291,9 @@ impl Laid {
 }
 
 /// Lay out text as `spec` says, drawing nothing. A text with runs of its own is laid out as rich
-/// text, each line as high as its highest letters need ([`dress::pieces`]).
+/// text, each line as high as its highest letters need ([`dress::pieces`]); and a caption whose
+/// words have looks, as rich text whose letters are known by their words ([`dress::tagged`]),
+/// where they lie as they would without.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -310,12 +315,17 @@ pub(crate) fn lay_out(spec: &Spec) -> Laid {
         TextAlign::Right => Align::Right,
     };
     buffer.set_size(None, None);
-    if spec.dress.runs.is_empty() {
+    if spec.dress.runs.is_empty() && spec.dress.words.is_empty() {
         buffer.set_text(&spec.text, &attrs, Shaping::Advanced, Some(align));
     } else {
-        // Every letter with its size, so that a line is as high as the highest of them.
+        // Every letter with its size, so that a line is as high as the highest of them; or the
+        // letters of each word of a caption known by its number.
         let whole = attrs.metrics(metrics);
-        let pieces = dress::pieces(&spec.text, &spec.dress.runs, &whole, size);
+        let pieces = if spec.dress.runs.is_empty() {
+            dress::tagged(&spec.text, &spec.dress.words, &whole)
+        } else {
+            dress::pieces(&spec.text, &spec.dress.runs, &whole, size)
+        };
         buffer.set_rich_text(pieces, &whole, Shaping::Advanced, Some(align));
     }
     buffer.shape_until_scroll(system, false);

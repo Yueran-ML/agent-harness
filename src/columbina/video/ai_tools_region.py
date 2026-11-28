@@ -284,10 +284,20 @@ low in its middle, the word being said in yellow."""
 _COLOUR = re.compile(r"#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?")
 """A colour as a tool takes it: ``#rrggbb`` or ``#rrggbbaa``."""
 
+_COMPONENTS: dict[str, bool] = {
+    "pan": True,
+    "tilt": True,
+    "zoom": True,
+    "rotate": True,
+    "perspective": False,
+}
+"""The boxes of the Tracker palette as at first: Pan, Tilt, Zoom and Rotate on, Perspective 3D
+off (``columbina_track::Components::default``)."""
+
 _UNTRACKED: dict[str, Any] = {
     "anchor": [0.0, 0.0],
     "frame_size": [0, 0],
-    "components": {"pan": True, "tilt": True, "zoom": True, "rotate": True, "perspective": False},
+    "components": _COMPONENTS,
     "curves": {},
     "confidence": {},
     "points": [],
@@ -792,7 +802,7 @@ def _track_in(timeline: Mapping[str, Any], id: str, kind: str) -> dict[str, Any]
         if track.get("id") == id:
             if track.get("kind") != kind:
                 named = "a track of sound" if kind == "audio" else "a subtitle track"
-                raise RegionError(f"track {id} is a {track.get('kind')} track, not {named}")
+                raise RegionError(f"track {id} is of kind {track.get('kind')}, not {named}")
             return track
     raise RegionError(
         f"there is no track {id} on timeline {timeline.get('id')}; video_info lists the tracks"
@@ -1988,12 +1998,14 @@ async def _sound_ai(args: _SoundAi, engine: Engine) -> dict[str, Any]:
             track = _track_in(on, args.track, "audio")
             now = _object(_object(track.get("strip")).get("sound_ai"))
             sound = _sound_of(now, given, remove)
-            patch: dict[str, Any] = {item: sound.get(item) for item in (*given, *remove)}
+            patch: dict[str, Any] | None = {item: sound.get(item) for item in (*given, *remove)}
             if not sound:
-                return [edits.set_track_audio(id, args.track, {"strip": {"sound_ai": None}})]
-            if not now:
+                patch = None
+            elif not now:
                 patch = sound
-            return [edits.set_track_audio(id, args.track, {"strip": {"sound_ai": patch}})]
+            # The operation of this track alone, as the Ducker of video_duck is sent.
+            strip = {"strip": {"sound_ai": patch}}
+            return [{"op": "set_track_audio", "timeline": id, "track": args.track, "patch": strip}]
         ops: list[dict[str, Any]] = []
         for clip in args.clips or ():
             now = _object(_object(_sound_clip(on, clip).get("ai")).get("sound"))
@@ -2348,10 +2360,8 @@ def _steps(direction: str, frame: int, first: int, last: int) -> int:
 
 async def _intellitrack(args: _IntelliTrack, engine: Engine) -> dict[str, Any]:
     """What ``video_intellitrack`` does: a window's crosshairs set where given, then tracked."""
-    if args.components is not None:
-        known = {"pan", "tilt", "zoom", "rotate", "perspective"}
-        if set(args.components) - known:
-            raise RegionError(f"components are {', '.join(sorted(known))}")
+    if args.components is not None and set(args.components) - set(_COMPONENTS):
+        raise RegionError(f"components are {', '.join(_COMPONENTS)}")
 
     def patches_of(picture: _Picture, aim: _Aim) -> list[dict[str, Any]]:
         picture.source(args.frame)
@@ -2380,7 +2390,8 @@ async def _intellitrack(args: _IntelliTrack, engine: Engine) -> dict[str, Any]:
         "tracker": "intelli",
     }
     if args.components is not None:
-        asked["components"] = dict(args.components)
+        # The engine takes the five boxes whole: those not given as at first.
+        asked["components"] = {**_COMPONENTS, **args.components}
     tracking: Tracking = await engine.track(asked, session=engine.session)
     started = tracking.started
     first, last = started.get("first"), started.get("last")

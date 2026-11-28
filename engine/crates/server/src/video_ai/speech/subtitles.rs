@@ -1864,6 +1864,50 @@ mod tests {
         let items = items_of(std::slice::from_ref(&long), (0, 100));
         assert_eq!(items[0].text.chars().count(), 1000);
         assert_eq!(items[0].words, [cue_word(0, 3, 0, 1)]);
+        // One begun before the range begins with it, its words moved back by as much.
+        let early = Broken {
+            start: 30,
+            length: 20,
+            text: "Early".into(),
+            words: vec![cue_word(0, 5, 0, 15)],
+        };
+        assert_eq!(
+            items_of(std::slice::from_ref(&early), (40, 100)),
+            [CueItem {
+                start: 40,
+                length: 10,
+                text: "Early".into(),
+                words: vec![cue_word(0, 5, 0, 5)],
+            }]
+        );
+    }
+
+    #[test]
+    fn the_media_of_the_clips_of_sound_in_range_without_a_transcript_of_their_file_are_transcribed()
+    {
+        let mut project = Project::sample();
+        let pending = |project: &Project, range| -> Vec<Id> {
+            untranscribed(project, &project.timelines[0], range)
+                .iter()
+                .map(|media| media.id.clone())
+                .collect()
+        };
+        assert_eq!(pending(&project, (0, i64::MAX)), ["m1"]);
+        assert_eq!(pending(&project, (100, 200)), [] as [Id; 0]);
+        let chosen = pending_media(&project, &project.timelines[0], &["c1".into(), "c2".into()]);
+        assert_eq!(chosen.len(), 1);
+        // A transcript of another file is none; one of the file as it is now is one.
+        let reference = |of: &str| TranscriptRef {
+            digest: "1".repeat(64),
+            language: "en".into(),
+            engine: ENGINE.into(),
+            of: of.into(),
+            speakers: false,
+        };
+        project.media[0].ai.transcript = Some(reference(&"f".repeat(64)));
+        assert_eq!(pending(&project, (0, i64::MAX)), ["m1"]);
+        project.media[0].ai.transcript = Some(reference(&"0".repeat(64)));
+        assert_eq!(pending(&project, (0, i64::MAX)), [] as [Id; 0]);
     }
 
     #[test]

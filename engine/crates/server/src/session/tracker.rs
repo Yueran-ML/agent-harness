@@ -33,7 +33,7 @@
 //! events and endings (see `fusion`). With `planar`, it follows the region of a Planar Tracker
 //! as a plane and writes its path (T19, see `planar`).
 //!
-//! IntelliTrack (V4.7, the video spec §14.6) follows the crosshairs of a window (`tracker:
+//! `IntelliTrack` (V4.7, the video spec §14.6) follows the crosshairs of a window (`tracker:
 //! "intelli"`) or the patterns of a Tracker (`fusion.intelli`) where its model puts them at each
 //! frame: the model and the pictures it is given are made on the track's thread (see `intelli`).
 //!
@@ -55,7 +55,7 @@ use columbina_model::keyframes::KeyClock;
 use columbina_model::span::Reading;
 use columbina_model::{Clip, Media, Source, Timeline, VideoFacts};
 use columbina_track::{
-    CloudOptions, Coarse, Component, Components, Direction, Job, Luma, PointOptions, Region, Step,
+    CloudOptions, Component, Components, Direction, Job, Luma, PointOptions, Region, Step,
     TrackData, TrackError, Tracker,
 };
 
@@ -170,7 +170,7 @@ enum Asked {
 }
 
 impl Asked {
-    /// Whether it asks for IntelliTrack, whose model runs with the video parts of the engine.
+    /// Whether it asks for `IntelliTrack`, whose model runs with the video parts of the engine.
     fn asks_intelli(&self) -> bool {
         match self {
             Asked::Window(start) => start.tracker == TrackerKind::Intelli,
@@ -245,7 +245,7 @@ enum TrackerKind {
     #[default]
     Cloud,
     Point,
-    /// IntelliTrack: the point tracker's crosshairs where its model puts them.
+    /// `IntelliTrack`: the point tracker's crosshairs where its model puts them.
     Intelli,
 }
 
@@ -387,7 +387,7 @@ struct Plan {
     timeline: BTreeMap<i64, i64>,
     track: Job,
     data: TrackData,
-    /// Of IntelliTrack, what its model is made with: given as the track is asked, none for the
+    /// Of `IntelliTrack`, what its model is made with: given as the track is asked, none for the
     /// other trackers.
     intelli: Option<intelli::Aid>,
 }
@@ -1000,12 +1000,9 @@ fn end_of(
 fn run(state: &Arc<Mutex<State>>, plan: &Plan, mut gesture: OwnedGesture, stop: &Arc<AtomicBool>) {
     // IntelliTrack's model and the pictures that it is given, made here, on the track's thread;
     // a track that cannot have them ends at once, having written nothing.
-    let mut sight = match plan
-        .intelli
-        .as_ref()
-        .map(|aid| intelli::Sight::open(aid, &plan.media, plan.size))
-    {
-        Some(Err(blind)) => {
+    let mut sight = match intelli::sight_of(plan.intelli.as_ref(), &plan.media, plan.size) {
+        Ok(sight) => sight,
+        Err(blind) => {
             let mut locked = state.blocking_lock();
             let report = json!({"job":plan.job,"frames":0,"lost":0,"frame":plan.track.start,
                 "revision":locked.history.revision(),"tracked":plan.data.tracked_range()});
@@ -1013,8 +1010,6 @@ fn run(state: &Arc<Mutex<State>>, plan: &Plan, mut gesture: OwnedGesture, stop: 
             locked.track_end(plan.owner, &plan.job, gesture, &told);
             return;
         }
-        Some(Ok(sight)) => Some(sight),
-        None => None,
     };
     let opened = Frames::open(&plan.media, plan.size, plan.first);
     let unreadable = opened.as_ref().err().map(|fault| fault.message.clone());
@@ -1100,16 +1095,7 @@ fn run(state: &Arc<Mutex<State>>, plan: &Plan, mut gesture: OwnedGesture, stop: 
             if let Some(sight) = sight.as_mut() {
                 // Each frame's picture read and the model asked where the crosshairs are; a model
                 // that fails stops the track.
-                let mut coarse = |frame: i64, points: &[[f64; 2]]| -> Option<Vec<Coarse>> {
-                    if stop.load(Ordering::Relaxed) {
-                        return None;
-                    }
-                    let said = sight.coarse(frame, points);
-                    if sight.failed().is_some() {
-                        stop.store(true, Ordering::Relaxed);
-                    }
-                    said
-                };
+                let mut coarse = |frame: i64, points: &[[f64; 2]]| sight.asked(frame, points, stop);
                 columbina_track::run_intelli(
                     &plan.track,
                     &mut data,
@@ -1131,26 +1117,22 @@ fn run(state: &Arc<Mutex<State>>, plan: &Plan, mut gesture: OwnedGesture, stop: 
             Err(fault) => stopped_by = Some(reason_of(&fault)),
         }
     }
-    let failed = sight
-        .as_ref()
-        .and_then(|sight| sight.failed().map(str::to_owned));
-    let user_stop = stop.load(Ordering::Relaxed) && stopped_by.is_none() && failed.is_none();
+    let user_stop = stop.load(Ordering::Relaxed) && stopped_by.is_none();
     let mut report = json!({"job":plan.job,"frames":done,"lost":lost,"frame":reached,
         "revision":written.unwrap_or(locked.history.revision()),"tracked":data.tracked_range()});
-    if let Some(sight) = &sight {
-        // The model of IntelliTrack that ran.
-        report["model"] = json!(sight.model());
-    }
-    let state_value = match failed {
-        Some(message) if stopped_by.is_none() => intelli::failed_end(&message, &report),
-        _ => end_of(
+    // Of IntelliTrack, the model that ran, and the end that its failure makes.
+    let by_model = sight
+        .as_ref()
+        .and_then(|sight| sight.ended(&mut report, stopped_by.as_deref()));
+    let state_value = by_model.unwrap_or_else(|| {
+        end_of(
             outcome.as_ref().err(),
             stopped_by.as_deref(),
             user_stop,
             unreadable.as_deref(),
             &report,
-        ),
-    };
+        )
+    });
     locked.track_end(plan.owner, &plan.job, gesture, &state_value);
 }
 
@@ -1610,6 +1592,72 @@ mod tests {
             Direction::Reverse
         );
         assert_eq!(direction(42, &[(0, 1), (12, 0)]), Direction::Forward);
+    }
+
+    /// `IntelliTrack` follows the crosshairs of the point tracker (p. 3234) where its model puts
+    /// them: a window tracked by it is planned as one that the point tracker tracks, from the
+    /// same crosshairs with the same settings, and refused as that is where it has none.
+    #[test]
+    #[allow(
+        clippy::float_cmp,
+        reason = "the middles of pixels, which floats hold whole"
+    )]
+    fn a_window_tracked_by_intellitrack_is_planned_with_the_crosshairs_of_the_point_tracker() {
+        let mut window = Window::new("w1", WindowShape::circular());
+        window.tracking = Some(WindowTracking {
+            crosshairs: vec![[0.25, 0.5]],
+            ..WindowTracking::default()
+        });
+        let project = project(window);
+        let asked = |tracker: &str| -> Start {
+            serde_json::from_value(json!({"grade":clip(),"node":"n1","window":"w1",
+                "frame":12,"direction":"forward","tracker":tracker}))
+            .unwrap()
+        };
+        let planned = |project: &columbina_model::Project, tracker: &str| {
+            plan(project, &asked(tracker), 7, Kind::Desktop, "track-1".into())
+        };
+        let intelli = planned(&project, "intelli").unwrap();
+        let Tracker::Intelli { points, options } = &intelli.track.tracker else {
+            panic!("a track of IntelliTrack")
+        };
+        // The crosshair at a quarter across and half down frames of 1280 × 720.
+        assert_eq!(points, &[[319.5, 359.5]]);
+        let point = planned(&project, "point").unwrap();
+        let Tracker::Point {
+            points: crosshairs,
+            options: settings,
+        } = &point.track.tracker
+        else {
+            panic!("a track of the point tracker")
+        };
+        assert_eq!((points, options), (crosshairs, settings));
+        // The parts of the engine that its model runs with are given as the track is asked.
+        assert!(intelli.intelli.is_none());
+        // Without a crosshair, it is refused as the point tracker is.
+        let bare = self::project(Window::new("w1", WindowShape::circular()));
+        let fault = planned(&bare, "intelli").err().unwrap();
+        assert_eq!(reason(&fault), "no_points");
+    }
+
+    /// `tracker: "intelli"` asks for `IntelliTrack`, whose model runs with the video parts of the
+    /// engine; no other tracker does, and one that the engine does not know is refused.
+    #[test]
+    fn intellitrack_is_asked_for_a_window_by_its_tracker() {
+        let request = |tracker: Option<&str>| {
+            let mut asked = json!({"grade":clip(),"node":"n1","window":"w1","revision":3,
+                "frame":12,"direction":"forward"});
+            if let Some(tracker) = tracker {
+                asked["tracker"] = json!(tracker);
+            }
+            serde_json::from_value::<Request>(asked)
+        };
+        let asks = |tracker: Option<&str>| request(tracker).unwrap().asked().unwrap().1;
+        assert!(asks(Some("intelli")).asks_intelli());
+        for other in [None, Some("cloud"), Some("point")] {
+            assert!(!asks(other).asks_intelli(), "{other:?}");
+        }
+        assert!(request(Some("magic")).is_err());
     }
 
     /// The cost of writing a track of 10 000 frames into its window, as a track does: the

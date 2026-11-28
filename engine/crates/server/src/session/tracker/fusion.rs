@@ -28,7 +28,7 @@
 //!   A pattern lost is followed no further that way, and the frames beyond keep what they had.
 //!   The list of patterns of the node is set whole by `set_fusion_node`, each pattern that is
 //!   not followed, and each other setting, as the project has it.
-//! - **IntelliTrack** (`intelli`, the video spec §14.6): each frame, IntelliTrack's model says
+//! - **`IntelliTrack`** (`intelli`, the video spec §14.6): each frame, `IntelliTrack`'s model says
 //!   where each pattern is (given where it was found at the frame before, or where the model last
 //!   put it), and each pattern that it sees is looked for there, its search area centred on that
 //!   point (`PatternTracker::step_near`); one that it says is hidden, or a frame that it says
@@ -47,18 +47,18 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
-use super::intelli::{blind_end, failed_end, Aid, Sight};
+use super::intelli::{blind_end, sight_of, Aid};
 use super::{
     clip_of, commit_interval, end_of, on_source, picture_of, reason_of, refused, shown_frames,
     Frames, Shown, COMMIT_EVERY,
 };
-
-/// Where IntelliTrack's model puts the patterns at a frame, given where they were: what
-/// [`follow`] asks of a track of IntelliTrack.
-type CoarseOf<'a> = dyn FnMut(i64, &[[f64; 2]]) -> Option<Vec<Coarse>> + 'a;
 use crate::rpc::{self, Fault};
 use crate::session::{Kind, OwnedGesture, State};
 use crate::tracking::analysis_size;
+
+/// Where `IntelliTrack`'s model puts the patterns at a frame, given where they were: what
+/// [`follow`] asks of a track of `IntelliTrack`.
+type CoarseOf<'a> = dyn FnMut(i64, &[[f64; 2]]) -> Option<Vec<Coarse>> + 'a;
 
 /// The places of a path are written to the seventh decimal: a ten-thousandth of a pixel of a
 /// picture a thousand pixels wide, so that a long path is not sent with seventeen digits a
@@ -76,7 +76,7 @@ pub(super) struct Aim {
     node: String,
     #[serde(default)]
     trackers: Option<Vec<usize>>,
-    /// Whether the patterns are followed where IntelliTrack's model puts them.
+    /// Whether the patterns are followed where `IntelliTrack`'s model puts them.
     #[serde(default)]
     intelli: bool,
 }
@@ -93,7 +93,7 @@ pub(super) struct Start {
 }
 
 impl Start {
-    /// Whether it asks for IntelliTrack.
+    /// Whether it asks for `IntelliTrack`.
     pub(super) fn asks_intelli(&self) -> bool {
         self.aim.intelli
     }
@@ -124,7 +124,7 @@ pub(super) struct Plan {
     starts: Vec<[f64; 2]>,
     /// Each, as it is followed, in samples of the frames read.
     patterns: Vec<columbina_track::Pattern>,
-    /// Of IntelliTrack, what its model is made with: given as the track is asked, none without
+    /// Of `IntelliTrack`, what its model is made with: given as the track is asked, none without
     /// it.
     pub(super) intelli: Option<Aid>,
 }
@@ -445,7 +445,7 @@ impl Found {
 /// direction says, into `found`; `step` hears of each frame as it is done, with what was found
 /// so far. Stop is looked at between frames; a way ends where every pattern is lost.
 ///
-/// With `coarse` (IntelliTrack's model), it is asked first at the frame that each way starts
+/// With `coarse` (`IntelliTrack`'s model), it is asked first at the frame that each way starts
 /// from, with the patterns there, then at each frame of the way, with where each was found at the
 /// frame before (or, where it was not, where the model last put it); each pattern that it sees at
 /// a frame is looked for about where it puts it (`PatternTracker::step_near`).
@@ -512,7 +512,7 @@ fn follow(
     Ok(())
 }
 
-/// The points near which each pattern is looked for, of what IntelliTrack's model says: where it
+/// The points near which each pattern is looked for, of what `IntelliTrack`'s model says: where it
 /// puts each that it sees, and none for each that it says is hidden.
 fn seen(told: &[Coarse]) -> Vec<Option<Point>> {
     told.iter()
@@ -532,6 +532,21 @@ pub(super) fn run(
     mut gesture: OwnedGesture,
     stop: &Arc<AtomicBool>,
 ) {
+    // IntelliTrack's model and the pictures that it is given, made here, on the track's thread;
+    // a track that cannot have them ends at once, having written nothing.
+    let mut sight = match sight_of(plan.intelli.as_ref(), &plan.media, plan.size) {
+        Ok(sight) => sight,
+        Err(blind) => {
+            let mut locked = state.blocking_lock();
+            let nothing = Found::new(plan.followed.len());
+            let report = json!({"job":plan.job,"frames":0,"lost":0,"frame":plan.start,
+                "revision":locked.history.revision(),"tracked":nothing.range(),
+                "trackers":nothing.report(&plan.followed)});
+            let told = blind_end(&blind, &report);
+            locked.track_end(plan.owner, &plan.job, gesture, &told);
+            return;
+        }
+    };
     let opened = Frames::open(&plan.media, plan.size, plan.first);
     let unreadable = opened.as_ref().err().map(|fault| fault.message.clone());
     let mut frames = opened.ok();
@@ -584,7 +599,7 @@ pub(super) fn run(
                 }
                 frames.get(f)
             };
-            follow(plan, &mut found, &mut read, stop, &mut |frame, found| {
+            let mut each_frame = |frame: i64, found: &Found| {
                 done += 1;
                 reached = frame;
                 if !found.stepped || last_commit.elapsed() < interval {
@@ -612,7 +627,22 @@ pub(super) fn run(
                         stop.store(true, Ordering::Relaxed);
                     }
                 }
-            })
+            };
+            if let Some(sight) = sight.as_mut() {
+                // Each frame's picture read and the model asked where the patterns are; a model
+                // that fails stops the track.
+                let mut coarse = |frame: i64, points: &[[f64; 2]]| sight.asked(frame, points, stop);
+                follow(
+                    plan,
+                    &mut found,
+                    &mut read,
+                    Some(&mut coarse),
+                    stop,
+                    &mut each_frame,
+                )
+            } else {
+                follow(plan, &mut found, &mut read, None, stop, &mut each_frame)
+            }
         }
     };
     let mut locked = state.blocking_lock();
@@ -624,16 +654,22 @@ pub(super) fn run(
         }
     }
     let user_stop = stop.load(Ordering::Relaxed) && stopped_by.is_none();
-    let report = json!({"job":plan.job,"frames":done,"lost":found.lost_count,"frame":reached,
+    let mut report = json!({"job":plan.job,"frames":done,"lost":found.lost_count,"frame":reached,
         "revision":written.unwrap_or(locked.history.revision()),"tracked":found.range(),
         "trackers":found.report(&plan.followed)});
-    let state_value = end_of(
-        outcome.as_ref().err(),
-        stopped_by.as_deref(),
-        user_stop,
-        unreadable.as_deref(),
-        &report,
-    );
+    // Of IntelliTrack, the model that ran, and the end that its failure makes.
+    let by_model = sight
+        .as_ref()
+        .and_then(|sight| sight.ended(&mut report, stopped_by.as_deref()));
+    let state_value = by_model.unwrap_or_else(|| {
+        end_of(
+            outcome.as_ref().err(),
+            stopped_by.as_deref(),
+            user_stop,
+            unreadable.as_deref(),
+            &report,
+        )
+    });
     locked.track_end(plan.owner, &plan.job, gesture, &state_value);
 }
 
@@ -692,6 +728,7 @@ mod tests {
                 clip: "c1".into(),
                 node: node.into(),
                 trackers,
+                intelli: false,
             },
             frame,
             direction: Direction::Forward,
@@ -920,7 +957,11 @@ mod tests {
 
     /// Frame `k` of the blob, on a flat ground.
     fn blob(k: i64) -> Luma {
-        let at = blob_at(k);
+        blob_frame(blob_at(k))
+    }
+
+    /// A frame of the blob at `at`, on a flat ground.
+    fn blob_frame(at: Point) -> Luma {
         let mut data = Vec::with_capacity(BLOB[0] * BLOB[1]);
         for y in 0..120_u32 {
             for x in 0..160_u32 {
@@ -963,6 +1004,7 @@ mod tests {
             patterns: sought(&trackers, &followed, &starts, BLOB),
             followed,
             starts,
+            intelli: None,
         }
     }
 
@@ -980,6 +1022,7 @@ mod tests {
             &plan,
             &mut found,
             &mut |frame| (0..=10).contains(&frame).then(|| blob(frame)),
+            None,
             &AtomicBool::new(false),
             &mut |frame, _| steps.push(frame),
         )
@@ -1004,6 +1047,7 @@ mod tests {
             &blob_plan(Direction::Forward),
             &mut found,
             &mut |frame| (0..=10).contains(&frame).then(|| blob(frame)),
+            None,
             &stop,
             &mut |frame, _| {
                 if frame == 7 {
@@ -1019,6 +1063,7 @@ mod tests {
             &blob_plan(Direction::Reverse),
             &mut found,
             &mut |frame| (3..=10).contains(&frame).then(|| blob(frame)),
+            None,
             &AtomicBool::new(false),
             &mut |_, _| {},
         )
@@ -1031,11 +1076,106 @@ mod tests {
             &blob_plan(Direction::OneForward),
             &mut found,
             &mut |frame| (0..=10).contains(&frame).then(|| blob(frame)),
+            None,
             &AtomicBool::new(false),
             &mut |_, _| {},
         )
         .unwrap();
         assert_eq!(frames_of(&found, 0), [5, 6]);
+    }
+
+    /// Where the blob that jumps is at frame `k`: as [`blob_at`] has it, and 30 pixels further
+    /// to the right from frame 8, further than the 18 that its search area lets it move.
+    fn jumped(k: i64) -> Point {
+        let at = blob_at(k);
+        [at[0] + if k >= 8 { 30.0 } else { 0.0 }, at[1]]
+    }
+
+    #[test]
+    fn intellitracks_model_places_the_search_area_of_each_pattern_that_it_sees() {
+        let plan = blob_plan(Direction::Forward);
+        let mut frames = |k: i64| (0..=10).contains(&k).then(|| blob_frame(jumped(k)));
+        // Without a model, the pattern on the blob is lost where it jumps.
+        let mut found = Found::new(2);
+        let still = AtomicBool::new(false);
+        follow(&plan, &mut found, &mut frames, None, &still, &mut |_, _| {}).unwrap();
+        assert_eq!(found.lost[0], [8]);
+        // A model that puts it a little off where it is, and says that the pattern on the flat
+        // ground is hidden.
+        let mut asked: Vec<(i64, Vec<Point>)> = Vec::new();
+        let mut coarse = |k: i64, points: &[[f64; 2]]| -> Option<Vec<Coarse>> {
+            asked.push((k, points.to_vec()));
+            let at = jumped(k);
+            Some(vec![
+                Coarse {
+                    at: [at[0] + 1.5, at[1] - 1.0],
+                    occluded: false,
+                },
+                Coarse {
+                    at: [130.0, 20.0],
+                    occluded: true,
+                },
+            ])
+        };
+        let mut found = Found::new(2);
+        follow(
+            &plan,
+            &mut found,
+            &mut frames,
+            Some(&mut coarse),
+            &still,
+            &mut |_, _| {},
+        )
+        .unwrap();
+        // It is followed to the end, to a fraction of a pixel.
+        assert_eq!(frames_of(&found, 0), (5..=10).collect::<Vec<_>>());
+        for (&frame, &place) in &found.paths[0] {
+            let at = pixels(place, BLOB);
+            let truth = jumped(frame);
+            let off = (at[0] - truth[0]).hypot(at[1] - truth[1]);
+            assert!(off < 0.1, "{frame}: {at:?}");
+        }
+        assert_eq!(found.lost[0], [] as [i64; 0]);
+        // A pattern that the model says is hidden is looked for as without a model: the one on
+        // the flat ground is lost at once still.
+        assert_eq!(found.lost[1], [6]);
+        // The model is asked first where the way starts, with the patterns there, then at each
+        // frame with where each was found at the frame before, or where it last put it.
+        assert_eq!(
+            asked.iter().map(|(k, _)| *k).collect::<Vec<_>>(),
+            [5, 6, 7, 8, 9, 10]
+        );
+        assert_eq!(asked[0].1, [plan.patterns[0].at, plan.patterns[1].at]);
+        assert_eq!(asked[2].1[1], [130.0, 20.0]);
+        // Given at frame 9 where it was found at frame 8 (written to the seventh decimal of a
+        // share).
+        let given = asked[4].1[0];
+        let written = pixels(found.paths[0][&8], BLOB);
+        let off = (given[0] - written[0]).hypot(given[1] - written[1]);
+        assert!(off < 1e-4, "{given:?} {written:?}");
+    }
+
+    #[test]
+    fn intellitrack_is_asked_for_the_patterns_of_a_tracker_by_fusion_intelli() {
+        let request = |aim: Value| {
+            let asked = json!({"fusion": aim, "revision": 3, "frame": 5, "direction": "forward"});
+            serde_json::from_value::<Request>(asked).unwrap().asked()
+        };
+        let aim = json!({"timeline": "t1", "clip": "c1", "node": "track"});
+        let Ok((_, plain)) = request(aim.clone()) else {
+            panic!("a Tracker is asked")
+        };
+        assert!(!plain.asks_intelli());
+        let mut intelli = aim;
+        intelli["intelli"] = json!(true);
+        let Ok((_, Asked::Fusion(asked))) = request(intelli) else {
+            panic!("a Tracker is asked")
+        };
+        assert!(asked.asks_intelli());
+        // The plan of the track does not hold the parts of the engine: they are given as the
+        // track is asked (`track.start`).
+        let project = project(three());
+        assert!(planned(&project, &asked).unwrap().intelli.is_none());
     }
 
     #[test]

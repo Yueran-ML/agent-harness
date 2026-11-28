@@ -305,17 +305,19 @@ def test_the_engine_s_transcript_is_read_without_silences_and_its_marks_joined_t
 
 
 def test_each_character_of_chinese_stays_a_word_and_its_mark_goes_with_the_one_before() -> None:
+    # The characters of "Hello." in Chinese, and its full stop, by their code points.
+    you, good, stop = chr(0x4F60), chr(0x597D), chr(0x3002)
     said = {
         "media": INTERVIEW,
         "language": "zh",
         "words": [
-            word(0, 200, "你"),
-            word(200, 400, "好", joined=True),
-            word(400, 450, "。", joined=True),
+            word(0, 200, you),
+            word(200, 400, good, joined=True),
+            word(400, 450, stop, joined=True),
         ],
         "sentences": [[0, 3]],
     }
-    assert [one.text for one in from_engine(said).words] == ["你", "好。"]
+    assert [one.text for one in from_engine(said).words] == [you, good + stop]
 
 
 def test_a_sentence_of_the_engine_keeps_its_number_where_it_is_a_silence_alone() -> None:
@@ -1057,7 +1059,8 @@ async def test_ultra_nr_is_set_on_the_first_node_of_a_clip_s_grade_measured_and_
     assert calls_of(fake, "video.nr_analyze")[-1]["frame"] == 0
     applied = fake.transactions[-1][0]["params"]["motion"]["spatial"]
     assert (applied["luma"], applied["chroma"], applied["blend"]) == (12.0, 6.0, 10.0)
-    assert applied["patch"] == [0.0, 0.0, 64.0, 64.0]
+    # The patch measured, in shares of the picture: the fake's corner of 64 by 64 pixels.
+    assert applied["patch"] == [0.0, 0.0, 64 / 1920, 64 / 1080]
     result(await desk.call("video_denoise", clip="c1", action="remove"))
     assert fake.transactions[-1][0]["params"] == {"motion": None}
     assert result(await desk.call("video_denoise", clip="c1"))["ultra_nr"] is None

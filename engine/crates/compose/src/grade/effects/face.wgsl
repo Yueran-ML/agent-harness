@@ -123,18 +123,21 @@ fn face_refine(
     let blush_forehead = param(base + 11u);
     let cheeks_chin = param(base + 12u);
 
+    let across = 2.0 * (face_positive(detail.a) - face_negative(detail.a));
+    // Every region of a face lies well within two half widths of the line down its nose: beyond
+    // them (where a stabilizer moved the planes away, and left every channel 0) none is.
+    let near = 1.0 - step(1.9, abs(across));
     let face = regions.r;
     let eyes = regions.g;
-    let lips = face_negative(regions.b);
-    let under = face_positive(regions.b);
-    let teeth = face_negative(regions.a);
-    let eyelids = face_positive(regions.a);
-    let forehead = face_negative(detail.r);
-    let nose = face_positive(detail.r);
+    let lips = face_negative(regions.b) * near;
+    let under = face_positive(regions.b) * near;
+    let teeth = face_negative(regions.a) * near;
+    let eyelids = face_positive(regions.a) * near;
+    let forehead = face_negative(detail.r) * near;
+    let nose = face_positive(detail.r) * near;
     let cheeks = detail.g;
-    let chin = face_negative(detail.b);
-    let blush = face_positive(detail.b);
-    let across = 2.0 * (face_positive(detail.a) - face_negative(detail.a));
+    let chin = face_negative(detail.b) * near;
+    let blush = face_positive(detail.b) * near;
     let sockets = max(eyes, max(eyelids, under));
 
     // The skin: of the internal skin model (of the picture made smoother by Denoise mask, its

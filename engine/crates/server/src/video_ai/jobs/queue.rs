@@ -470,12 +470,7 @@ impl VideoJobs {
         let inner = self.inner();
         let mut listed = Vec::new();
         for waiting in [&inner.gpu, &inner.cpu] {
-            listed.extend(
-                waiting
-                    .running
-                    .iter()
-                    .map(|job| listed_job(job, "running")),
-            );
+            listed.extend(waiting.running.iter().map(|job| listed_job(job, "running")));
             listed.extend(
                 waiting
                     .asked
@@ -590,9 +585,8 @@ impl VideoJobs {
             cancel: job.cancel.clone(),
             should_yield: &yielding,
         };
-        let returned = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            (self.run)(&mut context, &job.params)
-        }));
+        let returned =
+            std::panic::catch_unwind(AssertUnwindSafe(|| (self.run)(&mut context, &job.params)));
         let cancelled = context.cancelled();
         drop(context);
         if cancelled {

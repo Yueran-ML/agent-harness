@@ -27,10 +27,7 @@ pub enum Process {
 
 /// What the mixer reads for a clip: the process of its stems and their series, and the series of
 /// the Dialogue Leveler's envelope (V2-12 adds the mix of them).
-#[allow(
-    dead_code,
-    reason = "made by the plans, which V2-12 writes in wave 2"
-)]
+#[allow(dead_code, reason = "made by the plans, which V2-12 writes in wave 2")]
 pub struct Plan {
     pub process: Option<Process>,
     pub stems: Option<SeriesId>,

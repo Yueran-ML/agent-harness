@@ -86,9 +86,7 @@ impl VideoParts {
         let graphics = crate::gpu::Graphics::new();
         let plays = Arc::clone(playing);
         Arc::new(VideoParts {
-            state: Arc::new(tokio::sync::Mutex::new(
-                crate::session::State::for_tests(),
-            )),
+            state: Arc::new(tokio::sync::Mutex::new(crate::session::State::for_tests())),
             pixels: Arc::new(columbina_pixels::Store::in_memory()),
             ai: Arc::new(columbina_infer::Runtime::new(
                 columbina_infer::Paths::from_env(),

@@ -48,11 +48,7 @@ pub fn after(hooks: &Hooks, project: &Arc<Project>) {
 /// its `kind`: of each kind's module's `wanted`, in the order of the kinds.
 pub(crate) fn wanted_all(project: &Project) -> Vec<Value> {
     let mut wanted = Vec::new();
-    of_kind(
-        &mut wanted,
-        "speed_warp",
-        made::speed_warp::wanted(project),
-    );
+    of_kind(&mut wanted, "speed_warp", made::speed_warp::wanted(project));
     of_kind(
         &mut wanted,
         "super_scale",

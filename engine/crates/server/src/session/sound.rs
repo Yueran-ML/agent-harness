@@ -1066,12 +1066,16 @@ impl Pass {
         mut also: Option<&mut Analyzer>,
         progress: &mut Progress,
     ) -> Result<Option<Vec<Analysis>>, String> {
+        // What is measured is what is heard: the stems of the clips' sound by models through
+        // the engine's hooks (video spec §15.1).
+        let video = progress.teller.state.blocking_lock().video.clone();
         let mut feed = Feed::new(
             Arc::clone(&self.project),
             timeline,
             self.graph.clips(),
             false,
-        );
+        )
+        .with_video(video.unwrap_or_default());
         let ran = run_strips(
             &mut self.graph,
             &mut feed,

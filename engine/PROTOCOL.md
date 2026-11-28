@@ -5799,19 +5799,56 @@ none. Of the Music Remixer, the Dialogue Separator and Voice Isolation, the firs
 then the Leveler. A track's items are set by `set_track_audio {patch: {strip: {sound_ai}}}`, a
 clip's by `set_clip_ai {sound}`; one step each, the sliders in a gesture.
 
-The mixer never runs a model: each clip's media is made, offline, into **stems** at 48 kHz, of each
-channel of the clip's layout, in blocks of 10 s (the series `stems`), by the job `stems`
-(`{media, process, strong?, rate, layout}`), which the engine asks itself for each media whose
-sound by models is in force on some clip. Voice Isolation keeps the voice; the Separator the
-dialogue and its dry version; the Remixer the vocals, the drums and the bass (the other is what is
-left of the original). The mixer mixes them by the settings in force: the isolated voice with
-`1 − amount` of what is left; the dialogue, the background and the ambience each at its level; each
-stem at its gain, the rest at its own. Where a block is not made yet the clip plays its sound as it
-is meanwhile, and the strip says that it is analysing; a change of a clip's `ai.sound` plays at
-once. An export asks for the stems and the envelopes that its range needs and waits for them,
-telling `render.progress` with `"stage": "stems"`. What the meters, the analysis of loudness and
-the Audio Assistant measure is the sound as it is heard, stems and all; learning a noise profile
-keeps the original's sound.
+Voice Isolation, the Dialogue Separator and the Music Remixer of a clip (its `ai.sound`) or of its
+track (the `sound_ai` of the track's strip) are heard through stems that the `stems` job makes of
+the clip's media offline: the mixer never runs a model. What is in force for a clip is each item of
+its own over its track's, an item that is not `on` none; of the three, the Music Remixer is heard
+where it is in force, else the Dialogue Separator, else Voice Isolation. The Dialogue Leveler's
+envelope (made by the `leveler` job) is applied after them, or alone. A clip whose channels are
+mapped one by one (`channels`) has no stems: it is heard as it is, with its Leveler. A clip of
+another timeline is heard through the track of the timeline it sounds on.
+
+The stems of media are a series of the cache of AI (`stems`): the media's sound at 48 kHz in the
+channels of the track of the clip, mixed as the sound of a clip whose channels are not mapped is
+(libav's layout of that many), in blocks of 10 s of media time (block `n` from `n × 10` s; the last
+as long as the media). A block holds the samples of each stem in the order of its process, `f32`
+little-endian, interleaved over the channels: for `voice` the voice; for `separate` the dialogue and
+the dialogue made dry; for `remix` the vocals, the drums and the bass, the other being the original
+less these. A series is keyed by the media's identity, the process, `strong`, the rate, the count
+of the channels and the models with their version, not by the device that made it (what is heard
+of the one and the other is alike, and sound is never kept in the render cache).
+
+`stems {media, process, strong?, rate?, layout}` (`process` `voice`, `separate` or `remix`; `strong`
+of `voice` alone, false where it is left out; `rate` 48000, the only rate taken; `layout` the count
+of the channels, 1 to 24) makes every block of the whole media that its series lacks, in pieces of
+30 s (three blocks), each read with the second before it, which is cross-faded from the piece
+before into it. `voice` and `separate` process each channel alone, `remix` the first two channels
+together and each other channel alone. A block is kept once it is final; a job that is cancelled,
+fails or gives way keeps what it made, and one asked again makes only the blocks that are missing.
+It runs on the graphics card where its main model does (`uvr_mdx_voc_ft` where `strong`, else
+`deepfilternet3`; `spleeter_4stems` for `remix`), else on the processor; its `result` is
+`{"done": [[first, last], …]}`, the blocks held. The engine asks one as its own of each media,
+process and count of channels of the clips that have a process, while the user is there; an
+export asks, as its client, the `stems` and `leveler` jobs of the clips that its range sounds and
+waits for them before its sound.
+
+The mixer reads a block where it is held, made the rate of the timeline where that is not 48 kHz;
+where it is not held yet, the clip is heard as it is, and its stems from when they are made. With
+the original `o`, each level a factor (its decibels made linear; −60 dB and a muted stem 0) and
+Voice Isolation's Amount a share of 1:
+
+| process | what is heard |
+|---|---|
+| `voice` (Amount `a`) | `v + (1 − a)(o − v)` of the voice `v`: the original at 0, the voice alone at 100 |
+| `separate` (Voice `g_v`, Background `g_b`, Ambience `g_a`) | `dry·g_v + (o − d)·g_b + (d − dry)·g_a` of the dialogue `d` and its dry version `dry`: the original at 0 dB each |
+| `remix` (Vocals, Drums, Bass `g_i`, Other `g_o`) | `Σ g_i s_i + g_o (o − Σ s_i)` of the stems `s_i`: the original at 0 dB each |
+
+The Leveler's envelope, a gain in decibels of each 100 ms of the media, is applied after the mix,
+each sample between the centres of the two blocks about it on a line of factors; a block of it not
+made yet is 0 dB. So are heard the timeline monitor, an export (and its Audio Normalization) and the
+analyses of the session's sound (`audio.analyze`, `audio.normalize`, `audio.level_match`,
+`audio.level_profile`); the learning of a noise profile (`audio.noise_learn`) and the source
+monitor hear the original.
 
 #### Processing
 

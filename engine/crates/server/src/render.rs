@@ -1455,11 +1455,13 @@ impl Worker {
             plan.rate,
         )?;
         let frames = usize::try_from(frames).map_err(|_| "export exceeds audio sample time")?;
+        let video = self.video.clone();
         let found = sound::normalize(
             project,
             self.plan.timeline,
             &plan,
             (at, frames),
+            &video,
             &mut |measuring| {
                 // Each pass is told as it starts; within it, every 250 ms at the most.
                 if self.measuring.is_none_or(|was| was.pass != measuring.pass) {
@@ -1487,7 +1489,7 @@ impl Worker {
             }
             None => columbina_audio::deliver::Finish::default(),
         };
-        sound::Mix::start(project, self.plan.timeline, &plan, finish, at).map(Some)
+        sound::Mix::start(project, self.plan.timeline, &plan, finish, at, &video).map(Some)
     }
 
     /// The sound of each bus of the export, in the order of its plan: the first as
@@ -1507,7 +1509,15 @@ impl Worker {
             let index = self.plan.timeline;
             for bus in &plan.more {
                 let finish = columbina_audio::deliver::Finish::default();
-                mixes.push(sound::Mix::of_bus(project, index, plan, bus, finish, at)?);
+                mixes.push(sound::Mix::of_bus(
+                    project,
+                    index,
+                    plan,
+                    bus,
+                    finish,
+                    at,
+                    &self.video,
+                )?);
             }
         }
         Ok(mixes)

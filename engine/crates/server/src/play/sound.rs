@@ -220,7 +220,9 @@ struct Threads {
 }
 
 impl Threads {
-    fn spawn(opener: Opener) -> Result<Threads, String> {
+    /// The threads, the pool of readers of their graphs made with `video`, the hooks that the
+    /// stems of the clips' sound by models are read through (video spec §15.1).
+    fn spawn(opener: Opener, video: crate::video_ai::Hooks) -> Result<Threads, String> {
         let counters = Arc::new(Counters::default());
         let (commands, taken) = messages(1024);
         let (gone, retired) = messages(256);
@@ -248,7 +250,7 @@ impl Threads {
                     shared: Arc::clone(&shared),
                     counters: Arc::clone(&counters),
                     opener,
-                    pool: Arc::new(Readers::default()),
+                    pool: Arc::new(Readers::with_video(video)),
                     last_swap: Duration::ZERO,
                     warp: (0, Warp::IDENTITY),
                     changing: None,
@@ -824,10 +826,6 @@ pub(crate) struct Playback {
     held: Vec<Held>,
     /// The hooks of what models make of sound (video spec §7.8, §15.1): the stems that the
     /// clips whose sound by models is in force play, once the mixer reads them.
-    #[allow(
-        dead_code,
-        reason = "handed to the threads of the mix, which V2-12 writes in wave 2"
-    )]
     video: crate::video_ai::Hooks,
 }
 
@@ -858,7 +856,8 @@ impl Playback {
 
     fn threads(&mut self) -> Result<&Threads, String> {
         if self.threads.is_none() {
-            self.threads = Some(Threads::spawn(self.opener)?);
+            // The hooks that it keeps (`Playback::use_video`) read the stems of its clips.
+            self.threads = Some(Threads::spawn(self.opener, self.video.clone())?);
             self.threads
                 .as_ref()
                 .unwrap()

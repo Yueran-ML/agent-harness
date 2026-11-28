@@ -61,6 +61,10 @@ const US: i128 = 1_000_000;
 /// What Remove Silence leaves of a silence: Pre Head and Post Tail, and the least silence that
 /// is stripped (Minimum to Strip), in milliseconds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(
+    clippy::struct_field_names,
+    reason = "named as the fields of the job remove_silence are, each in milliseconds"
+)]
 pub struct Trim {
     /// What is kept of a silence before the sound that follows it.
     pub pre_head_ms: i64,

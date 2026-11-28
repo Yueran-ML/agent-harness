@@ -95,7 +95,7 @@ function contextOf(project: Project = projectOf(), jobs: VideoJob[] = []) {
   };
   return { ctx, call, asked: given.asked };
 }
-const applied = (call: ReturnType<typeof vi.fn>) => call.mock.calls.filter(([method]) => method === 'transaction.apply').map(([, params]) => params);
+const applied = (call: { mock: { calls: unknown[][] } }) => call.mock.calls.filter(([method]) => method === 'transaction.apply').map(([, params]) => params);
 
 /** An item of a menu, at any depth, by its id. */
 function itemOf(items: readonly MenuItem[], id: string): MenuItem {

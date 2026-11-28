@@ -594,6 +594,9 @@ async def test_faces_are_found_in_output_pixels_and_one_picked_refined_and_track
     assert told["faces"] == [
         {"face": 0, "box": {"x": 768.0, "y": 216.0, "width": 384.0, "height": 324.0}, "score": 0.9}
     ]
+    # face.detect takes the source frame that the clip shows: c4 shows its 10th at frame 260.
+    result(await desk.call("video_face_refine", clip="c4", action="detect", frame=260))
+    assert asked_of(fake, "face.detect")[-1] == {"timeline": "t1", "clip": "c4", "frame": 10}
     assert fake.transactions == []
     told = result(
         await desk.call(
@@ -788,7 +791,12 @@ async def test_the_music_editor_lists_its_options_and_applies_the_one_chosen_as_
     desk, fake = studio
     cut = [{"edit": "blade", "timeline": "t1", "track": "A2", "at": 100}]
     fake.video_job_results["music_edit"] = {
-        "options": [{"length": 200, "changes": cut}, {"length": 199, "changes": []}]
+        "options": [
+            {"length": 200, "jumps": 1, "ending": True, "changes": cut},
+            {"length": 199, "changes": []},
+        ],
+        "bpm": 120.0,
+        "meter": 4,
     }
     told = result(await desk.call("video_music_edit", clip="c3", length=200))
     assert jobs_of(fake)[-1] == {
@@ -798,12 +806,17 @@ async def test_the_music_editor_lists_its_options_and_applies_the_one_chosen_as_
         "length": 200,
     }
     assert told["options"] == [
-        {"option": 0, "length": 200, "edits": {"blade": 1}},
+        {"option": 0, "length": 200, "jumps": 1, "ending": True, "edits": {"blade": 1}},
         {"option": 1, "length": 199, "edits": {}},
     ]
+    assert (told["bpm"], told["meter"]) == (120.0, 4)
     assert fake.transactions == []
+    # Applied at the revision that the job read, the job having committed nothing.
+    read = fake.revision
     told = result(await desk.call("video_music_edit", clip="c3", length=200, option=0))
     assert fake.transactions[-1] == cut
+    (asked,) = [params for method, params in fake.video_calls if method == "video.job"][-1:]
+    assert asked["revision"] == read
     assert (told["option"], told["revision"]) == (0, fake.revision)
     cases: list[tuple[dict[str, Any], str]] = [
         ({"clip": "c3", "length": 200, "option": 3}, "there are 2 options"),

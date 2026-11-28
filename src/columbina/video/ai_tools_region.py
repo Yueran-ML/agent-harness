@@ -321,6 +321,10 @@ _HINTS = {
     "window": "video_grade_info shows the node's windows",
     "no_beats": "no beats were found in the music",
     "no_speech": "no speech was heard in it",
+    "no_face": "no face is picked, or none is found where it starts: detect, then pick one",
+    "no_media": "the clip shows no picture of media, or has a composition of its own",
+    "no_range": "give a range whose to lies after its from",
+    "locked": "the track is locked: unlock it first",
     "clip_only": "these are of the grade of a clip, not of a timeline's or a group's",
     "magic_mask": "a mask has 1 to 8 objects, each 1 to 64 clicks; refine is of quality better",
     "depth_map": "near lies above far, both 0-1; gamma 0.1-10; crop 0-0.5",
@@ -351,9 +355,12 @@ def _items(values: object) -> list[Any]:
 
 
 def _model_hint(data: Mapping[str, Any]) -> str:
-    """What to do about a job that failed for want of a model: install the one that it names."""
+    """What to do about a job that failed for want of a model: install the one that it names.
+
+    A job names it in its ``result``, a method that refuses in its ``data``.
+    """
     result = _object(data.get("result"))
-    model = result.get("model")
+    model = result.get("model", data.get("model"))
     others = [str(one) for one in _items(result.get("or"))]
     named = "a model that this needs" if model is None else f"the model {model}"
     if others:
@@ -1194,7 +1201,8 @@ async def _job(
     for key in ("revision", "reason"):
         if finished.get(key) is not None:
             ended[key] = finished[key]
-    return {**ended, **_object(finished.get("result"))}
+    # What the job's end tells of its commit goes over what its result says of the same names.
+    return {**_object(finished.get("result")), **ended}
 
 
 def _made(ended: Mapping[str, Any], picture: _Picture) -> dict[str, Any]:
@@ -1716,9 +1724,21 @@ async def _remove_object(args: _Removal, engine: Engine, told: _Told) -> dict[st
     if args.analyze and effect is not None:
         ended = await _job(engine, {"kind": "object_removal", "target": changed.job_target}, told)
         made = _made(ended, changed.picture)
-        made["unfilled"] = ended.get("unfilled")
-        if ended.get("unfilled"):
+        unfilled = ended.get("unfilled")
+        # The frames where nothing behind the object was seen, as runs (a count, of an engine
+        # that tells one).
+        made["unfilled"] = (
+            _runs_told(unfilled, changed.picture) if isinstance(unfilled, list) else unfilled
+        )
+        if made["unfilled"]:
             made["note"] = "unfilled frames show grey: nothing behind the object was seen there"
+        if ended.get("inpainted") is False:
+            made["inpainted"] = False
+            made["model"] = ended.get("model")
+            made["note"] = (
+                f"what no frame shows is grey: the model {ended.get('model')} is not installed "
+                "(the AI models of the settings)"
+            )
         told_now["made"] = made
     return told_now
 
@@ -1861,8 +1881,8 @@ async def _faces_found(args: _FaceRefine, engine: Engine) -> dict[str, Any]:
         raise RegionError("detect finds the faces at frame: give frame, a timeline frame")
     _, project = await engine.project()
     picture = _picture_of(project, args.timeline, args.clip)
-    picture.source(args.frame)
-    faces = await engine.face_detect(picture.timeline, picture.id, args.frame)
+    # face.detect takes the source frame that the clip shows, as the Color page counts frames.
+    faces = await engine.face_detect(picture.timeline, picture.id, picture.source(args.frame))
     found: list[dict[str, Any]] = []
     for number, face in enumerate(faces):
         x, y, width, height = (float(one) for one in face["rect"])
@@ -1904,7 +1924,7 @@ async def _picked(args: _FaceRefine, engine: Engine) -> dict[str, Any] | None:
     source = picture.source(args.frame)
     if args.point is not None:
         return {"frame": source, "point": picture.shares(args.point.x, args.point.y)}
-    faces = await engine.face_detect(picture.timeline, picture.id, args.frame)
+    faces = await engine.face_detect(picture.timeline, picture.id, source)
     if args.face is None or args.face >= len(faces):
         raise RegionError(
             f"{len(faces)} faces were found at frame {args.frame}: face is from 0 to "
@@ -1966,7 +1986,13 @@ async def _face_refine(args: _FaceRefine, engine: Engine, told: _Told) -> dict[s
             "direction": args.track,
             "frame": frame,
         }
-        told_now["tracked"] = _made(await _job(engine, job, told), changed.picture)
+        ended = await _job(engine, job, told)
+        tracked = _made(ended, changed.picture)
+        lost = _runs_told(ended.get("lost"), changed.picture)
+        if lost:
+            # Where no face was found: the node does nothing there.
+            tracked["lost"] = lost
+        told_now["tracked"] = tracked
     return told_now
 
 
@@ -2130,18 +2156,29 @@ async def _auto_mix(args: _AutoMix, engine: Engine, told: _Told) -> dict[str, An
     job = {"kind": "audio_assistant", "timeline": id, "standard": args.standard}
     ended = await _job(engine, job, told, revision=revision)
     _, after = await engine.project()
+    # What the result tells of each track that it mixed (its leveler, isolation, de-esser and
+    # ducker, its noise and sibilance), beside the category that the project now holds.
+    mixed = {str(one.get("track")): one for one in map(_object, _items(ended.get("tracks"))) if one}
     tracks = [
-        {"track": track.get("id"), "name": track.get("name"), "category": track.get("category")}
+        {
+            **mixed.get(str(track.get("id")), {}),
+            "track": track.get("id"),
+            "name": track.get("name"),
+            "category": track.get("category"),
+        }
         for track in map(_object, _items(_timeline_in(after, id).get("tracks")))
         if track.get("kind") == "audio"
     ]
-    return {
+    told_now: dict[str, Any] = {
         "timeline": id,
         "standard": args.standard,
-        "loudness": _LOUDNESS[args.standard],
+        "loudness": ended.get("target", _LOUDNESS[args.standard]),
         **{key: ended[key] for key in ("job", "revision") if key in ended},
         "tracks": tracks,
     }
+    if ended.get("bus"):
+        told_now["bus"] = ended["bus"]
+    return told_now
 
 
 def _edits_counted(changes: object) -> dict[str, int]:
@@ -2158,17 +2195,30 @@ async def _music_edit(args: _MusicEdit, engine: Engine, told: _Told) -> dict[str
     id = str(on.get("id"))
     _sound_clip(on, args.clip)
     job = {"kind": "music_edit", "timeline": id, "clip": args.clip, "length": args.length}
-    ended = await _job(engine, job, told, revision=revision)
-    options = [_object(one) for one in _items(ended.get("options"))]
+    finished = await engine.video_job(job, revision=revision, progress=told, session=session)
+    result = _object(finished.get("result"))
+    # The plans are worked out on the snapshot that the job read: they are applied at the
+    # revision of the beats that it committed, where it committed them, else at the snapshot's.
+    snapshot = result.get("revision", revision)
+    at = finished.get("revision") if finished.get("revision") is not None else snapshot
+    options = [_object(one) for one in _items(result.get("options"))]
     told_now: dict[str, Any] = {"timeline": id, "clip": args.clip, "length": args.length}
+    for key in ("bpm", "meter"):
+        if result.get(key) is not None:
+            told_now[key] = result[key]
     listed = [
-        {"option": at, "length": one.get("length"), "edits": _edits_counted(one.get("changes"))}
-        for at, one in enumerate(options)
+        {
+            "option": number,
+            "length": one.get("length"),
+            **{key: one[key] for key in ("jumps", "ending") if key in one},
+            "edits": _edits_counted(one.get("changes")),
+        }
+        for number, one in enumerate(options)
     ]
     if args.option is None:
         told_now["options"] = listed
         told_now["note"] = (
-            "option applies one, one undo step; the first has the fewest jumps"
+            "option applies one, one undo step; the first is the closest of fewest jumps"
             if listed
             else "no plan reaches that length"
         )
@@ -2176,7 +2226,7 @@ async def _music_edit(args: _MusicEdit, engine: Engine, told: _Told) -> dict[str
     if args.option >= len(options):
         raise RegionError(f"there are {len(options)} options, from 0: option {args.option} is none")
     changes = [_object(one) for one in _items(options[args.option].get("changes"))]
-    done = await engine.apply(changes, revision=revision, session=session)
+    done = await engine.apply(changes, revision=int(at), session=session)
     return {**told_now, **listed[args.option], "revision": done.revision}
 
 
@@ -2487,15 +2537,20 @@ async def _audio_pan(args: _AudioPan, engine: Engine, told: _Told) -> dict[str, 
         "point": point,
     }
     ended = await _job(engine, job, told)
-    return {
+    told_now: dict[str, Any] = {
         "timeline": id,
         "track": args.track,
         "from": args.range.start,
         "to": args.range.to,
         "point": point,
-        **{key: ended[key] for key in ("job", "revision", "points") if key in ended},
+        **{key: ended[key] for key in ("job", "revision", "points", "model") if key in ended},
         "note": "pan.x follows the point across the frame, -1 left to 1 right",
     }
+    lost = ended.get("lost")
+    if lost:
+        # The frames where the point was lost, which keep the last pan.
+        told_now["lost"] = lost
+    return told_now
 
 
 # ---------------------------------------------------------------------------------------------

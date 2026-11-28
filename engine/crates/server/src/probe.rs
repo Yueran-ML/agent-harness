@@ -344,6 +344,107 @@ impl Probe {
         })
     }
 
+    /// Draw frame `frame` of the timeline `timeline` of `project` small, for a tracker that
+    /// follows what it shows (Audio Panning to Video, video spec §14.7): what [`Probe::draw`]
+    /// draws there, as an export draws it and through the output transform, so without the Color
+    /// Viewer LUT, which only the view of a monitor has; its long side `long_side` pixels (no more
+    /// than the timeline's own), its grades' neighbourhoods and its titles scaled with it as
+    /// [`Probe::draw_small`] scales them; read back as display R'G'B' of 0 to 1, row after row.
+    /// This blocks, as [`Probe::draw`] does.
+    ///
+    /// # Errors
+    /// The timeline is not there (`-32602`), or the card could not draw the frame or give it back
+    /// (`-32004`, `draw`).
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the scale of the units of a frame drawn small"
+    )]
+    pub fn draw_luma(
+        &self,
+        held: &impl Snapshot,
+        timeline: &str,
+        frame: i64,
+        long_side: u32,
+    ) -> Result<columbina_pixels::Plane<[f32; 3]>, Fault> {
+        let project = held.project();
+        let index = project
+            .timelines
+            .iter()
+            .position(|found| found.id == timeline)
+            .ok_or_else(|| {
+                missing(
+                    "timeline",
+                    format!("there is no timeline {timeline} in the project"),
+                )
+            })?;
+        let project = held.shared();
+        let drawn = self.with_drawing(|gpu, drawn| {
+            let timeline = &project.timelines[index];
+            let mut told = crate::render::scene_told(&project, timeline, frame, &drawn.sources)
+                .map_err(|message| drawing(&message))?;
+            drawn.grading.update(gpu, &project, index);
+            hooked(drawn);
+            told.grade(&project, &drawn.grading, frame);
+            let mut scene = told.scene;
+            let (wide, high) = Probe::small_size(scene.width, scene.height, long_side);
+            scene.units = (f64::from(high) / f64::from(scene.height.max(1))) as f32;
+            (scene.width, scene.height) = (wide, high);
+            Ok((scene, drawn.grading.output().signal))
+        })?;
+        let floats = drawn
+            .target
+            .read_floats()
+            .map_err(|error| drawing(&error.to_string()))?;
+        let (width, height) = drawn.target.size();
+        Ok(Probe::display_rgb(&floats, width, height))
+    }
+
+    /// The size of a frame of `width` × `height` drawn small, its long side `long_side` pixels at
+    /// most and no larger than it is, each side a pixel at least: what [`Probe::draw_luma`] draws.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a size of pixels"
+    )]
+    pub(crate) fn small_size(width: u32, height: u32, long_side: u32) -> (u32, u32) {
+        let long = width.max(height).max(1);
+        let most = long_side.max(1);
+        if long <= most {
+            return (width.max(1), height.max(1));
+        }
+        let scale = f64::from(most) / f64::from(long);
+        let side = |pixels: u32| ((f64::from(pixels) * scale).round() as u32).max(1);
+        (side(width), side(height))
+    }
+
+    /// The display R'G'B' of a frame read back as its half floats made `f32` (`floats`: R, G, B
+    /// and A of each pixel of `width` × `height`, row after row), each held within 0 and 1, what
+    /// is no number made 0.
+    pub(crate) fn display_rgb(
+        floats: &[f32],
+        width: u32,
+        height: u32,
+    ) -> columbina_pixels::Plane<[f32; 3]> {
+        let held = |value: f32| {
+            if value.is_nan() {
+                0.0
+            } else {
+                value.clamp(0.0, 1.0)
+            }
+        };
+        let data = floats
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&[r, g, b, _]| [held(r), held(g), held(b)])
+            .collect();
+        columbina_pixels::Plane {
+            width,
+            height,
+            data,
+        }
+    }
+
     /// Draw the scene that `make` makes with what draws frames on the card, made where it is not
     /// there or is of another card.
     fn with_drawing(

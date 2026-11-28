@@ -609,7 +609,8 @@ fn each_bin_above_those_of_the_deep_filter_takes_the_gain_of_its_band() {
     let made = dfn3::cleaned(&frames, &gains, &picking(1, 2), &widths, None);
     let mut first = 0;
     for (band, &width) in widths.iter().enumerate() {
-        for bin in first..first + width {
+        for (offset, &value) in made[0][first..first + width].iter().enumerate() {
+            let bin = first + offset;
             // The low bins are the deep filter's, made of the noisy bins alone.
             let gain = if bin < dfn3::DF_BINS {
                 1.0
@@ -617,7 +618,7 @@ fn each_bin_above_those_of_the_deep_filter_takes_the_gain_of_its_band() {
                 band as f32
             };
             assert_eq!(
-                made[0][bin],
+                value,
                 Complex32::new(gain, -gain),
                 "bin {bin} of band {band}"
             );

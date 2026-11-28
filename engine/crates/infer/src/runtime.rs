@@ -989,10 +989,8 @@ impl Runtime {
     /// the device of the model: kept where it is made, else made, the runtime loaded and the
     /// card's memory asked first. Sessions that no one used for [`IDLE`] are let go first.
     ///
-    /// A model that the card's memory sends to the processor whose files for the processor are
-    /// not installed (a download fetches the files of the device in force alone) is made on the
-    /// card all the same: the card's memory is what the system lets this process use, beyond
-    /// which it pages, and a run that fails there falls back as any other.
+    /// A model that the card's memory sends to the processor needs the processor's files:
+    /// missing or corrupt files are refused before a session is made.
     fn session_of(
         &self,
         model: &str,
@@ -1020,23 +1018,13 @@ impl Runtime {
         if device == wanted {
             return self.made(&environment, entry, graph, file, device, dims);
         }
-        let on_card = on_library == Device::Gpu;
-        let processor = match file_of(entry, graph, device) {
-            Ok(processor) => processor,
-            Err(_) if on_card => {
-                return self.made(&environment, entry, graph, file, Device::Gpu, dims)
-            }
-            Err(error) => return Err(error),
-        };
+        let processor = file_of(entry, graph, device)?;
         if let Some(found) = self.kept(entry, processor, dims) {
             return Ok(found);
         }
         let path = self.paths.file(Kind::Model, entry, &processor.name);
-        match self.check(entry, processor, &path) {
-            Ok(()) => self.made(&environment, entry, graph, processor, device, dims),
-            Err(_) if on_card => self.made(&environment, entry, graph, file, Device::Gpu, dims),
-            Err(error) => Err(error),
-        }
+        self.check(entry, processor, &path)?;
+        self.made(&environment, entry, graph, processor, device, dims)
     }
 
     /// The session of `file` of `entry` with `dims` fixed, where one is kept.
@@ -1133,9 +1121,22 @@ impl Runtime {
         (self.sessions.device_of(&model) == Some(Device::Cpu)).then_some(detail)
     }
 
-    /// Whether the file `file` of `entry`, kept at `path`, may be loaded: there, and of the
-    /// SHA-256 that it is known by.
+    /// Whether the file `file` of `entry`, kept at `path`, and every external file that it
+    /// names may be loaded: there, and of the SHA-256 that each is known by.
     fn check(&self, entry: &Entry, file: &File, path: &Path) -> Result<(), InferError> {
+        self.check_file(entry, file, path)?;
+        for name in &file.with {
+            let companion = entry
+                .file(name)
+                .ok_or_else(|| InferError::Missing(format!("{name} of {}", entry.id)))?;
+            let path = self.paths.file(Kind::Model, entry, name);
+            self.check_file(entry, companion, &path)?;
+        }
+        Ok(())
+    }
+
+    /// Check one file against its pinned or imported digest, without following its companions.
+    fn check_file(&self, entry: &Entry, file: &File, path: &Path) -> Result<(), InferError> {
         let imported = Imported::read(&self.paths.imported(Kind::Model, entry));
         let what = format!("{} of {}", file.name, entry.id);
         match session::file_state(&self.checks, path, file, &imported) {

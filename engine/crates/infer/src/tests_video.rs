@@ -795,6 +795,35 @@ fn a_file_taken_in_is_the_one_of_its_name_and_names_the_files_that_go_with_it() 
     ));
 }
 
+#[test]
+fn external_weights_are_checked_before_a_graph_or_stepper_can_load_the_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut graph = file_json("model.onnx", "", "", "", true);
+    graph["with"] = json!(["model.onnx_data"]);
+    let data = file_json("model.onnx_data", "", "", "data", true);
+    let registry = Registry::parse(&registry_json("ext", &json!({}), &[graph, data])).unwrap();
+    let runtime = Runtime::with_registry(paths_in(dir.path()), registry);
+    let entry = runtime.registry().model("ext").unwrap();
+    let model = runtime.paths().file(Kind::Model, entry, "model.onnx");
+    let weights = runtime.paths().file(Kind::Model, entry, "model.onnx_data");
+    write(&model, b"model.onnx");
+    let go = Cancel::new();
+    let missing = InferError::Missing("model.onnx_data of ext".into());
+    assert_eq!(
+        runtime.run("ext", "model.onnx", Vec::new(), &go),
+        Err(missing.clone())
+    );
+    assert_eq!(runtime.stepper("ext", "model.onnx").unwrap_err(), missing);
+    write(&weights, b"corrupt external weights");
+    let corrupt = InferError::Corrupt("model.onnx_data of ext".into());
+    assert_eq!(
+        runtime.run("ext", "model.onnx", Vec::new(), &go),
+        Err(corrupt.clone())
+    );
+    assert_eq!(runtime.stepper("ext", "model.onnx").unwrap_err(), corrupt);
+    assert_eq!(runtime.state().loaded, None);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Sessions by the dimensions they fix, admission and idle unloading.
 // ---------------------------------------------------------------------------------------------
@@ -871,7 +900,8 @@ fn a_session_is_kept_while_it_is_held_or_until_no_one_used_it_for_five_minutes()
     assert_eq!(IDLE, Duration::from_mins(5));
     let used = Instant::now();
     let a_second = Duration::from_secs(1);
-    assert!(still_kept(false, used, used + IDLE - a_second, IDLE));
+    let before_idle = (used + IDLE).checked_sub(a_second).unwrap();
+    assert!(still_kept(false, used, before_idle, IDLE));
     assert!(!still_kept(false, used, used + IDLE, IDLE));
     assert!(still_kept(true, used, used + IDLE * 2, IDLE));
     // A time before its use (another thread's clock read first) keeps it.

@@ -368,7 +368,10 @@ fn vertex(before: f64, middle: f64, after: f64) -> f64 {
     }
 }
 
-/// The frames of the beats of `onsets` at `period` by Ellis's dynamic programme, in order.
+/// The frames of the beats of `onsets` at `period` by Ellis's dynamic programme, in order. The
+/// beat before one may lie before the first frame, of no score (as librosa's frames before the
+/// start are): the first beat that is found is then where a chain begins, rather than one that
+/// the first frame must be the beat before.
 fn programme(onsets: &[f64], period: f64) -> Vec<usize> {
     let shortest = ((period / 2.0).round() as usize).max(1);
     let longest = ((period * 2.0).round() as usize).max(shortest);
@@ -381,18 +384,16 @@ fn programme(onsets: &[f64], period: f64) -> Vec<usize> {
     let mut score: Vec<f64> = Vec::with_capacity(onsets.len());
     let mut before: Vec<Option<usize>> = Vec::with_capacity(onsets.len());
     for (at, onset) in onsets.iter().enumerate() {
-        let mut best: Option<(f64, usize)> = None;
+        let mut best: Option<(f64, Option<usize>)> = None;
         for (gap, cost) in (shortest..=longest).zip(&costs) {
-            let Some(from) = at.checked_sub(gap) else {
-                break;
-            };
-            let value = cost + score[from];
+            let from = at.checked_sub(gap);
+            let value = cost + from.map_or(0.0, |from| score[from]);
             if best.is_none_or(|(top, _)| value > top) {
                 best = Some((value, from));
             }
         }
         score.push(onset + best.map_or(0.0, |(value, _)| value));
-        before.push(best.map(|(_, from)| from));
+        before.push(best.and_then(|(_, from)| from));
     }
     let Some(last) = (0..score.len()).max_by(|one, other| score[*one].total_cmp(&score[*other]))
     else {
@@ -659,6 +660,18 @@ mod tests {
             );
         }
         assert!(beats.windows(2).all(|pair| pair[1] > pair[0]));
+    }
+
+    #[test]
+    fn no_beat_is_found_in_the_silence_before_the_music_or_after_it() {
+        let clicked = starts(120.0, 12.0, 2.0);
+        let mut sound = clicks(120.0, 12.0, 2.0);
+        sound.resize(sound.len() + 3 * RATE as usize, 0.0);
+        let beats = dsp(&sound);
+        let (first, last) = (beats[0], beats[beats.len() - 1]);
+        assert!((first - clicked[0]).abs() < NEAR_CLICK, "the first beat is at {first}");
+        let end = clicked[clicked.len() - 1];
+        assert!((last - end).abs() < NEAR_CLICK, "the last beat is at {last}");
     }
 
     #[test]

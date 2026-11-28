@@ -250,15 +250,16 @@ export function MagicMaskPalette({ edit, bridge, session }: AiPaletteProps) {
   return <div className="magic-mask" data-test="magic-mask-palette" data-enabled={on} data-quality={shownQuality}>
     {why !== null && <p className="caption color-empty" data-test="magic-mask-why">{whySaid(why, hints, words.hint.studio.colorPage.noCorrector)}</p>}
     {on && <>
+      {/* A model that the palette needs and that is not installed is said above its controls (spec §17.2). */}
+      {(modelMissing || partsMissing) && <p className="magic-mask-note" data-kind="warn" role="status" data-test="magic-mask-model">
+        {modelMissing ? hints['The model of this quality is not installed.'] : hints['The models of the parts of a person are not installed.']}
+        <button type="button" className="btn" onClick={openModels}>{labels['AI Models']}</button></p>}
       <MaskToolbar labels={labels} can={can} onTrack={onTrack} tool={tool} onTool={setTool} brush={brush} onBrush={setBrush}
         invert={mask?.invert ?? false} onInvert={() => { if (base !== null) edit.commit([['magic_mask.invert', { whole: !base.invert }]]); }}
         overlay={page?.highlight ?? false} onOverlay={() => { if (page !== null) page.onHighlight(!page.highlight); }}
         options={options} onOption={onOption} disabled={disabled} />
       {composition && <p className="magic-mask-note" data-kind="warn" role="note" data-test="magic-mask-composition">
         {hints['This clip has a composition of its own, so the AI nodes of the Color page do nothing on it. Use the Magic Mask node of the Fusion page.']}</p>}
-      {(modelMissing || partsMissing) && <p className="magic-mask-note" data-kind="warn" role="status" data-test="magic-mask-model">
-        {modelMissing ? hints['The model of this quality is not installed.'] : hints['The models of the parts of a person are not installed.']}
-        <button type="button" className="btn" onClick={openModels}>{labels['AI Models']}</button></p>}
       {failure !== null && <p className="magic-mask-note" data-kind="warn" role="status" data-test="magic-mask-failure" onClick={jobs.dismiss}>
         {words.hint.studio.videoAi[reasonHint(failure.reason)]}
         {failure.reason === 'model' && <button type="button" className="btn" onClick={openModels}>{labels['AI Models']}</button>}</p>}

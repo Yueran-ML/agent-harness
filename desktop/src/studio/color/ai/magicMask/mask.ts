@@ -88,7 +88,7 @@ function readObject(value: unknown): Thing[] {
 export function readFinesse(value: unknown): MaskFinesse {
   if (!isRecord(value)) return { ...DEFAULT_FINESSE };
   const shape = FINESSE_SHAPES.find(each => each === value.shape) ?? 'none';
-  const read = { ...DEFAULT_FINESSE, shape };
+  const read: MaskFinesse = { ...DEFAULT_FINESSE, shape };
   for (const name of FINESSE_NUMBERS) read[name] = numberOr(value[name], DEFAULT_FINESSE[name]);
   return read;
 }

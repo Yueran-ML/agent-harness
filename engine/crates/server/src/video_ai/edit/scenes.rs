@@ -25,7 +25,9 @@
 //! What decides the results of a series is in its settings ([`settings`]): its method, the
 //! model's id, version, file and device class or the version of the classic method, and the
 //! sizes that it reads and compares. The model is used where it is asked, as it is by default, and
-//! installed; else the classic method: a job never fails for want of the model.
+//! installed; else the classic method: a job never fails for want of the model. One function
+//! chooses the series of a job ([`chosen_series`]), for the job that makes it and for what
+//! `video.series` asks of it alike.
 //!
 //! # The jobs and the calls
 //!
@@ -38,12 +40,14 @@
 //!   one frame are cuts ([`columbina_ai::vision::scenes::prune`]); and the clip is cut, on its own
 //!   track and with the clips linked to it, at each frame of the timeline within `from..to` where
 //!   it shows a frame of another shot than the frame before it does. One step: `{cuts}`, the frames
-//!   of the timeline cut.
-//! - `scene.probabilities {media, from?, to?}` → `{media, method, from, values, done}`.
+//!   of the timeline cut, and `unread`, the media whose files could not be read, where there are
+//!   some (their clips are left as they are).
+//! - `scene.probabilities {media, from?, to?}` → `{media, method, from, values, done}`, of the
+//!   source frames `from..to`.
 //! - `scene.add_to_pool {media, cuts, bin?, revision?}` → `{revision, added}`: a media of each
 //!   shot, of the same file, named by its number and marked In and Out at the shot; one step.
 //! - [`series_of`]: the series of media, made where it is missing, for the jobs of other kinds
-//!   (Smart Reframe's shots, spec §13.6).
+//!   (Smart Reframe's shots, spec §13.6), which read it by [`values_of`] or [`cuts_of`].
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -141,6 +145,10 @@ const READING: &str = "reading_frames";
 /// The stage of running the model over the frames of media.
 const RUNNING: &str = "running_model";
 
+/// The kind of the job whose progress tells the runs that the series holds: the series is what it
+/// makes.
+const SCENE_CUTS: &str = "scene_cuts";
+
 /// The methods of this module.
 const PROBABILITIES: &str = "scene.probabilities";
 const ADD_TO_POOL: &str = "scene.add_to_pool";
@@ -227,7 +235,7 @@ struct Probabilities {
     /// The first source frame answered; 0 where none is given.
     #[serde(default)]
     from: Option<i64>,
-    /// The last source frame answered; the last of the media where none is given.
+    /// The source frame after the last answered; the end of the media where none is given.
     #[serde(default)]
     to: Option<i64>,
 }
@@ -334,16 +342,17 @@ fn settings(ai: &Runtime, method: Method) -> Value {
     }
 }
 
-/// The scene series of `media` that a job asking `asked` makes and reads: that of the method in
-/// force ([`in_force`]).
-fn series_named(ai: &Runtime, media: &Media, asked: Method) -> SeriesId {
-    let method = in_force(ai, asked);
-    SeriesId::new(KIND, &media.identity.digest, settings(ai, method))
-}
-
 /// The scene series of `media` by `method`, whether or not that is in force.
 fn series_by(ai: &Runtime, media: &Media, method: Method) -> SeriesId {
     SeriesId::new(KIND, &media.identity.digest, settings(ai, method))
+}
+
+/// The series of `media` that a job asking `asked` makes and reads, with its method: that of the
+/// method in force ([`in_force`]). The job that makes it and `video.series` both ask this, so that
+/// what is told of a job is what the job opens.
+fn chosen_series(ai: &Runtime, media: &Media, asked: Method) -> (Method, SeriesId) {
+    let method = in_force(ai, asked);
+    (method, series_by(ai, media, method))
 }
 
 /// The part asked of media of `count` frames: `frames` within them, or all of them; none where
@@ -376,11 +385,12 @@ fn probability_of(bytes: &[u8]) -> f32 {
         .map_or(0.0, |le| f32::from_le_bytes(*le))
 }
 
-/// The probabilities of the frames `first..=last` of `series`: 0 of one that it does not hold.
+/// The probabilities of the frames `first..=last` of `series`, a scene series: 0 of one that it
+/// does not hold, and none where `last` is before `first`.
 ///
 /// # Errors
 /// A chunk of it cannot be read.
-fn values_of(series: &Series, first: i64, last: i64) -> Result<Vec<f32>, StoreError> {
+pub(crate) fn values_of(series: &Series, first: i64, last: i64) -> Result<Vec<f32>, StoreError> {
     let count = usize::try_from(last.saturating_sub(first).saturating_add(1)).unwrap_or(0);
     let mut values = Vec::with_capacity(count);
     for item in first..=last {
@@ -390,12 +400,13 @@ fn values_of(series: &Series, first: i64, last: i64) -> Result<Vec<f32>, StoreEr
     Ok(values)
 }
 
-/// The cuts of `series` within `first..=last` at `threshold`: the source frames that begin a
-/// shot, pruned to the greatest within one frame.
+/// The cuts of `series`, a scene series, within `first..=last` at `threshold`: the source frames
+/// that begin a shot, at the threshold or above and pruned to the greatest within one frame
+/// ([`classic::prune`]), in order.
 ///
 /// # Errors
 /// A chunk of it cannot be read.
-fn cuts_of(
+pub(crate) fn cuts_of(
     series: &Series,
     [first, last]: [i64; 2],
     threshold: f32,
@@ -469,9 +480,9 @@ fn no_picture(media: &str) -> JobFailure {
     )
 }
 
-/// The failure of a job whose media could not be read at all.
-fn unreadable() -> JobFailure {
-    JobFailure::new("failed", "none of the pictures of the media could be read")
+/// What is said of media none of whose pictures could be read.
+fn unreadable(media: &str) -> String {
+    format!("none of the pictures of media {media} could be read")
 }
 
 /// The failure of a job whose series could not be read or written.
@@ -733,10 +744,13 @@ trait Watch {
 }
 
 /// A job as the making of a series sees it: the share of the series' work is told as that share
-/// of `span`, a part of the job's.
+/// of `span`, a part of the job's; and the runs that the series holds are told only where
+/// `tells_done`, by the job whose series it is (`scene_cuts`), since a page draws them as what is
+/// analysed of the subject of the job.
 struct Job<'c, 'a> {
     context: &'c mut VideoJobContext<'a>,
     span: [f64; 2],
+    tells_done: bool,
 }
 
 impl Watch for Job<'_, '_> {
@@ -759,18 +773,29 @@ impl Watch for Job<'_, '_> {
         (self.context.progress)(Progress {
             stage,
             share: from + share * (to - from),
-            done: Some(done),
+            done: self.tells_done.then_some(done),
             eta,
         });
     }
 }
 
+/// How the chunks of a series were filled.
+#[derive(Debug, PartialEq, Eq)]
+enum Filled {
+    /// Each was made, put and written.
+    Made,
+    /// None of the pictures of the media could be read, and nothing was put.
+    Unread,
+}
+
 /// Make the chunks `chunks` of `series`, of media of `count` frames, by `analysis` from the
 /// pictures of `reader`: each chunk put and written whole, and told, before the next is begun.
+/// Where no picture of the media could be read by the end of a chunk, it is put nowhere and the
+/// media is told unread.
 ///
 /// # Errors
-/// The job was cancelled or gives way (what was made before is kept), the model could not run,
-/// no picture of the media could be read, or the series could not be written.
+/// The job was cancelled or gives way (what was made before is kept), the model could not run, or
+/// the series could not be written.
 fn fill(
     series: &Series,
     analysis: &Analysis<'_>,
@@ -778,11 +803,11 @@ fn fill(
     chunks: &[i64],
     count: i64,
     watch: &mut dyn Watch,
-) -> Result<(), JobFailure> {
+) -> Result<Filled, JobFailure> {
     let cancel = watch.cancel();
     let started = Instant::now();
     let chunk = i64::from(CHUNK);
-    for (made, &index) in chunks.iter().enumerate() {
+    for (finished, &index) in chunks.iter().enumerate() {
         if let Some(stop) = watch.stopped() {
             return Err(stop);
         }
@@ -793,7 +818,7 @@ fn fill(
         }
         let values = analysis.chunk(reader, [first, last], count, &cancel)?;
         if reader.readable == 0 {
-            return Err(unreadable());
+            return Ok(Filled::Unread);
         }
         for (item, value) in (first..=last).zip(values) {
             series
@@ -802,7 +827,7 @@ fn fill(
         }
         series.flush().map_err(|error| store_failure(&error))?;
         reader.forget_before(last.saturating_add(1).saturating_sub(analysis.context()));
-        let done = made + 1;
+        let done = finished + 1;
         watch.tell(
             analysis.stage(),
             share(done, chunks.len()),
@@ -810,32 +835,38 @@ fn fill(
             eta(started, done, chunks.len()),
         );
     }
-    Ok(())
+    Ok(Filled::Made)
+}
+
+/// What making the series of media came to, where the job goes on.
+enum Made {
+    /// The series, holding what was asked.
+    Held(Series),
+    /// The file of the media could not be opened, or none of its pictures read: what was said.
+    Unread(String),
 }
 
 /// The scene series of `media`, made where it is missing over `frames` (all of it where none), by
 /// the method in force where `method` is asked; the progress told within the span of `job`.
 ///
 /// # Errors
-/// The media has no moving picture (`no_media`) or cannot be read (`failed`), the job was
-/// cancelled or gives way, the model could not run (`model`), or the series could not be read or
-/// written.
+/// The media has no moving picture (`no_media`), the job was cancelled or gives way, the model
+/// could not run (`model`), or the series could not be read or written.
 fn ensure(
     job: &mut Job<'_, '_>,
     media: &Media,
     frames: Option<[i64; 2]>,
     method: Method,
-) -> Result<Series, JobFailure> {
+) -> Result<Made, JobFailure> {
     let parts = Arc::clone(&job.context.parts);
     let count = frames_of(media).ok_or_else(|| no_picture(&media.id))?;
-    let method = in_force(&parts.ai, method);
-    let id = series_by(&parts.ai, media, method);
+    let (method, id) = chosen_series(&parts.ai, media, method);
     let series =
         Series::open(&parts.stores, &id, CHUNK, ENCODING).map_err(|error| store_failure(&error))?;
     let chunks =
         wanted(frames, count).map_or_else(Vec::new, |range| missing_chunks(&series.done(), range));
     if chunks.is_empty() {
-        return Ok(series);
+        return Ok(Made::Held(series));
     }
     let project = parts.state.blocking_lock().snapshot();
     let want = FramesWant {
@@ -843,8 +874,10 @@ fn ensure(
         original: false,
         managed: false,
     };
-    let mut source = Frames::open(&project, media, want)
-        .map_err(|fault| JobFailure::new("failed", fault.message))?;
+    let mut source = match Frames::open(&project, media, want) {
+        Ok(source) => source,
+        Err(fault) => return Ok(Made::Unread(fault.message)),
+    };
     let mut read = |frame: i64| source.picture(frame);
     let cancel = job.cancel();
     let run = |inputs: Vec<Input>| parts.ai.run(MODEL, FILE, inputs, &cancel);
@@ -855,30 +888,40 @@ fn ensure(
         },
     };
     let mut reader = Reader::new(&mut read, analysis.size());
-    fill(&series, &analysis, &mut reader, &chunks, count, job)?;
-    Ok(series)
+    match fill(&series, &analysis, &mut reader, &chunks, count, job)? {
+        Filled::Made => Ok(Made::Held(series)),
+        Filled::Unread => Ok(Made::Unread(unreadable(&media.id))),
+    }
 }
 
 /// The scene series of `media`, made where it is missing over `frames` (inclusive source frames;
 /// all of them where none), by the model where `method` is [`Method::Model`] and the model is
 /// installed, else by the classic method: what other kinds of jobs read the shots of media from
-/// (Smart Reframe, spec §13.6). Its progress is told as the job's.
+/// (Smart Reframe, spec §13.6), by [`values_of`] or [`cuts_of`]. Its progress is told as the
+/// job's, in the stage `reading_frames` or `running_model`; the runs held are told only by a job
+/// `scene_cuts`, whose subject the series is.
 ///
 /// # Errors
 /// The media has no moving picture (`no_media`) or cannot be read (`failed`), the job was
-/// cancelled (`cancelled`) or gives way (`yielded`), the model could not run (`model`), or the
-/// series could not be read or written (`failed`, `disk_space`).
+/// cancelled (`cancelled`) or gives way (`yielded`), the model could not run (`model`, with
+/// `{"model": "transnetv2"}`), or the series could not be read or written (`failed`,
+/// `disk_space`).
 pub fn series_of(
     context: &mut VideoJobContext<'_>,
     media: &Media,
     frames: Option<[i64; 2]>,
     method: Method,
 ) -> Result<Series, JobFailure> {
+    let tells_done = context.kind == SCENE_CUTS;
     let mut job = Job {
         context,
         span: [0.0, 1.0],
+        tells_done,
     };
-    ensure(&mut job, media, frames, method)
+    match ensure(&mut job, media, frames, method)? {
+        Made::Held(series) => Ok(series),
+        Made::Unread(message) => Err(JobFailure::new("failed", message)),
+    }
 }
 
 /// The job `scene_cuts {media, frames?, method?}`: the media's series made where it is missing.
@@ -984,8 +1027,8 @@ fn tracks_of<'t>(
 }
 
 /// `clip` of `track` as a job `detect_cuts` cuts it within the frames `from..to` of `timeline`:
-/// none where it is of no media with a moving picture, or where fewer than two of its frames are
-/// in the range.
+/// none where it is of no media with a moving picture (a still, a title, a colour, a clip of
+/// another timeline), or where fewer than two of its frames are in the range.
 fn chosen_of(
     project: &Project,
     timeline: &Timeline,
@@ -994,6 +1037,7 @@ fn chosen_of(
     [from, to]: [i64; 2],
 ) -> Option<Chosen> {
     let media = media_in(project, clip.media()?)?;
+    frames_of(media)?;
     let cut_from = footage(project, clip)?;
     let picture = cut_from.picture.filter(|picture| !picture.still)?;
     let first = from.saturating_sub(clip.start).max(0);
@@ -1077,8 +1121,8 @@ struct Read {
 impl Read {
     /// Whether `project` is as it was read.
     fn holds(&self, project: &Project) -> bool {
-        let timeline = timeline_in(project, &self.timeline.id)
-            .is_some_and(|now| Shared::ptr_eq(now, &self.timeline) || **now == *self.timeline);
+        let timeline =
+            timeline_in(project, &self.timeline.id).is_some_and(|now| *now == self.timeline);
         timeline
             && self.media.iter().all(|(id, digest)| {
                 media_in(project, id).is_some_and(|media| media.identity.digest == *digest)
@@ -1086,13 +1130,59 @@ impl Read {
     }
 }
 
+/// What a job `detect_cuts` changes, of the blades `blades` found in the clips `chosen` of
+/// `timeline` as `project` holds it: the blades that cut, worked out in order, as one step; its
+/// result `{cuts}`, the frames of the timeline cut, in order, with `unread`, the media whose
+/// files could not be read, where there are some; and the check that the timeline and the media
+/// read are as they were.
+///
+/// # Errors
+/// A blade cannot be written as JSON (`failed`).
+fn cut_outcome(
+    project: &Project,
+    timeline: Shared<Timeline>,
+    chosen: &[Chosen],
+    blades: &[(Id, i64)],
+    unread: &[Id],
+) -> Result<JobOutcome, JobFailure> {
+    let kept = blade_edits(project, &timeline.id, blades);
+    let mut cuts: Vec<i64> = kept.iter().map(|(at, _)| *at).collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    let changes = kept
+        .iter()
+        .map(|(_, edit)| serde_json::to_value(edit))
+        .collect::<Result<Vec<Value>, _>>()
+        .map_err(|error| JobFailure::new("failed", error.to_string()))?;
+    let mut media: Vec<(Id, String)> = Vec::new();
+    for clip in chosen {
+        if !media.iter().any(|(id, _)| *id == clip.media.id) {
+            media.push((clip.media.id.clone(), clip.media.identity.digest.clone()));
+        }
+    }
+    let mut result = json!({ "cuts": cuts });
+    if !unread.is_empty() {
+        result["unread"] = json!(unread);
+    }
+    let read = Read { timeline, media };
+    Ok(JobOutcome {
+        changes,
+        check: Box::new(move |now: &Project| read.holds(now)),
+        result,
+        unrecorded: false,
+    })
+}
+
 /// The job `detect_cuts {timeline, tracks?, from?, to?, threshold?, method?}` (see the head of
 /// this module): the series of the media of the clips made where they are missing, and the clips
-/// cut, in one step. Its result is `{cuts}`, the frames of the timeline cut, in order.
+/// cut, in one step. Its result is `{cuts}`, the frames of the timeline cut, in order, with
+/// `unread`, the media whose files could not be read (their clips are left as they are), where
+/// there are some.
 ///
 /// # Errors
 /// Fields that it does not take, or a threshold outside 0..1 (`job_fields`); the timeline or a
-/// track is not there (`stale`); and those of [`series_of`] of a clip's media.
+/// track is not there (`stale`); and those of [`series_of`] of a clip's media but `failed` of a
+/// file that cannot be read.
 pub fn run_detect_cuts(
     context: &mut VideoJobContext<'_>,
     params: &Value,
@@ -1111,48 +1201,37 @@ pub fn run_detect_cuts(
     let timeline = timeline_in(&project, &asked.timeline)
         .cloned()
         .ok_or_else(|| gone("timeline", &asked.timeline))?;
-    let method = in_force(&context.parts.ai, asked.method.unwrap_or(Method::Model));
+    let method = asked.method.unwrap_or(Method::Model);
     let mut blades: Vec<(Id, i64)> = Vec::new();
+    let mut unread: Vec<Id> = Vec::new();
     for (index, clip) in chosen.iter().enumerate() {
+        if unread.contains(&clip.media.id) {
+            continue;
+        }
         let span = [share(index, chosen.len()), share(index + 1, chosen.len())];
         let mut job = Job {
             context: &mut *context,
             span,
+            tells_done: false,
         };
         let range = [
             clip.lowest().saturating_sub(1),
             clip.highest().saturating_add(1),
         ];
-        let series = ensure(&mut job, &clip.media, Some(range), method)?;
-        let cuts = cuts_of(&series, range, threshold).map_err(|error| store_failure(&error))?;
-        blades.extend(
-            clip.blades(&cuts)
-                .into_iter()
-                .map(|at| (clip.track.clone(), at)),
-        );
-    }
-    let kept = blade_edits(&project, &asked.timeline, &blades);
-    let mut cuts: Vec<i64> = kept.iter().map(|(at, _)| *at).collect();
-    cuts.sort_unstable();
-    cuts.dedup();
-    let changes = kept
-        .iter()
-        .map(|(_, edit)| serde_json::to_value(edit))
-        .collect::<Result<Vec<Value>, _>>()
-        .map_err(|error| JobFailure::new("failed", error.to_string()))?;
-    let mut media: Vec<(Id, String)> = Vec::new();
-    for clip in &chosen {
-        if !media.iter().any(|(id, _)| *id == clip.media.id) {
-            media.push((clip.media.id.clone(), clip.media.identity.digest.clone()));
+        match ensure(&mut job, &clip.media, Some(range), method)? {
+            Made::Held(series) => {
+                let cuts =
+                    cuts_of(&series, range, threshold).map_err(|error| store_failure(&error))?;
+                blades.extend(
+                    clip.blades(&cuts)
+                        .into_iter()
+                        .map(|at| (clip.track.clone(), at)),
+                );
+            }
+            Made::Unread(_) => unread.push(clip.media.id.clone()),
         }
     }
-    let read = Read { timeline, media };
-    Ok(JobOutcome {
-        changes,
-        check: Box::new(move |now: &Project| read.holds(now)),
-        result: json!({ "cuts": cuts }),
-        unrecorded: false,
-    })
+    cut_outcome(&project, timeline, &chosen, &blades, &unread)
 }
 
 /// The lane of a job of this module (spec §7.3): the card's where the model's sessions run on it
@@ -1178,26 +1257,27 @@ fn series_ids_with(
     params: &Value,
 ) -> Result<Vec<(Id, SeriesId)>, Fault> {
     match kind_of(params) {
-        "scene_cuts" => {
+        SCENE_CUTS => {
             let asked: SceneCuts = fields_of(params).map_err(fields_fault)?;
             let media =
                 media_in(project, &asked.media).ok_or_else(|| missing_media(&asked.media))?;
             if frames_of(media).is_none() {
                 return Ok(Vec::new());
             }
-            let method = asked.method.unwrap_or(Method::Model);
-            Ok(vec![(media.id.clone(), series_named(ai, media, method))])
+            let (_, id) = chosen_series(ai, media, asked.method.unwrap_or(Method::Model));
+            Ok(vec![(media.id.clone(), id)])
         }
         "detect_cuts" => {
             let asked: DetectCuts = fields_of(params).map_err(fields_fault)?;
             let chosen = chosen_clips(project, &asked).map_err(|failure| {
                 Fault::params(failure.message).with_data(json!({ "reason": failure.reason }))
             })?;
-            let method = in_force(ai, asked.method.unwrap_or(Method::Model));
+            let method = asked.method.unwrap_or(Method::Model);
             let mut named: Vec<(Id, SeriesId)> = Vec::new();
             for clip in &chosen {
                 if !named.iter().any(|(id, _)| *id == clip.media.id) {
-                    named.push((clip.media.id.clone(), series_by(ai, &clip.media, method)));
+                    let (_, id) = chosen_series(ai, &clip.media, method);
+                    named.push((clip.media.id.clone(), id));
                 }
             }
             Ok(named)
@@ -1252,8 +1332,9 @@ fn held_series(ai: &Runtime, stores: &Stores, media: &Media) -> Result<(Method, 
 }
 
 /// What `scene.probabilities` answers of `media`: `{media, method, from, values, done}`, the
-/// probabilities of the frames `from..=to` (as many as [`MOST_VALUES`] at most) as the base64 of
-/// their `f32` in little-endian order, 0 of a frame not held, and the runs held among them.
+/// probabilities of the frames `from..to` (`to` not among them; as many as [`MOST_VALUES`] at
+/// most, and none of frames past the end of the media) as the base64 of their `f32` in
+/// little-endian order, 0 of a frame not held, and the runs held among them.
 ///
 /// # Errors
 /// The media has no moving picture (`-32602`, `no_media`), or its series cannot be read
@@ -1266,11 +1347,12 @@ fn read_probabilities(
     to: Option<i64>,
 ) -> Result<Value, Fault> {
     let count = frames_of(media).ok_or_else(|| no_picture_fault(&media.id))?;
-    let first = from.unwrap_or(0).clamp(0, count - 1);
-    let last = to
-        .unwrap_or(count - 1)
-        .clamp(first, count - 1)
-        .min(first.saturating_add(MOST_VALUES - 1));
+    let first = from.unwrap_or(0).clamp(0, count);
+    let end = to
+        .unwrap_or(count)
+        .clamp(first, count)
+        .min(first.saturating_add(MOST_VALUES));
+    let last = end - 1;
     let (method, series) = held_series(ai, stores, media)?;
     let values = values_of(&series, first, last).map_err(|error| store_fault(&error))?;
     let mut bytes: Vec<u8> = Vec::with_capacity(values.len() * 4);
@@ -1308,14 +1390,14 @@ async fn probabilities(engine: &Engine, asked: &Probabilities) -> Result<Value, 
 }
 
 /// The shots of media of `count` frames that begin at `cuts`: from frame 0, each `[first, last]`
-/// to the frame before the next begins, the last to the last frame; cuts outside `1..count` and
-/// the second of two alike left out.
-fn shots(count: i64, cuts: &[i64]) -> Vec<[i64; 2]> {
-    let mut starts: Vec<i64> = cuts
-        .iter()
-        .copied()
-        .filter(|&cut| 0 < cut && cut < count)
-        .collect();
+/// to the frame before the next begins, the last to the last frame; the second of two alike left
+/// out. None where a cut is not within `1..count`: no shot begins at the first frame, nor at or
+/// past the end.
+fn shots(count: i64, cuts: &[i64]) -> Option<Vec<[i64; 2]>> {
+    if cuts.iter().any(|&cut| cut <= 0 || cut >= count) {
+        return None;
+    }
+    let mut starts = cuts.to_vec();
     starts.sort_unstable();
     starts.dedup();
     let mut shots = Vec::with_capacity(starts.len() + 1);
@@ -1327,16 +1409,17 @@ fn shots(count: i64, cuts: &[i64]) -> Vec<[i64; 2]> {
     if count > 0 {
         shots.push([first, count - 1]);
     }
-    shots
+    Some(shots)
 }
 
 /// A media of each of `shots` of `media` (Add Cuts to Media Pool, p. 463: Columbina has no
-/// subclips): its file, identity and facts, its proxy and its settings, in `bin`, named by its
-/// name and the shot's number from 1 (`talk.mp4 2`), and marked In at the shot's first frame and
-/// Out after its last. The file that
-/// Super Scale made of the media is not theirs: it is named by the media's id. Each has an id of
-/// the transaction (`$shot<number>`), which the engine gives an id of its own. A shot too short
-/// for the ticks of the media to tell its ends apart is left out.
+/// subclips): its file, identity and facts, its proxy and its settings, and what its analyses of
+/// AI found of the file (its transcript, people, sound class and beats, and its Super Scale), in
+/// `bin`, named by its name and the shot's number from 1 (`talk.mp4 2`), and marked In at the
+/// shot's first frame and Out after its last. The file that Super Scale made of the media is not
+/// theirs: it is named by the media's id. Each has an id of the transaction (`$shot<number>`),
+/// which the engine gives an id of its own. A shot too short for the ticks of the media to tell
+/// its ends apart is left out.
 fn shot_media(media: &Media, shots: &[[i64; 2]], bin: Option<&Id>) -> Vec<Media> {
     let Some(picture) = Footage::of_media(media).picture else {
         return Vec::new();
@@ -1406,8 +1489,8 @@ fn answer(connection: &Connection, id: &RawValue, result: &Value) -> Reply {
 ///
 /// # Errors
 /// The project is at another revision than the one given (`stale_revision`); the media is not
-/// there or has no moving picture, or the cuts make more than [`MOST_SHOTS`] shots (`-32602`);
-/// the transaction is refused.
+/// there or has no moving picture, a cut is not within it, or the cuts make more than
+/// [`MOST_SHOTS`] shots (`-32602`); the transaction is refused.
 async fn add_to_pool(
     engine: &Engine,
     connection: &Connection,
@@ -1428,13 +1511,22 @@ async fn add_to_pool(
         .find(|(_, media)| media.id == asked.media)
         .ok_or_else(|| missing_media(&asked.media))?;
     let count = frames_of(media).ok_or_else(|| no_picture_fault(&media.id))?;
-    let shots = shots(count, &asked.cuts);
+    let Some(shots) = shots(count, &asked.cuts) else {
+        let fault = Fault::params(format!(
+            "a cut lies outside media {}: each is a frame of it from 1 to {}",
+            media.id,
+            count - 1
+        ));
+        let data = json!({"reason": "out_of_range", "what": "cuts", "frames": count});
+        return Err(fault.with_data(data).into());
+    };
     if shots.len() > MOST_SHOTS {
         let fault = Fault::params(format!(
             "the cuts make {} shots, of the {MOST_SHOTS} that are added at once at most",
             shots.len()
         ));
-        return Err(fault.with_data(json!({"reason": "cuts"})).into());
+        let data = json!({"reason": "out_of_range", "what": "shots", "most": MOST_SHOTS});
+        return Err(fault.with_data(data).into());
     }
     let bin = asked.bin.as_ref().or(media.bin.as_ref());
     let made = shot_media(media, &shots, bin);
@@ -1631,8 +1723,13 @@ mod tests {
     fn a_series_made_by_the_classic_method_is_read_back_with_its_cuts_and_its_runs() {
         let stores = Stores::in_memory();
         let series = series_in(&stores, Method::Classic);
-        let mut source =
-            |frame: i64| Some(flat(if (1024..1500).contains(&frame) { BLUE } else { RED }));
+        let mut source = |frame: i64| {
+            Some(flat(if (1024..1500).contains(&frame) {
+                BLUE
+            } else {
+                RED
+            }))
+        };
         let analysis = Analysis::Classic {
             reach: classic::reach(25.0),
         };
@@ -1640,15 +1737,17 @@ mod tests {
         let mut watched = Watched::default();
         let chunks = missing_chunks(&series.done(), [0, 1999]);
         assert_eq!(chunks, [0, 1]);
-        fill(&series, &analysis, &mut reader, &chunks, 2000, &mut watched).unwrap();
+        let filled = fill(&series, &analysis, &mut reader, &chunks, 2000, &mut watched);
+        assert_eq!(filled, Ok(Filled::Made));
         assert_eq!(series.done().runs(), [[0, 1999]]);
         // A cut at the first frame of a chunk is found from the frames of the chunk before it.
         assert_eq!(cuts_of(&series, [0, 1999], 0.5).unwrap(), [1024, 1500]);
         assert_eq!(watched.told.len(), 2);
-        assert_eq!(
-            missing_chunks(&series.done(), [0, 1999]),
-            [] as [i64; 0]
-        );
+        assert_eq!(missing_chunks(&series.done(), [0, 1999]), [] as [i64; 0]);
+        // What a reader of the series reads: 0 of the first frame, which follows none.
+        let values = values_of(&series, 0, 2).unwrap();
+        assert_eq!(values.len(), 3);
+        assert_eq!(values[0].to_bits(), 0.0_f32.to_bits());
     }
 
     #[test]
@@ -1672,7 +1771,8 @@ mod tests {
         assert_eq!(missing_chunks(&series.done(), [0, 2999]), [1, 2]);
         // Asked again, it makes the chunks that are missing, and finds what one run finds.
         let mut again = Watched::default();
-        fill(&series, &analysis, &mut reader, &[1, 2], 3000, &mut again).unwrap();
+        let filled = fill(&series, &analysis, &mut reader, &[1, 2], 3000, &mut again);
+        assert_eq!(filled, Ok(Filled::Made));
         assert_eq!(cuts_of(&series, [0, 2999], 0.5).unwrap(), [1500]);
         assert_eq!(series.done().runs(), [[0, 2999]]);
     }
@@ -1685,17 +1785,43 @@ mod tests {
         let analysis = Analysis::Model { run: &run };
         let mut source = |frame: i64| Some(flat(if frame < 60 { RED } else { BLUE }));
         let mut reader = Reader::new(&mut source, analysis.size());
-        fill(
+        let filled = fill(
             &series,
             &analysis,
             &mut reader,
             &[0],
             120,
             &mut Watched::default(),
-        )
-        .unwrap();
+        );
+        assert_eq!(filled, Ok(Filled::Made));
         assert_eq!(series.done().runs(), [[0, 119]]);
         assert_eq!(cuts_of(&series, [0, 119], 0.5).unwrap(), [60]);
+    }
+
+    #[test]
+    fn a_model_that_fails_fails_the_job_with_the_model_for_the_page_to_offer() {
+        let stores = Stores::in_memory();
+        let series = series_in(&stores, Method::Model);
+        let run = |_: Vec<Input>| -> Result<Vec<Output>, InferError> {
+            Err(InferError::Missing("transnetv2".to_owned()))
+        };
+        let analysis = Analysis::Model { run: &run };
+        let mut source = |_: i64| Some(flat(RED));
+        let mut reader = Reader::new(&mut source, analysis.size());
+        let failed = fill(
+            &series,
+            &analysis,
+            &mut reader,
+            &[0],
+            120,
+            &mut Watched::default(),
+        );
+        let failure = failed.unwrap_err();
+        assert_eq!(
+            (failure.reason, failure.result),
+            ("model", Some(json!({"model": "transnetv2"})))
+        );
+        assert_eq!(series.done().runs(), [] as [[i64; 2]; 0]);
     }
 
     #[test]
@@ -1705,7 +1831,7 @@ mod tests {
         let mut source = |_: i64| None;
         let analysis = Analysis::Classic { reach: 50 };
         let mut reader = Reader::new(&mut source, analysis.size());
-        let failed = fill(
+        let filled = fill(
             &series,
             &analysis,
             &mut reader,
@@ -1713,7 +1839,7 @@ mod tests {
             100,
             &mut Watched::default(),
         );
-        assert_eq!(failed.map_err(|failure| failure.reason), Err("failed"));
+        assert_eq!(filled, Ok(Filled::Unread));
         assert_eq!(series.done().runs(), [] as [[i64; 2]; 0]);
     }
 
@@ -1805,16 +1931,50 @@ mod tests {
             .collect();
         assert_eq!(tracks, [json!(["V1"])]);
         let cut = applied(&project, &edits);
-        assert_eq!((starts(&cut, 0), starts(&cut, 2)), (vec![0, 50], vec![0, 50]));
+        assert_eq!(
+            (starts(&cut, 0), starts(&cut, 2)),
+            (vec![0, 50], vec![0, 50])
+        );
+    }
+
+    #[test]
+    fn the_cuts_of_a_job_are_one_step_of_blades_refused_once_the_timeline_changed() {
+        let project = Project::sample();
+        let chosen = chosen_clips(&project, &asked_of(json!({"timeline": "t1"}))).unwrap();
+        let timeline = Shared::clone(&project.timelines[0]);
+        let blades = [("V1".to_owned(), 40), ("V1".to_owned(), 20)];
+        let outcome =
+            cut_outcome(&project, timeline, &chosen, &blades, &["m7".to_owned()]).unwrap();
+        assert_eq!(outcome.result, json!({"cuts": [20, 40], "unread": ["m7"]}));
+        let at: Vec<Value> = outcome
+            .changes
+            .iter()
+            .map(|change| change["at"].clone())
+            .collect();
+        assert_eq!(at, [json!(40), json!(20)]);
+        assert_eq!(outcome.changes[0]["edit"], "blade");
+        assert!((outcome.check)(&project));
+        let mut moved = Project::clone(&project);
+        clip_of(&mut moved, 0, 0).start = 5;
+        assert!(!(outcome.check)(&moved));
+        // Where every file was read, nothing is said of one that was not.
+        let timeline = Shared::clone(&project.timelines[0]);
+        let read = cut_outcome(&project, timeline, &chosen, &[], &[]).unwrap();
+        assert_eq!(
+            (read.result, read.changes.len()),
+            (json!({ "cuts": [] }), 0)
+        );
     }
 
     #[test]
     fn the_shots_of_media_are_media_of_its_file_named_by_their_number_and_marked_at_the_shot() {
         let project = Project::sample();
         let media = &project.media[0];
-        // 250 frames: a cut outside them, at the first or twice over is left out.
-        let shots = shots(250, &[100, 50, 300, 0, 50]);
+        // 250 frames: a cut twice over is one; none may be at the first frame, or past the end.
+        let shots = shots(250, &[100, 50, 50]).unwrap();
         assert_eq!(shots, [[0, 49], [50, 99], [100, 249]]);
+        assert_eq!(super::shots(250, &[100, 300]), None);
+        assert_eq!(super::shots(250, &[0, 100]), None);
         let made = shot_media(media, &shots, None);
         let names: Vec<&str> = made.iter().map(|shot| shot.name.as_str()).collect();
         assert_eq!(names, ["talk.mp4 1", "talk.mp4 2", "talk.mp4 3"]);
@@ -1850,7 +2010,7 @@ mod tests {
         assert_eq!(ops[0]["op"], "add_media");
         assert_eq!(ops[1]["media"]["name"], "talk.mp4 2");
         // Without a cut, the media is one shot.
-        assert_eq!(shots(250, &[]), [[0, 249]]);
+        assert_eq!(super::shots(250, &[]), Some(vec![[0, 249]]));
     }
 
     #[test]
@@ -1862,10 +2022,14 @@ mod tests {
         let job = json!({"kind": "scene_cuts", "media": "m1"});
         let named = series_ids_with(&ai, &project, &job).unwrap();
         // What the job makes and reads: the model is not installed, so the classic method's.
-        let made = series_named(&ai, media, Method::Model);
+        let (method, made) = chosen_series(&ai, media, Method::Model);
+        assert_eq!(method, Method::Classic);
         assert_eq!(named, [("m1".to_owned(), made.clone())]);
         assert_eq!(made.settings["method"], "classic");
-        assert_eq!((made.kind, made.media.as_str()), (KIND, media.identity.digest.as_str()));
+        assert_eq!(
+            (made.kind, made.media.as_str()),
+            (KIND, media.identity.digest.as_str())
+        );
         assert_ne!(made, series_by(&ai, media, Method::Model));
         // Asked for the classic method, it names the same series; one of detect_cuts names the
         // media of its clips once.
@@ -1886,29 +2050,31 @@ mod tests {
         let stores = Stores::in_memory();
         let project = Project::sample();
         let media = &project.media[0];
-        let id = series_named(&ai, media, Method::Model);
+        let (_, id) = chosen_series(&ai, media, Method::Model);
         let series = Series::open(&stores, &id, CHUNK, ENCODING).unwrap();
         let mut source = |frame: i64| Some(flat(if frame < 100 { RED } else { BLUE }));
         let analysis = Analysis::Classic {
             reach: classic::reach(25.0),
         };
         let mut reader = Reader::new(&mut source, analysis.size());
-        fill(
+        let filled = fill(
             &series,
             &analysis,
             &mut reader,
             &[0],
             250,
             &mut Watched::default(),
-        )
-        .unwrap();
-        let answer = read_probabilities(&ai, &stores, media, Some(95), Some(104)).unwrap();
+        );
+        assert_eq!(filled, Ok(Filled::Made));
+        // The frames 95 to 104: `to` is the frame after the last.
+        let answer = read_probabilities(&ai, &stores, media, Some(95), Some(105)).unwrap();
         assert_eq!(answer["method"], "classic");
-        assert_eq!((answer["media"].clone(), answer["from"].clone()), (json!("m1"), json!(95)));
+        assert_eq!(
+            (answer["media"].clone(), answer["from"].clone()),
+            (json!("m1"), json!(95))
+        );
         assert_eq!(answer["done"], json!([[95, 104]]));
-        let bytes = STANDARD
-            .decode(answer["values"].as_str().unwrap())
-            .unwrap();
+        let bytes = STANDARD.decode(answer["values"].as_str().unwrap()).unwrap();
         let values: Vec<f32> = bytes
             .as_chunks::<4>()
             .0
@@ -1920,6 +2086,15 @@ mod tests {
         // Beyond the media, nothing is answered.
         let tail = read_probabilities(&ai, &stores, media, Some(240), Some(9999)).unwrap();
         assert_eq!(tail["done"], json!([[240, 249]]));
+        let past = read_probabilities(&ai, &stores, media, Some(400), None).unwrap();
+        assert_eq!(
+            (
+                past["from"].clone(),
+                past["values"].clone(),
+                past["done"].clone()
+            ),
+            (json!(250), json!(""), json!([]))
+        );
     }
 
     #[test]
@@ -1929,7 +2104,12 @@ mod tests {
             (classic::WIDTH, classic::HEIGHT)
         );
         assert_eq!((MODEL_WIDTH * MODEL_HEIGHT * 3) as usize, MODEL_BYTES);
-        let grey = bytes_of(&vec![[0.5, 0.0, 1.0]; MODEL_BYTES / 3]);
-        assert_eq!(grey[..3], [128, 0, 255]);
+        assert_eq!(
+            Ok(CONTEXT),
+            i64::try_from((transnet::WINDOW - transnet::STEP) / 2)
+        );
+        // The first pixel made bytes, those of no pixel left black.
+        let bytes = bytes_of(&[[0.5, 0.0, 1.0]]);
+        assert_eq!(bytes[..6], [128, 0, 255, 0, 0, 0]);
     }
 }

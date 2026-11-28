@@ -28,6 +28,12 @@
 //!   A pattern lost is followed no further that way, and the frames beyond keep what they had.
 //!   The list of patterns of the node is set whole by `set_fusion_node`, each pattern that is
 //!   not followed, and each other setting, as the project has it.
+//! - **IntelliTrack** (`intelli`, the video spec §14.6): each frame, IntelliTrack's model says
+//!   where each pattern is (given where it was found at the frame before, or where the model last
+//!   put it), and each pattern that it sees is looked for there, its search area centred on that
+//!   point (`PatternTracker::step_near`); one that it says is hidden, or a frame that it says
+//!   nothing of, is looked for as without it. Its model and pictures are a window's (`intelli`
+//!   of the module above).
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,15 +42,20 @@ use std::time::Instant;
 
 use columbina_model::fusion::{Composition, NodeKind, Pattern, Tracker};
 use columbina_model::{Media, Project};
-use columbina_track::{Direction, Luma, PatternOptions, PatternTracker, Point, TrackError};
+use columbina_track::{Coarse, Direction, Luma, PatternOptions, PatternTracker, Point, TrackError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
+use super::intelli::{blind_end, failed_end, Aid, Sight};
 use super::{
     clip_of, commit_interval, end_of, on_source, picture_of, reason_of, refused, shown_frames,
     Frames, Shown, COMMIT_EVERY,
 };
+
+/// Where IntelliTrack's model puts the patterns at a frame, given where they were: what
+/// [`follow`] asks of a track of IntelliTrack.
+type CoarseOf<'a> = dyn FnMut(i64, &[[f64; 2]]) -> Option<Vec<Coarse>> + 'a;
 use crate::rpc::{self, Fault};
 use crate::session::{Kind, OwnedGesture, State};
 use crate::tracking::analysis_size;
@@ -65,6 +76,9 @@ pub(super) struct Aim {
     node: String,
     #[serde(default)]
     trackers: Option<Vec<usize>>,
+    /// Whether the patterns are followed where IntelliTrack's model puts them.
+    #[serde(default)]
+    intelli: bool,
 }
 
 /// A track of a Tracker, as `track.start` asks for it, but for the revision that it was asked
@@ -76,6 +90,13 @@ pub(super) struct Start {
     pub(super) frame: i64,
     /// Which way, on the timeline.
     pub(super) direction: Direction,
+}
+
+impl Start {
+    /// Whether it asks for IntelliTrack.
+    pub(super) fn asks_intelli(&self) -> bool {
+        self.aim.intelli
+    }
 }
 
 /// What a track of a Tracker reads and where it writes, fixed when it starts.
@@ -103,6 +124,9 @@ pub(super) struct Plan {
     starts: Vec<[f64; 2]>,
     /// Each, as it is followed, in samples of the frames read.
     patterns: Vec<columbina_track::Pattern>,
+    /// Of IntelliTrack, what its model is made with: given as the track is asked, none without
+    /// it.
+    pub(super) intelli: Option<Aid>,
 }
 
 /// The plan of the track `job` of the connection `owner` of `kind` that `request` asks for, of
@@ -157,6 +181,7 @@ pub(super) fn plan(
         patterns: sought(&tracker.trackers, &followed, &starts, size),
         followed,
         starts,
+        intelli: None,
     })
 }
 
@@ -420,12 +445,18 @@ impl Found {
 /// direction says, into `found`; `step` hears of each frame as it is done, with what was found
 /// so far. Stop is looked at between frames; a way ends where every pattern is lost.
 ///
+/// With `coarse` (IntelliTrack's model), it is asked first at the frame that each way starts
+/// from, with the patterns there, then at each frame of the way, with where each was found at the
+/// frame before (or, where it was not, where the model last put it); each pattern that it sees at
+/// a frame is looked for about where it puts it (`PatternTracker::step_near`).
+///
 /// # Errors
 /// [`TrackError::MissingFrame`] where `read` has no frame, which is so once Stop is set too.
 fn follow(
     plan: &Plan,
     found: &mut Found,
     read: &mut dyn FnMut(i64) -> Option<Luma>,
+    mut coarse: Option<&mut CoarseOf<'_>>,
     stop: &AtomicBool,
     each_frame: &mut dyn FnMut(i64, &Found),
 ) -> Result<(), TrackError> {
@@ -442,6 +473,13 @@ fn follow(
         let mut tracker =
             PatternTracker::new(&at_start, &plan.patterns, PatternOptions::default())?;
         found.begin(plan.start, &plan.starts, tracker.points());
+        // Where each pattern is thought to be: where it was found, or where the model last put it.
+        let mut thought: Vec<Point> = plan.patterns.iter().map(|pattern| pattern.at).collect();
+        if let Some(ask) = coarse.as_deref_mut() {
+            // The model starts from the patterns where the way starts: what it says there is not
+            // used.
+            let _ = ask(plan.start, &thought);
+        }
         let mut frame = plan.start;
         let mut done = 0;
         while frame != end && most.is_none_or(|m| done < m) && found.following.contains(&true) {
@@ -450,13 +488,36 @@ fn follow(
             }
             frame += way;
             let luma = read(frame).ok_or(TrackError::MissingFrame(frame))?;
-            let points = tracker.step_owned(luma)?;
+            let told = coarse
+                .as_deref_mut()
+                .and_then(|ask| ask(frame, &thought))
+                .filter(|told| told.len() == thought.len());
+            let points = if let Some(told) = &told {
+                tracker.step_near(luma, &seen(told))?
+            } else {
+                tracker.step_owned(luma)?
+            };
+            for (at, point) in points.iter().enumerate() {
+                match (point, &told) {
+                    (Some(point), _) => thought[at] = *point,
+                    (None, Some(told)) => thought[at] = told[at].at,
+                    (None, None) => {}
+                }
+            }
             done += 1;
             found.found(frame, points, plan.size);
             each_frame(frame, found);
         }
     }
     Ok(())
+}
+
+/// The points near which each pattern is looked for, of what IntelliTrack's model says: where it
+/// puts each that it sees, and none for each that it says is hidden.
+fn seen(told: &[Coarse]) -> Vec<Option<Point>> {
+    told.iter()
+        .map(|coarse| (!coarse.occluded).then_some(coarse.at))
+        .collect()
 }
 
 /// Track `plan` with `gesture` until it ends or `stop` is set: what a track of a Tracker does

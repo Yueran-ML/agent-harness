@@ -329,8 +329,8 @@ impl Tracker {
 
 /// The track numbered `number` of `faces` (in order of frame), as the library keeps it: its
 /// samples; the best of them, the face of the highest quality (the first of equals), which the
-/// page shows; and its embedding, the mean of those of its [`BEST`] best faces, L2-normalised
-/// (none of no faces). It is nobody's yet.
+/// page shows; and its embedding, the mean of those of its [`BEST`] best faces that have one,
+/// L2-normalised (none where none has one). It is nobody's yet.
 #[must_use]
 pub fn track_of(number: u32, faces: &[Found]) -> FaceTrack {
     let mut order: Vec<usize> = (0..faces.len()).collect();
@@ -342,9 +342,9 @@ pub fn track_of(number: u32, faces: &[Found]) -> FaceTrack {
     });
     let chosen: Vec<&[f32]> = order
         .iter()
-        .take(BEST)
         .map(|&index| faces[index].embedding.as_slice())
         .filter(|embedding| !embedding.is_empty())
+        .take(BEST)
         .collect();
     FaceTrack {
         track: number,

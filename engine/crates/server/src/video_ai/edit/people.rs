@@ -40,7 +40,9 @@ use columbina_infer::models::letterbox::Border;
 use columbina_infer::models::region::sface;
 use columbina_infer::models::region::yunet::{self, Face};
 use columbina_infer::{Cancel, InferError, Input, Output, Runtime};
-use columbina_model::people::{FaceSample, FaceTrack, Faces, MediaFaces, Person};
+use columbina_model::people::{
+    FaceSample, FaceTrack, Faces, MediaFaces, Person, FACES_MODEL, FACES_VERSION, LONGEST_NAME,
+};
 use columbina_model::time::Rate;
 use columbina_model::{Id, Media, Project};
 use columbina_pixels::{Digest, Plane, Store};
@@ -58,13 +60,7 @@ use crate::video_ai::media_io::{Frames, FramesWant};
 use crate::video_ai::store::{analyses, SeriesId};
 use crate::video_ai::VideoParts;
 
-/// The models that the face library is made by, with their versions (spec §5.3).
-const MODEL: &str = "yunet/1+sface/1";
-
-/// The version of the face library that is read and written.
-const VERSION: u32 = 1;
-
-/// The kind of the face library.
+/// The kind of the face library, as its JSON says it (spec §5.3).
 const KIND: &str = "faces";
 
 /// A file of a model of the registry.
@@ -101,9 +97,6 @@ const MOST_FACE_SIZE: u32 = 256;
 /// How much larger than the longer side of a face's box the square of `people.face` is.
 const FACE_SCALE: f32 = 1.3;
 
-/// The most characters of the name of a person.
-const LONGEST_NAME: usize = 100;
-
 /// The stage of the job while the faces are found.
 const RUNNING: &str = "running_model";
 
@@ -128,8 +121,9 @@ type Detect<'a> = &'a dyn Fn(&Plane<[f32; 3]>) -> Result<Vec<Face>, InferError>;
 /// `SFace`'s (`sface::embedding`), or a fake in the tests.
 type Embed<'a> = &'a dyn Fn(&Plane<[f32; 3]>, &[[f32; 2]; 5]) -> Result<Vec<f32>, InferError>;
 
-/// What opens the pictures of a media for the job: `media_io::Frames`, or a fake in the tests.
-type Open<'a> = &'a mut dyn FnMut(&Media) -> Result<Box<dyn Pictures>, JobFailure>;
+/// What opens the pictures of a media of a project for the job: `media_io::Frames`, or a fake in
+/// the tests.
+type Open<'a> = &'a mut dyn FnMut(&Project, &Media) -> Result<Box<dyn Pictures>, JobFailure>;
 
 /// What a commit of people checks of the project as it then is (spec §7.5).
 type Check = Box<dyn Fn(&Project) -> bool + Send>;
@@ -173,7 +167,7 @@ pub fn series_ids(
 }
 
 /// The fields of the job `people`.
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Asked {
     /// `people`, which the queue ran it by.
@@ -183,29 +177,38 @@ struct Asked {
     media: Vec<Id>,
 }
 
-/// Run the job `people {media}` (spec §13.2): find the faces of each media asked, track them,
-/// give the tracks of the project to its people, and commit what that changes as one step.
+/// The fields of the job of `params`.
 ///
 /// # Errors
-/// `job_fields` where its fields are not the kind's; `no_media` where it names no media, one
-/// that is not there or one without a picture; `model` at once where `YuNet` or `SFace` is not
-/// installed (`{"model": id}`), or where a run of one fails; `failed` where a media cannot be
-/// read or the library cannot be written; `cancelled`; `stale` where a media whose faces were
-/// found is no longer of the file that they were found in.
-pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutcome, JobFailure> {
-    let asked = Asked::deserialize(params).map_err(|error| {
+/// `job_fields` where they are not `{"media": [ids]}`.
+fn asked_of(params: &Value) -> Result<Asked, JobFailure> {
+    Asked::deserialize(params).map_err(|error| {
         JobFailure::new(
             "job_fields",
             format!("the job people takes {{\"media\": [ids]}}: {error}"),
         )
-    })?;
-    let parts = Arc::clone(&context.parts);
-    let read = parts.state.blocking_lock().snapshot();
-    let asked_media = chosen(&read, &asked.media)?;
-    ready(&parts.ai)?;
+    })
+}
+
+/// Run the job `people {media}` (spec §13.2): find the faces of each media asked, track them,
+/// give the tracks of the project to its people, and commit what that changes as one step.
+///
+/// # Errors
+/// `failed` of a job that no client asked, which the engine never asks (research Q5); `model` at
+/// once where `YuNet` or `SFace` is not installed (`{"model": id}`), and where a run of one
+/// fails; and those of [`job`].
+pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutcome, JobFailure> {
+    if context.asker.is_none() {
+        return Err(JobFailure::new(
+            "failed",
+            "the faces of media are analysed only when a client asks for it",
+        ));
+    }
+    let ai = Arc::clone(&context.parts.ai);
+    ready(&ai)?;
     let cancel = context.cancel.clone();
-    let detector = run_of(&parts.ai, YUNET, &cancel);
-    let embedder = run_of(&parts.ai, SFACE, &cancel);
+    let detector = run_of(&ai, YUNET, &cancel);
+    let embedder = run_of(&ai, SFACE, &cancel);
     let detect = |picture: &Plane<[f32; 3]>| yunet::detect(picture, faces::LOW, &detector);
     let embed = |picture: &Plane<[f32; 3]>, points: &[[f32; 2]; 5]| {
         sface::embedding(picture, points, &embedder)
@@ -216,14 +219,37 @@ pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutco
         embedder: SFACE.id,
         embed: &embed,
     };
-    let mut open = |media: &Media| -> Result<Box<dyn Pictures>, JobFailure> {
-        let frames = Frames::open(&read, media, frames_wanted())
+    let mut open = |project: &Project, media: &Media| -> Result<Box<dyn Pictures>, JobFailure> {
+        let frames = Frames::open(project, media, frames_wanted())
             .map_err(|fault| JobFailure::new("failed", fault.message))?;
         Ok(Box::new(frames))
     };
+    job(context, params, &mut open, &models)
+}
+
+/// The job `people` once its models are reached through `models` and the pictures of a media are
+/// opened by `open` (what the tests give fakes of): the media asked chosen from the project as it
+/// is, their faces found ([`analyse`]), and what that changes worked out on the project as it is
+/// once they are found ([`outcome_of`]).
+///
+/// # Errors
+/// `job_fields` where its fields are not the kind's; `no_media` where it names no media, one
+/// that is not there or one without a picture; `model` where a run of a model fails (`{"model":
+/// id}`); `failed` where a media cannot be read or the library cannot be written; `cancelled`;
+/// `stale` where a media whose faces were found is no longer of the file that they were found in.
+fn job(
+    context: &mut VideoJobContext<'_>,
+    params: &Value,
+    open: Open<'_>,
+    models: &Models<'_>,
+) -> Result<JobOutcome, JobFailure> {
+    let asked = asked_of(params)?;
+    let parts = Arc::clone(&context.parts);
+    let read = parts.state.blocking_lock().snapshot();
+    let media = chosen(&read, &asked.media)?;
     let analysed = {
         let mut steps = Steps::new(&mut *context.progress, &context.cancel);
-        analyse(&asked_media, &mut open, &models, &mut steps)?
+        analyse(&read, &media, open, models, &mut steps)?
     };
     (context.progress)(Progress {
         stage: COMMITTING,
@@ -232,13 +258,29 @@ pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutco
         eta: None,
     });
     let project = parts.state.blocking_lock().snapshot();
+    outcome_of(&parts.pixels, &project, analysed)
+}
+
+/// What the job commits of the faces `analysed` on `project` (spec §7.5): the face library made of
+/// them and of the one that the project names ([`made_of`]), put in `pixels`; the changes that
+/// name it and the people ([`changes_of`]); what the commit checks of the project as it then is
+/// ([`unchanged`]); and what the job tells it made ([`result_of`]).
+///
+/// # Errors
+/// `stale` where no media of `project` is of a file whose faces were found any more; `failed`
+/// where the library cannot be written.
+fn outcome_of(
+    pixels: &Store,
+    project: &Project,
+    analysed: Vec<MediaFaces>,
+) -> Result<JobOutcome, JobFailure> {
     let digests: Vec<String> = analysed.iter().map(|entry| entry.media.clone()).collect();
-    let made = made_of(&project, library_of(&parts.pixels, &project), analysed)?;
-    let digest = analyses::put(&parts.pixels, &made.faces)
+    let made = made_of(project, library_of(pixels, project), analysed)?;
+    let digest = analyses::put(pixels, &made.faces)
         .map_err(|fault| JobFailure::new("failed", fault.message))?;
     Ok(JobOutcome {
-        changes: changes_of(&made, Some(&digest)),
-        check: unchanged(&project, &made, &digests),
+        changes: changes_of(&made, &digest),
+        check: unchanged(project, &made, &digests),
         result: result_of(&made, &digests),
         unrecorded: false,
     })
@@ -441,8 +483,8 @@ fn samples_about(media: &Media) -> usize {
 }
 
 /// The source frames read of media of `frames` frames at `rate`: [`PER_SECOND`] a second, the
-/// frame nearest to each time from 0, each once; frame 0 alone of media of one frame or of
-/// none told.
+/// frame nearest to each time from 0 (a half rounded up), each once; frame 0 alone of media of
+/// one frame or of none told.
 fn sample_frames(frames: i64, rate: Rate) -> Vec<i64> {
     if frames <= 1 {
         return vec![0];
@@ -451,24 +493,26 @@ fn sample_frames(frames: i64, rate: Rate) -> Vec<i64> {
     let den = i64::from(rate.den.max(1));
     let per = i64::from(PER_SECOND);
     let mut sampled: Vec<i64> = Vec::new();
-    for sample in 0_i64.. {
+    let mut sample = 0_i64;
+    loop {
         let frame = (2 * sample * num + per * den) / (2 * per * den);
         if frame >= frames {
-            break;
+            return sampled;
         }
         if sampled.last().is_none_or(|&last| frame > last) {
             sampled.push(frame);
         }
+        sample += 1;
     }
-    sampled
 }
 
-/// The faces of each media of `chosen`, read through what `open` gives of it and run through
-/// `models`: its tracks, by the identity of its file, at the rate of its pictures.
+/// The faces of each media of `chosen` (of `project`), read through what `open` gives of it and
+/// run through `models`: its tracks, by the identity of its file, at the rate of its pictures.
 ///
 /// # Errors
 /// What opening a media, a run of a model or cancelling fails with.
 fn analyse(
+    project: &Project,
     chosen: &[&Media],
     open: Open<'_>,
     models: &Models<'_>,
@@ -482,7 +526,7 @@ fn analyse(
     let mut analysed = Vec::with_capacity(chosen.len());
     for &media in chosen {
         steps.check()?;
-        let mut pictures = open(media)?;
+        let mut pictures = open(project, media)?;
         let frames = sample_frames(pictures.frames(), pictures.rate());
         let tracks = tracks_of(&mut *pictures, &frames, models, steps)?;
         analysed.push(MediaFaces {
@@ -495,7 +539,8 @@ fn analyse(
 }
 
 /// The tracks of the faces of the pictures of `frames`, read through `pictures`: a picture that
-/// cannot be read is one in which no face is found.
+/// cannot be read is one in which no face is found, and counts as a sample that every track
+/// missed.
 ///
 /// # Errors
 /// What a run of a model or cancelling fails with.
@@ -516,8 +561,8 @@ fn tracks_of(
     Ok(tracker.finish())
 }
 
-/// The faces of `picture`, source frame `frame`, that score at least `faces::LOW`, each with its
-/// embedding and its quality.
+/// The faces of `picture`, source frame `frame`, that score at least `faces::LOW` (the second
+/// stage of the tracks' association takes them), each with its embedding and its quality.
 ///
 /// # Errors
 /// What a run of the detector or of the embedder fails with (`model` and its id, or `cancelled`).
@@ -526,8 +571,7 @@ fn faces_in(
     frame: i64,
     models: &Models<'_>,
 ) -> Result<Vec<Found>, JobFailure> {
-    let detected =
-        (models.detect)(picture).map_err(|error| failure_of(models.detector, &error))?;
+    let detected = (models.detect)(picture).map_err(|error| failure_of(models.detector, &error))?;
     let mut found = Vec::with_capacity(detected.len());
     for face in detected.iter().filter(|face| face.score >= faces::LOW) {
         let points = in_pixels(face.points, picture);
@@ -573,8 +617,9 @@ fn found_of(
 }
 
 /// The luma of the square about the box `rect` (the picture's pixels: x, y, width, height),
-/// sampled at `faces::CROP` × `faces::CROP`, what lies off the picture its edge: what `SFace`
-/// is shown of a face, near enough to measure its sharpness by. None of a box of no size.
+/// sampled at `faces::CROP` × `faces::CROP` as `SFace` is shown a face, what lies off the
+/// picture its edge (so that a face at the edge of the picture is not made sharp by a border).
+/// None of a box of no size.
 fn luma_crop(picture: &Plane<[f32; 3]>, rect: [f32; 4]) -> Vec<f32> {
     let crop = Crop::around(rect, 1.0, 0.0);
     if !crop.is_usable() || picture.width == 0 || picture.height == 0 {
@@ -588,19 +633,12 @@ fn luma_crop(picture: &Plane<[f32; 3]>, rect: [f32; 4]) -> Vec<f32> {
 }
 
 /// The face library of `project` where it names one that can be read; none where it names none.
-/// One that cannot be read, or that is of another version, is told in the log and taken for
-/// none, so that the faces can be analysed again.
+/// One that cannot be read, or that is of another kind or version, is told in the log and taken
+/// for none, so that the faces can be analysed again.
 fn library_of(pixels: &Store, project: &Project) -> Option<Faces> {
     let digest = project.ai.faces.as_deref()?;
-    match analyses::get::<Faces>(pixels, digest) {
-        Ok(faces) if faces.version == VERSION => Some(faces),
-        Ok(faces) => {
-            log(
-                "people_library",
-                &json!({"digest": digest, "version": faces.version}),
-            );
-            None
-        }
+    match analyses::get_of::<Faces>(pixels, digest, KIND, FACES_VERSION) {
+        Ok(faces) => Some(faces),
         Err(fault) => {
             log(
                 "people_library",
@@ -614,9 +652,9 @@ fn library_of(pixels: &Store, project: &Project) -> Option<Faces> {
 /// A face library of no faces yet.
 fn empty_library() -> Faces {
     Faces {
-        version: VERSION,
+        version: FACES_VERSION,
         kind: KIND.to_owned(),
-        model: MODEL.to_owned(),
+        model: FACES_MODEL.to_owned(),
         media: Vec::new(),
         people: Vec::new(),
     }
@@ -644,7 +682,7 @@ fn made_of(
     analysed: Vec<MediaFaces>,
 ) -> Result<Made, JobFailure> {
     let mut faces = library.unwrap_or_else(empty_library);
-    MODEL.clone_into(&mut faces.model);
+    FACES_MODEL.clone_into(&mut faces.model);
     for mut entry in analysed {
         if !project
             .media
@@ -696,10 +734,11 @@ fn named_changes(project: &Project, faces: &Faces, people: &[Person]) -> Vec<(Id
         .collect()
 }
 
-/// The changes of a commit of people, as the wire writes them: the people and the library
-/// (`digest`, none for no library) first, so that a person that media comes to name is there,
-/// then the named people of each media.
-fn changes_of(made: &Made, digest: Option<&str>) -> Vec<Value> {
+/// The changes of a commit of people, as the wire writes them: the people and the library named
+/// by `digest` first, so that a person that media comes to name is there (and a named person is
+/// never let go, so that none that media names leaves the list), then the named people of each
+/// media.
+fn changes_of(made: &Made, digest: &str) -> Vec<Value> {
     let mut changes = vec![json!({
         "op": "set_project_ai",
         "people": made.people,
@@ -837,7 +876,7 @@ pub async fn call(
     Ok(answer(connection, id, &result))
 }
 
-/// Answer the request `id` with `result`.
+/// Answer the request `id` with `result`, after what was told of the change that it made.
 fn answer(connection: &Connection, id: &RawValue, result: &Value) -> Reply {
     match connection.queue(rpc::result_line(id, result)) {
         Ok(()) => Reply::Queued,
@@ -859,7 +898,8 @@ fn refused(reason: &str, message: impl Into<String>) -> Fault {
     Fault::params(message).with_data(json!({ "reason": reason }))
 }
 
-/// The refusal of a change worked out on a project that changed before it was applied.
+/// The refusal of a change worked out on a project whose people or faces changed before it was
+/// applied (`-32001` `stale`).
 fn stale() -> Fault {
     Fault::new(
         rpc::REFUSED,
@@ -905,7 +945,8 @@ impl Listed<'_> {
     }
 
     /// The track as `people.list` tells it: `{"media", "track", "frame", "rect", "manual"}`, the
-    /// frame and the box those of its best sample.
+    /// frame and the box those of its best sample: what `people.face` and `people.assign` are
+    /// asked of it.
     fn json(&self) -> Value {
         let (frame, rect) = self
             .best()
@@ -944,7 +985,8 @@ fn listed_tracks<'a>(project: &'a Project, faces: &'a Faces) -> Vec<Listed<'a>> 
 }
 
 /// What `people.list` answers of `project` and its face library (spec §13.2): each person of the
-/// project in its order, and the tracks of nobody (Other People).
+/// project in its order; how many tracks are of nobody (`unassigned`); and those tracks
+/// (`others`, the faces of Other People, which the page shows and gives to people).
 fn listed(project: &Project, faces: Option<&Faces>) -> Value {
     let tracks = faces.map_or_else(Vec::new, |faces| listed_tracks(project, faces));
     let people: Vec<Value> = project
@@ -953,17 +995,19 @@ fn listed(project: &Project, faces: Option<&Faces>) -> Value {
         .iter()
         .map(|person| person_listed(project, &tracks, person))
         .collect();
-    let unassigned: Vec<Value> = tracks
+    let others: Vec<Value> = tracks
         .iter()
         .filter(|listed| listed.track.person.is_none())
         .map(Listed::json)
         .collect();
-    json!({"people": people, "unassigned": unassigned})
+    let unassigned = others.len();
+    json!({"people": people, "unassigned": unassigned, "others": others})
 }
 
 /// `person` as `people.list` tells it: its id, name and role; the media whose files hold a track
-/// of it, in the project's order; how many tracks are its; its face (the best sample of its
-/// longest track, the first of equals; null where it has none); and each of its tracks.
+/// of it, in the project's order; how many tracks are its; its face (`sample`: the best sample of
+/// its longest track, the first of equals; left out where it has none); and each of its tracks
+/// (`faces`).
 fn person_listed(project: &Project, tracks: &[Listed<'_>], person: &Person) -> Value {
     let own: Vec<&Listed<'_>> = tracks
         .iter()
@@ -976,21 +1020,24 @@ fn person_listed(project: &Project, tracks: &[Listed<'_>], person: &Person) -> V
         .filter(|media| digests.contains(media.identity.digest.as_str()))
         .map(|media| media.id.as_str())
         .collect();
-    let sample = own
-        .iter()
-        .rev()
-        .max_by_key(|listed| listed.track.samples.len())
-        .and_then(|listed| listed.sample());
     let faces: Vec<Value> = own.iter().map(|&listed| listed.json()).collect();
-    json!({
+    let mut told = json!({
         "id": person.id,
         "name": person.name,
         "role": person.role,
         "media": media,
         "tracks": own.len(),
-        "sample": sample,
         "faces": faces,
-    })
+    });
+    let sample = own
+        .iter()
+        .rev()
+        .max_by_key(|listed| listed.track.samples.len())
+        .and_then(|listed| listed.sample());
+    if let Some(sample) = sample {
+        told["sample"] = sample;
+    }
+    told
 }
 
 /// The params of `people.face`.
@@ -1042,7 +1089,9 @@ fn face_size(size: Option<u32>) -> Result<u32, Fault> {
         Some(size) if (1..=MOST_FACE_SIZE).contains(&size) => Ok(size),
         Some(size) => Err(refused(
             "size",
-            format!("the side of the picture of a face is 1 to {MOST_FACE_SIZE} pixels, not {size}"),
+            format!(
+                "the side of the picture of a face is 1 to {MOST_FACE_SIZE} pixels, not {size}"
+            ),
         )),
     }
 }
@@ -1190,8 +1239,12 @@ fn assignee_of(person: &Value) -> Result<Assignee, Fault> {
         Value::Null => Ok(Assignee::Untag),
         Value::String(id) => Ok(Assignee::Person(id.clone())),
         Value::Object(_) => {
-            let asked = NewPerson::deserialize(person)
-                .map_err(|error| refused("person", format!("a new person is {{\"new\": {{\"name\": \"Ada\"}}}}: {error}")))?;
+            let asked = NewPerson::deserialize(person).map_err(|error| {
+                refused(
+                    "person",
+                    format!("a new person is {{\"new\": {{\"name\": \"Ada\"}}}}: {error}"),
+                )
+            })?;
             if asked.new.name.chars().count() > LONGEST_NAME {
                 return Err(refused(
                     "person",
@@ -1234,14 +1287,28 @@ async fn assign(engine: &Engine, kind: Kind, params: Option<&RawValue>) -> Resul
         let check = unchanged(&project, &made, &[]);
         let digest = analyses::put(&pixels, &made.faces)?;
         let mut locked = state.blocking_lock();
-        if !check(locked.snapshot().as_ref()) {
+        held_at(&locked, asked.revision)?;
+        let now = locked.snapshot();
+        if !check(now.as_ref()) {
             return Err(stale());
         }
-        let revision = applied(&mut locked, kind, changes_of(&made, Some(&digest)))?;
+        let revision = applied(&mut locked, kind, changes_of(&made, &digest))?;
         drop(locked);
         Ok(json!({"revision": revision, "person": person}))
     })
     .await
+}
+
+/// Nothing where `revision`, if given, is the revision that `state` is at.
+///
+/// # Errors
+/// `-32001` `stale_revision` where it is at another.
+fn held_at(state: &State, revision: Option<u64>) -> Result<(), Fault> {
+    let now = state.revision();
+    match revision {
+        Some(expected) if expected != now => Err(session::stale_revision(expected, now)),
+        _ => Ok(()),
+    }
 }
 
 /// The project as a request begins, where `revision`, if given, is its revision.
@@ -1250,10 +1317,7 @@ async fn assign(engine: &Engine, kind: Kind, params: Option<&RawValue>) -> Resul
 /// `-32001` `stale_revision` where it is at another.
 fn begun(state: &Mutex<State>, revision: Option<u64>) -> Result<Arc<Project>, Fault> {
     let state = state.blocking_lock();
-    let now = state.revision();
-    if let Some(expected) = revision.filter(|expected| *expected != now) {
-        return Err(session::stale_revision(expected, now));
-    }
+    held_at(&state, revision)?;
     Ok(state.snapshot())
 }
 
@@ -1372,13 +1436,10 @@ async fn reset(engine: &Engine, kind: Kind, params: Option<&RawValue>) -> Result
         ResetAsked::default()
     };
     let mut state = engine.state.lock().await;
-    let now = state.revision();
-    if let Some(expected) = asked.revision.filter(|expected| *expected != now) {
-        return Err(session::stale_revision(expected, now));
-    }
+    held_at(&state, asked.revision)?;
     let changes = reset_changes(&state.snapshot());
     if changes.is_empty() {
-        return Ok(json!({ "revision": now }));
+        return Ok(json!({ "revision": state.revision() }));
     }
     let revision = applied(&mut state, kind, changes)?;
     drop(state);

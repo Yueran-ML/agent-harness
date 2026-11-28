@@ -233,6 +233,33 @@ fn a_track_shows_its_best_face_and_is_known_by_the_mean_of_its_five_best() {
 }
 
 #[test]
+fn a_best_face_without_an_embedding_is_passed_over_for_the_next_best() {
+    let faces: Vec<Found> = [(0.9, Vec::new()), (0.8, axis(2)), (0.1, axis(3))]
+        .into_iter()
+        .zip(0_i64..)
+        .map(|((quality, embedding), frame)| Found {
+            quality,
+            embedding,
+            ..face(frame, [0.2, 0.2, 0.3, 0.3], 0.9)
+        })
+        .collect();
+    let track = track_of(0, &faces);
+    assert_eq!(track.best, 0);
+    assert!(close(
+        &track.embedding,
+        &between(2, 3, std::f32::consts::FRAC_PI_4)
+    ));
+    let none = track_of(
+        1,
+        &[face(0, [0.2, 0.2, 0.3, 0.3], 0.9)].map(|found| Found {
+            embedding: Vec::new(),
+            ..found
+        }),
+    );
+    assert_eq!(none.embedding, [] as [f32; 0]);
+}
+
+#[test]
 fn a_crop_of_one_grey_is_not_sharp_and_a_fine_checker_is() {
     let side = CROP;
     let grey = vec![0.5; side * side];

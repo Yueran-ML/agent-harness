@@ -1403,37 +1403,46 @@ mod tests {
     use super::*;
 
     // ---------------------------------------------------------------------------------------------
-    // The bounds of these tests. Those marked GUESS were written without the tests having run;
-    // those marked BRIEF are the ones that the brief of the pass names.
+    // The bounds of these tests. Those marked BRIEF are the ones that the brief of the pass names.
+    // Those marked MEASURED were guesses until the first run of the tests (2026-11-28; those of
+    // the card on a card through DX12), which gave what each says; each is kept, or set from what
+    // it gave with a margin where the guess was too loose to tell a solve that converges from one
+    // that does not.
     // ---------------------------------------------------------------------------------------------
 
-    /// How far a linear function filled into a hole may be from itself after `CYCLES`. BRIEF.
+    /// How far a linear function filled into a hole may be from itself after `CYCLES`. BRIEF (the
+    /// first run: 1.8e-7).
     const LINEAR: f32 = 1e-4;
 
     /// How far a linear function may begin from itself at the unknown samples of a ring, whose
-    /// rows and columns all meet known samples on both sides. GUESS (the rounding of floats).
+    /// rows and columns all meet known samples on both sides: the rounding of floats. MEASURED
+    /// (1.2e-7), kept.
     const BEGUN: f32 = 1e-5;
 
     /// How far a hole whose boundary is of one colour may be from that colour after `CYCLES`.
-    /// GUESS.
+    /// MEASURED (0, to the bit), kept for the rounding of floats.
     const ONE_COLOUR: f32 = 1e-5;
 
-    /// What each of the first four cycles leaves of the error at most. GUESS.
+    /// What each of the first four cycles leaves of the error at most. MEASURED (0.036, 0.076,
+    /// 0.091 and 0.091), kept.
     const EACH_CYCLE: f32 = 0.5;
 
-    /// What `CYCLES` leave of the error at most. GUESS.
-    const AFTER_CYCLES: f32 = 1e-2;
+    /// What `CYCLES` leave of the error at most. MEASURED (3.8e-7: 1.8e-7 of 0.47, the rounding of
+    /// floats), set at some twenty-five times that; the guess was 1e-2.
+    const AFTER_CYCLES: f32 = 1e-5;
 
     /// What `CYCLES` leave of the error at most where lone known samples hold the unknown ones,
-    /// and how far beyond the known values the solved ones may lie. GUESS.
-    const LONE: f32 = 0.1;
+    /// and how far beyond the known values the solved ones may lie. MEASURED (7.7e-6, and none
+    /// beyond): the first set at some thirteen times that (the guess was 0.1), the second kept.
+    const LONE: f32 = 1e-4;
     const BEYOND: f32 = 1e-4;
 
-    /// How far the card's values may be from the processor's after `CYCLES`. BRIEF.
+    /// How far the card's values may be from the processor's after `CYCLES`. BRIEF (the first
+    /// run: 1.7e-6 on the problem of seven levels, 0 on the one of one level).
     const CARD: f32 = 1e-3;
 
     /// How far the unknown samples of the problem that the card solves must move from where they
-    /// begin, for the test to say that the card did solve something. GUESS.
+    /// begin, for the test to say that the card did solve something. MEASURED (0.65), kept.
     const MOVED: f32 = 1e-3;
 
     /// A number from 0 to 1, the same for each `seed`: a hash of it.

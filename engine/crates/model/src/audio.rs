@@ -6,8 +6,9 @@
 //!   change of its speed keeps its pitch, and which channels of its media it plays
 //!   ([`ChannelMap`]).
 //! - A track of sound has a format of channels ([`TrackFormat`]), a mute and a solo apart from
-//!   whether it is on, and a strip ([`Strip`]): its trim, Ducker, inserts, Dynamics, equalizer,
-//!   fader, pan, sends, outputs and VCAs; and lanes of automation ([`param::Lane`]).
+//!   whether it is on, and a strip ([`Strip`]): its trim, Ducker, sound by models
+//!   ([`sound_ai`]), inserts, Dynamics, equalizer, fader, pan, sends, outputs and VCAs; and lanes
+//!   of automation ([`param::Lane`]).
 //! - A timeline has buses, VCAs and groups of tracks ([`routing`]), and the settings of its
 //!   meters, its loudness, its solo and its recording of automation ([`TimelineAudio`]).
 //! - A crossfade has a level at each side ([`CrossfadeLevel`]).
@@ -26,6 +27,7 @@ pub mod automation;
 pub mod fx;
 pub mod param;
 pub mod routing;
+pub mod sound_ai;
 
 use serde::{Deserialize, Serialize};
 
@@ -151,8 +153,14 @@ pub struct Strip {
     pub trim_db: f64,
     /// Whether its polarity is turned over.
     pub invert: bool,
-    /// The Ducker of a track (its one Track FX), or none. A bus has none.
+    /// The Ducker of a track (one of its Track FX), or none. A bus has none.
     pub track_fx: Option<fx::Ducker>,
+    /// The Track FX of models of a track (p. 3937): Voice Isolation, the Dialogue Leveler, the
+    /// Dialogue Separator and the Music Remixer, done to each of its clips under what the clip
+    /// sets of its own ([`sound_ai::in_force`]); or none. A bus has none. It is written only
+    /// where it is set, and has no lane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound_ai: Option<sound_ai::SoundAi>,
     /// The order of its inserts, Dynamics and equalizer: each once.
     pub order: Vec<Stage>,
     /// Its inserts, at most [`routing::MOST_INSERTS`], in order.
@@ -181,6 +189,7 @@ impl Default for Strip {
             trim_db: 0.0,
             invert: false,
             track_fx: None,
+            sound_ai: None,
             order: first_order(),
             inserts: vec![],
             inserts_on: true,
@@ -228,7 +237,7 @@ impl Strip {
     /// # Errors
     /// Its order is not one of its three stages each once (`order`); it has too many inserts,
     /// sends or outputs; it outputs twice to one bus (`outputs`); it is of a bus and has a
-    /// Ducker (`track_fx`); or a setting is out of its range.
+    /// Ducker (`track_fx`) or sound by models (`sound_ai`); or a setting is out of its range.
     pub fn check(&self, bus: bool) -> Result<(), OpError> {
         if !within(self.trim_db, -20.0, 20.0) {
             return Err(out("trim_db"));
@@ -236,6 +245,11 @@ impl Strip {
         match &self.track_fx {
             Some(_) if bus => return Err(out("track_fx")),
             Some(ducker) => ducker.check()?,
+            None => {}
+        }
+        match &self.sound_ai {
+            Some(_) if bus => return Err(out("sound_ai")),
+            Some(sound) => sound.check()?,
             None => {}
         }
         let mut order = self.order.clone();
@@ -1054,7 +1068,8 @@ pub fn first_buses() -> Vec<Bus> {
 /// a lane of a setting that is on or off. What is neither (a kind, a mode, a source) has none,
 /// nor has a whole number (`eq.<band>.slope`, the semitones of a Pitch), nor what the graph does
 /// not move as a lane would (see [`automation::drop_unwired`]: Effects In, the pan's switch,
-/// Boom, rotation and spread, whether a send is before the fader, the Lookahead of a Ducker). The
+/// Boom, rotation and spread, whether a send is before the fader, the Lookahead of a Ducker), nor
+/// the sound by models (`sound_ai`), which the mix reads as stems made offline. The
 /// engine reads it too, to tell a change of the settings that the graph of the sound
 /// takes as it plays from one that needs another graph (T5).
 #[must_use]
@@ -1071,7 +1086,9 @@ pub(crate) fn settings_of_strip(strip: &Strip) -> serde_json::Value {
     let Some(object) = view.as_object_mut() else {
         return serde_json::Value::Null;
     };
-    for name in ["order", "vcas", "sends", "outputs", "inserts"] {
+    // The sends, outputs and inserts are laid out below by what they are known by; the sound by
+    // models has no lane at all, as the mix reads it as stems made offline.
+    for name in ["order", "vcas", "sends", "outputs", "inserts", "sound_ai"] {
         object.remove(name);
     }
     if let Some(serde_json::Value::Object(eq)) = object.get_mut("eq") {

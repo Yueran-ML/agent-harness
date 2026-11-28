@@ -511,7 +511,11 @@ fn mask(kind: crate::fusion::Kind) -> &'static [Entry] {
         | Kind::DeltaKeyer
         | Kind::Tracker
         | Kind::PlanarTracker
-        | Kind::TextPlus => &[],
+        | Kind::TextPlus
+        | Kind::MagicMask
+        | Kind::DepthMap
+        | Kind::Relight
+        | Kind::ObjectRemoval => &[],
     }
 }
 
@@ -551,7 +555,11 @@ fn filter(kind: crate::fusion::Kind) -> &'static [Entry] {
         | Kind::DeltaKeyer
         | Kind::Tracker
         | Kind::PlanarTracker
-        | Kind::TextPlus => &[],
+        | Kind::TextPlus
+        | Kind::MagicMask
+        | Kind::DepthMap
+        | Kind::Relight
+        | Kind::ObjectRemoval => &[],
     }
 }
 
@@ -616,10 +624,11 @@ fn text_plus() -> &'static [Entry] {
 /// The settings of a node of a composition of a kind that take keys
 /// ([`crate::fusion`]), each named by its path in the `params` of the node: `center.x`. A
 /// `media_in` and a `media_out` have none, and neither has a `tracker` nor a
-/// `planar_tracker`, whose numbers take no keys: their paths are what moves them. A point of
-/// a Polygon is listed with a star for its place in the list of points: `points.*.x`. A
-/// `text_plus` has those of its outline, of its border and of its follower listed whether it
-/// has them or not.
+/// `planar_tracker`, whose numbers take no keys: their paths are what moves them; nor has a node
+/// of models (`magic_mask`, `depth_map`, `relight`, `object_removal`), none of whose settings
+/// takes keys. A point of a Polygon is listed with a star for its place in the list of points:
+/// `points.*.x`. A `text_plus` has those of its outline, of its border and of its follower
+/// listed whether it has them or not.
 #[must_use]
 pub fn fusion(kind: crate::fusion::Kind) -> &'static [Entry] {
     use crate::fusion::bounds as f;
@@ -636,7 +645,14 @@ pub fn fusion(kind: crate::fusion::Kind) -> &'static [Entry] {
         ("angle", f::ANGLE, DegreesCounterclockwise),
     ];
     match kind {
-        Kind::MediaIn | Kind::MediaOut | Kind::Tracker | Kind::PlanarTracker => &[],
+        Kind::MediaIn
+        | Kind::MediaOut
+        | Kind::Tracker
+        | Kind::PlanarTracker
+        | Kind::MagicMask
+        | Kind::DepthMap
+        | Kind::Relight
+        | Kind::ObjectRemoval => &[],
         Kind::Merge => MERGE.get_or_init(|| {
             let mut all = fused(&[
                 ("subtractive_additive", f::SUBTRACTIVE_ADDITIVE, Number),

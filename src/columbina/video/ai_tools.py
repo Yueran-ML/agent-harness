@@ -359,7 +359,9 @@ class _Beats(_Ai):
     media: str = Field(description="Media id.")
     again: bool = Field(default=False, description="Find them anew.")
     offset: int = Field(default=0, ge=0, description="Beats to skip: next.offset.")
-    limit: int | None = Field(default=None, ge=1, le=_BEATS_MOST, description=f"{_BEATS}.")
+    limit: int | None = Field(
+        default=None, ge=1, le=_BEATS_MOST, description=f"Beats of a page, {_BEATS} unless given."
+    )
 
 
 class _Reframe(_OnTimeline):

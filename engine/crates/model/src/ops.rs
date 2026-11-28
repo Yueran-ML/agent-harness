@@ -38,7 +38,7 @@
 //!   The things of each track are then put in order.
 //!
 //! A thing that is added with an id keeps it, unless a thing of its kind holds it already: bins,
-//! media, timelines, photos and albums among those of the project, a track among those of its timeline, and a
+//! smart bins, media, timelines, photos and albums among those of the project, a track among those of its timeline, and a
 //! clip, a transition or a subtitle among all those of the project. Then the operation is
 //! refused. An id of the shape of those that the engine makes, one of the letters `b`, `m`, `t`,
 //! `c`, `x`, `q`, `g`, `n`, `k`, `p`, `l`, `r`, `y` and `f` and a number below [`LARGEST`] written
@@ -6649,6 +6649,10 @@ impl Project {
     /// # Errors
     /// A thing of the project is not as an operation would have made it. The things of the
     /// tracks and the albums may have been put in order by then, and nothing else is changed.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "a line for each kind of thing that is put in order or whose ids the engine makes"
+    )]
     pub fn validate(&mut self) -> Result<(), Invalid> {
         for timeline in &mut self.timelines {
             // Its own to change, once, so that its fields are borrowed apart below.

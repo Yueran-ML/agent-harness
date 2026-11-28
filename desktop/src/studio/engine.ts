@@ -2865,6 +2865,12 @@ export interface RenderProgress {
   light?: RenderLight;
   /** At the end of a film with HDR Vivid metadata: that it was written and read back. */
   vivid?: RenderVividWritten;
+  /**
+   * While the export waits before its first frame (PROTOCOL.md, "Rendering a timeline"): for the files of Super Scale that its range
+   * needs (`super_scale`), then for the stems and envelopes of its sound (`stems`); left out once it writes frames, and of an export
+   * that waits for neither.
+   */
+  stage?: 'super_scale' | 'stems';
 }
 
 /** A channel of a meter, as `audio.meters` gives it (PROTOCOL.md, "Meters, loudness and the analysis of sound"): dB (`null` for silence), and where on the scale, 0 to 1. */

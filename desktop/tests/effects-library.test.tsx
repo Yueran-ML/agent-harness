@@ -74,7 +74,8 @@ describe('the effects library', () => {
     expect(screen.getByRole('region', { name: 'Effects library' })).toBeDefined();
     const items = [...document.querySelectorAll<HTMLElement>('[data-effect]')];
     expect(items.map(item => [item.dataset.effect, item.textContent])).toEqual([
-      ['dissolve', 'Dissolve'], ['dip_black', 'Dip to black'], ['dip_white', 'Dip to white'], ['crossfade', 'Crossfade'], ['title', 'Text'], ['color', 'Solid color'],
+      ['dissolve', 'Dissolve'], ['dip_black', 'Dip to black'], ['dip_white', 'Dip to white'], ['smooth_cut', 'Smooth Cut'], ['crossfade', 'Crossfade'],
+      ['title', 'Text'], ['color', 'Solid color'],
     ]);
     const data: Record<string, string> = {};
     const dataTransfer = { setData: (type: string, value: string) => { data[type] = value; }, effectAllowed: 'none' };

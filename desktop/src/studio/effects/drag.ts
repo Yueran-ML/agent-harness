@@ -1,8 +1,8 @@
 import type { TransitionKind } from '../engine';
 
-/** What the effects library holds: three transitions of picture, one of sound, a title and a solid colour. */
+/** What the effects library holds: four transitions of picture (a Smooth Cut among them), one of sound, a title and a solid colour. */
 export type Effect = TransitionKind | 'title' | 'color';
-export const EFFECTS: readonly Effect[] = ['dissolve', 'dip_black', 'dip_white', 'crossfade', 'title', 'color'];
+export const EFFECTS: readonly Effect[] = ['dissolve', 'dip_black', 'dip_white', 'smooth_cut', 'crossfade', 'title', 'color'];
 export const isTransition = (effect: Effect): effect is TransitionKind => effect !== 'title' && effect !== 'color';
 
 /**

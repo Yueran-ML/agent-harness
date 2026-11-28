@@ -1,18 +1,21 @@
-import { Blend, Square, Type, AudioLines } from 'lucide-react';
+import { Blend, Square, Type, AudioLines, WandSparkles } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import { startEffectDrag, type Effect } from './drag';
 
 /**
  * The effects library of the Edit page, as DaVinci Resolve's toolbox: the transitions of picture and
  * of sound, a title and a solid colour, each dragged onto the timeline. A transition goes to the cut
- * it is dropped on; a title or a colour to the empty part of the video track it is dropped on.
+ * it is dropped on; a title or a colour to the empty part of the video track it is dropped on. A
+ * Smooth Cut is among the transitions of picture, made 1 second long as every transition dropped is
+ * (Reference Manual 20, p. 621), its in-betweens made by Speed Warp.
  */
 export function Library({ session }: { session: number }) {
   const words = useWords();
   const labels = words.label.studio.effects;
   const names = words.label.studio.timeline;
   const groups: { name: string; items: { effect: Effect; label: string; icon: typeof Blend }[] }[] = [
-    { name: labels.videoTransitions, items: (['dissolve', 'dip_black', 'dip_white'] as const).map(effect => ({ effect, label: names[effect], icon: Blend })) },
+    { name: labels.videoTransitions, items: (['dissolve', 'dip_black', 'dip_white', 'smooth_cut'] as const)
+      .map(effect => ({ effect, label: names[effect], icon: effect === 'smooth_cut' ? WandSparkles : Blend })) },
     { name: labels.audioTransitions, items: [{ effect: 'crossfade', label: names.crossfade, icon: AudioLines }] },
     { name: labels.titles, items: [{ effect: 'title', label: labels.text, icon: Type }] },
     { name: labels.generators, items: [{ effect: 'color', label: names.color, icon: Square }] },

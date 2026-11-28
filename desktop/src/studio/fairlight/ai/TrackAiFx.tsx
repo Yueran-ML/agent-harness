@@ -101,7 +101,7 @@ export function cleanSound(sound: SoundAi | null | undefined): SoundAi {
     const value = itemOf(sound, item);
     if (value !== undefined) written[item] = value;
   }
-  return written as SoundAi;
+  return written as unknown as SoundAi;
 }
 
 /** Sound by models with the item `item` set to `value`, or taken away (`null`), the others as they are, in the order of the items. */
@@ -111,7 +111,7 @@ export function withItem<K extends SoundAiItem>(sound: SoundAi | null | undefine
     const kept: unknown = each === item ? value : itemOf(sound, each);
     if (kept !== null && kept !== undefined) written[each] = kept;
   }
-  return written as SoundAi;
+  return written as unknown as SoundAi;
 }
 
 /** Whether sound by models sets nothing: no item. */
@@ -140,7 +140,7 @@ export function soundInForce(clip: SoundAi | null | undefined, strip: SoundAi | 
     const value = itemOf(clip, item) ?? itemOf(strip, item);
     if (value !== undefined && value.on) forced[item] = value;
   }
-  return forced as SoundAi;
+  return forced as unknown as SoundAi;
 }
 
 /** What makes the stems of a clip (spec §15.1): the Music Remixer's, the Dialogue Separator's or Voice Isolation's. */

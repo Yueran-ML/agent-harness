@@ -30,6 +30,7 @@ import { photoBeautyHintsJa, photoBeautyLabelsJa } from './photoBeauty';
 import { photoEffectsHintsJa, photoEffectsLabelsJa } from './photoEffects';
 import { photoJobsHintsJa, photoJobsLabelsJa } from './photoJobs';
 import { videoAiHintsJa, videoAiLabelsJa } from './videoAi';
+import { aiShellHintsJa, aiShellLabelsJa } from './aiShell';
 import { transcriptHintsJa, transcriptLabelsJa } from './transcript';
 import { subtitlesHintsJa, subtitlesLabelsJa } from './subtitles';
 import { scenesHintsJa, scenesLabelsJa } from './scenes';
@@ -807,6 +808,7 @@ export const ja: Messages = {
       photoEffects: photoEffectsLabelsJa,
       photoJobs: photoJobsLabelsJa,
       videoAi: videoAiLabelsJa,
+      aiShell: aiShellLabelsJa,
       transcript: transcriptLabelsJa,
       subtitles: subtitlesLabelsJa,
       scenes: scenesLabelsJa,
@@ -1840,6 +1842,7 @@ export const ja: Messages = {
       photoEffects: photoEffectsHintsJa,
       photoJobs: photoJobsHintsJa,
       videoAi: videoAiHintsJa,
+      aiShell: aiShellHintsJa,
       transcript: transcriptHintsJa,
       subtitles: subtitlesHintsJa,
       scenes: scenesHintsJa,

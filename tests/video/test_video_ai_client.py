@@ -252,7 +252,8 @@ async def test_a_job_of_each_kind_ends_done_with_a_result_of_its_shape(
     assert ended["classify_sound"]["subject"] == {"media": ["m1", "m2"]}
     assert ended["speed_warp"]["subject"] == {"timeline": "t1", "clip": "c1"}
     assert ended["magic_mask"]["subject"] == SUBJECT
-    assert ended["audio_pan"]["subject"] == {"timeline": "t1"}
+    assert ended["audio_pan"]["subject"] == {"timeline": "t1", "track": "A1"}
+    assert ended["smooth_cut"]["subject"] == {"timeline": "t1", "transition": "x1"}
     # A kind that commits makes a step; one that keeps a series changes nothing of the project.
     assert "revision" in ended["subtitles"]
     assert "revision" not in ended["depth"]

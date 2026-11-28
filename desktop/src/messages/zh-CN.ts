@@ -29,6 +29,7 @@ import { photoBeautyHintsZh, photoBeautyLabelsZh } from './photoBeauty';
 import { photoEffectsHintsZh, photoEffectsLabelsZh } from './photoEffects';
 import { photoJobsHintsZh, photoJobsLabelsZh } from './photoJobs';
 import { videoAiHintsZh, videoAiLabelsZh } from './videoAi';
+import { aiShellHintsZh, aiShellLabelsZh } from './aiShell';
 import { transcriptHintsZh, transcriptLabelsZh } from './transcript';
 import { subtitlesHintsZh, subtitlesLabelsZh } from './subtitles';
 import { scenesHintsZh, scenesLabelsZh } from './scenes';
@@ -758,6 +759,7 @@ export const zhCN: Messages = {
       photoEffects: photoEffectsLabelsZh,
       photoJobs: photoJobsLabelsZh,
       videoAi: videoAiLabelsZh,
+      aiShell: aiShellLabelsZh,
       transcript: transcriptLabelsZh,
       subtitles: subtitlesLabelsZh,
       scenes: scenesLabelsZh,
@@ -1760,6 +1762,7 @@ export const zhCN: Messages = {
       photoEffects: photoEffectsHintsZh,
       photoJobs: photoJobsHintsZh,
       videoAi: videoAiHintsZh,
+      aiShell: aiShellHintsZh,
       transcript: transcriptHintsZh,
       subtitles: subtitlesHintsZh,
       scenes: scenesHintsZh,

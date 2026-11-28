@@ -32,6 +32,7 @@ import { photoBeautyHintsEn, photoBeautyLabelsEn } from './photoBeauty';
 import { photoEffectsHintsEn, photoEffectsLabelsEn } from './photoEffects';
 import { photoJobsHintsEn, photoJobsLabelsEn } from './photoJobs';
 import { videoAiHintsEn, videoAiLabelsEn } from './videoAi';
+import { aiShellHintsEn, aiShellLabelsEn } from './aiShell';
 import { transcriptHintsEn, transcriptLabelsEn } from './transcript';
 import { subtitlesHintsEn, subtitlesLabelsEn } from './subtitles';
 import { scenesHintsEn, scenesLabelsEn } from './scenes';
@@ -875,6 +876,7 @@ export const en = {
       // The AI features of video: the jobs and the menus of AI Tools, and the words of each feature's windows, palettes and sections;
       // their labels here, and their sentences among the hints.
       videoAi: videoAiLabelsEn,
+      aiShell: aiShellLabelsEn,
       transcript: transcriptLabelsEn,
       subtitles: subtitlesLabelsEn,
       scenes: scenesLabelsEn,
@@ -2070,6 +2072,7 @@ export const en = {
       photoJobs: photoJobsHintsEn,
       // The sentences of the AI features of video: of the jobs, and of each feature's windows, palettes and sections.
       videoAi: videoAiHintsEn,
+      aiShell: aiShellHintsEn,
       transcript: transcriptHintsEn,
       subtitles: subtitlesHintsEn,
       scenes: scenesHintsEn,

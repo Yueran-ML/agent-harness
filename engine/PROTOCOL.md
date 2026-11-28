@@ -4713,7 +4713,10 @@ so that the desktop shows the jobs that the agent asked and the other way round;
 kind of client that asked a job, and `own` marks the engine's own (below). A job is named `vj` and
 a number of the engine's session, never of the project. `subject` names what it is of:
 `{"media": "m1"}`, `{"media": ["m1", "m2"]}`, `{"timeline": "t1", "clip": "c3"}`,
-`{"timeline": "t1"}`, or `{"timeline", "clip", "node"}`. `progress` begins with the stage `queued`
+`{"timeline": "t1"}`, `{"timeline", "clip", "node"}`, `{"timeline", "track"}`, or
+`{"timeline", "transition"}`. A project-wide job with no scope fields has `{}`; a target outside
+a clip contributes the timeline where present and its `node`, without null scope fields.
+`progress` begins with the stage `queued`
 and `share` 0, and is told at most every 250 ms within a stage; `done` holds the runs of the items
 made (source frames, or blocks of sound) where the kind makes a series, so that a page can draw
 what is analysed, and `eta` the kind's estimate of the seconds left. The same kind asked again

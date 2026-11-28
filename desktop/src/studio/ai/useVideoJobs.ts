@@ -40,7 +40,7 @@ export interface VideoJob {
 }
 
 /** What a panel asks the jobs of: of media (a job of it, or of several media among them), of a timeline, a clip of it, or a node of the clip. */
-export interface VideoJobQuery { media?: string; timeline?: string; clip?: string; node?: string }
+export interface VideoJobQuery { media?: string; timeline?: string; clip?: string; node?: string; track?: string; transition?: string }
 
 /**
  * The video jobs of the project, as the studio follows them (`useVideoJobs`): those that wait or run, whoever asked them, and those
@@ -118,6 +118,8 @@ export function subjectMatches(subject: VideoJobSubject | null, query: VideoJobQ
   if (query.media !== undefined && !subjectMedia(subject).includes(query.media)) return false;
   if (query.timeline !== undefined && timelineOf(subject) !== query.timeline) return false;
   if (query.clip !== undefined && clipOf(subject) !== query.clip) return false;
+  if (query.track !== undefined && (!('track' in subject) || subject.track !== query.track)) return false;
+  if (query.transition !== undefined && (!('transition' in subject) || subject.transition !== query.transition)) return false;
   return query.node === undefined || nodeOf(subject) === query.node;
 }
 
@@ -136,7 +138,12 @@ function targetSubject(target: VideoJobTarget): VideoJobSubject | null {
 export function subjectOfAsk(job: VideoJobAsk): VideoJobSubject | null {
   if ('media' in job && job.media !== undefined) return typeof job.media === 'string' ? { media: job.media } : { media: [...job.media] };
   if ('target' in job) return targetSubject(job.target);
-  if ('timeline' in job) return 'clip' in job ? { timeline: job.timeline, clip: job.clip } : { timeline: job.timeline };
+  if ('timeline' in job) {
+    if ('clip' in job) return { timeline: job.timeline, clip: job.clip };
+    if ('track' in job && job.track !== undefined) return { timeline: job.timeline, track: job.track };
+    if ('transition' in job) return { timeline: job.timeline, transition: job.transition };
+    return { timeline: job.timeline };
+  }
   return null;
 }
 

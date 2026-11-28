@@ -289,6 +289,18 @@ describe('the video jobs that the studio follows', () => {
     expect(subjectMatches({ timeline: 't1', clip: 'c1', node: 'n2' }, { timeline: 't1', node: 'n3' })).toBe(false);
     expect(subjectMatches(null, {})).toBe(false);
   });
+
+  it('keeps jobs of different tracks and transitions apart', () => {
+    const pan = subjectOfAsk({ kind: 'audio_pan', timeline: 't1', track: 'A1', from: 0, to: 30, axis: 'x', point: [0.5, 0.5] });
+    const cut = subjectOfAsk({ kind: 'smooth_cut', timeline: 't1', transition: 'x1' });
+    expect(pan).toEqual({ timeline: 't1', track: 'A1' });
+    expect(cut).toEqual({ timeline: 't1', transition: 'x1' });
+    expect(subjectMatches(pan, { timeline: 't1', track: 'A1' })).toBe(true);
+    expect(subjectMatches(pan, { timeline: 't1', track: 'A2' })).toBe(false);
+    expect(subjectMatches(cut, { timeline: 't1', transition: 'x1' })).toBe(true);
+    expect(subjectMatches(cut, { timeline: 't1', transition: 'x2' })).toBe(false);
+    expect(subjectMatches({}, { track: 'A1' })).toBe(false);
+  });
 });
 
 // --- The job bar.

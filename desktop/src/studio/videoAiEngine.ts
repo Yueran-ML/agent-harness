@@ -29,12 +29,16 @@ export type VideoJobOutcome = 'done' | 'cancelled' | 'failed';
 /** Who asked a job: the page, the agent, or the command line; an engine's own job has none. */
 export type VideoJobAsker = 'desktop' | 'agent' | 'cli';
 /**
- * What a job is of (spec §7.1): media, several media, a timeline, a clip of a timeline, or a node of a clip's grade or composition.
+ * What a job is of: media, a timeline or one of its clips, tracks, transitions or nodes; empty for a project-wide job.
  */
 export type VideoJobSubject =
+  | Record<string, never>
+  | { node: string }
   | { media: string }
   | { media: string[] }
   | { timeline: string }
+  | { timeline: string; track: string }
+  | { timeline: string; transition: string }
   | { timeline: string; clip: string }
   | { timeline: string; clip: string; node: string };
 /** Source frames of media, `[first, last]` inclusive. */

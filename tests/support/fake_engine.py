@@ -6080,21 +6080,21 @@ def _video_job_checked(job: object) -> dict[str, Any]:
 
 
 def _video_subject(job: dict[str, Any]) -> dict[str, Any]:
-    """What a video job is of, as the engine tells it: the node of its target, with its timeline
-    and its clip; its media; or its timeline, and its clip where it names one."""
+    """The scope fields and target of a job, as the engine's ``subject_of`` tells them."""
+    subject: dict[str, Any] = {
+        field: copy.deepcopy(job[field])
+        for field in ("media", "timeline", "clip", "transition", "track")
+        if field in job
+    }
     target = job.get("target")
     if isinstance(target, dict):
         aim = cast("dict[str, Any]", target)
-        place = cast("dict[str, Any]", aim.get("fusion") or aim.get("grade") or {})
-        node = place.get("node", aim.get("node"))
-        return {"timeline": place.get("timeline"), "clip": place.get("clip"), "node": node}
-    if "media" in job:
-        return {"media": copy.deepcopy(job["media"])}
-    if "timeline" not in job:
-        return {"media": []}
-    subject: dict[str, Any] = {"timeline": job["timeline"]}
-    if isinstance(job.get("clip"), str):
-        subject["clip"] = job["clip"]
+        place = cast("dict[str, Any]", aim.get("fusion", aim.get("grade", aim)))
+        for field in ("timeline", "clip"):
+            if field in place:
+                subject[field] = copy.deepcopy(place[field])
+        if "node" in aim or "node" in place:
+            subject["node"] = aim.get("node", place.get("node"))
     return subject
 
 

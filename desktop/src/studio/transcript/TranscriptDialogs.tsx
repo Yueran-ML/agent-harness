@@ -75,7 +75,7 @@ export function SubclipDialog({ initial, text, onCreate, onClose }: {
     <button type="button" className="btn" onClick={onClose}>{text.cancel}</button>
     <button type="button" className="btn btn-main" disabled={named === ''} onClick={create} data-test="transcript-subclip-create">{labels.Create}</button>
   </>}>
-    <div className="transcript-dialog" data-test="transcript-subclip">
+    <div className="transcript-dialog" data-test="transcript-subclip-dialog">
       <label className="setting-name" htmlFor={id}>{labels.Name}</label>
       <input id={id} className="field" value={name} maxLength={LONGEST_NAME} data-first spellCheck={false} data-test="transcript-subclip-name"
         onChange={event => setName(event.target.value)}

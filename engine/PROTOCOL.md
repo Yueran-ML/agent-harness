@@ -4470,11 +4470,16 @@ The faces of media are found and told apart only when a client asks for it, by t
 project's folder: no method gives the embedding of a face, and the agent reads the people's names
 and counts. A person of the project (`ai.people`: `{"id", "name"?, "role"?}`) is a cluster of
 faces, named or not; media names the named people seen in it (its `ai.people`, in the order of the
-project's people); and the project names its face library (`ai.faces`), an analysis of the pixel
-store (see The pixel store of a project) of kind `faces`, version 1, made by `yunet/1+sface/1`: the
-tracks of the faces of each media analysed, by the identity of its file (`{"track", "samples":
-[{"frame", "rect", "score"}], "best", "embedding", "person"?, "manual"?}`, `frame` a source frame,
-`rect` in shares of the upright picture), and the centroid of each person.
+project's people; a person not named writes none); and the project names its face library
+(`ai.faces`), an analysis of the pixel store (see The pixel store of a project): the tracks of the
+faces of each media analysed, by the identity of its file (`frame` a source frame, `rect` in shares
+of the upright picture), and the centroid of each person.
+
+```
+{"version": 1, "kind": "faces", "model": "yunet/1+sface/1",
+ "media": [{"media": "<identity digest>", "rate", "tracks": [{"track", "samples": [{"frame", "rect": [x, y, w, h], "score"}, ...], "best", "embedding": [128 numbers], "person"?, "manual"?: true}, ...]}, ...],
+ "people": [{"person", "centroid": [128 numbers]}, ...]}
+```
 
 **The job `people {"media": [ids]}`** reads two pictures a second of each media (at most 1280 on
 the long side, of its proxy where it has one, colour managed), finds their faces, with five points
@@ -4505,10 +4510,10 @@ people of a media that it names change between that and the commit.
 
 | method | params | result |
 |---|---|---|
-| `people.list` | `{}` | `{"people": [{"id", "name", "role", "media": [ids], "tracks", "sample"?: {"media", "frame", "rect"}, "faces": [{"media", "track", "frame", "rect", "manual"}]}], "unassigned", "others": [{"media", "track", "frame", "rect", "manual"}]}` |
-| `people.face` | `{"media", "frame", "rect", "size"?}` | `{"png", "width", "height"}` |
-| `people.assign` | `{"media", "tracks": [numbers], "person": id \| null \| {"new": {"name"}}, "revision"?}` | `{"revision", "person"}` |
-| `people.reset` | `{"revision"?}` | `{"revision"}` |
+| `people.list` | none, or `{}` | `{"people": [{"id", "name", "role", "media": [ids], "tracks", "sample"?: {"media", "frame", "rect"}, "faces": [{"media", "track", "frame", "rect", "manual"}, ...]}, ...], "unassigned", "others": [{"media", "track", "frame", "rect", "manual"}, ...]}` |
+| `people.face` | `{"media": "m1", "frame": 120, "rect": [x, y, w, h], "size"?: 96}` | `{"png", "width", "height"}` |
+| `people.assign` | `{"media": "m1", "tracks": [n, ...], "person": "pe-0a1b2c3d" \| null \| {"new": {"name"}}, "revision"?: n}` | `{"revision", "person"}` |
+| `people.reset` | none, or `{"revision"?: n}` | `{"revision"}` |
 
 `people.list` tells each person of the project in its order: the media whose files hold a track of
 it, in the project's order; how many tracks are its; `sample`, its face to show (the best face of

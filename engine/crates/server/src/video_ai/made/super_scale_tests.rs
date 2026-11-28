@@ -44,7 +44,7 @@ fn digest_of(factor: u8) -> String {
 fn the_digest_of_what_makes_a_scaled_file_is_that_of_its_canonical_json_cut_to_32_digits() {
     let digest = digest_of(2);
     let text = r#"{"model":"realesr_general_x4v3","scale":{"factor":2,"noise":0.5,"sharpness":0.5},"version":"1"}"#;
-    let whole = hex_of(&Sha256::digest(text.as_bytes()));
+    let whole = hex_of(&<Sha256 as sha2::Digest>::digest(text.as_bytes()));
     assert_eq!(digest, whole[..DIGITS]);
     assert!(digest
         .bytes()

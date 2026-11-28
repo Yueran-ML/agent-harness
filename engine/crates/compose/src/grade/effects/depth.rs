@@ -399,7 +399,7 @@ mod tests {
             assert_eq!(inputs.planes.len(), 1);
             for host in [
                 crate::yuv::SHADER,
-                include_str!("../../layer.wgsl"),
+                crate::compose::LAYER_SHADER,
                 include_str!("../../stage.wgsl"),
             ] {
                 validated(&with_program(host, &made)).unwrap_or_else(|why| panic!("{why}"));

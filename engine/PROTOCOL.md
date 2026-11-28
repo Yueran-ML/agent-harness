@@ -12457,8 +12457,15 @@ keep. Where the mode is not `off` and the clip's `fusion_output` asks for it to 
 source of a composition is (its two pictures moved along their flows, or its camera raw
 developed), and laid as what comes out of a composition is. The route is the project's alone,
 so that the timeline monitor and an export draw such a clip alike, whether a picture of it is
-cached or not; its pixels are a little apart from those of the same clip drawn directly, which
-it is where it is marked `off` or the mode is `off`, as before. Whether a clip is drawn so is in
+cached or not. Below clip scale 1, the composition texture uses the same tent filter as a
+picture; at scale 1 and above its sampling is unchanged. Direct drawing, used where the clip
+is marked `off` or the mode is `off`, remains unchanged. The two routes do not promise
+half-float agreement when minified: filtering a fitted intermediate texture after its RGB
+conversion/clamp differs from filtering the source once. The measured Optical Flow fixture
+(FHD testsrc2 on a 64×36 canvas, scale 0.5) differs by at most 0.15820313, with a largest
+channel mean of 0.00640514. A common sampling/conversion order is deferred to a separate
+design; these figures are a regression measurement, not a bound for arbitrary media.
+Whether a clip is drawn so is in
 its keys: a change of the mode or of a mark that turns it on or off asks for other entries
 (Frame Blend is never drawn so). The entries of a clip of camera raw are of its whole size,
 developed as an export develops it, with the settings in force (the clip's, over its media's,

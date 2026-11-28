@@ -21,7 +21,7 @@
 //! guess until run); how far apart a clip drawn through an intermediate picture may be from the
 //! same drawn directly, in any channel of any pixel, where the clip is shown at the size it is
 //! fitted to ([`MOST_APART`]), and where it is shown at half that size, in any pixel and in the
-//! mean ([`MOST_APART_SMALLER`], [`MEAN_APART_SMALLER`]), the three measured at the first run.
+//! mean ([`MOST_APART_SMALLER`], [`MEAN_APART_SMALLER`]), measured by the route test below.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -66,16 +66,18 @@ const WAITED: Duration = Duration::from_mins(1);
 /// a half float below 1, 1/2048, of camera raw and of Optical Flow alike.
 const MOST_APART: f32 = 2.0 / 1024.0;
 
-/// The same of a clip shown at half the size it is fitted to. Its composition is drawn at the
-/// size it is fitted to and laid smaller by one point to a pixel, where the clip drawn directly
-/// is read at as many points as it covers (`columbina_compose::geometry::samples`): the edges of
-/// what it shows move. Measured at the first run, of the sample of 1920 × 1080 on a canvas of
-/// 64 × 36: 0.142 at most.
-const MOST_APART_SMALLER: f32 = 0.2;
+/// The same of a clip shown at half the size it is fitted to. Both paths now use the picture
+/// tent filter, but the composition is first drawn at its fitted size and filtered again when
+/// laid smaller. That resampling and the earlier conversion/clamp to RGB are not equivalent
+/// to filtering the source once. Direct drawing is deliberately unchanged. Measured with
+/// 1920 × 1080 testsrc2 on a 64 × 36 canvas: 0.15820313 at most (previously 0.14208984 with the
+/// aliased single-sample composition). The bound leaves a margin without claiming half-float
+/// agreement, which needs a separate design for the two paths.
+const MOST_APART_SMALLER: f32 = 0.18;
 
-/// The most that the mean of a channel of such a clip may move. Measured at the first run:
-/// 0.0052, of red.
-const MEAN_APART_SMALLER: f64 = 0.01;
+/// The most that the mean of a channel of such a clip may move. Measured after the composition
+/// gained the shared tent filter: 0.00640514, of red (previously 0.00512967).
+const MEAN_APART_SMALLER: f64 = 0.008;
 
 /// The value of a half float of 1: a picture of halves all of it is white and opaque.
 const ONE: u16 = 0x3C00;

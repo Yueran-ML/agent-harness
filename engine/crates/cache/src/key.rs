@@ -73,7 +73,9 @@ use sha2::{Digest as _, Sha256};
 /// the clips, the frame interpolation and the Super Scale of the output of the project in the
 /// settings of every key, clips of `UltraNR` drawn through an intermediate picture, the Smooth
 /// Cut, and the objects left empty by what is taken away taken away too.
-pub const CACHE_VERSION: u32 = 3;
+/// 4: composition textures and held intermediate pictures use the picture tent filter when
+/// the clip is shown smaller than its fitted size.
+pub const CACHE_VERSION: u32 = 4;
 
 /// The fields of a clip, as it is written, that decide no pixel: what it is known by and
 /// called, where it lies on its timeline, what it is linked to, whether it is on (a clip that

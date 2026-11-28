@@ -171,7 +171,9 @@ mod tests {
     use columbina_model::grade::{Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
 
     use super::*;
-    use crate::color::{program, with_program, ColorRange, YuvCoding, YuvMatrix};
+    use crate::color::{
+        filters, program_layout, with_program, ColorRange, Part, YuvCoding, YuvMatrix,
+    };
     use crate::grade::{GradeOptions, NoLuts, Prepared};
     use crate::plane::{Plane, PlaneFormat};
     use crate::{
@@ -462,11 +464,17 @@ mod tests {
             settings(RemovalBlend::Adaptive, true),
         ] {
             let stage = stage_of(&removal_grade(&settings), &plane);
-            let (made, inputs) = program(&[&stage]).expect("a program");
+            let (made, inputs, reads) =
+                program_layout(&[&stage], Part::Whole, usize::MAX).expect("a program");
+            assert_eq!(reads, filters(&[&stage]).len());
+            assert_eq!(
+                made.textures.len(),
+                inputs.textures.len() + inputs.planes.len() + reads
+            );
             assert_eq!(inputs.planes.len(), 1);
             for host in [
                 crate::yuv::SHADER,
-                include_str!("../../layer.wgsl"),
+                crate::compose::LAYER_SHADER,
                 include_str!("../../stage.wgsl"),
             ] {
                 validated(&with_program(host, &made)).unwrap_or_else(|why| panic!("{why}"));

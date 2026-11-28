@@ -36,6 +36,9 @@ use columbina_model::project::{Rgba, Styled, TextAlign};
 const WIDTH: u32 = 16;
 const HEIGHT: u32 = 8;
 
+/// Measured at scale 0.5: 1/4096. Allow a half-float step below 1, with a margin.
+const MINIFIED_PICTURE_APART: f32 = 0.0006;
+
 /// A pixel of a preview over which nothing is drawn, in half floats: black, and opaque.
 const NOTHING: [u16; 4] = [0, 0, 0, 0x3C00];
 
@@ -411,6 +414,39 @@ fn a_source_drawn_through_the_textures_of_a_composition_is_the_source_to_a_step(
         &scene(vec![layer(twice, ColorRange::Full)]),
     );
     assert_within(&shown, &wanted, 1, "a composition of twice the size");
+    assert_no_errors(&gpu);
+}
+
+#[test]
+fn a_composition_shown_at_half_size_matches_the_picture_drawn_directly() {
+    let Some(gpu) = card_for_tests() else { return };
+    let mut compositor = Compositor::new(Arc::clone(&gpu));
+    let picture = Source::Picture(pattern(), 0);
+    let drawn = |source| {
+        scene(vec![SceneLayer {
+            transform: Transform {
+                scale: 0.5,
+                ..Transform::NONE
+            },
+            ..layer(source, ColorRange::Full)
+        }])
+    };
+    let wanted = floats(&gpu, &mut compositor, &drawn(picture.clone()));
+    let (nodes, output) = there_and_back();
+    let fused = fused_of(picture, nodes, output, (WIDTH, HEIGHT));
+    let passes = compositor.fusion_passes();
+    let shown = floats(&gpu, &mut compositor, &drawn(fused));
+    assert_eq!(compositor.fusion_passes(), passes + 3);
+    assert_eq!(shown.len(), wanted.len());
+    let largest = shown
+        .iter()
+        .zip(&wanted)
+        .fold(0.0_f32, |most, (one, other)| most.max((one - other).abs()));
+    println!("a composition at half size: largest difference {largest}");
+    assert!(
+        largest <= MINIFIED_PICTURE_APART,
+        "largest difference {largest}"
+    );
     assert_no_errors(&gpu);
 }
 

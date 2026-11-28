@@ -62,7 +62,8 @@ use crate::text::{self, DressKey, Laid, Raster, Spec, Text, MOST_PIXELS};
 use crate::yuv::{self, Texel};
 
 /// The shader of layers of R'G'B'A.
-const LAYER_SHADER: &str = include_str!("layer.wgsl");
+pub(crate) const LAYER_SHADER: &str =
+    concat!(include_str!("layer.wgsl"), include_str!("minify.wgsl"));
 
 /// What a shader of layers lays a layer on the canvas by, as it is, between these lines; and
 /// what is put in their place for a layer that is blended with what is under it.
@@ -4445,7 +4446,11 @@ impl Compositor {
                     [0.0, 0.0, frame.0, frame.1],
                     opacity,
                     scale,
-                    1,
+                    if scale < 1.0 && matches!(&layer.source, Source::Fused(_) | Source::Ready(_)) {
+                        samples(minification(picture.size, frame, scale))
+                    } else {
+                        1
+                    },
                     Some([1.0; 4]),
                 );
                 cut_and_blend(&mut values, picture.kept, layer.crop.fade(frame.1), blend);

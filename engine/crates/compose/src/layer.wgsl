@@ -1,8 +1,9 @@
-// A layer of R'G'B'A, premultiplied, put on the canvas: a title, a subtitle, or a colour (a
-// texture of one white texel, tinted). The quad of the frame that it covers is put on the canvas
+// A layer of R'G'B'A, premultiplied, put on the canvas: a composition texture, a title, a
+// subtitle, or a colour (one white texel, tinted). The quad that it covers is put on the canvas
 // by an affine map, as a picture is (`yuv.wgsl`), its edges smoothed over a pixel, and multiplied
 // by its opacity. Its crop cuts it in its frame, before the map (`kept`), and its composite mode
-// blends it with what is under it (`laid`).
+// blends it with what is under it (`laid`). Minified compositions share the picture's tent
+// filter (`minify.wgsl`); all single-sample layers keep their original sampling path.
 
 struct Params {
     // A point (x, y) of the frame, in its pixels, is put at
@@ -13,7 +14,7 @@ struct Params {
     // The quad drawn, from (x0, y0) to (x1, y1) of the frame, which the texture covers.
     quad: vec4<f32>,
     // The opacity of the layer, and the pixels of the canvas to a pixel of the frame; w: over
-    // how many pixels of the frame each cut edge of its crop fades.
+    // how many pixels of the frame each cut edge of its crop fades; z: samples per axis.
     extra: vec4<f32>,
     // What the colour of each texel is multiplied by, and its opacity.
     tint: vec4<f32>,
@@ -125,11 +126,22 @@ fn graded(rgb: vec3<f32>, alpha: f32) -> vec3<f32> {
     return colour(rgb / alpha) * alpha;
 }
 
+fn sample_at(at: vec2<f32>) -> vec4<f32> {
+    return textureSampleLevel(picture, bilinear, at, 0.0);
+}
+
 @fragment
 fn fs_layer(layer: Layer) -> @location(0) vec4<f32> {
     let size = params.quad.zw - params.quad.xy;
-    let at = clamp((layer.local - params.quad.xy) / size, vec2<f32>(0.0), vec2<f32>(1.0));
-    let texel = textureSample(picture, bilinear, at);
+    let shown = (layer.local - params.quad.xy) / size;
+    let across = dpdx(shown);
+    let down = dpdy(shown);
+    let at = clamp(shown, vec2<f32>(0.0), vec2<f32>(1.0));
+    var texel = textureSample(picture, bilinear, at);
+    let points = u32(params.extra.z + 0.5);
+    if points > 1u {
+        texel = minified(shown, across, down, points);
+    }
     colour_at = at;
     let alpha = coverage(layer.local) * params.extra.x * params.tint.a * kept(layer.local);
     return laid(

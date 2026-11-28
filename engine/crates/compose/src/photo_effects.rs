@@ -812,7 +812,7 @@ mod tests {
     fn hosts() -> [&'static str; 3] {
         [
             crate::yuv::SHADER,
-            include_str!("layer.wgsl"),
+            crate::compose::LAYER_SHADER,
             include_str!("stage.wgsl"),
         ]
     }

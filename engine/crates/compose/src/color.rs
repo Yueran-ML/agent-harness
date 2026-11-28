@@ -385,16 +385,33 @@ static LEFT_OUT: AtomicBool = AtomicBool::new(false);
 ///
 /// # Panics
 /// Fewer `neighbours` are given than the program reads.
-#[allow(
-    clippy::too_many_lines,
-    reason = "the parts of a program, one after another"
-)]
 pub(crate) fn program_within(
     stages: &[&Stage],
     part: Part,
     neighbours: &[wgpu::TextureView],
     room: usize,
 ) -> Option<(Program, Inputs)> {
+    let (program, mut inputs, reads) = program_layout(stages, part, room)?;
+    assert!(
+        neighbours.len() >= reads,
+        "a program reads {reads} neighbourhoods, and {} are given",
+        neighbours.len()
+    );
+    inputs.textures.extend_from_slice(&neighbours[..reads]);
+    Some((program, inputs))
+}
+
+/// Build the shader and its inputs before binding neighbourhood views. The last value is the
+/// number of views to append to `Inputs::textures`; shader validation needs no device or views.
+#[allow(
+    clippy::too_many_lines,
+    reason = "the parts of a program, one after another"
+)]
+pub(crate) fn program_layout(
+    stages: &[&Stage],
+    part: Part,
+    room: usize,
+) -> Option<(Program, Inputs, usize)> {
     let all: Vec<&ColorOp> = stages.iter().flat_map(|stage| &stage.ops).collect();
     // The number of the first neighbourhood of each operation.
     let mut first = Vec::with_capacity(all.len());
@@ -417,11 +434,6 @@ pub(crate) fn program_within(
     if ops.is_empty() {
         return None;
     }
-    assert!(
-        neighbours.len() >= reads,
-        "a program reads {reads} neighbourhoods, and {} are given",
-        neighbours.len()
-    );
     // The planes bound, after every texture of the operations and of their neighbourhoods: each
     // operation's by the number of its texture where it fits, else none. Which fit is decided as
     // the whole program binds them, after every texture of all the operations and all their
@@ -538,10 +550,9 @@ pub(crate) fn program_within(
         );
         inputs.params.extend(&op.params);
     }
-    for (number, view) in neighbours[..reads].iter().enumerate() {
+    for number in 0..reads {
         code.push_str(&neighbour_code(number, kinds.len()));
         kinds.push(TextureKind::D2);
-        inputs.textures.push(view.clone());
     }
     // The planes, after every texture, as their numbers above have them.
     for _ in 0..bound.len() {
@@ -569,6 +580,7 @@ pub(crate) fn program_within(
             textures: kinds,
         },
         inputs,
+        reads,
     ))
 }
 

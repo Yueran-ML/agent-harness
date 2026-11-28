@@ -24,7 +24,7 @@ use crate::geometry::quarter_turns;
 
 /// The shader, for planes of floats (8-bit and 16-bit normalized textures, and half floats); see
 /// [`Texel::shader`] for planes of integers.
-pub const SHADER: &str = include_str!("yuv.wgsl");
+pub const SHADER: &str = concat!(include_str!("yuv.wgsl"), include_str!("minify.wgsl"));
 
 /// The bytes of the uniform of the shader (`Params` in `yuv.wgsl`): the view's and the picture's
 /// part, then the compositor's, which ends with the crop of the layer and its composite mode,
@@ -491,11 +491,7 @@ pub fn develop_into(
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("columbina developed"),
     });
-    encoder.copy_texture_to_texture(
-        made.as_image_copy(),
-        textures.luma.as_image_copy(),
-        size,
-    );
+    encoder.copy_texture_to_texture(made.as_image_copy(), textures.luma.as_image_copy(), size);
     queue.submit([encoder.finish()]);
     Ok(())
 }

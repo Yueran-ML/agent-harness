@@ -1,0 +1,125 @@
+import { useEffect, useRef, useState } from 'react';
+import { Download, X } from 'lucide-react';
+import { useWords } from '../../app/locale';
+import { callEngine, type Clip, type Project } from '../engine';
+import { clipLocations } from '../timeline/selection';
+import type { VideoJobSubject } from '../videoAiEngine';
+import type { AiContext } from './context';
+import { jobKindLabel, jobStageLabel, outcomeLabel, reasonHint, timeLeft } from './reasons';
+import { subjectMedia, type VideoJob } from './useVideoJobs';
+import './ai.css';
+
+/** How far a job has come, as a share of a hundred. */
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+/** The most names of media that the bar says of a job of several, before the rest is left out. */
+export const MOST_NAMES = 3;
+
+/** What a clip is called: its own name, else the name of its media, else its id. */
+function clipName(project: Project, clip: Clip): string {
+  if (clip.name !== undefined) return clip.name;
+  const source = clip.source;
+  if (source.kind !== 'media') return clip.id;
+  return project.media.find(each => each.id === source.media)?.name ?? clip.id;
+}
+
+/**
+ * What a job is of, by the names of the project: its media (the first `MOST_NAMES`, then an ellipsis), its timeline, or its
+ * timeline and its clip; an id that the project no longer has is said as it is. Null where the job is of nothing told yet.
+ */
+export function subjectName(project: Project, subject: VideoJobSubject | null): string | null {
+  if (subject === null) return null;
+  const media = subjectMedia(subject);
+  if (media.length > 0) {
+    const names = media.map(id => project.media.find(each => each.id === id)?.name ?? id);
+    return names.length > MOST_NAMES ? `${names.slice(0, MOST_NAMES).join(', ')}, …` : names.join(', ');
+  }
+  if (!('timeline' in subject)) return null;
+  const timeline = project.timelines.find(each => each.id === subject.timeline);
+  if (timeline === undefined) return subject.timeline;
+  if (!('clip' in subject)) return timeline.name;
+  const clip = clipLocations(timeline).get(subject.clip)?.clip;
+  return `${timeline.name} · ${clip === undefined ? subject.clip : clipName(project, clip)}`;
+}
+
+/** The model that a job that failed says is missing (reason `model`), or null. */
+export function missingModel(job: VideoJob): string | null {
+  return job.outcome === 'failed' && job.reason === 'model' && typeof job.result?.model === 'string' ? job.result.model : null;
+}
+
+/**
+ * The titles of the AI models that failed jobs say are missing, by their ids: `ai.models` asked once for each model not asked of
+ * before. A model that the list does not name, or a list that could not be had, leaves the id to be said.
+ */
+function useModelTitles(ctx: AiContext, jobs: readonly VideoJob[]): Readonly<Record<string, string>> {
+  const [titles, setTitles] = useState<Readonly<Record<string, string>>>({});
+  const asked = useRef(new Set<string>());
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const wanted = [...new Set(jobs.map(missingModel).filter((model): model is string => model !== null && !asked.current.has(model)))].join(' ');
+  const { bridge, session } = ctx;
+  useEffect(() => {
+    if (wanted === '') return;
+    for (const model of wanted.split(' ')) asked.current.add(model);
+    callEngine(bridge, 'ai.models', {}, { expectedSession: session }).then((listed) => {
+      if (!live.current) return;
+      const entries = [...(listed.runtimes ?? []), ...(listed.models ?? [])];
+      setTitles(old => ({ ...old, ...Object.fromEntries(entries.map(entry => [entry.id, entry.title])) }));
+    }, () => { /* Without the list, the model is said by its id. */ });
+  }, [wanted, bridge, session]);
+  return titles;
+}
+
+/**
+ * The video jobs of the project in the status area of the studio (spec of the video AI round, §17.1 and §17.2), whoever asked them:
+ * each that waits or runs with its kind, what it is of, its stage, how far it has come, the time it has left by its estimate, and
+ * Cancel; each that ended, for six seconds (`ENDED_SHOWN_MS`) or until it is put away, with how it ended and, where it failed, why.
+ * One that failed for a model that is not installed names the model and has Download, which opens the AI models panel of the Project
+ * Settings. Nothing where there is no job.
+ */
+export function VideoJobBar({ ctx }: { ctx: AiContext }) {
+  const words = useWords();
+  const labels = words.label.studio.videoAi;
+  const hints = words.hint.studio.videoAi;
+  const jobs = ctx.jobs.jobs;
+  const titles = useModelTitles(ctx, jobs);
+  if (jobs.length === 0) return null;
+  return <div className="video-jobs" role="status" aria-live="polite" data-test="video-jobs">
+    {jobs.map((each) => {
+      const kind = jobKindLabel(each.kind);
+      const name = kind === null ? undefined : labels[kind];
+      const subject = subjectName(ctx.project, each.subject);
+      const model = missingModel(each);
+      const left = each.outcome === null ? timeLeft(each.eta, labels) : null;
+      return <div key={each.job} className="video-job" data-job={each.job} data-state={each.state} data-outcome={each.outcome ?? undefined}
+        data-own={each.own || undefined} data-test="video-job">
+        {name !== undefined && <span className="video-job-kind" data-test="video-job-kind">{name}</span>}
+        {subject !== null && <span className="caption video-job-subject" title={subject} data-test="video-job-subject">{subject}</span>}
+        {each.outcome === null ? <>
+          <span className="caption video-job-stage" data-test="video-job-stage">{labels[jobStageLabel(each.stage)]}</span>
+          <progress className="video-job-progress" max={1} value={each.share} aria-label={name} data-test="video-job-progress" />
+          <span className="caption video-job-share" data-test="video-job-share">{percent(each.share)}</span>
+          {left !== null && <span className="caption video-job-left" data-test="video-job-left">{left}</span>}
+          <button type="button" className="btn btn-quiet" disabled={each.cancelling} onClick={() => ctx.jobs.cancel(each.job)}
+            data-test="video-job-cancel">{labels.Cancel}</button>
+        </> : <>
+          <span className="caption video-job-outcome" data-test="video-job-outcome">{labels[outcomeLabel(each.outcome)]}</span>
+          {each.outcome === 'failed' && <span className="caption video-job-why" title={each.message} data-test="video-job-why">
+            {hints[reasonHint(each.reason)]}
+          </span>}
+          {model !== null && <>
+            <span className="caption video-job-model" data-test="video-job-model">{titles[model] ?? model}</span>
+            <button type="button" className="btn btn-quiet" onClick={() => ctx.openSettings('ai')} data-model={model} data-test="video-job-download">
+              <Download size={13} aria-hidden="true" />{words.label.studio.photoAi.Download}
+            </button>
+          </>}
+          <span className="video-job-gap" />
+          <button type="button" className="icon-btn" aria-label={words.label.close} title={words.label.close} onClick={() => ctx.jobs.dismiss(each.job)}
+            data-test="video-job-dismiss"><X size={12} aria-hidden="true" /></button>
+        </>}
+      </div>;
+    })}
+  </div>;
+}

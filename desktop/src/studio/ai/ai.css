@@ -1,0 +1,95 @@
+/*
+ * The frame of the AI tools of video (spec of the video AI round, §17.1): the bar of the video jobs in the status area of the studio,
+ * the buttons that open the menus of AI Tools, and the row of the Media page's Scene Cut Detector and People. Every colour is a token
+ * of the themes.
+ */
+
+/* --- The video jobs, under the problem of the studio and the progress of an export. */
+.video-jobs {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0 var(--s3) var(--s2);
+  border-radius: var(--r1);
+  overflow: hidden;
+  background: var(--line);
+}
+
+.video-job {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 28px;
+  padding: 0 var(--s2);
+  background: var(--ink-1);
+}
+
+.video-job-kind {
+  font-weight: 600;
+  color: var(--moon-0);
+  white-space: nowrap;
+}
+
+.video-job-subject {
+  min-width: 0;
+  max-width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-job-stage, .video-job-left {
+  white-space: nowrap;
+}
+
+.video-job-progress {
+  flex: 1;
+  min-width: 60px;
+  accent-color: var(--accent);
+}
+
+.video-job-share {
+  font-variant-numeric: tabular-nums;
+}
+
+.video-job[data-outcome='failed'] .video-job-outcome {
+  color: var(--bad);
+}
+
+.video-job-why {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-job-gap {
+  flex: 1;
+}
+
+/* --- A button that opens a menu of AI Tools, in a bar of a page. */
+.ai-menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+/* --- The Media page: its Scene Cut Detector and People above the viewer. */
+.media-page-side {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.media-page-ai {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2);
+  background: var(--ink-1);
+}

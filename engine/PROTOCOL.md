@@ -5852,14 +5852,23 @@ monitor hear the original.
 
 #### Processing
 
-Voice Isolation is DeepFilterNet3 (an attenuation of at most 100 dB) of the sound in one channel at
-48 kHz, after the vocals of UVR's MDX-NET Voc_FT (at 44.1 kHz) where `strong`; the Dialogue
-Separator is the dialogue of DeepFilterNet3 and its version made dry by weighted prediction error
-dereverberation; the Music Remixer is Spleeter's vocals, drums and bass of the sound in two
-channels at 44.1 kHz (the vocals by Voc_FT where `strong`), made 48 kHz again. The sound is done in
-pieces of 30 s, crossfaded over 1 s, and kept block by block as each is done. Without its model a
-job fails with `model`: `deepfilternet3`, `spleeter_4stems`, or with `strong` `uvr_mdx_voc_ft`. The
-RNNoise mode of Noise Reduction stays as it is.
+The processes of the `stems` job take sound at 48 kHz and make its stems at 48 kHz, each as long
+as the sound given: `voice` and `separate` take one channel, `remix` two. A sound is processed in
+pieces of 30 s, each with one second more, the second that two pieces share cross-faded from the
+one to the other; where no more than 10 s would be left after a piece, that piece runs on to the
+end of the sound, so that a sound of up to 41 s (a piece of 31 s, as the job hands them) is
+processed whole.
+
+| process | stems, in this order | models, at their rates |
+|---|---|---|
+| `voice` | the voice | DeepFilterNet3 (`deepfilternet3`, 48 kHz) with no limit on what it takes away (the Amount is the mixer's); with `strong`, UVR MDX-NET Voc_FT (`uvr_mdx_voc_ft`, 44.1 kHz stereo) first, which takes the music out from under the voice: the channel made 44.1 kHz and given as both of its channels, the mean of the two vocals made 48 kHz again and given to DeepFilterNet3 |
+| `separate` | the dialogue, the dialogue made dry | DeepFilterNet3 as for `voice`; the dry dialogue is the dialogue less its late reverberation, which weighted prediction error finds (taps 10, delay 3, 3 iterations, frames of 512 samples every 128: the defaults of nara_wpe) at 16 kHz, the rate those defaults are made for, made 48 kHz again: what lies above 8 kHz keeps its reverberation |
+| `remix` | vocals, drums, bass (two channels each) | Spleeter 4 stems (`spleeter_4stems`, 44.1 kHz stereo), the two channels made 44.1 kHz and its stems made 48 kHz again; other is the original less these three; with `strong`, the vocals are those of Voc_FT, run first |
+
+A model that is not installed fails the job at once, before anything is processed, with the reason
+`model` and `"result": {"model": id}` (`deepfilternet3`, `spleeter_4stems`, and with `strong`
+`uvr_mdx_voc_ft`); one that fails as it runs fails the job the same way. A job that is cancelled
+stops before its next piece and before each model, and ends `cancelled`.
 
 ### Magic Mask
 

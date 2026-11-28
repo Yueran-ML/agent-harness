@@ -17,7 +17,7 @@
 
 use rustfft::num_complex::Complex32;
 
-use super::{joined, piece_of, Pieces, Stereo};
+use super::{checked, joined, piece_of, Pieces, Stereo};
 use crate::audio::stft::{Stft, Window};
 use crate::error::InferError;
 use crate::models::{floats, Run};
@@ -69,8 +69,8 @@ const VALUES: usize = 2 * SEGMENT * GIVEN;
 /// told the share of the pieces done after each.
 ///
 /// # Errors
-/// [`InferError::Cancelled`] where `cancel` is set before a piece; what a run gives; a failed
-/// run where a run gives no output of the size of its input.
+/// [`InferError::Cancelled`] where `cancel` is set before a piece or a run; what a run gives; a
+/// failed run where a run gives no output of the size of its input.
 pub fn separate(
     left: &[f32],
     right: &[f32],
@@ -85,7 +85,7 @@ pub fn separate(
         step: STEP,
         before: BEFORE,
     };
-    let mut each = |start: isize| piece(left, right, start, &stft, &runs);
+    let mut each = |start: isize| piece(left, right, start, &stft, &runs, cancel);
     let made = joined(samples, pieces, 2 * STEMS, cancel, progress, &mut each)?;
     let mut channels = made.into_iter();
     Ok(std::array::from_fn(|_| {
@@ -96,13 +96,15 @@ pub fn separate(
 }
 
 /// The stems of the piece of `left` and `right` that begins at `start`: each stem's left, then
-/// its right, the stems in the order of `runs`, each [`PIECE`] samples.
+/// its right, the stems in the order of `runs`, each [`PIECE`] samples; the cancel looked at
+/// before each run.
 fn piece(
     left: &[f32],
     right: &[f32],
     start: isize,
     stft: &Stft,
     runs: &[Run<'_>; STEMS],
+    cancel: &Cancel,
 ) -> Result<Vec<Vec<f32>>, InferError> {
     let spectra = [
         stft.forward(&piece_of(left, start, PIECE)),
@@ -111,6 +113,7 @@ fn piece(
     let given = magnitudes(&spectra);
     let mut estimates = Vec::with_capacity(STEMS);
     for run in runs {
+        checked(cancel)?;
         let outputs = run(vec![Input::F32 {
             shape: vec![2, 1, SEGMENT, GIVEN],
             data: given.clone(),

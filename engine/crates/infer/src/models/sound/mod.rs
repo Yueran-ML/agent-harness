@@ -20,11 +20,12 @@
 //! of the encoder of `DeepFilterNet3`), each is found by its name, else by its place in the
 //! registry's order, which is the order that the runtime gives them in.
 //!
-//! The spectra are those of [`crate::audio::stft`]: frames centred on every hop, the plain
-//! transform of each windowed frame (as `torch.stft` and `tf.signal.stft` make them), and an
-//! inverse that overlaps and adds the frames and divides by the summed squared window, so that
-//! frames given back unchanged are the sound they were made of. The two models of songs are run
-//! on pieces of a fixed length that overlap by half (`Pieces`, `joined`).
+//! The spectra are those of [`crate::audio::stft`]: frames centred on every hop, the sound
+//! reflected at its ends, the plain transform of each windowed frame (as `torch.stft` makes
+//! them, with no scale), and an inverse that overlaps and adds the frames and divides by the
+//! summed squared window, so that frames given back unchanged are the sound they were made of.
+//! The two models of songs are run on pieces of a fixed length that overlap by half (`Pieces`,
+//! `joined`).
 
 #![allow(
     clippy::cast_precision_loss,

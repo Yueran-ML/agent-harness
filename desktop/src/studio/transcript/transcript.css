@@ -50,4 +50,7 @@
 .transcript-edit-words { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .transcript-edit-words .field { flex: 1 1 120px; width: auto; }
 .transcript-dialog { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2) var(--s3); align-items: center; }
-.transcript-dialog .caption { grid-column: 1 / -1; }
+.transcript-dialog > .caption { grid-column: 1 / -1; }
+.transcript-unit { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.transcript-unit .field { flex: 1; min-width: 0; }
+.transcript-unit .caption { color: var(--moon-2); }

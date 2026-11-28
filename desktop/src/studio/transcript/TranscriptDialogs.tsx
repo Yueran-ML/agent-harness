@@ -5,9 +5,10 @@ import type { TranscriptWords } from './words';
 
 /** The most words that Edit shows at once, a field each. */
 export const MOST_EDITED = 60;
-/** The longest text of a word, and of a speaker's name (spec §3.2). */
+/** The longest text of a word, of a speaker's name (spec §3.2), and of the name of media. */
 export const LONGEST_WORD = 200;
 export const LONGEST_SPEAKER = 100;
+export const LONGEST_NAME = 255;
 
 /** A word whose text was changed in Edit: its media, its place in that media's transcript, and its new text. */
 export interface EditedWord { media: string; word: number; text: string }
@@ -59,6 +60,32 @@ export function NewSpeakerDialog({ text, onApply, onClose }: { text: TranscriptW
 }
 
 /**
+ * Create Subclip (p. 858): the name of the subclip of the words chosen, as Resolve's Create Subclip window asks it; Create makes it.
+ * A subclip is media of the same file marked at the words (spec §13.1), as Columbina has no subclips of their own.
+ */
+export function SubclipDialog({ initial, text, onCreate, onClose }: {
+  initial: string; text: TranscriptWords; onCreate: (name: string) => void; onClose: () => void;
+}) {
+  const { labels, hints } = text;
+  const id = useId();
+  const [name, setName] = useState(initial);
+  const named = name.trim();
+  const create = () => { if (named === '') return; onCreate(named); onClose(); };
+  return <Sheet title={labels['Create Subclip']} onClose={onClose} foot={<>
+    <button type="button" className="btn" onClick={onClose}>{text.cancel}</button>
+    <button type="button" className="btn btn-main" disabled={named === ''} onClick={create} data-test="transcript-subclip-create">{labels.Create}</button>
+  </>}>
+    <div className="transcript-dialog" data-test="transcript-subclip">
+      <label className="setting-name" htmlFor={id}>{labels.Name}</label>
+      <input id={id} className="field" value={name} maxLength={LONGEST_NAME} data-first spellCheck={false} data-test="transcript-subclip-name"
+        onChange={event => setName(event.target.value)}
+        onKeyDown={(event) => { if (!event.nativeEvent.isComposing && event.key === 'Enter') { event.preventDefault(); create(); } }} />
+      <p className="caption transcript-hint">{hints['The subclip is a media of the same file, marked In and Out at the words chosen.']}</p>
+    </div>
+  </Sheet>;
+}
+
+/**
  * Export Subtitles (p. 862): Max Characters per Line, Lines and Gap Between Subtitles, from the project's Subtitles and Transcription
  * settings; Export breaks the words into subtitles by them and saves the file. (Resolve's Caption Preset is not made: spec §1.)
  */
@@ -82,9 +109,12 @@ export function ExportSubtitlesDialog({ initial, text, onExport, onClose }: {
         <option value={1}>1</option>
         <option value={2}>2</option>
       </select>
-      <label className="setting-name" htmlFor={`${id}-gap`}>{`${labels['Gap Between Subtitles']} (${labels.Frames})`}</label>
-      <input id={`${id}-gap`} className="field" type="number" min={0} max={100} step={1} value={breaks.gap_frames}
-        onChange={event => set('gap_frames', event.target.value)} data-test="transcript-gap" />
+      <label className="setting-name" htmlFor={`${id}-gap`}>{labels['Gap Between Subtitles']}</label>
+      <span className="transcript-unit">
+        <input id={`${id}-gap`} className="field" type="number" min={0} max={100} step={1} value={breaks.gap_frames}
+          onChange={event => set('gap_frames', event.target.value)} data-test="transcript-gap" />
+        <span className="caption">{labels.Frames}</span>
+      </span>
       <p className="caption transcript-hint">{hints['The subtitles are made of the words that are not deleted.']}</p>
     </div>
   </Sheet>;

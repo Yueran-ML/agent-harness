@@ -4,50 +4,49 @@ import {
   Trash2, X, type LucideIcon,
 } from 'lucide-react';
 import { useWords } from '../../app/locale';
-import type { AiContext } from '../ai/context';
+import type { AiWindowProps } from '../ai/context';
 import type { Menu, MenuItem } from '../color/ColorMenu';
 import { CoveringMenu } from '../color/CoveringMenu';
-import { EngineError, type Media, type Monitor, type Project, type Rate, type Timeline } from '../engine';
+import type { Media, Monitor, Rate, Timeline } from '../engine';
 import { refusalOf } from '../inspector/refusal';
 import { writing } from '../keys';
 import { Thumbnails } from '../media/Thumbnails';
 import { clipName, clockOf, rateOf, timecode, type Clock } from '../timecode';
+import type { Change } from '../timeline/commands';
 import { clipOf } from '../timeline/markers';
+import type { Transcript, TranscriptChange } from '../videoAiModel';
 import { ClipsPanel } from './ClipsPanel';
 import {
-  addSpeakerOp, markerOp, marksOp, pasteEdits, pieceOf, placementEdits, renameSpeakerOp, speakerDetectionOp, type Piece, type Placement,
+  addSpeakerOp, markerOp, marksOp, pasteEdits, pieceOf, placementEdits, renameSpeakerOp, speakerDetectionOp, subclipOf, subclipOps, type Piece,
+  type Placement,
 } from './edits';
 import { transcriptMarks } from './marks';
 import {
-  allOf, assigning, baseName, clampRange, clipRuns, deleting, found, frameOfWord, isTimelineSubject, keptRuns, mediaClock, mediaMarks, mediaRows,
-  mediaSpan, mediaWords, paragraphOf, paragraphPauseFrames, PARAGRAPH_PAUSE_US, placesOf, rangeOf, rowTimecode, runsOf, selectionOf,
-  sentenceOf, silencesOf, speakerDetectionOf, speakerLabel, speakersOf, subtitleBreaksOf, textEditWords, textOf, timelineRows, timelineWords,
-  transcriptDigest, usOfFrame, wordAt, newSpeakerId,
-  type MediaTranscript, type Range, type Row, type SearchMode, type Selection, type Shown, type SubtitleBreaks, type TimelineTranscript,
-  type Transcript, type TranscriptChange, type TranscriptSubject, type WordRow,
+  allOf, assigning, baseName, clampRange, clipRuns, deleting, found, frameOfWord, hasMovingPicture, isTimelineSubject, keptRuns, mediaClock,
+  mediaMarks, mediaRows, mediaSpan, mediaWords, newSpeakerId, paragraphOf, paragraphPauseFrames, PARAGRAPH_PAUSE_US, placesOf, rangeOf,
+  rowTimecode, runsOf, selectionOf, sentenceOf, silencesOf, speakerDetectionOf, speakerLabel, speakersOf, subtitleBreaksOf, textEditWords, textOf,
+  timelineRows, timelineWords, transcriptDigest, usOfFrame, wordAt,
+  type Range, type Row, type SearchMode, type Selection, type Shown, type SubtitleBreaks, type TranscriptSubject, type WordRow,
 } from './model';
 import {
-  addSubclip, applyChanges, cutWords, editTranscript, exportSubtitles, exportText, importTranscript, loadMonitor, seekMonitor, transcriptOfMedia,
+  addShots, applyChanges, cutWords, editTranscript, exportSubtitles, exportText, importTranscript, loadMonitor, seekMonitor, transcriptOfMedia,
   type ExportOf,
 } from './rpc';
 import { SearchBar } from './SearchBar';
-import { EditWordsDialog, ExportSubtitlesDialog, MOST_EDITED, NewSpeakerDialog, ResetSpeakersDialog, type EditedWord } from './TranscriptDialogs';
+import {
+  EditWordsDialog, ExportSubtitlesDialog, MOST_EDITED, NewSpeakerDialog, ResetSpeakersDialog, SubclipDialog, type EditedWord,
+} from './TranscriptDialogs';
 import { TranscriptText, type PendingShown } from './TranscriptText';
 import {
-  useMediaTranscripts, usePlayheads, useSpeechModels, useTimelineTranscript, useTranscribing, type Loaded, type Playheads,
+  transcribingOf, useMediaTranscripts, usePlayheads, useSpeechModels, useTimelineTranscript, type Loaded, type MediaTranscript, type Playheads,
+  type TimelineTranscript,
 } from './useTranscript';
 import { pageLanguage, useTranscriptWords } from './words';
 import './transcript.css';
 
 /** What the window is given (spec §17.1): the context of the AI features, how it is put away, and what it is of. */
-export interface TranscriptWindowProps {
-  ctx: AiContext;
-  onClose: () => void;
-  subject: TranscriptSubject;
-}
+export type TranscriptWindowProps = AiWindowProps & { subject: TranscriptSubject };
 
-const NO_MEDIA: readonly Media[] = [];
-const NO_TIMELINES: readonly Timeline[] = [];
 const NO_IDS: readonly string[] = [];
 /** The clock of a window that shows nothing. */
 const NO_RATE: Rate = { num: 25, den: 1 };
@@ -68,33 +67,42 @@ interface View {
   transcribed: boolean;
   /** Of a media: whether its transcript was made of another file (`media.transcript` `stale`). */
   stale: boolean;
-  /** Of a timeline: the clips of it that are not transcribed. */
+  /**
+   * Of a media: whether the words shown are those of the transcript that the project names now, not of one before it while the new
+   * one is asked; a change names words by their places, which an edit may move.
+   */
+  fresh: boolean;
+  /** Of a timeline: the clips of it that are not transcribed, and the revision that its words were read at. */
   pending: string[];
+  revision: number | null;
 }
+
+const EMPTY: Omit<View, 'mode'> = {
+  media: null, timeline: null, rate: null, clock: NO_RATE, words: [], rows: [], state: 'none', transcribed: false, stale: false, fresh: false,
+  pending: [], revision: null,
+};
 
 /** What the window shows of a media, as its transcript is known. */
 function mediaView(media: Media | null, loaded: Loaded<MediaTranscript> | undefined, timelines: readonly Timeline[]): View {
-  if (media === null) {
-    return { mode: 'media', media: null, timeline: null, rate: null, clock: NO_RATE, words: [], rows: [], state: 'none', transcribed: false, stale: false, pending: [] };
-  }
+  if (media === null) return { ...EMPTY, mode: 'media' };
   const rate = rateOf(media, timelines);
-  const transcript = loaded?.state === 'loaded' ? loaded.value.transcript : null;
+  const value = loaded?.state === 'loaded' ? loaded.value : null;
+  const transcript: Transcript | null = value?.transcript ?? null;
   const words = transcript === null ? [] : mediaWords(media.id, transcript);
-  const transcribed = transcriptDigest(media) !== null;
+  const digest = transcriptDigest(media);
+  const transcribed = digest !== null;
   // A transcript that the project names and the engine does not have is one that could not be read.
   const state = loaded === undefined ? 'loading' : loaded.state === 'loaded' && transcribed && transcript === null ? 'failed' : loaded.state;
   return {
-    mode: 'media', media, timeline: null, rate, clock: mediaClock(media, rate), words,
+    ...EMPTY, mode: 'media', media, rate, clock: mediaClock(media, rate), words,
     rows: transcript === null ? [] : mediaRows(words, transcript.sentences),
-    state, transcribed, stale: loaded?.state === 'loaded' && loaded.value.stale === true, pending: [],
+    state, transcribed, stale: value?.stale === true, fresh: value !== null && (transcript === null || value.digest === undefined || value.digest === digest),
   };
 }
 
 /** What the window shows of a timeline, as its words are known. */
 function timelineView(timeline: Timeline | null, loaded: Loaded<TimelineTranscript> | null): View {
-  if (timeline === null) {
-    return { mode: 'timeline', media: null, timeline: null, rate: null, clock: NO_RATE, words: [], rows: [], state: 'none', transcribed: true, stale: false, pending: [] };
-  }
+  if (timeline === null) return { ...EMPTY, mode: 'timeline', transcribed: true };
   const value = loaded?.state === 'loaded' ? loaded.value : null;
   const words = value === null ? [] : timelineWords(value.words);
   const pending = (value?.pending ?? []).flatMap((clip) => {
@@ -102,8 +110,9 @@ function timelineView(timeline: Timeline | null, loaded: Loaded<TimelineTranscri
     return placed === null ? [] : [{ clip, at: placed.clip.start }];
   });
   return {
-    mode: 'timeline', media: null, timeline, rate: null, clock: clockOf(timeline), words, rows: timelineRows(words, pending),
-    state: loaded === null ? 'loading' : loaded.state, transcribed: true, stale: false, pending: value?.pending ?? [],
+    ...EMPTY, mode: 'timeline', timeline, clock: clockOf(timeline), words, rows: timelineRows(words, pending),
+    state: loaded === null ? 'loading' : loaded.state, transcribed: true, fresh: value !== null, pending: value?.pending ?? [],
+    revision: value?.revision ?? null,
   };
 }
 
@@ -129,7 +138,9 @@ function pendingMedia(timeline: Timeline | null, pending: readonly string[]): st
 interface Hit { media: string | null; range: Range }
 
 /** A small dialog of the window. */
-type Dialog = { kind: 'edit'; words: Shown[] } | { kind: 'speaker'; range: Range | null } | { kind: 'export' } | { kind: 'reset' };
+type Dialog =
+  | { kind: 'edit'; words: Shown[] } | { kind: 'speaker'; range: Range | null } | { kind: 'subclip'; name: string } | { kind: 'export' }
+  | { kind: 'reset' };
 
 /** A button of the foot of the window: an icon with its name. */
 function FootButton({ id, label, title, Icon, disabled = false, onClick }: {
@@ -142,44 +153,46 @@ function FootButton({ id, label, title, Icon, disabled = false, onClick }: {
 /**
  * The Transcription window (spec of 2026-11-28 §17.6; Reference Manual 20, pp. 848–862), of the media chosen in the pool or of a
  * timeline. It lists the words in sentences, each with its timecode and its speaker; marks the playhead's word, and a click on a
- * word sends the monitor there; a double click chooses a word, a drag a range, X the sentence, a triple click the paragraph, Ctrl+A
- * all and Alt+X none, and what is chosen is the In and Out (of media, the source monitor's marks, `set_media`; of a timeline, the
- * marks told to the page, `transcriptMarks`). Its right-click menu edits the words chosen (Edit, Delete, Undelete, Copy, Assign To;
- * in timeline mode Cut, Copy, Paste and Delete cut the timeline itself, `timeline.text_edit`); Search finds words across every clip of
- * the Clips panel, and Replace changes them; its Options turn Speaker Detection on, show the speakers, transcribe the clips that are
- * not, remove the silences, make subtitles of a timeline, import a file of subtitles as a clip's transcript, export subtitles and text,
- * and reset the speakers; its foot makes a subclip and a marker of the words chosen and puts them on the timeline (Insert, Append,
- * Place on Top), as the source monitor's edits do. Jobs are asked through `ctx.jobs`; every change is one step of the project, sent one
- * after another at the revision that the one before made.
+ * word sends the monitor to its end; a double click chooses a word, a drag a range, X the sentence, a triple click the paragraph,
+ * Ctrl+A all and Alt+X none, and what is chosen is the In and Out (of media, the source monitor's marks, `set_media`; of a timeline,
+ * the marks told to the page, `transcriptMarks`). Its right-click menu edits the words chosen (Edit, Delete, Undelete, Copy, Assign
+ * To; in timeline mode Cut, Copy, Paste and Delete change the timeline itself, `timeline.text_edit`); Search finds words across every
+ * clip of the Clips panel, and Replace changes them; its Options turn Speaker Detection on, show the speakers, transcribe the clips
+ * that are not, remove the silences, make subtitles of a timeline, import a file of subtitles as a clip's transcript, export
+ * subtitles and text, and reset the speakers; its foot makes a subclip and a marker of the words chosen and puts them on the timeline
+ * (Insert, Append, Place on Top), as the source monitor's edits do. Jobs are asked through `ctx.jobs`; every change is one step of
+ * the project, sent one after another at the revision that the one before made, or at the revision that a timeline's words were read
+ * at, so that words that moved are refused rather than changed.
  */
 export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProps) {
   const all = useWords();
   const text = useTranscriptWords();
   const { labels, hints } = text;
-  const { bridge, session } = ctx;
-  const project: Project | null = ctx.project ?? null;
-  const timelines = project?.timelines ?? NO_TIMELINES;
-  const projectMedia = project?.media ?? NO_MEDIA;
+  const { bridge, session, project } = ctx;
+  const timelines: readonly Timeline[] = project.timelines;
+  const projectMedia: readonly Media[] = project.media;
   const speakers = speakersOf(project);
   const playheads = usePlayheads(bridge, session);
-  const transcribing = useTranscribing(bridge, session);
+  const transcribing = useMemo(() => transcribingOf(ctx.jobs.jobs), [ctx.jobs.jobs]);
   const transcribes = useSpeechModels(bridge, session);
   const thumbnails = useMemo(() => new Thumbnails(bridge), [bridge, session]);
 
   // What the window is of: the media of its Clips panel, or a timeline; a window of media goes to the current timeline and back.
   const subjectTimeline = isTimelineSubject(subject) ? subject.timeline : null;
   const ofMedia = subjectTimeline === null;
-  const chosenIds = isTimelineSubject(subject) ? NO_IDS : subject.media;
+  const chosenIds: readonly string[] = isTimelineSubject(subject) ? NO_IDS : subject.media;
   const chosenMedia = useMemo(() => chosenIds.map(id => projectMedia.find(each => each.id === id)).filter((each): each is Media => each !== undefined),
     [chosenIds, projectMedia]);
   const [timelineMode, setTimelineMode] = useState(!ofMedia);
+  useEffect(() => { setTimelineMode(!ofMedia); }, [ofMedia]);
   const target = subjectTimeline !== null ? timelines.find(each => each.id === subjectTimeline) ?? null : currentTimeline(timelines, playheads);
   const [shownId, setShownId] = useState<string | null>(null);
   const shownMedia = chosenMedia.find(each => each.id === shownId) ?? chosenMedia[0] ?? null;
   const transcripts = useMediaTranscripts(bridge, session, chosenMedia);
-  const timelineLoaded = useTimelineTranscript(bridge, session, timelineMode ? target?.id ?? null : null, ctx.revision);
+  const timelineLoaded = useTimelineTranscript(bridge, session, timelineMode ? (target?.id ?? null) : null, ctx.revision);
   const view = useMemo(() => (timelineMode ? timelineView(target, timelineLoaded)
-    : mediaView(shownMedia, shownMedia === null ? undefined : transcripts.get(shownMedia.id), timelines)), [timelineMode, target, timelineLoaded, shownMedia, transcripts, timelines]);
+    : mediaView(shownMedia, shownMedia === null ? undefined : transcripts.get(shownMedia.id), timelines)),
+  [timelineMode, target, timelineLoaded, shownMedia, transcripts, timelines]);
 
   // What is chosen, and the word that a click went to; both go when what is shown changes.
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -201,13 +214,13 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
   // Search (p. 850): across every clip of the Clips panel, or the timeline's words.
   const [search, setSearch] = useState<{ open: boolean; find: string; mode: SearchMode; replacement: string; at: number }>(
     { open: false, find: '', mode: 'contains', replacement: '', at: 0 });
-  const searching = search.open && search.find !== '';
+  const searching = search.open && search.find.trim() !== '';
   const hits = useMemo((): Hit[] => {
     if (!searching) return [];
     if (view.mode === 'timeline') return found(view.words, search.find, search.mode).map(range => ({ media: null, range }));
     return chosenMedia.flatMap((each): Hit[] => {
       const loaded = transcripts.get(each.id);
-      const transcript: Transcript | null = loaded?.state === 'loaded' ? loaded.value.transcript : null;
+      const transcript = loaded?.state === 'loaded' ? loaded.value.transcript : null;
       return transcript === null ? [] : found(mediaWords(each.id, transcript), search.find, search.mode).map(range => ({ media: each.id, range }));
     });
   }, [searching, view, search.find, search.mode, chosenMedia, transcripts]);
@@ -228,8 +241,9 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
     : (view.timeline !== null && played !== null && played.timeline === view.timeline.id && played.frame !== null ? wordAt(view.words, played.frame) : null);
   const timelineFrame = (timeline: Timeline) => (played !== null && played.timeline === timeline.id ? played.frame ?? 0 : 0);
 
-  // Every change is one step, sent after the one before has been answered, at the revision that it made (or the project's, if newer),
-  // so that a change asked right after another is not refused as stale.
+  // Every change is one step, sent after the one before has been answered: at the revision that a timeline's words were read at, so
+  // that words that moved since are refused; else at the revision that the step before made (or the project's, if newer), so that a
+  // change asked right after another is not refused as stale.
   const latest = useRef(ctx.revision);
   const now = useRef({ revision: ctx.revision, fail: (_error: unknown) => {} });
   useEffect(() => { latest.current = ctx.revision; }, [session]);
@@ -238,22 +252,24 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
   const fail = (error: unknown) => {
     setProblem(refusalOf(error, all.hint.studio, {
       stale, stale_revision: stale, 'out_of_range:srt': hints['The subtitles run past the end of the clip.'],
-      subtitles: hints['The file could not be read as subtitles.'],
     }).text);
   };
   now.current = { revision: ctx.revision, fail };
-  const enqueue = (work: (revision: number) => Promise<number | null>) => {
+  const enqueue = (work: (revision: number) => Promise<number | null>, readAt: number | null = null) => {
     setProblem(null);
     queue.current = queue.current.then(async () => {
       try {
-        const next = await work(Math.max(latest.current, now.current.revision));
+        const next = await work(readAt ?? Math.max(latest.current, now.current.revision));
         if (next !== null) latest.current = Math.max(latest.current, next);
       } catch (error) {
         now.current.fail(error);
       }
     });
   };
-  const apply = (ops: readonly object[]) => enqueue(async revision => (await applyChanges(bridge, session, ops, revision)).revision);
+  // What the words shown were read at: of a timeline, the revision of `timeline.transcript`; of media, none (its digest is checked).
+  const wordsRead = view.mode === 'timeline' ? view.revision : null;
+  const apply = (ops: readonly Change[], readAt: number | null = null) =>
+    enqueue(async revision => (await applyChanges(bridge, session, ops, revision)).revision, readAt);
   /** The changes of each media, one step each, each at the revision that the one before made; the last revision. */
   const editEach = async (changes: ReadonlyMap<string, readonly TranscriptChange[]>, revision: number): Promise<number> => {
     let at = revision;
@@ -262,9 +278,17 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
     }
     return at;
   };
+  /** Whether the words shown may be changed by their places: of media, only once its transcript as it now is has been read. */
+  const changeable = () => {
+    if (view.mode === 'media' && !view.fresh) {
+      setProblem(stale);
+      return false;
+    }
+    return true;
+  };
   const changeEach = (changes: ReadonlyMap<string, readonly TranscriptChange[]>) => {
-    if ([...changes.values()].every(list => list.length === 0)) return;
-    enqueue(revision => editEach(changes, revision));
+    if ([...changes.values()].every(list => list.length === 0) || !changeable()) return;
+    enqueue(revision => editEach(changes, revision), wordsRead);
   };
   const byMedia = (runs: ReadonlyMap<string, [number, number][]>, make: (runs: [number, number][]) => TranscriptChange[]) =>
     new Map([...runs].map(([media, list]): [string, TranscriptChange[]] => [media, make(list)]));
@@ -306,7 +330,7 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
   const dragFrom = useRef<number | null>(null);
   const dragged = useRef<Range | null>(null);
   const press = (at: number, clicks: number) => {
-    if (clicks >= 3 || clicks === 2) {
+    if (clicks >= 2) {
       dragFrom.current = null;
       dragged.current = null;
       choose(clicks >= 3 ? paragraphOf(view.rows, view.words, at, pause) : { first: at, last: at });
@@ -331,10 +355,20 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
   };
 
   // The tools of the right-click menu (p. 852) and of timeline mode (p. 860).
+  /** The words at `places` cut out of the timeline, which ripples (`timeline.text_edit`, spec §12.4), at the revision they were read at. */
+  const cutPlaces = (places: readonly number[]) => {
+    const timeline = view.timeline;
+    const words = textEditWords(view.words, places);
+    if (timeline === null || words.length === 0) return;
+    enqueue(async revision => (await cutWords(bridge, session, timeline.id, words, revision)).revision, wordsRead);
+  };
   const remove = (range: Range | null = chosen) => {
-    if (range === null) { setProblem(hints['Choose words first.']); return; }
-    if (view.mode === 'timeline') { cutOut(range); return; }
-    changeEach(byMedia(runsOf(view.words, placesOf(range), word => !word.deleted), list => deleting(list)));
+    if (range === null) {
+      setProblem(hints['Choose words first.']);
+      return;
+    }
+    if (view.mode === 'timeline') cutPlaces(placesOf(range));
+    else changeEach(byMedia(runsOf(view.words, placesOf(range), word => !word.deleted), list => deleting(list)));
   };
   const undelete = (range: Range | null = chosen) => {
     if (range === null) return;
@@ -345,12 +379,12 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
     changeEach(byMedia(runsOf(view.words, placesOf(range), word => !word.silence), list => assigning(list, speaker)));
   };
   const assignNew = (range: Range | null, name: string) => {
-    if (range === null) return;
+    if (range === null || !changeable()) return;
     const id = newSpeakerId(speakers);
     const changes = byMedia(runsOf(view.words, placesOf(range), word => !word.silence), list => assigning(list, id));
     const op = addSpeakerOp(speakers, { id, name });
     // The speaker is added first, a step of its own (spec §12.3), and the words are given it at the revision that made it.
-    enqueue(async revision => editEach(changes, (await applyChanges(bridge, session, [op], revision)).revision));
+    enqueue(async revision => editEach(changes, (await applyChanges(bridge, session, [op], revision)).revision), wordsRead);
   };
   const editWords = (range: Range | null = chosen) => {
     if (range === null) return;
@@ -390,18 +424,10 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
       return null;
     });
   };
-  /** The words at `places` cut out of the timeline, which ripples (`timeline.text_edit`, spec §12.4). */
-  const cutPlaces = (places: readonly number[]) => {
-    const timeline = view.timeline;
-    const words = textEditWords(view.words, places);
-    if (timeline === null || words.length === 0) return;
-    enqueue(async revision => (await cutWords(bridge, session, timeline.id, words, revision)).revision);
-  };
-  const cutOut = (range: Range) => cutPlaces(placesOf(range));
   const cut = (range: Range | null = chosen) => {
     if (range === null || view.mode !== 'timeline') return;
     copy(range);
-    cutOut(range);
+    cutPlaces(placesOf(range));
   };
   const paste = (range: Range | null = chosen) => {
     const timeline = view.timeline;
@@ -414,7 +440,7 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
         return null;
       }
       return (await applyChanges(bridge, session, pasteEdits(timeline, pieces, at), revision)).revision;
-    });
+    }, wordsRead);
   };
   const assignItems = (range: Range | null): MenuItem[] => [
     ...speakers.map((speaker): MenuItem => ({ id: `speaker-${speaker.id}`, label: speakerLabel(speakers, speaker.id, labels.Speaker), run: () => assign(range, speaker.id) })),
@@ -427,9 +453,9 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
     const ofTimeline = view.mode === 'timeline';
     return [
       { id: 'edit', label: labels.Edit, disabled: none, run: () => editWords(range) },
-      ...(ofTimeline ? [{ id: 'cut', label: labels.Cut, disabled: none, run: () => cut(range) }] : []),
-      { id: 'copy', label: labels.Copy, disabled: none, run: () => copy(range) },
-      ...(ofTimeline ? [{ id: 'paste', label: labels.Paste, disabled: copied === null || copied.length === 0, run: () => paste(range) }] : []),
+      ...(ofTimeline ? [{ id: 'cut', label: labels.Cut, keys: 'Ctrl+X', disabled: none, run: () => cut(range) }] : []),
+      { id: 'copy', label: labels.Copy, keys: 'Ctrl+C', disabled: none, run: () => copy(range) },
+      ...(ofTimeline ? [{ id: 'paste', label: labels.Paste, keys: 'Ctrl+V', disabled: copied === null || copied.length === 0, run: () => paste(range) }] : []),
       { id: 'delete', label: labels.Delete, disabled: none, run: () => remove(range) },
       { id: 'undelete', label: labels.Undelete, disabled: !struck, run: () => undelete(range) },
       { id: 'assign', label: labels['Assign To'], disabled: none, items: assignItems(range) },
@@ -469,21 +495,46 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
   const place = (kind: Placement) => {
     const { media, rate } = view;
     if (media === null || rate === null) return;
-    if (target === null) { setProblem(hints['There is no timeline to edit.']); return; }
+    if (target === null) {
+      setProblem(hints['There is no timeline to edit.']);
+      return;
+    }
     // The words chosen, or, where some are struck out, all of them: a struck range is never put on the timeline (p. 852).
     const range = chosen ?? (view.words.some(word => word.deleted) ? allOf(view.words) : null);
     const pieces = range === null ? [] : keptRuns(view.words, range).map(run => pieceOf(media, run.from, run.to, rate));
     if (range !== null && pieces.length === 0) return;
-    const timeline = target;
-    const at = timelineFrame(timeline);
-    apply(placementEdits(kind, timeline, media.id, pieces, at));
+    apply(placementEdits(kind, target, media.id, pieces, timelineFrame(target)));
   };
-  const subclip = () => {
+  const subclippable = view.media !== null && hasMovingPicture(view.media);
+  const askSubclip = () => {
     const { media, rate } = view;
     if (media === null || rate === null) return;
-    if (chosen === null) { setProblem(hints['Choose words first.']); return; }
+    if (chosen === null) {
+      setProblem(hints['Choose words first.']);
+      return;
+    }
     const span = mediaSpan(view.words, chosen, rate);
-    enqueue(async revision => (await addSubclip(bridge, session, media.id, span, media.bin, revision)).revision);
+    setDialog({ kind: 'subclip', name: `${baseName(media.name)} ${timecode(span.from, view.clock)}` });
+  };
+  /**
+   * Create Subclip (p. 858): a media of the words chosen, made by the engine as it makes the shots of Add Cuts to Media Pool
+   * (`scene.add_to_pool`, cut at the first frame of the words and at the frame after their last); of the shots it made, the one of the
+   * words is kept and named, and those before and after it are taken away, in a step of their own.
+   */
+  const subclip = (name: string) => {
+    const { media, rate } = view;
+    if (media === null || rate === null || chosen === null) return;
+    const span = mediaSpan(view.words, chosen, rate);
+    enqueue(async (revision) => {
+      const made = await addShots(bridge, session, media.id, [span.from, span.to], revision);
+      const { kept, others } = subclipOf(made.added, span.from);
+      if (kept === null) {
+        setProblem(hints['The subclip could not be made.']);
+        return made.revision;
+      }
+      const ops = subclipOps(kept, others, name);
+      return ops.length === 0 ? made.revision : (await applyChanges(bridge, session, ops, made.revision)).revision;
+    });
   };
   const marker = () => {
     const timeline = view.timeline;
@@ -491,14 +542,17 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
     const at = chosen !== null ? view.words[chosen.first].from : cursorAt !== null ? view.words[cursorAt].from : timelineFrame(timeline);
     const length = chosen !== null ? view.words[chosen.last].to - view.words[chosen.first].from : 0;
     const op = markerOp(timeline, at, length);
-    if (op === null) { setProblem(hints['A marker is there already.']); return; }
-    apply([op]);
+    if (op === null) {
+      setProblem(hints['A marker is there already.']);
+      return;
+    }
+    apply([op], wordsRead);
   };
 
   // The Options (p. 850).
   const speakerDetection = speakerDetectionOf(project);
   const missing = view.mode === 'media'
-    ? chosenMedia.filter(each => transcriptDigest(each) === null && !transcribing.has(each.id)).map(each => each.id)
+    ? chosenMedia.filter(each => transcriptDigest(each) === null && Boolean(each.facts.audio) && !transcribing.has(each.id)).map(each => each.id)
     : pendingMedia(view.timeline, view.pending).filter(media => !transcribing.has(media));
   const transcribeMissing = () => { for (const media of missing) void ctx.jobs.ask({ kind: 'transcribe', media }); };
   const silences = silencesOf(view.words);
@@ -539,10 +593,12 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
     if (media === null) return;
     enqueue(async () => {
       const answer = await ctx.bridge.chooseTextFile?.({ language: pageLanguage(), kind: 'subtitles' });
-      if (answer === undefined) return null;
-      if (!answer.ok) throw new EngineError(answer.error);
+      if (answer === undefined || !answer.ok) {
+        setProblem(hints['The file could not be read as subtitles.']);
+        return null;
+      }
       if (answer.result === null) return null;
-      // The file was chosen while the dialog was open: the revision is the newest known once it is.
+      // The file was chosen while the dialog of the system was open: the revision is the newest known once it is.
       const revision = Math.max(latest.current, now.current.revision);
       return (await importTranscript(bridge, session, media.id, answer.result.text, answer.result.name, revision)).revision;
     });
@@ -586,14 +642,16 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
   };
   const replaceAll = () => {
     if (hits.length === 0 || search.replacement.trim() === '') return;
-    const change: TranscriptChange = { kind: 'replace', find: search.find, with: search.replacement, whole: search.mode === 'word' };
+    const change: TranscriptChange = { kind: 'replace', find: search.find.trim(), with: search.replacement.trim(), whole: search.mode === 'word' };
     const media = view.mode === 'timeline'
       ? [...new Set(hits.flatMap(hit => placesOf(hit.range).map(at => view.words[at]?.media).filter((id): id is string => id !== undefined)))]
       : [...new Set(hits.map(hit => hit.media).filter((id): id is string => id !== null))];
-    changeEach(new Map(media.map((id): [string, TranscriptChange[]] => [id, [change]])));
+    // Replace looks through the whole transcript of each media found in, as the engine keeps one transcript a media; it names no
+    // word by its place, so it is sent at the newest revision known whatever was read.
+    const changes = new Map(media.map((id): [string, TranscriptChange[]] => [id, [change]]));
+    enqueue(revision => editEach(changes, revision));
   };
   const subjectName = view.mode === 'timeline' ? view.timeline?.name ?? '' : view.media?.name ?? '';
-  const titleOf = (label: string, keys: string) => `${label} (${keys})`;
 
   return <section className="transcript" aria-label={labels.Transcription} data-mode={view.mode} data-test="transcript-window">
     <header className="transcript-head">
@@ -624,8 +682,8 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
       <button type="button" className="btn" onClick={() => ctx.openSettings('ai')} data-test="transcript-download">{labels.Download}</button>
     </div>}
     {view.mode === 'media' && view.media !== null && !view.transcribed && <div className="transcript-note" data-test="transcript-not-transcribed">
-      <p>{shownShare === undefined ? hints['This clip is not transcribed yet.'] : `${labels.Transcribing} ${Math.round(shownShare * 100)}%`}</p>
-      {shownShare === undefined && <button type="button" className="btn" data-test="transcript-transcribe"
+      <p>{shownShare === undefined ? hints['This clip has no transcript yet.'] : `${labels.Transcribing} ${Math.round(shownShare * 100)}%`}</p>
+      {shownShare === undefined && Boolean(view.media.facts.audio) && <button type="button" className="btn" data-test="transcript-transcribe"
         onClick={() => { if (view.media !== null) void ctx.jobs.ask({ kind: 'transcribe', media: view.media.id }); }}>{labels.Transcribe}</button>}
     </div>}
     {view.stale && <div className="transcript-note" data-test="transcript-stale"><p>{hints['This transcript was made of another file, so its words may not match the sound.']}</p></div>}
@@ -643,7 +701,8 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
     </div>
     <footer className="transcript-foot">
       {view.mode === 'media' ? <>
-        <FootButton id="subclip" label={labels['Create Subclip']} Icon={Clapperboard} disabled={chosen === null} onClick={subclip} />
+        <FootButton id="subclip" label={labels['Create Subclip']} Icon={Clapperboard} disabled={chosen === null || !subclippable}
+          title={subclippable ? labels['Create Subclip'] : hints['Only media with a moving picture can be made into a subclip.']} onClick={askSubclip} />
         <FootButton id="marker" label={labels.Marker} title={hints['Media has no markers of its own, so mark the clips on the timeline instead.']}
           Icon={Bookmark} disabled onClick={() => {}} />
         <FootButton id="remove-silences" label={labels['Remove Silent Portions']} Icon={RemoveFormatting} disabled={silences.length === 0} onClick={removeSilences} />
@@ -655,9 +714,9 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
         <FootButton id="marker" label={labels.Marker} Icon={Bookmark} disabled={view.timeline === null} onClick={marker} />
         <FootButton id="remove-silences" label={labels['Remove Silent Portions']} Icon={RemoveFormatting} disabled={silences.length === 0} onClick={removeSilences} />
         <span className="transcript-gap" />
-        <FootButton id="cut" label={labels.Cut} title={titleOf(labels.Cut, 'Ctrl+X')} Icon={Scissors} disabled={chosen === null} onClick={() => cut()} />
-        <FootButton id="copy" label={labels.Copy} title={titleOf(labels.Copy, 'Ctrl+C')} Icon={Copy} disabled={chosen === null} onClick={() => copy()} />
-        <FootButton id="paste" label={labels.Paste} title={titleOf(labels.Paste, 'Ctrl+V')} Icon={ClipboardPaste} disabled={copied === null || copied.length === 0}
+        <FootButton id="cut" label={labels.Cut} title={`${labels.Cut} (Ctrl+X)`} Icon={Scissors} disabled={chosen === null} onClick={() => cut()} />
+        <FootButton id="copy" label={labels.Copy} title={`${labels.Copy} (Ctrl+C)`} Icon={Copy} disabled={chosen === null} onClick={() => copy()} />
+        <FootButton id="paste" label={labels.Paste} title={`${labels.Paste} (Ctrl+V)`} Icon={ClipboardPaste} disabled={copied === null || copied.length === 0}
           onClick={() => paste()} />
         <FootButton id="delete" label={labels.Delete} Icon={Trash2} disabled={chosen === null} onClick={() => remove()} />
       </>}
@@ -667,6 +726,7 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
     {menu !== null && <CoveringMenu menu={menu} onClose={() => setMenu(null)} />}
     {dialog?.kind === 'edit' && <EditWordsDialog words={dialog.words} text={text} onApply={applyEdited} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'speaker' && <NewSpeakerDialog text={text} onApply={name => assignNew(dialog.range, name)} onClose={() => setDialog(null)} />}
+    {dialog?.kind === 'subclip' && <SubclipDialog initial={dialog.name} text={text} onCreate={subclip} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'export' && <ExportSubtitlesDialog initial={subtitleBreaksOf(project)} text={text} onExport={exportSubtitleFile} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'reset' && <ResetSpeakersDialog text={text} onReset={() => { void ctx.jobs.ask({ kind: 'speakers', reset: true }); }} onClose={() => setDialog(null)} />}
   </section>;

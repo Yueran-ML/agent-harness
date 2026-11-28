@@ -443,7 +443,7 @@ async def _played(engine: Engine, timeline: str | None) -> list[str]:
 
 
 @contextlib.asynccontextmanager
-async def engine_heard(engine: Engine, timeline: str | None = None) -> AsyncIterator[None]:
+async def engine_heard(engine: Engine, timeline: str | None = None) -> AsyncGenerator[None]:
     """Read the engine's transcripts of the media of a timeline, for what is done within.
 
     Within it, :func:`transcripts_of` gives the transcript that the engine keeps of each media

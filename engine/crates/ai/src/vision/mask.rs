@@ -868,7 +868,7 @@ fn box_radii(sigma: f64) -> [usize; BOXES] {
     let n = BOXES as f64;
     let ideal = (12.0 * sigma * sigma / n + 1.0).sqrt();
     let mut lower = ideal.floor() as usize;
-    if lower % 2 == 0 {
+    if lower.is_multiple_of(2) {
         lower = lower.saturating_sub(1);
     }
     let lower = lower.max(1);

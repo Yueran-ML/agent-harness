@@ -158,12 +158,11 @@ mod tests {
     }
 
     /// The stage of `grade` at frame 0 by the codes of the engine, its node's matte `plane`.
-    fn stage_of(grade: &Grade, plane: Option<Arc<Plane>>) -> Stage {
+    fn stage_of(grade: &Grade, plane: Option<&Arc<Plane>>) -> Stage {
         let prepared = Prepared::new(grade, &GradeOptions::default(), &NoLuts);
         Stage {
             ops: prepared.ops_with(0.0, &|node, kind| {
                 plane
-                    .as_ref()
                     .filter(|_| node == "m" && kind == PlaneKind::Mask)
                     .map(Arc::clone)
             }),
@@ -202,7 +201,7 @@ mod tests {
         let pixels = drawn(
             &gpu,
             &mut compositor,
-            stage_of(&masked, Some(left_half(71))),
+            stage_of(&masked, Some(&left_half(71))),
         );
         for x in 0..half {
             assert_near(at(&pixels, x), corrected, "within the matte");
@@ -215,7 +214,7 @@ mod tests {
         let pixels = drawn(
             &gpu,
             &mut compositor,
-            stage_of(&inverted, Some(left_half(71))),
+            stage_of(&inverted, Some(&left_half(71))),
         );
         for x in 0..half {
             assert_near(at(&pixels, x), GREY, "within the inverted matte");

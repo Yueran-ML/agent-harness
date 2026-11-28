@@ -1057,6 +1057,10 @@ pub(crate) fn plan(
 /// not seen gives none, and a `MediaIn` is then no picture. `planes` are the planes of its nodes
 /// of models at the frame ([`Fusion::planes`]): one whose plane is not among them hands on the
 /// picture of its input.
+#[allow(
+    clippy::too_many_lines,
+    reason = "each node kind appends its passes to one composition plan"
+)]
 pub(crate) fn plan_with(
     composition: &Fused,
     size: (u32, u32),

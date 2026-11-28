@@ -1657,15 +1657,6 @@ fn fitted(shown: (u32, u32), long_side: u32) -> (u32, u32) {
     (scaled(width), scaled(height))
 }
 
-/// What a frame that no tracking reached is: in a preview `Pending` (drawn without the
-/// correction, provisional, and drawn again as the derived cache is written), in an export `Off`.
-fn untracked<T>(wanted: Wanted) -> Found<T> {
-    match wanted {
-        Wanted::Preview => Found::Pending,
-        Wanted::Export => Found::Off,
-    }
-}
-
 /// What is done where the parts of a frame are not made (§14.2): without their models, nothing;
 /// in a preview their job is asked as the engine's own; an export makes them there and then.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1688,8 +1679,8 @@ fn lacking(wanted: Wanted, ready: bool) -> Lacking {
 /// The plane of `mask`, the Magic Mask of the node that `ask` names, at the source frame that it
 /// asks for (§14.1): the matte of its objects there, made of what their tracking kept, `R8`, of
 /// the picture's aspect at a long side of [`LONG_SIDE`]. `Pending` at once while the hooks are
-/// off; `Off` of a mask of no object; of a frame that no tracking reached, `Pending` in a preview
-/// and `Off` in an export; of a frame whose parts are asked and not made, `Pending` in a preview
+/// off; `Off` of a mask of no object or a frame that no tracking reached; of a frame whose parts
+/// are asked and not made, `Pending` in a preview
 /// (their job asked as the engine's own) and made in an export.
 #[must_use]
 pub fn plane(hooks: &Hooks, ask: &PlaneAsk<'_>, mask: &MagicMask) -> Found<Arc<Bitmap>> {
@@ -1707,7 +1698,7 @@ pub fn plane(hooks: &Hooks, ask: &PlaneAsk<'_>, mask: &MagicMask) -> Found<Arc<B
         return Found::Off;
     };
     if !series.has(ask.frame) {
-        return untracked(ask.wanted);
+        return Found::Off;
     }
     let parted = match &mask.parts {
         None => None,

@@ -109,6 +109,16 @@ pub fn plane(hooks: &Hooks, ask: &PlaneAsk<'_>) -> Found<Arc<Plane>> {
     planed(ask, &|made| asked(hooks, ask, made))
 }
 
+/// An absent manual matte is off, but a later tracking job can fill it without changing the
+/// project. Its preview stays out of the render cache and watches derived writes for a redraw.
+/// No tracking job is requested by this observation.
+#[must_use]
+pub(crate) fn watch_off(ask: &PlaneAsk<'_>) -> bool {
+    ask.wanted == Wanted::Preview
+        && (ask.fusion || ask.clip.fusion.is_none())
+        && matches!(made_of(ask), Some(Made::Mask(mask)) if !mask.objects.is_empty())
+}
+
 /// What [`plane`] gives once the hooks are on, `region` asking the region file of the kind for
 /// the plane that the node's settings make; a plane that it gives moved by the layer's
 /// stabilizer.

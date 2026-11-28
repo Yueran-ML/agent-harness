@@ -2925,7 +2925,7 @@ fn composition_planes(
                     planes.insert(key, matted(plane, &node.kind));
                 }
                 Found::Pending => pending = true,
-                Found::Off => {}
+                Found::Off => pending |= crate::video_ai::planes::watch_off(&ask),
             }
         }
     }

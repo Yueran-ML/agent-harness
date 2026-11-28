@@ -730,7 +730,7 @@ fn parts_not_made_are_asked_in_a_preview_made_in_an_export_and_none_without_thei
 // ---------------------------------------------------------------------------------------------
 
 #[test]
-fn the_plane_of_a_tracked_frame_is_its_matte_and_an_untracked_one_is_pending_or_off() {
+fn the_plane_of_a_tracked_frame_is_its_matte_and_an_untracked_one_is_off() {
     let engine = engine();
     let mask = mask_of(101);
     let project = project_with(mask.clone());
@@ -757,10 +757,12 @@ fn the_plane_of_a_tracked_frame_is_its_matte_and_an_untracked_one_is_pending_or_
         panic!("frame 3 is tracked");
     };
     assert!(Arc::ptr_eq(&plane, &again));
-    // Of a frame that no tracking reached: pending in a preview, off in an export.
+    // No automatic tracking: the preview watches a later manual write, while export is off.
+    assert!(planes::watch_off(&ask_of(&project, 4, Wanted::Preview)));
+    assert!(!planes::watch_off(&ask_of(&project, 4, Wanted::Export)));
     assert!(matches!(
         super::plane(&engine.hooks, &ask_of(&project, 4, Wanted::Preview), &mask),
-        Found::Pending
+        Found::Off
     ));
     assert!(matches!(
         super::plane(&engine.hooks, &ask_of(&project, 4, Wanted::Export), &mask),

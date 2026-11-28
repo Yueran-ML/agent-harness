@@ -700,7 +700,12 @@ impl Grading {
                 pending.set(true);
                 None
             }
-            Found::Off => None,
+            Found::Off => {
+                if crate::video_ai::planes::watch_off(&ask) {
+                    pending.set(true);
+                }
+                None
+            }
         }
     }
 

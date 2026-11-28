@@ -1280,8 +1280,8 @@ impl Recogniser for WhisperEars {
         let failed = |error: InferError| inferred(WHISPER, &error);
         let (mel, _) = mel::whisper(samples, Some(whisper::FRAMES));
         let ai = &self.ai;
-        let encoder = |inputs: Vec<Input>| ai.run(WHISPER, "encoder", inputs, cancel);
-        let encoded = whisper::encode(&mel, &encoder).map_err(failed)?;
+        let run_encoder = |inputs: Vec<Input>| ai.run(WHISPER, "encoder", inputs, cancel);
+        let encoded = whisper::encode(&mel, &run_encoder).map_err(failed)?;
         let (token, tag) = if let Some((token, tag)) = &self.language {
             (*token, tag.clone())
         } else {

@@ -893,7 +893,7 @@ fn track_language(
         .rev()
         .max_by_key(|(_, count)| *count)
         .map(|(language, _)| *language)
-        .or_else(|| Some(project.ai.subtitles.language.as_str()))
+        .or(Some(project.ai.subtitles.language.as_str()))
         .filter(|language| is_tag(language))
         .map_or_else(String::new, str::to_owned)
 }

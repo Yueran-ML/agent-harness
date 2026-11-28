@@ -779,10 +779,7 @@ fn chosen<'p>(project: &'p Project, asked: Option<&[Id]>) -> Result<Vec<Chosen<'
             .filter_map(|media| {
                 let read = media.ai.transcript.clone()?;
                 let heard = read.of == media.identity.digest && media.facts.audio.is_some();
-                heard.then_some(Chosen {
-                    media: &**media,
-                    read,
-                })
+                heard.then_some(Chosen { media, read })
             })
             .collect();
         if every.is_empty() {
@@ -817,10 +814,7 @@ fn chosen<'p>(project: &'p Project, asked: Option<&[Id]>) -> Result<Vec<Chosen<'
                 ),
             ));
         }
-        chosen.push(Chosen {
-            media: &**media,
-            read,
-        });
+        chosen.push(Chosen { media, read });
     }
     Ok(chosen)
 }
@@ -1631,9 +1625,15 @@ mod tests {
             stop_after: Some(1),
             ..Watch::default()
         };
-        let failure = printed(&mut watch, &mut Tape::default(), "m1", &[0..48_000], &run)
-            .err()
-            .map(|failure| failure.reason);
+        let failure = printed(
+            &mut watch,
+            &mut Tape::default(),
+            "m1",
+            std::slice::from_ref(&(0..48_000)),
+            &run,
+        )
+        .err()
+        .map(|failure| failure.reason);
         assert_eq!((failure, calls.get()), (Some("cancelled"), 1));
     }
 
@@ -1647,7 +1647,7 @@ mod tests {
                 &mut Watch::default(),
                 &mut Tape::default(),
                 "m1",
-                &[0..24_000],
+                std::slice::from_ref(&(0..24_000)),
                 &run,
             )
             .err()

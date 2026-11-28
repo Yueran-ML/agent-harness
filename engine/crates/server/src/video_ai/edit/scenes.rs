@@ -1586,7 +1586,6 @@ mod tests {
     //! | a clip played backward | a blade at 40 | frame `k` shows frame `99 - k`: 60 then 59 |
     //! | marks of shots | ticks 30 720, 61 440, 153 600 | 50 and 100 frames of 614.4 ticks, and the 10 s of the media |
 
-    use base64::Engine as _;
     use columbina_infer::{Output, OutputData, Paths};
     use columbina_model::Speed;
 

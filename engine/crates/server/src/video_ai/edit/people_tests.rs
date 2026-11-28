@@ -199,7 +199,7 @@ fn detector(table: Finds) -> impl Fn(&Plane<[f32; 3]>) -> Result<Vec<Face>, Infe
     reason = "the signature of the embedder that it stands for"
 )]
 fn embed_by_side(_: &Plane<[f32; 3]>, points: &[[f32; 2]; 5]) -> Result<Vec<f32>, InferError> {
-    Ok(axis(if points[0][0] < 320.0 { 0 } else { 1 }))
+    Ok(axis(usize::from(points[0][0] >= 320.0)))
 }
 
 /// An embedder that never runs well.
@@ -242,8 +242,8 @@ fn open_grey(_: &Project, _: &Media) -> Result<Box<dyn Pictures>, JobFailure> {
 fn analysed(
     project: &Project,
     media: &[&Media],
-    detect: &dyn Fn(&Plane<[f32; 3]>) -> Result<Vec<Face>, InferError>,
-    embed: &dyn Fn(&Plane<[f32; 3]>, &[[f32; 2]; 5]) -> Result<Vec<f32>, InferError>,
+    detect: &Detector<'_>,
+    embed: &Embedder<'_>,
     cancel: &Cancel,
     told: &mut Vec<f64>,
 ) -> Result<Vec<MediaFaces>, JobFailure> {
@@ -1119,3 +1119,6 @@ fn the_library_is_read_by_its_digest_and_one_of_another_kind_or_version_is_none(
     project.ai.faces = Some("f".repeat(64));
     assert_eq!(library_of(&pixels, &project), None);
 }
+
+type Detector<'a> = dyn Fn(&Plane<[f32; 3]>) -> Result<Vec<Face>, InferError> + 'a;
+type Embedder<'a> = dyn Fn(&Plane<[f32; 3]>, &[[f32; 2]; 5]) -> Result<Vec<f32>, InferError> + 'a;

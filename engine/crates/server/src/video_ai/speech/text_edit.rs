@@ -619,15 +619,14 @@ fn script_worked(
         };
         for other in left {
             let free = under.iter().position(|end| *end <= at);
-            let level = match free {
-                Some(level) => level,
-                None => {
-                    if alternatives(&mut worked, &id, under.len() + 2).is_err() {
-                        continue;
-                    }
-                    under.push(0);
-                    under.len() - 1
+            let level = if let Some(level) = free {
+                level
+            } else {
+                if alternatives(&mut worked, &id, under.len() + 2).is_err() {
+                    continue;
                 }
+                under.push(0);
+                under.len() - 1
             };
             if let Some(laid) = laying.lay(&mut worked, other, at, level + 1) {
                 under[level] = at + laid;
@@ -1853,7 +1852,7 @@ fn new_track(
     like: &TrackAudio,
 ) -> Result<Id, String> {
     let mut track = Track::new(Id::new(), TrackKind::Audio);
-    track.name = name.to_owned();
+    name.clone_into(&mut track.name);
     track.audio = TrackAudio {
         format: like.format,
         channels: like.channels,

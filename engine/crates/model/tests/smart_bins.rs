@@ -32,25 +32,25 @@ fn project() -> Project {
     let mut project = Project::sample();
     let talk = (*project.media[0]).clone();
     let mut song = talk.clone();
-    song.id = "m2".to_owned();
-    song.name = "song.wav".to_owned();
-    song.path = "C:/media/song.wav".to_owned();
+    "m2".clone_into(&mut song.id);
+    "song.wav".clone_into(&mut song.name);
+    "C:/media/song.wav".clone_into(&mut song.path);
     song.facts.video = None;
     song.facts.duration = Time {
         ticks: 180 * 48_000,
         scale: 48_000,
     };
     if let Some(audio) = song.facts.audio.as_mut() {
-        audio.codec = "pcm_s16le".to_owned();
+        "pcm_s16le".clone_into(&mut audio.codec);
     }
     let mut photo = talk;
-    photo.id = "m3".to_owned();
-    photo.name = "photo.png".to_owned();
-    photo.path = "C:/media/photo.png".to_owned();
+    "m3".clone_into(&mut photo.id);
+    "photo.png".clone_into(&mut photo.name);
+    "C:/media/photo.png".clone_into(&mut photo.path);
     photo.facts.audio = None;
     if let Some(video) = photo.facts.video.as_mut() {
         video.still = true;
-        video.codec = "png".to_owned();
+        "png".clone_into(&mut video.codec);
         video.width = 4000;
         video.height = 3000;
         video.rotation = 90;

@@ -5094,20 +5094,42 @@ words that are left. Where the changes change nothing, nothing is applied, and `
 
 ### Subtitles from audio
 
-Create Subtitles from Audio (pp. 865–866): the job `subtitles`
-(`{timeline, from?, to?, track?, language?, max_line?, lines?, gap_frames?}`). The media of the
-clips in range that lack a transcript are transcribed first, in the same job, their transcripts
-committed with the subtitles;
-the words that the range plays are taken in the order of the timeline (as `timeline.transcript`
-gives them) and broken into subtitles: at the ends of sentences and at pauses of 0.7 s or more; a
-line holds at most `max_line` characters (each CJK character one, others by their characters),
-broken at spaces and never inside a word; a subtitle holds at most `lines` lines and at most
-`max_per_second` characters a second (else it is split); one shorter than `min_duration_ms` is
-lengthened into the gap after it, else joined to the one before; `gap_frames` are left between
-subtitles; each subtitle carries its `words`. Where YAMNet is installed, a gap of 3 s or more whose
-music is heard (a mean score of 0.5 or more) gets a subtitle `[Music Playing]`. They go into
-`track`, else the highest track of subtitles, else a new one (`add_track`, of the language of the
-transcript), within `from`..`to` only (the subtitles outside it kept), by one `cues_from`; one step.
+Create Subtitles from Audio (pp. 1090–1091): the job `subtitles`
+(`{timeline, from?, to?, track?, language?, max_line?, lines?, gap_frames?}`, the frames
+`[from, to)`, from the timeline's first to its end where they are left out). The media of the
+clips of sound in range that lack a transcript of their file are transcribed first, in the same
+job, in `language` (else the project's, else Auto), their words given speakers where the
+project's Speaker Detection is on (the voices heard in one going on to the next); their
+transcripts are committed with the subtitles, with `set_project_ai {speakers, voices}` where
+speakers were given. The words that begin in the range are taken in the order of the timeline (as
+`timeline.transcript` gives them; silences and words struck out aside) and broken into subtitles:
+after the end of a sentence (`。！？.!?…`, closing quotes and brackets after it aside), at a pause
+of 0.7 s or more, and where the speaker changes; a line holds at most `max_line` characters (each
+CJK character one, others by their characters), broken at spaces or between two characters of
+CJK, never inside a word, before the punctuation joined to it or after an opening bracket or
+quote, and a run that cannot be broken stands on a line of its own; two lines are laid so that the
+longer is as short as it can be (the second the longer where they tie); a subtitle holds at most
+`lines` lines and at most `max_per_second` characters a second of its words (else it is split);
+one shorter than `min_duration_ms` is lengthened into the gap after it, up to the next less the
+gap, else joined to the one before where they follow within 0.7 s, are said by one speaker and fit
+together, else it stays as long as it can; `gap_frames` are left between subtitles, the first cut
+short (to a frame at least, the next begun later where it must); each subtitle of speech carries
+its `words`. Where YAMNet is installed, each stretch of 3 s or more that no word is said over,
+within the frames of the range that its clips of sound cover, whose sound (the clips under it
+mixed at 16 kHz in one channel, without their levels or effects) YAMNet hears as music, the mean
+over its windows of the highest score of a class of music being 0.5 or more, gets a subtitle
+`[Music Playing]` where no subtitle of speech is. The subtitles go into `track`, else the highest
+track of subtitles, else a new one (`add_track` of kind `subtitle`, of the language asked, else of
+the language of the transcripts that most of the words are of, else of the project's, none where
+it is no short tag of BCP 47), within `from`..`to` only, by one `cues_from` that keeps the
+subtitles of the track that lie wholly outside the range (those that cross it are replaced), each
+subtitle made ended at `to` at most and its text cut to 1000 characters; one step, committed only
+where the timeline, the media transcribed and, with speakers, the project's speakers and voices are
+as the job read them (else `stale`). The result is `{track, cues}`: the track, and how many
+subtitles it holds. Beyond the failures of `transcribe` and `speakers`, the job fails with
+`job_fields`, `no_timeline`, `subtitle_track` (a `track` that is not one of the timeline's tracks
+of subtitles), `model` (YAMNet failing, `"result": {"model": "yamnet"}`) and `no_speech` (nothing
+said in the range); its progress tells the stages of a transcription, then `music` and `subtitles`.
 
 The settings that the dialogs start from are the project's Subtitles and Transcription
 (`ai.subtitles`, set by `set_project_ai {subtitles}`): Max Characters Per Line `max_line` (1 to
@@ -5119,20 +5141,36 @@ one preset.
 
 | method | params | result |
 |---|---|---|
-| `subtitles.import` | `{"timeline": "t1", "text": "<SRT or WebVTT>", "name"?: "talk.zh.srt", "track"?: "S2", "revision"?: n}` | `{"revision", "track", "cues"}`: the subtitles of the file on a new track of subtitles, or in place of those of `track`, one step |
+| `subtitles.import` | `{"timeline": "t1", "text": "<SRT or WebVTT>", "name"?: "talk.zh.srt", "track"?: "S2", "revision"?: n}` | `{"revision", "track", "cues"}`: the subtitles of the file on a new track of subtitles, or in place of those of `track`, one step; `cues` is how many the track holds |
 | `subtitles.export` | `{"timeline": "t1", "track": "S1", "format": "srt" \| "vtt"}` | `{"text"}`: the subtitles of the track as a file of that format |
 | `transcript.import` | `{"media": "m1", "text": "<SRT or WebVTT>", "name"?, "revision"?: n}` | `{"revision", "digest"}`: the file made the transcript of the media, one step |
 
 The engine is never given a path by the page: the page reads and writes the file through the
-shell, and the agent with its own tools. `subtitles.import` takes the text of a file of SRT or of
-WebVTT (told apart by what it holds), at most 16 MiB; tags are taken away, times made frames
-(rounded), and a subtitle over the next cut where the next begins; a new track takes its language
-from a `name` such as `talk.zh.srt`, else none. `transcript.import` (Import Subtitles of the
-Transcription window) makes the text of each subtitle the words of a transcript, split as the
-aligner splits text (CJK by character, others by word), its time spread over its words by their
-characters, a silence between subtitles 500 ms or more apart, a sentence at the end of each
-subtitle; the times are the file's, as media time from the start of the media, and a file whose
-times run past the media is refused (`out_of_range` `srt`); its `engine` is `srt`.
+shell, and the agent with its own tools. The text of a file of SRT or of WebVTT (told apart by its
+first line, `WEBVTT`, a byte order mark aside) is at most 16 MiB (else `-32602` `too_large`); its
+tags are taken away (`<i>`, `<font …>`, `<v Name>`, `<c.x>`, the overrides `{\an8}` of SRT; a `<`
+that a word joiner follows, as an export writes it, is kept), the entities of WebVTT are read, and
+its `NOTE`, `STYLE` and `REGION` blocks, its indices and the blocks whose times cannot be read or
+whose text is empty are passed over; subtitles that start together are one, their texts one after
+the other, and a subtitle over the next is cut where the next begins. A text that holds no
+subtitle is `-32602` `srt`. `subtitles.import` makes the times frames of the timeline (rounded to
+the nearest, each subtitle begun no earlier than the one before ends and a frame long at least),
+cuts each text to 1000 characters, and puts the subtitles on a new track of subtitles, of the
+language that a `name` such as `talk.zh.srt` says (the part before its extension, where that is a
+short tag), else none; or in place of every subtitle of `track`, whose language is kept. A
+`timeline` that is not there is `-32602` `missing`, a `track` that is not one of its tracks of
+subtitles `-32602` `subtitle_track`. `subtitles.export` writes the subtitles of the track from the
+timeline's frame 0 as the subtitles of an export are written beside a film, and refuses another
+`format` (`-32602` `format`). `transcript.import` (Import Subtitles of the Transcription window)
+makes the text of each subtitle the words of a transcript, split as the aligner splits text (CJK by
+character, others by word), its time spread over its words by their characters (a microsecond at
+least each), a word of CJK joined to one of CJK before it, a silence between subtitles 500 ms or
+more apart, and a sentence of each subtitle with the silence after it; the times are the file's, as
+media time from the start of the media, and a file whose times run past the media is refused
+(`-32602` `out_of_range` `srt`); its `engine` is `srt`, its language that of the `name`, and its
+words have no speakers. It is committed as `set_media_ai {transcript}`, one step (none where the
+media names that transcript already), where the media is still the file that it was (else
+`-32001` `stale`); a media that is not there is `-32602` `missing`.
 
 ### Text-based editing
 

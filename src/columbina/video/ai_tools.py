@@ -1340,14 +1340,14 @@ async def _denoise(args: _Denoise, engine: Engine, told: Told) -> dict[str, Any]
             raise AiError(
                 f"the grade of clip {args.clip} has no node: video_grade_node append adds one"
             )
-        params = _object(node.get("params"))
-        if args.action == "remove":
-            params.pop("motion", None)
-        else:
-            motion = _object(params.get("motion"))
-            motion["spatial"] = {**_SPATIAL, **_object(motion.get("spatial")), **given}
-            params["motion"] = motion
-        return [{"op": "set_node", "grade": target, "id": node.get("id"), "params": params}]
+        # A patch of the node's params: an object is put into the one of its name, null takes
+        # one away (PROTOCOL.md, Grades).
+        patch: dict[str, Any] = {"motion": None}
+        if args.action != "remove":
+            motion = _object(_object(node.get("params")).get("motion"))
+            spatial = {**_SPATIAL, **_object(motion.get("spatial")), **given}
+            patch = {"motion": {"spatial": spatial}}
+        return [{"op": "set_node", "grade": target, "id": node.get("id"), "params": patch}]
 
     done, project = await grading.applied(engine, build)
     told_now = _nr_told(*_clip_node(project, args.timeline, args.clip))

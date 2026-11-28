@@ -13,7 +13,17 @@ pub mod calls;
 pub mod room;
 pub mod series;
 
+// The kinds of video AI of the next waves name what the cache is made of from here; in this wave
+// only the engine names its cache, and the jobs the ids of series.
+#[allow(
+    unused_imports,
+    reason = "named from here by the kinds of video AI of the next waves"
+)]
 pub use room::{KindUse, Stores, MEMORY, ROOM};
+#[allow(
+    unused_imports,
+    reason = "named from here by the kinds of video AI of the next waves"
+)]
 pub use series::{Encoding, Series, SeriesId, SeriesKey, StoreError, SERIES_KINDS, SERIES_VERSION};
 
 #[cfg(test)]

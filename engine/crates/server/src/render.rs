@@ -1288,7 +1288,12 @@ impl Worker {
         let range = Some((self.plan.range.start, self.plan.range.end));
         // The client that asked for the export is not known here: it waits as the desktop's.
         let asker = crate::session::Kind::Desktop;
-        for (stage, ensure) in stages {
+        // Of an export of sound alone, no file of Super Scale; of one without sound, no stems.
+        let wanted = [self.plan.video.is_some(), self.plan.sound.is_some()];
+        for ((stage, ensure), wanted) in stages.into_iter().zip(wanted) {
+            if !wanted {
+                continue;
+            }
             self.tell_as("running", Some(stage));
             let cancel = Arc::clone(&self.cancel);
             let waited = waiting(&cancel, |cancel| {

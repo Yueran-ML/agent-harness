@@ -98,6 +98,7 @@ const entries = {
   'Live Trim': ['实时修剪', 'ライブトリム'],
   'Versions': ['版本', 'バージョン'],
   'Version {n}': ['版本 {n}', 'バージョン {n}'],
+  'Cuts the Ending': ['剪掉了原曲的结尾', '元の曲のエンディングをカット'],
   // The sentences of wave 4: of the AI Audio Assistant first, then of the Dialogue Matcher, then of the AI Music Editor.
   'The Audio Assistant sorts the tracks into dialogue, music and effects, evens out the dialogue, ducks the music under it and sets the main bus to the loudness of the standard.': [
     '音频助手会把轨道分成对白、音乐和效果，统一对白的电平，在对白下方压低音乐，并把主总线设到所选标准的响度。',

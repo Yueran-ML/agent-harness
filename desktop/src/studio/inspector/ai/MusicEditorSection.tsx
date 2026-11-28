@@ -22,8 +22,11 @@ export const LIVE_TRIM_MS = 400;
 /** How many times in a row versions refused as stale are worked out again before the section gives up. */
 const MOST_REWORKS = 2;
 
-/** A version of the music that the Music Editor worked out: its number (1 to 4), its length in frames, and the edits that make it. */
-export interface MusicVersion { number: number; length: number; changes: Change[] }
+/**
+ * A version of the music that the Music Editor worked out: its number (1 to 4), its length in frames, the edits that make it, and
+ * whether it keeps the original's ending (p. 977: Resolve "will attempt to use the ending or fade of the original composition").
+ */
+export interface MusicVersion { number: number; length: number; changes: Change[]; ending: boolean }
 /** The versions worked out for a length, with the revision of the project that their edits were worked out on. */
 export interface MusicVersions { revision: number; length: number; versions: MusicVersion[] }
 /** The version applied: its number, and the revision of the step that applied it (null where its edits were none, and no step was made). */
@@ -38,8 +41,8 @@ function isChange(value: unknown): value is Change {
 
 /**
  * The versions that a `music_edit` job gives (`result.options`, spec §7.2 and §15.7), the first four, each numbered by its place:
- * those that keep the original's ending come first, then those that cut it, as the job orders them. An option whose length is not a
- * number of frames or whose changes are not edits is left out, and the others keep their numbers.
+ * those that keep the original's ending come first, then those that cut it (`ending: false`), as the job orders them. An option
+ * whose length is not a number of frames or whose changes are not edits is left out, and the others keep their numbers.
  */
 export function versionsOf(result: VideoJobResult | undefined): MusicVersion[] {
   const options = result?.options;
@@ -48,8 +51,26 @@ export function versionsOf(result: VideoJobResult | undefined): MusicVersion[] {
     if (option === null || typeof option !== 'object') return [];
     const { length, changes } = option as { length?: unknown; changes?: unknown };
     if (typeof length !== 'number' || !Number.isInteger(length) || length <= 0 || !Array.isArray(changes) || !changes.every(isChange)) return [];
-    return [{ number: place + 1, length, changes: [...changes] }];
+    return [{ number: place + 1, length, changes: [...changes], ending: !cutsEnding(option) }];
   });
+}
+
+/**
+ * The revision that the versions of a `music_edit` job that ended are applied at (PROTOCOL.md, "Audio Assistant and Music Editor"):
+ * that of the job's commit (`video.job.finished`) where the job found and committed the beats of the media (`result.made`), which
+ * changes no clip and no id; else that of the snapshot that it worked the versions out on (`result.revision`); else, of a result that
+ * tells neither, the revision that it was asked at. A project at another refuses the edits whole (`stale`), so that edits worked out
+ * on one snapshot never land on another.
+ */
+export function workedAt(job: Pick<VideoJob, 'revision' | 'result'>, asked: number): number {
+  const told = (job.result ?? {}) as { revision?: unknown; made?: unknown };
+  if (told.made === true && typeof job.revision === 'number') return job.revision;
+  return typeof told.revision === 'number' && Number.isInteger(told.revision) ? told.revision : asked;
+}
+
+/** Whether a version of a job's result cuts the original's ending (`ending: false`): those that keep it come first (spec §15.7). */
+function cutsEnding(option: unknown): boolean {
+  return option !== null && typeof option === 'object' && (option as { ending?: unknown }).ending === false;
 }
 
 /** The media that a clip is cut from, or none for a clip of another kind. */
@@ -243,9 +264,7 @@ function MusicEditor({ bridge, session, revision, project, timeline, clip, onPro
   const musicEnded = (job: VideoJob) => {
     const wanted = asked.current;
     if (job.outcome !== 'done' || wanted === null) return;
-    // The edits are bound to the revision that the job was asked at: a project that moved on since then refuses them (`stale`), so
-    // that edits worked out on one snapshot never land on another, even where the job waited in its lane while the project changed.
-    const worked: MusicVersions = { revision: wanted.revision, length: wanted.length, versions: versionsOf(job.result) };
+    const worked: MusicVersions = { revision: workedAt(job, wanted.revision), length: wanted.length, versions: versionsOf(job.result) };
     setVersions(worked);
     if (worked.versions.length === 0) {
       setNote('No version of this music comes within half a beat of that length.');
@@ -331,6 +350,10 @@ function MusicEditor({ bridge, session, revision, project, timeline, clip, onPro
   const missing = hasBeats ? [] : missingFor(listed, 'music_edit');
   const openModels = () => ctx.openSettings('ai');
   const pressed = applied?.number ?? null;
+  /** What a version is said to be: its number, its length as timecode, and that it cuts the original's ending where it does. */
+  const versionTitle = (version: MusicVersion) => [
+    labels['Version {n}'].replace('{n}', String(version.number)), durationCode(version.length, clock), ...(version.ending ? [] : [labels['Cuts the Ending']]),
+  ].join(' · ');
 
   return <section className="inspector-ai music-editor" data-clip={clip.id} data-media={media.id} data-test="music-editor-section">
     {title}
@@ -368,9 +391,8 @@ function MusicEditor({ bridge, session, revision, project, timeline, clip, onPro
       <span className="inspector-value">
         <span className="inspector-segments" role="group" aria-label={labels.Versions}>
           {versions.versions.map(version => <button key={version.number} type="button" className="btn btn-quiet" aria-pressed={pressed === version.number}
-            disabled={locked || busy} title={`${labels['Version {n}'].replace('{n}', String(version.number))} · ${durationCode(version.length, clock)}`}
-            onClick={() => choose(versions, version.number)} data-version={version.number} data-length={version.length}
-            data-test="music-editor-version">{version.number}</button>)}
+            disabled={locked || busy} title={versionTitle(version)} onClick={() => choose(versions, version.number)} data-version={version.number}
+            data-length={version.length} data-ending={version.ending} data-test="music-editor-version">{version.number}</button>)}
         </span>
       </span>
     </div>}

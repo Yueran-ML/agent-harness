@@ -1,0 +1,153 @@
+/* The panels of Object Removal and Face Refinement in the Effects palette of the Color page (video spec §17.6). */
+.effect-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+}
+
+.effect-panel .caption {
+  margin: 0;
+  padding: 0 var(--s2);
+}
+
+.effect-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  padding: var(--s1) var(--s2);
+}
+
+.effect-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+  white-space: nowrap;
+}
+
+.effect-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.effect-choice-name {
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+  white-space: nowrap;
+}
+
+.effect-group {
+  border-top: 1px solid var(--line);
+}
+
+.effect-group > summary {
+  padding: var(--s1) var(--s2);
+  cursor: pointer;
+  user-select: none;
+  color: var(--moon-2);
+}
+
+.effect-group[open] > summary {
+  color: var(--moon-1);
+}
+
+.effect-group-body {
+  padding-top: 0;
+}
+
+.effect-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.effect-pair-name {
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+  white-space: nowrap;
+}
+
+/* The frames that a clip shows of its source, with what a series holds of them and the frame shown. */
+.effect-runs {
+  position: relative;
+  height: 6px;
+  margin: 0 var(--s2);
+  border-radius: var(--r1);
+  background: var(--ink-2);
+  overflow: hidden;
+}
+
+.effect-run {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--accent);
+}
+
+.effect-runs-at {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--moon-0);
+}
+
+.effect-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  padding: 0 var(--s2);
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+}
+
+.effect-status progress {
+  width: 8em;
+  height: 6px;
+}
+
+.effect-models {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  color: var(--warn);
+}
+
+.effect-models-names {
+  color: var(--moon-1);
+}
+
+.effect-faces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 var(--s2);
+}
+
+.effect-face[aria-pressed='true'] {
+  color: var(--ok);
+  border-color: var(--ok);
+  background: var(--ok-wash);
+}
+
+.effect-tracking {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.effect-note {
+  color: var(--moon-2);
+}
+
+.effect-problem {
+  color: var(--bad);
+}

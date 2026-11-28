@@ -37,7 +37,7 @@ import { useMulticamActions } from '../timeline/useMulticamActions';
 import { MulticamControls, MulticamModeButton } from '../multicam/MulticamControls';
 import { useMulticamViewer } from '../multicam/useMulticamViewer';
 import { useAiContext } from '../ai/context';
-import { multicamAiItems, timelineAiItems, trackAiItems } from '../ai/menus';
+import { clipSoundAiItems, multicamAiItems, timelineAiItems, trackAiItems } from '../ai/menus';
 import '../ai/ai.css';
 
 /**
@@ -367,6 +367,7 @@ export function EditPage({
       ...(audioContext.sourcesOnly ? [] : [...(timeline.current?.clipboardItems(audioContext.clip) ?? []), ...attributes.items(audioContext.clip), normalize.item(audioContext.clip)]),
       ...(audioContext.sourcesOnly ? [] : timeline.current?.multicamItems?.(audioContext.clip) ?? []),
       ...(audioContext.sourcesOnly || ai === null || selected === null ? [] : multicamAiItems(ai, selected.id, audioContext.clip, aiLabels)),
+      ...(audioContext.sourcesOnly || ai === null || selected === null ? [] : clipSoundAiItems(ai, selected.id, audioContext.clip, aiLabels)),
       ...channelSources.items(audioContext),
     ] }} onClose={() => setAudioContext(null)} />}
     {aiMenu !== null && ai !== null && selected !== null && <CoveringMenu menu={{ ...aiMenu, label: aiLabels['AI Tools'],

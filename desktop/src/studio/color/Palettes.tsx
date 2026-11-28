@@ -34,6 +34,7 @@ export type Palette = LeftPalette | CenterPalette | RightPanel;
 /** What the palettes that have controls need: the current node's editing, and the state of their modes. */
 interface Filled {
   edit: NodeEdit;
+  edited: EditedNode | null;
   primaries: PrimariesMode; onPrimaries: (mode: PrimariesMode) => void;
   curves: CurveMode; onCurves: (mode: CurveMode) => void;
   onAuto: () => void; status: string | null;
@@ -49,10 +50,10 @@ interface Filled {
 }
 
 /** The palette of an AI feature, on the current node, with the engine of the studio; null for a palette that is not one of them. */
-function aiPalette(palette: Palette, edit: NodeEdit, ai: AiContext): ReactNode {
-  if (palette === 'motion_effects') return <MotionEffectsPalette key={edit.interaction} edit={edit} bridge={ai.bridge} session={ai.session} />;
+function aiPalette(palette: Palette, edit: NodeEdit, ai: AiContext, edited: EditedNode | null): ReactNode {
+  if (palette === 'motion_effects') return <MotionEffectsPalette key={edit.interaction} edited={edited} edit={edit} bridge={ai.bridge} session={ai.session} />;
   if (palette === 'magic_mask') return <MagicMaskPalette key={edit.interaction} edit={edit} bridge={ai.bridge} session={ai.session} />;
-  if (palette === 'effects') return <EffectsPalette key={edit.interaction} edit={edit} bridge={ai.bridge} session={ai.session} />;
+  if (palette === 'effects') return <EffectsPalette key={edit.interaction} edited={edited} edit={edit} bridge={ai.bridge} session={ai.session} />;
   return null;
 }
 
@@ -78,7 +79,7 @@ function PaletteGroup<T extends Palette>({ name, palettes, chosen, onChoose, sid
     const given = filled.bodies?.[chosen];
     if (given !== undefined) return given(edit);
     if (chosen === 'scopes' && filled.scopes !== undefined) return filled.scopes;
-    const ofAi = filled.ai === null ? null : aiPalette(chosen, edit, filled.ai);
+    const ofAi = filled.ai === null ? null : aiPalette(chosen, edit, filled.ai, filled.edited);
     if (ofAi !== null) return ofAi;
     if (chosen === 'blur') return edit.enabled ? <BlurPalette key={edit.interaction} edit={edit} />
       : <p className="caption color-empty" data-test="no-corrector">{words.hint.studio.colorPage.noCorrector}</p>;
@@ -203,7 +204,7 @@ export function Palettes({ merged, left, center, last, right, onLeft, onCenter, 
   }, []);
 
   const ai = useAiContext();
-  const filled: Filled = { edit, primaries, onPrimaries: setPrimaries, curves, onCurves: setCurves, onAuto: auto.run, status: auto.status, changed, scopes, windows, bodies, ai };
+  const filled: Filled = { edit, edited, primaries, onPrimaries: setPrimaries, curves, onCurves: setCurves, onAuto: auto.run, status: auto.status, changed, scopes, windows, bodies, ai };
   return <div className="color-palettes" data-merged={merged || undefined} role="region" aria-label={labels.palettes} data-test="palettes">
     {merged
       ? <PaletteGroup name={labels.palettes} palettes={both} chosen={last === 'left' ? left : center}

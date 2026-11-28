@@ -237,7 +237,8 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
     const audio = items.filter(item => item.facts.audio !== null && item.facts.audio !== undefined);
     return [...audio.filter(item => item.id !== details?.id), ...audio.filter(item => item.id === details?.id)];
   };
-  const openAudio = (items: readonly Media[]) => setAudioOpened({ session, ids: audioTargets(items).map(item => item.id) });
+  const attributeTargets = (items: readonly Media[]) => items.filter(item => item.facts.audio || item.facts.video && !item.facts.video.still);
+  const openAudio = (items: readonly Media[]) => setAudioOpened({ session, ids: attributeTargets(items).map(item => item.id) });
   const openedMedia = useMemo(() => {
     if (audioOpened === null || media === null) return [];
     const byId = new Map(media.map(item => [item.id, item]));
@@ -264,7 +265,7 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   const menu: Menu | null = menuOf === null ? null : {
     x: menuOf.x, y: menuOf.y, label: labels.menu, items: menuOf.of.length === 0 ? timelinesMenu : [...mediaColorItems(menuOf.of, keptColor({ color }), labels, ops => void edit(ops),
       { library: listedLuts.library, favorites: favoriteLuts, words: words.label.studio.colorPage.lutPanel }),
-      { id: 'clip-attributes', label: t('Clip Attributes'), disabled: !audioTargets(menuOf.of).length, run: () => openAudio(menuOf.of) },
+      { id: 'clip-attributes', label: t('Clip Attributes'), disabled: !attributeTargets(menuOf.of).length, run: () => openAudio(menuOf.of) },
       { id: 'refresh-media', label: labels.refresh, run: () => void refresh(menuOf.of) },
       { id: 'make-multicam', label: mt('Create New Multicam Clip Using Selected Clips'), run: () => setMaking({ session, of: menuOf.of }) },
       { id: 'auto-sync-audio', label: mt('Auto Sync Audio'), disabled: menuOf.of.length < 2, run: () => setSyncing({ session, of: menuOf.of }) }, ...aiMenu,

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Sheet } from '../../app/Sheet';
+import { useAiContext } from '../ai/context';
+import { ClipAttributesSuperScale } from '../inspector/ai/SuperScaleSection';
 import type { Media, MediaAudioTrack, Op, TrackFormat } from '../engine';
 import { useFairlightText } from '../fairlight/words';
 import { audioSources, channelChoice, channelKey, formatChannels, mapLayout, sourceLayout, sourceTrack } from './audioLayout';
@@ -15,6 +17,7 @@ export function AudioAttributes({ media, onApply, onClose }: {
   media: readonly Media[]; onApply: (ops: Op[]) => Promise<boolean>; onClose: () => void;
 }) {
   const t = useFairlightText(), last = media.at(-1)!;
+  const ai = useAiContext();
   const [base] = useState(() => JSON.stringify(media.map(item => [item.id, item.audio_config, item.facts.audio])));
   const stale = base !== JSON.stringify(media.map(item => [item.id, item.audio_config, item.facts.audio]));
   const [rows, setRows] = useState(() => sourceLayout(last));
@@ -49,6 +52,10 @@ export function AudioAttributes({ media, onApply, onClose }: {
     <button type="button" className="btn" disabled={pending || stale} onClick={() => void save(true)}>{t('Restore automatic mix')}</button>
     <button type="button" className="btn btn-main" disabled={pending || stale || !available || !compatible || !valid} onClick={() => void save()}>{t('Apply')}</button>
   </>}>
+    {ai !== null && media.some(item => item.facts.video != null && !item.facts.video.still) && <section aria-label={t('Video')}>
+      <h3>{t('Video')}</h3>
+      {media.map(item => <ClipAttributesSuperScale key={item.id} media={item} project={ai.project} bridge={ai.bridge} session={ai.session} onApply={onApply} />)}
+    </section>}
     <section className="audio-config" aria-label={t('Audio')}>
       <h3>{t('Audio')}</h3><p>{media.length > 1 ? t('Multiple Clips') : last.name}</p>
       <p className="caption">{t('These settings affect future edits. Existing timeline clips keep their settings.')}</p>

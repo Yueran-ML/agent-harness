@@ -100,7 +100,7 @@ function windowOf(ctx: AiContext, shown: OpenAiWindow, onClose: () => void): Rea
     case 'scene_detect':
       return media === undefined && timeline === undefined ? null : <SceneDetectWindow ctx={ctx} onClose={onClose} media={media} timeline={timeline} />;
     case 'detect_cuts':
-      return media === undefined && timeline === undefined ? null : <DetectCutsDialog ctx={ctx} onClose={onClose} media={media} timeline={timeline} />;
+      return media === undefined && timeline === undefined ? null : <DetectCutsDialog ctx={ctx} onClose={onClose} media={media} timeline={timeline} {...range} />;
     case 'people':
       return <PeopleWindow ctx={ctx} onClose={onClose} />;
     case 'smart_switch':

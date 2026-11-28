@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAiShell, type AiClipDrawingProps } from '../../ai/context';
+import { useAiContext, type AiClipDrawingProps } from '../../ai/context';
 import { callEngine } from '../../engine';
 import { bandAsks, bandSpans, runsOf, timelineOfClip, type BandAsk, type BandKind } from '../../inspector/ai/picture';
 import type { ItemRuns } from '../../videoAiEngine';
@@ -24,7 +24,7 @@ export const BANDS_EVERY_MS = 1000;
  */
 export function AiBands({ clip, media, rate, bridge, session }: AiClipDrawingProps) {
   const shell = useAiShell();
-  const project = shell?.now()?.project ?? null;
+  const project = ctx?.project ?? null;
   const timeline = project === null ? null : timelineOfClip(project, clip.id);
   const asks: BandAsk[] = timeline === null ? [] : bandAsks(project, timeline.id, clip);
   // What the bands are asked of, as one value: the effects below run again only where it changes.

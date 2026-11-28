@@ -23,21 +23,28 @@ type FactorChoice = '2' | '3' | '4' | typeof NONE;
  * model is missing where it is, and that on the processor it takes minutes for each second of the clip. Camera raw is not scaled:
  * the section says so in place of its fields. Nothing is shown of a clip that is not of media of a moving picture.
  */
-export function SuperScaleSection({ bridge, session, project, clip, onApply }: AiClipProps) {
+export function SuperScaleSection(props: AiClipProps) {
+  const media = mediaOfClip(props.project, props.clip);
+  return media === null ? null : <ClipAttributesSuperScale bridge={props.bridge} session={props.session} project={props.project}
+    media={media} clipId={props.clip.id} onApply={props.onApply} />;
+}
+
+export function ClipAttributesSuperScale({ bridge, session, project, media, clipId, onApply }: Pick<AiClipProps, 'bridge' | 'session' | 'project' | 'onApply'> & {
+  media: import('../../engine').Media; clipId?: string;
+}) {
   const words = useWords();
   const labels = words.label.studio.pictureAi;
   const said = words.hint.studio.pictureAi;
   const ctx = useAiContext();
   const id = useId();
   const locked = useContext(FieldsLocked);
-  const media = mediaOfClip(project, clip);
   const shown = media !== null && moving(media);
   const raw = media !== null && isCameraRaw(media);
   const scale = media?.ai?.super_scale ?? null;
   const models = useAiModels(bridge, session, shown && !raw && scale !== null);
   if (media === null || !shown) return null;
 
-  const section = (body: ReactNode) => <section className="inspector-ai picture-ai-section" aria-label={labels['Super Scale']} data-clip={clip.id}
+  const section = (body: ReactNode) => <section className="inspector-ai picture-ai-section" aria-label={labels['Super Scale']} data-clip={clipId}
     data-media={media.id} data-test="super-scale-section">
     <h3 className="inspector-section">{labels['Super Scale']}</h3>
     {body}

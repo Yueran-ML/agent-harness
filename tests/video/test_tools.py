@@ -428,11 +428,14 @@ async def test_explicit_project_and_missing_engine(ctx: Context, tmp_path: Path)
     assert failed.error.code == "NO_ENGINE"
 
 
-async def test_real_engine_tool_workflow(ctx: Context, tmp_path: Path) -> None:
+async def test_real_engine_tool_workflow(
+    ctx: Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from columbina.video.media import located, probed
     from columbina.video.transcribe import Scripted
     from support.media import made, real, real_engine
 
+    monkeypatch.setenv("COLUMBINA_AI_HOME", str(tmp_path / "no-models"))
     desk = await desk_of(ctx, tmp_path, engine=real_engine())
     source = made(
         desk.work,
@@ -711,11 +714,12 @@ async def test_applying_before_a_story_is_written_says_to_write_it_first(
 
 
 async def test_the_engine_takes_subtitles_of_words_timed_to_overlap(
-    ctx: Context, tmp_path: Path
+    ctx: Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from columbina.video.transcribe import Scripted
     from support.media import made, real_engine
 
+    monkeypatch.setenv("COLUMBINA_AI_HOME", str(tmp_path / "no-models"))
     desk = await desk_of(ctx, tmp_path, engine=real_engine())
     source = made(
         desk.work,

@@ -18,6 +18,7 @@ import { droppedEffect, effectOfTypes } from '../effects/drag';
 import { effectTarget, effectTransaction } from '../effects/drop';
 import { refusalText } from '../inspector/refusal';
 import { useClipClipboard } from './useClipClipboard';
+import { transcriptMarks } from '../transcript/marks';
 
 interface Options {
   timeline: Timeline | null; revision: number; session: number; media: readonly Media[];
@@ -146,6 +147,11 @@ export function useEditing(options: Options) {
     cancel(); setSelection(EMPTY_SELECTION); setTransition(null); setCue(null); setMarks({ in: null, out: null });
     setTargets(defaultTargets(now.current.timeline)); setProblem(null); setSpoken(null);
   }, [options.timeline?.id, options.session, cancel]);
+  useEffect(() => transcriptMarks.subscribe(() => {
+    const selected = transcriptMarks.get();
+    if (selected === null) setMarks({ in: null, out: null });
+    else if (selected.timeline === now.current.timeline?.id) setMarks({ in: selected.in, out: selected.out });
+  }), []);
   useEffect(() => {
     const revision = active.current?.gesture.revision ?? cueDrag.current?.revision;
     if (revision !== undefined && revision !== options.revision) { cancel(); setProblem(now.current.words.stale_revision); }

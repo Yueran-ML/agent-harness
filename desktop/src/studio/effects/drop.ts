@@ -1,4 +1,4 @@
-import type { Alignment, Timeline, Transition } from '../engine';
+import type { Alignment, Op, Timeline, Transition } from '../engine';
 import type { Material, Transaction } from '../timeline/commands';
 import type { Preview } from '../timeline/interact';
 import { KINDS } from '../inspector/TransitionPanel';
@@ -72,7 +72,7 @@ export function effectTransaction(timeline: Timeline, revision: number, effect: 
       revision,
       ops: !target.existing
         ? [{ edit: 'add_transition', timeline: timeline.id, left: target.left, right: target.right, kind: effect, length: framesIn(TRANSITION_SECONDS, timeline), align: target.align }]
-        : target.existing.kind !== effect ? [{ edit: 'set_transition', timeline: timeline.id, id: target.existing.id, kind: effect }]
+        : target.existing.kind !== effect ? [...(effect !== 'smooth_cut' && target.existing.smooth !== undefined ? [{ op: 'set_transition', timeline: timeline.id, id: target.existing.id, smooth: null } satisfies Op] : []), { edit: 'set_transition', timeline: timeline.id, id: target.existing.id, kind: effect }]
           : target.existing.length !== framesIn(TRANSITION_SECONDS, timeline) ? [{ edit: 'set_transition', timeline: timeline.id, id: target.existing.id, length: framesIn(TRANSITION_SECONDS, timeline) }]
             : [],
     };

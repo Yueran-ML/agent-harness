@@ -124,7 +124,7 @@ export function timelineAiItems(
     ] },
     { id: 'ai-subtitles', label: labels['Create Subtitles from Audio'], run: () => createSubtitles(ctx, timeline, marks) },
     { id: 'ai-import-subtitles', label: labels['Import Subtitles'], run: () => importSubtitles(ctx, timeline) },
-    { id: 'ai-detect-cuts', label: labels['Detect Scene Cuts'], run: () => detectSceneCuts(ctx, timeline) },
+    { id: 'ai-detect-cuts', label: labels['Detect Scene Cuts'], run: () => detectSceneCuts(ctx, timeline, marks) },
     { id: 'ai-remove-silence', label: labels['Remove Silence'], disabled: soundClips.length === 0, run: () => removeSilence(ctx, timeline, soundClips) },
     { id: 'ai-checkerboard', label: labels['AI Checkerboard to New Tracks'], disabled: soundClips.length === 0, run: () => checkerboard(ctx, timeline, soundClips, marks) },
     { id: 'ai-beats', label: labels['Detect Music Beats'], disabled: soundOfClips.length === 0, run: () => detectBeats(ctx, soundOfClips) },
@@ -167,6 +167,15 @@ export function multicamAiItems(ctx: AiContext, timeline: string, clip: string, 
   const source = found.clip.source;
   if (source.kind !== 'nested' || timelineOf(ctx.project, source.timeline)?.multicam === undefined) return [];
   return [{ id: 'ai-smart-switch', label: labels['Multicam SmartSwitch'], disabled: found.track.locked, run: () => smartSwitch(ctx, timeline, clip) }];
+}
+
+export function clipSoundAiItems(ctx: AiContext, timeline: string, clip: string, labels: VideoAiLabels = videoAiLabelsEn): MenuItem[] {
+  const shown = timelineOf(ctx.project, timeline);
+  if (shown === undefined) return [];
+  const found = clipLocations(shown).get(clip);
+  if (found === undefined || found.track.kind !== 'audio') return [];
+  const media = idsOf(mediaOfClips(ctx.project, shown, [clip]).filter(hasSound));
+  return [{ id: 'ai-beats', label: labels['Detect Music Beats'], disabled: media.length === 0, run: () => detectBeats(ctx, media) }];
 }
 
 /** The track of sound of a timeline, by its id. */

@@ -1374,8 +1374,8 @@ async def _ai_jobs(args: _AiJobs, engine: Engine) -> dict[str, Any]:
 async def _ai_models(args: _AiModels, engine: Engine) -> dict[str, Any]:
     """The runtime of inference and the models of the engine, of video's features unless every."""
     said = await engine.ai_models()
-    runtime: Mapping[str, Any] = said["runtime"]
-    shown = {
+    runtime = _object(said["runtime"])
+    shown: dict[str, Any] = {
         key: runtime[key]
         for key in ("available", "device", "wanted", "problem", "detail", "adapter")
         if key in runtime

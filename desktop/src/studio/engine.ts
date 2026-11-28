@@ -2828,7 +2828,6 @@ export type RenderStarted = { job: string } | { cancelled: true };
 /** What the engine tells of an export as it goes, at most every 250 ms, and once at its end (`render.progress`). */
 export interface RenderProgress {
   job: string;
-  stage?: 'super_scale' | 'stems';
   /** `photos` of an export of photos (`photo.export`); left out of an export of a timeline. */
   kind?: 'photos';
   state: 'running' | 'done' | 'failed' | 'cancelled';

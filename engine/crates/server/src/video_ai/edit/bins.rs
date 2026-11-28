@@ -21,9 +21,10 @@
 //!   names of the classes of the five highest mean scores of at least 0.1 over its windows that
 //!   are not silent, highest first. Without `YAMNet` only `silence` or `uncategorized` is told
 //!   (`level/1`). A class set by hand (`manual`, the pool's Sound column) is kept as it was
-//!   given: Clear Classification takes it away first. The classes are committed as
-//!   `set_media_ai {sound}` of each media whose class changed, one step, once each media is
-//!   still the file and of the class that the job read.
+//!   given: Clear Classification takes it away first. Media whose sound cannot be read (offline)
+//!   is passed over and named in the result's `unread`; a job none of whose media can be read
+//!   fails. The classes are committed as `set_media_ai {sound}` of each media whose class
+//!   changed, one step, once each media is still the file and of the class that the job read.
 //! - **`beats {media}`** reads the sound at 22 050 Hz, the mean of its channels, and finds its
 //!   beats by Beat This where it is installed (its spectrogram, logits and peaks, in parts of ten
 //!   minutes that share twenty seconds, so that a long recording is never held whole:
@@ -125,12 +126,14 @@ enum Asked {
     Beats { media: Id },
 }
 
-/// `classify_sound {media: [ids]}` (see the head of this module).
+/// `classify_sound {media: [ids]}` (see the head of this module). Media whose sound cannot be
+/// read (a file that is offline) is passed over, its class kept as it was, and named in the
+/// result's `unread`.
 ///
 /// # Errors
-/// The params are not of the job (`job_fields`); a media is not in the project (`no_media`); its
-/// sound cannot be read (`failed`); `YAMNet` failed (`model`); the job was cancelled
-/// (`cancelled`).
+/// The params are not of the job (`job_fields`); a media is not in the project (`no_media`); the
+/// sound of none of the media can be read (`failed`); `YAMNet` failed (`model`); the job was
+/// cancelled (`cancelled`).
 pub fn run_classify_sound(
     context: &mut VideoJobContext<'_>,
     params: &Value,
@@ -144,11 +147,19 @@ pub fn run_classify_sound(
     let chosen = chosen(&project, &media)?;
     let classifier = Classifier::of(&context.parts.ai)?;
     let mut told = Vec::with_capacity(chosen.len());
+    let mut unread: Vec<(Id, JobFailure)> = Vec::new();
     for (at, one) in chosen.iter().enumerate() {
         let class = if let Some(manual) = kept(one) {
             manual
         } else {
-            classify(context, &classifier, one, at, chosen.len())?
+            match classify(context, &classifier, one, at, chosen.len()) {
+                Ok(class) => class,
+                Err(failure) if failure.reason == UNREAD => {
+                    unread.push((one.id.clone(), failure));
+                    continue;
+                }
+                Err(failure) => return Err(failure),
+            }
         };
         told.push(Told {
             media: one.id.clone(),
@@ -157,8 +168,15 @@ pub fn run_classify_sound(
             class,
         });
     }
+    if told.is_empty() {
+        if let Some((_, failure)) = unread.into_iter().next() {
+            return Err(failure);
+        }
+        return Err(fields("the job names no media"));
+    }
     (context.progress)(progress(WRITING, 1.0));
-    Ok(classified(told))
+    let unread: Vec<Id> = unread.into_iter().map(|(id, _)| id).collect();
+    Ok(classified(told, &unread))
 }
 
 /// `beats {media}` (see the head of this module).
@@ -652,9 +670,10 @@ fn kept(media: &Media) -> Option<SoundClass> {
 }
 
 /// What the job commits of what it told: `set_media_ai {sound}` of each media whose class
-/// changed; the class of each as its result; and that each media is still the file it read, of
-/// the class it read, as its check.
-fn classified(told: Vec<Told>) -> JobOutcome {
+/// changed; the class of each as its result, with the media whose sound could not be read
+/// (`unread`, where there is some); and that each media told is still the file it read, of the
+/// class it read, as its check.
+fn classified(told: Vec<Told>, unread: &[Id]) -> JobOutcome {
     let changes = told
         .iter()
         .filter(|one| one.before.as_ref() != Some(&one.class))
@@ -664,6 +683,10 @@ fn classified(told: Vec<Told>) -> JobOutcome {
         .iter()
         .map(|one| (one.media.clone(), json!(one.class.category)))
         .collect();
+    let mut result = json!({ "classes": classes });
+    if !unread.is_empty() {
+        result["unread"] = json!(unread);
+    }
     let read: Vec<(Id, String, Option<SoundClass>)> = told
         .into_iter()
         .map(|one| (one.media, one.identity, one.before))
@@ -679,7 +702,7 @@ fn classified(told: Vec<Told>) -> JobOutcome {
                 })
             })
         }),
-        result: json!({ "classes": classes }),
+        result,
         unrecorded: false,
     }
 }
@@ -1244,10 +1267,13 @@ fn failure(model: &str, error: &InferError) -> JobFailure {
     }
 }
 
+/// The reason of the failure of a job whose sound could not be read.
+const UNREAD: &str = "failed";
+
 /// The failure of a job whose sound could not be read: the fault's words, and its data.
 fn from_fault(fault: Fault) -> JobFailure {
     JobFailure {
-        reason: "failed",
+        reason: UNREAD,
         message: fault.message,
         result: fault.data,
     }
@@ -1718,7 +1744,7 @@ mod tests {
                 class: manual,
             },
         ];
-        let outcome = classified(told);
+        let outcome = classified(told, &[]);
         assert_eq!(
             outcome.changes,
             [
@@ -1734,6 +1760,27 @@ mod tests {
     }
 
     #[test]
+    fn media_whose_sound_cannot_be_read_is_named_in_the_result_and_left_as_it_was() {
+        let project = project();
+        let told = vec![Told {
+            media: "m1".to_owned(),
+            identity: "0".repeat(64),
+            before: project.media[0].ai.sound.clone(),
+            class: class("music", &[], "yamnet/1"),
+        }];
+        let outcome = classified(told, &["m2".to_owned()]);
+        assert_eq!(
+            outcome.result,
+            json!({"classes": {"m1": "music"}, "unread": ["m2"]})
+        );
+        assert_eq!(outcome.changes.len(), 1);
+        assert!((outcome.check)(&project));
+        // A sound that cannot be read fails as UNREAD, which the job passes over.
+        let failure = from_fault(Fault::new(rpc::CANNOT_READ, "offline"));
+        assert_eq!(failure.reason, UNREAD);
+    }
+
+    #[test]
     fn the_classes_are_committed_only_where_the_media_is_still_as_the_job_read_it() {
         let project = project();
         let told = |identity: &str| {
@@ -1744,8 +1791,8 @@ mod tests {
                 class: class("music", &[], "yamnet/1"),
             }]
         };
-        assert!((classified(told(&"0".repeat(64))).check)(&project));
-        assert!(!(classified(told(&"1".repeat(64))).check)(&project));
+        assert!((classified(told(&"0".repeat(64)), &[]).check)(&project));
+        assert!(!(classified(told(&"1".repeat(64)), &[]).check)(&project));
     }
 
     /// The lengths of the windows of `total` samples given in blocks of `block`.

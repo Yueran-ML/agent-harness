@@ -4516,11 +4516,13 @@ answers `{"series": []}`), and commit what they found as `set_media_ai`, one ste
   Clear Classification (`set_media_ai {sound: null}`) takes it away first. The job commits
   `set_media_ai {sound}` of each media whose class changed, once each media is still the file
   and of the class that the job read (else it fails `stale`), and answers `{"classes":
-  {"<media>": "<category>", ...}}`. Its stages are `reading_sound` (without YAMNet) or
-  `running_model`, then `writing`. It fails with `job_fields` where it names no media,
-  `no_media` (`result: {"media"}`) where it names media that the project does not hold,
-  `failed` where a sound cannot be read, `model` (`result: {"model": "yamnet"}`) where the class
-  map cannot be read or YAMNet fails, and `cancelled`.
+  {"<media>": "<category>", ...}, "unread"?: [ids]}`: media whose sound cannot be read (a file
+  that is offline) is passed over, its class kept, and named in `unread`. Its stages are
+  `reading_sound` (without YAMNet) or `running_model`, then `writing`. It fails with
+  `job_fields` where it names no media, `no_media` (`result: {"media"}`) where it names media
+  that the project does not hold, `failed` where the sound of none of its media can be read,
+  `model` (`result: {"model": "yamnet"}`) where the class map cannot be read or YAMNet fails,
+  and `cancelled`.
 - **`beats {media}`** reads the sound at 22 050 Hz, the mean of its channels. Where Beat This is
   installed, its spectrogram, logits and peaks are made of parts of ten minutes that share twenty
   seconds, a beat that two parts find kept of the part whose middle is nearer, `model:

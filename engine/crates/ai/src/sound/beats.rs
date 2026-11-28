@@ -669,9 +669,15 @@ mod tests {
         sound.resize(sound.len() + 3 * RATE as usize, 0.0);
         let beats = dsp(&sound);
         let (first, last) = (beats[0], beats[beats.len() - 1]);
-        assert!((first - clicked[0]).abs() < NEAR_CLICK, "the first beat is at {first}");
+        assert!(
+            (first - clicked[0]).abs() < NEAR_CLICK,
+            "the first beat is at {first}"
+        );
         let end = clicked[clicked.len() - 1];
-        assert!((last - end).abs() < NEAR_CLICK, "the last beat is at {last}");
+        assert!(
+            (last - end).abs() < NEAR_CLICK,
+            "the last beat is at {last}"
+        );
     }
 
     #[test]

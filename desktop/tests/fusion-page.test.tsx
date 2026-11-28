@@ -627,10 +627,19 @@ describe('the node editor of the Fusion page', () => {
     fireEvent.click(marked('add-merge')!); await settle();
     expect(problem()).toBe(en.hint.studio.edit.one_media_out);
     fireEvent.click(marked('node-problem')!.querySelector('button')!);
-    // A node dragged back to where it was: the engine refuses the transaction as empty, which is no failure.
-    refuse({ reason: 'empty' });
-    dragFrom(card('n3'), P.n3, { x: P.n3.x + 30, y: P.n3.y });
+    // Move away and back, with both previews confirmed. Repeating the last place on release is empty.
+    refuse(null);
+    fireEvent.pointerDown(card('n3'), { button: 0, clientX: P.n3.x, clientY: P.n3.y });
+    fireEvent.pointerMove(canvas(), { clientX: P.n3.x + 30, clientY: P.n3.y });
     await settle();
+    expect(placeOf('n3')).toEqual([206, 28]);
+    fireEvent.pointerMove(canvas(), { clientX: P.n3.x, clientY: P.n3.y });
+    await settle();
+    expect(placeOf('n3')).toEqual([176, 28]);
+    refuse({ reason: 'empty' });
+    fireEvent.pointerUp(canvas(), { clientX: P.n3.x, clientY: P.n3.y });
+    await settle();
+    expect(applied(bridge).at(-1)?.gesture?.end).toBe(true);
     expect(problem()).toBeNull();
     expect(placeOf('n3')).toEqual([176, 28]);
   });

@@ -520,11 +520,16 @@ describe('the Object Removal panel (pp. 3567–3569)', () => {
     panel.sync(11, { effect: { clean_plate: 'external', plate_frame: 12 } });
     await settle();
     expect(boxOf('effect.plate_frame').value).toBe('12');
+    fireEvent.click(byTest('removal-plate-go')!);
+    expect(panel.seek).toHaveBeenCalledWith(12);
+    panel.seek.mockClear();
     fireEvent.click(byTest('removal-plate-current')!);
     await settle();
     expect(panel.sent()[1].ops[0].params).toEqual({ effect: { plate_frame: 30 } });
+    expect(boxOf('effect.plate_frame').value).toBe('30');
+    expect((byTest('removal-plate-go') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(byTest('removal-plate-go')!);
-    expect(panel.seek).toHaveBeenCalledWith(12);
+    expect(panel.seek).not.toHaveBeenCalled();
   });
 
   it('shows the frames filled of the series, and what the last analysis could not fill', async () => {

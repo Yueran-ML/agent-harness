@@ -24,6 +24,18 @@ import { shellWordsOf } from '../src/studio/ai/shellWords';
 import { ENDED_SHOWN_MS, subjectMatches, subjectOfAsk, useVideoJobs, type VideoJob, type VideoJobsHandle } from '../src/studio/ai/useVideoJobs';
 import { subjectName, VideoJobBar } from '../src/studio/ai/VideoJobBar';
 import { AiWindows, useAiWindows, type AiWindowsHandle } from '../src/studio/ai/windows';
+import * as Checkerboard from '../src/studio/ai/CheckerboardDialog';
+import * as IntelliScript from '../src/studio/ai/IntelliScriptDialog';
+import * as RemoveSilence from '../src/studio/ai/RemoveSilenceDialog';
+import * as AudioAssistant from '../src/studio/fairlight/ai/AudioAssistantDialog';
+import * as DialogueMatcher from '../src/studio/fairlight/ai/DialogueMatcherDialog';
+import * as SmartSwitch from '../src/studio/multicam/SmartSwitchDialog';
+import * as People from '../src/studio/people/PeopleWindow';
+import * as DetectCuts from '../src/studio/scenes/DetectCutsDialog';
+import * as SceneDetect from '../src/studio/scenes/SceneDetectWindow';
+import * as ImportSubtitles from '../src/studio/subtitles/ImportSubtitles';
+import * as Subtitles from '../src/studio/subtitles/SubtitlesDialog';
+import * as Transcript from '../src/studio/transcript/TranscriptWindow';
 import type { MenuItem } from '../src/studio/color/ColorMenu';
 import {
   emptyGrade, EngineError, ProjectCopy, type Clip, type ClipTrack, type EngineEvent, type Media, type Project, type Timeline, type TransportState,
@@ -494,26 +506,44 @@ function Host({ ctx, session, held }: { ctx: AiContext; session: number; held: {
 describe('the windows of the AI tools', () => {
   it('open each window and dialog by its name on what it is given, one of a name at a time, and none in another session', () => {
     const { ctx } = contextOf();
+    const views = {
+      transcript: vi.spyOn(Transcript, 'TranscriptWindow'),
+      subtitles: vi.spyOn(Subtitles, 'SubtitlesDialog'),
+      import_subtitles: vi.spyOn(ImportSubtitles, 'ImportSubtitles'),
+      intelliscript: vi.spyOn(IntelliScript, 'IntelliScriptDialog'),
+      remove_silence: vi.spyOn(RemoveSilence, 'RemoveSilenceDialog'),
+      checkerboard: vi.spyOn(Checkerboard, 'CheckerboardDialog'),
+      scene_detect: vi.spyOn(SceneDetect, 'SceneDetectWindow'),
+      detect_cuts: vi.spyOn(DetectCuts, 'DetectCutsDialog'),
+      people: vi.spyOn(People, 'PeopleWindow'),
+      smart_switch: vi.spyOn(SmartSwitch, 'SmartSwitchDialog'),
+      audio_assistant: vi.spyOn(AudioAssistant, 'AudioAssistantDialog'),
+      dialogue_matcher: vi.spyOn(DialogueMatcher, 'DialogueMatcherDialog'),
+    };
     const held: { now: AiWindowsHandle | null } = { now: null };
     const view = render(<Host ctx={ctx} session={1} held={held} />);
-    const opened: [AiWindow, Record<string, unknown>, string, string, string][] = [
-      ['transcript', { subject: { media: ['m1'] } }, 'transcript-window', 'media', 'm1'],
-      ['subtitles', { timeline: 't1' }, 'subtitles-dialog', 'timeline', 't1'],
-      ['import_subtitles', { timeline: 't1' }, 'import-subtitles', 'timeline', 't1'],
-      ['intelliscript', { media: ['m1', 'm3'] }, 'intelliscript-dialog', 'media', 'm1 m3'],
-      ['remove_silence', { timeline: 't1', clips: ['a1'] }, 'remove-silence-dialog', 'clips', 'a1'],
-      ['checkerboard', { timeline: 't1', clips: ['a1'] }, 'checkerboard-dialog', 'clips', 'a1'],
-      ['scene_detect', { media: 'm1' }, 'scene-detect-window', 'media', 'm1'],
-      ['detect_cuts', { timeline: 't1' }, 'detect-cuts-dialog', 'timeline', 't1'],
-      ['people', {}, 'people-window', 'test', 'people-window'],
-      ['smart_switch', { timeline: 't1', clip: 'mc1' }, 'smart-switch-dialog', 'clip', 'mc1'],
-      ['audio_assistant', { timeline: 't1' }, 'audio-assistant-dialog', 'timeline', 't1'],
-      ['dialogue_matcher', { timeline: 't1', clips: ['a1', 'a3'] }, 'dialogue-matcher-dialog', 'clips', 'a1 a3'],
+    const opened: [AiWindow, Record<string, unknown>, string][] = [
+      ['transcript', { subject: { media: ['m1'] } }, 'transcript-window'],
+      ['subtitles', { timeline: 't1' }, 'subtitles-dialog'],
+      ['import_subtitles', { timeline: 't1' }, 'import-subtitles'],
+      ['intelliscript', { media: ['m1', 'm3'] }, 'intelliscript-dialog'],
+      ['remove_silence', { timeline: 't1', clips: ['a1'] }, 'remove-silence-dialog'],
+      ['checkerboard', { timeline: 't1', clips: ['a1'] }, 'checkerboard-dialog'],
+      ['scene_detect', { media: 'm1' }, 'scene-detect-window'],
+      ['detect_cuts', { timeline: 't1' }, 'detect-cuts-dialog'],
+      ['people', {}, 'people-window'],
+      ['smart_switch', { timeline: 't1', clip: 'mc1' }, 'smart-switch-dialog'],
+      ['audio_assistant', { timeline: 't1' }, 'audio-assistant-dialog'],
+      ['dialogue_matcher', { timeline: 't1', clips: ['a1', 'a3'] }, 'dialogue-matcher-dialog'],
     ];
     expect(opened.map(([name]) => name).sort()).toEqual([...AI_WINDOWS].sort());
-    for (const [name, params, test, field, value] of opened) {
+    for (const [name, params, test] of opened) {
       act(() => { held.now!.openWindow(name, params); });
-      expect(one(test).dataset[field], name).toBe(value);
+      expect(one(test), name).toBeTruthy();
+      const props = views[name].mock.lastCall?.[0];
+      expect(props, name).toMatchObject(params);
+      expect(props?.ctx, name).toBe(ctx);
+      expect(props?.onClose, name).toEqual(expect.any(Function));
     }
     expect(one('ai-windows').children).toHaveLength(opened.length);
     // Opened again, a window is opened anew on what it is given; without what it needs, it is not shown.
@@ -583,7 +613,9 @@ describe('the places of the AI features on the pages', () => {
     expect([panels[0].textContent, panels[5].textContent]).toEqual(['Master Settings', 'Subtitles and Transcription']);
     expect(one('master-panel')).toBeTruthy();
     fireEvent.click(one('settings-panel-subtitles'));
-    expect([none('master-panel'), one('subtitles-panel').tagName]).toEqual([true, 'SECTION']);
+    expect(none('master-panel')).toBe(true);
+    expect(within(one('subtitles-panel')).getAllByRole('region').map(each => each.getAttribute('aria-label')))
+      .toEqual(['Subtitles', 'Transcription']);
     expect([isSettingsPanel('master'), isSettingsPanel('subtitles'), isSettingsPanel('ai'), isSettingsPanel('nothing')]).toEqual([true, true, true, false]);
   });
 });

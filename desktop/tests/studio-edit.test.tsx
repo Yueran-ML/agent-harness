@@ -395,8 +395,9 @@ describe('the Edit page', () => {
     const inspector = screen.getByRole('complementary', { name: 'Inspector' });
     // Nothing chosen: the settings of the timeline.
     expect(within(inspector).getByText('Timeline settings')).toBeDefined();
-    fireEvent.pointerDown(document.querySelector('[data-clip="c1"]')!, { button: 0, pointerId: 1, clientX: 400, clientY: 120 });
-    fireEvent.pointerUp(document.querySelector('[data-clip="c1"]')!, { button: 0, pointerId: 1, clientX: 400, clientY: 120 });
+    const chosen = document.querySelector('.timeline [data-clip="c1"]')!;
+    fireEvent.pointerDown(chosen, { button: 0, pointerId: 1, clientX: 400, clientY: 120 });
+    fireEvent.pointerUp(chosen, { button: 0, pointerId: 1, clientX: 400, clientY: 120 });
     await settle();
     expect(within(inspector).getByLabelText('Zoom', { selector: 'input[type="text"]' })).toBeDefined();
     bridge.call.mockClear(); bridge.viewShow.mockClear();

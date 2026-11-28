@@ -2,8 +2,10 @@
  * The words of the speech pages of the studio (spec of 2026-11-28 §17.4, §17.6), in English, Chinese and Japanese: each is said by
  * its English, as the jobs of the Photo page are (`messages/photoJobs.ts`). They are the words of the dialogs of Create Subtitles
  * from Audio, Import Subtitles, Create New Timeline Using IntelliScript, Remove Silence and AI Checkerboard to New Tracks, of the
- * Subtitles and Transcription panel of the Project Settings, of how a job that one of them asked goes and ends, and the sentences
- * of the speech actions of the AI Tools menus. A reason of a job that has no sentence of its own is said by "It failed.".
+ * Subtitles and Transcription panel of the Project Settings, and the sentences of the speech actions of the AI Tools menus. The
+ * names of those dialogs (the items of the menus and the kinds of their jobs), the stages and endings of their jobs, the time left
+ * and the reasons that a job gives are the words of the video jobs (`messages/videoAi.ts`), so that a dialog and the job bar say
+ * the same.
  *
  * The catalogues of the interface hold them in two places, as they hold every word: what names something (a label, which ends
  * without a full stop) under `label.studio.subtitles`, and what is a sentence (which ends with one) under `hint.studio.subtitles`.
@@ -27,11 +29,9 @@ const entries = {
   'Language': ['语言', '言語'],
   'Auto': ['自动', '自動'],
   // Create Subtitles from Audio (pp. 1090–1092).
-  'Create Subtitles from Audio': ['从音频创建字幕', 'オーディオから字幕を作成'],
   'Between In and Out only': ['仅限入点和出点之间', 'イン点とアウト点の間のみ'],
   'Create': ['创建', '作成'],
   // Import Subtitles (an SRT or WebVTT file into a track of subtitles).
-  'Import Subtitles': ['导入字幕', '字幕を読み込み'],
   'Choose File': ['选择文件', 'ファイルを選択'],
   'File': ['文件', 'ファイル'],
   'Import into': ['导入到', '読み込み先'],
@@ -39,13 +39,11 @@ const entries = {
   'Replace a track': ['替换轨道', 'トラックを置き換え'],
   'Import': ['导入', '読み込み'],
   // Create New Timeline Using IntelliScript (pp. 856–857).
-  'Create New Timeline Using IntelliScript': ['使用 IntelliScript 创建新时间线', 'IntelliScript で新規タイムラインを作成'],
   'Script': ['剧本', '台本'],
   'Choose Script': ['选择剧本', '台本を選択'],
   'Timeline name': ['时间线名称', 'タイムライン名'],
   'Clips': ['片段', 'クリップ'],
   // Remove Silence of IntelliCut (pp. 3791–3792).
-  'Remove Silence': ['移除静音', '無音部分を削除'],
   'Find silence by': ['静音判断依据', '無音の判定'],
   'Sound level': ['音量电平', '音量レベル'],
   'Speech': ['语音', '発話'],
@@ -56,30 +54,12 @@ const entries = {
   'Fade Head and Tail': ['首尾淡变', '先頭と末尾をフェード'],
   'Ripple': ['波纹删除', 'リップル'],
   'Remove': ['移除', '削除'],
-  // AI Checkerboard to New Tracks (pp. 3792–3793).
-  'AI Checkerboard to New Tracks': ['AI 按说话人拆分到新轨道', 'AI チェッカーボードで新規トラックへ'],
+  // AI Checkerboard to New Tracks (pp. 3792–3793), whose progress is shown under the title of Resolve's dialog.
   'The clips chosen': ['所选片段', '選択したクリップ'],
   'The In to Out range of the track': ['该轨道上入点到出点的范围', 'トラックのイン点からアウト点までの範囲'],
   'Start': ['开始', '開始'],
   'Transcribing Audio': ['正在转录音频', 'オーディオを文字起こし中'],
-  // The stages that the progress of a job of speech tells, and a stage of no name of its own.
-  'Queued': ['排队中', '待機中'],
-  'Reading the sound': ['正在读取声音', '音声を読み込み中'],
-  'Finding speech': ['正在查找语音', '発話を検出中'],
-  'Recognising speech': ['正在识别语音', '音声を認識中'],
-  'Aligning words': ['正在对齐词语', '単語を整列中'],
-  'Speakers': ['说话人', '話者'],
-  'Finding silence': ['正在查找静音', '無音を検出中'],
-  'Matching the script': ['正在匹配剧本', '台本と照合中'],
-  'Writing': ['正在写入', '書き込み中'],
-  'Committing': ['正在应用', '適用中'],
-  'Working': ['处理中', '処理中'],
-  'Time left': ['剩余时间', '残り時間'],
-  // How a job ended, and the models that it needs (Cancel and Close are those of every window: `label.cancel`, `label.close`).
-  'Done': ['完成', '完了'],
-  'Cancelled': ['已取消', 'キャンセル済み'],
-  'Failed': ['失败', '失敗'],
-  'Download': ['下载', 'ダウンロード'],
+  // The models that a dialog needs, one choice or another.
   'or': ['或', 'または'],
   // What the dialogs and the panel say of what they do.
   'Subtitles are made of what is said on the audio tracks that are turned on, and go into the highest subtitle track, or a new one.': [
@@ -138,21 +118,6 @@ const entries = {
   'Transcribe the media first: speakers are found in its transcription.': [
     '请先转录这些媒体：说话人是从转录里找出来的。', '先にメディアを文字起こししてください。話者は文字起こしから検出します。',
   ],
-  // Why a job of speech did not do what it was asked: one sentence for each reason, and one for any other.
-  'The project changed while this ran, so nothing was applied.': [
-    '运行期间项目有了改动，所以没有应用任何更改。', '実行中にプロジェクトが変更されたため、何も適用しませんでした。',
-  ],
-  'A model that this needs is not installed.': ['这项操作需要的模型还没有安装。', '必要なモデルがインストールされていません。'],
-  'It was cancelled.': ['已取消。', 'キャンセルされました。'],
-  'No speech was found.': ['没有找到语音。', '音声が見つかりませんでした。'],
-  'A clip has no transcription.': ['有片段没有转录。', '文字起こしのないクリップがあります。'],
-  'There is no clip of media to work on.': ['没有可以处理的媒体片段。', '処理できるメディアのクリップがありません。'],
-  'The models installed cannot transcribe this language.': ['已安装的模型无法转录这种语言。', 'インストールされているモデルでは、この言語を文字起こしできません。'],
-  'There is not enough room on the disk.': ['磁盘空间不足。', 'ディスクの空き容量が足りません。'],
-  'The graphics card does not have enough memory for this.': ['显卡显存不足。', 'グラフィックスカードのメモリーが足りません。'],
-  'This is not built yet.': ['这项功能还没有做好。', 'この機能はまだできていません。'],
-  'The engine is not there in this window.': ['这个窗口里没有引擎。', 'このウィンドウにはエンジンがありません。'],
-  'It failed.': ['操作失败了。', '失敗しました。'],
 } as const;
 
 export type SubtitlesText = keyof typeof entries;

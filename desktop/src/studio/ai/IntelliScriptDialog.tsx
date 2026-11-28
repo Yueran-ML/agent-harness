@@ -4,9 +4,9 @@ import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import { JobState, MissingModels, SpeechRow } from '../subtitles/SubtitlesDialog';
 import {
-  currentTranscript, intelliScriptJob, NEEDS_ASR, NEEDS_VAD, pageLocale, QUEUED, soundMedia, useModels, useSpeechJob,
+  currentTranscript, intelliScriptJob, NEEDS_ASR, NEEDS_VAD, pageLocale, soundMedia, useModels, useSpeechJob,
 } from './actions/speech';
-import type { AiContext } from './context';
+import type { AiWindowProps } from './context';
 import '../settings/settings.css';
 
 /** The script that the shell read for the page (`chooseTextFile` of kind `script`): the name of its file, and its text. */
@@ -23,9 +23,7 @@ const SHOWN_LINES = 6;
  * sound, which transcribes those that are not, lays the best take of each sentence on the first tracks in the order of the script
  * and the other takes on tracks that are turned off; the dialog shows its progress and closes once the timeline is made.
  */
-export function IntelliScriptDialog({ ctx, onClose, media }: {
-  ctx: AiContext;
-  onClose: () => void;
+export function IntelliScriptDialog({ ctx, onClose, media }: AiWindowProps & {
   /** The media chosen in the pool. */
   media?: string[];
   timeline?: string;
@@ -40,14 +38,13 @@ export function IntelliScriptDialog({ ctx, onClose, media }: {
   const [problem, setProblem] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const listed = useModels(ctx);
-  const job = useSpeechJob(ctx, (news) => { if (news.outcome === 'done') onClose(); });
+  const job = useSpeechJob(ctx, (ended) => { if (ended.outcome === 'done') onClose(); });
   const live = useRef(true);
   const asked = useRef(false);
   const now = useRef({ ctx, said });
   now.current = { ctx, said };
   const needs = takes.some(each => currentTranscript(each) === null) ? [NEEDS_ASR, NEEDS_VAD] : [];
-  const progress = job.running ? job.news ?? QUEUED : null;
-  const ended = !job.running && job.news !== null && job.news.outcome !== 'done' ? job.news : null;
+  const ended = !job.running && job.job !== null && job.job.outcome !== 'done' ? job.job : null;
   const openModels = () => ctx.openSettings('ai');
 
   const choose = useCallback(async () => {
@@ -81,17 +78,18 @@ export function IntelliScriptDialog({ ctx, onClose, media }: {
     void job.ask(intelliScriptJob(takes.map(each => each.id), script.text, name));
   };
 
-  return <Sheet title={labels['Create New Timeline Using IntelliScript']} onClose={onClose} foot={progress === null ? <>
+  return <Sheet title={words.label.studio.videoAi['Create New Timeline Using IntelliScript']} onClose={onClose} foot={!job.running ? <>
     <button type="button" className="btn" onClick={onClose} data-first data-test="intelliscript-cancel">{words.label.cancel}</button>
     <button type="button" className="btn btn-main" disabled={script === null || takes.length === 0 || choosing} onClick={create}
       data-test="intelliscript-create">{labels.Create}</button>
   </> : <>
     <button type="button" className="btn" onClick={onClose} data-first data-test="intelliscript-close">{words.label.close}</button>
-    <button type="button" className="btn" disabled={job.job === null} onClick={job.cancel} data-test="intelliscript-stop">{words.label.cancel}</button>
+    <button type="button" className="btn" disabled={job.id === null || job.job?.cancelling === true} onClick={job.cancel}
+      data-test="intelliscript-stop">{words.label.cancel}</button>
   </>}>
     <div className="project-settings-panel" data-test="intelliscript-dialog">
-      {progress !== null ? <JobState news={progress} title={labels['Transcribing Audio']} onDownload={openModels} /> : <>
-        {ended !== null && <JobState news={ended} onDownload={openModels} />}
+      {job.running ? <JobState job={job.job} title={labels['Transcribing Audio']} onDownload={openModels} /> : <>
+        {ended !== null && <JobState job={ended} onDownload={openModels} />}
         {problem !== null && <p className="project-settings-problem" role="alert" data-test="intelliscript-problem">{problem}</p>}
         {takes.length === 0 && <p className="project-settings-problem" role="alert" data-test="intelliscript-no-media">
           {said['Choose media with sound in the media pool.']}</p>}

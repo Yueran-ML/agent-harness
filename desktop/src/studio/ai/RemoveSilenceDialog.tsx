@@ -3,10 +3,10 @@ import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import { JobState, MissingModels, SpeechRow } from '../subtitles/SubtitlesDialog';
 import {
-  currentTranscript, mediaOfClips, NEEDS_VAD, QUEUED, removeSilenceJob, SILENCE_BOUNDS, SILENCE_DEFAULTS, soundClips, timelineOf,
-  typedNumber, useModels, useSpeechJob, type SilenceBy,
+  currentTranscript, mediaOfClips, NEEDS_VAD, removeSilenceJob, SILENCE_BOUNDS, SILENCE_DEFAULTS, soundClips, timelineOf, typedNumber,
+  useModels, useSpeechJob, type SilenceBy,
 } from './actions/speech';
-import type { AiContext } from './context';
+import type { AiWindowProps } from './context';
 import '../settings/settings.css';
 
 /** A field of milliseconds or decibels of the dialog. */
@@ -28,9 +28,7 @@ function NumberField({ id, value, bounds, step, disabled, onChange, test }: {
  * found by speech in clips whose media has no transcript, the model that finds speech is needed, and the dialog says where it is
  * missing.
  */
-export function RemoveSilenceDialog({ ctx, onClose, timeline, clips }: {
-  ctx: AiContext;
-  onClose: () => void;
+export function RemoveSilenceDialog({ ctx, onClose, timeline, clips }: AiWindowProps & {
   timeline?: string;
   /** The clips chosen on the timeline. */
   clips?: string[];
@@ -50,7 +48,7 @@ export function RemoveSilenceDialog({ ctx, onClose, timeline, clips }: {
   const [fades, setFades] = useState(SILENCE_DEFAULTS.fades);
   const [ripple, setRipple] = useState(SILENCE_DEFAULTS.ripple);
   const listed = useModels(ctx);
-  const job = useSpeechJob(ctx, (news) => { if (news.outcome === 'done') onClose(); });
+  const job = useSpeechJob(ctx, (ended) => { if (ended.outcome === 'done') onClose(); });
   const thresholdDb = typedNumber(threshold, SILENCE_BOUNDS.thresholdDb, false);
   const preHeadMs = typedNumber(preHead, SILENCE_BOUNDS.preHeadMs);
   const postTailMs = typedNumber(postTail, SILENCE_BOUNDS.postTailMs);
@@ -58,8 +56,7 @@ export function RemoveSilenceDialog({ ctx, onClose, timeline, clips }: {
   const valid = shown !== null && targets.length > 0 && (by === 'speech' || thresholdDb !== null) && preHeadMs !== null && postTailMs !== null
     && minimumMs !== null;
   const needs = by === 'speech' && mediaOfClips(ctx.project, targets).some(each => currentTranscript(each) === null) ? [NEEDS_VAD] : [];
-  const progress = job.running ? job.news ?? QUEUED : null;
-  const ended = !job.running && job.news !== null && job.news.outcome !== 'done' ? job.news : null;
+  const ended = !job.running && job.job !== null && job.job.outcome !== 'done' ? job.job : null;
   const openModels = () => ctx.openSettings('ai');
 
   const remove = () => {
@@ -70,16 +67,17 @@ export function RemoveSilenceDialog({ ctx, onClose, timeline, clips }: {
     }));
   };
 
-  return <Sheet title={labels['Remove Silence']} onClose={onClose} foot={progress === null ? <>
+  return <Sheet title={words.label.studio.videoAi['Remove Silence']} onClose={onClose} foot={!job.running ? <>
     <button type="button" className="btn" onClick={onClose} data-first data-test="remove-silence-cancel">{words.label.cancel}</button>
     <button type="button" className="btn btn-main" disabled={!valid} onClick={remove} data-test="remove-silence-remove">{labels.Remove}</button>
   </> : <>
     <button type="button" className="btn" onClick={onClose} data-first data-test="remove-silence-close">{words.label.close}</button>
-    <button type="button" className="btn" disabled={job.job === null} onClick={job.cancel} data-test="remove-silence-stop">{words.label.cancel}</button>
+    <button type="button" className="btn" disabled={job.id === null || job.job?.cancelling === true} onClick={job.cancel}
+      data-test="remove-silence-stop">{words.label.cancel}</button>
   </>}>
     <div className="project-settings-panel" data-test="remove-silence-dialog">
-      {progress !== null ? <JobState news={progress} onDownload={openModels} /> : <>
-        {ended !== null && <JobState news={ended} onDownload={openModels} />}
+      {job.running ? <JobState job={job.job} onDownload={openModels} /> : <>
+        {ended !== null && <JobState job={ended} onDownload={openModels} />}
         {targets.length === 0 && <p className="project-settings-problem" role="alert" data-test="remove-silence-no-clips">
           {said['Choose one or more clips of sound on the timeline.']}</p>}
         <MissingModels listed={listed} needs={needs} onDownload={openModels} />

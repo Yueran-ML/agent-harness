@@ -7,12 +7,12 @@
  * Beside them, what the dialogs of speech share: which media have sound and which a transcript of the file as it is now, the clips
  * of sound among those chosen, the Subtitles and Transcription settings of the project with their defaults (§3.8), the languages
  * that the models transcribe, the models that a feature needs (§17.2), the fields of each job, and a hook that follows the one
- * job that a dialog asked, by its id, from the notifications that every connection is told (§7.1).
+ * job that a dialog asked, by its id, among the jobs of the project that `ctx.jobs` holds (§7.1, §17.1).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { storedLanguage, useWords, wordsFor } from '../../../app/locale';
 import type { Messages } from '../../../messages/en';
-import type { SubtitlesLabel, SubtitlesSentence } from '../../../messages/subtitles';
+import type { SubtitlesSentence } from '../../../messages/subtitles';
 import { callEngine, type Clip, type ClipTrack, type Media, type Project, type Timeline } from '../../engine';
 import { refusalText } from '../../inspector/refusal';
 import type { AiModels } from '../../photoEngine';
@@ -20,6 +20,7 @@ import type { Marks } from '../../timeline/snap';
 import type { VideoJobAsk } from '../../videoAiEngine';
 import type { TranscriptRef } from '../../videoAiModel';
 import type { AiContext } from '../context';
+import type { VideoJob } from '../useVideoJobs';
 
 // --- Media, clips and timelines.
 
@@ -72,6 +73,12 @@ export function timelineOf(project: Project | null, id: string | undefined): Tim
 /** The audio tracks of a timeline. */
 function audioTracks(timeline: Timeline): ClipTrack[] {
   return timeline.tracks.filter((track): track is ClipTrack => track.kind === 'audio');
+}
+
+/** The audio track of a timeline of `id`, or null where it has no audio track of that id. */
+export function audioTrackOf(timeline: Timeline | null, id: string | undefined): ClipTrack | null {
+  if (timeline === null || id === undefined) return null;
+  return audioTracks(timeline).find(track => track.id === id) ?? null;
 }
 
 /**
@@ -271,15 +278,23 @@ export function needTitles(listed: AiModels | null, need: ModelNeed): string[][]
   return need.map(option => option.map(id => listed?.models.find(each => each.id === id)?.title ?? id));
 }
 
-/** What `ai.models` answers, asked once while a window is open (§17.2); null before it answers or where it was refused. */
+/**
+ * What `ai.models` answers, asked once while a window is open (§17.2), and again each time the engine says that what is installed
+ * changed (`ai.changed`: a model downloaded or imported in the AI models panel); null before it answers or where it was refused.
+ */
 export function useModels(ctx: AiContext): AiModels | null {
   const [listed, setListed] = useState<AiModels | null>(null);
+  const [changes, setChanges] = useState(0);
+  const { bridge, session } = ctx;
+  useEffect(() => bridge.onEvent((event) => {
+    if (event.kind === 'notification' && event.session === session && event.method === 'ai.changed') setChanges(count => count + 1);
+  }), [bridge, session]);
   useEffect(() => {
     let live = true;
-    callEngine(ctx.bridge, 'ai.models', {}, { expectedSession: ctx.session })
+    callEngine(bridge, 'ai.models', {}, { expectedSession: session })
       .then((answer) => { if (live) setListed(answer); }, () => { if (live) setListed(null); });
     return () => { live = false; };
-  }, [ctx.bridge, ctx.session]);
+  }, [bridge, session, changes]);
   return listed;
 }
 
@@ -336,7 +351,7 @@ export const SILENCE_DEFAULTS: Readonly<SilenceChoice> = {
   by: 'level', thresholdDb: -40, preHeadMs: 100, postTailMs: 100, minimumMs: 500, fades: true, ripple: false,
 };
 
-/** The bounds of the numbers of Remove Silence that its dialog takes. */
+/** The bounds of the numbers of Remove Silence that its dialog takes (the spec gives the defaults alone: these are the dialog's). */
 export const SILENCE_BOUNDS: Readonly<Record<'thresholdDb' | 'preHeadMs' | 'postTailMs' | 'minimumMs', readonly [number, number]>> = {
   thresholdDb: [-96, 0], preHeadMs: [0, 10_000], postTailMs: [0, 10_000], minimumMs: [10, 60_000],
 };
@@ -360,196 +375,85 @@ export function checkerboardJob(timeline: string, target: CheckerboardTarget): V
   return { kind: 'checkerboard', timeline, track: target.track, from: target.range.from, to: target.range.to };
 }
 
-/** How a job ended (§7.1). */
-export type JobOutcome = 'done' | 'cancelled' | 'failed';
-
-/** What the engine told last of a job: its stage, how far it has come and the time left, or how it ended and why. */
-export interface JobNews {
-  stage: string;
-  /** 0 to 1. */
-  share: number;
-  /** Seconds, where the kind estimates them. */
-  eta: number | null;
-  outcome: JobOutcome | null;
-  reason: string | null;
-  message: string | null;
-  result: unknown;
-}
-
-/** A job heard of before anything is known of it: queued, as its first progress says. */
-export const QUEUED: Readonly<JobNews> = { stage: 'queued', share: 0, eta: null, outcome: null, reason: null, message: null, result: undefined };
-
-/** A share told by the engine, within 0 and 1 (0 where it is no number). */
-function shareOf(share: unknown): number {
-  return typeof share === 'number' && Number.isFinite(share) ? Math.min(1, Math.max(0, share)) : 0;
-}
-
-/** The id of the job that the params of a notification name, or null where they name none. */
-export function jobNamed(params: unknown): string | null {
-  if (params === null || typeof params !== 'object') return null;
-  const job = (params as { job?: unknown }).job;
-  return typeof job === 'string' ? job : null;
-}
-
-/**
- * The news of a job after a notification of it (`video.job.progress`, `video.job.finished`; §7.1), from what was known of it
- * before; null for a notification of another method. Progress told after the end, out of its order, changes nothing.
- */
-export function jobNews(method: string, params: unknown, before: JobNews | undefined): JobNews | null {
-  if (params === null || typeof params !== 'object') return null;
-  const told = params as Record<string, unknown>;
-  const was = before ?? QUEUED;
-  if (method === 'video.job.progress') {
-    if (was.outcome !== null) return was;
-    const eta = typeof told.eta === 'number' && Number.isFinite(told.eta) && told.eta >= 0 ? told.eta : null;
-    return { ...was, stage: typeof told.stage === 'string' ? told.stage : was.stage, share: shareOf(told.share), eta };
-  }
-  if (method === 'video.job.finished') {
-    const outcome: JobOutcome = told.outcome === 'done' || told.outcome === 'cancelled' ? told.outcome : 'failed';
-    return {
-      ...was, outcome, share: outcome === 'done' ? 1 : was.share, eta: null,
-      reason: typeof told.reason === 'string' ? told.reason : null, message: typeof told.message === 'string' ? told.message : null,
-      result: told.result,
-    };
-  }
-  return null;
-}
-
-/** How many jobs a window keeps the news of, besides its own: the latest. */
-const MOST_HEARD = 64;
-
 /** The one job that a dialog asked (see {@link useSpeechJob}). */
 export interface SpeechJob {
   /** Its id, once the engine named it; null before, and where it was refused. */
-  job: string | null;
+  id: string | null;
+  /**
+   * How it stands, as the jobs of the project told it last (`ctx.jobs`); null before they know of it, while it is taken to be
+   * queued. Once it has ended it stays as it ended, after the jobs of the project have let it go.
+   */
+  job: VideoJob | null;
   /** Asked, and not answered yet. */
   asking: boolean;
-  /** What the engine told of it last; null before it was named. */
-  news: JobNews | null;
   /** Asked and not ended. */
   running: boolean;
-  /** Ask for it (`video.job` through `ctx.jobs`): its id, or null where it was refused. */
+  /** Ask for it through `ctx.jobs`, which shows it in the job bar too: its id, or null where it was refused (and said so). */
   ask: (job: VideoJobAsk) => Promise<string | null>;
   /** Stop it (`video.job.cancel` through `ctx.jobs`): it ends as cancelled. */
   cancel: () => void;
 }
 
 /**
- * The job that a dialog of speech asks, and how it goes and ends. It is asked through `ctx.jobs`, which shows it in the job bar
- * too; its news are read from the notifications of the engine of the session (§7.1, told to every connection), kept by the id of
- * every job heard since the window opened, so that a job that ends before the engine's answer names it is followed all the same.
- * `onEnded` is told once of how the job asked last ended.
+ * The job that a dialog of speech asks, and how it goes and ends, read among the jobs of the project that `ctx.jobs` follows from
+ * the notifications told to every connection (§7.1, §17.1): a job that ends before the engine's answer names it is found there as
+ * it ended. `onEnded` is told once of how the job asked last ended.
  */
-export function useSpeechJob(ctx: AiContext, onEnded?: (news: JobNews) => void): SpeechJob {
+export function useSpeechJob(ctx: AiContext, onEnded?: (job: VideoJob) => void): SpeechJob {
   const words = useWords();
-  const [job, setJob] = useState<string | null>(null);
+  const [id, setId] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
-  const [news, setNews] = useState<JobNews | null>(null);
-  const heard = useRef(new Map<string, JobNews>());
-  const asked = useRef<string | null>(null);
+  const kept = useRef<VideoJob | null>(null);
   const ended = useRef<string | null>(null);
   const now = useRef({ ctx, onEnded, words });
   now.current = { ctx, onEnded, words };
+  const listed = id === null ? null : ctx.jobs.jobs.find(each => each.job === id) ?? null;
+  const job = listed ?? (kept.current !== null && kept.current.job === id ? kept.current : null);
 
-  useEffect(() => ctx.bridge.onEvent((event) => {
-    if (event.kind !== 'notification' || event.session !== now.current.ctx.session) return;
-    const id = jobNamed(event.params);
-    if (id === null) return;
-    const told = jobNews(event.method, event.params, heard.current.get(id));
-    if (told === null) return;
-    heard.current.delete(id);
-    heard.current.set(id, told);
-    if (heard.current.size > MOST_HEARD) {
-      const oldest = heard.current.keys().next();
-      if (oldest.done !== true && oldest.value !== asked.current) heard.current.delete(oldest.value);
-    }
-    if (id === asked.current) setNews(told);
-  }), [ctx.bridge]);
+  // What the jobs of the project told last of it is kept: they let a job that ended go after a few seconds.
+  useEffect(() => {
+    if (listed !== null) kept.current = listed;
+  }, [listed]);
 
   // The jobs of another session are not this window's.
+  const { session } = ctx;
   useEffect(() => {
-    heard.current.clear();
-    asked.current = null;
+    kept.current = null;
     ended.current = null;
-    setJob(null);
-    setNews(null);
+    setId(null);
     setAsking(false);
-  }, [ctx.session]);
+  }, [session]);
 
   useEffect(() => {
-    if (job === null || news === null || news.outcome === null || ended.current === job) return;
-    ended.current = job;
-    now.current.onEnded?.(news);
-  }, [job, news]);
+    if (job === null || job.outcome === null || ended.current === job.job) return;
+    ended.current = job.job;
+    now.current.onEnded?.(job);
+  }, [job]);
 
   const ask = useCallback(async (wanted: VideoJobAsk): Promise<string | null> => {
-    const at = now.current.ctx;
-    asked.current = null;
-    setJob(null);
-    setNews(null);
+    const at = now.current;
+    kept.current = null;
+    setId(null);
     setAsking(true);
-    let id: string | null = null;
+    let named: string | null = null;
     try {
-      const answer = await at.jobs.ask(wanted);
-      id = typeof answer === 'string' ? answer : null;
-    } catch (error) {
-      at.onProblem(refusalText(error, now.current.words.hint.studio));
+      named = await at.ctx.jobs.ask(wanted);
+    } catch (failure) {
+      at.ctx.onProblem(refusalText(failure, at.words.hint.studio));
     }
     setAsking(false);
-    if (id === null) return null;
-    asked.current = id;
-    setJob(id);
-    setNews(heard.current.get(id) ?? QUEUED);
-    return id;
+    // An answer of the engine of a session that is no longer open names no job of this one.
+    if (now.current.ctx.session !== at.ctx.session) return null;
+    setId(named);
+    return named;
   }, []);
 
   const cancel = useCallback(() => {
-    if (asked.current !== null) now.current.ctx.jobs.cancel(asked.current);
-  }, []);
+    if (id !== null) now.current.ctx.jobs.cancel(id);
+  }, [id]);
 
-  const running = asking || (job !== null && (news === null || news.outcome === null));
-  return { job, asking, news, running, ask, cancel };
-}
-
-/**
- * The name of each stage that a job of speech tells (`video.job.progress` `stage`), by the names that the jobs are likely to give
- * (the spec names the stages, not their ids): a stage of another name is said as "Working".
- */
-const STAGES: Readonly<Partial<Record<string, SubtitlesLabel>>> = {
-  queued: 'Queued', reading: 'Reading the sound', sound: 'Reading the sound', vad: 'Finding speech', speech: 'Finding speech',
-  recognising: 'Recognising speech', recognizing: 'Recognising speech', asr: 'Recognising speech', aligning: 'Aligning words',
-  align: 'Aligning words', speakers: 'Speakers', silence: 'Finding silence', matching: 'Matching the script', script: 'Matching the script',
-  writing: 'Writing', committing: 'Committing', commit: 'Committing',
-};
-
-/** The name of the stage of a job. */
-export function stageLabel(stage: string): SubtitlesLabel {
-  return Object.hasOwn(STAGES, stage) ? STAGES[stage] ?? 'Working' : 'Working';
-}
-
-/** The name of how a job ended. */
-export function outcomeLabel(outcome: JobOutcome): SubtitlesLabel {
-  return outcome === 'done' ? 'Done' : outcome === 'cancelled' ? 'Cancelled' : 'Failed';
-}
-
-/** The sentence of each reason that a job of speech gives for what it did not do (§7.1, §17.4). */
-const REASONS: Readonly<Partial<Record<string, SubtitlesSentence>>> = {
-  stale: 'The project changed while this ran, so nothing was applied.',
-  model: 'A model that this needs is not installed.',
-  cancelled: 'It was cancelled.',
-  no_speech: 'No speech was found.',
-  no_transcript: 'A clip has no transcription.',
-  no_media: 'There is no clip of media to work on.',
-  language: 'The models installed cannot transcribe this language.',
-  disk_space: 'There is not enough room on the disk.',
-  vram: 'The graphics card does not have enough memory for this.',
-  not_yet: 'This is not built yet.',
-  mock: 'The engine is not there in this window.',
-};
-
-/** The sentence of a reason: its own, or that it failed. */
-export function reasonSentence(reason: string | null): SubtitlesSentence {
-  return reason !== null && Object.hasOwn(REASONS, reason) ? REASONS[reason] ?? 'It failed.' : 'It failed.';
+  const running = asking || (id !== null && (job === null || job.outcome === null));
+  return { id, job, asking, running, ask, cancel };
 }
 
 // --- The actions of the menus (§17.1).
@@ -570,16 +474,18 @@ function askJob(ctx: AiContext, job: VideoJobAsk): void {
 }
 
 /**
- * Transcribe (AI Tools > Audio Transcription > Transcribe, p. 848): a job `transcribe` of each media chosen that holds sound, in
- * the language of the project and with its Speaker Detection (the job's defaults). Media that is transcribed already is asked
- * `again`, as choosing Transcribe on it asks: its transcript is made anew, one step that one undo takes back.
+ * Transcribe (AI Tools > Audio Transcription > Transcribe, and the Transcribe Audio button of the media pool, pp. 848–850): a job
+ * `transcribe` of each media chosen that holds sound and has no transcript of its file as it is now, in the language of the
+ * project and with its Speaker Detection (the job's defaults). Media transcribed already is not transcribed again (Clear
+ * Transcription first does that): where every media chosen is, the Transcription window opens on it, as Transcribe Audio opens
+ * it on clips that have been transcribed (p. 850).
  */
 export function transcribe(ctx: AiContext, media: string[]): void {
   const found = soundMedia(ctx.project, media);
   if (found.length === 0) { tell(ctx, 'None of the media chosen has sound to transcribe.'); return; }
-  for (const each of found) {
-    askJob(ctx, { kind: 'transcribe', media: each.id, ...(currentTranscript(each) === null ? {} : { again: true }) });
-  }
+  const missing = found.filter(each => currentTranscript(each) === null);
+  if (missing.length === 0) { openTranscript(ctx, { media: found.map(each => each.id) }); return; }
+  for (const each of missing) askJob(ctx, { kind: 'transcribe', media: each.id });
 }
 
 /** Transcribe Missing Clips in Timeline (p. 850): a job `transcribe` of the media of each clip of sound that has none. */

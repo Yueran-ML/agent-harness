@@ -5,7 +5,7 @@ import { Sheet } from '../../app/Sheet';
 import { callEngine, type SubtitleTrack } from '../engine';
 import { refusalText } from '../inspector/refusal';
 import { pageLocale, timelineOf } from '../ai/actions/speech';
-import type { AiContext } from '../ai/context';
+import type { AiWindowProps } from '../ai/context';
 import { SpeechRow } from './SubtitlesDialog';
 import '../settings/settings.css';
 
@@ -19,7 +19,7 @@ interface ChosenText { name: string; text: string }
  * `talk.zh.srt`) or in place of the subtitles of a track of the timeline. The file is asked for as soon as the dialog opens, as
  * Resolve's Import Subtitle asks; where none is chosen then, the dialog closes. It closes too once the subtitles are imported.
  */
-export function ImportSubtitles({ ctx, onClose, timeline }: { ctx: AiContext; onClose: () => void; timeline: string }) {
+export function ImportSubtitles({ ctx, onClose, timeline }: AiWindowProps & { timeline: string }) {
   const words = useWords();
   const labels = words.label.studio.subtitles;
   const said = words.hint.studio.subtitles;
@@ -78,7 +78,7 @@ export function ImportSubtitles({ ctx, onClose, timeline }: { ctx: AiContext; on
     }
   };
 
-  return <Sheet title={labels['Import Subtitles']} onClose={onClose} foot={<>
+  return <Sheet title={words.label.studio.videoAi['Import Subtitles']} onClose={onClose} foot={<>
     <button type="button" className="btn" onClick={onClose} data-first data-test="import-subtitles-cancel">{words.label.cancel}</button>
     <button type="button" className="btn btn-main" disabled={file === null || shown === null || busy} onClick={() => void importFile()}
       data-test="import-subtitles-import">{labels.Import}</button>

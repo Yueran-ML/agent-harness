@@ -91,6 +91,7 @@ use columbina_compose::Gpu;
 use columbina_infer::models::migan;
 use columbina_infer::{InferError, Input};
 use columbina_media::photo::{float_of_half, half};
+use columbina_media::NativePicture;
 use columbina_model::fusion::{Node as FusionNode, NodeKind as FusionKind};
 use columbina_model::grade::ai::{CleanPlate, NodeEffect, ObjectRemoval, SceneMode};
 use columbina_model::grade::{Port, Target as GradeTarget};
@@ -743,6 +744,9 @@ struct Filling<'a> {
     /// The pictures as their file holds them, which the flows are found between; none where
     /// nothing moves, or the clean plate is External.
     frames: Option<Frames>,
+    /// The two pictures of the file read last, by source frame: of consecutive pairs, each picture
+    /// is read once.
+    natives: Vec<(i64, Arc<NativePicture>)>,
     gpu: Option<Arc<Gpu>>,
     reader: Option<FlowReader>,
     /// Whether nothing moves: Assume No Motion, or a still.
@@ -801,6 +805,7 @@ impl<'a> Filling<'a> {
             shown,
             series,
             frames,
+            natives: Vec::new(),
             gpu: Some(gpu),
             reader: None,
             still,
@@ -966,9 +971,8 @@ impl<'a> Filling<'a> {
                 }
             }
         }
-        let frames = self.frames.as_mut()?;
-        let one = frames.native(self.shown[first].source)?;
-        let other = frames.native(self.shown[second].source)?;
+        let one = self.native(self.shown[first].source)?;
+        let other = self.native(self.shown[second].source)?;
         let reader = self.reader.as_mut()?;
         let field = {
             let _turn = parts.graphics.draw_turn(false);
@@ -995,6 +999,20 @@ impl<'a> Filling<'a> {
             holes::completed(&forward, masks.0, grid, completion, &harmonic),
             holes::completed(&backward, masks.1, grid, completion, &harmonic),
         ))
+    }
+
+    /// The picture of source frame `source` as its file holds it: one of the two read last, or
+    /// read now; none where nothing moves or it cannot be read.
+    fn native(&mut self, source: i64) -> Option<Arc<NativePicture>> {
+        if let Some((_, kept)) = self.natives.iter().find(|(at, _)| *at == source) {
+            return Some(Arc::clone(kept));
+        }
+        let read = self.frames.as_mut()?.native(source)?;
+        if self.natives.len() >= 2 {
+            self.natives.remove(0);
+        }
+        self.natives.push((source, Arc::clone(&read)));
+        Some(read)
     }
 
     /// Fill the frames of `segment` (consecutive indices of the shown frames) by the two sweeps,

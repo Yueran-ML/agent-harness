@@ -176,10 +176,10 @@ pub fn bounds(mask: &[bool], grid: Grid) -> Option<Rect> {
 
 /// `mask` grown by a disc of `radius` cells: every cell whose centre is within `radius` of the
 /// centre of a cell of it, by the exact distance (a squared distance transform). As it is where
-/// `radius` is not above 0, or the mask is not of the grid's size.
+/// `radius` is not above 0, the mask is empty, or it is not of the grid's size.
 #[must_use]
 pub fn grown(mask: &[bool], grid: Grid, radius: f32) -> Vec<bool> {
-    if mask.len() != grid.len() || radius.is_nan() || radius <= 0.0 {
+    if mask.len() != grid.len() || radius.is_nan() || radius <= 0.0 || !mask.contains(&true) {
         return mask.to_vec();
     }
     let most = f64::from(radius) * f64::from(radius);

@@ -2491,7 +2491,7 @@ class Fake:
         self._revision_held(params)
         media = self._media_named(params.get("media"))
         frames = _media_frames(media)
-        cuts = sorted({int(one) for one in cast("list[object]", params.get("cuts") or [])})
+        cuts = sorted({int(one) for one in cast("list[int]", params.get("cuts") or [])})
         if any(not 0 < one < frames for one in cuts):
             message = "a cut lies outside the media"
             raise RefusedError(-32602, message, {"reason": "out_of_range", "what": "cuts"})
@@ -2793,13 +2793,18 @@ class Fake:
 
     def _transcribed(self, by: str, job: dict[str, Any]) -> dict[str, Any]:
         """Transcribe media: the words that ``spoken`` says it holds, in the language asked (else
-        English), their speaker the project's first (or one found) where speakers are asked,
-        kept as a transcript that the media names, as one step; its chunk a series."""
+        the project's, else English), their speaker the project's first (or one found) where
+        speakers are asked (or, where the job does not say, where the project's Speaker
+        Detection is on), kept as a transcript that the media names, as one step; its chunk a
+        series."""
         media = self._media_named(job["media"])
         words = copy.deepcopy(self.spoken.get(media["id"], _SPOKEN))
-        language = str(job.get("language") or "en")
+        settings = _ai_of(self.project)
+        subtitles = cast("dict[str, Any]", settings.get("subtitles") or {})
+        language = str(job.get("language") or subtitles.get("language") or "en")
+        detected = job.get("speakers", settings.get("speaker_detection")) is True
         ops: list[dict[str, Any]] = []
-        if job.get("speakers"):
+        if detected:
             speakers = self._speakers_or_one()
             for word in words:
                 if not word.get("silence"):
@@ -2812,7 +2817,7 @@ class Fake:
             "engine": _QWEN3,
             "of": _identity_of(media),
         }
-        if job.get("speakers"):
+        if detected:
             ref["speakers"] = True
         self._video_step(by, [{"op": "set_media_ai", "id": media["id"], "transcript": ref}, *ops])
         self._cached("transcribe", media["id"], [[0, 0]])
@@ -2855,14 +2860,19 @@ class Fake:
             people = self._project_ai_list("people")
             found: list[dict[str, Any]] = []
             for one in media:
+                if any(face["media"] == one["id"] for face in self.faces):
+                    # Its faces are found again as they were, of the people that they were of.
+                    continue
                 person = {"id": "pe-" + _hash_of("person", one["id"], len(people))[:8]}
                 people.append(person)
-                track = sum(1 for face in self.faces if face["media"] == one["id"])
-                seen: dict[str, Any] = {"media": one["id"], "track": track, "frame": 0}
+                seen: dict[str, Any] = {"media": one["id"], "track": 0, "frame": 0}
                 found.append({**seen, "rect": list(_FACE_RECT), "person": person["id"]})
             self._video_step(by, [{"op": "set_project_ai", "people": people}])
             self.faces += found
-            return {"people": len(found), "tracks": len(found)}
+            ids = {one["id"] for one in media}
+            tracks = [face for face in self.faces if face["media"] in ids]
+            of = {face.get("person") for face in tracks} - {None}
+            return {"people": len(of), "tracks": len(tracks)}
         if kind == "classify_sound":
             sound = {"category": "dialogue", "labels": ["Speech"], "model": "yamnet/1"}
             ops: list[dict[str, Any]] = [
@@ -6338,7 +6348,7 @@ def _subtitles_read(text: str) -> list[tuple[float, float, str]]:
     """The subtitles of the text of an SRT or a WebVTT file: of each block that has a line of
     times (``-->``), the times, and the lines after it with their tags taken away."""
     read: list[tuple[float, float, str]] = []
-    unified = text.replace("\r\n", "\n").lstrip("﻿")
+    unified = text.replace("\r\n", "\n").lstrip("\ufeff")
     for block in re.split(r"\n\s*\n", unified):
         lines = block.strip("\n").split("\n")
         at = next((place for place, line in enumerate(lines) if "-->" in line), None)
@@ -6381,7 +6391,7 @@ def _units_of(text: str) -> list[tuple[str, bool]]:
 
 def _is_cjk(char: str) -> bool:
     """Whether a character is of the kana or of the unified ideographs."""
-    return "぀" <= char <= "ヿ" or "一" <= char <= "鿿"
+    return "\u3040" <= char <= "\u30ff" or "\u4e00" <= char <= "\u9fff"
 
 
 def _words_of_subtitles(

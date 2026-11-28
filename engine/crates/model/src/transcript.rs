@@ -18,16 +18,17 @@ impl Transcript {
     /// - `delete` and `undelete` strike the words `from..to` out or back, silences among them.
     /// - `speaker` gives the words `from..to` the speaker named, or none; a silence among them
     ///   keeps none. Whether the speaker is one of the project's is the caller's to check.
-    /// - `replace` finds `find` (taken without the white space at its ends, its case as given)
-    ///   in the shown text of the words that are neither deleted nor silences, as `text` writes
-    ///   them, and never across a deleted word or a silence: each occurrence, one after another,
-    ///   is replaced by `with` (also taken without the white space at its ends). Where `whole`,
-    ///   only an occurrence whose ends are at the edges of words, or beside a character that is
-    ///   no letter or digit, is taken. A word that an occurrence touches is given its new text;
-    ///   words that one occurrence spans are made one word, from the start of the first to the
-    ///   end of the last, of the speaker and the joining of the first and the lowest of their
-    ///   confidences, so that no word is left without text: the sentences then hold the words
-    ///   that are left. Where `with` is what it finds, nothing changes.
+    /// - `replace` finds `find` (taken without the white space at its ends) in the shown text of
+    ///   the words that are neither deleted nor silences, as `text` writes them, the case of their
+    ///   letters aside, and never across a deleted word or a silence: each occurrence, one after
+    ///   another, is replaced by `with` (also taken without the white space at its ends), its case
+    ///   kept as given. Where `whole`, only an occurrence whose ends are at the edges of words, or
+    ///   beside a character that is no letter or digit, is taken. A word that an occurrence
+    ///   touches is given its new text; words that one occurrence spans are made one word, from
+    ///   the start of the first to the end of the last, of the speaker and the joining of the
+    ///   first and the lowest of their confidences, so that no word is left without text: the
+    ///   sentences then hold the words that are left. Where the new text of the words is what
+    ///   they had, nothing changes.
     ///
     /// # Errors
     /// `OutOfRange { what: "transcript" }` where a change names a word or a range that is not in
@@ -199,8 +200,18 @@ fn searched(words: &[Word]) -> Vec<Searched> {
     runs
 }
 
-/// Where `find` is in the text of `run`, each occurrence after the one before it: of whole words
-/// only, where `whole`.
+/// Whether the characters `found` read as `find`, the case of their letters aside: each the same
+/// character, or of the same lower case.
+fn same_letters(found: &[char], find: &[char]) -> bool {
+    found.len() == find.len()
+        && found
+            .iter()
+            .zip(find)
+            .all(|(a, b)| a == b || a.to_lowercase().eq(b.to_lowercase()))
+}
+
+/// Where `find` is in the text of `run`, the case of its letters aside, each occurrence after the
+/// one before it: of whole words only, where `whole`.
 fn occurrences(run: &Searched, find: &[char], whole: bool) -> Vec<(usize, usize)> {
     let mut starts = vec![false; run.text.len() + 1];
     let mut ends = vec![false; run.text.len() + 1];
@@ -212,7 +223,9 @@ fn occurrences(run: &Searched, find: &[char], whole: bool) -> Vec<(usize, usize)
     let mut at = 0;
     while at + find.len() <= run.text.len() {
         let end = at + find.len();
-        if run.text[at..end] == *find && (!whole || bounded(&run.text, &starts, &ends, at, end)) {
+        if same_letters(&run.text[at..end], find)
+            && (!whole || bounded(&run.text, &starts, &ends, at, end))
+        {
             found.push((at, end));
             at = end;
         } else {

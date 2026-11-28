@@ -4,6 +4,11 @@
 //!
 //! No bound of these tests is guessed: every value they hold is exact.
 
+#![allow(
+    clippy::float_cmp,
+    reason = "the confidence that words made one keep is one of theirs, to the bit"
+)]
+
 use columbina_model::transcript::{Transcript, TranscriptChange, Word, TRANSCRIPT_VERSION};
 use columbina_model::OpError;
 use serde_json::json;
@@ -245,26 +250,38 @@ fn assign_to_an_id_that_no_speaker_may_have_is_refused() {
 }
 
 #[test]
-fn replace_gives_each_word_that_it_touches_its_new_text_and_keeps_the_case_as_given() {
+fn replace_gives_each_word_that_it_touches_its_new_text_and_finds_it_whatever_its_case() {
     let wheel = transcript(
         vec![
             word("the", 0, 100),
             word("colour", 100, 200),
             word("of", 200, 300),
             word("the", 300, 400),
-            word("Colour", 400, 500),
-            word("colours.", 500, 600),
+            word("COLOUR", 400, 500),
+            word("Colours.", 500, 600),
         ],
         vec![[0, 6]],
     );
-    let after = wheel.changed(&[replace("colour", "color", false)]).unwrap();
+    let after = wheel.changed(&[replace("Colour", "color", false)]).unwrap();
     assert_eq!(
         texts(&after),
-        ["the", "color", "of", "the", "Colour", "colors."]
+        ["the", "color", "of", "the", "color", "colors."],
+        "what is found is found whatever the case of its letters, and its new text is written \
+         in the case given"
     );
     assert_eq!(after.words[5].start_us, 500_000);
     assert_eq!(after.words[5].end_us, 600_000);
     assert_eq!(after.sentences, wheel.sentences);
+}
+
+#[test]
+fn replace_of_a_word_by_itself_in_another_case_changes_its_case() {
+    let after = city().changed(&[replace("i", "I", true)]).unwrap();
+    assert_eq!(after, city(), "the word I is already written so");
+    let lower = city().changed(&[replace("BIG", "big", true)]).unwrap();
+    assert_eq!(lower, city());
+    let upper = city().changed(&[replace("big", "BIG", true)]).unwrap();
+    assert_eq!(texts(&upper)[8], "BIG.");
 }
 
 #[test]

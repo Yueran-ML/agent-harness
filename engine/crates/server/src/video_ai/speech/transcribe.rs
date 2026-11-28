@@ -738,12 +738,11 @@ fn choose(
 }
 
 /// The passes that transcribe speech in `language` (none: Auto) with the models of `ai`, as
-/// [`choose`] chooses them.
+/// [`choose`] chooses them: a model is there where its files for the device that it runs on are
+/// (`Runtime::ready`, V1-04's), so that one whose files for the card are missing but whose files
+/// for the processor are there is taken, as it runs on the processor.
 fn plan_of(ai: &Runtime, language: Option<&str>, speakers: bool) -> Result<Choice, JobFailure> {
-    let installed = |model: &str| {
-        ai.status(model)
-            .is_some_and(|status| status.state.is_present())
-    };
+    let installed = |model: &str| ai.ready(model);
     let (asr, again) = choose(language, speakers, &installed)?;
     Ok(Choice {
         first: pass_of(ai, asr, language),

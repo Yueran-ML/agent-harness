@@ -1248,34 +1248,38 @@ pub(crate) mod fakes {
     /// A fake of RIFE: its head gives a feature of 0.5 everywhere, of the size of its picture,
     /// and its flow an in-between of `value` everywhere.
     pub(crate) fn flat(value: f32) -> Fake {
-        Arc::new(move |file: &str, inputs: Vec<Input>| {
-            let shape = inputs
-                .first()
-                .map(|input| input.shape().to_vec())
-                .unwrap_or_default();
-            let (high, wide) = (
-                shape.get(2).copied().unwrap_or(0),
-                shape.get(3).copied().unwrap_or(0),
-            );
-            let (name, channels, fill) = if file == super::HEAD {
-                ("feature", 4, 0.5)
-            } else {
-                ("image", 3, value)
-            };
-            let side = |count: usize| i64::try_from(count).unwrap_or(i64::MAX);
-            Ok(vec![Output {
-                name: name.into(),
-                shape: vec![1, side(channels), side(high), side(wide)],
-                data: OutputData::F32(vec![fill; channels * high * wide]),
-            }])
-        })
+        Arc::new(
+            move |file: &str, inputs: Vec<Input>| -> Result<Vec<Output>, InferError> {
+                let shape = inputs
+                    .first()
+                    .map(|input| input.shape().to_vec())
+                    .unwrap_or_default();
+                let (high, wide) = (
+                    shape.get(2).copied().unwrap_or(0),
+                    shape.get(3).copied().unwrap_or(0),
+                );
+                let (name, channels, fill) = if file == super::HEAD {
+                    ("feature", 4, 0.5)
+                } else {
+                    ("image", 3, value)
+                };
+                let side = |count: usize| i64::try_from(count).unwrap_or(i64::MAX);
+                Ok(vec![Output {
+                    name: name.into(),
+                    shape: vec![1, side(channels), side(high), side(wide)],
+                    data: OutputData::F32(vec![fill; channels * high * wide]),
+                }])
+            },
+        )
     }
 
     /// A fake of RIFE whose every run fails, as one whose file is not installed does.
     pub(crate) fn failing() -> Fake {
-        Arc::new(|file: &str, _: Vec<Input>| {
-            Err(InferError::Missing(format!("{file} of rife_425")))
-        })
+        Arc::new(
+            |file: &str, _: Vec<Input>| -> Result<Vec<Output>, InferError> {
+                Err(InferError::Missing(format!("{file} of rife_425")))
+            },
+        )
     }
 }
 

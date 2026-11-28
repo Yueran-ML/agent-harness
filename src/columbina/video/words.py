@@ -38,7 +38,7 @@ from typing import Any, Literal, cast
 from pydantic import Field, ValidationError
 
 from columbina.data import Data
-from columbina.video.engine import Engine
+from columbina.video.engine import Engine, EngineError
 from columbina.video.media import Silence
 from columbina.video.project import written
 from columbina.video.story import line_of, normal
@@ -309,6 +309,9 @@ _HEARD: ContextVar[Mapping[str, Transcript] | None] = ContextVar("heard", defaul
 A variable of the context, so that it holds for the task that opened it and for the threads that
 the task hands work to (:func:`asyncio.to_thread` carries the context), and for no other task."""
 
+_NO_METHOD = -32601
+"""The code of JSON-RPC of a method that the engine does not know."""
+
 
 def _object(value: object) -> dict[str, Any]:
     return dict(cast("Mapping[str, Any]", value)) if isinstance(value, Mapping) else {}
@@ -407,30 +410,36 @@ def from_engine(said: Mapping[str, Any]) -> Transcript:
     )
 
 
-def _played(project: Mapping[str, Any], timeline: str | None) -> list[str]:
-    """The media that clips of a timeline play, of which the engine keeps a transcript.
+async def _played(engine: Engine, timeline: str | None) -> list[str]:
+    """The media that clips of a timeline play, each once, in the order of their clips.
 
-    Of the only timeline where none is named, in the order of the media of the project, each
-    whose transcript is of its file. Where several timelines are and none is named, or the one
-    named is not there, none.
+    Of the only timeline where none is named. It is read by the pages of ``timeline.clips``,
+    never by ``project.get``, so that what is done within reads the project first, as it would
+    without. None where several timelines are and none is named, or the timeline cannot be read:
+    what is done within says why then.
     """
-    timelines = [_object(one) for one in _items(project.get("timelines"))]
-    if timeline is not None:
-        chosen = [one for one in timelines if one.get("id") == timeline]
-    else:
-        chosen = timelines if len(timelines) == 1 else []
-    played: set[str] = set()
-    for one in chosen:
-        for track in map(_object, _items(one.get("tracks"))):
-            for clip in map(_object, _items(track.get("clips"))):
+    try:
+        named = timeline
+        if named is None:
+            summary = await engine.project_summary()
+            ids = [str(_object(one).get("id")) for one in _items(summary.get("timelines"))]
+            if len(ids) != 1:
+                return []
+            named = ids[0]
+        played: dict[str, None] = {}
+        offset, total = 0, 1
+        while offset < total:
+            page = await engine.timeline_clips(named, offset=offset)
+            for clip in page.items:
                 source = _object(clip.get("source"))
                 if source.get("kind") == "media":
-                    played.add(str(source.get("media")))
-    return [
-        str(media["id"])
-        for media in map(_object, _items(project.get("media")))
-        if media.get("id") in played and engine_digest(media) is not None
-    ]
+                    played.setdefault(str(source.get("media")), None)
+            if not page.items:
+                break
+            offset, total = offset + len(page.items), page.total
+    except EngineError:
+        return []
+    return list(played)
 
 
 @contextlib.asynccontextmanager
@@ -442,16 +451,21 @@ async def engine_heard(engine: Engine, timeline: str | None = None) -> AsyncIter
     the media's file, in the place of the words kept here: so a story is written and cut, and
     subtitles are made, of what the Transcription window shows. Each is asked of the engine once
     (``media.transcript``) and kept by its digest, which names its words for ever, so that a
-    transcript changed meanwhile is not taken for the one read.
+    transcript changed meanwhile is not taken for the one read. An engine that does not know
+    ``media.transcript`` keeps none.
 
     Raises:
         EngineError: The engine refused what was asked.
         WordsError: A transcript is not what the engine writes.
     """
-    _, project = await engine.project()
     heard: dict[str, Transcript] = {}
-    for media in _played(project, timeline):
-        said = await engine.media_transcript(media)
+    for media in await _played(engine, timeline):
+        try:
+            said = await engine.media_transcript(media)
+        except EngineError as error:
+            if error.code != _NO_METHOD:
+                raise
+            break
         transcript, digest = said["transcript"], said.get("digest")
         if transcript is not None and digest is not None and not said.get("stale"):
             heard[digest] = from_engine(transcript)

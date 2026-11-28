@@ -306,10 +306,9 @@ pub fn regions(points: &[[f64; 2]], width: u32, height: u32, limit: Limit) -> Op
     let shapes = Shapes::of(points, &frame, limit);
     let feature = radius(FEATHER * frame.height);
     let edge = radius(limit.edge() * frame.height);
-    let reach = feature.max(edge) + 2;
-    let bounds = shapes.bounds(reach, width, height);
+    // Each region over the pixels that it may reach alone: its polygons and its edge.
     let paint = |polygons: &[&[[f64; 2]]], radius: usize| {
-        let mut patch = Patch::new(bounds);
+        let mut patch = Patch::new(bounds_of(polygons, radius + 2, width, height));
         for polygon in polygons {
             patch.fill(polygon, 1.0);
         }
@@ -321,7 +320,8 @@ pub fn regions(points: &[[f64; 2]], width: u32, height: u32, limit: Limit) -> Op
         feature,
     );
     let lips = {
-        let mut patch = Patch::new(bounds);
+        let reached = bounds_of(&[shapes.lips.as_slice()], feature + 2, width, height);
+        let mut patch = Patch::new(reached);
         patch.fill(&shapes.lips, 1.0);
         patch.fill(&shapes.mouth, 0.0);
         patch.blurred(feature)
@@ -346,6 +346,22 @@ pub fn regions(points: &[[f64; 2]], width: u32, height: u32, limit: Limit) -> Op
         &[shapes.blush[0].as_slice(), shapes.blush[1].as_slice()],
         feature,
     );
+    // The pixels that some region reaches: beyond them, every region is nothing.
+    let patches = [
+        &oval, &eyes, &lips, &mouth, &lids, &under, &forehead, &nose, &cheeks, &chin, &blush,
+    ];
+    let [x0, y0, x1, y1] = patches
+        .iter()
+        .map(|patch| patch.bounds)
+        .filter(|[x0, y0, x1, y1]| x0 < x1 && y0 < y1)
+        .fold([usize::MAX, usize::MAX, 0, 0], |all, [x0, y0, x1, y1]| {
+            [
+                all[0].min(x0),
+                all[1].min(y0),
+                all[2].max(x1),
+                all[3].max(y1),
+            ]
+        });
     let pixels = width as usize * height as usize;
     let mut made = Bitmaps {
         width,
@@ -358,7 +374,7 @@ pub fn regions(points: &[[f64; 2]], width: u32, height: u32, limit: Limit) -> Op
             let at = y * width as usize + x;
             let side = frame.side([x as f64 + 0.5, y as f64 + 0.5]);
             made.detail[at][3] = signed((-0.5 * side).max(0.0), (0.5 * side).max(0.0));
-            if !oval.holds(x, y) {
+            if !((x0..x1).contains(&x) && (y0..y1).contains(&y)) {
                 continue;
             }
             let of = |patch: &Patch| f64::from(patch.at(x, y));
@@ -374,6 +390,31 @@ pub fn regions(points: &[[f64; 2]], width: u32, height: u32, limit: Limit) -> Op
         }
     }
     Some(made)
+}
+
+/// The pixels that the regions of `polygons` may reach, `reach` beyond them, within bitmaps of
+/// `width × height`: x and y of the first, then those past the last; none of polygons of no
+/// finite point.
+fn bounds_of(polygons: &[&[[f64; 2]]], reach: usize, width: u32, height: u32) -> [usize; 4] {
+    let mut low = [f64::INFINITY; 2];
+    let mut high = [f64::NEG_INFINITY; 2];
+    for point in polygons.iter().copied().flatten() {
+        if point[0].is_finite() && point[1].is_finite() {
+            low = [low[0].min(point[0]), low[1].min(point[1])];
+            high = [high[0].max(point[0]), high[1].max(point[1])];
+        }
+    }
+    if !(low[0] <= high[0] && low[1] <= high[1]) {
+        return [0; 4];
+    }
+    let reach = reach as f64;
+    let clamp = |value: f64, most: u32| value.clamp(0.0, f64::from(most)) as usize;
+    [
+        clamp((low[0] - reach).floor(), width),
+        clamp((low[1] - reach).floor(), height),
+        clamp((high[0] + reach).ceil(), width),
+        clamp((high[1] + reach).ceil(), height),
+    ]
 }
 
 /// The radius of the box that feathers an edge `width` wide (in pixels): what it spreads a step
@@ -432,47 +473,6 @@ impl Shapes {
             chin: chin(points, frame, mouth_level),
             blush: [0, 1].map(|side| blush(points, frame, side)),
         }
-    }
-
-    /// The pixels that its regions may reach, `reach` beyond their polygons, within bitmaps of
-    /// `width × height`: x and y of the first, then those past the last.
-    fn bounds(&self, reach: usize, width: u32, height: u32) -> [usize; 4] {
-        let mut low = [f64::INFINITY; 2];
-        let mut high = [f64::NEG_INFINITY; 2];
-        let polygons = [
-            &self.oval,
-            &self.eyes[0],
-            &self.eyes[1],
-            &self.lips,
-            &self.lids[0],
-            &self.lids[1],
-            &self.under[0],
-            &self.under[1],
-            &self.forehead,
-            &self.nose,
-            &self.cheeks[0],
-            &self.cheeks[1],
-            &self.chin,
-            &self.blush[0],
-            &self.blush[1],
-        ];
-        for point in polygons.into_iter().flatten() {
-            if point[0].is_finite() && point[1].is_finite() {
-                low = [low[0].min(point[0]), low[1].min(point[1])];
-                high = [high[0].max(point[0]), high[1].max(point[1])];
-            }
-        }
-        if !(low[0] <= high[0] && low[1] <= high[1]) {
-            return [0; 4];
-        }
-        let reach = reach as f64;
-        let clamp = |value: f64, most: u32| value.clamp(0.0, f64::from(most)) as usize;
-        [
-            clamp((low[0] - reach).floor(), width),
-            clamp((low[1] - reach).floor(), height),
-            clamp((high[0] + reach).ceil(), width),
-            clamp((high[1] + reach).ceil(), height),
-        ]
     }
 }
 

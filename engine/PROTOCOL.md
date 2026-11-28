@@ -4461,6 +4461,94 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
 | `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
 
+### Fusion's AI nodes
+
+Four kinds of node of a composition draw what a model made of the clip's source (pp. 2459–2463,
+and the effects of the Color page): `magic_mask` (inputs `input`, `garbage_matte`, `solid_matte`,
+`mask`), `depth_map` (`input`, `mask`), `relight` (`input`, `normals`, `mask`) and
+`object_removal` (`input`, `clean_plate`, `matte`, `mask`). `normals` is Relight's Use Normals
+Input, a surface map made elsewhere; `matte` is the region that Object Removal removes. Each hands
+on its `input`. The page adds them from the node menus among the effects, each with the settings
+that the engine gives a new one. The settings of a Depth Map, a Relight and an Object Removal are
+those of the effects of a node (see Depth Map and Relight, Object Removal), and those of a Magic
+Mask, as a new one has them:
+
+```
+{"mask": {"objects": [], "quality": "faster"}, "post_multiply": true, "reference": null, "filter": "box" | "linear" | "gaussian" | "mitchell" | "lanczos",
+ "matte_blur": 0, "erode": 0, "gamma": 1, "threshold": [0, 1], "restore_fringe": false, "invert_matte": false}
+```
+
+`mask` is a mask of the Color page that may have no object, as a new node has none until its
+first stroke; `reference` (Reference Time) is a source frame, and where it is none the frame of
+the first click stands for it; `filter` is `gaussian` at first. `matte_blur` (0 to 100, the Blur of
+the Matte tab) and `erode` (−100 to 100, its Erode/Dilate) are pixels of a picture 1080 high,
+`gamma` is 0.1 to 10, and `threshold` is low and high, 0 to 1. None of their settings takes keys,
+and `follows_tracker` of a Relight moves nothing here: a node of a composition has no window.
+
+The page draws the strokes of a Magic Mask on the picture of the source frame at the playhead
+(`media.thumbnail`), in the Inspector, and keeps each as clicks of the object `o1` at that frame:
+one every 0.02 of the height of the picture along the stroke, the first at its start, blue adding
+and red (Subtract, or Alt held) taking away; where the object has room for fewer of its 64 clicks,
+as many as it has room for, spread evenly from the start of the stroke to its end. Once
+`set_fusion_node` takes them, the page asks the job `magic_mask` of the direction `frame` at that
+frame, so that the matte of the frame is made at once; the buttons of its tracker ask the other
+directions from the playhead (Track Forward Then Reverse is `both`), and Stop cancels the job.
+Clear Strokes takes away the clicks of the frame at the playhead (an object left with none goes
+with them), or every object with `reference`; Clear All and Regenerate All (Disk Cache) raise
+`mask.generation`. Scene Analysis of an Object Removal raises its `generation`, then asks the job
+`object_removal`; an External clean plate is a frame of the clip (`plate_frame`), the source frame
+at the playhead where none is chosen yet.
+
+The planes of these nodes are of the clip's source at the layer's source frame, asked as the planes
+of the effects of a grade are (with `fusion`), for a preview or for an export as the frame is, and
+the composition is given them by the ids of its nodes: a Magic Mask its matte (`mask`), a Depth
+Map its depth (`depth`), a Relight its surface map (`normals`; none where its `normals` input is
+linked, whose map it lights instead) and, of a point source or a spotlight, the depth by its id
+and `.depth` (an id has no dot), and an Object Removal its fill (`fill`). A plane lies over the
+node's input as it comes, stretched over the frame of the composition: a node fed by the MediaIn,
+directly or through nodes that do not move the picture, is matched, and one after a Transform or a
+Merge that moves the picture sees its plane where the source's picture was. A node whose plane is
+not there hands its input on as it is; one whose plane is still being made does so too, and the
+frame is provisional, as one drawn with a stand-in is; a clip cut from no media gives its nodes
+none. A composition without these nodes draws as it did before them, to the bit.
+
+Each is one pass of the composition, on premultiplied pictures, which its effect mask takes back
+toward its input as the effect mask of any node does:
+
+- Magic Mask: its matte, its Erode/Dilate and then its Blur done first on the processor
+  (Erode/Dilate by the mean of the matte in a box of its length about each pixel, as a Delta
+  Keyer's matte; the Blur a box of its length with Box, a tent of it with Linear, a Gaussian of it
+  with Gaussian, and, sharper, of a half and of a third of it with Mitchell and with Lanczos), the
+  matte so made kept by an id of its own; then raised to 1 / `gamma`, taken from 0 at the low
+  threshold to 1 at the high one (a step where they meet), given back what the thresholds took with
+  Restore Fringe, and inverted with Invert Matte; the solid matte then raises it to 1 and the
+  garbage matte takes it to 0, by their alpha, as a Delta Keyer takes them, the garbage matte where
+  both are. The input's alpha is multiplied by the matte, and with Post-Multiply Image its colour
+  too.
+- Depth Map: the depth (1 near, 0 far) taken from Far Limit to Near Limit, raised to 1 / Gamma,
+  with Isolate Specific Depth 1 within the Tolerance of the Target Depth and down to 0 over its
+  Softness beyond, and inverted with Invert: the input multiplied by it, or with Depth Map Preview
+  the map in grey, opaque. Its Map Finesse and its Blanking Regions are done to the plane before it
+  is given.
+- Relight: the light on the surface map, the map's alpha the surface, multiplied into the input;
+  with Relighting Map Preview the light in grey, opaque, and with Output Surface Map the map itself,
+  opaque. A directional light comes from its Azimuth (0 from the top of the picture, 90 from its
+  right) and its Elevation (90 straight from before the picture); a point source and a spotlight
+  from `position` (x and y shares of the picture, y down, z in widths of the picture before it),
+  each pixel lying as far behind the picture as its depth is far, the farthest a width behind, and
+  their light falls off as `1 / (1 + k d²)` of the distance `d` in widths, `k` four times the
+  Distance Falloff over the square of a range of a quarter of a width (Reach 0) to two and a
+  quarter (Reach 1); a spotlight lights a cone of its Beam Angle about the line from `position` to
+  `target`, softened from its edge in by its Edge Softness. The light is Lambert's term, wrapped
+  round into the shadow by Shadow Softness and raised to `1 / (1 + 3s)` of the Softness `s` of
+  Diffuse Reflection, times Brightness and the Brightness of Diffuse Reflection, and the
+  Blinn–Phong term of a viewer straight before the picture, of a power of 4 (Specularity 0) to 128
+  (Specularity 1), times Brightness and Glossiness; their sum held within 0 and 1 and raised to the
+  Contrast.
+- Object Removal: the fill, straight colour whose alpha is how much of the hole it fills, laid on
+  the input (`rgb × (1 − a) + fill × a × alpha`), the input's alpha kept; with Show Mask Overlay
+  the hole tinted red by half of its alpha instead.
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the

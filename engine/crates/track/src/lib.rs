@@ -21,10 +21,10 @@
 //!   ([`Model::for_points`]).
 //! - [`PatternTracker`] (the patterns of a Tracker of the Fusion page, Reference Manual 20,
 //!   pp. 1724–1759): each pattern followed on its own with a window of the size of its box, the
-//!   checks of the crosshairs, and its search area ([`pattern`]), which IntelliTrack's model may
+//!   checks of the crosshairs, and its search area ([`pattern`]), which `IntelliTrack`'s model may
 //!   place ([`PatternTracker::step_near`]). It fits no motion: what the paths of the patterns
 //!   tell of one is [`matchmove`].
-//! - IntelliTrack (Studio, p. 3234; [`intelli`]): the crosshairs of the point tracker, each
+//! - `IntelliTrack` (Studio, p. 3234; [`intelli`]): the crosshairs of the point tracker, each
 //!   placed at each frame where a model of points puts it and found there by the point tracker's
 //!   Lucas–Kanade, a crosshair hidden left out until the model sees it again ([`run_intelli`]).
 //!   The model is the caller's ([`Coarse`]): none is in this crate.

@@ -15,7 +15,7 @@ use crate::point::{PointOptions, PointTracker};
 use crate::region::Region;
 use crate::{Step, TrackError};
 
-/// Where a model puts the crosshairs of IntelliTrack at a frame, given where they were: what
+/// Where a model puts the crosshairs of `IntelliTrack` at a frame, given where they were: what
 /// [`run_intelli`] is given, and none for a track of another tracker.
 type CoarseOf<'a> = dyn FnMut(i64, &[[f64; 2]]) -> Option<Vec<Coarse>> + 'a;
 
@@ -48,7 +48,7 @@ pub enum Tracker {
         /// Its settings.
         options: PointOptions,
     },
-    /// IntelliTrack: the crosshairs of the point tracker, each placed at each frame where a model
+    /// `IntelliTrack`: the crosshairs of the point tracker, each placed at each frame where a model
     /// puts it ([`run_intelli`]); tracked by [`run`] or [`run_watching`], which have no model,
     /// they are the point tracker's.
     Intelli {
@@ -225,7 +225,7 @@ fn begin_paths(data: &mut TrackData, start: i64, points: &[Point]) {
     }
 }
 
-/// Where each crosshair is at `frame`, as a step of the point tracker or IntelliTrack found it,
+/// Where each crosshair is at `frame`, as a step of the point tracker or `IntelliTrack` found it,
 /// written into its path (one lost or hidden taken off that frame).
 fn write_points(data: &mut TrackData, frame: i64, points: &[Option<Point>]) {
     for (i, p) in points.iter().enumerate() {

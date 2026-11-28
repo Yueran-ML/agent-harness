@@ -1,4 +1,4 @@
-//! IntelliTrack (Reference Manual 20, p. 3234; the video spec §14.6, D19): the crosshairs of the
+//! `IntelliTrack` (Reference Manual 20, p. 3234; the video spec §14.6, D19): the crosshairs of the
 //! point tracker, each placed at each frame where a model of points puts it and found there by the
 //! point tracker's pyramidal Lucas–Kanade, and the motion of the window fitted to those found as
 //! the point tracker fits it.
@@ -55,7 +55,7 @@ struct Look<'a> {
     near: Option<Point>,
 }
 
-/// A follower of the crosshairs of IntelliTrack from the frame it was made on, one frame at a
+/// A follower of the crosshairs of `IntelliTrack` from the frame it was made on, one frame at a
 /// time.
 #[derive(Debug)]
 pub(crate) struct IntelliTracker {

@@ -1,4 +1,4 @@
-//! IntelliTrack (the video spec §14.6): a crosshair placed at each frame by a fake model along a
+//! `IntelliTrack` (the video spec §14.6): a crosshair placed at each frame by a fake model along a
 //! known motion, coarsely, and found there by the point tracker's Lucas–Kanade.
 //!
 //! Written without a build (2026-11-28) and not run yet. Its one bound is a guess until it runs:
@@ -130,7 +130,7 @@ impl Fake {
     }
 }
 
-/// A track of IntelliTrack of the crosshair on the blob from `start`, over frames 0 to `last`.
+/// A track of `IntelliTrack` of the crosshair on the blob from `start`, over frames 0 to `last`.
 fn job(start: i64, last: i64, direction: Direction) -> Job {
     Job {
         tracker: Tracker::Intelli {
@@ -146,7 +146,7 @@ fn job(start: i64, last: i64, direction: Direction) -> Job {
     }
 }
 
-/// `job` tracked by IntelliTrack over `frames`, its model `fake`.
+/// `job` tracked by `IntelliTrack` over `frames`, its model `fake`.
 fn intelli(job: &Job, frames: &[Luma], fake: &mut Fake) -> (TrackData, Report) {
     let mut data = TrackData::new(BLOB, [W, H]);
     let report = run_intelli(

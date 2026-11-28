@@ -19,6 +19,7 @@ import { Inspector } from '../inspector/Inspector';
 import { ClipCurves } from '../keyframes/ClipCurves';
 import { TransformControlsButton, useTransformControls } from '../motionPath/TransformControls';
 import { useMotionPath } from '../motionPath/useMotionPath';
+import { useReframeBox } from '../inspector/ai/reframeBox';
 import { SpeedDialog } from '../inspector/SpeedDialog';
 import { useNormalizeAudio } from '../inspector/NormalizeDialog';
 import { useClipAttributes } from '../inspector/ClipAttributes';
@@ -234,6 +235,13 @@ export function EditPage({
   const motionPath = useMotionPath({
     bridge, session, revision, native, loaded: bypassLoaded && !(narrow && focus !== 'timeline'), on: transformControls.on, timeline: selected, media,
     clips: chosenClips, frame: timelineState === null ? 0 : timelineMonitor.frame ?? 0, playing: timelineState?.playing ?? false, onFocus, viewer: monitors,
+  });
+  // The Reference Point box of Smart Reframe (spec of the video AI round, §17.6), on the picture of the timeline viewer while the
+  // Inspector's Smart Reframe shows it: drawn by the engine and dragged there in shares of the clip's upright picture, as the motion
+  // path is drawn, and never over it.
+  useReframeBox({
+    bridge, session, native, loaded: bypassLoaded && !(narrow && focus !== 'timeline'), covered: motionPath.shown, timeline: selected, media,
+    frame: timelineState === null ? 0 : timelineMonitor.frame ?? 0, playing: timelineState?.playing ?? false, onFocus,
   });
 
   const create = useCallback(async (made: TimelineModel): Promise<string | null> => {

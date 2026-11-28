@@ -1,0 +1,126 @@
+/*
+ * The edit tools of the AI round of video (spec of the video AI round, §17.6): the lines of the beats on clips of sound, Smart
+ * Reframe in the Video tab of the Inspector, and the dialog of Multicam SmartSwitch. Every colour is a token: the marks on a clip
+ * are of the timeline's own colours (timeline.css), as a clip is known by its colours in every theme; the rest of the themes'.
+ */
+
+/* --- The beats of a clip of sound: a thin line at each beat, a stronger one at each downbeat, over the waveform, under the pointer. */
+.timeline-beats {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.timeline-beats path {
+  fill: none;
+  stroke: var(--clip-mark);
+  vector-effect: non-scaling-stroke;
+}
+
+.timeline-beat {
+  stroke-width: 1;
+  opacity: 0.35;
+}
+
+.timeline-downbeat {
+  stroke-width: 1.5;
+  opacity: 0.8;
+}
+
+/* --- Smart Reframe in the Inspector: the Object of Interest with the button of its box, Reframe with how its job goes. */
+.smart-reframe-object {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+}
+
+.smart-reframe-object select {
+  flex: 1;
+  min-width: 0;
+}
+
+.smart-reframe-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: var(--s1) 0;
+}
+
+.smart-reframe-actions progress,
+.smart-switch-progress progress {
+  flex: 1;
+  min-width: 40px;
+  accent-color: var(--accent);
+}
+
+.smart-reframe-line {
+  margin: var(--s1) 0;
+}
+
+.smart-reframe-line .btn {
+  margin-left: var(--s1);
+}
+
+/* --- The dialog of Multicam SmartSwitch: its three groups of settings, as Resolve's. */
+.smart-switch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 340px;
+}
+
+.smart-switch-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: var(--s2) var(--s3) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+}
+
+.smart-switch-group legend {
+  padding: 0 var(--s1);
+  color: var(--moon-1);
+  font-weight: 600;
+}
+
+.smart-switch-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.smart-switch-name {
+  flex: none;
+  width: 170px;
+  color: var(--moon-1);
+}
+
+.smart-switch-row input[type='number'] {
+  width: 80px;
+}
+
+.smart-switch-check {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.smart-switch-angles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  min-width: 0;
+}
+
+.smart-switch-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}

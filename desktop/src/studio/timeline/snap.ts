@@ -1,4 +1,5 @@
 import type { Timeline } from '../engine';
+import { beatTargets, withBeats } from './ai/beats';
 import { snapFrames } from './clipIndex';
 
 /**
@@ -9,9 +10,12 @@ export interface Marks { in: number | null; out: number | null }
 /**
  * Moving clips cannot snap to their own old edges. Marks use an exclusive out frame. The markers of the timeline are points to snap to, as in DaVinci Resolve.
  * The starts and ends of the clips are not gathered and put in order at every drag: they are kept for the timeline (`snapFrames` in `clipIndex.ts`).
+ * The beat lines drawn on clips of sound (Detect Music Beats) are points to snap to as well, but those of the clips dragged (`beatTargets`).
  */
 export function snapCandidates(timeline: Timeline, excluded: readonly string[], playhead: number, marks: Marks): number[] {
-  return snapFrames(timeline, excluded, playhead, marks);
+  const frames = snapFrames(timeline, excluded, playhead, marks);
+  const beats = beatTargets(timeline, excluded);
+  return beats.length === 0 ? frames : withBeats(frames, beats);
 }
 
 /** Add delta to all anchors, and use the closest candidate within tolerance CSS pixels. */

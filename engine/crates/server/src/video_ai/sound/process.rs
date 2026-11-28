@@ -459,10 +459,8 @@ where
     for piece in pieces {
         going_on(cancel)?;
         let span = piece.len();
-        progress(share(before, total));
-        let mut told = |within: f64| {
-            progress(share(before, total) + within.clamp(0.0, 1.0) * share(span, total));
-        };
+        progress(share(before, 0.0, span, total));
+        let mut told = |within: f64| progress(share(before, within, span, total));
         let given = work(piece.clone(), &mut told)?;
         lay(
             &mut out,
@@ -523,16 +521,18 @@ fn fade_in(index: usize, fade: usize) -> f32 {
     (index as f32 + 0.5) / fade as f32
 }
 
-/// `part` of `whole`, as a share 0..1 (all of nothing).
+/// `done` samples of `whole` and the share `within` (0..1) of the `span` after them, as a share
+/// 0..1 of `whole` (all of nothing): the share at the end of one span is the very number at the
+/// start of the next, so that what is told never falls back.
 #[allow(
     clippy::cast_precision_loss,
     reason = "counts of samples, far below 2^52"
 )]
-fn share(part: usize, whole: usize) -> f64 {
+fn share(done: usize, within: f64, span: usize, whole: usize) -> f64 {
     if whole == 0 {
         1.0
     } else {
-        part as f64 / whole as f64
+        (done as f64 + within.clamp(0.0, 1.0) * span as f64) / whole as f64
     }
 }
 
@@ -638,6 +638,7 @@ mod tests {
     //! | [`DRY_CUT_DB`] | 6 | the least that the tails of the dry dialogue lie below those of the dialogue |
     //! | [`SAME`] | 1e-6 | the most that a sample changes through pieces of a fake that gives what it is given |
     //! | [`MIDDLE`] | 1e-3 | the most that the middle of a cross-fade from 1 to 2 lies off 1.5 |
+    //! | [`TOLD`] | 1e-9 | the most that a share of the work told lies off the one worked out by hand |
 
     use std::cell::RefCell;
 
@@ -662,6 +663,8 @@ mod tests {
     const SAME: f32 = 1e-6;
     /// The most that the middle of a cross-fade from 1 to 2 lies off 1.5.
     const MIDDLE: f32 = 1e-3;
+    /// The most that a share of the work told lies off the one worked out by hand.
+    const TOLD: f64 = 1e-9;
     /// A second at 48 kHz.
     const SECOND: usize = 48_000;
 
@@ -669,7 +672,8 @@ mod tests {
     /// run, from 1, at every sample), `Voc_FT` each channel times `vocals`, Spleeter each channel
     /// times the gain of each stem; the models of `installed` are there; `cancel` is set at the
     /// first run of the model it names; `failing` is what `DeepFilterNet3` fails with. Each run is
-    /// kept: its model and the samples of a channel that it was given.
+    /// kept, its model and the samples of a channel that it was given, and tells that it is half
+    /// done and then done.
     struct Fake {
         installed: Vec<&'static str>,
         vocals: f32,
@@ -701,10 +705,13 @@ mod tests {
             self.runs.borrow().clone()
         }
 
-        /// Keep a run of `model` on `samples` samples a channel; and cancel where asked to.
-        fn ran(&self, model: &'static str, samples: usize) {
+        /// Keep a run of `model` on `samples` samples a channel, tell `progress` that it is half
+        /// done and then done, and cancel where asked to.
+        fn ran(&self, model: &'static str, samples: usize, progress: &mut dyn FnMut(f64)) {
             let first = self.runs.borrow().iter().all(|(ran, _)| *ran != model);
             self.runs.borrow_mut().push((model, samples));
+            progress(0.5);
+            progress(1.0);
             if let Some((which, cancel)) = &self.cancel {
                 if first && *which == model {
                     cancel.cancel();
@@ -723,9 +730,9 @@ mod tests {
             samples: &[f32],
             attenuation_db: f32,
             _: &Cancel,
-            _: &mut dyn FnMut(f64),
+            progress: &mut dyn FnMut(f64),
         ) -> Result<Vec<f32>, InferError> {
-            self.ran(DFN3, samples.len());
+            self.ran(DFN3, samples.len(), progress);
             self.limits.borrow_mut().push(attenuation_db);
             if let Some(error) = &self.failing {
                 return Err(error.clone());
@@ -743,9 +750,9 @@ mod tests {
             left: &[f32],
             right: &[f32],
             _: &Cancel,
-            _: &mut dyn FnMut(f64),
+            progress: &mut dyn FnMut(f64),
         ) -> Result<Stereo, InferError> {
-            self.ran(VOC_FT, left.len());
+            self.ran(VOC_FT, left.len(), progress);
             self.doubled.borrow_mut().push(left == right);
             Ok((scaled(left, self.vocals), scaled(right, self.vocals)))
         }
@@ -755,9 +762,9 @@ mod tests {
             left: &[f32],
             right: &[f32],
             _: &Cancel,
-            _: &mut dyn FnMut(f64),
+            progress: &mut dyn FnMut(f64),
         ) -> Result<[Stereo; 4], InferError> {
-            self.ran(SPLEETER, left.len());
+            self.ran(SPLEETER, left.len(), progress);
             Ok(self
                 .stems
                 .map(|gain| (scaled(left, gain), scaled(right, gain))))
@@ -1159,5 +1166,43 @@ mod tests {
         assert!(told.windows(2).all(|pair| pair[0] <= pair[1]));
         assert!(told.iter().all(|share| (0.0..=1.0).contains(share)));
         assert_eq!(told.last().copied(), Some(1.0));
+    }
+
+    #[test]
+    fn progress_rises_through_the_models_of_each_process_and_never_falls_back_between_pieces() {
+        // Each fake model tells that it is half done and then done; a strong voice and a strong
+        // remix of 42 s are two pieces, the separation of a second one (WPE telling its bands).
+        let fake = Fake::new();
+        let (long, short) = (vec![0.0; 42 * SECOND], sine(SECOND, 440.0));
+        let mut voiced = Vec::new();
+        voice_by(&fake, &long, true, &Cancel::new(), &mut |share| {
+            voiced.push(share);
+        })
+        .unwrap();
+        let mut remixed = Vec::new();
+        remix_by(&fake, &long, &long, true, &Cancel::new(), &mut |share| {
+            remixed.push(share);
+        })
+        .unwrap();
+        let mut separated = Vec::new();
+        separate_by(&fake, &short, &Cancel::new(), &mut |share| {
+            separated.push(share);
+        })
+        .unwrap();
+        for told in [&voiced, &remixed, &separated] {
+            assert!(told.windows(2).all(|pair| pair[0] <= pair[1]), "{told:?}");
+            assert!(told.iter().all(|share| (0.0..=1.0).contains(share)));
+            assert_eq!(told.last().copied(), Some(1.0));
+        }
+        // Voc_FT done in the first piece: 0.6 of its 31 s, of the 43 s that the two pieces hold
+        // (31 s and 12 s); and DeepFilterNet3 done in the separation: 0.8 of it.
+        let strong_done = 0.6 * 31.0 / 43.0;
+        for told in [&voiced, &remixed] {
+            assert!(
+                told.iter().any(|share| (share - strong_done).abs() < TOLD),
+                "{told:?}"
+            );
+        }
+        assert!(separated.iter().any(|share| (share - 0.8).abs() < TOLD));
     }
 }

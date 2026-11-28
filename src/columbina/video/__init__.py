@@ -25,6 +25,7 @@ from columbina.kernel import Context, EmitEvent, ServiceKey
 from columbina.tools import TOOLS, Tool, ToolFailure, ToolRun
 from columbina.video import (
     ai_tools,
+    ai_tools_region,
     audio,
     camera_raw,
     clip_keys,
@@ -2471,5 +2472,9 @@ def apply(ctx: Context, config: Config) -> None:
     ctx.provide(VIDEOS, videos)
     ctx.effect(lambda: videos.close)
     ctx.use(TOOLS).add(
-        ctx, *tools_of(videos), *photo_tools.tools_of(videos), *ai_tools.tools_of(videos)
+        ctx,
+        *tools_of(videos),
+        *photo_tools.tools_of(videos),
+        *ai_tools.tools_of(videos),
+        *ai_tools_region.tools_of(videos),
     )

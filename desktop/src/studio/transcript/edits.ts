@@ -1,7 +1,8 @@
 /**
  * The operations and edits that the Transcription window sends as one step of the project (spec of 2026-11-28 §17.6; Reference
  * Manual 20, pp. 857–861): the source monitor's marks set by words chosen, a marker of the timeline at words, the range of media put on
- * a timeline by Insert, Append and Place on Top as the pages put a source today, words pasted, and the speakers of the project.
+ * a timeline by Insert, Append and Place on Top as the pages put a source today, words pasted, a subclip kept and named, and the
+ * speakers of the project.
  */
 import type { Media, Op, Rate, Time, Timeline } from '../engine';
 import type { Edit, Material } from '../timeline/commands';
@@ -85,14 +86,38 @@ export function markerOp(timeline: Timeline, at: number, length: number): Op | n
   return markerOps.add(timeline.id, null, { id: '', at, length: Math.max(0, length) });
 }
 
+/**
+ * Of the media that `scene.add_to_pool` made of the cuts at the first and the after-last frame of a subclip (spec §13.1: a media of
+ * each shot, in the order of the shots, the first shot from frame 0), the one that is the subclip, and the others, which are the
+ * shots before and after it. The shots begin at frame 0 and at each cut within the media: the subclip's is the second where it does
+ * not begin at frame 0, else the first; where the engine made one alone (the media whole, or an engine that makes only the shot
+ * between the two cuts), that one.
+ */
+export function subclipOf(added: readonly string[], from: number): { kept: string | null; others: string[] } {
+  if (added.length <= 1) return { kept: added[0] ?? null, others: [] };
+  const at = from > 0 ? 1 : 0;
+  return { kept: added[at] ?? null, others: added.filter((_, place) => place !== at) };
+}
+
+/** The step that keeps the subclip alone of what was made, named as it was asked: the other shots taken away, its name set. */
+export function subclipOps(kept: string, others: readonly string[], name: string): Op[] {
+  const named = name.trim();
+  const ops: Op[] = others.map((id): Op => ({ op: 'remove_media', id }));
+  if (named !== '') ops.push({ op: 'set_media', id: kept, name: named });
+  return ops;
+}
+
 /** The operation that sets what the project holds of the AI features (`set_project_ai`, spec §4.1): here its speakers and Speaker Detection. */
-export interface SetProjectAi { op: 'set_project_ai'; speakers?: { id: string; name: string }[]; speaker_detection?: boolean }
+export type SetProjectAi = Extract<Op, { op: 'set_project_ai' }>;
 /** The operation that names a speaker (`set_speaker`, spec §4.1). */
-export interface SetSpeaker { op: 'set_speaker'; id: string; name: string }
+export type SetSpeaker = Extract<Op, { op: 'set_speaker' }>;
+
+/** A speaker as the project writes it: its name only where it has one. */
+const writtenSpeaker = ({ id, name }: SpeakerOf): SpeakerOf => (name === undefined || name === '' ? { id } : { id, name });
 
 /** The speakers of the project with one more, at their end (a new speaker of Assign To, p. 855; spec §12.3, a step of its own). */
-export function addSpeakerOp(speakers: readonly SpeakerOf[], speaker: { id: string; name: string }): SetProjectAi {
-  return { op: 'set_project_ai', speakers: [...speakers.map(each => ({ id: each.id, name: each.name ?? '' })), speaker] };
+export function addSpeakerOp(speakers: readonly SpeakerOf[], speaker: SpeakerOf): SetProjectAi {
+  return { op: 'set_project_ai', speakers: [...speakers.map(writtenSpeaker), writtenSpeaker(speaker)] };
 }
 
 /** Speaker Detection turned on or off for the project (p. 853). */

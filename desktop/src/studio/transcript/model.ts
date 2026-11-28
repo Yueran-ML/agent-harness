@@ -2,7 +2,8 @@
  * What the Transcription window shows and does, worked out without the page (spec of 2026-11-28 §17.6, §12.1–§12.5; Reference
  * Manual 20, pp. 848–862): the words of a media's transcript or of a timeline as the window lists them, in rows of one sentence and
  * one speaker; the word, the sentence and the paragraph that a click, a key or a drag chooses; the In and Out that a choice sets; the
- * word under the playhead; Search (Contains, Full Word); and the changes that the window asks of the engine for words chosen.
+ * word under the playhead; Search (Contains, Full Word), as the engine's Replace finds what it changes; and the changes that the
+ * window asks of the engine for words chosen.
  *
  * A media's words lie in microseconds of its media time (`start_us`, `end_us` of the transcript, spec §2 and §5.1), a timeline's in
  * its frames (`from`, `to` of `timeline.transcript`, §12.4): each word of the window has `from` and `to` in the one unit of its mode,
@@ -11,6 +12,8 @@
 import type { Media, Project, Rate, Time } from '../engine';
 import { sourceTime } from '../timeline/editKeys';
 import { timecode, type Clock } from '../timecode';
+import type { TimelineWord } from '../videoAiEngine';
+import type { Transcript, TranscriptChange } from '../videoAiModel';
 
 /** What the window is of: the media chosen in the pool (its Clips panel, p. 850), or a timeline (Timeline Transcription, p. 859). */
 export type TranscriptSubject = { media: string[] } | { timeline: string };
@@ -18,66 +21,6 @@ export type TranscriptSubject = { media: string[] } | { timeline: string };
 /** Whether the window is of a timeline. */
 export function isTimelineSubject(subject: TranscriptSubject): subject is { timeline: string } {
   return 'timeline' in subject;
-}
-
-// --- What the engine gives (spec §5.1, §12.1, §12.4), as the window reads it.
-
-/** A word of a transcript as the pixel store keeps it: its times in microseconds of its media, its text and how it stands. */
-export interface TranscriptWord {
-  start_us: number;
-  end_us: number;
-  /** As shown, punctuation attached; empty for a silence. */
-  text: string;
-  confidence?: number;
-  /** Written joined to the word before it, with no space (CJK, punctuation). */
-  joined?: boolean;
-  /** A pause between words, shown as "(...)". */
-  silence?: boolean;
-  /** Struck out (Delete): left out of exports and of text cuts. */
-  deleted?: boolean;
-  /** An id of the project's speakers. */
-  speaker?: string | null;
-}
-
-/** The transcript of media (`Transcript`, spec §5.1): its words in the order said, and its sentences as `[first, end)` over them. */
-export interface Transcript {
-  version: number;
-  kind: string;
-  media: string;
-  language: string;
-  engine: string;
-  words: TranscriptWord[];
-  sentences: [number, number][];
-}
-
-/** What `media.transcript` answers: the transcript the project names for the media, its digest, and whether it is of another file. */
-export interface MediaTranscript {
-  media: string;
-  transcript: Transcript | null;
-  digest?: string;
-  stale?: boolean;
-}
-
-/** A word that a timeline plays, as `timeline.transcript` gives it: its clip and media, its place in that media's transcript, its frames. */
-export interface TimelineWord {
-  clip: string;
-  track: string;
-  media: string;
-  word: number;
-  from: number;
-  to: number;
-  text: string;
-  joined?: boolean;
-  silence?: boolean;
-  deleted?: boolean;
-  speaker?: string | null;
-}
-
-/** What `timeline.transcript` answers: the revision it was read at, the words in the order of the timeline, the clips not transcribed. */
-export interface TimelineTranscript {
-  revision: number;
-  words: TimelineWord[];
-  pending: string[];
 }
 
 // --- The words as the window lists them.
@@ -169,7 +112,7 @@ function brokenSpans(words: readonly Shown[]): [number, number][] {
   for (let at = 0; at < words.length; at++) {
     const word = words[at];
     const next = words[at + 1];
-    if (next === undefined || next.clip !== word.clip || (!word.silence && SENTENCE_END.test(word.text))) {
+    if (next === undefined || next.clip !== word.clip || next.media !== word.media || (!word.silence && SENTENCE_END.test(word.text))) {
       spans.push([first, at + 1]);
       first = at + 1;
     }
@@ -326,13 +269,13 @@ export function wordAt(words: readonly Shown[], place: number): number | null {
 }
 
 /**
- * The frame that a click on a word sends its monitor to: of a media's word (`rate` given), the first frame that begins within the
- * word, or the one it begins in where none does; of a timeline's word, its first frame. The playhead then shows that word as its own.
+ * The frame that a click on a word sends its monitor to (p. 857: the playhead "will then jump directly to the end of that word"):
+ * the last frame that begins within the word, or the frame that it begins in where no frame begins within it; of a timeline's word
+ * (its frames), its last frame. The playhead then shows that word as its own.
  */
 export function frameOfWord(word: Pick<Shown, 'from' | 'to'>, rate: Rate | null): number {
-  if (rate === null) return word.from;
-  const up = frameAtUs(word.from, rate, true);
-  return usOfFrame(up, rate) < word.to ? up : frameAtUs(word.from, rate);
+  const last = Math.max(word.from, word.to - 1);
+  return rate === null ? last : frameAtUs(last, rate);
 }
 
 /** The clock of media: its rate, from the timecode of its first frame where its file says one. */
@@ -346,69 +289,116 @@ export function rowTimecode(row: WordRow, clock: Clock, rate: Rate | null): stri
   return timecode(rate === null ? row.at : frameAtUs(row.at, rate), clock);
 }
 
-// --- Search (p. 850).
+// --- Search (p. 850), as the engine's Replace finds what it changes (`Transcript::changed`, spec §3.2).
 
-/** Contains finds a text anywhere in the words; Full Word only where it begins at the start of a word and ends at the end of one. */
+/** Contains finds a text anywhere in the words; Full Word only where each of its ends is at the edge of a word, or beside no letter or digit. */
 export type SearchMode = 'contains' | 'word';
 
-/** The first place of `values` (in order) whose value is above `at`. */
-function firstAbove(values: readonly number[], at: number): number {
+/** What Search reads of a word. */
+export type SearchWord = Pick<Shown, 'text' | 'joined' | 'silence' | 'deleted' | 'media' | 'word' | 'clip'>;
+
+/**
+ * Words that Search reads together, one after another, none of them deleted or a silence: their places among the words listed, their
+ * text as it is shown (a character an item), and where each of them lies in it, its first character and the one after its last.
+ */
+interface SearchRun { places: number[]; text: string[]; spans: [number, number][] }
+
+const LETTER_OR_DIGIT = /^[\p{Alphabetic}\p{N}]$/u;
+/** Whether a character is a letter or a digit (Rust's `char::is_alphanumeric`). */
+const isLetterOrDigit = (character: string | undefined): boolean => character !== undefined && LETTER_OR_DIGIT.test(character);
+
+/** Whether `word` goes on with the words before it: the next word of the same transcript, said in the same clip. */
+const follows = (before: SearchWord, word: SearchWord): boolean =>
+  before.media === word.media && before.clip === word.clip && before.word + 1 === word.word;
+
+/** The runs of words that Search reads, in their order: a deleted word, a silence, or a word of another clip or transcript ends one. */
+function searchRuns(words: readonly SearchWord[]): SearchRun[] {
+  const runs: SearchRun[] = [];
+  let open: SearchRun | null = null;
+  let before: SearchWord | null = null;
+  for (let at = 0; at < words.length; at++) {
+    const word = words[at];
+    if (word.silence || word.deleted || word.text === '') {
+      open = null;
+      before = null;
+      continue;
+    }
+    if (open === null || before === null || !follows(before, word)) {
+      open = { places: [], text: [], spans: [] };
+      runs.push(open);
+    }
+    if (open.spans.length > 0 && !word.joined) open.text.push(' ');
+    const start = open.text.length;
+    open.text.push(...Array.from(word.text));
+    open.spans.push([start, open.text.length]);
+    open.places.push(at);
+    before = word;
+  }
+  return runs;
+}
+
+/** Whether `find` is the text of `text` from `at`. */
+function matchesAt(text: readonly string[], find: readonly string[], at: number): boolean {
+  for (let each = 0; each < find.length; each++) if (text[at + each] !== find[each]) return false;
+  return true;
+}
+
+/** Whether the characters `at` to before `end` of a run are of whole words: each end at the edge of a word, or beside no letter or digit. */
+function bounded(text: readonly string[], starts: ReadonlySet<number>, ends: ReadonlySet<number>, at: number, end: number): boolean {
+  const opens = starts.has(at) || !isLetterOrDigit(text[at]) || at === 0 || !isLetterOrDigit(text[at - 1]);
+  const closes = ends.has(end) || !isLetterOrDigit(text[end - 1]) || end >= text.length || !isLetterOrDigit(text[end]);
+  return opens && closes;
+}
+
+/** Where `find` is in a run, each after the one before it: `[start, end)` in its characters. */
+function occurrences(run: SearchRun, find: readonly string[], whole: boolean): [number, number][] {
+  const starts = new Set(run.spans.map(([start]) => start));
+  const ends = new Set(run.spans.map(([, end]) => end));
+  const hits: [number, number][] = [];
+  let at = 0;
+  while (at + find.length <= run.text.length) {
+    const end = at + find.length;
+    if (matchesAt(run.text, find, at) && (!whole || bounded(run.text, starts, ends, at, end))) {
+      hits.push([at, end]);
+      at = end;
+    } else at += 1;
+  }
+  return hits;
+}
+
+/** The place in its run of the word that the character at `position` lies in: the first word that ends after it. */
+function wordOfCharacter(spans: readonly (readonly [number, number])[], position: number): number {
   let low = 0;
-  let high = values.length;
+  let high = spans.length;
   while (low < high) {
     const mid = (low + high) >>> 1;
-    if (values[mid] > at) high = mid;
-    else low = mid + 1;
+    if (spans[mid][1] <= position) low = mid + 1;
+    else high = mid;
   }
   return low;
 }
 
-/** The last place of `values` (in order) whose value is below `at`, or -1. */
-function lastBelow(values: readonly number[], at: number): number {
-  let low = 0;
-  let high = values.length;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    if (values[mid] < at) low = mid + 1;
-    else high = mid;
-  }
-  return low - 1;
-}
-
 /**
- * Where `find` is in the words, as runs of words, in order and apart: in the text shown of the words that are not deleted (and not
- * silences), each joined to the one before by a space unless it is written joined, as the engine's Replace looks (`TranscriptChange::
- * Replace`, spec §3.2). The case is kept as typed, as Replace keeps it, so that what is found is what Replace changes.
+ * Where `find` is in the words, as runs of the words that it touches, in order: in the text shown of the words that are neither deleted
+ * nor silences, never across one of them (nor across clips, in a timeline), its ends as typed taken without their white space, its
+ * case as given; two finds that touch one word are one. So what Search finds is what Replace changes (`TranscriptChange::Replace`).
  */
-export function found(words: readonly Pick<Shown, 'text' | 'joined' | 'silence' | 'deleted'>[], find: string, mode: SearchMode): Range[] {
-  if (find === '') return [];
-  let text = '';
-  const starts: number[] = [];
-  const ends: number[] = [];
-  const places: number[] = [];
-  words.forEach((word, at) => {
-    if (word.silence || word.deleted || word.text === '') return;
-    if (text !== '' && !word.joined) text += ' ';
-    starts.push(text.length);
-    text += word.text;
-    ends.push(text.length);
-    places.push(at);
-  });
+export function found(words: readonly SearchWord[], find: string, mode: SearchMode): Range[] {
+  const wanted = Array.from(find.trim());
+  if (wanted.length === 0) return [];
   const hits: Range[] = [];
-  let from = 0;
-  for (;;) {
-    const start = text.indexOf(find, from);
-    if (start < 0) break;
-    const end = start + find.length;
-    const first = firstAbove(ends, start);
-    const last = lastBelow(starts, end);
-    const whole = first <= last && starts[first] === start && ends[last] === end;
-    if (first > last || (mode === 'word' && !whole)) {
-      from = start + 1;
-      continue;
+  for (const run of searchRuns(words)) {
+    let open: Range | null = null;
+    for (const [at, end] of occurrences(run, wanted, mode === 'word')) {
+      const first = wordOfCharacter(run.spans, at);
+      const last = wordOfCharacter(run.spans, end - 1);
+      if (open !== null && first <= open.last) open.last = Math.max(open.last, last);
+      else {
+        if (open !== null) hits.push({ first: run.places[open.first], last: run.places[open.last] });
+        open = { first, last };
+      }
     }
-    hits.push({ first: places[first], last: places[last] });
-    from = end;
+    if (open !== null) hits.push({ first: run.places[open.first], last: run.places[open.last] });
   }
   return hits;
 }
@@ -426,14 +416,6 @@ export function textOf(words: readonly Shown[], range: Range): string {
 }
 
 // --- The changes that the window asks of the engine (spec §3.2 `TranscriptChange`, §12.3, §12.4).
-
-/** A change of a transcript, as `transcript.edit` takes it (`from`..`to` with `to` not in it). */
-export type TranscriptChange =
-  | { kind: 'text'; word: number; text: string }
-  | { kind: 'delete'; from: number; to: number }
-  | { kind: 'undelete'; from: number; to: number }
-  | { kind: 'speaker'; from: number; to: number; speaker: string | null }
-  | { kind: 'replace'; find: string; with: string; whole: boolean };
 
 /** A run of words of a clip that `timeline.text_edit` cuts: the places of its first and last word in its media's transcript. */
 export interface TextEditWord { clip: string; first: number; last: number }
@@ -466,12 +448,12 @@ export function runsOf(words: readonly Shown[], places: readonly number[], keep:
 
 /** The changes of a media that strike its runs out (Delete), or take the strike away (Undelete). */
 export function deleting(runs: readonly [number, number][], undo = false): TranscriptChange[] {
-  return runs.map(([from, to]) => (undo ? { kind: 'undelete' as const, from, to } : { kind: 'delete' as const, from, to }));
+  return runs.map(([from, to]): TranscriptChange => (undo ? { kind: 'undelete', from, to } : { kind: 'delete', from, to }));
 }
 
 /** The changes of a media that give its runs a speaker (Assign To), or none. */
 export function assigning(runs: readonly [number, number][], speaker: string | null): TranscriptChange[] {
-  return runs.map(([from, to]) => ({ kind: 'speaker' as const, from, to, speaker }));
+  return runs.map(([from, to]): TranscriptChange => ({ kind: 'speaker', from, to, speaker }));
 }
 
 /** The words at `places` that a timeline cuts by `timeline.text_edit`, as runs of words of one clip, in the order of the timeline. */
@@ -530,7 +512,10 @@ export function keptRuns(words: readonly Shown[], range: Range): { from: number;
   for (let at = range.first; at <= range.last; at++) {
     const word = words[at];
     if (word === undefined) break;
-    if (word.deleted) { open = null; continue; }
+    if (word.deleted) {
+      open = null;
+      continue;
+    }
     if (open === null) {
       open = { from: word.from, to: word.to };
       runs.push(open);
@@ -580,6 +565,12 @@ export function speakersOf(project: Project | null): readonly SpeakerOf[] {
 /** Whether Speaker Detection is on for the project (p. 853). */
 export function speakerDetectionOf(project: Project | null): boolean {
   return project?.ai?.speaker_detection === true;
+}
+
+/** Whether media has a moving picture: what a subclip is made of (spec §13.1, `scene.add_to_pool`). */
+export function hasMovingPicture(media: Media): boolean {
+  const video = media.facts.video;
+  return video !== undefined && video !== null && video.still !== true;
 }
 
 /** What Export Subtitles breaks the words by (p. 862): Max Characters per Line, Lines and Gap Between Subtitles in frames. */

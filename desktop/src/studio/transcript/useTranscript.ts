@@ -1,16 +1,22 @@
 /**
  * What the Transcription window follows of the engine: the transcripts of its media (asked again when the digest that the project
  * names changes), the words of its timeline (asked again at each revision), where the two monitors' playheads are, the
- * transcriptions that run, and whether a model that transcribes is installed (read once, spec §17.2).
+ * transcriptions that wait or run (as the video jobs of the studio tell them, `ctx.jobs`), and whether a model that transcribes is
+ * installed (read once, spec §17.2).
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { EngineBridge } from '../../bridge';
-import type { Media, TransportState } from '../engine';
-import { transcriptDigest, type MediaTranscript, type TimelineTranscript } from './model';
-import { aiModels, transcriptOfMedia, transcriptOfTimeline, transportState, videoJobs } from './rpc';
+import type { Media, PageMethods, TransportState } from '../engine';
+import { transcriptDigest } from './model';
+import { aiModels, transcriptOfMedia, transcriptOfTimeline, transportState } from './rpc';
 
 type Calling = Pick<EngineBridge, 'call'>;
 type Following = Pick<EngineBridge, 'call' | 'onEvent'>;
+
+/** What `media.transcript` answers: the transcript of the media, or none, its digest, and whether it was made of another file. */
+export type MediaTranscript = PageMethods['media.transcript'];
+/** What `timeline.transcript` answers: the revision it was read at, the words in the order of the timeline, the clips not transcribed. */
+export type TimelineTranscript = PageMethods['timeline.transcript'];
 
 /** What is known of something that the window asked the engine for. */
 export type Loaded<T> = { state: 'loading' } | { state: 'loaded'; value: T } | { state: 'failed' };
@@ -116,61 +122,23 @@ export function usePlayheads(bridge: Following, session: number): Playheads {
   return heads;
 }
 
-/** A transcription that waits or runs: its job, its media, and how far it has come (0..1). */
-interface Transcribing { job: string; media: string; share: number }
-
-/** A job of `video.jobs` or a notification of one, where it transcribes one media (§7.1: `subject` `{"media": "m1"}`). */
-function transcribingOf(value: unknown): Transcribing | null {
-  if (value === null || typeof value !== 'object') return null;
-  const told = value as { job?: unknown; kind?: unknown; subject?: unknown; share?: unknown };
-  if (typeof told.job !== 'string' || told.kind !== 'transcribe') return null;
-  const subject = told.subject !== null && typeof told.subject === 'object' ? told.subject as { media?: unknown } : null;
-  if (typeof subject?.media !== 'string') return null;
-  const share = typeof told.share === 'number' && Number.isFinite(told.share) ? Math.min(1, Math.max(0, told.share)) : 0;
-  return { job: told.job, media: subject.media, share };
-}
+/** What the window reads of a video job of the studio (`ctx.jobs.jobs`, spec §7.1): its kind, its subject, how far it is, how it ended. */
+export interface JobSeen { kind: string | null; subject: unknown; share: number; outcome: string | null }
 
 /**
- * The media whose transcription waits or runs, with how far it has come: those of `video.jobs` at first, then as
- * `video.job.progress` and `video.job.finished` tell (told to every connection, so that a transcription that the agent asked is
- * shown too).
+ * The media whose transcription waits or runs, with how far it has come (0..1), whoever asked it: the jobs of kind `transcribe` that
+ * have not ended, by the media of their subject (`{"media": "m1"}`).
  */
-export function useTranscribing(bridge: Following, session: number): ReadonlyMap<string, number> {
-  const [jobs, setJobs] = useState<ReadonlyMap<string, Transcribing>>(() => new Map());
-  useEffect(() => {
-    let gone = false;
-    setJobs(new Map());
-    const off = bridge.onEvent((event) => {
-      if (event.kind !== 'notification' || event.session !== session) return;
-      if (event.method !== 'video.job.progress' && event.method !== 'video.job.finished') return;
-      const told = transcribingOf(event.params);
-      if (told === null) return;
-      const ended = event.method === 'video.job.finished';
-      setJobs((old) => {
-        const next = new Map(old);
-        if (ended) next.delete(told.job);
-        else next.set(told.job, told);
-        return next;
-      });
-    });
-    videoJobs(bridge, session).then((answer) => {
-      if (gone) return;
-      const listed = answer !== null && typeof answer === 'object' ? (answer as { jobs?: unknown }).jobs : null;
-      if (!Array.isArray(listed)) return;
-      const found = listed.map(transcribingOf).filter((each): each is Transcribing => each !== null);
-      // What was told meanwhile is newer than the list.
-      setJobs((old) => {
-        const next = new Map(found.map((each): [string, Transcribing] => [each.job, each]));
-        for (const [job, each] of old) next.set(job, each);
-        return next;
-      });
-    }, () => {});
-    return () => {
-      gone = true;
-      off();
-    };
-  }, [bridge, session]);
-  return useMemo(() => new Map([...jobs.values()].map((each): [string, number] => [each.media, each.share])), [jobs]);
+export function transcribingOf(jobs: readonly JobSeen[]): ReadonlyMap<string, number> {
+  const shares = new Map<string, number>();
+  for (const job of jobs) {
+    if (job.kind !== 'transcribe' || job.outcome !== null) continue;
+    const subject = job.subject !== null && typeof job.subject === 'object' ? job.subject as { media?: unknown } : null;
+    const media = subject?.media;
+    const share = Number.isFinite(job.share) ? Math.min(1, Math.max(0, job.share)) : 0;
+    if (typeof media === 'string') shares.set(media, share);
+  }
+  return shares;
 }
 
 /** The models that transcription needs (spec §8.2, §12.1): the VAD, and Qwen3-ASR with its aligner or Whisper. */

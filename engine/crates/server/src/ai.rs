@@ -15,6 +15,13 @@
 //! hundreds of megabytes takes a second or two, and a file taken in is copied whole: so all of
 //! it is done on a thread of its own, never on the threads that read the connections, and one
 //! change of the folder of AI at a time.
+//!
+//! What the video models add (§8.1 of the video AI spec): the runtime tells the graphics card
+//! that its sessions on the GPU are made on (`adapter`) and what those take of it
+//! (`memory.gpu_models`), and why a model runs on the processor where the card's memory is full
+//! (problem `vram`); an entry whose files name devices tells its state for each (`by_device`);
+//! and a file taken in brings the files that go with it (its `with`, external data) from beside
+//! it, or is refused (`with_missing`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -163,13 +170,17 @@ fn runtime_of(state: &RuntimeState, memory: Memory) -> Value {
     if let Some(detail) = &state.detail {
         told["detail"] = json!(detail);
     }
+    if let Some(adapter) = &state.adapter {
+        told["adapter"] = json!(adapter);
+    }
     told
 }
 
 /// An entry of the registry with what it is on this computer: its fields as the registry holds
 /// them, each file with where it is kept (`path`), where it is written while it is downloaded
-/// (`part`) and its `state`; the entry's `state`, `licence_missing` where it is told, and of a
-/// model whether a session of it is `loaded`.
+/// (`part`) and its `state`; the entry's `state` (for the device in force), its state for each
+/// device where its files name devices (`by_device`), `licence_missing` where it is told, and of
+/// a model whether a session of it is `loaded`.
 fn listed(kind: registry::Kind, entry: &Entry, status: &EntryStatus) -> Value {
     let mut written = serde_json::to_value(entry).unwrap_or_default();
     let files: Vec<Value> = entry
@@ -179,6 +190,9 @@ fn listed(kind: registry::Kind, entry: &Entry, status: &EntryStatus) -> Value {
         .collect();
     written["files"] = Value::Array(files);
     written["state"] = json!(status.state);
+    if let Some(by_device) = &status.by_device {
+        written["by_device"] = json!(by_device);
+    }
     if kind == registry::Kind::Model {
         written["loaded"] = json!(status.loaded);
     }
@@ -229,8 +243,10 @@ fn configure(runtime: &Runtime, device: Device) -> Result<Value, Fault> {
 
 /// `ai.import`: the file at `path` taken in as the file of the entry `model` of its name (or as
 /// the entry's one file that runs), checked against the SHA-256 that the registry pins, or its
-/// SHA-256 recorded where none is pinned. What is not a file of an entry that the registry knows
-/// is refused before anything is copied.
+/// SHA-256 recorded where none is pinned. The files that go with it (its `with`: external data,
+/// kept in the same folder) are taken in first, from beside it, each by its own name. What is
+/// not a file of an entry that the registry knows, and a file whose companions are not beside
+/// it, are refused before anything is copied.
 fn import(runtime: &Runtime, model: &str, path: &Path) -> Result<Value, Fault> {
     known(runtime, model)?;
     if !path.is_absolute() {
@@ -243,7 +259,13 @@ fn import(runtime: &Runtime, model: &str, path: &Path) -> Result<Value, Fault> {
         return Err(Fault::params(format!("{} is not a file", path.display()))
             .with_data(json!({"reason": "not_a_file", "path": path.to_string_lossy()})));
     }
+    let companions = beside(runtime, model, path)?;
     let _changing = changing();
+    for companion in &companions {
+        runtime
+            .import(model, companion)
+            .map_err(|error| refused_by(&error, model))?;
+    }
     let status = runtime.import(model, path).map_err(|error| {
         if matches!(error, InferError::Missing(_)) {
             not_its_file(&error, model, path)
@@ -252,6 +274,39 @@ fn import(runtime: &Runtime, model: &str, path: &Path) -> Result<Value, Fault> {
         }
     })?;
     Ok(stood(&status))
+}
+
+/// The files that go with the file of `model` that `path` is taken in as (its `with`), each
+/// beside it under its own name; none where `path` is no file of the entry (its import says why).
+///
+/// # Errors
+/// One of them is not beside it (`-32602`, `with_missing`, with the names missing).
+fn beside(runtime: &Runtime, model: &str, path: &Path) -> Result<Vec<PathBuf>, Fault> {
+    let Ok(file) = runtime.import_target(model, path) else {
+        return Ok(Vec::new());
+    };
+    let folder = path.parent().unwrap_or(path);
+    let missing: Vec<&str> = file
+        .with
+        .iter()
+        .map(String::as_str)
+        .filter(|name| !folder.join(name).is_file())
+        .collect();
+    if missing.is_empty() {
+        return Ok(file.with.iter().map(|name| folder.join(name)).collect());
+    }
+    let message = format!(
+        "{} goes with {}, and is not beside it",
+        missing.join(", "),
+        path.display()
+    );
+    Err(Fault::params(message.clone()).with_data(json!({
+        "reason": "with_missing",
+        "model": model,
+        "path": path.to_string_lossy(),
+        "missing": missing,
+        "message": message,
+    })))
 }
 
 /// `ai.remove`: the sessions of `model` let go of, and its files, their parts and its record of
@@ -403,8 +458,10 @@ mod tests {
     }
 
     /// A registry of the GPU runtime, which pins nothing; `fake`, a model of one file that runs
-    /// and its licence, both pinned; `loose`, one that pins nothing; and `pair`, a model of two
-    /// files that run.
+    /// and its licence, both pinned; `loose`, one that pins nothing; `pair`, a model of two
+    /// files that run; and, as the video models are, `ext`, a model whose file has external data
+    /// that goes with it, `split`, a model of a file for each device and a configuration, and
+    /// `processor`, a model of the processor alone; none of the last three pins anything.
     fn registry() -> Registry {
         let json = json!({
             "version": 1,
@@ -451,6 +508,37 @@ mod tests {
                          "urls": ["<mirror>pair-1-encoder.onnx"]},
                         {"name": "decoder.onnx", "size": null, "sha256": null,
                          "urls": ["<mirror>pair-1-decoder.onnx"]}
+                    ]
+                },
+                {
+                    "id": "ext", "version": "1", "title": "External", "licence": "MIT",
+                    "files": [
+                        {"name": "model.onnx", "size": null, "sha256": null,
+                         "urls": ["<mirror>ext-1-model.onnx"], "with": ["model.onnx_data"]},
+                        {"name": "model.onnx_data", "size": null, "sha256": null,
+                         "urls": ["<mirror>ext-1-model.onnx_data"], "role": "data"}
+                    ]
+                },
+                {
+                    "id": "split", "version": "1", "title": "Split", "licence": "MIT",
+                    "vram": 2048,
+                    "files": [
+                        {"name": "encoder_int8.onnx", "size": null, "sha256": null,
+                         "urls": ["<mirror>split-1-encoder_int8.onnx"],
+                         "graph": "encoder", "device": "cpu"},
+                        {"name": "encoder_fp16.onnx", "size": null, "sha256": null,
+                         "urls": ["<mirror>split-1-encoder_fp16.onnx"],
+                         "graph": "encoder", "device": "gpu"},
+                        {"name": "config.json", "size": null, "sha256": null,
+                         "urls": ["<mirror>split-1-config.json"], "role": "config"}
+                    ]
+                },
+                {
+                    "id": "processor", "version": "1", "title": "Processor", "licence": "MIT",
+                    "devices": "cpu",
+                    "files": [
+                        {"name": "processor.onnx", "size": null, "sha256": null,
+                         "urls": ["<mirror>processor-1-processor.onnx"]}
                     ]
                 }
             ]
@@ -793,5 +881,124 @@ mod tests {
         let named = raw(r#"{"model": "migan"}"#);
         let asked: Named = rpc::params("ai.remove", "{model}", Some(&named)).unwrap();
         assert_eq!(asked.model, "migan");
+    }
+
+    #[test]
+    fn a_file_without_its_external_data_beside_it_is_refused_and_with_it_both_are_taken_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = runtime_in(dir.path());
+        let folder = root_in(dir.path()).join("models").join("ext").join("1");
+        let model = chosen(dir.path(), "model.onnx", MODEL);
+        let fault = import(&runtime, "ext", &model).unwrap_err();
+        assert_eq!(
+            refusal(&fault),
+            (rpc::INVALID_PARAMS, json!("with_missing"))
+        );
+        assert_eq!(
+            fault.data.as_ref().unwrap()["missing"],
+            json!(["model.onnx_data"])
+        );
+        assert!(!root_in(dir.path()).join("models").exists());
+
+        // Its external data put beside it, both are taken in, each recorded by its SHA-256.
+        chosen(dir.path(), "model.onnx_data", LOOSE);
+        assert_eq!(
+            import(&runtime, "ext", &model).unwrap(),
+            json!({"state": "imported"})
+        );
+        assert_eq!(std::fs::read(folder.join("model.onnx")).unwrap(), MODEL);
+        assert_eq!(
+            std::fs::read(folder.join("model.onnx_data")).unwrap(),
+            LOOSE
+        );
+        let record: Value =
+            serde_json::from_slice(&std::fs::read(folder.join("imported.json")).unwrap()).unwrap();
+        let expected = json!({"files": {
+            "model.onnx": sha256_of(MODEL),
+            "model.onnx_data": sha256_of(LOOSE),
+        }});
+        assert_eq!(record, expected);
+        let listed = listing(&runtime);
+        let ext = entry_of(&listed, "models", "ext");
+        assert_eq!(ext["state"], "imported");
+        assert_eq!(ext["files"][0]["with"], json!(["model.onnx_data"]));
+        assert_eq!(ext["files"][1]["role"], "data");
+    }
+
+    #[test]
+    fn an_entry_whose_files_name_devices_is_told_for_each_device_with_its_fields_as_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = runtime_in(dir.path());
+        let listed = listing(&runtime);
+        let split = entry_of(&listed, "models", "split");
+        assert_eq!(split["vram"], 2048);
+        assert_eq!(split.get("devices"), None);
+        assert_eq!(split["files"][0]["graph"], "encoder");
+        assert_eq!(split["files"][0]["device"], "cpu");
+        assert_eq!(split["files"][1]["device"], "gpu");
+        assert_eq!(split["files"][2]["role"], "config");
+        assert_eq!(
+            split["by_device"],
+            json!({"cpu": "unpinned", "gpu": "unpinned"})
+        );
+        let processor = entry_of(&listed, "models", "processor");
+        assert_eq!(processor["devices"], "cpu");
+        assert_eq!(processor.get("by_device"), None);
+        assert_eq!(entry_of(&listed, "models", "fake").get("by_device"), None);
+        assert_eq!(listed["runtime"]["memory"]["gpu_models"], 0);
+
+        // Its files for the processor taken in: it is there for the processor, the device in
+        // force, and not for the card, whose file it lacks.
+        import(
+            &runtime,
+            "split",
+            &chosen(dir.path(), "encoder_int8.onnx", MODEL),
+        )
+        .unwrap();
+        import(
+            &runtime,
+            "split",
+            &chosen(dir.path(), "config.json", LICENCE),
+        )
+        .unwrap();
+        let listed = listing(&runtime);
+        let split = entry_of(&listed, "models", "split");
+        assert_eq!(split["state"], "imported");
+        assert_eq!(
+            split["by_device"],
+            json!({"cpu": "imported", "gpu": "unpinned"})
+        );
+    }
+
+    #[test]
+    fn the_runtime_tells_its_graphics_card_the_memory_of_the_models_on_it_and_a_card_that_is_full()
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = runtime_in(dir.path());
+        let state = RuntimeState {
+            problem: Some("vram".to_owned()),
+            detail: Some(
+                "the graphics card's memory is full: split runs on the processor".to_owned(),
+            ),
+            adapter: Some("A graphics card".to_owned()),
+            ..runtime.state()
+        };
+        let memory = Memory {
+            models: 3 << 20,
+            gpu_models: 2 << 20,
+            card: None,
+        };
+        let told = runtime_of(&state, memory);
+        assert_eq!(told["adapter"], "A graphics card");
+        assert_eq!(told["problem"], "vram");
+        assert_eq!(
+            told["memory"],
+            json!({"models": 3 << 20, "gpu_models": 2 << 20})
+        );
+        let unnamed = RuntimeState {
+            adapter: None,
+            ..runtime.state()
+        };
+        assert_eq!(runtime_of(&unnamed, memory).get("adapter"), None);
     }
 }

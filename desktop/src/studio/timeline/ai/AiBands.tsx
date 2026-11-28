@@ -66,6 +66,7 @@ export function AiBands({ clip, media, rate, bridge, session }: AiClipDrawingPro
   return <span className="timeline-clip-ai picture-ai-bands" aria-hidden="true" data-clip={clip.id} data-test="ai-bands">
     {asks.map((ask, row) => <span key={ask.id} className="picture-ai-band" data-kind={ask.kind} data-band={ask.id} style={{ bottom: `${row * 3}px` }}>
       {bandSpans(clip, rate, media, runs[ask.id] ?? [], ask.kind).map(span => <span key={span.from} className="picture-ai-band-run"
+        data-from={span.from} data-to={span.to}
         style={{ left: `${(span.from * 100).toFixed(3)}%`, width: `${((span.to - span.from) * 100).toFixed(3)}%` }} />)}
     </span>)}
   </span>;

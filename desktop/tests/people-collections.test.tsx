@@ -118,7 +118,9 @@ const english: Said = { text: (key: PoolText) => poolEn[key], timelines: [] };
 const withPeople = (project: Project): Said => ({ ...english, people: peopleNames(project.ai?.people) });
 
 describe('the words of people and of the collections', () => {
-  const tables = [['Chinese', peopleLabelsZh, peopleHintsZh, /[\u4e00-\u9fff]/], ['Japanese', peopleLabelsJa, peopleHintsJa, /[\u3040-\u30ff\u4e00-\u9fff]/]] as const;
+  const tables: [string, Readonly<Record<string, string>>, Readonly<Record<string, string>>, RegExp][] = [
+    ['Chinese', peopleLabelsZh, peopleHintsZh, /[\u4e00-\u9fff]/], ['Japanese', peopleLabelsJa, peopleHintsJa, /[\u3040-\u30ff\u4e00-\u9fff]/],
+  ];
 
   it.each(tables)('are all said in %s, none left as it is in English', (_name, labels, hints, written) => {
     expect(Object.keys(labels)).toEqual(Object.keys(peopleLabelsEn));

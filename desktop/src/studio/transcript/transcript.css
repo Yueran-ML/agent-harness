@@ -1,0 +1,56 @@
+/* The Transcription window (Reference Manual 20, pp. 849–862). Its colours are of the theme: the words chosen (Resolve's teal) are
+   the accent's wash, those found by Search (Resolve's yellow) the warning's wash, a word struck out (Resolve's orange) is written in
+   the warning's colour and struck through, and the playhead's word (Resolve's red arrow) has a mark of the colour of what is wrong. */
+.transcript { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--ink-1); color: var(--moon-0); font-size: var(--text-ui); }
+.transcript-head { flex: none; display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); }
+.transcript-title { margin: 0; font-size: var(--text-ui); font-weight: 600; color: var(--moon-0); white-space: nowrap; }
+.transcript-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--moon-1); }
+.transcript-gap { flex: 1; }
+.transcript-head .icon-btn[aria-pressed='true'] { color: var(--accent); background: var(--accent-wash); }
+.transcript-note { flex: none; display: flex; align-items: center; gap: var(--s2); margin: var(--s2) var(--s3) 0; padding: var(--s1) var(--s2); border-radius: var(--r1); background: var(--warn-wash); color: var(--moon-0); }
+.transcript-note p { flex: 1; margin: 0; }
+.transcript-problem { flex: none; display: flex; align-items: center; gap: var(--s2); margin: var(--s2) var(--s3) 0; padding: var(--s1) var(--s2); border-radius: var(--r1); background: var(--bad-wash); color: var(--moon-0); }
+.transcript-problem p { flex: 1; margin: 0; }
+.transcript-search { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); background: var(--ink-2); }
+.transcript-search .field { flex: 1 1 120px; width: auto; min-width: 0; }
+.transcript-search select.field { flex: 0 0 auto; }
+.transcript-matches { min-width: 40px; text-align: center; color: var(--moon-1); }
+.transcript-body { flex: 1; display: flex; min-height: 0; }
+.transcript-clips { flex: none; width: 132px; display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2); overflow: auto; border-right: 1px solid var(--line); background: var(--ink-0); }
+.transcript-clip { all: unset; position: relative; display: flex; flex-direction: column; gap: var(--s1); padding: var(--s1); border-radius: var(--r1); border: 2px solid transparent; cursor: pointer; color: var(--moon-1); }
+.transcript-clip:hover { background: var(--hover); }
+.transcript-clip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.transcript-clip[aria-pressed='true'] { border-color: var(--accent); color: var(--moon-0); }
+.transcript-clip .pool-thumbnail { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--r1); background: var(--ink-3); color: var(--moon-3); }
+.transcript-clip .pool-thumbnail img { width: 100%; height: 100%; object-fit: cover; }
+.transcript-clip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-caption); }
+.transcript-clip-count { position: absolute; top: var(--s1); right: var(--s1); min-width: 16px; padding: 0 var(--s1); border-radius: var(--r1); background: var(--warn-wash); color: var(--moon-0); text-align: center; }
+.transcript-clip-pending { color: var(--moon-2); }
+.transcript-text { flex: 1; min-width: 0; overflow: auto; padding: var(--s2) var(--s3); user-select: none; line-height: var(--leading-read); font-size: var(--text-read); }
+.transcript-text:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.transcript-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); column-gap: var(--s3); align-items: baseline; padding: var(--s1) 0; }
+.transcript-row[data-speakers='off'] { grid-template-columns: auto minmax(0, 1fr); }
+.transcript-timecode { font-family: var(--font-mono); font-size: var(--text-caption); color: var(--moon-2); white-space: nowrap; }
+.transcript-speaker { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-caption); color: var(--accent); cursor: text; }
+.transcript-speaker-field { width: 140px; min-height: 22px; padding: 1px 4px; font-size: var(--text-caption); }
+.transcript-words { margin: 0; overflow-wrap: anywhere; }
+.transcript-word { position: relative; border-radius: 2px; cursor: text; }
+.transcript-word[data-silence] { color: var(--moon-2); }
+.transcript-word[data-found] { background: var(--warn-wash); }
+.transcript-word[data-current] { outline: 1px solid var(--warn); }
+.transcript-word[data-chosen] { background: var(--accent-wash); color: var(--accent-strong); }
+.transcript-word[data-deleted] { color: var(--warn); text-decoration: line-through; }
+.transcript-word[data-playhead]::before { content: ''; position: absolute; left: -2px; top: -5px; border: 4px solid transparent; border-top-color: var(--bad); }
+.transcript-pending { color: var(--moon-2); font-style: italic; }
+.transcript-pending-name { font-style: normal; color: var(--moon-1); }
+.transcript-empty { margin: 0; padding: var(--s3); color: var(--moon-2); }
+.transcript-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); padding: var(--s2) var(--s3); border-top: 1px solid var(--line); }
+.transcript-foot .icon-btn:disabled { color: var(--moon-3); }
+.transcript-hint { margin: 0; color: var(--moon-2); }
+.transcript-edit-words { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.transcript-edit-words .field { flex: 1 1 120px; width: auto; }
+.transcript-dialog { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2) var(--s3); align-items: center; }
+.transcript-dialog > .caption { grid-column: 1 / -1; }
+.transcript-unit { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.transcript-unit .field { flex: 1; min-width: 0; }
+.transcript-unit .caption { color: var(--moon-2); }

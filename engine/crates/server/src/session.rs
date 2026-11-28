@@ -1838,6 +1838,9 @@ impl State {
         self.history.end_gesture();
         self.gesture_last = None;
         self.flush();
+        // A gesture that ends with no transaction of its own (idle, a connection gone, a native
+        // gesture finished) hands the project as it left it to the fill (video spec §7.6).
+        self.video_changed();
     }
 
     /// Reserve an owned token without writing the project or ending any current gesture.

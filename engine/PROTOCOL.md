@@ -4720,7 +4720,7 @@ what is analysed, and `eta` the kind's estimate of the seconds left. The same ki
 with the same fields while one waits or runs is answered that one's id.
 
 `video.job` answers at once, before anything is told of the job. It refuses a kind that is not one
-of the table (`-32602` `job_kind`), fields that the kind does not take or a job that is no object
+of the table or a job that is no object (`-32602` `job_kind`), fields that the kind does not take
 (`-32602` `job_fields`), a `revision` that the project is no longer at (`-32001`
 `stale_revision`), and any job while the engine is ending (`-32001` `stopping`).
 `video.job.cancel` of a job that is not there is `-32602` `missing`; of a job that ended already

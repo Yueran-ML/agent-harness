@@ -23,7 +23,10 @@ pub fn run_classify_sound(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("classify_sound"))
+    Err(JobFailure::new(
+        "not_yet",
+        "the job classify_sound is not built yet",
+    ))
 }
 
 /// Run the job `beats`: not built yet.
@@ -34,7 +37,7 @@ pub fn run_beats(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("beats"))
+    Err(JobFailure::new("not_yet", "the job beats is not built yet"))
 }
 
 /// The lane of a job of this module: the processor.

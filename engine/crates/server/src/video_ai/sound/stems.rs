@@ -17,7 +17,7 @@ use crate::video_ai::VideoParts;
 /// # Errors
 /// Always, with the reason `not_yet`.
 pub fn run(_context: &mut VideoJobContext<'_>, _params: &Value) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("stems"))
+    Err(JobFailure::new("not_yet", "the job stems is not built yet"))
 }
 
 /// The lane of a job of this module: the processor, in the stub.

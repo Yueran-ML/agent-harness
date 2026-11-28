@@ -21,7 +21,10 @@ pub fn run_audio_assistant(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("audio_assistant"))
+    Err(JobFailure::new(
+        "not_yet",
+        "the job audio_assistant is not built yet",
+    ))
 }
 
 /// Run the job `music_edit`: not built yet.
@@ -32,7 +35,10 @@ pub fn run_music_edit(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("music_edit"))
+    Err(JobFailure::new(
+        "not_yet",
+        "the job music_edit is not built yet",
+    ))
 }
 
 /// The lane of a job of this module: the processor.

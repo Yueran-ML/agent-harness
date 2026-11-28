@@ -23,7 +23,10 @@ pub fn run_scene_cuts(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("scene_cuts"))
+    Err(JobFailure::new(
+        "not_yet",
+        "the job scene_cuts is not built yet",
+    ))
 }
 
 /// Run the job `detect_cuts`: not built yet.
@@ -34,7 +37,10 @@ pub fn run_detect_cuts(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("detect_cuts"))
+    Err(JobFailure::new(
+        "not_yet",
+        "the job detect_cuts is not built yet",
+    ))
 }
 
 /// The lane of a job of this module: the processor.

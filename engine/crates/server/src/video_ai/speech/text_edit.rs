@@ -24,7 +24,10 @@ pub fn run_intelliscript(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("intelliscript"))
+    Err(JobFailure::new(
+        "not_yet",
+        "the job intelliscript is not built yet",
+    ))
 }
 
 /// Run the job `remove_silence`: not built yet.
@@ -35,7 +38,10 @@ pub fn run_remove_silence(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("remove_silence"))
+    Err(JobFailure::new(
+        "not_yet",
+        "the job remove_silence is not built yet",
+    ))
 }
 
 /// Run the job `checkerboard`: not built yet.
@@ -46,7 +52,10 @@ pub fn run_checkerboard(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("checkerboard"))
+    Err(JobFailure::new(
+        "not_yet",
+        "the job checkerboard is not built yet",
+    ))
 }
 
 /// The lane of a job of this module: the processor, in the stub.

@@ -21,7 +21,7 @@ pub fn run_depth(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("depth"))
+    Err(JobFailure::new("not_yet", "the job depth is not built yet"))
 }
 
 /// Run the job `normals`: not built yet.
@@ -32,7 +32,10 @@ pub fn run_normals(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("normals"))
+    Err(JobFailure::new(
+        "not_yet",
+        "the job normals is not built yet",
+    ))
 }
 
 /// The lane of a job of this module: the processor, in the stub.

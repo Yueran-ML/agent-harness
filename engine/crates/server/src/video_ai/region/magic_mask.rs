@@ -21,7 +21,10 @@ pub fn run_magic_mask(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("magic_mask"))
+    Err(JobFailure::new(
+        "not_yet",
+        "the job magic_mask is not built yet",
+    ))
 }
 
 /// Run the job `parts`: not built yet.
@@ -32,7 +35,7 @@ pub fn run_parts(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("parts"))
+    Err(JobFailure::new("not_yet", "the job parts is not built yet"))
 }
 
 /// The lane of a job of this module: the processor, in the stub.

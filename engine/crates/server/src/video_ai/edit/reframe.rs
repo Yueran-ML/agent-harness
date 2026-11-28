@@ -20,7 +20,10 @@ pub fn run_reframe(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("reframe"))
+    Err(JobFailure::new(
+        "not_yet",
+        "the job reframe is not built yet",
+    ))
 }
 
 /// Run the job `smart_switch`: not built yet.
@@ -31,7 +34,10 @@ pub fn run_smart_switch(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("smart_switch"))
+    Err(JobFailure::new(
+        "not_yet",
+        "the job smart_switch is not built yet",
+    ))
 }
 
 /// The lane of a job of this module: the processor, in the stub.

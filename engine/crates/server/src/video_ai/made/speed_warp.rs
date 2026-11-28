@@ -22,7 +22,10 @@ pub fn run_speed_warp(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("speed_warp"))
+    Err(JobFailure::new(
+        "not_yet",
+        "the job speed_warp is not built yet",
+    ))
 }
 
 /// Run the job `smooth_cut`: not built yet.
@@ -33,7 +36,10 @@ pub fn run_smooth_cut(
     _context: &mut VideoJobContext<'_>,
     _params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
-    Err(JobFailure::not_yet("smooth_cut"))
+    Err(JobFailure::new(
+        "not_yet",
+        "the job smooth_cut is not built yet",
+    ))
 }
 
 /// The lane of a job of this module: the processor, in the stub.

@@ -74,7 +74,7 @@ export interface MaskJobs {
   running: VideoJob | null;
   /** Track the mask from a source frame, in a direction. */
   track(direction: TrackDirection, from: number): void;
-  /** The frame alone, at once (a click changed), and its parts where the mask keeps parts. */
+  /** The frame alone, at once (a click changed): its parts follow as it ends, where the mask keeps parts. */
   askFrame(frame: number): void;
   /** The parts of the people of the frames given. */
   askParts(frames: FrameRange): void;
@@ -140,17 +140,15 @@ export function useMaskJobs({ ctx, bridge, session, target, subject, frame, key,
   const ofNode = useMemo(() => (jobs === null || subject === null ? [] : jobs.of(subject)), [jobs, subjectKey]);
   const tracking = ofNode.filter(isTracking);
   const running = tracking.find(job => job.outcome === null) ?? null;
-  const runs = useMemo(() => mergeRuns(series, ...tracking.map(job => job.done)), [series, tracking]);
+  const runs = mergeRuns(series, ...tracking.map(job => job.done));
 
   const track = useCallback((direction: TrackDirection, from: number) => {
     const at = now.current;
     if (at.jobs === null || at.target === null) return;
     void at.jobs.ask({ kind: 'magic_mask', target: at.target, direction, frame: from });
   }, []);
-  const askFrame = useCallback((at: number) => {
-    track('frame', at);
-    if (now.current.parts) askParts([at, at]);
-  }, [track, askParts]);
+  // The frame alone; its parts, where the mask keeps parts, are asked as it ends (above), as those of any tracking are.
+  const askFrame = useCallback((at: number) => track('frame', at), [track]);
   const stop = useCallback(() => {
     const at = now.current;
     if (at.jobs === null || at.subject === null) return;

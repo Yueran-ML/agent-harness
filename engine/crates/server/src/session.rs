@@ -83,6 +83,10 @@ mod tests;
 mod tracker;
 mod window;
 
+// The loudness of a bus by the offline analysis of the sound, which the AI Audio Assistant sets
+// the main bus by (video spec §15.6).
+pub(crate) use sound::bus_loudness;
+
 /// The version of the engine that `hello` answers with.
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 

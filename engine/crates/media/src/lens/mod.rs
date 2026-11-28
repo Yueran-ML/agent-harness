@@ -425,7 +425,11 @@ mod tests {
         assert!(correction.is_identity());
         for point in [(0.5, 0.5), (300.0, 200.0), (599.5, 17.25)] {
             let lookup = correction.lookup(point).expect("in front");
-            assert_eq!(lookup.at, [point; 3]);
+            // Within the rounding of the units of half the shorter side that a lookup is made in.
+            assert!(
+                lookup.at.iter().all(|&at| close(at, point)),
+                "{lookup:?} of {point:?}"
+            );
             assert_eq!(lookup.gain, [1.0; 3]);
         }
     }

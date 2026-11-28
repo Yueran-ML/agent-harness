@@ -842,8 +842,9 @@ async def test_a_caption_style_is_set_whole_on_the_subtitle_track_shown_and_take
             outline={"width": 0.2},
         )
     )
+    # The style of the plain subtitles that a track is first given, with what is given over it.
     style = {
-        "size": 0.06,
+        "size": 0.05,
         "color": "#ffcc00ff",
         "highlight": "#ffd400ff",
         "x": 0.5,

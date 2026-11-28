@@ -269,17 +269,25 @@ _SOUND_ITEMS: dict[str, dict[str, Any]] = {
 }
 """Each item of the sound by models as a new one is: on, at what changes the sound least."""
 
+_OUTLINE: dict[str, Any] = {"color": "#000000ff", "width": 0.07}
+"""An outline as it is first given: black, a fourteenth of the size of the letters."""
+
+_BOX: dict[str, Any] = {"color": "#000000a6", "padding": 0.3, "radius": 0.2}
+"""A box behind the lines as it is first given: black at 65 %, its corners a little rounded."""
+
 _CAPTION_STYLE: dict[str, Any] = {
-    "size": 0.06,
+    "size": 0.05,
     "color": "#ffffffff",
     "highlight": "#ffd400ff",
+    "outline": _OUTLINE,
     "x": 0.5,
-    "y": 0.88,
+    "y": 0.92,
     "align": "center",
     "animation": "none",
 }
-"""The style that a subtitle track is first given: white letters a sixteenth of the frame high,
-low in its middle, the word being said in yellow."""
+"""The style that a subtitle track is first given, as the Caption Style of the page gives it: the
+subtitles as the engine draws them plain (white letters a twentieth of the frame high, outlined in
+black, low in its middle), the word being said in yellow, and no animation."""
 
 _COLOUR = re.compile(r"#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?")
 """A colour as a tool takes it: ``#rrggbb`` or ``#rrggbbaa``."""
@@ -2291,37 +2299,22 @@ def _style_of(
         style.update(x=round(x, 6), y=round(y, 6))
     if args.outline is not None:
         outline = args.outline
+        colour = None if outline.color is None else _colour(outline.color, "outline color")
         style["outline"] = (
-            None
-            if not outline.on
-            else {
-                "color": "#000000ff",
-                "width": 0.1,
+            {
+                **_OUTLINE,
                 **_object(style.get("outline")),
-                **_given(
-                    color=None
-                    if outline.color is None
-                    else _colour(outline.color, "outline color"),
-                    width=outline.width,
-                ),
+                **_given(color=colour, width=outline.width),
             }
+            if outline.on
+            else None
         )
     if args.background is not None:
         box = args.background
+        colour = None if box.color is None else _colour(box.color, "background color")
+        given = _given(color=colour, padding=box.padding, radius=box.radius)
         style["background"] = (
-            None
-            if not box.on
-            else {
-                "color": "#00000099",
-                "padding": 0.3,
-                "radius": 0.2,
-                **_object(style.get("background")),
-                **_given(
-                    color=None if box.color is None else _colour(box.color, "background color"),
-                    padding=box.padding,
-                    radius=box.radius,
-                ),
-            }
+            {**_BOX, **_object(style.get("background")), **given} if box.on else None
         )
     return {key: value for key, value in style.items() if value is not None}
 

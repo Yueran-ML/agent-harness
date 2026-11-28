@@ -3912,8 +3912,24 @@ async fn history_step(
     method: &str,
     params: Option<&RawValue>,
 ) -> Result<Reply, Reply> {
-    rpc::no_params(method, params)?;
+    #[derive(Default, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Asked {
+        revision: Option<u64>,
+    }
+    let asked: Asked = if params.is_some() {
+        rpc::params(method, r#"{"revision"?: 12}"#, params)?
+    } else {
+        Asked::default()
+    };
     let mut state = engine.state.lock().await;
+    if let Some(expected) = asked
+        .revision
+        .filter(|expected| *expected != state.history.revision())
+    {
+        let fault = stale_revision(expected, state.history.revision());
+        return Ok(engine.finish(state, connection, rpc::error_line(Some(id), &fault)));
+    }
     let step = if method == "history.undo" {
         state.history.undo(kind.as_str())
     } else {

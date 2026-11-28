@@ -226,9 +226,9 @@ function MusicEditor({ bridge, session, revision, project, timeline, clip, onPro
   };
 
   /** Put the version `wanted` in the place of the one applied: the step of that one taken back, then the versions worked out again. */
-  const replace = async (length: number, wanted: number) => {
+  const replace = async (length: number, wanted: number, revision: number) => {
     setSending(true);
-    const undone = await undoLast(bridge, session, words.hint.studio.videoAi, onProblem);
+    const undone = await undoLast(bridge, session, revision, words.hint.studio.videoAi, onProblem);
     if (undone !== null) own.current.add(undone);
     setSending(false);
     if (undone === null) return;
@@ -250,7 +250,7 @@ function MusicEditor({ bridge, session, revision, project, timeline, clip, onPro
         setNote('The project changed after this version was applied, so another version cannot take its place.');
         return;
       }
-      void replace(worked.length, version.number);
+      void replace(worked.length, version.number, was.revision);
       return;
     }
     void applyVersion(worked, version);

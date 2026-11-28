@@ -198,12 +198,12 @@ export function refusalText(failure: unknown, hints: VideoAiHints): string {
 }
 
 /**
- * Take back the latest step (`history.undo`, whoever made it: the caller makes sure that it is its own): the revision that the undo
+ * Take back the latest step only at the revision of the caller's step (`history.undo`): the revision that the undo
  * made, or null where there was nothing to take back or the engine refused, which `onProblem` says.
  */
-export async function undoLast(bridge: AiBridge, session: number, hints: VideoAiHints, onProblem: (problem: string) => void): Promise<number | null> {
+export async function undoLast(bridge: AiBridge, session: number, revision: number, hints: VideoAiHints, onProblem: (problem: string) => void): Promise<number | null> {
   try {
-    const stepped = await callEngine(bridge, 'history.undo', {}, { expectedSession: session });
+    const stepped = await callEngine(bridge, 'history.undo', { revision }, { expectedSession: session });
     return stepped.done === null ? null : stepped.revision;
   } catch (failure) {
     onProblem(refusalText(failure, hints));

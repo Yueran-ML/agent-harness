@@ -230,8 +230,8 @@ Before `hello`, every other request is refused with `-32600`.
 | `sync.cancel` | `{"job": "sync-1"}` | `{}`; the job ends `cancelled`, and nothing is made |
 | `timeline.import` | `{"path": "<file>", "format"?: "otio" \| "otioz" \| "edl" \| "fcpxml", "rate"?: {"num": 25, "den": 1}, "start"?: 90000, "name"?: "Reel 2", "revision"?: n, "cdl"?: "apply", "dry"?: false}` | as `transaction.apply`, and `"timeline": "t3", "notes": [note, ...], "beside": {"offline": [...], "left_out": [...]}, "cdls": [{"clip", "cdl", "applied"}, ...], "cdl_references": [{"clip", "id"}, ...]`; one step to undo (see Exchanging a timeline with other editors) |
 | `transaction.apply` | `{"ops": [op_or_edit, ...], "revision": n, "gesture": {"id": "g1", "end": false}}` (`revision`, `gesture` and `end` optional) | `{"revision": n, "done": [op, ...], "next_id": k, "names": {"$a": "c7", ...}, "clamped": [i, ...]}` |
-| `history.undo` | none | `{"revision": n, "done": [op, ...], "next_id": k}`, or `{"revision": n, "done": null}` if there is nothing to undo |
-| `history.redo` | none | as `history.undo` |
+| `history.undo` | `{"revision"?: n}` (or none) | `{"revision": n, "done": [op, ...], "next_id": k}`, or `{"revision": n, "done": null}` if there is nothing to undo |
+| `history.redo` | `{"revision"?: n}` (or none) | as `history.undo` |
 | `media.import` | `{"paths": ["<file>", ...], "bin": "<bin id>", "rate"?: {"num": 24, "den": 1}, "stills"?: true}` (`bin` optional) | `{"revision": n, "added": ["m3", ...], "next_id": k}`, and `"gaps": [{"media": "m3", "name": "A001_[000001-000240].dng", "missing": 4, "ranges": [[5, 7], [20, 20]]}, ...]` where a sequence of `CinemaDNG` taken in has frames missing (see Camera raw) |
 | `media.inspect` | `{"paths": ["<file>", ...], "rate"?: {"num": 24, "den": 1}, "stills"?: true}` | `{"media": [media, ...]}` (empty ids; no project change) |
 | `media.refresh` | `{"ids": ["m1", ...]}` | `{"revision": n, "refreshed": [{"id": "m1", "changed": {"rotation": 90, "timecode": {"frame": 90000, "drop_frame": false}, "reel": "A001", ...}}], "failed": [{"id": "m2", "reason": "not_found", "message": "..."}]}` |
@@ -577,6 +577,7 @@ Before `hello`, every other request is refused with `-32600`.
     chosen timeline length; the single-packet duration does not limit trims or transitions.
     Insertion without a length or mark out uses five seconds, rounded down to timeline frames.
     Normal video, including a one-frame movie, keeps its source-range limits.
+- An optional `revision` on `history.undo` or `history.redo` is checked under the history lock. A mismatch refuses with `-32001`, `stale_revision`, without ending a gesture or changing history. Feature-specific undo buttons send the revision of their own step.
 - `history.undo` takes back the latest step **whoever made it** (desktop and agent share one
   line of undo); `history.redo` does again the step undone last, with the same ids. A new
   transaction clears what could be redone. 1000 steps are kept, and no more of them than hold

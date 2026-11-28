@@ -108,8 +108,8 @@ export function AudioAssistantDialog({ ctx, onClose, timeline }: AudioAssistantD
     void mix.ask({ kind: 'audio_assistant', timeline, standard });
   };
   const undo = async () => {
-    if (!undoable) return;
-    const revision = await undoLast(ctx.bridge, ctx.session, words.hint.studio.videoAi, problem => ctx.onProblem(problem));
+    if (!undoable || last?.revision === undefined) return;
+    const revision = await undoLast(ctx.bridge, ctx.session, last.revision, words.hint.studio.videoAi, problem => ctx.onProblem(problem));
     if (revision !== null) setUndone(true);
   };
   /** The name of what the mix turned on: the items of the sound by models in their words, the De-Esser and the Ducker in Fairlight's. */

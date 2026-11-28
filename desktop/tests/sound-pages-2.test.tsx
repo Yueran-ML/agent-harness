@@ -237,7 +237,7 @@ describe('the dialog of the AI Audio Assistant', () => {
     expect(button('audio-assistant-undo').disabled).toBe(false);
     fireEvent.click(one('audio-assistant-undo'));
     await settle();
-    expect(calls(call, 'history.undo')).toHaveLength(1);
+    expect(calls(call, 'history.undo')).toEqual([{ revision: 8 }]);
     expect(one('audio-assistant-undone').textContent).toBe('The mix is undone.');
     expect([none('audio-assistant-done'), none('audio-assistant-undo')]).toEqual([true, true]);
   });
@@ -592,7 +592,7 @@ describe('the AI Music Editor of the inspector', () => {
     again({ revision: 9 }, first);
     fireEvent.click(versionButtons()[2]);
     await settle();
-    expect(calls(call, 'history.undo')).toHaveLength(1);
+    expect(calls(call, 'history.undo')).toEqual([{ revision: 9 }]);
     expect(vi.mocked(handle.ask).mock.calls.map(([asked, at]) => ['length' in asked ? asked.length : null, at])).toEqual([[500, 7], [500, 10]]);
     again({ revision: 10 }, [ended('vj2', 'music_edit', MUSIC_JOB, { result: optionsOf(500, 499, 501, 498) })]);
     await settle();

@@ -1018,10 +1018,12 @@ class Fake:
         }
 
     def history_undo(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        self._revision_held(params)
         self.gesture = None
         return self._stepped(asking, self.steps, self.undone, back=True)
 
     def history_redo(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        self._revision_held(params)
         self.gesture = None
         return self._stepped(asking, self.undone, self.steps, back=False)
 

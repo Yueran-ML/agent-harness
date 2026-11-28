@@ -156,12 +156,12 @@ mod raw_readers;
 #[path = "rpc/overview.rs"]
 mod overview;
 
-#[path = "rpc/sync_bin.rs"]
-mod sync_bin;
-#[path = "rpc/render_cache.rs"]
-mod render_cache;
 #[path = "rpc/multicam.rs"]
 mod multicam;
+#[path = "rpc/render_cache.rs"]
+mod render_cache;
+#[path = "rpc/sync_bin.rs"]
+mod sync_bin;
 
 /// How long anything that should happen soon is waited for before the test fails.
 const WAIT: Duration = Duration::from_secs(30);
@@ -5751,3 +5751,48 @@ async fn view_display_says_what_each_view_shows_and_keeps_it_to_sdr() {
 
 #[path = "rpc/fx_processors.rs"]
 mod fx_processors;
+
+#[tokio::test]
+async fn history_steps_bound_to_a_revision_never_undo_or_redo_another_clients_change() {
+    let dir = project_dir();
+    let engine = engine(dir.path(), &["--headless"]).await;
+    let mut desktop = engine.client("desktop").await;
+    let mut agent = engine.client("agent").await;
+    desktop.apply(add_media("own.mp4")).await;
+    agent.apply(add_media("other.mp4")).await;
+    let refused = desktop
+        .error("history.undo", Some(json!({"revision": 1})))
+        .await;
+    assert_eq!(refused["code"], -32001);
+    assert_eq!(
+        refused["data"],
+        json!({"reason": "stale_revision", "expected": 1, "actual": 2})
+    );
+    let unchanged = project(&mut desktop).await;
+    assert_eq!(unchanged["revision"], 2);
+    assert_eq!(unchanged["project"]["media"].as_array().unwrap().len(), 2);
+    let undone = agent
+        .result("history.undo", Some(json!({"revision": 2})))
+        .await;
+    assert_eq!(undone["revision"], 3);
+    assert_eq!(undone["done"], json!([{"op": "remove_media", "id": "m2"}]));
+    let refused = desktop
+        .error("history.redo", Some(json!({"revision": 2})))
+        .await;
+    assert_eq!(
+        refused["data"],
+        json!({"reason": "stale_revision", "expected": 2, "actual": 3})
+    );
+    assert_eq!(project(&mut desktop).await["revision"], 3);
+    let redone = agent
+        .result("history.redo", Some(json!({"revision": 3})))
+        .await;
+    assert_eq!(redone["revision"], 4);
+    assert_eq!(
+        project(&mut desktop).await["project"]["media"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}

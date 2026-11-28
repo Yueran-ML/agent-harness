@@ -4461,6 +4461,95 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
 | `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
 
+### Face Refinement
+
+The effect of the kind `face_refinement` (pp. 3535–3542): the face chosen (`face`,
+`{frame, point}`), the corrections by hand (`corrections`, each `{frame, landmark, at}`, keys where
+`interpolate`), `strength`, the Skin Isolation (`skin`), and the groups `texture`, `color`,
+`side_lighting`, `eye_shadow`, `eyes`, `lips`, `teeth`, `blush`, `forehead`, `cheeks` and `chin`,
+each 0 to 1 unless said, 0 doing nothing; `show_overlay`; and `generation`, raised by tracking
+anew. Out of their ranges, `out_of_range` `face_refinement`.
+
+| method | params | result |
+|---|---|---|
+| `face.detect` | `{"timeline": "t1", "clip": "c1", "frame": 120}` | `{"faces": [{"rect": [x, y, w, h], "score"}, ...]}`: the faces of the clip's picture at the frame (Detect Faces in Frame) |
+
+`face.detect` takes a source frame of the clip's media (as the Color page counts the frames of a
+clip, and as `face.frame` and the corrections name them), one that the clip shows. It finds the
+faces there by BlazeFace (`blazeface_full`) on the whole picture and on 2 × 2 tiles of it, each box
+in shares of the upright picture, the surest first; the page writes the one clicked as `face`
+(`{frame, point}`, a point of its box) with `set_node`. Refused: `-32602` `missing` (a timeline or a
+clip that is not there), `no_media` (a clip that shows no picture of media), `out_of_range` (a frame
+that the clip does not show); `-32001` `model` (`"model": "blazeface_full"`) where it is not
+installed; `-32002` `frame` where the picture cannot be read.
+
+The job `face_track` (`{target, direction, frame}`, lane `cpu`, stage `tracking`) follows the face
+chosen by its mesh of 478 points (Face Mesh, `face_mesh`) over the source frames that the clip
+shows, from `frame`: `target` is `{"grade": {"level": "clip", "timeline", "clip"}, "node"}`, and
+`direction` is `forward`, `reverse`, `both` (forward, then back from `frame`), `one_forward`,
+`one_reverse`, or `frame` (Find in Frame: the face found anew at that frame alone). Where it starts,
+the face is the one that the series holds there, else the one that BlazeFace finds nearest the face
+held beside it, or nearest `face.point`. At each frame after, the mesh is looked for in the square
+made of the mesh before (its box, levelled by the outer corners of the eyes, one and a half times as
+large), and every 10 frames in the box that BlazeFace finds of it; a frame whose mesh finds no face
+keeps the mesh before to look in, and after two such frames running the face is lost and looked for
+by BlazeFace at each frame, nearest where it was last, until it is found again. The meshes are
+smoothed of zero phase (One Euro forward and back: the head's place, turn and size much, the places
+of the points about the head little, so that blinks and the shapes of words are kept; gaps of at
+most two frames filled between their neighbours) and written as the job goes, each frame once when
+30 frames past it are tracked. `forward`, `reverse` and `both` pass over the frames that the series
+holds with a face and go on from the last of them; `one_forward`, `one_reverse` and `frame` make
+their frames again. A job cancelled keeps what it made. It commits nothing; its result is
+`{"done": [[first, last], ...], "lost": [[first, last], ...]}`: the runs that the series holds, and
+the frames of this job where no face was found. It fails with `job_fields` (a target that is not a
+node of a clip's grade), `stale` (its timeline, clip or node is not there, or the node has no Face
+Refinement), `no_media` (the clip shows no picture of media, or has a composition of its own, whose
+grade's effects have no planes), `out_of_range` (a `frame` that the clip does not show), `no_face`
+(no face is chosen yet, or none is found where it starts: `result: {"frame"}`) and `model`
+(`face_mesh` or `blazeface_full` not installed).
+
+The series `face` holds of each source frame `u8` presence × 255 (0 where the face was not found),
+then x, y (shares of the upright picture) and z (shares of its height) of each point as `f32` LE;
+its settings are the models with their versions, the device of the mesh, the size of the pictures
+read (960 on their long side), the version of the smoothing, `face` and `generation`.
+
+The corrections by hand are laid over the track at a frame: a correction holds at its frame; with
+`interpolate`, a landmark between two of its corrections goes from one to the other by frame. A
+frame where the track found no face has a mesh only where the corrections place every landmark.
+
+The planes of the node at a frame (long side 1024, of 8 bits) are made of that mesh. Two regions
+that never meet share a channel, 128 where neither is, down to 0 where the first is whole and up to
+255 where the second is:
+
+| plane | R | G | B | A |
+|---|---|---|---|---|
+| `face_regions` | the face's region (the oval of the mesh as Region Size makes it, 0.7 to 1.5 times as large, its edge 2 % to 32 % of the face's height by Region Softness) | the eyes | the lips (−), under the eyes (+) | the opening of the mouth (−), the upper eyelids (+) |
+| `face_detail` | the forehead (−), the nose (+) | the cheeks | the chin (−), the blush (+) | across the face, from the line down its nose (±2 half widths of the face) |
+
+The regions of the features are feathered by 2 % of the face's height. A frame with no mesh has no
+planes, in a preview as in an export (a track is made only when asked), and the node does nothing
+there.
+
+The node keys the skin by Skin Isolation: the internal skin model takes the pixels whose luma, tint
+and warmth lie within the Shadow, Tint and Temp Ranges (each 0 to 1 over the span of people's
+skins), of the picture made smoother by `denoise`, its gaps closed by `refine`; `input_alpha` and
+`none` key every pixel (with `input_alpha`, the node's key input then keys it as it keys any
+correction of the node); `limit_to_face` keeps it within the face's region, `flat_only` leaves out
+the nose and the sockets of the eyes, `exclude_mouth` the lips and the teeth. Then, within the
+skin: `texture` (`amount` and `smoothing` towards a blur of 2 to 10 pixels at 1080 lines by
+`scale`; `detail` puts back the detail finer than 0.6 to 3 pixels by `detail size`), `color` (lift,
+gamma, gain, saturation) and `side_lighting` (the side of the angle's sign lit and the other
+darkened by `amount` × `angle`, across the line down the nose, softened by `softness`); and within
+their regions: `eye_shadow` (the upper lids, then under the eyes, darkened and made more vivid),
+`eyes` (sharpening of the eyes and lashes, the whites brightened, the sockets lit, the bags smoothed
+and lifted), `lips` (hue, saturation, gamma), `teeth` (whitening, gamma), and `blush`, `forehead`,
+`cheeks`, `chin` (hue, saturation, of the skin of each). A hue is a share of a whole turn; a
+saturation makes the colour more vivid. `strength` mixes the node's input with what it makes;
+`skin.show_mask` shows the skin keyed in grey, and `show_overlay` the outlines of the face's region,
+the eyes, the lips and the upper lids (green, blue while `interpolate` is on), each in place of the
+node's other corrections. The effect keys nothing of its node; one that changes nothing (no face
+chosen, no strength, every group at 0, nothing shown) adds nothing to it.
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the

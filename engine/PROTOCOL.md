@@ -221,7 +221,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `project.summary` | none | `{"revision": n, "counts": {"timelines", "tracks": {"video", "audio", "subtitle"}, "clips", "cues", "media", "bins", "markers", "groups"}, "timelines": [{"id", "name", "rate", "width", "height", "frames", "start_timecode"?, "markers", "multicam"?: {"bin", "angles": [names]}, "tracks": [{"id", "kind", "name", "clips" \| "cues", "from"?, "to"?, "enabled"?: false, "locked"?: true}, ...]}, ...], "bins": [{"id", "name", "parent", "media", "bins"}, ...], "media_outside_bins": n}` (see below) |
 | `timeline.clips` | `{"timeline": "t1", "track"?: "V1", "range"?: {"from": 0, "to": 250}, "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "clips": [clip_or_cue, ...]}`: a page of the clips and the cues of one timeline, each as the project writes it, with its `"track"` (see below) |
 | `timeline.sync_bin` | `{"timeline": "t1", "at": 120, "limit"?: 100}` | `{"revision": n, "reference": {"track", "clip", "media", "timecode": {"frame", "nominal"}} \| null, "why"?: "nothing_at" \| "no_timecode", "of"?, "total": k, "media": [{"media", "name", "frame", "at": {"ticks", "scale"}, "camera"?, "angle"?, "current"?: true}, ...]}`: what the Sync Bin shows at frame `at` (see below) |
-| `media.list` | none, or `{"bin"?: "b1" \| "root", "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "media": [media, ...]}`: a page of the media of the project, each as the project writes it (see below) |
+| `media.list` | none, or `{"bin"?: "b1" \| "root", "search"?: "text", "smart_bin"?: "f1", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "media": [media, ...]}`: a page of the media of the project, each as the project writes it (see below) |
 | `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>"}, "flatten"?: false}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
 | `multicam.create` | `{"media": ["m1", "m2"], "sync": "timecode" \| "in" \| "out" \| "sound", "name"?: "Multicam 1", "bin"?: "b1", "angle_names"?: "sequential" \| "angle" \| "camera" \| "name", "same_camera"?: {"reel", "camera", "folder"}, "revision"?: n}` | as `transaction.apply`, and `"timeline": "t3", "unsynced": [{"media", "reason"}, ...], "alignments": [{"media", "offset": {"ticks", "scale"}, "confidence"}, ...]`: a multicam clip of the media, each an angle of its own in the order given, laid on one clock by their timecode (or the time reference of sound alone), their marks in or out; one step to undo (see Making a multicam clip). By `sound`, `{"job": "sync-1"}` at once, then `sync.analysis`, whose `done` holds the same (see Sync by sound as a job) |
 | `multicam.viewer` | `{"on": true, "side"?: 2, "page"?: 0, "large"?: false}` | `{"monitor": "timeline", "multicam": {...} \| null}`: the Multicam Viewer, the angles of the multicam clip under the playhead of the timeline monitor as a grid of `side` × `side` cells in the view of the source monitor, the page `page` of them; `{"on": false}` gives the view back to the source monitor. `side` is 1, 2 or 3, or 4 where `large` is true (`-32602` `reason: side`); a headless engine answers `-32601`. The answer is `multicam` of the state of the timeline monitor (see The Multicam Viewer) |
@@ -430,10 +430,14 @@ Before `hello`, every other request is refused with `-32600`.
     it, and `"track"`, the id of its track.
   - `media.list` answers the media of the project in its order: `bin` leaves the media
     directly in that bin, `"root"` the media in no bin; `search` those whose name or path holds
-    it, as above; `offset`, `limit` and `total` as above.
+    it, as above; `smart_bin` the members of a smart bin or of an automatic collection, as
+    `smart_bins.members` tells them (see Smart bins, sound classes and beats); `offset`, `limit`
+    and `total` as above.
   - A timeline, a track or a bin that is not there is `-32602`, with `data`
     `{"reason": "missing", "timeline": "..."}`, `{"reason": "missing", "timeline": "...",
-    "track": "..."}` or `{"reason": "missing", "bin": "..."}`; a `range` that cannot be, a
+    "track": "..."}`, `{"reason": "missing", "bin": "..."}` or `{"reason": "missing",
+    "smart_bin": "..."}` (a smart bin, or an automatic collection, that the project does not
+    hold now); a `range` that cannot be, a
     `search` of nothing, an `offset` or a `limit` below 0 and unknown params are `-32602` too.
 - `timeline.sync_bin` answers what the Sync Bin of the Cut page shows (Reference Manual 20,
   pp. 572–575): the media of the pool in sync by their source timecode with the clip under the
@@ -5459,41 +5463,92 @@ The library stays in the pixel store while a step names it, so that an undo brin
 
 ### Smart bins, sound classes and beats
 
-A **smart bin** (`ai.smart_bins`, p. 115) is `{id, name, all?, rules}`: the media of the pool that
-its rules take, every rule (Match All, where `all` is left out) or any (`all: false`). A rule is
-`{field, test, value}`: `field` one of `name`, `camera`, `angle`, `scene`, `shot`, `take`, `people`,
-`sound_category`, `sound_label`, `transcript`, `codec`, `rate` (frames a second), `duration`
-(seconds), `width`, `height` and `kind` (`video`, `audio` or `still`); `test` one of `is`, `is_not`,
-`contains`, `excludes`, `starts_with`, `above` and `below`; `value` 0 to 200 characters, text
-compared whatever its case and numbers read from it. A rule of `transcript` reads the text of the
-media's transcript; media without one fails it. The **automatic** collections (Automatic Smart
-Bins, `ai.auto_bins`, p. 414) are made, not stored: one of each named person (`people`), and one of
-each sound category and of each sound label held (`sound`). Of 1 to 32 rules, a name of 1 to 100
-characters; out of them, `out_of_range` `smart_bin`.
-
 | method | params | result |
 |---|---|---|
 | `smart_bins.members` | none, or `{}` | `{"bins": [{"id", "media": [ids]}, ...], "auto": [{"id": "people:<id>" \| "sound:<category>" \| "sound_label:<label>", "name", "media": [ids]}, ...]}`: the media that each smart bin and each automatic collection takes |
 | `media.beats` | `{"media": "m1"}` | `{"beats_us", "downbeats", "bpm", "meter"}`: the beats of media as their analysis holds them |
 
-`media.list` takes `smart_bin` too (the id of a smart bin), and answers the media that it takes.
+Smart bins are worked out by the engine whenever they are asked for, and never stored; the class
+of the sound of media and its beats are found by the jobs `classify_sound` and `beats`, which run
+on the processor's lane, are never the engine's own and make no series (`video.series` of them
+answers `{"series": []}`), and commit what they found as `set_media_ai`, one step.
 
-**Audio Classification** (p. 413): the job `classify_sound {media}` hears each media at 16 kHz in
-one channel by YAMNet, a score of each of AudioSet's classes every 0.48 s, the silent windows
-(below −60 dBFS) apart: `silence` where nine tenths of the windows are silent; else, of the
-others, `dialogue` where speech is the top class in two fifths of them, `music` where music is,
-else `effect`; none heard at all `uncategorized`; its labels the five classes of the highest mean
-scores of 0.1 or more, by their names. Without YAMNet only `silence` or `uncategorized` is told
-(`level/1`). It commits `set_media_ai {sound}` of each media, one step (which can be undone, where
-Resolve's cannot). Clear Classification is `set_media_ai {sound: null}`, and a class set by hand
-`set_media_ai {sound: {category, labels, model: "manual"}}`.
+- **`smart_bins.members`** (no params) answers `{"bins": [{"id", "media"}, ...], "auto": [{"id",
+  "name", "media"}, ...]}`, each `media` the ids of media in the order of the project: every
+  smart bin of `ai.smart_bins`, in its order, with the media that falls in it; then the
+  automatic collections that `ai.auto_bins` turns on: one for each named person
+  (`people:<id>`, named by the person, told even where no media names the person), then one
+  for each category of sound that some media holds (`sound:<category>`, named `Dialogue`,
+  `Effect`, `Music`, `Silence` and `Uncategorized`, in that order), then one for each label of
+  sound that some media holds (`sound_label:<label>`, named by the label, in the order of the
+  labels' bytes). A rule of `transcript` is given the text of the media's transcript: its words
+  that are not struck out, joined as the Transcription window shows them, without its
+  silences; media whose transcript is not in the pixel store has none.
+- **A rule** reads of media, by its `field`: one text of `name`, of the slate's `camera`,
+  `angle`, `scene`, `shot` and `take`, of `codec` (its picture's, else its sound's), of `kind`
+  (`video` for a picture that moves, `audio` for sound alone, `still`) and of `sound_category`
+  (as the project writes it, `dialogue`), each empty where it is not set; a text for each of
+  `people` (the names of the named people seen in it) and `sound_label` (the labels of its
+  sound); the text of its transcript (`transcript`); a number of `rate` (frames a second of a
+  picture that moves), `duration` (seconds), `width` and `height` (pixels of the picture held
+  upright, turned by its rotation). Media that has no transcript, or no such number (the rate of
+  sound alone or of a still, the width of sound alone), fails a rule of it whatever its test.
+  The `value` is taken without the white space at its ends, and text is compared without case.
+  Of texts, `is`, `contains` and `starts_with` hold where one of them is the value, holds it or
+  begins with it, `is_not` and `excludes` where none is or holds it, and `above` and `below`
+  where one of them is a number above or below the value. Of a number, `is`, `is_not`, `above`
+  and `below` compare it with the value as numbers, two less than 0.005 apart being one (a rate
+  of 24000/1001 is 23.976 and 23.98, not 24), and `contains`, `excludes` and `starts_with` test
+  it as it is shown, with at most three decimals (`23.976`, `10`). A value that is not a number
+  fails `above` and `below`, and every test of a number but those of its text.
+- **`media.list`** takes `smart_bin`, the id of a smart bin or of an automatic collection as
+  `smart_bins.members` tells them: only its members are listed. One that the project does not
+  hold now is `-32602`, `{"reason": "missing", "smart_bin": id}`.
+- **`classify_sound {media: [ids]}`** reads the sound of each media at 16 kHz, the mean of its
+  channels, in the windows of YAMNet (0.975 s every 0.48 s, a last one of what no window held,
+  filled with silence). A window whose RMS is below −60 dBFS is silent and is not given to the
+  model. Media is `silence` where at least 90 % of its windows are silent; else, of its other
+  windows, `dialogue` where speech is YAMNet's top class in at least 40 %, else `music` where
+  music is, else `effect`; media of no window (no sound) is `uncategorized`. Its `labels`, of
+  `dialogue`, `music` and `effect` only, are the names (of `yamnet_class_map.csv`) of the five
+  highest mean scores of at least 0.1 over the windows that are not silent, highest first.
+  Without YAMNet, only `silence` or `uncategorized` is told, `model: "level/1"`; with it,
+  `model: "yamnet/1"`. Media whose class is `model: "manual"` (set by hand) keeps it as it is:
+  Clear Classification (`set_media_ai {sound: null}`) takes it away first. The job commits
+  `set_media_ai {sound}` of each media whose class changed, once each media is still the file
+  and of the class that the job read (else it fails `stale`), and answers `{"classes":
+  {"<media>": "<category>", ...}, "unread"?: [ids]}`: media whose sound cannot be read (a file
+  that is offline) is passed over, its class kept, and named in `unread`. Its stages are
+  `reading_sound` (without YAMNet) or `running_model`, then `writing`. It fails with
+  `job_fields` where it names no media, `no_media` (`result: {"media"}`) where it names media
+  that the project does not hold, `failed` where the sound of none of its media can be read,
+  `model` (`result: {"model": "yamnet"}`) where the class map cannot be read or YAMNet fails,
+  and `cancelled`.
+- **`beats {media}`** reads the sound at 22 050 Hz, the mean of its channels. Where Beat This is
+  installed, its spectrogram, logits and peaks are made of parts of ten minutes that share twenty
+  seconds, a beat that two parts find kept of the part whose middle is nearer, `model:
+  "beat_this/1"`. Else the DSP finds them, `model: "dsp/1"`, with no downbeats: the spectral flux
+  of 40 mel bands of 30 Hz to 8 kHz in decibels (frames of 1024 samples every 128), high-passed
+  at 0.4 Hz, smoothed and divided by its deviation; the tempo by its autocorrelation over 30 to
+  300 beats a minute, weighted by a log-normal prior at 120 (one octave of deviation); the beats
+  by Ellis's dynamic programme (tightness 100), the weak ones at either end taken away and each
+  moved to the middle of its onset. `bpm` is 60 over the median interval, each measured over
+  eight beats (all of them where there are fewer), held within 20 to 300; `meter` the median
+  count of beats from one downbeat to the next where it is 3 or 4, else 0. The job puts the
+  `Beats` analysis in the pixel store, commits `set_media_ai {beats}` once the media is still the
+  file that it read, and answers `{"bpm", "meter", "beats": n}`. Its stages are
+  `reading_sound`, `running_model` (Beat This) and `writing`. It fails with `no_beats`
+  (`result: {"media"}`) where the media has no sound or no beats are found in it, `no_media`,
+  `failed`, `model` (`result: {"model": "beat_this"}`) where the filter bank is not 513 × 128
+  floats or Beat This fails, and `cancelled`.
+- **`media.beats {media}`** answers `{"beats_us": [...], "downbeats": [...], "bpm", "meter"}`:
+  the times of the `Beats` analysis that the media's `ai.beats` names (media time, in
+  microseconds, in order), its downbeats (indices into `beats_us`), and the tempo and the meter
+  that `ai.beats` holds. It is `-32602` `missing` (`media`) of media that the project does not
+  hold, `-32602` `no_beats` (`media`) of media of no beats, and `-32002` `beats` (`digest`)
+  where the analysis is not in the pixel store, or is not of beats of version 1.
 
-**Beats** (the Beat Detector): the job `beats {media}` finds the beats and the downbeats of the
-media by Beat This (at 22050 Hz, its channels mixed), or by its own means where the model is not
-installed (the onset of the sound's spectrum, the tempo by autocorrelation, a dynamic programme;
-no downbeats); `bpm` is 60 over the median interval, `meter` the median beats of a bar (3 or 4,
-else 0). It commits the analysis and `set_media_ai {beats}`; a media in which none is found fails
-with `no_beats`. The analysis of the beats is:
+The analysis of the beats is:
 
 ```
 {"version": 1, "kind": "beats", "media": "<identity digest>", "beats_us": [times], "downbeats": [places in beats_us]}

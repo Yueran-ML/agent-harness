@@ -9,7 +9,7 @@
 //! the state is let go: nothing of it is copied, and only the rows of a page are written as
 //! JSON. Nothing of the project changes.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use columbina_model::project::{Media, Project, Timeline, Track, TrackKind};
 use columbina_model::Shared;
@@ -55,6 +55,8 @@ struct Frames {
 struct Listed {
     bin: Option<String>,
     search: Option<String>,
+    /// A smart bin, or an automatic collection, whose members alone are listed.
+    smart_bin: Option<String>,
     #[serde(default)]
     offset: usize,
     limit: Option<usize>,
@@ -378,8 +380,14 @@ fn clips(revision: u64, project: &Project, asked: &Clips) -> Result<Value, Fault
 }
 
 /// `media.list`: the media of the project that is asked for, in the order of the project.
-/// `bin` leaves the media directly in that bin, `root` the media in none.
-fn media(revision: u64, project: &Project, asked: &Listed) -> Result<Value, Fault> {
+/// `bin` leaves the media directly in that bin, `root` the media in none; `members`, where a
+/// smart bin is asked for, the media that it holds.
+fn media(
+    revision: u64,
+    project: &Project,
+    asked: &Listed,
+    members: Option<&BTreeSet<String>>,
+) -> Result<Value, Fault> {
     let bin = asked.bin.as_deref();
     if let Some(bin) = bin.filter(|bin| *bin != "root") {
         if !project.bins.iter().any(|found| found.id == bin) {
@@ -394,6 +402,7 @@ fn media(revision: u64, project: &Project, asked: &Listed) -> Result<Value, Faul
         .media
         .iter()
         .filter(|item| bin.is_none_or(|bin| item.bin.as_deref().unwrap_or("root") == bin))
+        .filter(|item| members.is_none_or(|members| members.contains(&item.id)))
         .filter(|item| {
             holds(
                 needle.as_deref(),
@@ -431,13 +440,22 @@ pub(super) async fn call(
             clips(revision, &project, &asked)?
         }
         _ => {
-            let takes = r#"{"bin"?: "b1" or "root", "search"?: "text", "offset"?: 0, "limit"?: 200} (optional)"#;
+            let takes = r#"{"bin"?: "b1" or "root", "search"?: "text", "smart_bin"?: "f1", "offset"?: 0, "limit"?: 200} (optional)"#;
             let asked: Listed = if params.is_some_and(|params| params.get().trim() != "null") {
                 rpc::params(method, takes, params)?
             } else {
                 Listed::default()
             };
-            media(revision, &project, &asked)?
+            // The members of a smart bin are worked out by the engine (video spec §13.3), on a
+            // thread of their own: its rules may read the transcripts of media.
+            let members = if let Some(bin) = &asked.smart_bin {
+                let pixels = std::sync::Arc::clone(engine.pixels());
+                let project = std::sync::Arc::clone(&project);
+                Some(crate::video_ai::edit::bins::members_of(project, pixels, bin.clone()).await?)
+            } else {
+                None
+            };
+            media(revision, &project, &asked, members.as_ref())?
         }
     };
     Ok(match connection.queue(rpc::result_line(id, &answer)) {
@@ -493,5 +511,33 @@ mod tests {
             rows[0]["tracks"].as_array().unwrap().len(),
             project.timelines[0].tracks.len()
         );
+    }
+
+    #[test]
+    fn a_list_of_the_media_of_a_smart_bin_holds_its_members_alone_in_the_order_of_the_project() {
+        let mut project = Project::sample();
+        let mut other = (*project.media[0]).clone();
+        other.id = "m2".to_owned();
+        project.media.push(Shared::new(other.clone()));
+        other.id = "m3".to_owned();
+        project.media.push(Shared::new(other));
+        let asked = Listed {
+            smart_bin: Some("f1".to_owned()),
+            ..Listed::default()
+        };
+        let members: BTreeSet<String> = ["m3".to_owned(), "m1".to_owned()].into();
+        let told = media(4, &project, &asked, Some(&members)).unwrap();
+        let ids: Vec<&str> = told["media"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|one| one["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["m1", "m3"]);
+        assert_eq!(told["total"], 2);
+        let none = media(4, &project, &asked, Some(&BTreeSet::new())).unwrap();
+        assert_eq!(none["total"], 0);
+        let all = media(4, &project, &Listed::default(), None).unwrap();
+        assert_eq!(all["total"], 3);
     }
 }

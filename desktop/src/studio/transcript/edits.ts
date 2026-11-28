@@ -87,15 +87,22 @@ export function markerOp(timeline: Timeline, at: number, length: number): Op | n
 }
 
 /**
- * Of the media that `scene.add_to_pool` made of the cuts at the first and the after-last frame of a subclip (spec §13.1: a media of
- * each shot, in the order of the shots, the first shot from frame 0), the one that is the subclip, and the others, which are the
- * shots before and after it. The shots begin at frame 0 and at each cut within the media: the subclip's is the second where it does
- * not begin at frame 0, else the first; where the engine made one alone (the media whole, or an engine that makes only the shot
- * between the two cuts), that one.
+ * The cuts that `scene.add_to_pool` is asked for a subclip of the frames `from` to before `to` of media of `count` frames: the shots
+ * run from frame 0 to each cut and on to the end (spec §13.1), and a cut at frame 0 or at or past the end is refused (`out_of_range`
+ * `cuts`), so a subclip that begins at the first frame, or ends at the last, has no cut there.
  */
-export function subclipOf(added: readonly string[], from: number): { kept: string | null; others: string[] } {
+export function subclipCuts(span: { from: number; to: number }, count: number): number[] {
+  return [span.from, span.to].filter((cut, at, all) => cut > 0 && cut < count && all.indexOf(cut) === at);
+}
+
+/**
+ * Of the media that `scene.add_to_pool` made of a subclip's cuts (a media of each shot, in the order of the shots, the first from
+ * frame 0), the one that is the subclip, and the others, which are the shots before and after it: the second where a cut was asked at
+ * its first frame (`cutBefore`), else the first; where the engine made one alone, that one.
+ */
+export function subclipOf(added: readonly string[], cutBefore: boolean): { kept: string | null; others: string[] } {
   if (added.length <= 1) return { kept: added[0] ?? null, others: [] };
-  const at = from > 0 ? 1 : 0;
+  const at = cutBefore ? 1 : 0;
   return { kept: added[at] ?? null, others: added.filter((_, place) => place !== at) };
 }
 

@@ -17,12 +17,12 @@ import { clipOf } from '../timeline/markers';
 import type { Transcript, TranscriptChange } from '../videoAiModel';
 import { ClipsPanel } from './ClipsPanel';
 import {
-  addSpeakerOp, markerOp, marksOp, pasteEdits, pieceOf, placementEdits, renameSpeakerOp, speakerDetectionOp, subclipOf, subclipOps, type Piece,
-  type Placement,
+  addSpeakerOp, markerOp, marksOp, pasteEdits, pieceOf, placementEdits, renameSpeakerOp, speakerDetectionOp, subclipCuts, subclipOf, subclipOps,
+  type Piece, type Placement,
 } from './edits';
 import { transcriptMarks } from './marks';
 import {
-  allOf, assigning, baseName, clampRange, clipRuns, deleting, found, frameOfWord, hasMovingPicture, isTimelineSubject, keptRuns, mediaClock,
+  allOf, assigning, baseName, clampRange, clipRuns, deleting, found, frameCount, frameOfWord, hasMovingPicture, isTimelineSubject, keptRuns, mediaClock,
   mediaMarks, mediaRows, mediaSpan, mediaWords, newSpeakerId, paragraphOf, paragraphPauseFrames, PARAGRAPH_PAUSE_US, placesOf, rangeOf,
   rowTimecode, runsOf, selectionOf, sentenceOf, silencesOf, speakerDetectionOf, speakerLabel, speakersOf, subtitleBreaksOf, textEditWords, textOf,
   timelineRows, timelineWords, transcriptDigest, usOfFrame, wordAt,
@@ -44,6 +44,8 @@ import {
 import { pageLanguage, useTranscriptWords } from './words';
 import './transcript.css';
 
+/** What the window is opened on (`ai/windows.tsx` reads it from what `openTranscript` gives): media chosen in the pool, or a timeline. */
+export type { TranscriptSubject } from './model';
 /** What the window is given (spec §17.1): the context of the AI features, how it is put away, and what it is of. */
 export type TranscriptWindowProps = AiWindowProps & { subject: TranscriptSubject };
 
@@ -525,9 +527,10 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
     const { media, rate } = view;
     if (media === null || rate === null || chosen === null) return;
     const span = mediaSpan(view.words, chosen, rate);
+    const cuts = subclipCuts(span, frameCount(media, rate));
     enqueue(async (revision) => {
-      const made = await addShots(bridge, session, media.id, [span.from, span.to], revision);
-      const { kept, others } = subclipOf(made.added, span.from);
+      const made = await addShots(bridge, session, media.id, cuts, revision);
+      const { kept, others } = subclipOf(made.added, cuts[0] === span.from);
       if (kept === null) {
         setProblem(hints['The subclip could not be made.']);
         return made.revision;
@@ -653,7 +656,8 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
   };
   const subjectName = view.mode === 'timeline' ? view.timeline?.name ?? '' : view.media?.name ?? '';
 
-  return <section className="transcript" aria-label={labels.Transcription} data-mode={view.mode} data-test="transcript-window">
+  return <section className="transcript" aria-label={labels.Transcription} data-mode={view.mode} data-test="transcript-window"
+    data-media={ofMedia ? chosenIds.join(' ') : undefined} data-timeline={subjectTimeline ?? undefined}>
     <header className="transcript-head">
       <h2 className="transcript-title">{view.mode === 'timeline' ? labels['Timeline Transcription'] : labels.Transcription}</h2>
       <span className="transcript-subject" title={subjectName} data-test="transcript-subject">{subjectName}</span>

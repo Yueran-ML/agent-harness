@@ -337,9 +337,12 @@ function searchRuns(words: readonly SearchWord[]): SearchRun[] {
   return runs;
 }
 
-/** Whether `find` is the text of `text` from `at`. */
+/** Whether two characters read alike, the case of their letters aside: the same character, or of the same lower case. */
+const sameLetter = (a: string | undefined, b: string): boolean => a !== undefined && (a === b || a.toLowerCase() === b.toLowerCase());
+
+/** Whether the text of `text` from `at` reads as `find`, the case of its letters aside. */
 function matchesAt(text: readonly string[], find: readonly string[], at: number): boolean {
-  for (let each = 0; each < find.length; each++) if (text[at + each] !== find[each]) return false;
+  for (let each = 0; each < find.length; each++) if (!sameLetter(text[at + each], find[each])) return false;
   return true;
 }
 
@@ -380,8 +383,9 @@ function wordOfCharacter(spans: readonly (readonly [number, number])[], position
 
 /**
  * Where `find` is in the words, as runs of the words that it touches, in order: in the text shown of the words that are neither deleted
- * nor silences, never across one of them (nor across clips, in a timeline), its ends as typed taken without their white space, its
- * case as given; two finds that touch one word are one. So what Search finds is what Replace changes (`TranscriptChange::Replace`).
+ * nor silences, never across one of them (nor across clips, in a timeline), its ends as typed taken without their white space, the
+ * case of its letters aside; two finds that touch one word are one. So what Search finds is what Replace changes
+ * (`TranscriptChange::Replace`, which writes its new text in the case given).
  */
 export function found(words: readonly SearchWord[], find: string, mode: SearchMode): Range[] {
   const wanted = Array.from(find.trim());
@@ -571,6 +575,18 @@ export function speakerDetectionOf(project: Project | null): boolean {
 export function hasMovingPicture(media: Media): boolean {
   const video = media.facts.video;
   return video !== undefined && video !== null && video.still !== true;
+}
+
+/**
+ * How many frames of `rate` media has, as the engine counts them (`span::media_frame` of its last tick, and one): the frames that
+ * begin before its end.
+ */
+export function frameCount(media: Media, rate: Rate): number {
+  const { ticks, scale } = media.facts.duration;
+  if (!(ticks > 0) || !(scale > 0) || !(rate.num > 0) || !(rate.den > 0)) return 0;
+  const over = BigInt(Math.round(ticks)) * BigInt(rate.num);
+  const under = BigInt(scale) * BigInt(rate.den);
+  return Number((over + under - 1n) / under);
 }
 
 /** What Export Subtitles breaks the words by (p. 862): Max Characters per Line, Lines and Gap Between Subtitles in frames. */

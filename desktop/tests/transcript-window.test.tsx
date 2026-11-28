@@ -13,11 +13,11 @@ import { act, cleanup, configure, fireEvent, render, screen } from '@testing-lib
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiContext } from '../src/studio/ai/context';
 import type { Clip, ClipTrack, EngineEvent, Media, Project } from '../src/studio/engine';
-import { subclipOf, subclipOps } from '../src/studio/transcript/edits';
+import { subclipCuts, subclipOf, subclipOps } from '../src/studio/transcript/edits';
 import { transcriptMarks } from '../src/studio/transcript/marks';
 import {
-  found, frameOfWord, mediaMarks, mediaRows, mediaSpan, mediaWords, paragraphOf, PARAGRAPH_PAUSE_US, runsOf, textEditWords, timelineRows,
-  timelineWords, type Shown,
+  found, frameCount, frameOfWord, mediaMarks, mediaRows, mediaSpan, mediaWords, paragraphOf, PARAGRAPH_PAUSE_US, runsOf, textEditWords,
+  timelineRows, timelineWords, type Shown,
 } from '../src/studio/transcript/model';
 import { TranscriptWindow } from '../src/studio/transcript/TranscriptWindow';
 import { transcribingOf } from '../src/studio/transcript/useTranscript';
@@ -371,12 +371,12 @@ describe('the rules of the window', () => {
     expect(timelineRows(listed, [{ clip: 'c2', at: 100 }]).map(row => row.kind)).toEqual(['words', 'words', 'pending']);
   });
 
-  it('find what the engine replaces: never across a deleted word or a silence, as a full word beside punctuation, in the case typed', () => {
+  it('find what the engine replaces: never across a deleted word or a silence, as a full word beside punctuation, whatever the case', () => {
     const listed = shown(['big', 'red', 'fox.']);
     expect(found(listed, 'red fox', 'contains')).toEqual([{ first: 1, last: 2 }]);
     expect(found(listed, 'fox', 'word')).toEqual([{ first: 2, last: 2 }]);
     expect(found(listed, 'fo', 'word')).toEqual([]);
-    expect(found(listed, 'Red', 'contains')).toEqual([]);
+    expect(found(listed, 'RED', 'contains')).toEqual([{ first: 1, last: 1 }]);
     expect(found(listed, '  red ', 'contains')).toEqual([{ first: 1, last: 1 }]);
     const struck = listed.map((each, at) => (at === 1 ? { ...each, deleted: true } : each));
     expect(found(struck, 'big red', 'contains')).toEqual([]);
@@ -417,12 +417,26 @@ describe('the rules of the window', () => {
     expect(textEditWords(played, [0, 1, 3])).toEqual([{ clip: 'c1', first: 0, last: 1 }, { clip: 'c1', first: 3, last: 3 }]);
   });
 
+  it('cut a subclip only within its media, as the engine refuses a cut at the first frame or at the end', () => {
+    expect(subclipCuts({ from: 10, to: 20 }, 100)).toEqual([10, 20]);
+    expect(subclipCuts({ from: 0, to: 20 }, 100)).toEqual([20]);
+    expect(subclipCuts({ from: 10, to: 100 }, 100)).toEqual([10]);
+    expect(subclipCuts({ from: 0, to: 100 }, 100)).toEqual([]);
+  });
+
+  it('count the frames of media as the engine does: those that begin before its end', () => {
+    const rate = { num: 25, den: 1 };
+    expect(frameCount(talk, rate)).toBe(100_000);
+    expect(frameCount({ ...talk, facts: { ...talk.facts, duration: { ticks: 41, scale: 1000 } } }, rate)).toBe(2);
+    expect(frameCount({ ...talk, facts: { ...talk.facts, duration: { ticks: 40, scale: 1000 } } }, rate)).toBe(1);
+  });
+
   it('keep of the shots made the one that begins at the subclip, and name it', () => {
-    expect(subclipOf(['m7', 'm8', 'm9'], 10)).toEqual({ kept: 'm8', others: ['m7', 'm9'] });
-    expect(subclipOf(['m7', 'm8'], 0)).toEqual({ kept: 'm7', others: ['m8'] });
-    expect(subclipOf(['m7', 'm8'], 10)).toEqual({ kept: 'm8', others: ['m7'] });
-    expect(subclipOf(['m7'], 10)).toEqual({ kept: 'm7', others: [] });
-    expect(subclipOf([], 10)).toEqual({ kept: null, others: [] });
+    expect(subclipOf(['m7', 'm8', 'm9'], true)).toEqual({ kept: 'm8', others: ['m7', 'm9'] });
+    expect(subclipOf(['m7', 'm8'], false)).toEqual({ kept: 'm7', others: ['m8'] });
+    expect(subclipOf(['m7', 'm8'], true)).toEqual({ kept: 'm8', others: ['m7'] });
+    expect(subclipOf(['m7'], true)).toEqual({ kept: 'm7', others: [] });
+    expect(subclipOf([], true)).toEqual({ kept: null, others: [] });
     expect(subclipOps('m8', ['m7'], ' World ')).toEqual([{ op: 'remove_media', id: 'm7' }, { op: 'set_media', id: 'm8', name: 'World' }]);
   });
 

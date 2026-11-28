@@ -153,7 +153,7 @@ fn intelli(job: &Job, frames: &[Luma], fake: &mut Fake) -> (TrackData, Report) {
         job,
         &mut data,
         &mut |f| usize::try_from(f).ok().and_then(|i| frames.get(i)).cloned(),
-        &mut |frame, points| fake.coarse(frame, points),
+        &mut |frame: i64, points: &[[f64; 2]]| fake.coarse(frame, points),
         &AtomicBool::new(false),
         &mut |_: i64, _: &Step, _: &TrackData| {},
     )
@@ -294,7 +294,7 @@ fn intellitrack_needs_a_crosshair_within_the_frame() {
         &outside,
         &mut data,
         &mut |f| usize::try_from(f).ok().and_then(|i| frames.get(i)).cloned(),
-        &mut |_, _| None,
+        &mut |_: i64, _: &[[f64; 2]]| None,
         &AtomicBool::new(false),
         &mut |_: i64, _: &Step, _: &TrackData| {},
     )

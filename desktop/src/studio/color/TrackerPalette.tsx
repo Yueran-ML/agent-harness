@@ -1,10 +1,11 @@
 import { useCallback, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useWords } from '../../app/locale';
 import { callEngine, type PowerWindow, type TrackComponents, type TrackEdit } from '../engine';
+import { INTELLITRACK_LABELS, INTELLITRACK_SAID, useIntelliTrackReady } from './intelliTrack';
 import { TrackButtons } from './TrackButtons';
 import { GRAPH_COLUMNS, GRAPH_CURVES, graph, keyAt, selected as selectedCurves, withCrosshair, withoutCrosshair, type Selection } from './tracker';
 import type { EditedNode } from './useNodeEdit';
-import type { Tracking } from './useTracking';
+import type { Tracking, WindowTracker } from './useTracking';
 import './tracker.css';
 
 const VIEW = { width: GRAPH_COLUMNS, height: 120 };
@@ -27,8 +28,10 @@ let copied: { target: string; node: string; window: string } | null = null;
  * - Clip and Frame (p. 3236), kept with the window.
  * - The tracker graph, a curve for each transform in the colour of its box (p. 3236), with the
  *   playhead; a box drawn over it selects parts of the curves, and a click clears it (p. 3237).
- * - The Cloud or Point tracker (p. 3234); the point tracker's Add Tracker and Delete Tracker (p. 3238).
- *   Its crosshairs are placed here by number; dragging them on the viewer is still to come.
+ * - The Cloud or Point tracker, or IntelliTrack (p. 3234), which follows the point tracker's crosshairs where its model puts them;
+ *   the crosshairs' Add Tracker and Delete Tracker (p. 3238). They are placed here by number; dragging them on the viewer is still
+ *   to come. Where IntelliTrack is chosen and neither of its models is installed (`ai.models`), the palette says so above its
+ *   controls, and a track that its model ended says why.
  * - The Options menu (p. 3238): Reset Track Data on Active Window, Clear Selected Track Data, Add and
  *   Delete Keyframe (Frame mode), Copy and Paste Track Data.
  */
@@ -42,6 +45,9 @@ export function TrackerPalette({ edited, window: id, run }: {
   const words = useWords();
   const said = words.label.studio.colorPage.trackerPalette;
   const hints = words.hint.studio.colorPage.tracker;
+  // IntelliTrack's words, which are of the video AI.
+  const ai = words.label.studio.videoAi;
+  const aiSaid = words.hint.studio.videoAi;
   const node = edited?.node.kind === 'corrector' ? edited.node : null;
   const window: PowerWindow | null = node?.params.windows?.find(each => each.id === id) ?? null;
   const tracking = window?.tracking;
@@ -53,6 +59,9 @@ export function TrackerPalette({ edited, window: id, run }: {
   const crosshairs = tracking?.crosshairs ?? [];
   // The crosshair chosen, while the one just added is not in the project yet: the last there is.
   const pick = Math.max(0, Math.min(crosshair, crosshairs.length - 1));
+  // Whether IntelliTrack, where it is chosen, has a model to run.
+  const intelliReady = useIntelliTrackReady(edited?.bridge ?? null, tracker === 'intelli');
+  const byCrosshairs = tracker === 'point' || tracker === 'intelli';
 
   const now = useRef({ edited, window });
   now.current = { edited, window };
@@ -84,6 +93,8 @@ export function TrackerPalette({ edited, window: id, run }: {
   const frame = edited?.frame ?? 0;
   const mode = tracking?.mode ?? 'clip';
   return <div className="tracker-palette" data-test="tracker-palette">
+    {tracker === 'intelli' && intelliReady === false
+      && <p className="caption tracker-status" role="note" data-test="tracker-model-missing">{aiSaid[INTELLITRACK_SAID.needed]}</p>}
     <div className="tracker-row">
       <div className="tracker-boxes" role="group" aria-label={said.transforms}>
         {BOXES.map(each => <label key={each} className="tracker-box" data-box={each}>
@@ -117,11 +128,12 @@ export function TrackerPalette({ edited, window: id, run }: {
         onChange={event => setScale(Number(event.currentTarget.value))} />
     </div>
     <div className="tracker-row">
-      <select aria-label={said.tracker} value={tracker} data-test="tracker-kind" onChange={event => setTracker(event.currentTarget.value as 'cloud' | 'point')}>
+      <select aria-label={said.tracker} value={tracker} data-test="tracker-kind" onChange={event => setTracker(event.currentTarget.value as WindowTracker)}>
         <option value="cloud">{said.cloud}</option>
         <option value="point">{said.point}</option>
+        <option value="intelli">{ai[INTELLITRACK_LABELS.intelli]}</option>
       </select>
-      {tracker === 'point' && <div className="tracker-points" role="group" aria-label={said.point}>
+      {byCrosshairs && <div className="tracker-points" role="group" aria-label={tracker === 'intelli' ? ai[INTELLITRACK_LABELS.intelli] : said.point}>
         <button type="button" data-test="tracker-add-point" onClick={() => { edit({ kind: 'crosshairs', points: withCrosshair(crosshairs) }); setCrosshair(crosshairs.length); }}>{said.addTracker}</button>
         <button type="button" data-test="tracker-delete-point" disabled={crosshairs.length === 0}
           onClick={() => { edit({ kind: 'crosshairs', points: withoutCrosshair(crosshairs, pick) }); setCrosshair(0); }}>{said.deleteTracker}</button>

@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TrackerPalette } from '../src/studio/color/TrackerPalette';
+import { INTELLITRACK_SAID, intelliTrackReady, modelEnded } from '../src/studio/color/intelliTrack';
 import { GRAPH_COLUMNS, graph, samples, selected, trackedRange, trackerKey, tracked, withCrosshair, withoutCrosshair } from '../src/studio/color/tracker';
 import { fullCorrector } from '../src/studio/color/corrector';
 import type { EditedNode } from '../src/studio/color/useNodeEdit';
@@ -281,5 +282,54 @@ describe('the Tracker palette', () => {
     await settle();
     expect(second.sent('track.edit').map(p => [p.window, p.edit])).toEqual([['w2', { kind: 'paste', from: 'w1' }]]);
     expect(first.sent('track.edit')).toEqual([]);
+  });
+});
+
+describe('IntelliTrack in the Tracker palette (p. 3234)', () => {
+  const ai = en.hint.studio.videoAi;
+
+  it('is ready where one of its models is installed or imported, and not known where the engine tells no models', () => {
+    expect(intelliTrackReady([{ id: 'bootstapir_causal', state: 'missing' }, { id: 'vittrack', state: 'imported' }])).toBe(true);
+    expect(intelliTrackReady([{ id: 'bootstapir_causal', state: 'installed' }])).toBe(true);
+    expect(intelliTrackReady([{ id: 'bootstapir_causal', state: 'partial' }, { id: 'vittrack', state: 'corrupt' }, { id: 'sface', state: 'installed' }]))
+      .toBe(false);
+    expect(intelliTrackReady(undefined)).toBeNull();
+  });
+
+  it('says why a track that its model ended ended, and nothing of any other end', () => {
+    const end = { job: 'track-1', frames: 0, lost: 0, frame: 11, revision: 10, tracked: null };
+    const needs = { model: 'bootstapir_causal', or: ['vittrack'] };
+    expect(modelEnded({ ...end, phase: 'failed', reason: 'model', message: 'neither is installed', result: needs }, ai)).toBe(ai[INTELLITRACK_SAID.needed]);
+    expect(modelEnded({ ...end, phase: 'failed', reason: 'model', message: 'the model failed: broken' }, ai)).toBe(ai[INTELLITRACK_SAID.failed]);
+    expect(modelEnded({ ...end, phase: 'failed', reason: 'cannot_read' }, ai)).toBeNull();
+    expect(modelEnded({ ...end, phase: 'done', reason: null }, ai)).toBeNull();
+  });
+
+  it('tracks the crosshairs by IntelliTrack, says above its controls that neither of its models is installed, and why its track ended', async () => {
+    const { call, sent, tell } = mount([windowOf('w1', { crosshairs: [[0.25, 0.25]], data: data() })]);
+    const answered = call.getMockImplementation()!;
+    const models = [{ id: 'bootstapir_causal', state: 'missing' }, { id: 'vittrack', state: 'missing' }];
+    call.mockImplementation((async (method: string, params?: Record<string, unknown>) => (method === 'ai.models'
+      ? { ok: true, result: { models } } : answered(method, params))) as never);
+    expect(byTest('tracker-model-missing')).toBeNull();
+    fireEvent.change(byTest('tracker-kind')!, { target: { value: 'intelli' } });
+    await settle();
+    // Its crosshairs are the point tracker's.
+    expect(byTest('tracker-add-point')).not.toBeNull();
+    expect(sent('ai.models')).toHaveLength(1);
+    expect(byTest('tracker-model-missing')?.textContent).toBe(ai[INTELLITRACK_SAID.needed]);
+    fireEvent.click(byTest('tracker-forward')!);
+    await settle();
+    expect(sent('track.start').map(p => p.tracker)).toEqual(['intelli']);
+    await tell('track.state', { job: 'track-1', phase: 'failed', reason: 'model', frames: 0, lost: 0, frame: 11, revision: 10, tracked: null,
+      message: 'neither is installed', result: { model: 'bootstapir_causal', or: ['vittrack'] } });
+    expect(byTest('tracker-status')?.textContent).toBe(ai[INTELLITRACK_SAID.needed]);
+    // A model installed since: chosen again, the engine is asked again, and the palette says so no more.
+    models[1].state = 'installed';
+    fireEvent.change(byTest('tracker-kind')!, { target: { value: 'point' } });
+    fireEvent.change(byTest('tracker-kind')!, { target: { value: 'intelli' } });
+    await settle();
+    expect(sent('ai.models')).toHaveLength(2);
+    expect(byTest('tracker-model-missing')).toBeNull();
   });
 });

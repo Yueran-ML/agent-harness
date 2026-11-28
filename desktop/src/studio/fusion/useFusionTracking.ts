@@ -3,6 +3,7 @@ import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
 import { covers } from '../color/clips';
+import { modelEnded } from '../color/intelliTrack';
 import { trackerKey } from '../color/tracker';
 import { callEngine, type Clip, type FusionNode, type FusionTrackerPattern, type Media, type Timeline, type TrackDirection, type TrackEnded, type TrackProgress } from '../engine';
 import { frameOfKey, keyFrameOf } from '../inspector/clipKeys';
@@ -48,6 +49,12 @@ export interface FusionTracking {
   /** Track the enabled patterns of the Tracker chosen from the playhead, in a direction. */
   start: (direction: TrackDirection) => void;
   stop: () => void;
+  /**
+   * Whether the patterns of a Tracker are followed by IntelliTrack (Reference Manual 20, p. 2770), its model placing each at each
+   * frame (`fusion.intelli`), or by the Point tracker of old, which is the page's choice until another is made.
+   */
+  intelli: boolean;
+  setIntelli: (on: boolean) => void;
 }
 
 /**
@@ -97,8 +104,10 @@ export function useFusionTracking({ bridge, session, revision, timeline, clip, m
   const [status, setStatus] = useState<TrackSaid | null>(null);
   // What the track asked for or going on was started for: the clip, the node and its kind. Null where none was, or the page took one over.
   const [target, setTarget] = useState<Target | null>(null);
-  const now = useRef({ bridge, revision, timeline, clip, media, node, frame, locked, keys, target, words, onStarted });
-  now.current = { bridge, revision, timeline, clip, media, node, frame, locked, keys, target, words, onStarted };
+  // Whether a Tracker's patterns are followed by IntelliTrack.
+  const [intelli, setIntelli] = useState(false);
+  const now = useRef({ bridge, revision, timeline, clip, media, node, frame, locked, keys, target, words, onStarted, intelli });
+  now.current = { bridge, revision, timeline, clip, media, node, frame, locked, keys, target, words, onStarted, intelli };
   const aim = useCallback((next: Target | null) => { now.current.target = next; setTarget(next); }, []);
   // Whether the page is shown: a track answered once it was left is stopped at once.
   const live = useRef(true);
@@ -152,7 +161,10 @@ export function useFusionTracking({ bridge, session, revision, timeline, clip, m
         text = planar ? said.hint.studio.fusionPage.planarTrack.done.replace('{frames}', () => String(told.frames)).replace('{lost}', () => String(told.lost))
           : track.done.replace('{frames}', () => String(told.frames));
       } else if (told.phase === 'stopped') text = told.reason === 'stop' ? track.stopped : track.changed;
-      else text = told.reason !== null && Object.hasOwn(failed, told.reason) ? failed[told.reason] : track.failed.other;
+      else {
+        text = modelEnded(told, said.hint.studio.videoAi)
+          ?? (told.reason !== null && Object.hasOwn(failed, told.reason) ? failed[told.reason] : track.failed.other);
+      }
       // Where each pattern of a Tracker was lost, as far as the track went.
       if (told.phase !== 'failed' && !planar) text = [text, ...lostLines(told)].join(' ');
       setStatus({ node: aimed?.node ?? null, text, revision: told.revision });
@@ -170,7 +182,9 @@ export function useFusionTracking({ bridge, session, revision, timeline, clip, m
   }, [aim]);
 
   const start = useCallback((direction: TrackDirection) => {
-    const { bridge: caller, revision: project, timeline: on, clip: of, media: all, node: chosen, frame: playhead, locked: off, words: said } = now.current;
+    const {
+      bridge: caller, revision: project, timeline: on, clip: of, media: all, node: chosen, frame: playhead, locked: off, words: said, intelli: byModel,
+    } = now.current;
     if (on === null || of === null || !isTrackedNode(chosen) || off || current() !== null) return;
     if (playhead === null || !covers(of, playhead)) {
       setStatus({ node: chosen.id, text: said.hint.studio.fusionPage.track.failed.frame });
@@ -178,9 +192,10 @@ export function useFusionTracking({ bridge, session, revision, timeline, clip, m
     }
     setStatus(null);
     aim({ clip: of.id, node: chosen.id, kind: chosen.kind });
-    // The patterns of a Tracker are its `fusion` target, the region of a Planar Tracker its `planar` one.
+    // The patterns of a Tracker are its `fusion` target, the region of a Planar Tracker its `planar` one; IntelliTrack follows a
+    // Tracker's alone.
     const named = { timeline: on.id, clip: of.id, node: chosen.id };
-    const asked = chosen.kind === 'tracker' ? { fusion: named } : { planar: named };
+    const asked = chosen.kind === 'tracker' ? { fusion: byModel ? { ...named, intelli: true } : named } : { planar: named };
     startJob(caller, { ...asked, revision: project, frame: keyFrameOf(of, on, all, playhead), direction },
       refused, (answer) => {
         // A track that is answered once the page was left goes no further, as one going on as it is left.
@@ -238,5 +253,5 @@ export function useFusionTracking({ bridge, session, revision, timeline, clip, m
     return () => window.removeEventListener('keydown', down);
   }, [current, start, stop]);
 
-  return { running: going, node: going ? target?.node ?? null : null, status, start, stop };
+  return { running: going, node: going ? target?.node ?? null : null, status, start, stop, intelli, setIntelli };
 }

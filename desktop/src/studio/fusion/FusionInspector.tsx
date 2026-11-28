@@ -4,6 +4,7 @@ import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
 import type { Menu, MenuItem } from '../color/ColorMenu';
 import { CoveringMenu } from '../color/CoveringMenu';
+import { INTELLITRACK_LABELS, INTELLITRACK_SAID, useIntelliTrackReady } from '../color/intelliTrack';
 import { COMPOSITES } from '../color/nodeEdits';
 import { TrackButtons, type TrackButton } from '../color/TrackButtons';
 import {
@@ -174,7 +175,9 @@ const isEmpty = (error: unknown): boolean => error instanceof EngineError && typ
  *   colour is not picked in the viewer yet, though the viewer can show the picture that comes into
  *   the keyer (the node before it, viewed);
  * - a Tracker (Reference Manual 20, pp. 2773–2784; PROTOCOL.md, "The Tracker"), in two sections,
- *   which are the tabs of Fusion's: Trackers, the buttons that track its enabled patterns from the
+ *   which are the tabs of Fusion's: Trackers, IntelliTrack or the Point tracker of old (p. 2770; the
+ *   page's choice, which says so above the buttons where neither of IntelliTrack's models is
+ *   installed), the buttons that track its enabled patterns from the
  *   playhead with what the track says (`useFusionTracking`; while it goes none of the settings of
  *   the Tracker is changed), the list of its patterns, each with its switch, its
  *   name, how many frames its path has and which frames of the timeline it reaches from and to, and
@@ -246,6 +249,10 @@ export function FusionInspector({ bridge, session, revision, timeline, clip, med
   const t = useFairlightText();
   const labels = words.label.studio.fusionPage;
   const said = words.hint.studio.fusionPage;
+  // IntelliTrack's words, which are of the video AI, and whether it has a model to run where a Tracker is followed by it.
+  const ai = words.label.studio.videoAi;
+  const aiSaid = words.hint.studio.videoAi;
+  const intelliReady = useIntelliTrackReady(bridge, node?.kind === 'tracker' && tracking?.intelli === true);
   const flipId = useId();
   const at: FusionAt = { timeline: timeline.id, clip: clip.id };
   const has = clip.fusion !== undefined;
@@ -478,6 +485,15 @@ export function FusionInspector({ bridge, session, revision, timeline, clip, med
     const trackSaid = trackStatus !== null && (trackStatus.node === null || trackStatus.node === shown.id) ? trackStatus.text : null;
     return <>
       <h3 className="inspector-section">{labels.trackerTabs.trackers}</h3>
+      {/* IntelliTrack, its model placing each pattern at each frame, or the Point tracker of old (p. 2770), chosen before a track. */}
+      {tracking && <div className="fusion-points-tools" role="group" aria-label={ai[INTELLITRACK_LABELS.mode]} data-test="fusion-tracking-mode">
+        <button type="button" className="color-tool" aria-pressed={tracking.intelli} disabled={tracking.running} data-test="fusion-intellitrack"
+          onClick={() => tracking.setIntelli(true)}>{ai[INTELLITRACK_LABELS.intelli]}</button>
+        <button type="button" className="color-tool" aria-pressed={!tracking.intelli} disabled={tracking.running} data-test="fusion-point-tracker"
+          onClick={() => tracking.setIntelli(false)}>{ai[INTELLITRACK_LABELS.point]}</button>
+      </div>}
+      {tracking?.intelli === true && intelliReady === false
+        && <p className="caption" role="note" data-test="fusion-model-missing">{aiSaid[INTELLITRACK_SAID.needed]}</p>}
       {/* The enabled patterns tracked from the playhead; a clip on a locked track is not tracked, and Stop stops a track that goes on. */}
       {tracking && <div className="fusion-track" data-test="fusion-track">
         <TrackButtons running={tracking.running} buttons={TRACK_BUTTONS} disabled={onLockedTrack} onStart={tracking.start} onStop={tracking.stop} />

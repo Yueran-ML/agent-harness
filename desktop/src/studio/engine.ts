@@ -1418,6 +1418,8 @@ export interface TrackEnded {
   job: string; phase: 'done' | 'stopped' | 'failed'; reason: string | null; frames: number; lost: number; frame: number;
   revision: number; tracked?: [number, number] | null; message?: string; trackers?: TrackedPattern[];
   analysed?: [number, number] | null; method?: StabilizeMethod;
+  /** Of a track of IntelliTrack: the model that ran; and, where it ended for no model installed, the models that it needs. */
+  model?: string; result?: { model: string; or?: string[] };
 }
 /**
  * The answer of `track.stabilize`, at once: the job, the first and the last frame of the source that it measures (as the keys of

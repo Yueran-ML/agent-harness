@@ -645,7 +645,9 @@ async def test_a_face_refinement_that_is_wrong_is_refused_before_anything_is_sen
         ({"face": 0, "point": {"x": 1, "y": 1}, "frame": 20}, "not both"),
         ({"action": "detect"}, "detect finds the faces at frame"),
         ({"remove": True, "track": "forward"}, "give it alone"),
-        ({"track": "forward", "frame": 20}, "pick the face first"),
+        ({"track": "forward", "frame": 20}, "pick a face first"),
+        # Nothing given adds no Face Refinement where no node holds one.
+        ({}, "holds a Face Refinement: pick a face first"),
     ]
     await refused_all(desk, "video_face_refine", cases, clip="c1")
     assert fake.transactions == []

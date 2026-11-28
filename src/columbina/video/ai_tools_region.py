@@ -1034,12 +1034,14 @@ def _aimed(
     what: str,
     *,
     adding: bool,
+    first: str = "name one",
 ) -> _Aim:
     """The corrector that a tool works on.
 
     The one named; else the only one that holds what the tool sets; else, where ``adding``, a
     new one that the change adds at the end of the grade (its id is ``n`` and the project's
-    ``next_id``, as the engine gives it).
+    ``next_id``, as the engine gives it). Where none holds it and none is added, ``first`` says
+    what to do first.
 
     Raises:
         RegionError: The node named is no corrector, several hold it, or none does and none is
@@ -1064,7 +1066,7 @@ def _aimed(
     if holding:
         return _Aim(target, str(holding[0].get("id")), _params(holding[0]), added=False)
     if not adding:
-        raise RegionError(f"no node of the grade of clip {picture.id} holds {what}: name one")
+        raise RegionError(f"no node of the grade of clip {picture.id} holds {what}: {first}")
     return _Aim(target, f"n{project.get('next_id')}", {}, added=True)
 
 
@@ -1116,11 +1118,20 @@ class _Changed:
         """The corrector as a video job names it."""
         return {"grade": dict(self.target), "node": self.node}
 
-    def told(self) -> dict[str, Any]:
-        """What a receipt tells of the change: the clip, its grade and node, and its revision."""
+    def told(self, *, planes: bool = True) -> dict[str, Any]:
+        """What a receipt tells of the change: the clip, its grade and node, and its revision.
+
+        Of a node that reads what a model makes (``planes``), of a clip with a composition of its
+        own, that it does nothing there.
+        """
         told: dict[str, Any] = {"clip": self.picture.id, "grade": self.target, "node": self.node}
         if self.revision is not None:
             told["revision"] = self.revision
+        if planes and _object(self.picture.clip.get("fusion")):
+            told["composition"] = (
+                "the clip has a composition of its own: what models make for the nodes of its "
+                "grade is not drawn on it; the nodes of the Fusion page serve it"
+            )
         return told
 
 
@@ -1249,18 +1260,20 @@ def _effect_patches(
     return [] if whole == now else [{"effect": whole}]
 
 
-def _effect_aim(kind: str, name: str, given: str | int | None, remove: bool) -> _Aiming:
+def _effect_aim(
+    kind: str, name: str, given: str | int | None, *, adding: bool, first: str = "name one"
+) -> _Aiming:
     """What finds the corrector of an effect of ``kind``.
 
-    The one named, else the only one that holds an effect of the kind, else (but to take one
-    away) a new one.
+    The one named, else the only one that holds an effect of the kind, else, where ``adding``, a
+    new one; ``first`` says what to do first where there is none.
     """
 
     def aim_of(project: Mapping[str, Any], picture: _Picture) -> _Aim:
         def holds(params: Mapping[str, Any]) -> bool:
             return _effect_kind(params) == kind
 
-        return _aimed(project, picture, given, holds, f"a {name}", adding=not remove)
+        return _aimed(project, picture, given, holds, f"a {name}", adding=adding, first=first)
 
     return aim_of
 
@@ -1553,7 +1566,7 @@ async def _depth(args: _Depth, engine: Engine, told: _Told) -> dict[str, Any]:
         _source_frames(picture, args.range)
         return patches
 
-    aim_of = _effect_aim("depth_map", "Depth Map", args.node, args.remove)
+    aim_of = _effect_aim("depth_map", "Depth Map", args.node, adding=not args.remove)
     changed = await _node_set(engine, args, aim_of, patches_of)
     effect = _object(changed.params.get("effect")) or None
     told_now: dict[str, Any] = {**changed.told(), "depth_map": _effect_told(effect)}
@@ -1611,7 +1624,7 @@ async def _relight(args: _Relight, engine: Engine, told: _Told) -> dict[str, Any
         _source_frames(picture, args.range)
         return _effect_patches("relight", "Relight", args.remove, aim, settings)
 
-    aim_of = _effect_aim("relight", "Relight", args.node, args.remove)
+    aim_of = _effect_aim("relight", "Relight", args.node, adding=not args.remove)
     changed = await _node_set(engine, args, aim_of, patches_of)
     effect = _object(changed.params.get("effect")) or None
     told_now: dict[str, Any] = {**changed.told(), "relight": _effect_told(effect)}
@@ -1780,7 +1793,14 @@ def _face_settings(args: _FaceRefine, now: Mapping[str, Any]) -> dict[str, Any]:
     )
     if args.skin is not None:
         settings["skin"] = _skin_of(args.skin, now.get("skin"))
-    groups: dict[str, dict[str, float] | None] = {
+    for group, given in _face_groups(args).items():
+        settings[group] = _group_of(group, given, now.get(group))
+    return settings
+
+
+def _face_groups(args: _FaceRefine) -> dict[str, dict[str, float]]:
+    """The groups of numbers of a Face Refinement that are given, by their names."""
+    groups = {
         "texture": args.texture,
         "color": args.color,
         "side_lighting": args.side_lighting,
@@ -1793,10 +1813,13 @@ def _face_settings(args: _FaceRefine, now: Mapping[str, Any]) -> dict[str, Any]:
         "cheeks": args.cheeks,
         "chin": args.chin,
     }
-    for group, given in groups.items():
-        if given is not None:
-            settings[group] = _group_of(group, given, now.get(group))
-    return settings
+    return {group: given for group, given in groups.items() if given is not None}
+
+
+def _face_given(args: _FaceRefine) -> bool:
+    """Whether any setting of a Face Refinement is given, but the face."""
+    settings = (args.strength, args.interpolate, args.show_overlay, args.skin)
+    return any(one is not None for one in settings) or bool(_face_groups(args))
 
 
 def _face_told(effect: Mapping[str, Any] | None, picture: _Picture) -> dict[str, Any] | None:
@@ -1903,7 +1926,7 @@ async def _face_refine(args: _FaceRefine, engine: Engine, told: _Told) -> dict[s
 
     def patches_of(picture: _Picture, aim: _Aim) -> list[dict[str, Any]]:
         now = _object(aim.params.get("effect"))
-        settings = {} if args.remove else _face_settings(args, now)
+        settings: dict[str, Any] = {} if args.remove else _face_settings(args, now)
         if pick is not None:
             # A face picked anew is tracked anew; the points moved by hand of another go.
             settings.update(face=pick, corrections=[], generation=int(now.get("generation", 0)) + 1)
@@ -1911,12 +1934,19 @@ async def _face_refine(args: _FaceRefine, engine: Engine, told: _Told) -> dict[s
         if args.track is not None:
             whole = _effect_whole("face_refinement", now or None, settings, aim.node)
             if not whole.get("face"):
-                raise RegionError("pick the face first: face (its number in detect) or point")
+                raise RegionError(
+                    "pick a face first: face (its number in detect) or point, at frame"
+                )
             if args.frame is not None:
                 picture.source(args.frame)
         return patches
 
-    aim_of = _effect_aim("face_refinement", "Face Refinement", args.node, args.remove)
+    # A Face Refinement is added where a face is picked or a setting given, never by itself.
+    adding = not args.remove and (pick is not None or _face_given(args))
+    first = "pick a face first: face (its number in detect) or point, at frame"
+    aim_of = _effect_aim(
+        "face_refinement", "Face Refinement", args.node, adding=adding, first=first
+    )
     changed = await _node_set(engine, args, aim_of, patches_of)
     effect = _object(changed.params.get("effect")) or None
     told_now: dict[str, Any] = {
@@ -2404,7 +2434,7 @@ async def _intellitrack(args: _IntelliTrack, engine: Engine) -> dict[str, Any]:
     seconds = _TRACK_SECONDS[0] + _TRACK_SECONDS[1] * steps
     end, late = await tracking.waited(seconds, stop_seconds=_TRACK_STOP_SECONDS)
     told_now: dict[str, Any] = {
-        **changed.told(),
+        **changed.told(planes=False),
         "window": window.get("id"),
         "from": {"timeline_frame": args.frame, "frame": source},
         "direction": args.direction,

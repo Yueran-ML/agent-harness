@@ -27,22 +27,36 @@ export function spanOf(runs: readonly Run[]): FrameRange | null {
 }
 
 /**
- * Which models of the registry are installed and can be run (`installed`, or `imported` by hand): read once as the palette opens, and
- * again as the engine says that what is installed changed (`ai.changed`). None while it is not known (an engine that has no AI).
+ * How long what was read of the models installed is taken as it is: the palette is drawn anew whenever the playhead is moved, and does
+ * not ask the engine again each time.
+ */
+export const MODELS_KEPT_MS = 10_000;
+/** What was read last of the models installed, of each engine's bridge: of which session, when, and what. */
+const lastRead = new WeakMap<AiBridge, { session: number; at: number; installed: ReadonlySet<string> }>();
+
+/**
+ * Which models of the registry are installed and can be run (`installed`, or `imported` by hand): read as the palette opens (what was
+ * read in the last `MODELS_KEPT_MS` of the same session is taken as it is), and again as the engine says that what is installed changed
+ * (`ai.changed`). None while it is not known (an engine that has no AI).
  */
 export function useInstalledModels(bridge: AiBridge, session: number): ReadonlySet<string> | null {
-  const [installed, setInstalled] = useState<ReadonlySet<string> | null>(null);
+  const kept = lastRead.get(bridge);
+  const fresh = kept !== undefined && kept.session === session && Date.now() - kept.at < MODELS_KEPT_MS ? kept.installed : null;
+  const [installed, setInstalled] = useState<ReadonlySet<string> | null>(fresh);
   const [asked, setAsked] = useState(0);
   useEffect(() => bridge.onEvent((event) => {
     if (event.kind === 'notification' && event.session === session && event.method === 'ai.changed') setAsked(count => count + 1);
   }), [bridge, session]);
   useEffect(() => {
     if (session <= 0) return undefined;
+    const known = lastRead.get(bridge);
+    if (asked === 0 && known !== undefined && known.session === session && Date.now() - known.at < MODELS_KEPT_MS) return undefined;
     let gone = false;
     callEngine(bridge, 'ai.models', {}, { expectedSession: session }).then((answer) => {
-      if (gone) return;
       const models = Array.isArray(answer?.models) ? answer.models : [];
-      setInstalled(new Set(models.filter(model => model.state === 'installed' || model.state === 'imported').map(model => model.id)));
+      const read = new Set(models.filter(model => model.state === 'installed' || model.state === 'imported').map(model => model.id));
+      lastRead.set(bridge, { session, at: Date.now(), installed: read });
+      if (!gone) setInstalled(read);
     }, () => { if (!gone) setInstalled(null); });
     return () => { gone = true; };
   }, [bridge, session, asked]);

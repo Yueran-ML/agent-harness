@@ -57,6 +57,7 @@ __all__ = [
     "Crop",
     "CrossfadeLevel",
     "CueItem",
+    "CueWord",
     "Edge",
     "FusionKind",
     "Key",
@@ -80,6 +81,7 @@ __all__ = [
     "Timecode",
     "TitleSource",
     "TitleStyle",
+    "TrackCategory",
     "TrackKind",
     "Transform",
     "TransitionKind",
@@ -92,6 +94,7 @@ __all__ = [
     "add_layer",
     "add_marker",
     "add_photos",
+    "add_smart_bin",
     "add_speed_point",
     "add_timeline",
     "add_track",
@@ -163,6 +166,7 @@ __all__ = [
     "remove_marker",
     "remove_media",
     "remove_photos",
+    "remove_smart_bin",
     "remove_timeline",
     "remove_track",
     "remove_track_group",
@@ -182,6 +186,7 @@ __all__ = [
     "set_bin",
     "set_bus",
     "set_clip",
+    "set_clip_ai",
     "set_clip_keys",
     "set_cue",
     "set_fusion",
@@ -193,6 +198,8 @@ __all__ = [
     "set_marker",
     "set_markers",
     "set_media",
+    "set_media_ai",
+    "set_person",
     "set_photo_effects",
     "set_photo_frame",
     "set_photo_lens",
@@ -200,8 +207,11 @@ __all__ = [
     "set_photo_raw",
     "set_photo_selection",
     "set_photos",
+    "set_project_ai",
     "set_retime",
     "set_segment_speed",
+    "set_smart_bin",
+    "set_speaker",
     "set_speed",
     "set_speed_points",
     "set_stabilize",
@@ -209,6 +219,7 @@ __all__ = [
     "set_timeline",
     "set_timeline_audio",
     "set_track",
+    "set_track_ai",
     "set_track_audio",
     "set_track_group",
     "set_transition",
@@ -851,7 +862,7 @@ def _set(written: dict[str, Any], **fields: object) -> dict[str, Any]:
 
 
 def _whole(value: Mapping[str, Any] | _Kept | None) -> dict[str, Any] | _Kept | None:
-    """A setting that is given whole as a dictionary of its own; ``None`` and left out as they are."""
+    """A setting given whole, as a dictionary of its own; ``None`` and left out as they are."""
     if value is None or value is LEFT_OUT:
         return value
     return dict(value)

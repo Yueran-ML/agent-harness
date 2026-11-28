@@ -454,7 +454,9 @@ mod tests {
             ..levelled(0.0, 1.0, 1.0)
         };
         let corrected = evaluate(
-            &graded(|corrector| corrector.primaries.offset.r = 35.0.into()),
+            &graded(|corrector| {
+                corrector.primaries.offset.r = 35.0_f64.into();
+            }),
             0.0,
             &GradeOptions::default(),
             GREY,

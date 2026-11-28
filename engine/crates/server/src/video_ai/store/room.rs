@@ -85,6 +85,11 @@ const PART: &str = "part";
 /// The longest manifest that is read.
 const LONGEST_MANIFEST: u64 = 1 << 20;
 
+/// The longest chunk file of several items that is kept whole in memory once it is read, so that
+/// the items of a chunk read one after another (the probabilities of scenes, the blocks of voice
+/// activity) are taken from one reading of its file rather than each from the file.
+const KEPT_WHOLE: u64 = 16 << 20;
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -272,6 +277,9 @@ pub(super) struct Inner {
     writing: Mutex<HashMap<SeriesKey, usize>>,
     /// When each chunk file's time of last read was last set.
     touched: Mutex<HashMap<PathBuf, Instant>>,
+    /// The chunk file of several items last read whole, and its bytes: let go as anything is
+    /// written or deleted in its place (which is done with `files` taken whole).
+    whole: Mutex<Option<(PathBuf, Arc<Vec<u8>>)>>,
     account: Mutex<Account>,
     written: watch::Sender<u64>,
     reading: Arc<Reading>,
@@ -343,6 +351,7 @@ impl Stores {
                 memory: Mutex::new(memory),
                 writing: Mutex::new(HashMap::new()),
                 touched: Mutex::new(HashMap::new()),
+                whole: Mutex::new(None),
                 account: Mutex::new(Account::default()),
                 written,
                 reading: Arc::new(Reading {
@@ -750,17 +759,32 @@ impl Inner {
     }
 
     /// The item `item` of the chunk file at `path`, as it is kept; none where it is not held, or
-    /// where the file failed its check (it is then deleted).
+    /// where the file failed its check (it is then deleted). A file of several items and of at
+    /// most [`KEPT_WHOLE`] is read whole once and kept, and its items are taken from it.
     pub(super) fn read_item(&self, path: &Path, item: i64) -> Result<Option<Vec<u8>>, StoreError> {
         let read = {
             let _files = read_lock(&self.files);
-            match self.table_at(path)? {
-                Found::Nothing => return Ok(None),
-                Found::Corrupt(why) => Read::Corrupt(why),
-                Found::Table(table) => match table.find(item) {
+            if let Some((table, bytes)) = self.kept_whole(path) {
+                match table.find(item) {
                     None => return Ok(None),
-                    Some(entry) => read_entry(path, &table, entry)?,
-                },
+                    Some(entry) => entry
+                        .of(&bytes)
+                        .map_or(Read::Corrupt("an item lies outside it"), |kept| {
+                            Read::Item(kept.to_vec())
+                        }),
+                }
+            } else {
+                match self.table_at(path)? {
+                    Found::Nothing => return Ok(None),
+                    Found::Corrupt(why) => Read::Corrupt(why),
+                    Found::Table(table) => match table.find(item) {
+                        None => return Ok(None),
+                        Some(entry) if table.entries.len() > 1 && table.len <= KEPT_WHOLE => {
+                            self.read_whole(path, &table, entry)?
+                        }
+                        Some(entry) => read_entry(path, &table, entry)?,
+                    },
+                }
             }
         };
         match read {
@@ -773,6 +797,48 @@ impl Inner {
                 Ok(None)
             }
             Read::Gone => Ok(None),
+        }
+    }
+
+    /// The table and the bytes of the chunk file at `path`, where it is the one kept whole and
+    /// its table is of as many bytes. To be called with `files` held.
+    fn kept_whole(&self, path: &Path) -> Option<(Arc<Table>, Arc<Vec<u8>>)> {
+        let bytes = lock(&self.whole)
+            .as_ref()
+            .filter(|(at, _)| at == path)
+            .map(|(_, bytes)| Arc::clone(bytes))?;
+        let table = lock(&self.tables).get(path).cloned()?;
+        (table.len == bytes.len() as u64).then_some((table, bytes))
+    }
+
+    /// The item of `entry` of the chunk file at `path` of the table `table`, the file read whole
+    /// (and checked, where it was not since it was read) and kept whole in place of the one kept
+    /// before. To be called with `files` held.
+    fn read_whole(&self, path: &Path, table: &Table, entry: Entry) -> Result<Read, StoreError> {
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Read::Gone),
+            Err(error) => return Err(io_error(path, &error)),
+        };
+        if bytes.len() as u64 != table.len || (!table.is_checked() && !series::sound(&bytes)) {
+            return Ok(Read::Corrupt("it does not hold what its check says"));
+        }
+        table.set_checked();
+        let read = entry
+            .of(&bytes)
+            .map_or(Read::Corrupt("an item lies outside it"), |kept| {
+                Read::Item(kept.to_vec())
+            });
+        *lock(&self.whole) = Some((path.to_path_buf(), Arc::new(bytes)));
+        Ok(read)
+    }
+
+    /// The chunk file at `path` no longer kept whole, where it was: something is written or
+    /// deleted in its place. To be called with `files` taken whole.
+    fn let_whole_go(&self, path: &Path) {
+        let mut whole = lock(&self.whole);
+        if whole.as_ref().is_some_and(|(at, _)| at == path) {
+            *whole = None;
         }
     }
 
@@ -887,6 +953,7 @@ impl Inner {
     /// The chunk file at `path` deleted and told of; with the writers held.
     fn delete_corrupt(&self, path: &Path, why: &str) {
         let _files = write_lock(&self.files);
+        self.let_whole_go(path);
         let len = fs::symlink_metadata(path).map_or(0, |meta| meta.len());
         if fs::remove_file(path).is_ok() {
             self.forget_file(path, len);
@@ -939,6 +1006,7 @@ impl Inner {
         }
         {
             let _files = write_lock(&self.files);
+            self.let_whole_go(&path);
             if let Err(error) = fs::rename(&part, &path) {
                 let _ = fs::remove_file(&part);
                 return Err(io_error(&path, &error));
@@ -1064,6 +1132,7 @@ impl Inner {
     /// The chunk file at `path` deleted; whether it is gone.
     fn delete_chunk(&self, path: &Path) -> bool {
         let _files = write_lock(&self.files);
+        self.let_whole_go(path);
         let gone = match fs::remove_file(path) {
             Ok(()) => true,
             Err(error) => error.kind() == io::ErrorKind::NotFound,
@@ -1111,6 +1180,7 @@ impl Inner {
         {
             let _files = write_lock(&self.files);
             for (path, meta) in files(dir) {
+                self.let_whole_go(&path);
                 if fs::remove_file(&path).is_ok() {
                     deleted += meta.len();
                     lock(&self.tables).remove(&path);

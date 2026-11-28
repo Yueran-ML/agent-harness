@@ -142,6 +142,37 @@ fn an_item_put_again_replaces_the_one_before_in_its_chunk() {
 }
 
 #[test]
+fn items_read_one_after_another_are_read_anew_once_their_chunk_is_written_again() {
+    let (dir, stores) = store();
+    let id = SeriesId::new("scene", &media(14), json!({"method": "classic"}));
+    {
+        let series = Series::open(&stores, &id, 4, Encoding::Packed).unwrap();
+        for item in 0..4 {
+            series.put(item, &bytes_of(item, 64)).unwrap();
+        }
+    }
+    let again = reopened(dir.path());
+    // The items of a chunk read one after another, from one reading of its file.
+    let reader = Series::open(&again, &id, 4, Encoding::Packed).unwrap();
+    for item in 0..4 {
+        assert_eq!(
+            reader.get(item).unwrap().as_deref(),
+            Some(&bytes_of(item, 64))
+        );
+    }
+    // Another series of the same key puts an item again: the chunk is written, and read anew.
+    let writer = Series::open(&again, &id, 4, Encoding::Packed).unwrap();
+    writer.put(2, b"anew").unwrap();
+    assert_eq!(reader.get(2).unwrap().as_deref(), Some(&b"anew".to_vec()));
+    assert_eq!(reader.get(3).unwrap().as_deref(), Some(&bytes_of(3, 64)));
+    drop(writer);
+    let fresh = reopened(dir.path());
+    let read = Series::open(&fresh, &id, 4, Encoding::Packed).unwrap();
+    assert_eq!(read.get(2).unwrap().as_deref(), Some(&b"anew".to_vec()));
+    assert_eq!(read.get(1).unwrap().as_deref(), Some(&bytes_of(1, 64)));
+}
+
+#[test]
 fn what_was_put_and_not_written_is_written_as_the_series_is_let_go() {
     let (dir, stores) = store();
     let id = SeriesId::new("leveler", &media(1), json!({"rate": 48000}));

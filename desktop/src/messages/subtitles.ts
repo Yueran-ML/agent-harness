@@ -118,6 +118,48 @@ const entries = {
   'Transcribe the media first: speakers are found in its transcription.': [
     '请先转录这些媒体：说话人是从转录里找出来的。', '先にメディアを文字起こししてください。話者は文字起こしから検出します。',
   ],
+  // The Caption Style of a subtitle track in the inspector (AI Animated Subtitles, wave 4: inspector/ai/CaptionStyleSection.tsx). The
+  // font, size, colour, place and alignment of its letters are named by the words of the inspector, as the Title tab names those of a
+  // title; the presets are named as the animations that they give.
+  'Caption Style': ['字幕样式', '字幕のスタイル'],
+  'Add Style': ['添加样式', 'スタイルを追加'],
+  'Clear Style': ['清除样式', 'スタイルをクリア'],
+  'Presets': ['预设', 'プリセット'],
+  'Animation': ['动画', 'アニメーション'],
+  'None': ['无', 'なし'],
+  'Word Highlight': ['逐词高亮', '単語ハイライト'],
+  'Pop': ['弹出', 'ポップ'],
+  'Karaoke': ['卡拉 OK', 'カラオケ'],
+  'Word by Word': ['逐词显示', '単語ごとに表示'],
+  'Highlight Color': ['高亮颜色', 'ハイライトのカラー'],
+  'Outline': ['描边', 'アウトライン'],
+  'Outline Color': ['描边颜色', 'アウトラインのカラー'],
+  'Outline Width': ['描边宽度', 'アウトラインの幅'],
+  'Box': ['背景框', 'ボックス'],
+  'Box Color': ['背景框颜色', 'ボックスのカラー'],
+  'Box Opacity': ['背景框不透明度', 'ボックスの不透明度'],
+  'Padding': ['边距', '余白'],
+  'Corner Radius': ['圆角半径', '角の半径'],
+  'Subtitles with Timed Words': ['带逐词时间的字幕', '単語のタイミングがある字幕'],
+  'Preview': ['预览', 'プレビュー'],
+  'Play': ['播放', '再生'],
+  'Stop': ['停止', '停止'],
+  // The sentence that the preview shows on a track without subtitles: a label, as it is no sentence of the interface.
+  'Every word lights up as it is said': ['每个词在说出时亮起', '話した言葉が順に光る'],
+  'Without a style, the subtitles of this track are drawn as they always are.': [
+    '没有样式时，这条轨道的字幕照常绘制。', 'スタイルがない場合、このトラックの字幕はこれまでどおり描画されます。',
+  ],
+  'A preset sets the look and the animation, and keeps the font and where the lines are.': [
+    '预设会设置外观和动画，并保留字体和字幕所在的位置。', 'プリセットは見た目とアニメーションを設定し、フォントと字幕の位置はそのまま残します。',
+  ],
+  'Words are animated as they are said only in subtitles made by Create Subtitles from Audio. A subtitle whose text or timing is changed by hand is drawn whole.': [
+    '只有“从音频创建字幕”生成的字幕会随着说话逐词变化。手动改过文字或时间的字幕会整条显示。',
+    '単語が話すのに合わせて動くのは、「オーディオから字幕を作成」で作った字幕だけです。テキストやタイミングを手動で変えた字幕は、全体がそのまま表示されます。',
+  ],
+  'The style is drawn in the viewer and burned into an export. Subtitle files written beside it carry the text alone.': [
+    '样式会显示在检视器中，并烧录进导出的影片。旁边另存的字幕文件只含文字。',
+    'スタイルはビューアに表示され、書き出す動画に焼き込まれます。横に保存する字幕ファイルには、テキストだけが入ります。',
+  ],
 } as const;
 
 export type SubtitlesText = keyof typeof entries;

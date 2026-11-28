@@ -960,10 +960,9 @@ fn smoothed_run(run: &[&Vec<Point>], rate: f64, smoothing: &Smoothing) -> Option
 fn unwrapped(turns: impl Iterator<Item = f64>) -> Vec<f64> {
     let mut out: Vec<f64> = Vec::new();
     for turn in turns {
-        let next = match out.last() {
-            Some(&before) => turn - TAU * ((turn - before) / TAU).round(),
-            None => turn,
-        };
+        let next = out
+            .last()
+            .map_or(turn, |&before| turn - TAU * ((turn - before) / TAU).round());
         out.push(next);
     }
     out

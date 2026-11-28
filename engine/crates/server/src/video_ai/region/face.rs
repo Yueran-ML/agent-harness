@@ -410,9 +410,12 @@ fn effect_of<'p>(project: &'p Project, target: &Value) -> Result<Effect<'p>, Job
         .iter()
         .find(|node| node.id == asked.node)
         .and_then(Node::as_corrector)
-        .and_then(|corrector| match &corrector.effect {
-            Some(NodeEffect::FaceRefinement(face)) => Some(&**face),
-            _ => None,
+        .and_then(|corrector| {
+            if let Some(NodeEffect::FaceRefinement(face)) = &corrector.effect {
+                Some(&**face)
+            } else {
+                None
+            }
         })
         .ok_or_else(|| gone("node with Face Refinement", &asked.node))?;
     let media = clip

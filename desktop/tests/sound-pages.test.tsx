@@ -86,10 +86,18 @@ const jobsOf = (jobs: VideoJob[]): VideoJobsHandle => ({
   jobs, ask: vi.fn(async () => 'vj1'), cancel: vi.fn(), dismiss: vi.fn(), of: () => [], onFinished: () => () => {},
 });
 
-/** The AI context of the studio on a bridge of the test's, which takes every transaction and lists the models `installed`. */
-function contextOf(project: Project, jobs: VideoJob[] = [], installed: readonly string[] = SOUND_MODELS) {
-  const call = vi.fn(async (method: string, _params?: Record<string, unknown>, _context?: unknown) => {
+/** What the engine answers a transaction that changes nothing: the end of a gesture that sends a `set_clip_ai` of its last value again. */
+const changesNothing = { ok: false as const, error: { code: -32001, message: 'the transaction has no operations', data: { reason: 'empty' } } };
+
+/**
+ * The AI context of the studio on a bridge of the test's, which lists the models `installed` and takes every transaction, but, where
+ * `endsEmpty`, refuses the end of a gesture as one that changes nothing.
+ */
+function contextOf(project: Project, jobs: VideoJob[] = [], installed: readonly string[] = SOUND_MODELS, endsEmpty = false) {
+  const call = vi.fn(async (method: string, params?: Record<string, unknown>, _context?: unknown) => {
     if (method === 'ai.models') return { ok: true as const, result: listing(installed) };
+    const ending = (params?.gesture as { end?: boolean } | undefined)?.end === true;
+    if (method === 'transaction.apply' && endsEmpty && ending) return changesNothing;
     if (method === 'transaction.apply') return { ok: true as const, result: { revision: 8, done: [], next_id: 10 } };
     return { ok: true as const, result: {} };
   });
@@ -398,15 +406,18 @@ describe('the Track FX of a strip', () => {
 // --- The sound section of a clip.
 
 /** The sound section of a clip of a track as the inspector mounts it, in an AI context whose jobs are the test's. */
-function sectionOf(track: ClipTrack, chosen: string, { jobs = [], locked = false }: { jobs?: VideoJob[]; locked?: boolean } = {}) {
+function sectionOf(track: ClipTrack, chosen: string, { jobs = [], locked = false, endsEmpty = false }: {
+  jobs?: VideoJob[]; locked?: boolean; endsEmpty?: boolean;
+} = {}) {
   const shown = timelineOf([track]);
-  const { ctx, call } = contextOf(projectOf([shown]), jobs);
+  const { ctx, call } = contextOf(projectOf([shown]), jobs, SOUND_MODELS, endsEmpty);
   const picked = track.clips.find(each => each.id === chosen)!;
   const onApply = vi.fn(async (_ops: Op[]) => true);
+  const onProblem = vi.fn();
   render(<AiContextOf.Provider value={ctx}><FieldsLocked.Provider value={locked}>
-    <ClipSoundAi bridge={ctx.bridge} session={1} revision={7} project={ctx.project} timeline={shown} clip={picked} onApply={onApply} onProblem={vi.fn()} />
+    <ClipSoundAi bridge={ctx.bridge} session={1} revision={7} project={ctx.project} timeline={shown} clip={picked} onApply={onApply} onProblem={onProblem} />
   </FieldsLocked.Provider></AiContextOf.Provider>);
-  return { ctx, call, onApply };
+  return { ctx, call, onApply, onProblem };
 }
 
 describe('the sound section of a clip', () => {
@@ -445,6 +456,22 @@ describe('the sound section of a clip', () => {
     expect([none('sound-ai-voice_isolation-analysing'), none('sound-ai-dialogue_leveler-analysing')]).toEqual([true, true]);
     expect(one('sound-ai-voice_isolation-note').textContent).toBe('The Music Remixer or the Dialogue Separator is on, so Voice Isolation is not heard.');
     expect([...document.querySelectorAll('[data-stem]')].map(each => (each as HTMLElement).dataset.stem)).toEqual(['vocals', 'drums', 'bass', 'other']);
+  });
+
+  it('sends a slider of the clip dragged in one wire gesture, and says nothing where its end, its last value again, changes nothing', async () => {
+    const own = of('c1', 'm1', { ai: { sound: { dialogue_separator: NEW_SOUND_AI.dialogue_separator } } });
+    const { call, onApply, onProblem } = sectionOf(voiced({ clips: [own] }), 'c1', { endsEmpty: true });
+    fireEvent.pointerDown(slider('sound-ai-dialogue_separator-ambience_db'));
+    fireEvent.input(slider('sound-ai-dialogue_separator-ambience_db'), { target: { value: '-12' } });
+    await settle();
+    fireEvent.change(slider('sound-ai-dialogue_separator-ambience_db'), { target: { value: '-12' } });
+    await settle();
+    const drier: Op = {
+      op: 'set_clip_ai', timeline: 't1', clip: 'c1', sound: { dialogue_separator: { ...NEW_SOUND_AI.dialogue_separator, ambience_db: -12 } },
+    };
+    expect(applied(call)).toEqual([[drier], [drier]]);
+    expect(sent(call).map(params => (params as { gesture: { end?: boolean } }).gesture.end)).toEqual([undefined, true]);
+    expect([onApply.mock.calls.length, onProblem.mock.calls.length]).toEqual([0, 0]);
   });
 
   it('mutes a stem of its Music Remixer as one step, and says that a clip whose channels are mapped has only its Leveler', () => {

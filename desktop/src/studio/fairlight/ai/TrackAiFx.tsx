@@ -16,7 +16,7 @@ import { useContext, useEffect, useId, useMemo, useRef, useState, type CSSProper
 import { Download } from 'lucide-react';
 import { useWords } from '../../../app/locale';
 import type { SoundAiLabel, SoundAiSentence } from '../../../messages/soundAi';
-import { callEngine, type Clip, type ClipTrack, type Op, type Timeline } from '../../engine';
+import { callEngine, EngineError, type Clip, type ClipTrack, type Op, type Timeline } from '../../engine';
 import { useAiContext, type AiBridge } from '../../ai/context';
 import { subjectMedia, type VideoJob } from '../../ai/useVideoJobs';
 import { ChoiceField, FieldsLocked, NumberField, type NumberFieldProps } from '../../inspector/fields';
@@ -345,6 +345,15 @@ export interface ItemEditing<T> {
 }
 
 /**
+ * Whether the engine refused a change because it changes nothing (`empty`): the end of a drag of a clip's slider sends its last value
+ * again, which `set_clip_ai` takes for no change (spec §4.2), as a slider let go where it was is. That is no failure.
+ */
+export function changedNothing(error: unknown): boolean {
+  return error instanceof EngineError && typeof error.data === 'object' && error.data !== null
+    && (error.data as { reason?: unknown }).reason === 'empty';
+}
+
+/**
  * The editing of the item `item` of an owner through its engine: one step for each change (`onApply`), and a slider's drag sent as
  * the transactions of one wire gesture (`useAudioGesture`), whose cancel puts back the owner's item as it was at the press.
  */
@@ -356,7 +365,7 @@ export function useItemEditing<K extends SoundAiItem>(place: SoundAiPlace, item:
   const of = owner.kind === 'track' ? owner.track.id : owner.clip.id;
   const gesture = useAudioGesture({
     bridge: place.bridge, session: place.session, revision: place.revision, identity: `${owner.timeline}/${of}/sound_ai/${item}`,
-    locked: place.locked, onFailure: error => place.onProblem(failure(error)),
+    locked: place.locked, onFailure: (error) => { if (!changedNothing(error)) place.onProblem(failure(error)); },
   });
   const now = useRef({ place, shown });
   now.current = { place, shown };

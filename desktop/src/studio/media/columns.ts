@@ -8,11 +8,16 @@
  *
  * A fact of media that the project gains later is one more row here, and is then shown, searched
  * and sorted with the rest. The fields that are written by hand (Camera #, Angle, Scene, Shot and
- * Take: `slateFields.ts`) stand after the Reel Name, as they do in DaVinci Resolve's list.
+ * Take: `slateFields.ts`) stand after the Reel Name, as they do in DaVinci Resolve's list. After
+ * them stand what the AI features hold of media (spec of the video AI round, §17.6): the People
+ * seen in it, the named people of the project by their names (pp. 415–416), and the Audio Category
+ * of its sound (p. 413), which a person may set by hand in its cell (`AiBadges.tsx`, `SoundCell`).
  */
 import type { PoolText } from '../../messages/pool';
 import type { Media, Rate } from '../engine';
 import { fileName, framesOf, rateOf, rateText, timecode, timecodeText } from '../timecode';
+import type { SoundCategory } from '../videoAiModel';
+import { soundRank } from '../people/sound';
 import type { SayPool } from './poolWords';
 import { SLATE_FIELDS, SLATE_WORDS, slateOf, type SlateField } from './slateFields';
 
@@ -24,13 +29,43 @@ export const kindOf = (media: Media): MediaKind => (media.facts.video?.still ? '
 /** What a kind is called. */
 export const KIND_WORDS: Readonly<Record<MediaKind, PoolText>> = { video: 'Video', audio: 'Audio', still: 'Still' };
 
-/** What the cells are said with: the words of the language, and the timelines that say at what rate sound alone is counted. */
+/**
+ * What the cells are said with: the words of the language, the timelines that say at what rate sound alone is counted, and the
+ * names of the named people of the project by their ids, which the People column says (none given: it says nothing).
+ */
 export interface Said {
   text: SayPool;
   timelines: readonly { rate: Rate }[];
+  people?: ReadonlyMap<string, string>;
 }
 
-export type ColumnId = 'name' | 'reel' | SlateField | 'start' | 'duration' | 'type' | 'resolution' | 'fps' | 'bits' | 'codec' | 'channels' | 'file';
+export type ColumnId = 'name' | 'reel' | SlateField | 'people' | 'sound' | 'start' | 'duration' | 'type' | 'resolution' | 'fps' | 'bits' | 'codec'
+  | 'channels' | 'file';
+
+/** What each category of sound is called in the Audio Category column. */
+export const SOUND_WORDS: Readonly<Record<SoundCategory, PoolText>> = {
+  dialogue: 'Dialogue', effect: 'Effect', music: 'Music', silence: 'Silence', uncategorized: 'Uncategorized',
+};
+
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
+
+/** The names of the named people of a project by their ids, as the pool's `Said` holds them; none of no name. */
+export function peopleNames(people: readonly { id: string; name?: string }[] | undefined): ReadonlyMap<string, string> {
+  const named = (people ?? []).filter(person => (person.name ?? '') !== '');
+  return named.length === 0 ? NO_NAMES : new Map(named.map((person): [string, string] => [person.id, person.name ?? '']));
+}
+
+/** The names of the people seen in media, in the order that it names them: those whose names the pool knows. */
+function peopleIn(media: Media, said: Said): string {
+  const names = said.people ?? NO_NAMES;
+  return (media.ai?.people ?? []).flatMap((id): string[] => { const name = names.get(id); return name === undefined ? [] : [name]; }).join(', ');
+}
+
+/** What the Audio Category column says of media: the category of its sound, or nothing where it has no class. */
+export function soundCell(media: Media, said: Said): string {
+  const sound = media.ai?.sound;
+  return sound === undefined ? '' : said.text(SOUND_WORDS[sound.category]);
+}
 
 export interface Column {
   id: ColumnId;
@@ -39,8 +74,8 @@ export interface Column {
   width: number;
   /** What its cell says of media: what is shown, and what a search looks in. Nothing where the media has no such fact. */
   cell: (media: Media, said: Said) => string;
-  /** What media is sorted by: a number, or words that are compared as they are read (`naturalKey`). */
-  key: (media: Media) => number | string;
+  /** What media is sorted by: a number, or words that are compared as they are read (`naturalKey`), of the words it is said with. */
+  key: (media: Media, said: Said) => number | string;
 }
 
 /** The size of the picture as it is held upright. */
@@ -84,6 +119,9 @@ export const COLUMNS: readonly Column[] = [
   { id: 'channels', head: 'Audio Channels', width: 96, cell: media => (media.facts.audio ? String(media.facts.audio.channels) : ''), key: media => media.facts.audio?.channels ?? 0 },
   { id: 'reel', head: 'Reel Name', width: 80, cell: media => media.facts.reel ?? '', key: media => media.facts.reel ?? '' },
   ...SLATE_COLUMNS,
+  // What the AI features hold of media: who is seen in it, and the category of its sound (sorted in the order of the categories).
+  { id: 'people', head: 'People', width: 120, cell: peopleIn, key: peopleIn },
+  { id: 'sound', head: 'Audio Category', width: 96, cell: soundCell, key: soundRank },
   {
     id: 'start', head: 'Start Timecode', width: 92,
     cell: media => (media.facts.timecode ? timecodeText(media.facts.timecode, rateOf(media)) : ''),

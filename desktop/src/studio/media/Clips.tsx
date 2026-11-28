@@ -6,6 +6,7 @@ import { useWindowed } from '../useWindowed';
 import { itemsIn, landing } from '../windowing';
 import { chosenOf, pick, pickAll, type Chosen, type Order } from './chosen';
 import { COLUMNS, type ColumnId, type Said } from './columns';
+import { SoundCell } from './AiBadges';
 import { factsOf, ProxyLine, proxyStanding } from './facts';
 import { MEDIA_DRAG } from './drag';
 import { layoutOf, placeIn, rowsSeen, tableOf } from './layout';
@@ -44,7 +45,9 @@ const Row = memo(function Row({ media, place, count, told, said, chosen, loaded,
       </span>
     </> : <>
       <span className="pool-cell pool-cell-name" data-column="name"><Icon size={15} aria-hidden="true" />{name}{proxy}</span>
-      {COLUMNS.slice(1).map(column => <span key={column.id} className="pool-cell" data-column={column.id}>{column.cell(media, said)}</span>)}
+      {/* The Audio Category cell offers its five categories to set by hand (`AiBadges.tsx`); every other says its column's words. */}
+      {COLUMNS.slice(1).map(column => (column.id === 'sound' ? <SoundCell key={column.id} media={media} said={said} />
+        : <span key={column.id} className="pool-cell" data-column={column.id}>{column.cell(media, said)}</span>))}
     </>}
   </li>;
 });

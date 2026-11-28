@@ -1,0 +1,327 @@
+/*
+ * The people of a project and the collections of the media pool (spec of the video AI round, §17.6): the badges of a medium, the
+ * Audio Category cell of the List view, the Collections below the bins, the editor of a smart bin, the question of Clear
+ * Classification, and the People Management window. Every colour is a token of the themes.
+ */
+
+/* --- The badges of a medium: beside its name on its row, under it on its card. */
+.ai-badges {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ai-badge {
+  display: inline-flex;
+  align-items: center;
+  color: var(--moon-2);
+}
+
+.pool-item .ai-badge svg {
+  color: inherit;
+}
+
+.ai-badge[data-stale] {
+  color: var(--warn);
+}
+
+.ai-badge[data-manual] {
+  color: var(--accent);
+}
+
+/* --- The Audio Category cell: the category, and a button for the mouse that offers the five. */
+.pool-cell-sound {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pool-sound-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pool-sound-choose {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r1);
+  color: var(--moon-3);
+  opacity: 0;
+}
+
+.pool-item:hover .pool-sound-choose,
+.pool-sound-choose[aria-expanded='true'] {
+  opacity: 1;
+}
+
+.pool-sound-choose:hover {
+  background: var(--ink-3);
+  color: var(--moon-0);
+}
+
+.pool-sound-menu {
+  display: contents;
+}
+
+/* --- The Collections, below the bins. */
+.pool-collections {
+  padding: var(--s1);
+  border-top: 1px solid var(--line);
+}
+
+.pool-collections-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s1);
+  margin-bottom: var(--s1);
+}
+
+.pool-collection-group {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: var(--s1);
+}
+
+.pool-collection-heading {
+  padding: 2px 4px;
+}
+
+.pool-collection {
+  padding-left: 4px;
+}
+
+.pool-collection-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.pool-collections-empty {
+  margin: 0;
+  padding: 0 4px;
+  overflow-wrap: anywhere;
+}
+
+/* --- The editor of a smart bin. */
+.smart-bin-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.smart-bin-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+
+.smart-bin-rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.smart-bin-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  align-items: center;
+  gap: var(--s2);
+}
+
+/* --- What a part of the people tells or asks: a problem, a question, nothing found. */
+.people-problem {
+  margin: 0;
+  color: var(--bad);
+  font-size: var(--text-caption);
+}
+
+.people-problem .caption {
+  display: block;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.people-ask,
+.people-empty {
+  margin: 0;
+  color: var(--moon-1);
+}
+
+/* --- The People Management window: its bins at the left, what the bin chosen holds at the right. */
+.people-window {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-height: 320px;
+}
+
+.people-models {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r1);
+  background: var(--warn-wash);
+  color: var(--warn);
+  font-size: var(--text-caption);
+}
+
+.people-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: var(--s3);
+}
+
+.people-bins {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+}
+
+.people-bin {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: 28px;
+  padding: 0 var(--s2);
+  border-radius: var(--r1);
+  cursor: default;
+}
+
+.people-bin:hover {
+  background: var(--ink-2);
+}
+
+.people-bin[aria-selected='true'] {
+  background: var(--accent-soft);
+  color: var(--moon-0);
+}
+
+.people-bin-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+}
+
+.people-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  overflow: auto;
+}
+
+.people-main > .caption {
+  margin: 0;
+}
+
+.people-cards,
+.people-faces {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.people-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s2);
+  border-radius: var(--r2);
+  background: var(--ink-2);
+}
+
+.people-card-face {
+  display: block;
+  padding: 0;
+  border-radius: var(--r1);
+  background: none;
+}
+
+.people-face {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--r1);
+  background: var(--ink-0);
+  color: var(--moon-3);
+}
+
+.people-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.people-field {
+  min-height: 26px;
+  padding: 0 var(--s2);
+  font-size: var(--text-caption);
+}
+
+.people-person {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s2);
+}
+
+.people-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.people-tag-as {
+  width: auto;
+  min-width: 120px;
+  min-height: 28px;
+}
+
+.people-face-tile {
+  position: relative;
+  padding: 2px;
+  border: 2px solid transparent;
+  border-radius: var(--r1);
+  cursor: default;
+}
+
+.people-face-tile[aria-selected='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.people-manual {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.people-gap {
+  flex: 1;
+}

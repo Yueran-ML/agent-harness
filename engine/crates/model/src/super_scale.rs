@@ -1,0 +1,218 @@
+//! Super Scale (Reference Manual 20, pp. 149, 428–429, 447–448): the picture of media made 2, 3
+//! or 4 times as large by a model, with more pixels, not only larger ones. Media sets its own
+//! ([`SuperScale`], in [`crate::ai::MediaAi`]); the project's Output Scaling gives one to every
+//! media that sets none ([`OutputSuperScale`]), Auto choosing the factor by the timelines that
+//! the media is cut into. What a model made of media is a file of its own that the engine reads
+//! in its place, as it reads a proxy, and records in the media ([`Scaled`]).
+//!
+//! The model crate has no hash: the digest of what a scaled file is made by, and whether the
+//! file of media is that of the Super Scale in force, are the server's.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::ai::{chars_within, is_false, is_hex, range, within, DIGEST_DIGITS};
+use crate::ops::OpError;
+use crate::project::{Id, Media, Project};
+
+/// Sharpness or Noise Reduction at Low.
+pub const LOW: f64 = 0.0;
+
+/// Sharpness or Noise Reduction at Medium, as a new Super Scale has them.
+pub const MEDIUM: f64 = 0.5;
+
+/// Sharpness or Noise Reduction at High.
+pub const HIGH: f64 = 1.0;
+
+/// The hexadecimal digits of the digest of what made a scaled file.
+pub const SETTINGS_DIGITS: usize = 32;
+
+/// The most characters of the codec of a scaled file.
+pub const LONGEST_CODEC: usize = 32;
+
+/// Super Scale of media (pp. 428–429, 447–448).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SuperScale {
+    /// 2, 3 or 4.
+    pub factor: u8,
+    /// 2-3-4x Enhanced: Sharpness and Noise Reduction are continuous.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub enhanced: bool,
+    /// 0..=1; without Enhanced one of 0 (Low), 0.5 (Medium), 1 (High). Medium for a new one.
+    pub sharpness: f64,
+    /// Noise Reduction: 0..=1, as `sharpness`.
+    pub noise: f64,
+}
+
+/// The file that Super Scale made of media, as `Proxy` records a proxy.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scaled {
+    /// Absolute, under `<project>/generated/` (where, the server checks, as it checks a proxy's).
+    pub path: String,
+    /// Its width in pixels.
+    pub width: u32,
+    /// Its height in pixels.
+    pub height: u32,
+    /// `prores`.
+    pub codec: String,
+    /// The digest of the identity of the media it was made of.
+    pub digest_of_source: String,
+    /// 32 lowercase hex: the digest of what made it (`settings_digest`).
+    pub settings: String,
+}
+
+/// Output Scaling's Super Scale of the project: of every media whose own is none.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputSuperScale {
+    /// The factor, or Auto.
+    pub mode: OutputScale,
+    /// 2-3-4x Enhanced, as [`SuperScale::enhanced`].
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub enhanced: bool,
+    /// As [`SuperScale::sharpness`].
+    pub sharpness: f64,
+    /// As [`SuperScale::noise`].
+    pub noise: f64,
+}
+
+/// The factor of Output Scaling's Super Scale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputScale {
+    /// Twice as large.
+    X2,
+    /// Three times as large.
+    X3,
+    /// Four times as large.
+    X4,
+    /// The least factor at which the media is as large as the largest timeline it is cut into,
+    /// where it is at most half its width and height ([`in_force`]).
+    Auto,
+}
+
+impl SuperScale {
+    /// A new Super Scale of `factor`: not Enhanced, its Sharpness and Noise Reduction at Medium.
+    #[must_use]
+    pub const fn new(factor: u8) -> SuperScale {
+        SuperScale {
+            factor,
+            enhanced: false,
+            sharpness: MEDIUM,
+            noise: MEDIUM,
+        }
+    }
+
+    /// Check it: a factor of 2, 3 or 4, and a Sharpness and a Noise Reduction from 0 to 1, each
+    /// [`LOW`], [`MEDIUM`] or [`HIGH`] where it is not Enhanced. Whether the media may have it is
+    /// [`scalable`].
+    ///
+    /// # Errors
+    /// [`OpError::OutOfRange`] of `super_scale`.
+    pub fn check(&self) -> Result<(), OpError> {
+        if (2..=4).contains(&self.factor) && levels_fit(self.enhanced, self.sharpness, self.noise) {
+            Ok(())
+        } else {
+            Err(range("super_scale"))
+        }
+    }
+}
+
+impl OutputSuperScale {
+    /// Check it: a Sharpness and a Noise Reduction as [`SuperScale::check`] has them.
+    ///
+    /// # Errors
+    /// [`OpError::OutOfRange`] of `super_scale`.
+    pub fn check(&self) -> Result<(), OpError> {
+        if levels_fit(self.enhanced, self.sharpness, self.noise) {
+            Ok(())
+        } else {
+            Err(range("super_scale"))
+        }
+    }
+}
+
+impl Scaled {
+    /// Check it: an absolute path (`C:\…`, `C:/…`, `\\server\…` or `/…`, with no NUL), a width
+    /// and a height above 0, a codec of 1 to [`LONGEST_CODEC`] characters, the digest of the
+    /// identity of its source of 64 lowercase hexadecimal digits and that of what made it of
+    /// [`SETTINGS_DIGITS`]. Where the file is, the server checks, as it checks a proxy's.
+    ///
+    /// # Errors
+    /// [`OpError::OutOfRange`] of `scaled`.
+    pub fn check(&self) -> Result<(), OpError> {
+        let fits = absolute(&self.path)
+            && self.width > 0
+            && self.height > 0
+            && chars_within(&self.codec, 1, LONGEST_CODEC)
+            && is_hex(&self.digest_of_source, DIGEST_DIGITS)
+            && is_hex(&self.settings, SETTINGS_DIGITS);
+        if fits {
+            Ok(())
+        } else {
+            Err(range("scaled"))
+        }
+    }
+}
+
+/// Whether media may have a Super Scale of its own: it has a picture that moves (it is not a
+/// still, nor of sound alone), and it is no camera raw (it sets no `raw` of its own, and no
+/// source of camera raw read it: `read_by`).
+#[must_use]
+pub fn scalable(media: &Media) -> bool {
+    let moving = media.facts.video.as_ref().is_some_and(|video| !video.still);
+    moving && media.raw.is_none() && media.read_by.is_none()
+}
+
+/// The Super Scale in force for `media`: its own, else the project's. Auto takes, of the largest
+/// timeline (by area) that holds a clip of the media, the least factor of 2, 3, 4 at which the
+/// media is as wide and as high as that timeline, where the media is at most half its width and
+/// half its height; else none. A still, a title or media of sound alone has none.
+///
+/// A stub of this signature until Super Scale is drawn: none is in force.
+#[must_use]
+pub fn in_force(project: &Project, media: &Media) -> Option<SuperScale> {
+    let _ = (project, media);
+    None
+}
+
+/// `in_force` of every media of the project that has one, by media id, in one pass over the
+/// clips of every timeline (what the cache's key and the fill read: never `in_force` per clip).
+///
+/// A stub of this signature until Super Scale is drawn: none is in force.
+#[must_use]
+pub fn in_force_all(project: &Project) -> BTreeMap<Id, SuperScale> {
+    let _ = project;
+    BTreeMap::new()
+}
+
+/// Whether a Sharpness and a Noise Reduction may be those of a Super Scale that is `enhanced`
+/// or not: each from 0 to 1, and each [`LOW`], [`MEDIUM`] or [`HIGH`] where it is not.
+fn levels_fit(enhanced: bool, sharpness: f64, noise: f64) -> bool {
+    let fits = |value: f64| within(value, LOW, HIGH) && (enhanced || is_level(value));
+    fits(sharpness) && fits(noise)
+}
+
+/// Whether `value` is Low, Medium or High.
+#[allow(
+    clippy::float_cmp,
+    reason = "Low, Medium and High are kept exactly as 0, 0.5 and 1"
+)]
+fn is_level(value: f64) -> bool {
+    value == LOW || value == MEDIUM || value == HIGH
+}
+
+/// Whether a path is absolute on Windows or on Unix, whichever this is: `C:\…` or `C:/…`,
+/// `\\server\…`, or `/…`; and holds no NUL, which no system takes.
+fn absolute(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    let drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    let rooted = path.starts_with('/') || path.starts_with(r"\\");
+    !path.contains('\0') && (drive || rooted)
+}

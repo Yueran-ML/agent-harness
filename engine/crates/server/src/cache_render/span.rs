@@ -9,10 +9,11 @@
 //!   (`cache.render`) makes the pictures of clips; asked with `span`, the spans of the frames
 //!   between its In and its Out, or of the whole timeline, whatever the mode and the marks
 //!   ([`asked`]).
-//! - **How.** The whole frame as an export draws it (`crate::render::scene`), with the
+//! - **How.** The whole frame as an export draws it (`crate::render::scene_told`), with the
 //!   renderer's own compositor, which waits for its pipelines: a picture cut from another
 //!   timeline is so drawn as it should be, inside too, where the monitor does not write it. Its
-//!   canvas is read back once every layer is on it, and written lossless, as [`Kind::Span`].
+//!   canvas is read back once every layer is on it, and written lossless, as [`Kind::Span`]; a
+//!   frame drawn with a stand-in for what a model makes is dropped first, never written.
 //! - **Kept.** The keys of those frames are among those that the timelines ask for ([`live`]):
 //!   `cache.clean` does not delete them, and room is made of others first.
 //! - **Slow runs** ([`Slow`], Smart's rule of the research's §6.1). In Smart mode, besides, the
@@ -38,6 +39,7 @@ use super::job::Ask;
 use super::{Drawn, Due, Halt, Maker};
 use crate::play::cache::span::key_of;
 use crate::play::cache::{Made, Marks, Mode, Table};
+use crate::video_ai::draw::Wanted;
 
 /// The frames of the spans of the timeline of `table`, of `project` whose settings `marks` reads,
 /// that the work done unasked makes and `index` lacks: the nearest the frame `playhead` first,
@@ -366,17 +368,19 @@ impl Maker {
     /// of its project and read back, as the span whose key is `key`. `stop` is asked before the
     /// pictures are read, before the frame is drawn, and before the canvas is copied off the
     /// card: where it says so, the frame is dropped. Nothing is made where the key of the span
-    /// of the frame is no longer `key`.
+    /// of the frame is no longer `key`. What models make is drawn for `wanted` (video spec
+    /// §10.6): a frame of a stand-in is dropped before its canvas is read back.
     ///
     /// # Errors
     /// [`Halt::Stopped`] where `stop` said so; [`Halt::Failed`] where the frame could not be
-    /// drawn.
+    /// drawn; [`Halt::Provisional`] where it was drawn with a stand-in for what a model makes.
     pub(crate) fn make_span(
         &mut self,
         made: &Made,
         frame: i64,
         key: Key,
         stop: &dyn Fn() -> bool,
+        wanted: Wanted,
     ) -> Result<Vec<Drawn>, Halt> {
         let started = Instant::now();
         let project = &made.project;
@@ -393,10 +397,14 @@ impl Maker {
         }
         let graphics = Arc::clone(&self.graphics);
         let drawing = self.drawing((timeline.width, timeline.height))?;
-        let (mut scene, clips) = crate::render::scene(project, timeline, frame, &drawing.sources)
+        drawing.drawing_for(wanted);
+        let mut told = crate::render::scene_told(project, timeline, frame, &drawing.sources)
             .map_err(Halt::Failed)?;
         drawing.grading.update(&drawing.gpu, project, at);
-        drawing.grading.grade(&mut scene, &clips, frame);
+        let pending = told.grade(project, &drawing.grading, frame);
+        if told.provisional || pending {
+            return Err(Halt::Provisional);
+        }
         {
             let _turn = graphics.background_turn();
             if stop() {
@@ -408,7 +416,7 @@ impl Maker {
             });
             drawing
                 .compositor
-                .render(&scene, &drawing.target)
+                .render(&told.scene, &drawing.target)
                 .map_err(|error| Halt::Failed(error.to_string()))?;
         }
         let mut drawn = Vec::new();

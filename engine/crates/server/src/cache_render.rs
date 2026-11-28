@@ -69,6 +69,7 @@ use crate::play::cache::{kept_as, picture_of, Made, Mark, Marks, Mode, Side, Tab
 use crate::play::sources::{Sessions, Sources};
 use crate::rpc::{self, Fault};
 use crate::session::{Connection, Engine, Reply};
+use crate::video_ai::draw::Wanted;
 
 use bands::Bands;
 use job::{Ask, Job, State as JobState};
@@ -590,6 +591,25 @@ struct Drawing {
     grading: Grading,
     sources: Sources,
     size: (u32, u32),
+    /// For whom its readers and its grades draw what models make (video spec §10.6), once they
+    /// were told; none until then.
+    drawn_for: Option<Wanted>,
+}
+
+impl Drawing {
+    /// Its readers and its grades made to draw what models make for `wanted`, by the hooks of
+    /// the engine's video parts that its readers hold (video spec §10.6): the work done unasked
+    /// draws a stand-in where a result is not made (`Preview`), a job asked for makes it there
+    /// and then, as an export does (`Export`).
+    fn drawing_for(&mut self, wanted: Wanted) {
+        if self.drawn_for == Some(wanted) {
+            return;
+        }
+        let hooks = self.sources.video().0.clone();
+        self.sources.set_video(hooks.clone(), wanted);
+        self.grading.set_video(hooks, wanted);
+        self.drawn_for = Some(wanted);
+    }
 }
 
 /// A picture of a source side made at a frame, and how long the frame took to make.
@@ -608,6 +628,9 @@ pub(crate) enum Halt {
     Stopped,
     /// It could not be drawn.
     Failed(String),
+    /// It was drawn with a stand-in for what a model makes, or a plane of its grades was
+    /// pending (video spec §10.6): it is dropped before it is read back, never written.
+    Provisional,
 }
 
 /// What draws the frames: its drawing is made when it is first wanted, on the card of the
@@ -665,6 +688,7 @@ impl Maker {
                 sources: Sources::with_sessions(Hardware::Auto, Arc::new(|_, _| {}), sessions),
                 gpu,
                 size,
+                drawn_for: None,
             });
         }
         self.used = Instant::now();
@@ -683,15 +707,31 @@ impl Maker {
     ///
     /// # Errors
     /// [`Halt::Stopped`] where `stop` said so; [`Halt::Failed`] where the frame could not be
-    /// drawn.
+    /// drawn; [`Halt::Provisional`] where it was drawn with a stand-in for what a model makes.
     pub(crate) fn make(
         &mut self,
         made: &Made,
         due: &Due,
         stop: &dyn Fn() -> bool,
     ) -> Result<Vec<Drawn>, Halt> {
+        self.make_as(made, due, stop, Wanted::Preview)
+    }
+
+    /// As [`Maker::make`], what models make drawn for `wanted` (video spec §10.6): the work
+    /// done unasked draws a stand-in where a result is not made, and the frame is then dropped
+    /// before it is read back; a job asked for makes it there and then, as an export does.
+    ///
+    /// # Errors
+    /// As [`Maker::make`].
+    pub(crate) fn make_as(
+        &mut self,
+        made: &Made,
+        due: &Due,
+        stop: &dyn Fn() -> bool,
+        wanted: Wanted,
+    ) -> Result<Vec<Drawn>, Halt> {
         if let Some(key) = due.span {
-            return self.make_span(made, due.frame, key, stop);
+            return self.make_span(made, due.frame, key, stop, wanted);
         }
         let started = Instant::now();
         let project = &made.project;
@@ -721,11 +761,17 @@ impl Maker {
         }
         let graphics = Arc::clone(&self.graphics);
         let drawing = self.drawing((timeline.width, timeline.height))?;
-        let (mut scene, clips) =
-            crate::render::scene_of(project, timeline, layers, &drawing.sources)
+        drawing.drawing_for(wanted);
+        let mut told =
+            crate::render::scene_of_told(project, timeline, layers, &drawing.sources, &|_| None)
                 .map_err(Halt::Failed)?;
         drawing.grading.update(&drawing.gpu, project, at);
-        drawing.grading.grade(&mut scene, &clips, due.frame);
+        let pending = told.grade(project, &drawing.grading, due.frame);
+        // A frame of a stand-in is never written, whoever drew it (video spec §0.12): it is
+        // dropped before it is read back.
+        if told.provisional || pending {
+            return Err(Halt::Provisional);
+        }
         {
             let _turn = graphics.background_turn();
             if stop() {
@@ -737,7 +783,7 @@ impl Maker {
             });
             drawing
                 .compositor
-                .render(&scene, &drawing.target)
+                .render(&told.scene, &drawing.target)
                 .map_err(|error| Halt::Failed(error.to_string()))?;
         }
         let readings = drawing.compositor.readings();
@@ -812,6 +858,22 @@ struct Worker {
     full: Option<Instant>,
     /// When the progress of the job was last told.
     progressed: Option<Instant>,
+    /// The frames of the work done unasked that were drawn with a stand-in for what a model
+    /// makes, left out of the plan for a while (video spec §10.6).
+    aside: Aside,
+}
+
+/// The frames of the work done unasked that were drawn with a stand-in for what a model makes
+/// (video spec §10.6): their keys, left out of the plan until the derived cache is written, the
+/// engine's video parts are attached, or the table is another, so that they are not drawn again
+/// and again while the jobs that make what they lack run.
+#[derive(Default)]
+struct Aside {
+    /// The table that they were drawn of.
+    generation: u64,
+    /// What tells of the writes of the derived cache, once the engine's video parts are attached.
+    written: Option<tokio::sync::watch::Receiver<u64>>,
+    keys: HashSet<Key>,
 }
 
 impl Worker {
@@ -829,7 +891,47 @@ impl Worker {
             told: None,
             full: None,
             progressed: None,
+            aside: Aside::default(),
         }
+    }
+
+    /// The pictures of `due`, a frame of the table `generation` drawn with a stand-in for what
+    /// a model makes, left aside: out of the plan until the derived cache is written or the
+    /// table is another.
+    fn set_aside(&mut self, generation: u64, due: &Due) {
+        if self.aside.generation != generation {
+            self.aside.keys.clear();
+            self.aside.generation = generation;
+        }
+        if self.aside.written.is_none() {
+            let parts = self.setup.video.parts();
+            self.aside.written = parts.map(|parts| parts.stores.written());
+        }
+        let keys = due.layers.iter().map(|(_, key, _)| *key).chain(due.span);
+        self.aside.keys.extend(keys);
+    }
+
+    /// Whether the frames left aside may be drawn again, of the table `generation`: it is
+    /// another, the derived cache was written since they were left aside, or the engine's video
+    /// parts were attached since. They are then let go, and the plan is to be made again.
+    fn aside_lapsed(&mut self, generation: u64) -> bool {
+        if self.aside.keys.is_empty() {
+            return false;
+        }
+        let written = self.aside.written.as_mut().is_some_and(|written| {
+            let changed = written.has_changed().unwrap_or(false);
+            if changed {
+                written.mark_unchanged();
+            }
+            changed
+        });
+        let attached = self.aside.written.is_none() && self.setup.video.parts().is_some();
+        if self.aside.generation != generation || written || attached {
+            self.aside.keys.clear();
+            self.aside.written = None;
+            return true;
+        }
+        false
     }
 
     /// Until the engine ends: what is to be done, done, a frame at a time.
@@ -958,9 +1060,12 @@ impl Worker {
             );
         }
         let failed = &self.failed.1;
+        // Of the work done unasked, the frames left aside, of a stand-in, wait too.
+        let aside = &self.aside.keys;
+        let skipped = |key: &Key| failed.contains(key) || (!asked && aside.contains(key));
         for frame in &mut due {
-            frame.layers.retain(|(_, key, _)| !failed.contains(key));
-            frame.span = frame.span.filter(|key| !failed.contains(key));
+            frame.layers.retain(|(_, key, _)| !skipped(key));
+            frame.span = frame.span.filter(|key| !skipped(key));
         }
         due.retain(|frame| !frame.layers.is_empty() || frame.span.is_some());
         self.plan = due.into();
@@ -1101,6 +1206,10 @@ impl Worker {
             return false;
         }
         let playhead = (self.setup.looks.playhead)().unwrap_or(0);
+        // What was left aside is planned again once the derived cache was written.
+        if self.aside_lapsed(generation) {
+            self.planned = None;
+        }
         self.replan(made, generation, playhead, None);
         let Some(due) = self.plan.pop_front() else {
             return false;
@@ -1111,7 +1220,7 @@ impl Worker {
         }
         let permit = self.setup.permit.clone();
         let stop = move || permit.allowed(Instant::now()).must_stop();
-        match self.maker.make(made, &due, &stop) {
+        match self.maker.make_as(made, &due, &stop, Wanted::Preview) {
             Ok(drawn) => {
                 self.unmade(&due, &drawn);
                 self.store(made, generation, drawn, false);
@@ -1120,6 +1229,11 @@ impl Worker {
             Err(Halt::Stopped) => {
                 self.plan.push_front(due);
                 false
+            }
+            // A stand-in: not written, and not drawn again until what it lacks may be there.
+            Err(Halt::Provisional) => {
+                self.set_aside(generation, &due);
+                true
             }
             Err(Halt::Failed(message)) => {
                 log(
@@ -1182,7 +1296,7 @@ impl Worker {
         let permit = self.setup.permit.clone();
         let id = job.id.clone();
         let stop = move || hub.cancelled(&id) || !job::goes_on(permit.allowed(Instant::now()));
-        match self.maker.make(made, &due, &stop) {
+        match self.maker.make_as(made, &due, &stop, job::WANTED) {
             Ok(drawn) => {
                 self.unmade(&due, &drawn);
                 self.store(made, generation, drawn, true);
@@ -1191,6 +1305,21 @@ impl Worker {
             Err(Halt::Stopped) => {
                 self.plan.push_front(due);
                 return false;
+            }
+            // Asked for, what models make is made there and then: a stand-in is a result that
+            // could not be made (its model is not installed, or the engine's video parts are not
+            // attached yet), and the frame is not made, as one that cannot be drawn.
+            Err(Halt::Provisional) => {
+                let why = crate::video_ai::draw::failure()
+                    .unwrap_or_else(|| "a result of a model is not made".to_owned());
+                log(
+                    "cache_frame_failed",
+                    &json!({"job": job.id, "frame": due.frame, "message": why}),
+                );
+                self.failed
+                    .1
+                    .extend(due.layers.iter().map(|(_, key, _)| *key).chain(due.span));
+                job.done += 1;
             }
             Err(Halt::Failed(message)) => {
                 log(

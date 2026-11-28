@@ -883,9 +883,10 @@ fn track_language(
         if language.is_empty() {
             continue;
         }
-        match said.iter_mut().find(|(held, _)| *held == language) {
-            Some((_, count)) => *count += 1,
-            None => said.push((language, 1)),
+        if let Some(at) = said.iter().position(|(held, _)| *held == language) {
+            said[at].1 += 1;
+        } else {
+            said.push((language, 1));
         }
     }
     said.iter()

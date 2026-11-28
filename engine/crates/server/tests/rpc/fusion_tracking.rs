@@ -9,6 +9,7 @@
 )]
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -17,7 +18,7 @@ use columbina_model::fusion::{
 };
 use serde_json::{json, Value};
 
-use super::{clip, engine, project, project_dir, support, Client, WAIT};
+use super::{clip, engine, project, project_dir, start_in, support, Client, Started, Stderr, WAIT};
 
 /// The size of the frames, which are tracked as they are: they have fewer than 720 lines.
 const W: i64 = 256;
@@ -165,9 +166,27 @@ struct Fixture {
 /// composition has the Tracker `track` of `trackers`, and over it a clip of a colour with a
 /// Tracker of its own; and a client that is the agent.
 async fn fixture(frames: i64, course: Course, trackers: Vec<Pattern>) -> Option<Fixture> {
+    fixture_in(frames, course, trackers, &[]).await
+}
+
+/// As [`fixture`], the engine started with the variables of `env` set.
+async fn fixture_in(
+    frames: i64,
+    course: Course,
+    trackers: Vec<Pattern>,
+    env: &[(&str, &OsStr)],
+) -> Option<Fixture> {
     let dir = project_dir();
     let path = synthetic(dir.path(), frames, course)?;
-    let engine = engine(dir.path(), &["--no-proxies", "--sound", "null"]).await;
+    let args = ["--no-proxies", "--sound", "null"];
+    let engine = if env.is_empty() {
+        engine(dir.path(), &args).await
+    } else {
+        match start_in(dir.path(), &args, Stderr::Read, env).await {
+            Started::Listening(engine) => *engine,
+            Started::Ended { code, stderr } => panic!("the engine ended with {code}: {stderr}"),
+        }
+    };
     let mut client = engine.client("agent").await;
     let media = client
         .result("media.import", Some(json!({"paths": [path]})))
@@ -507,5 +526,37 @@ async fn a_track_of_what_cannot_be_followed_is_refused_before_it_starts() {
     let (_, end) = until_ended(&mut f.client, &started["job"]).await;
     assert_eq!(end["phase"], "done", "{end}");
     assert_eq!(end["frames"], 1);
+    follows(&path_of(&f.trackers().await[0]), &[0, 1], rising);
+}
+
+/// `IntelliTrack` for the patterns of a Tracker (`fusion.intelli`, the video spec §14.6) on an
+/// engine whose folder of AI holds no model: the track is answered as any is, and ends at once
+/// `failed` with the reason `model` and the models that it needs, having written nothing.
+#[tokio::test]
+async fn intellitrack_of_a_tracker_without_its_models_ends_at_once_with_the_models_that_it_needs() {
+    let models = tempfile::tempdir().unwrap();
+    let env = [("COLUMBINA_AI_HOME", models.path().as_os_str())];
+    let Some(mut f) = fixture_in(20, rising, vec![on_square(rising, 0)], &env).await else {
+        return;
+    };
+    let before = f.trackers().await;
+    let started = f.start(&json!({"intelli": true}), 0, "forward").await;
+    assert_eq!(started["trackers"], json!([0]));
+    let (_, end) = until_ended(&mut f.client, &started["job"]).await;
+    assert_eq!(end["phase"], "failed", "{end}");
+    assert_eq!(end["reason"], "model", "{end}");
+    assert_eq!(
+        end["result"],
+        json!({"model": "bootstapir_causal", "or": ["vittrack"]})
+    );
+    assert_eq!(
+        end["trackers"],
+        json!([{"tracker": 0, "frames": 0, "lost": []}])
+    );
+    assert_eq!(f.trackers().await, before);
+    // Without it, the same pattern is followed at once.
+    let started = f.start(&json!({}), 0, "one_forward").await;
+    let (_, end) = until_ended(&mut f.client, &started["job"]).await;
+    assert_eq!(end["phase"], "done", "{end}");
     follows(&path_of(&f.trackers().await[0]), &[0, 1], rising);
 }

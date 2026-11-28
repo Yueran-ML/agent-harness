@@ -19,6 +19,7 @@ use serde_json::{json, Value};
 
 use crate::play::mix::Feed;
 use crate::rpc::Fault;
+use crate::video_ai::Hooks;
 
 /// The most samples that the graph of an export processes at once.
 const MAX_BLOCK: usize = 4096;
@@ -586,15 +587,16 @@ pub(super) struct Mix {
 
 impl Mix {
     /// The bus of `plan` of timeline `timeline` (its first, of several) with `finish` after
-    /// it, from sample `at` of the timeline.
+    /// it, from sample `at` of the timeline; its clips heard through `video`, the export's hooks.
     pub(super) fn start(
         project: &Arc<Project>,
         timeline: usize,
         plan: &SoundPlan,
         finish: Finish,
         at: i64,
+        video: &Hooks,
     ) -> Result<Self, String> {
-        Self::of_bus(project, timeline, plan, &plan.bus, finish, at)
+        Self::of_bus(project, timeline, plan, &plan.bus, finish, at, video)
     }
 
     /// As [`Mix::start`], of the bus `bus`: each bus of a film of several tracks is rendered
@@ -606,6 +608,7 @@ impl Mix {
         bus: &str,
         finish: Finish,
         at: i64,
+        video: &Hooks,
     ) -> Result<Self, String> {
         let mut graph = Graph::build(project, timeline, Options::new(MAX_BLOCK, Purpose::Export))
             .map_err(|error| error.to_string())?;
@@ -615,8 +618,11 @@ impl Mix {
         let output = graph
             .output_of(bus)
             .ok_or_else(|| format!("bus {bus} is not an output of the timeline"))?;
-        // An export fails where a clip that is heard cannot be read.
-        let mut feed = Feed::new(Arc::clone(project), timeline, graph.clips(), false);
+        // An export fails where a clip that is heard cannot be read. It hears the stems of its
+        // clips' sound by models through the export's hooks, as the monitor hears them (video
+        // spec §15.1): the export waited for them before (`sound::ensure_for_export`).
+        let mut feed = Feed::new(Arc::clone(project), timeline, graph.clips(), false)
+            .with_video(video.clone());
         let render = Render::start(&mut graph, &mut feed, (output, finish), at, plan.rate)
             .map_err(|_| feed.take_error())?;
         let order = speakers(render.layout()).1;
@@ -677,13 +683,14 @@ pub(super) struct Measuring {
 
 /// What Audio Normalization of `plan` finds for `frames` samples of the file of the bus from
 /// sample `at` of the timeline, measuring it with a graph of its own each time (a graph is not
-/// run twice: `RNNoise` has no reset, T12); `progress` is told before each block, and stops it
-/// where it fails (the export is cancelled).
+/// run twice: `RNNoise` has no reset, T12), its clips heard through `video` (the export's hooks);
+/// `progress` is told before each block, and stops it where it fails (the export is cancelled).
 pub(super) fn normalize(
     project: &Arc<Project>,
     timeline: usize,
     plan: &SoundPlan,
     (at, frames): (i64, usize),
+    video: &Hooks,
     progress: &mut dyn FnMut(Measuring) -> Result<(), String>,
 ) -> Result<Option<(Normalizing, Normalization)>, String> {
     let Some(normalizing) = plan.normalize else {
@@ -704,22 +711,31 @@ pub(super) fn normalize(
                 frames,
             })
         };
-        measure(project, timeline, plan, finish, (at, frames), &mut told)
+        measure(
+            project,
+            timeline,
+            plan,
+            finish,
+            (at, frames),
+            video,
+            &mut told,
+        )
     })?;
     Ok(Some((normalizing, found)))
 }
 
 /// The analysis of `frames` samples of the file of the bus of `plan` with `finish` after it,
-/// from sample `at` of the timeline.
+/// from sample `at` of the timeline, its clips heard through `video`.
 fn measure(
     project: &Arc<Project>,
     timeline: usize,
     plan: &SoundPlan,
     finish: Finish,
     (at, frames): (i64, usize),
+    video: &Hooks,
     progress: &mut dyn FnMut(usize) -> Result<(), String>,
 ) -> Result<Analysis, String> {
-    let mut mix = Mix::start(project, timeline, plan, finish, at)?;
+    let mut mix = Mix::start(project, timeline, plan, finish, at, video)?;
     let mut analyzer = Analyzer::new(plan.rate, mix.layout(), true);
     let mut left = frames;
     while left > 0 {

@@ -732,23 +732,25 @@ const NOTHING: u16 = u16::MAX;
 impl Kept {
     /// What `found` holds, kept.
     fn of(found: &holes::Found) -> Kept {
-        let cells = found
-            .seen
-            .iter()
-            .map(|seen| match seen {
-                Some(seen) => {
-                    let [r, g, b] = seen.colour.map(half);
-                    // At most `MADE - 2`, so that a cell made is never taken for nothing.
-                    let age = u16::try_from(seen.age).map_or(MADE - 2, |age| age.min(MADE - 2));
-                    [r, g, b, if seen.made { age | MADE } else { age }]
-                }
-                None => [0, 0, 0, NOTHING],
-            })
-            .collect();
         Kept {
             rect: found.rect,
-            cells,
+            cells: found
+                .seen
+                .iter()
+                .map(|seen| Self::cell(seen.as_ref()))
+                .collect(),
         }
+    }
+
+    /// A cell kept of what a sweep found there.
+    fn cell(seen: Option<&Seen>) -> [u16; 4] {
+        let Some(seen) = seen else {
+            return [0, 0, 0, NOTHING];
+        };
+        let [r, g, b] = seen.colour.map(half);
+        // At most `MADE - 2`, so that a cell made is never taken for nothing.
+        let age = u16::try_from(seen.age).map_or(MADE - 2, |age| age.min(MADE - 2));
+        [r, g, b, if seen.made { age | MADE } else { age }]
     }
 
     /// What it keeps, as the sweep found it (its colours as half floats keep them).

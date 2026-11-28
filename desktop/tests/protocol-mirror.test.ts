@@ -162,6 +162,9 @@ describe('the TS mirror of the protocol', () => {
 
   it('calls no method that the protocol does not list', () => {
     expect([...keysOf('PageMethods')].filter(method => !methods.includes(method))).toEqual([]);
+    const whitelist = read('../electron/main.cjs').match(/^const PAGE_METHODS = new Set\(\[([\s\S]*?)^\]\);/m)?.[1] ?? '';
+    const allowed = [...whitelist.replace(/^\s*\/\/.*$/gm, '').matchAll(/'([^']+)'/g)].map(match => match[1]);
+    expect([...new Set(allowed)].sort()).toEqual([...keysOf('PageMethods')].sort());
   });
 
   it('has the params of every notification, and of none that is not one', () => {

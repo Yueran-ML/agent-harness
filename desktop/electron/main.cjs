@@ -265,6 +265,7 @@ const PAGE_METHODS = new Set([
   // frames, and no file: the folder of the caches is the project's.
   'app.presence', 'background.pause', 'cache.status', 'cache.budget', 'cache.clean', 'cache.bands', 'cache.render', 'cache.cancel',
   'transport.load', 'transport.play', 'transport.pause', 'transport.seek', 'transport.step', 'transport.state', 'transport.proxies',
+  'transport.scrub_audio', 'transport.loop', 'transport.play_range',
   'view.place', 'view.show', 'timeline.duration', 'media.thumbnail', 'media.waveform', 'render.cancel',
   // What the Sync Bin of the Cut page shows: the media in sync with the clip under the playhead of a timeline, named by ids.
   'timeline.sync_bin',
@@ -291,6 +292,7 @@ const PAGE_METHODS = new Set([
   // by their ids only: a wipe names no file (see `comparisonOfThePage`), and stills are imported
   // from files chosen in the dialog and exported where Save As says (`engine-still-import`, `-export`).
   'viewer.wipe', 'viewer.split', 'still.grab', 'still.get', 'still.apply', 'still.label', 'still.delete', 'still.move',
+  'still.restore', 'still.copy',
   'gallery.list', 'gallery.thumbnail', 'gallery.album.create', 'gallery.album.rename', 'gallery.album.delete', 'grade.append_node',
   // The Highlight modes and Bypass Color of the Color page's viewer, and its thumbnails as they are
   // graded. Generate LUT names a file, which Save As chooses (`engine-export-lut`).
@@ -313,6 +315,7 @@ const PAGE_METHODS = new Set([
   // clips, tracks and buses by their ids alone.
   'audio.standards', 'audio.meters', 'audio.loudness', 'audio.analyze', 'audio.normalize', 'audio.level_match', 'audio.level_profile', 'audio.cancel', 'audio.audition',
   'audio.eq_response', 'audio.dynamics_curve', 'audio.fx_meters', 'audio.soft_clip_curve', 'audio.noise_learn',
+  'audio.monitor',
   'audio_presets.list', 'audio_presets.save', 'audio_presets.update', 'audio_presets.delete',
   // The recording of automation of the Fairlight page (T16): on and off, a control touched as the
   // timeline plays, and Punch In; they name a timeline and a setting of its mix alone. All Read,

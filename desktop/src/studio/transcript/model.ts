@@ -487,6 +487,32 @@ export function textEditWords(words: readonly Shown[], places: readonly number[]
   return runs;
 }
 
+/** A run of words of a timeline said in one stretch of one clip: places of its first and last word in its media's transcript. */
+export interface ClipRun { clip: string; media: string; first: number; last: number }
+
+/**
+ * The runs of a range of a timeline's words that are said in one stretch of one clip (Copy and Cut, p. 860): the words not deleted,
+ * each run the words of one clip that follow each other in its media's transcript, in the order of the timeline.
+ */
+export function clipRuns(words: readonly Shown[], range: Range): ClipRun[] {
+  const runs: ClipRun[] = [];
+  let open: ClipRun | null = null;
+  for (let at = range.first; at <= range.last; at++) {
+    const word = words[at];
+    if (word === undefined) break;
+    if (word.deleted || word.clip === null) {
+      open = null;
+      continue;
+    }
+    if (open !== null && open.clip === word.clip && open.media === word.media && open.last + 1 === word.word) open.last = word.word;
+    else {
+      open = { clip: word.clip, media: word.media, first: word.word, last: word.word };
+      runs.push(open);
+    }
+  }
+  return runs;
+}
+
 /** The places of the silences that are not deleted (Remove Silent Portions, p. 853). */
 export function silencesOf(words: readonly Shown[]): number[] {
   const places: number[] = [];

@@ -9,6 +9,8 @@ mod cache_tests;
 mod clips;
 #[cfg(test)]
 mod colour;
+#[cfg(test)]
+mod fusion_ai_tests;
 // HDR (studio5-vivid): the light of the content and HDR Vivid; `render.hdr.preview` is of it.
 pub(crate) mod hdr;
 pub(crate) mod output;
@@ -2696,9 +2698,27 @@ pub(crate) fn scene_of_told(
             }
         };
         told.sources.push(shown);
-        // A clip that has a composition shows what comes out of it, made of its source.
+        // A clip that has a composition shows what comes out of it, made of its source; the
+        // planes of its nodes of models are of the source at the frame that the layer shows
+        // (video spec §14.5), and one that is pending makes the frame provisional.
         let source = match layer.fusion {
-            Some(composition) => composed(project, timeline, &layer.clip, source, composition),
+            Some(composition) => {
+                let shown = told.sources.last().and_then(Option::as_ref);
+                let at = shown.map_or(0, |(_, at)| *at);
+                let clip = &layer.clip;
+                let (source, pending) = composed(
+                    project,
+                    timeline,
+                    clip,
+                    source,
+                    composition,
+                    at,
+                    hooks,
+                    wanted,
+                );
+                told.provisional |= pending;
+                source
+            }
             None => source,
         };
         told.scene.layers.push(SceneLayer {
@@ -2794,32 +2814,57 @@ static UNKNOWN_NODE_TOLD: AtomicBool = AtomicBool::new(false);
 
 /// What the layer of clip `clip` of `timeline` shows where the clip has a composition, for the
 /// preview and the export alike: what comes out of `composition`, the composition as it is at
-/// the frame, made of `source`, what the clip shows without it. The pictures of the composition
-/// are of the size of the source of the clip ([`fusion::size_of`]); of a clip that is not on the
-/// timeline, of the size of the timeline.
+/// the frame, made of `source`, what the clip shows without it; and whether a plane of one of its
+/// nodes of models was pending, which makes the frame provisional as a stand-in does (video spec
+/// §14.5). The pictures of the composition are of the size of the source of the clip
+/// ([`fusion::size_of`]); of a clip that is not on the timeline, of the size of the timeline.
+///
+/// The planes of its nodes of models (a Magic Mask, a Depth Map, a Relight, an Object Removal)
+/// are asked of the planes of video AI through `hooks`, as `wanted` wants them, as those of the
+/// nodes of a grade are (video spec §11.4), with `fusion`: of the clip's source at `frame`, the
+/// source frame that the layer shows, and never moved by its stabilizer, which is done to what
+/// comes out of the composition. A node whose plane is off or pending hands its input on. The
+/// matte of a Magic Mask goes through the Erode/Dilate and the Blur of its Matte tab here, on the
+/// processor, and is kept in memory by an id of its own (`compose::fusion::refined_matte`). A
+/// clip cut from no media asks none.
 ///
 /// A node whose kind the compositor does not draw hands on the picture of its first input: the
 /// first such node met is logged, once. Every kind that the model has now is drawn, the masks
-/// among them.
+/// and the nodes of models among them.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the layer as the other paths give it, the source frame that it shows, and the \
+              hooks of models with what is wanted of them"
+)]
 pub(crate) fn composed(
     project: &Project,
     timeline: &columbina_model::Timeline,
     clip: &str,
     source: Source,
     composition: Fused,
-) -> Source {
-    let size = timeline
+    frame: i64,
+    hooks: &crate::video_ai::Hooks,
+    wanted: crate::video_ai::draw::Wanted,
+) -> (Source, bool) {
+    let found = timeline
         .tracks
         .iter()
         .flat_map(|track| &track.clips)
-        .find(|found| found.id == clip)
-        .map_or((timeline.width, timeline.height), |found| {
-            fusion::size_of(found, project, timeline)
-        });
+        .find(|found| found.id == clip);
+    let size = found.map_or((timeline.width, timeline.height), |found| {
+        fusion::size_of(found, project, timeline)
+    });
+    let (planes, pending) = match found {
+        Some(found) => {
+            composition_planes(project, timeline, found, &composition, frame, hooks, wanted)
+        }
+        None => (Planes::new(), false),
+    };
     let fused = Fusion {
         source,
         composition,
         size,
+        planes,
     };
     let unknown = fused.unknown();
     if !unknown.is_empty() && !UNKNOWN_NODE_TOLD.swap(true, Ordering::Relaxed) {
@@ -2828,7 +2873,88 @@ pub(crate) fn composed(
             &json!({"timeline": timeline.id, "clip": clip, "nodes": unknown}),
         );
     }
-    Source::Fused(Box::new(fused))
+    (Source::Fused(Box::new(fused)), pending)
+}
+
+/// The planes of a composition at a frame, by the keys of `compose::Fusion::planes`.
+type Planes = std::collections::BTreeMap<String, Arc<columbina_compose::plane::Plane>>;
+
+/// The planes of the nodes of models of `composition`, of the clip `clip` of `timeline` at its
+/// source frame `frame`, as `hooks` give them for `wanted` (`video_ai::planes::plane`, with
+/// `fusion`), each by the key that its node reads it by
+/// (`columbina_compose::fusion::planes_of`); and whether one was pending. None of a clip cut from
+/// no media, whose nodes have no plane.
+fn composition_planes(
+    project: &Project,
+    timeline: &columbina_model::Timeline,
+    clip: &columbina_model::Clip,
+    composition: &Fused,
+    frame: i64,
+    hooks: &crate::video_ai::Hooks,
+    wanted: crate::video_ai::draw::Wanted,
+) -> (Planes, bool) {
+    use crate::video_ai::draw::Found;
+    let mut planes = Planes::new();
+    let mut pending = false;
+    let media = clip.media().and_then(|id| {
+        project
+            .media
+            .iter()
+            .find(|media| media.id == *id)
+            .map(|media| &**media)
+    });
+    let Some(media) = media else {
+        return (planes, pending);
+    };
+    for node in &composition.nodes {
+        for (kind, key) in columbina_compose::fusion::planes_of(&node.kind, &node.id) {
+            let ask = crate::video_ai::planes::PlaneAsk {
+                project,
+                timeline: &timeline.id,
+                clip,
+                node: &node.id,
+                fusion: true,
+                media,
+                frame,
+                stabilize: None,
+                kind,
+                wanted,
+            };
+            match crate::video_ai::planes::plane(hooks, &ask) {
+                Found::Ready(plane) => {
+                    planes.insert(key, matted(plane, &node.kind));
+                }
+                Found::Pending => pending = true,
+                Found::Off => {}
+            }
+        }
+    }
+    (planes, pending)
+}
+
+/// The plane `plane` of a node of `kind` as its pass reads it: a Magic Mask's matte through the
+/// Erode/Dilate and the Blur of its Matte tab (`columbina_compose::fusion::refined_matte`), kept
+/// in memory by its own id with the planes of video AI, so that a frame drawn again does not make
+/// it again; any other as it is.
+fn matted(
+    plane: Arc<columbina_compose::plane::Plane>,
+    kind: &fusion::FusedKind,
+) -> Arc<columbina_compose::plane::Plane> {
+    let fusion::FusedKind::MagicMask { settings, .. } = kind else {
+        return plane;
+    };
+    let Some(id) = columbina_compose::fusion::matte_id(plane.id, settings) else {
+        return plane;
+    };
+    if let Some(kept) = crate::video_ai::planes::kept(id) {
+        return kept;
+    }
+    let Some(refined) = columbina_compose::fusion::refined_matte(&plane, settings) else {
+        return plane;
+    };
+    let refined = Arc::new(refined);
+    crate::video_ai::planes::keep(&refined);
+    refined
 }
 
 /// The second picture of a layer of a clip that shows two of its media (Frame Blend, Optical

@@ -1359,6 +1359,9 @@ enum Pipe {
     /// matte, that matte drawn anew by a control that reads the pixels about each one, or
     /// its picture.
     FusionKeyer,
+    /// The pass of a node of models of the composition of a clip (`fusion_ai.wgsl`): a Magic
+    /// Mask, a Depth Map, a Relight or an Object Removal drawn with its planes.
+    FusionAi,
 }
 
 impl Pipe {
@@ -1372,6 +1375,7 @@ impl Pipe {
                 | Pipe::FusionBlur
                 | Pipe::FusionMosaic
                 | Pipe::FusionKeyer
+                | Pipe::FusionAi
         )
     }
 
@@ -1631,6 +1635,15 @@ enum Offscreen {
     /// A pass of a Delta Keyer, by the uniform of this number among those of the frame: it
     /// reads up to six pictures, in the order in which `fusion_keyer.wgsl` binds them.
     Key {
+        uniform: usize,
+        pictures: [Option<wgpu::Texture>; 6],
+        target: wgpu::Texture,
+    },
+    /// The pass of a node of models, by the uniform of this number among those of the frame: it
+    /// reads up to six pictures, in the order in which `fusion_ai.wgsl` binds them (the picture,
+    /// the node's plane, its second and third pictures, its effect mask and its second plane), as
+    /// a pass of a keyer binds its own.
+    Ai {
         uniform: usize,
         pictures: [Option<wgpu::Texture>; 6],
         target: wgpu::Texture,
@@ -3162,6 +3175,7 @@ impl Compositor {
         let laying = (Pipe::Fusion, fusion::FORMAT, None);
         let masking = (Pipe::FusionMask, fusion::FORMAT, None);
         let keying = (Pipe::FusionKeyer, fusion::FORMAT, None);
+        let modelled = (Pipe::FusionAi, fusion::FORMAT, None);
         for pass in offscreen {
             match pass {
                 Offscreen::Source(number) => {
@@ -3252,6 +3266,22 @@ impl Compositor {
                     let (Some(card), Some(pipeline), Some(offset)) = (
                         &self.fusion,
                         self.pipelines.get(&keying),
+                        lays.get(*uniform),
+                    ) else {
+                        continue;
+                    };
+                    let read = pictures.each_ref().map(Option::as_ref);
+                    card.key(self.gpu.device(), encoder, pipeline, *offset, read, target);
+                }
+                // A node of models binds what a keyer binds: a uniform and six pictures.
+                Offscreen::Ai {
+                    uniform,
+                    pictures,
+                    target,
+                } => {
+                    let (Some(card), Some(pipeline), Some(offset)) = (
+                        &self.fusion,
+                        self.pipelines.get(&modelled),
                         lays.get(*uniform),
                     ) else {
                         continue;
@@ -4696,22 +4726,32 @@ impl Compositor {
         let (Some(size), Some(kept)) = (drawn, layer.crop.kept(frame)) else {
             return Ok(Composed::Nothing);
         };
-        let mut plan = fusion::plan(&fusion.composition, size, fusion.size, scene.luma, true);
+        let planes = &fusion.planes;
+        let mut plan = fusion::plan_with(
+            &fusion.composition,
+            size,
+            fusion.size,
+            scene.luma,
+            true,
+            planes,
+        );
         match plan.output {
             Reads::Nothing => return Ok(Composed::Nothing),
             Reads::Source => return Ok(Composed::Source),
             Reads::Pass(_) => {}
         }
         // The pipelines of its passes: that of those that lay, that of those that draw
-        // masks, that of those that mix a blurred picture, that of those of mosaics and that
-        // of those of keyers, each asked for where the composition has such a pass, all
-        // before any is waited for, so that they are made side by side.
+        // masks, that of those that mix a blurred picture, that of those of mosaics, that
+        // of those of keyers and that of the nodes of models, each asked for where the
+        // composition has such a pass, all before any is waited for, so that they are made
+        // side by side.
         let pipes: Vec<Pipe> = [
             (plan.lays(), Pipe::Fusion),
             (plan.masks(), Pipe::FusionMask),
             (plan.blurs(), Pipe::FusionBlur),
             (plan.mosaics(), Pipe::FusionMosaic),
             (plan.keys(), Pipe::FusionKeyer),
+            (plan.ai(), Pipe::FusionAi),
         ]
         .into_iter()
         .filter_map(|(needed, pipe)| needed.then_some(pipe))
@@ -4749,7 +4789,14 @@ impl Compositor {
             source = self.alone(index, layer, fusion, size, early, laid)?;
             if source.is_none() {
                 // A title of which nothing is seen: a `MediaIn` is no picture.
-                plan = fusion::plan(&fusion.composition, size, fusion.size, scene.luma, false);
+                plan = fusion::plan_with(
+                    &fusion.composition,
+                    size,
+                    fusion.size,
+                    scene.luma,
+                    false,
+                    planes,
+                );
             }
         }
         let Reads::Pass(output) = plan.output else {
@@ -4879,6 +4926,34 @@ impl Compositor {
                             at: corner,
                         });
                     }
+                }
+                // A node of models: its picture, its other pictures and its planes, each plane
+                // put on the card once by its id (`crate::plane`), by a pass of `fusion_ai.wgsl`.
+                fusion::Pass::Ai(ai) => {
+                    let Some(source) = read(ai.input) else {
+                        continue;
+                    };
+                    let mut given: [Option<wgpu::Texture>; 2] = [None, None];
+                    for (into, key) in given.iter_mut().zip(&ai.planes) {
+                        if let Some(plane) = key.as_ref().and_then(|key| planes.get(key)) {
+                            let view = self.plane_uploads.view(&self.gpu, plane);
+                            *into = Some(view.texture().clone());
+                        }
+                    }
+                    let [own, depth] = given;
+                    laid.offscreen.push(Offscreen::Ai {
+                        uniform: laid.lays.len(),
+                        pictures: [
+                            Some(source),
+                            own,
+                            read(ai.second),
+                            read(ai.third),
+                            read(ai.mask),
+                            depth,
+                        ],
+                        target,
+                    });
+                    laid.lays.push(ai.uniform);
                 }
             }
         }
@@ -5617,6 +5692,11 @@ impl Compositor {
             Pipe::FusionKeyer => match &self.fusion {
                 Some(card) => (fusion::keyer_shader(), &card.keyer_layout),
                 None => return Err("a keyer of a composition has nothing to bind it".into()),
+            },
+            // The pass of a node of models binds what a pass of a keyer binds.
+            Pipe::FusionAi => match &self.fusion {
+                Some(card) => (crate::fusion_ai::shader(), &card.keyer_layout),
+                None => return Err("a node of models has nothing to bind it".into()),
             },
         };
         // What binds the canvas under a layer that is blended: a texture, as a stage reads one.

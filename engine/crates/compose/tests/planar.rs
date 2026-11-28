@@ -119,6 +119,7 @@ fn composed(nodes: Vec<FusedKind>, output: usize) -> Source {
             output: Some(output),
         },
         size: (WIDTH, HEIGHT),
+        planes: std::collections::BTreeMap::new(),
     }))
 }
 

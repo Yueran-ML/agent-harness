@@ -45,15 +45,18 @@ export function withFirst(at: FusionAt, has: boolean, ops: Op[]): Op[] {
 
 /**
  * The kinds of node of a picture that the editor adds: a composition has exactly one MediaOut, so none is added. A Text+ makes
- * its picture of nothing, as a Background does, and stands beside it. The nodes whose planes models make are not added here yet.
+ * its picture of nothing, as a Background does, and stands beside it. The nodes whose planes models make are listed with the effects below.
  */
 export const ADDABLE: readonly Exclude<FusionKind, 'media_out' | FusionAiKind>[] = ['merge', 'transform', 'background', 'text_plus', 'media_in'];
 /**
  * The effects on a picture that the editor adds, in a group of their own: a Blur, a Mosaic, a Delta Keyer, a Tracker and a
- * Planar Tracker. Each has a picture, `input`, so it goes in after the node chosen as a Transform does (`addNode`).
+ * Planar Tracker; and the nodes whose planes models make (PROTOCOL.md, "Fusion's AI nodes"), a Magic Mask, a Depth Map, a Relight
+ * and an Object Removal. Each has a picture, `input`, so it goes in after the node chosen as a Transform does (`addNode`).
  */
-export const ADDABLE_EFFECTS: readonly Extract<FusionKind, 'blur' | 'mosaic' | 'delta_keyer' | 'tracker' | 'planar_tracker'>[] = [
-  'blur', 'mosaic', 'delta_keyer', 'tracker', 'planar_tracker',
+export const ADDABLE_EFFECTS: readonly Extract<
+  FusionKind, 'blur' | 'mosaic' | 'delta_keyer' | 'tracker' | 'planar_tracker' | 'magic_mask' | 'depth_map' | 'relight' | 'object_removal'
+>[] = [
+  'blur', 'mosaic', 'delta_keyer', 'tracker', 'planar_tracker', 'magic_mask', 'depth_map', 'relight', 'object_removal',
 ];
 /** The masks that the editor adds, in a group of their own. */
 export const ADDABLE_MASKS: readonly MaskKind[] = MASK_KINDS;
@@ -154,6 +157,34 @@ export const LEAST_POINTS = 3;
  */
 export const startPoints = (): FusionPoint[] => [{ x: -0.2, y: -0.2 }, { x: 0.2, y: -0.2 }, { x: 0.2, y: 0.2 }, { x: -0.2, y: 0.2 }];
 
+/** The settings of a node of one of the kinds, as its `params` are typed. */
+type ParamsOf<K extends FusionKind> = Extract<FusionNode, { kind: K }>['params'];
+/**
+ * The settings of a Magic Mask as the engine makes a new one (`FusionMagicMask::default`, PROTOCOL.md, "Fusion's AI nodes"): no
+ * object until its first stroke, Faster, the image post-multiplied, no Reference Time yet, and a Matte tab that changes nothing.
+ */
+export const newMagicMask = (): ParamsOf<'magic_mask'> => ({
+  mask: { objects: [], quality: 'faster' }, post_multiply: true, reference: null, filter: 'gaussian', matte_blur: 0, erode: 0, gamma: 1,
+  threshold: [0, 1], restore_fringe: false, invert_matte: false,
+});
+/** The settings of a Depth Map as the engine makes a new one: Better, the map shown from far at 0 to near at 1, and nothing isolated. */
+export const newDepthMap = (): ParamsOf<'depth_map'> => ({
+  quality: 'better', preview: true, invert: false, far: 0, near: 1, gamma: 1, isolate: null, post_filter: 0, contract: 0, blur: 0,
+  blanking: 'automatic', crop: [0, 0, 0, 0],
+});
+/** The settings of a Relight as the engine makes a new one: Better, a directional light from above the picture, its map shown. */
+export const newRelight = (): ParamsOf<'relight'> => ({
+  quality: 'better', surface: 'internal', output_surface_map: false, light: 'directional', preview: true,
+  diffuse_brightness: 1, diffuse_softness: 0.5, falloff: 0.5, brightness: 1, reach: 0.5, contrast: 1, glossiness: 0, specularity: 0.5,
+  shadow_softness: 0, beam_angle: 45, edge_softness: 0.5, azimuth: 0, elevation: 45, position: [0.5, 0.5, 0.5], target: [0.5, 0.5],
+  follows_tracker: false,
+});
+/** The settings of an Object Removal as the engine makes a new one: the Background mode, the hole grown by 4 pixels, 10 frames each way. */
+export const newObjectRemoval = (): ParamsOf<'object_removal'> => ({
+  assume_no_motion: false, scene: 'background', grow: 4, search: 10, blend: 'linear', clean_plate: 'internal', plate_frame: null,
+  show_mask: false, generation: 0,
+});
+
 /** A place as the editor keeps it: to a whole pixel, which is as near as a pointer puts a node. */
 const placeAt = (at: NodePos): NodePos => ({ x: Math.round(at.x), y: Math.round(at.y) });
 
@@ -173,8 +204,12 @@ export function newNode(kind: FusionKind, pos: NodePos | null = null, id = ''): 
     case 'tracker': return { ...base, kind, params: newTracker() };
     case 'planar_tracker': return { ...base, kind, params: newPlanarTracker() };
     case 'text_plus': return { ...base, kind, params: newTextPlus() };
-    // A MediaIn and a MediaOut have no settings; the nodes whose planes models make are not made here yet.
-    default: return { ...base, kind, params: {} } as FusionNode;
+    // The nodes whose planes models make, each as the engine makes a new one.
+    case 'magic_mask': return { ...base, kind, params: newMagicMask() };
+    case 'depth_map': return { ...base, kind, params: newDepthMap() };
+    case 'relight': return { ...base, kind, params: newRelight() };
+    case 'object_removal': return { ...base, kind, params: newObjectRemoval() };
+    default: return { ...base, kind, params: {} };
   }
 }
 

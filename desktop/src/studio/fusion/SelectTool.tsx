@@ -1,17 +1,18 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Blend, Circle, Contrast, Crosshair, Droplet, Grid3x3, ImagePlus, Move, Pentagon, RectangleHorizontal, Scan, Square, Type } from 'lucide-react';
+import {
+  Blend, Circle, Contrast, Crosshair, Droplet, Eraser, Grid3x3, ImagePlus, Layers, Move, Pentagon, RectangleHorizontal, Scan, Square, Sun, Type, WandSparkles,
+} from 'lucide-react';
 import { keyOf, pickerKey } from '../../app/keys';
 import { useWords } from '../../app/locale';
 import type { FusionKind } from '../engine';
-import type { FusionAiKind } from '../videoAiModel';
 import { ADDABLE, ADDABLE_EFFECTS, ADDABLE_MASKS } from './edits';
 import { isMaskKind } from './graph';
 
 /**
- * A kind of node that the editor adds: every kind but the MediaOut, of which a composition has exactly one, and the nodes whose planes
- * models make (PROTOCOL.md, "Fusion's AI nodes"), which the editor does not add yet.
+ * A kind of node that the editor adds: every kind but the MediaOut, of which a composition has exactly one; the nodes whose planes
+ * models make among them, with the effects (PROTOCOL.md, "Fusion's AI nodes").
  */
-export type AddableKind = Exclude<FusionKind, 'media_out' | FusionAiKind>;
+export type AddableKind = Exclude<FusionKind, 'media_out'>;
 
 /** The face of the button that adds a node of each kind, in the tool bar and in Select Tool. */
 export const ADD_ICONS = {
@@ -21,6 +22,9 @@ export const ADD_ICONS = {
   // A Delta Keyer makes a matte: what is kept and what is not, as the two halves of the face. A Tracker follows a pattern: the
   // crosshair that the patterns of a tracker are placed with. A Planar Tracker follows a plane: the four corners of one.
   blur: Droplet, mosaic: Grid3x3, delta_keyer: Contrast, tracker: Crosshair, planar_tracker: Scan,
+  // The nodes whose planes models make: a Magic Mask picks what its strokes touch, as a wand does; a Depth Map lays the picture
+  // out in layers of depth; a Relight puts a light into the scene; an Object Removal rubs an object out.
+  magic_mask: WandSparkles, depth_map: Layers, relight: Sun, object_removal: Eraser,
 } as const;
 
 /** Every kind that the editor adds, in the order of the tool bar: the nodes of a picture, the effects on one, the masks. */

@@ -725,7 +725,9 @@ describe('the masks in the node editor of the Fusion page', () => {
     const groups = [...document.querySelectorAll<HTMLElement>('.fusion-add')];
     expect(groups.map(each => each.getAttribute('aria-label'))).toEqual(['Add Node', 'Effects', 'Masks']);
     expect(groups.map(each => [...each.querySelectorAll('button')].map(button => button.textContent))).toEqual([
-      ['Merge', 'Transform', 'Background', 'Text+', 'MediaIn'], ['Blur', 'Mosaic', 'Delta Keyer', 'Tracker', 'Planar Tracker'], ['Rectangle', 'Ellipse', 'Polygon'],
+      ['Merge', 'Transform', 'Background', 'Text+', 'MediaIn'],
+      ['Blur', 'Mosaic', 'Delta Keyer', 'Tracker', 'Planar Tracker', 'Magic Mask', 'Depth Map', 'Relight', 'Object Removal'],
+      ['Rectangle', 'Ellipse', 'Polygon'],
     ]);
     // No node chosen: the mask is added with no links, and is the node chosen.
     bridge.call.mockClear();
@@ -1187,7 +1189,7 @@ describe('a Blur and a Mosaic in the node editor of the Fusion page', () => {
     const { bridge } = await mount();
     const group = one('.fusion-add-effects');
     expect([group.getAttribute('aria-label'), [...group.querySelectorAll('button')].map(button => button.textContent)])
-      .toEqual(['Effects', ['Blur', 'Mosaic', 'Delta Keyer', 'Tracker', 'Planar Tracker']]);
+      .toEqual(['Effects', ['Blur', 'Mosaic', 'Delta Keyer', 'Tracker', 'Planar Tracker', 'Magic Mask', 'Depth Map', 'Relight', 'Object Removal']]);
     expect([marked('add-blur')!.title, marked('add-mosaic')!.title]).toEqual(['Add Node: Blur', 'Add Node: Mosaic']);
     // No node chosen: the Blur is added with no links, and is the node chosen.
     bridge.call.mockClear();
@@ -2464,10 +2466,12 @@ describe('Select Tool on the Fusion page', () => {
     expect(document.activeElement).toBe(field());
     expect(screen.getByRole('listbox', { name: 'Select Tool' }).id).toBe(field().getAttribute('aria-controls'));
     expect(kinds()).toEqual([
-      'merge', 'transform', 'background', 'text_plus', 'media_in', 'blur', 'mosaic', 'delta_keyer', 'tracker', 'planar_tracker', 'rectangle', 'ellipse', 'polygon',
+      'merge', 'transform', 'background', 'text_plus', 'media_in', 'blur', 'mosaic', 'delta_keyer', 'tracker', 'planar_tracker',
+      'magic_mask', 'depth_map', 'relight', 'object_removal', 'rectangle', 'ellipse', 'polygon',
     ]);
     expect(options().map(each => each.querySelector('.fusion-select-tool-name')!.textContent)).toEqual([
-      'Merge', 'Transform', 'Background', 'Text+', 'MediaIn', 'Blur', 'Mosaic', 'Delta Keyer', 'Tracker', 'Planar Tracker', 'Rectangle', 'Ellipse', 'Polygon',
+      'Merge', 'Transform', 'Background', 'Text+', 'MediaIn', 'Blur', 'Mosaic', 'Delta Keyer', 'Tracker', 'Planar Tracker',
+      'Magic Mask', 'Depth Map', 'Relight', 'Object Removal', 'Rectangle', 'Ellipse', 'Polygon',
     ]);
     expect(options().every(each => each.getAttribute('role') === 'option')).toBe(true);
     expect([markedKind(), field().getAttribute('aria-activedescendant')]).toEqual(['merge', options()[0].id]);
@@ -2475,13 +2479,13 @@ describe('Select Tool on the Fusion page', () => {
     expect(calls(bridge, 'transport.play')).toHaveLength(0);
     // What is typed narrows the list: the kinds whose name begins with it, then those that have it further on.
     fireEvent.change(field(), { target: { value: 'm' } });
-    expect(kinds()).toEqual(['merge', 'media_in', 'mosaic', 'transform']);
+    expect(kinds()).toEqual(['merge', 'media_in', 'mosaic', 'magic_mask', 'transform', 'depth_map', 'object_removal']);
     // The arrows move through the list, and round its ends.
     fireEvent.keyDown(field(), { key: 'ArrowDown' });
     expect([markedKind(), field().getAttribute('aria-activedescendant')]).toEqual(['media_in', options()[1].id]);
     fireEvent.keyDown(field(), { key: 'ArrowUp' });
     fireEvent.keyDown(field(), { key: 'ArrowUp' });
-    expect(markedKind()).toBe('transform');
+    expect(markedKind()).toBe('object_removal');
     fireEvent.change(field(), { target: { value: 'mos' } });
     expect([kinds(), markedKind()]).toEqual([['mosaic'], 'mosaic']);
     // Enter adds the kind marked as its button of the tool bar does: after the Transform chosen, before the Merge that it fed.
@@ -2493,7 +2497,9 @@ describe('Select Tool on the Fusion page', () => {
     bridge.call.mockClear();
     shiftSpace();
     fireEvent.change(field(), { target: { value: 'e' } });
-    expect(kinds()).toEqual(['ellipse', 'merge', 'text_plus', 'media_in', 'delta_keyer', 'tracker', 'planar_tracker', 'rectangle']);
+    expect(kinds()).toEqual([
+      'ellipse', 'merge', 'text_plus', 'media_in', 'delta_keyer', 'tracker', 'planar_tracker', 'depth_map', 'relight', 'object_removal', 'rectangle',
+    ]);
     fireEvent.keyDown(field(), { key: 'ArrowUp' });
     expect(markedKind()).toBe('rectangle');
     fireEvent.keyDown(field(), { key: 'Enter' }); await settle();
@@ -2602,7 +2608,7 @@ describe('a clip on a locked track on the Fusion page', () => {
     expect(nodesDrawn()).toEqual(['MediaIn1', 'MediaOut1', 'n3', 'n4', 'n5']);
     expect([inspector().dataset.node, box('blend').value]).toEqual(['n4', '1.000']);
     // The buttons of the tool bar are off, and so is every field, switch and button of the Inspector that changes something.
-    expect([...document.querySelectorAll<HTMLButtonElement>('.fusion-add button')].map(each => each.disabled)).toEqual(Array.from({ length: 13 }, () => true));
+    expect([...document.querySelectorAll<HTMLButtonElement>('.fusion-add button')].map(each => each.disabled)).toEqual(Array.from({ length: 17 }, () => true));
     expect([box('blend').disabled, slider('blend').disabled, row('apply').querySelector('select')!.disabled, row('label').querySelector('input')!.disabled])
       .toEqual([true, true, true, true]);
     expect(keysOf('blend')[1].disabled).toBe(true);

@@ -2677,10 +2677,24 @@ impl Worker {
                 }
             };
             // A clip that has a composition shows what comes out of it, made of its source;
-            // what was drawn from the render cache came out of it already.
+            // what was drawn from the render cache came out of it already. The planes of its
+            // nodes of models are of its source at the frame that the layer shows (video spec
+            // §14.5), and one that is pending makes the frame provisional, as a stand-in does.
             let source = match layer.fusion.filter(|_| !from_cache) {
                 Some(composition) => {
-                    crate::render::composed(&project, timeline, &clip, source, composition)
+                    let at = layer_shown.as_ref().map_or(0, |(_, at)| *at);
+                    let (source, pending) = crate::render::composed(
+                        &project,
+                        timeline,
+                        &clip,
+                        source,
+                        composition,
+                        at,
+                        &hooks,
+                        made_for,
+                    );
+                    provisional |= pending;
+                    source
                 }
                 None => source,
             };
@@ -2911,6 +2925,9 @@ impl Worker {
             })
         };
         for layer in nested.layers {
+            // The source frame that the layer shows, which the planes of the nodes of models of
+            // its composition are of (video spec §14.5).
+            let source_frame = crate::render::shown_by(project, &layer).map_or(0, |(_, at)| at);
             let (source, color) = match layer.content {
                 resolve::Content::Color { rgba } => {
                     (LayerSource::color(rgba), LayerColor::default())
@@ -3015,10 +3032,23 @@ impl Worker {
                 }
             };
             // A clip that has a composition shows what comes out of it, made of its source,
-            // its pictures of the size that the clip has on its own timeline.
+            // its pictures of the size that the clip has on its own timeline, and the planes of
+            // its nodes of models of the source at the frame that the layer shows: one that is
+            // pending makes the picture a stand-in (video spec §14.5).
             let source = match (layer.fusion, timeline) {
                 (Some(composition), Some(timeline)) => {
-                    crate::render::composed(project, timeline, &layer.clip, source, composition)
+                    let (source, pending) = crate::render::composed(
+                        project,
+                        timeline,
+                        &layer.clip,
+                        source,
+                        composition,
+                        source_frame,
+                        hooks,
+                        wanted,
+                    );
+                    within.stand_in |= pending;
+                    source
                 }
                 _ => source,
             };

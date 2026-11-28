@@ -1130,7 +1130,7 @@ mod tests {
             assert!(!models.installed(model), "{model} is not there");
         }
         let failure =
-            voice_by(&models, &[0.0; 4_800], false, &Cancel::new(), &mut |_| {}).unwrap_err();
+            voice_by(&models, &[0.0; 480], false, &Cancel::new(), &mut |_| {}).unwrap_err();
         assert_eq!(refused(failure), ("model", Some(json!({"model": DFN3}))));
     }
 

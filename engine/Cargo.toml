@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/model", "crates/store", "crates/server", "crates/media", "crates/view", "crates/compose", "crates/lut", "crates/ocio", "crates/track", "crates/audio", "crates/stretch", "crates/interchange", "crates/sync", "crates/cache", "crates/raw", "crates/libraw", "crates/pixels", "crates/infer", "crates/retouch", "crates/warp"]
+members = ["crates/model", "crates/store", "crates/server", "crates/media", "crates/view", "crates/compose", "crates/lut", "crates/ocio", "crates/track", "crates/audio", "crates/stretch", "crates/interchange", "crates/sync", "crates/cache", "crates/raw", "crates/libraw", "crates/pixels", "crates/infer", "crates/retouch", "crates/warp", "crates/ai"]
 
 [workspace.package]
 edition = "2021"

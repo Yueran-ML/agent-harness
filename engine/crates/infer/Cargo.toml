@@ -18,6 +18,10 @@ columbina-pixels = { path = "../pixels" }
 # The physical cores of the processor, which a session on the CPU runs on (the standard library
 # counts only logical ones): the version that the lock already has.
 num_cpus = "=1.17.0"
+# The transforms of Fourier of the sound that the speech, beat and separation models are given
+# and give back (src/audio), and the complex numbers of their spectra.
+realfft.workspace = true
+rustfft.workspace = true
 # The registry (src/models.json), the settings (ai.json), the records of imports, and what the
 # engine tells of them.
 serde.workspace = true

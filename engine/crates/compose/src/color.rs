@@ -423,15 +423,19 @@ pub(crate) fn program_within(
         neighbours.len()
     );
     // The planes bound, after every texture of the operations and of their neighbourhoods: each
-    // operation's by the number of its texture where it fits, else none.
+    // operation's by the number of its texture where it fits, else none. Which fit is decided as
+    // the whole program binds them, after every texture of all the operations and all their
+    // neighbourhoods, whatever part this is: so the program of a neighbourhood leaves out what
+    // the whole leaves out.
     let textures = ops.iter().map(|op| op.textures.len()).sum::<usize>() + reads;
+    let taken = all.iter().map(|op| op.textures.len()).sum::<usize>() + count;
     let mut bound: Vec<Arc<Plane>> = Vec::new();
     let mut numbers: Vec<Vec<Option<usize>>> = Vec::with_capacity(ops.len());
     let mut left_out = 0_usize;
     for op in ops {
         let mut of_op = Vec::with_capacity(op.planes.len());
         for plane in &op.planes {
-            if textures + bound.len() < room {
+            if taken + bound.len() < room {
                 of_op.push(Some(textures + bound.len()));
                 bound.push(Arc::clone(plane));
             } else {
@@ -1016,6 +1020,32 @@ mod tests {
         assert!(none.code.contains("var m = 0.0;"));
         assert!(!none.code.contains("textureSampleLevel"));
         assert!(none.code.contains("rgb = rgb * m;"));
+    }
+
+    #[test]
+    fn the_program_of_a_neighbourhood_leaves_out_the_planes_that_the_whole_leaves_out() {
+        // The whole binds the texture of the neighbourhood and then one plane in a room of 2;
+        // the program of the neighbourhood, which binds no texture of a neighbourhood, binds that
+        // one plane alone too.
+        let op = ColorOp {
+            body: "rgb = rgb * $N0 * textureSampleLevel($U0, $S, vec2<f32>(0.5), 0.0).r;\n\
+                   $I1 rgb = rgb * textureSampleLevel($U1, $S, vec2<f32>(0.5), 0.0).r;"
+                .into(),
+            neighbourhoods: vec![Neighbourhood {
+                body: "rgb = rgb * textureSampleLevel($U0, $S, vec2<f32>(0.5), 0.0).r;\n\
+                       $I1 rgb = rgb * textureSampleLevel($U1, $S, vec2<f32>(0.5), 0.0).r;"
+                    .into(),
+                filter: Filter::Gaussian { sigma: [1.0; 2] },
+            }],
+            planes: vec![plane(1), plane(2)],
+            ..ColorOp::default()
+        };
+        let stage = Stage { ops: vec![op] };
+        let (made, inputs) = program_within(&[&stage], Part::Neighbourhood(0), &[], 2).unwrap();
+        let ids: Vec<u64> = inputs.planes.iter().map(|plane| plane.id).collect();
+        assert_eq!(ids, [1]);
+        assert_eq!(made.textures, [TextureKind::D2]);
+        assert!(!made.code.contains("colour_texture_1"));
     }
 
     #[test]

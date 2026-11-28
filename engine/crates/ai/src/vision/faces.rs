@@ -282,7 +282,7 @@ impl Tracker {
     fn matched(&mut self, sample: i64, faces: Vec<Found>, open: &mut Vec<usize>) -> Vec<Found> {
         let mut pairs = Vec::new();
         for (face, found) in faces.iter().enumerate() {
-            for &track in open.iter() {
+            for track in open.iter().copied() {
                 let (expected, last) = self.tracks[track].fit(sample, found.rect);
                 if expected.max(last) >= IOU {
                     pairs.push(Pair {

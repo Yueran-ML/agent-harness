@@ -5017,18 +5017,38 @@ of `tracks`; a clip whose media has no transcript adds none.
 
 Speaker Detection (p. 852): the job `speakers {media?, count?, reset?}`, or `transcribe` with
 `speakers`. Voice prints are made of windows of 1.5 s every 0.75 s within the speech of the media
-(CAM++), gathered by likeness (a cosine of 0.6), or into `count` speakers; each is given the speaker
-of the project whose voice is nearest where it is that like, else a new speaker, `sp-` and 8
-hexadecimal digits of the digest of its voice, with no name; each word is given the speaker of the
-windows over its middle, a silence none; the project's voices are made again from what was heard.
-`reset: true` takes every speaker away, from the words of every transcript and from the project's
-speakers and voices. Without CAM++ the job fails with `model`. The speakers of the project are
-`ai.speakers`, each `{id, name?}`, shown as "Speaker 1", "Speaker 2" by their place until named
-(`set_speaker`); their voice prints are an analysis named by `ai.voices`:
+(CAM++; the speech that the media's `vad` series holds, made first where it is not whole; a run of
+speech of at most 1.5 s is one window, one shorter than 0.4 s none), gathered by likeness (an
+average link of a cosine of 0.6), or into `count` speakers; each is given the speaker of the
+project whose voice is nearest where it is that like, else a new speaker, `sp-` and the first 8
+hexadecimal digits of the SHA-256 of the bytes of its voice (the next 8 where those are held), with
+no name; each word is given the speaker of the windows over its middle (of two, the one whose
+middle is nearer), else of the nearest window within 1 s, a silence none; the voice of each
+speaker heard again is moved toward what was heard of it, each weighed by the windows that it was
+made of, and the voices of speakers that the project no longer has are let go. `reset: true` takes
+every speaker away, from the words of every transcript and from the project's speakers and voices.
+Without CAM++ the job fails with `model`. The speakers of the project are `ai.speakers`, each
+`{id, name?}`, shown as "Speaker 1", "Speaker 2" by their place until named (`set_speaker`); their
+voice prints are an analysis named by `ai.voices`:
 
 ```
 {"version": 1, "kind": "voices", "model": "campplus_zh_en/1", "voices": [{"speaker": "sp-1a2b3c4d", "centroid": [192 numbers], "count": n}, ...]}
 ```
+
+The job `speakers` runs in the lane of the processor. Without `media` it is of every media whose
+transcript is of its file and that has sound; the media are done one after another, the voices
+heard in one known to the next. It commits `set_project_ai {speakers, voices}` and `set_media_ai
+{transcript}` of each media whose transcript changed (its `speakers` then true), one step, applied
+only where the project's speakers, its voices and each transcript are as the job read them (else
+it fails as `stale`); its `result` is `{"speakers": [{"id", "name"}]}`, the speakers heard, in the
+order of the project's. `reset` takes no `media` and no `count`; each transcript is then said to
+have no speakers, and `result` is `{"speakers": []}`. Its progress is told in the stages `speech`
+(while the `vad` series is made), `speakers` (the windows printed, of each media in turn) and
+`writing`; it makes no series of its own (`video.series` answers none for it). Beside the failures
+of every job it fails with `job_fields` (`reset` with `media` or `count`, a `count` of 0, `media`
+naming none), `no_media` (a media named is not in the project), `no_transcript` (a media named has
+no transcript, or one of another file than the media is now; or, without `media`, no media has a
+transcript of its file and sound) and `no_speech` (no speech was heard over the words of any).
 
 | method | params | result |
 |---|---|---|
@@ -5044,14 +5064,33 @@ A change is one of:
 {"kind": "replace", "find", "with", "whole"?: false}
 ```
 
-`text` is Edit: the text of one word, not a silence, 1 to 200 characters. `delete` and `undelete`
-strike the words `from..to` out or back, silences too. `speaker` is Assign To: the words given a
-speaker of the project, or none; a new speaker is added first by `set_project_ai {speakers}`, a
-step of its own. `replace` puts `with` in each place of `find` in the shown text of the words not
-struck out, as whole words only where `whole`, each word hit given its new text, its case kept as
-given. A range or a word out of the words is `out_of_range` `transcript`; changes made against a
-transcript that the media no longer has, or against a `revision` that the project is no longer
-at, are refused as stale. Renaming a speaker is `set_speaker`.
+Changes are applied in their order, each to what the one before it left; words are counted from 0,
+silences among them, and `from..to` are the words from `from` to before `to`. `text` is Edit: the
+text of one word, not a silence, the white space at its ends taken away, 1 to 200 characters, none
+a control character. `delete` and `undelete` strike the words `from..to` out or back, silences too.
+`speaker` is Assign To: the words given a speaker of the project, or none, a silence among them
+none; a new speaker is added first by `set_project_ai {speakers}`, a step of its own. `replace`
+puts `with` (as it is given, the white space at its ends taken away) in each place of `find` in the
+shown text of the words not struck out, found whatever the case of its letters and never across a
+word struck out or a silence; as whole words only where `whole` (each end of the place at the edge
+of a word, or beside what is no letter or digit); each word hit is given its new text, and the
+words that one place spans are made one word, from the start of the first to the end of the last,
+of the first's speaker and joining and the lowest of their confidences, the sentences holding the
+words that are left. Where the changes change nothing, nothing is applied, and `revision` and
+`digest` are as they were; the reference of the transcript keeps its `language`, `engine` and
+`of`, and its `speakers` becomes true where a word has a speaker. Renaming a speaker is
+`set_speaker`. A refused edit applies nothing:
+
+| refused | when |
+|---|---|
+| `-32602` | no change is given, or the params are not those of the method |
+| `-32602` `missing` (`media`) | there is no such media |
+| `-32602` `no_transcript` (`media`) | the media has no transcript |
+| `-32001` `stale_revision` (`expected`, `actual`) | `revision` is given and the project is at another |
+| `-32001` `out_of_range` (`"what": "transcript"`, `index`) | change `index` names a word or a range that is not in the words (a range that is empty or reversed, or reaches past the last word), a silence for `text`, a text that a word may not have, an id that no speaker may have, a `find` of nothing or a control character, or a replace that would leave a word with no text or more than 200 characters |
+| `-32001` `missing` (`"what": "speaker"`, `id`, `index`) | change `index` gives words a speaker that the project does not have |
+| `-32001` `stale` (`media`) | the media's transcript changed while the edit was worked out |
+| `-32002` | the transcript cannot be read from the pixel store, or written into it |
 
 ### Subtitles from audio
 

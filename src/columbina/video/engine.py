@@ -64,6 +64,7 @@ from typing import IO, Any, Literal, NotRequired, Self, TypedDict, cast
 from columbina import programs
 
 __all__ = [
+    "FAILED",
     "NOT_FOUND",
     "ONLY_WINDOWS",
     "PROTOCOL",
@@ -183,6 +184,11 @@ UNSTARTED = -2
 UNEXPECTED = -3
 """The code of an :class:`EngineError` when the engine answered what the protocol does not say,
 or more than can be read, or has another project open."""
+
+FAILED = -4
+"""The code of an :class:`EngineError` when a job of video AI that was waited for ended without
+being done, failed or cancelled: its ``data`` is what ``video.job.finished`` told of it, with its
+``reason`` (``model``, ``stale``, ``cancelled`` …) among it."""
 
 _NAME = "columbina-engine"
 
@@ -2893,8 +2899,8 @@ def _video_job_finished(params: Mapping[str, Any]) -> dict[str, Any]:
     """Read ``video.job.finished`` of a job that is waited for: what it told, where it was done.
 
     Raises:
-        EngineError: The job failed or was cancelled (:data:`UNEXPECTED`, with what was told of
-            it as ``data``), or what was told is not what the protocol says.
+        EngineError: The job failed or was cancelled (:data:`FAILED`, with what was told of it
+            as ``data``), or what was told is not what the protocol says (:data:`UNEXPECTED`).
     """
     told = "video.job.finished"
     _held(params, told, job=_is_text, kind=_is_text, subject=_is_object, outcome=_is_outcome)
@@ -2903,13 +2909,12 @@ def _video_job_finished(params: Mapping[str, Any]) -> dict[str, Any]:
     said = dict(params)
     if said["outcome"] == "done":
         return said
+    ended = "was cancelled" if said["outcome"] == "cancelled" else "failed"
     reason, message = said.get("reason"), said.get("message")
-    why = f": {reason}" if isinstance(reason, str) else ""
+    why = f": {reason}" if isinstance(reason, str) and reason != "cancelled" else ""
     if isinstance(message, str):
         why += f" ({message})"
-    raise EngineError(
-        f"the {said['kind']} job {said['job']} {said['outcome']}{why}", code=UNEXPECTED, data=said
-    )
+    raise EngineError(f"the {said['kind']} job {said['job']} {ended}{why}", code=FAILED, data=said)
 
 
 def _listed_video_jobs(said: dict[str, Any]) -> list[ListedVideoJob]:
@@ -5701,11 +5706,11 @@ class Engine:
         Raises:
             EngineError: The engine refused the job (``-32602`` with ``job_kind`` or
                 ``job_fields``, or ``stale_revision``); it failed or was cancelled
-                (:data:`UNEXPECTED`, with what ``video.job.finished`` told of it as ``data``:
-                its ``reason``, such as ``model`` with the ``result`` ``{"model", "or"}`` that
-                names the models of which one is to be installed, ``stale`` or ``cancelled``,
-                and its ``message``); or the connection was lost or closed before it ended, and
-                the job goes on in the engine.
+                (:data:`FAILED`, with what ``video.job.finished`` told of it as ``data``: its
+                ``reason``, such as ``model`` with the ``result`` ``{"model", "or"}`` that names
+                the models of which one is to be installed, ``stale`` or ``cancelled``, and its
+                ``message``); its end is not what the protocol says (:data:`UNEXPECTED`); or the
+                connection was lost or closed before it ended, and the job goes on in the engine.
         """
         method = "video.job"
         asked: dict[str, Any] = {"job": dict(params)}
@@ -5888,13 +5893,16 @@ class Engine:
             gap_frames: Of subtitles, the frames left between two.
 
         Raises:
-            ValueError: Neither media nor a timeline is given, or both are.
+            ValueError: Neither media nor a timeline is given, or both are, or tracks are given
+                of media.
             EngineError: The media or the timeline is not there, the media has no transcript,
                 or the engine refused the params (``-32602``) or answered what the protocol
                 does not say.
         """
         if (media is None) == (timeline is None):
             raise ValueError("transcript_export takes media or a timeline: one of the two")
+        if tracks is not None and timeline is None:
+            raise ValueError("transcript_export takes tracks of a timeline, not of media")
         method = "transcript.export"
         params: dict[str, Any] = {"media": media} if timeline is None else {"timeline": timeline}
         if tracks is not None:
@@ -6221,7 +6229,7 @@ class Engine:
         """Return the beats of media, as the job ``beats`` found them; none are found here.
 
         Raises:
-            EngineError: The media is not there, or has no beats (``no_beats``), or the engine
+            EngineError: The media is not there, or has no beats (``-32602``), or the engine
                 answered what the protocol does not say.
         """
         method = "media.beats"

@@ -55,6 +55,16 @@ pub struct Face {
     pub score: f32,
 }
 
+impl Face {
+    /// Its five points in the pixels of the picture it was found on, `width` × `height`: as
+    /// `sface::embedding` takes them.
+    #[must_use]
+    pub fn points_in(self, width: u32, height: u32) -> [[f32; 2]; 5] {
+        let (wide, tall) = (width as f32, height as f32);
+        self.points.map(|[x, y]| [x * wide, y * tall])
+    }
+}
+
 /// The faces of `picture` that score at least `least` ([`LEAST`] for People), the best first:
 /// found on the picture letterboxed into the detector's square and, where its long side is
 /// longer than [`TILED_ABOVE`], on each tile of a grid of [`GRID`] × [`GRID`] too (neighbours
@@ -117,11 +127,7 @@ struct Head<'a> {
 
 /// The faces of `picture` before they are suppressed, in its pixels: the picture letterboxed
 /// into the detector's square, the cells of each stride that score at least `least` decoded.
-fn faces_of(
-    picture: &Plane<[f32; 3]>,
-    least: f32,
-    run: Run<'_>,
-) -> Result<Vec<Face>, InferError> {
+fn faces_of(picture: &Plane<[f32; 3]>, least: f32, run: Run<'_>) -> Result<Vec<Face>, InferError> {
     if picture.width == 0 || picture.height == 0 {
         return Ok(Vec::new());
     }
@@ -181,12 +187,7 @@ fn decoded(head: &Head<'_>, stride: u32, least: f32) -> Vec<Face> {
             *point = [(mark[0] + column) * scale, (mark[1] + row) * scale];
         }
         faces.push(Face {
-            rect: [
-                centre[0] - wide / 2.0,
-                centre[1] - tall / 2.0,
-                wide,
-                tall,
-            ],
+            rect: [centre[0] - wide / 2.0, centre[1] - tall / 2.0, wide, tall],
             points,
             score,
         });
@@ -213,9 +214,7 @@ fn shifted(face: Face, offset: [f32; 2]) -> Face {
             face.rect[2],
             face.rect[3],
         ],
-        points: face
-            .points
-            .map(|[x, y]| [x + offset[0], y + offset[1]]),
+        points: face.points.map(|[x, y]| [x + offset[0], y + offset[1]]),
         score: face.score,
     }
 }

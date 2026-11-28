@@ -7,6 +7,7 @@
 //! | what | bound |
 //! |---|---|
 //! | a face decoded of one lit cell, its score, box and points against theirs, in shares | 1e-5 |
+//! | a point of that face in the picture's pixels | 1e-3 px |
 //! | the centre of a small face found on a tile, against the square drawn | 1.5 px |
 //! | the side of a small face found on a tile, against the square drawn | 2 px |
 //! | a face's five points through their alignment, against the reference (the brief's) | 1 px |
@@ -84,7 +85,8 @@ fn heads(lit: &[Lit]) -> Vec<Output> {
             .map(|&stride| vec![0.0; each * cells(stride)])
             .collect()
     };
-    let (mut classes, mut objects, mut boxes, mut points) = (zeros(1), zeros(1), zeros(4), zeros(10));
+    let (mut classes, mut objects, mut boxes, mut points) =
+        (zeros(1), zeros(1), zeros(4), zeros(10));
     for cell in lit {
         let index = yunet::STRIDES
             .iter()
@@ -185,6 +187,12 @@ fn one_lit_cell_of_yunet_gives_one_face_at_its_place_with_its_five_points() {
             "{point:?} against {want:?}"
         );
     }
+    // In the picture's pixels, as SFace takes them: the tip of the nose at (10.5, 12.5) × 16.
+    let [x, y] = face.points_in(640, 640)[2];
+    assert!(
+        (x - 168.0).abs() < 1e-3 && (y - 200.0).abs() < 1e-3,
+        "{x}, {y}"
+    );
     // A picture of no pixels has no faces and runs nothing.
     let none = Plane {
         width: 0,
@@ -432,7 +440,10 @@ fn vittrack_decodes_the_box_of_the_best_cell_of_its_windowed_scores_into_the_pic
     };
     let (rect, score) = vittrack::track(&grey, &template, previous, &run).unwrap();
     let window = vittrack::window(16);
-    assert!((score - 0.9 * window[7] * window[9]).abs() < 1e-6, "{score}");
+    assert!(
+        (score - 0.9 * window[7] * window[9]).abs() < 1e-6,
+        "{score}"
+    );
     // The search is the square of 4 × √(80 · 60) = 277.1, made 278 whole, about the box's
     // centre (200, 150); the cell's box is centred at (9.5, 7.25) / 16 of it, a quarter of it
     // wide and an eighth high.
@@ -542,7 +553,7 @@ fn tapir_of_no_points_runs_nothing() {
     let frame = picture(32, 32, |_, _| [0.5; 3]);
     let never = |_: Vec<Input>| -> Ran { panic!("nothing is run of no points") };
     let mut points = tapir::query(&frame, &[], &never).unwrap();
-    assert!(points.is_empty());
+    assert_eq!(points.len(), 0);
     assert_eq!(
         tapir::step(&frame, &mut points, &never).unwrap(),
         [] as [tapir::Tracked; 0]
@@ -603,7 +614,11 @@ fn vision() -> impl Fn(Vec<Input>) -> Ran {
     |inputs: Vec<Input>| -> Ran {
         let (shape, data) = floats_of(&inputs[0]);
         assert_eq!(shape, [1, 3, 1024, 1024]);
-        assert!((data[0] - (0.5 - 0.485) / 0.229).abs() < 1e-5, "{}", data[0]);
+        assert!(
+            (data[0] - (0.5 - 0.485) / 0.229).abs() < 1e-5,
+            "{}",
+            data[0]
+        );
         Ok(vec![
             named("high_res_0", vec![0.0; 32 * 256 * 256]),
             named("high_res_1", vec![0.0; 64 * 128 * 128]),
@@ -775,7 +790,10 @@ fn a_frame_with_clicks_is_segmented_of_its_clicks_alone_and_kept_as_a_conditioni
     assert!(seen);
     assert_eq!(given.prompts.borrow()[1], (vec![0.0, 0.0], vec![-1.0]));
     let (least, most) = given.masks.borrow()[1];
-    assert!((least - (sigmoid(-4.0) * 20.0 - 10.0)).abs() < 1e-5, "{least}");
+    assert!(
+        (least - (sigmoid(-4.0) * 20.0 - 10.0)).abs() < 1e-5,
+        "{least}"
+    );
     assert!((most - (sigmoid(4.0) * 20.0 - 10.0)).abs() < 1e-5, "{most}");
     assert_eq!(track.recent(), [4]);
 }
@@ -900,6 +918,151 @@ fn a_track_turned_backward_forgets_its_forward_frames_and_has_the_clicked_frame_
     assert_eq!(attended[6].2, both);
     assert_eq!(track.recent(), [19, 18]);
     assert_eq!(track.conditioning(), [20]);
+}
+
+#[test]
+fn a_track_learns_its_way_at_its_second_frame_and_keeps_the_memory_of_its_first() {
+    let given = Given::seen();
+    let (vision, attention, decoder, memory) = (
+        vision(),
+        attention(&given),
+        decoder(&given),
+        memory(&given, 512),
+    );
+    let graphs = video_seg::Graphs {
+        vision: &vision,
+        attention: &attention,
+        decoder: &decoder,
+        memory: &memory,
+    };
+    let encoded = video_seg::encode(&frame(), &graphs).unwrap();
+    let geometry = edgetam();
+    let mut track = video_seg::Track::new("ob-1");
+    let clicks = [([0.5, 0.5], true)];
+    video_seg::step(&encoded, &mut track, 10, &clicks, &graphs, &geometry).unwrap();
+    // Tracked backward from frame 12, which lies after the conditioning frame 10: at 12 the way
+    // is not known yet, at 11 it is, and the memory of 12 stays.
+    for tracked in [12, 11] {
+        video_seg::step(&encoded, &mut track, tracked, &[], &graphs, &geometry).unwrap();
+    }
+    let attended = given.attended.borrow();
+    // Frame 12: the conditioning frame's memory and pointer (before it, taken as behind it).
+    assert_eq!((attended[0].0, attended[0].1), (512, 4));
+    // Frame 11: the conditioning frame's memory and that of 12; the pointer of the conditioning
+    // frame (none lies behind 11 backward, so the nearest is taken) and that of 12.
+    assert_eq!((attended[1].0, attended[1].1), (2 * 512, 2 * 4));
+    assert_eq!(track.recent(), [12, 11]);
+    assert_eq!(track.recent_pointers(), [12, 11]);
+}
+
+#[test]
+fn a_track_that_turns_keeps_only_the_frames_behind_it_within_reach() {
+    let given = Given::seen();
+    let (vision, attention, decoder, memory) = (
+        vision(),
+        attention(&given),
+        decoder(&given),
+        memory(&given, 512),
+    );
+    let graphs = video_seg::Graphs {
+        vision: &vision,
+        attention: &attention,
+        decoder: &decoder,
+        memory: &memory,
+    };
+    let encoded = video_seg::encode(&frame(), &graphs).unwrap();
+    let geometry = edgetam();
+    let clicks = [([0.5, 0.5], true)];
+    // Forward from the conditioning frame 20 to 30, then backward from 19: of the memories
+    // (25 to 30) only 25 is within 6 frames of 19; every pointer kept (21 to 30) is within 15.
+    let mut near = video_seg::Track::new("ob-1");
+    video_seg::step(&encoded, &mut near, 20, &clicks, &graphs, &geometry).unwrap();
+    for tracked in (21..=30).chain([19]) {
+        video_seg::step(&encoded, &mut near, tracked, &[], &graphs, &geometry).unwrap();
+    }
+    let turned = given.attended.borrow()[10].clone();
+    assert_eq!((turned.0, turned.1), (2 * 512, 11 * 4));
+    assert_eq!(near.recent(), [25, 19]);
+    assert_eq!(
+        near.recent_pointers(),
+        (21..=30).chain([19]).collect::<Vec<i64>>()
+    );
+    // Forward to 60, then backward from 19: nothing kept is within reach of it.
+    let mut far = video_seg::Track::new("ob-2");
+    video_seg::step(&encoded, &mut far, 20, &clicks, &graphs, &geometry).unwrap();
+    for tracked in (21..=60).chain([19]) {
+        video_seg::step(&encoded, &mut far, tracked, &[], &graphs, &geometry).unwrap();
+    }
+    let turned = given.attended.borrow().last().unwrap().clone();
+    assert_eq!((turned.0, turned.1), (512, 4));
+    assert_eq!(far.recent(), [19]);
+    assert_eq!(far.recent_pointers(), [19]);
+    assert_eq!(far.conditioning(), [20]);
+}
+
+#[test]
+fn a_box_is_given_to_the_decoder_as_its_two_corners_labelled_2_and_3() {
+    let given = Given::seen();
+    let (vision, attention, decoder, memory) = (
+        vision(),
+        attention(&given),
+        decoder(&given),
+        memory(&given, 512),
+    );
+    let graphs = video_seg::Graphs {
+        vision: &vision,
+        attention: &attention,
+        decoder: &decoder,
+        memory: &memory,
+    };
+    let encoded = video_seg::encode(&frame(), &graphs).unwrap();
+    let mut track = video_seg::Track::new("ob-1");
+    let rect = [0.25, 0.5, 0.5, 0.25];
+    let (logits, seen) =
+        video_seg::step_box(&encoded, &mut track, 7, rect, &graphs, &edgetam()).unwrap();
+    assert!(seen);
+    assert_eq!(logits, vec![1.0; 256 * 256]);
+    assert_eq!(
+        *given.prompts.borrow(),
+        [(vec![256.0, 512.0, 768.0, 768.0], vec![2.0, 3.0])]
+    );
+    // A conditioning frame, its mask given to the memory encoder as 0 and 1.
+    assert_eq!(*given.masks.borrow(), [(-10.0, 10.0)]);
+    assert_eq!(track.conditioning(), [7]);
+}
+
+#[test]
+fn the_pointers_at_a_frame_are_never_more_than_16_however_many_frames_are_clicked() {
+    let given = Given::seen();
+    let (vision, attention, decoder, memory) = (
+        vision(),
+        attention(&given),
+        decoder(&given),
+        memory(&given, 512),
+    );
+    let graphs = video_seg::Graphs {
+        vision: &vision,
+        attention: &attention,
+        decoder: &decoder,
+        memory: &memory,
+    };
+    let encoded = video_seg::encode(&frame(), &graphs).unwrap();
+    let geometry = edgetam();
+    let mut track = video_seg::Track::new("ob-1");
+    let clicks = [([0.5, 0.5], true)];
+    for clicked in 0..20 {
+        video_seg::step(&encoded, &mut track, clicked, &clicks, &graphs, &geometry).unwrap();
+    }
+    for tracked in 20..30 {
+        video_seg::step(&encoded, &mut track, tracked, &[], &graphs, &geometry).unwrap();
+    }
+    let attended = given.attended.borrow();
+    for (before, (tokens, pointers, _)) in attended.iter().enumerate() {
+        // Every conditioning frame's memory stays; of the pointers, 16 at most.
+        assert_eq!(*tokens, (20 + before.min(6)) * 512, "before {before}");
+        assert_eq!(*pointers, 16 * 4, "before {before}");
+    }
+    assert_eq!(track.conditioning(), (0..20).collect::<Vec<i64>>());
 }
 
 #[test]

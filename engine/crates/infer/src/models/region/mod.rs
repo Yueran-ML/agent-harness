@@ -79,7 +79,9 @@ pub(crate) fn any_floats<'a>(
     };
     match &outputs[index].data {
         OutputData::F32(values) => Ok(values.as_slice()),
-        _ => Err(broken(format!("{what}: the output {name} is not of floats"))),
+        _ => Err(broken(format!(
+            "{what}: the output {name} is not of floats"
+        ))),
     }
 }
 
@@ -157,14 +159,24 @@ pub(crate) fn share(point: [f32; 2], width: u32, height: u32) -> [f32; 2] {
 /// A rectangle of a picture of `width` × `height` pixels (x, y, width, height) in shares of it.
 pub(crate) fn shares(rect: [f32; 4], width: u32, height: u32) -> [f32; 4] {
     let (wide, tall) = (width.max(1) as f32, height.max(1) as f32);
-    [rect[0] / wide, rect[1] / tall, rect[2] / wide, rect[3] / tall]
+    [
+        rect[0] / wide,
+        rect[1] / tall,
+        rect[2] / wide,
+        rect[3] / tall,
+    ]
 }
 
 /// A rectangle in shares of a picture of `width` × `height` pixels (x, y, width, height) in
 /// its pixels.
 pub(crate) fn pixels(rect: [f32; 4], width: u32, height: u32) -> [f32; 4] {
     let (wide, tall) = (width as f32, height as f32);
-    [rect[0] * wide, rect[1] * tall, rect[2] * wide, rect[3] * tall]
+    [
+        rect[0] * wide,
+        rect[1] * tall,
+        rect[2] * wide,
+        rect[3] * tall,
+    ]
 }
 
 #[cfg(test)]

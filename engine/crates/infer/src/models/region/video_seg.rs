@@ -16,18 +16,24 @@
 //!   made a share (the logistic of each logit; 0 or 1 where the mask is of clicks), scaled and
 //!   shifted as the export's `constants.json` says.
 //!
-//! A frame with clicks of an object (a conditioning frame) is segmented from its clicks alone,
-//! as SAM 2's predictor segments a frame clicked before it is tracked, and its memory is kept
-//! as long as the track is. A frame without is segmented from the memory: every conditioning
-//! frame's, the latest frames tracked (`num_maskmem` − 1 of them), and the object pointers of
-//! the conditioning frames behind the frame and of the latest frames tracked, the nearest
-//! first, up to `max_object_pointers_in_encoder` in all, each with the sine encoding of its
-//! distance in frames where `constants.json` asks for it (SAM 2.1) and with zeros where it does
-//! not (`EdgeTAM`). Of the three masks, the one of the highest predicted overlap is taken; an
-//! object whose logit is not above 0 is not in the frame, its mask [`NOT_SEEN`] everywhere and
-//! its memory made of an empty mask. Frames tracked backward (each before the one tracked last)
-//! go through the same loop, the conditioning frames after them being behind them; a track that
-//! turns forgets the frames that it tracked the other way and keeps its conditioning frames.
+//! A frame with clicks of an object (a conditioning frame) is segmented from its clicks alone
+//! (or from a box, [`step_box`]), as SAM 2's predictor segments a frame clicked before it is
+//! tracked, and its memory is kept as long as the track is. A frame without is segmented from
+//! the memory: every conditioning frame's, the latest frames tracked (`num_maskmem` − 1 of
+//! them), and the object pointers of the conditioning frames behind the frame and of the latest
+//! frames tracked, the nearest first, up to `max_object_pointers_in_encoder` in all, each with
+//! the sine encoding of its distance in frames where `constants.json` asks for it (SAM 2.1) and
+//! with zeros where it does not (`EdgeTAM`). Of the three masks, the one of the highest predicted
+//! overlap is taken; an object whose logit is not above 0 is not in the frame, its mask
+//! [`NOT_SEEN`] everywhere and its memory made of an empty mask.
+//!
+//! Frames tracked backward (each before the one tracked before it) go through the same loop,
+//! the conditioning frames after them being behind them. A track knows its way once it has
+//! tracked two frames; at the first, the frame is taken to go away from the conditioning frame
+//! nearest it. A track that turns keeps, of the frames that it tracked the other way, only those
+//! behind the frame that it turns at and within reach of it (`num_maskmem` − 1 frames for their
+//! memories, `max_object_pointers_in_encoder` − 1 for their pointers), as SAM 2 finds the
+//! memories of a frame by their distance from it; its conditioning frames it keeps always.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
@@ -60,6 +66,14 @@ pub const MEMORY: usize = 64;
 
 /// The logit of every pixel of the mask of an object that is not in the frame.
 pub const NOT_SEEN: f32 = -10.0;
+
+/// The labels of the decoder's points: a click that adds, one that takes away, the top left and
+/// the bottom right corner of a box, and no click at all (SAM 2's prompt encoder's).
+const ADDS: f32 = 1.0;
+const TAKES_AWAY: f32 = 0.0;
+const TOP_LEFT: f32 = 2.0;
+const BOTTOM_RIGHT: f32 = 3.0;
+const NO_CLICK: f32 = -1.0;
 
 /// The means and deviations of `ImageNet`'s channels, which the frame is normalised by.
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
@@ -129,8 +143,8 @@ impl Geometry {
     ///
     /// # Errors
     /// [`InferError::Corrupt`] where it is not JSON, lacks a key of the geometry, or holds one
-    /// that the loop cannot run: no tokens of a block, or tokens of a pointer that do not split
-    /// it into tokens of [`MEMORY`].
+    /// that the loop cannot run: no memory, no pointer, no tokens of a block, or tokens of a
+    /// pointer that do not split it into tokens of [`MEMORY`].
     pub fn parse(text: &str) -> Result<Geometry, InferError> {
         let corrupt = |reason: String| InferError::Corrupt(format!("constants.json ({reason})"));
         let constants: Constants =
@@ -144,6 +158,9 @@ impl Geometry {
             sigmoid_scale: constants.sigmoid_scale_for_mem_enc,
             sigmoid_bias: constants.sigmoid_bias_for_mem_enc,
         };
+        if geometry.memories == 0 || geometry.pointers == 0 {
+            return Err(corrupt("no memory or no object pointer".to_owned()));
+        }
         if geometry.tokens_per_memory == 0 {
             return Err(corrupt("no tokens of a block of memory".to_owned()));
         }
@@ -225,9 +242,11 @@ pub struct Track {
     recent: VecDeque<(i64, Block)>,
     /// The object pointers of the latest frames tracked, the latest last.
     pointers: VecDeque<(i64, Vec<f32>)>,
-    /// The frame tracked last, and whether the frames were going backward.
+    /// The frame tracked last.
     last: Option<i64>,
-    backward: bool,
+    /// Whether the frames tracked go backward (each before the one tracked before it): known
+    /// once two frames are tracked.
+    backward: Option<bool>,
 }
 
 impl fmt::Debug for Track {
@@ -252,7 +271,7 @@ impl Track {
             recent: VecDeque::new(),
             pointers: VecDeque::new(),
             last: None,
-            backward: false,
+            backward: None,
         }
     }
 
@@ -274,6 +293,12 @@ impl Track {
         self.recent.iter().map(|(frame, _)| *frame).collect()
     }
 
+    /// The frames tracked without clicks whose object pointers it keeps, the latest last.
+    #[must_use]
+    pub fn recent_pointers(&self) -> Vec<i64> {
+        self.pointers.iter().map(|(frame, _)| *frame).collect()
+    }
+
     /// The conditioning frame nearest `frame`, the earlier of two as near.
     fn nearest(&self, frame: i64) -> Option<i64> {
         self.conditioning
@@ -282,20 +307,36 @@ impl Track {
             .min_by_key(|&kept| (kept.abs_diff(frame), kept))
     }
 
-    /// Takes the way that `frame` lies from the frame tracked last (from the nearest
-    /// conditioning frame at the first): where it turns, the frames tracked the other way are
-    /// forgotten.
-    fn turn(&mut self, frame: i64) {
-        let backward = match self.last {
-            Some(last) if last != frame => frame < last,
-            Some(_) => self.backward,
-            None => self.nearest(frame).is_some_and(|near| frame < near),
+    /// Whether `frame` is tracked backward: as the frames tracked go, or, before the way is
+    /// known, where it lies before the conditioning frame nearest it.
+    fn is_backward(&self, frame: i64) -> bool {
+        self.backward
+            .unwrap_or_else(|| self.nearest(frame).is_some_and(|near| frame < near))
+    }
+
+    /// Takes the way that `frame` lies from the frame tracked last. Where it turns from the way
+    /// that the frames went, the frames tracked the other way are kept only where they lie
+    /// behind `frame` the new way and within reach of it: `memories − 1` frames for their
+    /// memories, `pointers − 1` for their pointers.
+    fn turn(&mut self, frame: i64, geometry: &Geometry) {
+        let Some(last) = self.last else {
+            return;
         };
-        if self.last.is_some() && backward != self.backward {
-            self.recent.clear();
-            self.pointers.clear();
+        if last == frame {
+            return;
         }
-        self.backward = backward;
+        let backward = frame < last;
+        if self.backward.is_some_and(|went| went != backward) {
+            let behind = |kept: i64, reach: usize| {
+                let lies_behind = if backward { kept > frame } else { kept < frame };
+                lies_behind && kept.abs_diff(frame) < reach as u64
+            };
+            self.recent
+                .retain(|(kept, _)| behind(*kept, geometry.memories));
+            self.pointers
+                .retain(|(kept, _)| behind(*kept, geometry.pointers));
+        }
+        self.backward = Some(backward);
     }
 
     /// The memory at a frame tracked without clicks, token first: every conditioning frame's
@@ -316,8 +357,9 @@ impl Track {
     /// conditioning frame), then those of the latest frames tracked, the latest first; at most
     /// `most` in all.
     fn pointers_at(&self, frame: i64, most: usize) -> Vec<(u64, &[f32])> {
+        let backward = self.is_backward(frame);
         let behind = |kept: i64| {
-            if self.backward {
+            if backward {
                 kept >= frame
             } else {
                 kept <= frame
@@ -330,12 +372,12 @@ impl Track {
             .map(|(kept, conditioning)| (kept.abs_diff(frame), conditioning.pointer.as_slice()))
             .collect();
         chosen.sort_by_key(|&(distance, _)| distance);
-        let nearest = self.nearest(frame).and_then(|near| {
-            self.conditioning
-                .get(&near)
-                .map(|kept| (near.abs_diff(frame), kept.pointer.as_slice()))
-        });
         if chosen.is_empty() {
+            let nearest = self.nearest(frame).and_then(|near| {
+                self.conditioning
+                    .get(&near)
+                    .map(|kept| (near.abs_diff(frame), kept.pointer.as_slice()))
+            });
             chosen.extend(nearest);
         }
         chosen.extend(
@@ -415,7 +457,7 @@ struct Bank {
 }
 
 /// What the decoder is given of the clicks: x and y of each in the pixels of 1024, and its
-/// label (1 adds, 0 takes away, −1 is no click).
+/// label (1 adds, 0 takes away, 2 and 3 are the corners of a box, −1 is no click).
 struct Prompt {
     points: Vec<f32>,
     labels: Vec<f32>,
@@ -430,7 +472,21 @@ impl Prompt {
                 .iter()
                 .flat_map(|&([x, y], _)| [x * side, y * side])
                 .collect(),
-            labels: clicks.iter().map(|&(_, adds)| f32::from(adds)).collect(),
+            labels: clicks
+                .iter()
+                .map(|&(_, adds)| if adds { ADDS } else { TAKES_AWAY })
+                .collect(),
+        }
+    }
+
+    /// A box (x, y, width and height in shares of the frame), as SAM 2 gives one: its top left
+    /// corner and its bottom right.
+    fn of_box(rect: [f32; 4]) -> Prompt {
+        let side = SIDE as f32;
+        let [x, y, width, height] = rect;
+        Prompt {
+            points: vec![x * side, y * side, (x + width) * side, (y + height) * side],
+            labels: vec![TOP_LEFT, BOTTOM_RIGHT],
         }
     }
 
@@ -438,7 +494,7 @@ impl Prompt {
     fn none() -> Prompt {
         Prompt {
             points: vec![0.0, 0.0],
-            labels: vec![-1.0],
+            labels: vec![NO_CLICK],
         }
     }
 }
@@ -499,8 +555,33 @@ pub fn step(
     if clicks.is_empty() {
         tracked(encoded, track, frame, graphs, geometry)
     } else {
-        clicked(encoded, track, frame, clicks, graphs, geometry)
+        prompted(encoded, track, frame, Prompt::of(clicks), graphs, geometry)
     }
+}
+
+/// As [`step`] of a frame whose object is given by a box instead of clicks (x, y, width and
+/// height in shares, as the box of Smart Reframe's Reference Point is given): a conditioning
+/// frame, the box given to the decoder as SAM 2 gives one, its top left corner labelled 2 and
+/// its bottom right labelled 3.
+///
+/// # Errors
+/// As [`step`].
+pub fn step_box(
+    encoded: &Encoded,
+    track: &mut Track,
+    frame: i64,
+    rect: [f32; 4],
+    graphs: &Graphs<'_>,
+    geometry: &Geometry,
+) -> Result<(Vec<f32>, bool), InferError> {
+    prompted(
+        encoded,
+        track,
+        frame,
+        Prompt::of_box(rect),
+        graphs,
+        geometry,
+    )
 }
 
 /// The sine encoding of a position, as SAM 2 encodes the distance of an object pointer: of
@@ -520,23 +601,19 @@ pub fn sine(position: f32, dims: usize) -> Vec<f32> {
         .collect()
 }
 
-/// A frame with clicks: decoded of its features as they are and the clicks, its memory made
-/// of its mask made 0 and 1, kept as a conditioning frame.
-fn clicked(
+/// A frame with clicks or a box: decoded of its features as they are and the prompt, its memory
+/// made of its mask made 0 and 1, kept as a conditioning frame.
+fn prompted(
     encoded: &Encoded,
     track: &mut Track,
     frame: i64,
-    clicks: &[([f32; 2], bool)],
+    prompt: Prompt,
     graphs: &Graphs<'_>,
     geometry: &Geometry,
 ) -> Result<(Vec<f32>, bool), InferError> {
-    let decoded = decode(
-        graphs,
-        encoded.embeddings.clone(),
-        encoded,
-        Prompt::of(clicks),
-    )?;
-    let block = remember(graphs, encoded, for_memory(&decoded, true, geometry), geometry)?;
+    let decoded = decode(graphs, encoded.embeddings.clone(), encoded, prompt)?;
+    let mask = for_memory(&decoded, true, geometry);
+    let block = remember(graphs, encoded, mask, geometry)?;
     let Decoded {
         logits,
         pointer,
@@ -559,11 +636,12 @@ fn tracked(
     if track.conditioning.is_empty() {
         return Ok(unseen());
     }
-    track.turn(frame);
+    track.turn(frame, geometry);
     let bank = track.bank(frame, geometry)?;
     let conditioned = attend(graphs, encoded, bank)?;
     let decoded = decode(graphs, conditioned, encoded, Prompt::none())?;
-    let block = remember(graphs, encoded, for_memory(&decoded, false, geometry), geometry)?;
+    let mask = for_memory(&decoded, false, geometry);
+    let block = remember(graphs, encoded, mask, geometry)?;
     let Decoded {
         logits,
         pointer,

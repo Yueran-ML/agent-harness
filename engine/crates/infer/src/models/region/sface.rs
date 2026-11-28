@@ -103,7 +103,11 @@ pub fn alignment(points: &[[f32; 2]; 5]) -> Option<Affine> {
         [cos as f32, (-sin) as f32, x as f32],
         [sin as f32, cos as f32, y as f32],
     ]);
-    map.0.iter().flatten().all(|value| value.is_finite()).then_some(map)
+    map.0
+        .iter()
+        .flatten()
+        .all(|value| value.is_finite())
+        .then_some(map)
 }
 
 /// `values` divided by their length (L2); as they are where their length is 0 or not finite.
@@ -163,9 +167,9 @@ fn about(picture: &Plane<[f32; 3]>, points: &[[f32; 2]; 5]) -> Crop {
         [picture.width as f32 / 2.0, picture.height as f32 / 2.0]
     } else {
         let count = finite.len() as f32;
-        let [x, y] = finite
-            .iter()
-            .fold([0.0, 0.0], |sum, point| [sum[0] + point[0], sum[1] + point[1]]);
+        let [x, y] = finite.iter().fold([0.0, 0.0], |sum, point| {
+            [sum[0] + point[0], sum[1] + point[1]]
+        });
         [x / count, y / count]
     };
     Crop {

@@ -99,11 +99,7 @@ fn object(
     let bottom = y0.max(y1).min(tall);
     (left < right && top < bottom).then(|| Object {
         class,
-        rect: shares(
-            [left, top, right - left, bottom - top],
-            size[0],
-            size[1],
-        ),
+        rect: shares([left, top, right - left, bottom - top], size[0], size[1]),
         score,
     })
 }

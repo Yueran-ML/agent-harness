@@ -5509,4 +5509,181 @@ mod tests {
         assert!(!dir.path().join("film.mp4.part").exists());
         assert!(!dir.path().join("film.mov.part").exists());
     }
+
+    /// The parts of an engine of the tests in `dir`, their jobs never run, and hooks attached
+    /// to them; with the runtime that the parts hand work to, kept as long as they are.
+    fn attached(
+        dir: &Path,
+    ) -> (
+        Arc<crate::video_ai::VideoParts>,
+        Hooks,
+        tokio::runtime::Runtime,
+    ) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let playing = Arc::new(AtomicBool::new(false));
+        let jobs = Arc::new(crate::video_ai::jobs::VideoJobs::new());
+        let parts = crate::video_ai::VideoParts::for_tests(dir, jobs, &runtime, &playing);
+        let hooks = Hooks::default();
+        hooks.attach(&parts);
+        (parts, hooks, runtime)
+    }
+
+    /// A grade whose source node has `UltraNR` (video spec §10.5).
+    fn denoising() -> columbina_model::Grade {
+        use columbina_model::grade::ai::{MotionEffects, NrRadius, SpatialMode, SpatialNr};
+        corrector(|settings| {
+            settings.motion = Some(MotionEffects {
+                spatial: Some(SpatialNr {
+                    mode: SpatialMode::Ultra,
+                    radius: NrRadius::Medium,
+                    luma: 40.0,
+                    chroma: 40.0,
+                    linked: true,
+                    blend: 0.0,
+                    patch: None,
+                }),
+            });
+        })
+    }
+
+    /// A clip retimed by Optical Flow is exported to the bit as it always was, whatever motion
+    /// estimation of Standard or Enhanced it has, of its own or of the project (video spec
+    /// §0.10, D21): both are today's optical flow, the frame on a picture and the one between
+    /// two alike.
+    #[test]
+    fn an_export_of_standard_or_enhanced_estimation_is_that_of_optical_flow_to_the_bit() {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+
+        use columbina_model::motion::{FrameInterpolation, Motion, MotionEstimation, MotionRange};
+        use columbina_model::retime::RetimeProcess;
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        let Some(mut project) = slowed(RetimeProcess::OpticalFlow) else {
+            return;
+        };
+        project.cache.mode = columbina_model::render_cache::CacheMode::Off;
+        let (width, height) = (1920, 1080);
+        let hashes = |project: &Project| -> Vec<u64> {
+            exported(project, 2, width, height)
+                .iter()
+                .map(|frame| {
+                    let mut hasher = DefaultHasher::new();
+                    frame.hash(&mut hasher);
+                    hasher.finish()
+                })
+                .collect()
+        };
+        let today = hashes(&project);
+        for estimation in [
+            MotionEstimation::StandardFaster,
+            MotionEstimation::StandardBetter,
+            MotionEstimation::EnhancedFaster,
+            MotionEstimation::EnhancedBetter,
+        ] {
+            let mut own = project.clone();
+            own.timelines[0].tracks[0].clips[0].ai.motion = Some(Motion {
+                estimation: Some(estimation),
+                range: None,
+            });
+            assert_eq!(hashes(&own), today, "{estimation:?} of the clip");
+            let mut of_project = project.clone();
+            of_project.ai.frame_interpolation = FrameInterpolation {
+                motion: estimation,
+                range: MotionRange::Large,
+            };
+            assert_eq!(hashes(&of_project), today, "{estimation:?} of the project");
+        }
+    }
+
+    /// An export draws what Speed Warp shows of a frame between two pictures by making it there
+    /// and then (here by a fake run of RIFE, no file of a model) and keeps it in the derived
+    /// cache, so that a preview of the frame draws it from there, with no stand-in; and the
+    /// source frame that the layer is told to show is the nearer of the two.
+    #[test]
+    fn an_export_makes_the_in_between_of_speed_warp_there_and_then_and_keeps_it() {
+        use columbina_model::motion::{Motion, MotionEstimation};
+        use columbina_model::retime::RetimeProcess;
+
+        use crate::video_ai::made::speed_warp;
+        use crate::video_ai::store::Series;
+        let Some(mut project) = slowed(RetimeProcess::OpticalFlow) else {
+            return;
+        };
+        project.cache.mode = columbina_model::render_cache::CacheMode::Off;
+        project.timelines[0].tracks[0].clips[0].ai.motion = Some(Motion {
+            estimation: Some(MotionEstimation::SpeedWarpBetter),
+            range: None,
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let (parts, hooks, _runtime) = attached(dir.path());
+        let _faked = speed_warp::fakes::set(&parts.ai, speed_warp::fakes::flat(0.25));
+        let mut sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
+        sources.set_video(hooks.clone(), Wanted::Export);
+        // Frame 1 shows the place 4.5: halfway from picture 4 to picture 5.
+        let told = scene_told(&project, &project.timelines[0], 1, &sources).unwrap();
+        assert!(!told.provisional);
+        assert_eq!(told.sources, [Some(("m1".to_owned(), 5))]);
+        let Source::Picture(made, _) = &told.scene.layers[0].source else {
+            panic!("the in-between, made");
+        };
+        assert_eq!(made.format, columbina_media::PictureFormat::RgbaF16);
+        let clip = &project.timelines[0].tracks[0].clips[0];
+        let device = parts.ai.device_of(speed_warp::MODEL);
+        let id = speed_warp::warp_id(&project, clip, &project.media[0], device);
+        let series =
+            Series::open(&parts.stores, &id, speed_warp::CHUNK, speed_warp::ENCODING).unwrap();
+        assert!(series.has(speed_warp::warp_item(4, 0.5)));
+        // A preview of the frame finds it there.
+        sources.set_video(hooks, Wanted::Preview);
+        let again = scene_told(&project, &project.timelines[0], 1, &sources).unwrap();
+        assert!(!again.provisional);
+        assert!(matches!(again.scene.layers[0].source, Source::Picture(..)));
+    }
+
+    /// A clip cut from a track of another timeline draws the clips of that track through the
+    /// seam of what models make: of one with `UltraNR` in force, drawn while the hooks are off,
+    /// the picture inside is its stand-in, and the frame is provisional; of one without, it is
+    /// drawn as it always was.
+    #[test]
+    fn a_clip_cut_from_another_timeline_draws_the_clips_inside_through_the_seam_of_models() {
+        use columbina_model::{Clip, Time, Timeline, Track};
+        let Some(mut project) = slowed(columbina_model::retime::RetimeProcess::Nearest) else {
+            return;
+        };
+        let mut inner =
+            columbina_model::Shared::into_inner(project.timelines[0].tracks[0].clips.remove(0));
+        inner.grade = denoising();
+        let rate = project.timelines[0].rate;
+        let mut other = Timeline::new("t9", "Angles", rate);
+        (other.width, other.height) = (1280, 720);
+        other.tracks = columbina_model::shared::shared(vec![
+            Track::new("V9", TrackKind::Video).with_clips(vec![inner])
+        ]);
+        project.timelines.push(other.into());
+        let begins = Time {
+            ticks: 2 * i64::from(rate.den) * 1024,
+            scale: rate.num * 1024,
+        };
+        let nested = Clip::of_nested("c4", "t9", "V9", begins, 0, 10);
+        project.timelines[0].tracks[0].clips = columbina_model::shared::shared(vec![nested]);
+        let sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
+        let told = scene_told(&project, &project.timelines[0], 1, &sources).unwrap();
+        assert_eq!(told.clips, ["c4"]);
+        // Of a picture made of another timeline, no media and frame is told: its inside is
+        // graded by its own clips.
+        assert_eq!(told.sources, [None]);
+        assert!(
+            told.provisional,
+            "the denoised picture inside is a stand-in"
+        );
+        // Without UltraNR inside: as it always was.
+        let mut plain = project.clone();
+        plain.timelines[1].tracks[0].clips[0].grade = columbina_model::Grade::default();
+        let told = scene_told(&plain, &plain.timelines[0], 1, &sources).unwrap();
+        assert!(!told.provisional);
+    }
 }

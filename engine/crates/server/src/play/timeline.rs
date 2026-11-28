@@ -364,6 +364,7 @@ impl Timeline {
                         settle: None,
                         told: None,
                         cache: super::cache::Side::default(),
+                        stand_ins: StandIns::default(),
                     }
                     .run();
                 }
@@ -659,6 +660,8 @@ struct Worker {
     cache: super::cache::Side,
     /// The Multicam Viewer, drawn after each frame where it is shown (plan C5).
     multicam: super::multicam::Grid,
+    /// The stand-ins for what models make in the frame shown (video spec §10.1).
+    stand_ins: StandIns,
 }
 
 /// How the pictures inside a picture made of what a track of another timeline shows were read
@@ -670,6 +673,27 @@ struct Within {
     original: bool,
     /// Whether any is of a proxy.
     proxy: bool,
+    /// Whether any is a stand-in for what a model makes ([`crate::video_ai::draw::Drawn`]).
+    stand_in: bool,
+}
+
+/// How often, at most, the monitor looks whether the derived cache was written while the frame
+/// that it shows is still and has a stand-in for what a model makes (video spec §10.1).
+const STAND_IN_EVERY: Duration = Duration::from_millis(250);
+
+/// What the monitor knows of the stand-ins for what models make in the frame that it shows
+/// (video spec §2, §10.1): whether it has any, which makes the frame provisional (not exact,
+/// never written to the render cache, and not late), and how it learns that the derived cache
+/// was written since, so as to draw the frame again, at most every [`STAND_IN_EVERY`].
+#[derive(Default)]
+struct StandIns {
+    /// Whether the frame shown, or a reference that it is compared with, has a stand-in.
+    shown: bool,
+    /// What tells of the chunks written to the derived cache of the engine's video parts, once
+    /// they are attached; none before.
+    written: Option<tokio::sync::watch::Receiver<u64>>,
+    /// When the derived cache was last looked at for the frame shown.
+    looked: Option<Instant>,
 }
 
 impl Worker {
@@ -1004,12 +1028,83 @@ impl Worker {
             let settle = self
                 .settle
                 .map(|at| at.saturating_duration_since(Instant::now()));
-            if self.is_provisional() {
+            let waited = if self.is_provisional() {
                 Some(settle.map_or(COMPILED_POLL, |settle| settle.min(COMPILED_POLL)))
             } else {
                 settle
+            };
+            // A frame of a stand-in is looked at again once the derived cache may be written.
+            match self.stand_in_wait() {
+                Some(stand_in) => Some(waited.map_or(stand_in, |waited| waited.min(stand_in))),
+                None => waited,
             }
         }
+    }
+
+    /// The hooks of the engine's video parts, given to the monitor (`Command::Video`, whose arm
+    /// sets them on its readers, on its comparison and on its sound, video spec §7.8): its
+    /// grades are given them too, for a preview (§11.5), and what tells of the writes of the
+    /// derived cache is taken anew of them.
+    #[allow(
+        dead_code,
+        reason = "called by the arm of Command::Video, which the work package of the hooks writes"
+    )]
+    fn use_video(&mut self, hooks: &crate::video_ai::Hooks) {
+        self.grading
+            .set_video(hooks.clone(), crate::video_ai::draw::Wanted::Preview);
+        self.stand_ins.written = None;
+    }
+
+    /// After a frame was drawn: whether it has a stand-in for what a model makes
+    /// (`provisional`), and is so to be drawn again once the derived cache is written; what
+    /// tells of its writes is taken where the parts are attached and it is not yet.
+    fn stand_ins_shown(&mut self, provisional: bool) {
+        if !provisional {
+            self.stand_ins.shown = false;
+            self.stand_ins.looked = None;
+            return;
+        }
+        if !self.stand_ins.shown {
+            self.stand_ins.looked = Some(Instant::now());
+        }
+        self.stand_ins.shown = true;
+        if self.stand_ins.written.is_none() {
+            let parts = self.sources.video().0.parts();
+            self.stand_ins.written = parts.map(|parts| parts.stores.written());
+        }
+    }
+
+    /// How long until the frame shown, still and of a stand-in, is looked at again: none where
+    /// it has none, or plays (each frame played is drawn anew).
+    fn stand_in_wait(&self) -> Option<Duration> {
+        if !self.stand_ins.shown || self.clock.is_some() {
+            return None;
+        }
+        let since = self
+            .stand_ins
+            .looked
+            .map_or(STAND_IN_EVERY, |at| at.elapsed());
+        Some(STAND_IN_EVERY.saturating_sub(since))
+    }
+
+    /// Whether the frame shown, still and of a stand-in, is to be drawn again now: the derived
+    /// cache was written since it was last looked at, or the engine's video parts were attached
+    /// since it was drawn. It is looked at most every [`STAND_IN_EVERY`].
+    fn stand_in_due(&mut self) -> bool {
+        if self.stand_in_wait() != Some(Duration::ZERO) {
+            return false;
+        }
+        self.stand_ins.looked = Some(Instant::now());
+        if let Some(written) = self.stand_ins.written.as_mut() {
+            let changed = written.has_changed().unwrap_or(false);
+            if changed {
+                written.mark_unchanged();
+            }
+            return changed;
+        }
+        let parts = self.sources.video().0.parts();
+        self.stand_ins.written = parts.map(|parts| parts.stores.written());
+        self.stand_ins.written.is_some()
     }
 
     /// Whether the frame shown was drawn while the pipelines of its grades were being made,
@@ -1992,6 +2087,11 @@ impl Worker {
         {
             // The pipelines of the grades of the frame shown are made: it is drawn again.
             let _ = self.draw(true, false);
+        } else if self.stand_in_due() {
+            // The derived cache was written since the frame shown, of a stand-in, was drawn:
+            // it is drawn again, of what the cache holds now.
+            let _ = self.draw(true, false);
+            self.tell(true);
         }
     }
 
@@ -2244,6 +2344,18 @@ impl Worker {
         let mut previous = BTreeMap::new();
         let mut clips = Vec::new();
         let mut origins = Vec::new();
+        // What models make of the pictures of the layers is drawn through one seam, by the
+        // hooks of the engine's video parts that the readers were given (video spec §10.1); a
+        // stand-in for it makes the frame provisional: not exact, and not late. With each layer,
+        // the media and the source frame that it shows and its stabilize matrix, which its
+        // grade is given (§11.5).
+        let (hooks, made_for) = {
+            let (hooks, wanted) = self.sources.video();
+            (hooks.clone(), wanted)
+        };
+        let mut provisional = false;
+        let mut shown = Vec::new();
+        let mut stabilize = Vec::new();
         let layers = indexed.video_at(frame);
         // The Fusion view: of the layers of the frame, that of its clip alone, showing what
         // the composition of the clip gives for the node, as it is fitted; and it is told
@@ -2352,6 +2464,10 @@ impl Worker {
                 }
             }
             let from_cache = made.is_some();
+            // The media and the source frame that the layer shows, by its places in its media
+            // (of a layer drawn from the render cache, whose pictures are not read); of a
+            // picture read, the frame decoded.
+            let mut layer_shown = crate::render::shown_by(&project, &layer);
             let (source, color) = match (made, layer.content) {
                 (Some(made), _) => {
                     original = true;
@@ -2405,6 +2521,30 @@ impl Worker {
                             }
                         }
                     }
+                    // The other side's picture of a layer of a Smooth Cut, which the morph of
+                    // the two is made of: the very picture of the other layer of the
+                    // transition, read by the reader of this track as that layer's is. Until it
+                    // is read, the frame is late, and this layer shows its own picture alone.
+                    let mut partner = None;
+                    if let (Some(morph), Some(Ok(_))) = (&layer.morph, &read) {
+                        let other = Want {
+                            clip: morph.clip.clone(),
+                            media: morph.media.clone(),
+                            tick: morph.tick,
+                            frame,
+                        };
+                        match fetch(&other) {
+                            Some(Ok(read)) if read.exact => partner = Some(read),
+                            Some(Err(_)) => {}
+                            _ => {
+                                late = true;
+                                exact = false;
+                            }
+                        }
+                    }
+                    // Whether the picture is the one read for this frame, and not one of a
+                    // frame before shown while it is read.
+                    let fresh = matches!(read, Some(Ok(_)));
                     let read = match read {
                         Some(Ok(read)) => {
                             origin.clip.clone_from(&read.provenance.clip);
@@ -2450,14 +2590,46 @@ impl Worker {
                     original |= read.source == Source::Original;
                     proxy |= read.source == Source::Proxy;
                     previous.insert((layer.track, layer.clip), previous_read);
-                    let color = crate::render::layer_color(&read.picture);
-                    let second = second.map(|(second, blend)| {
+                    if let Some((second, _)) = &second {
                         original |= second.source == Source::Original;
                         proxy |= second.source == Source::Proxy;
-                        crate::render::Second::of(&read, second, blend)
-                    });
-                    let source = crate::render::picture_source(read.picture, second, read.rotation);
-                    (source, color)
+                    }
+                    // Of two pictures mixed, the nearer one (the second from halfway on).
+                    let nearer = match &second {
+                        Some((second, blend)) if blend.weight >= 0.5 => {
+                            second.provenance.decoded_frame
+                        }
+                        _ => read.provenance.decoded_frame,
+                    };
+                    let of = media_of(&project, &want.media);
+                    let drawn = match (indexed.clip(&clip), of, fresh) {
+                        (Some(found), Some(of), true) => crate::video_ai::draw::source(
+                            &hooks,
+                            &project,
+                            found,
+                            of,
+                            &read,
+                            second.as_ref().map(|(second, blend)| (second, *blend)),
+                            partner.as_ref().zip(layer.morph.as_ref()),
+                            made_for,
+                        ),
+                        // A picture of a frame before, shown while this one is read: as it
+                        // always was.
+                        _ => crate::video_ai::draw::Drawn {
+                            color: crate::render::layer_color(&read.picture),
+                            source: crate::render::picture_source(
+                                Arc::clone(&read.picture),
+                                second.map(|(second, blend)| {
+                                    crate::render::Second::of(&read, second, blend)
+                                }),
+                                read.rotation,
+                            ),
+                            stand_in: false,
+                        },
+                    };
+                    provisional |= drawn.stand_in;
+                    layer_shown = Some((want.media.clone(), nearer));
+                    (drawn.source, drawn.color)
                 }
                 // A picture made of what a track of another timeline shows: its layers read by
                 // the reader of this track, by their own clips, as these are.
@@ -2471,6 +2643,7 @@ impl Worker {
                     original |= within.original;
                     proxy |= within.proxy;
                     editable &= within.exact;
+                    provisional |= within.stand_in;
                     let inner = SceneInner {
                         scene: inner,
                         clips: inner_clips,
@@ -2500,6 +2673,17 @@ impl Worker {
             }
             origins.push((clip.clone(), origin, editable));
             clips.push(clip);
+            shown.push(layer_shown);
+            stabilize.push(layer.stabilize);
+        }
+        // The pictures that models made of the frames about to be played, read from the
+        // derived cache into its memory on its own thread, as the render cache's are below.
+        if self.status.playing {
+            let speed = i64::from(self.status.speed);
+            let next: Vec<i64> = (1..=super::cache::AHEAD)
+                .map(|step| frame.saturating_add(speed.saturating_mul(step)))
+                .collect();
+            crate::video_ai::draw::ahead(&hooks, &project, timeline, &next);
         }
         // The entries of the frames about to be played, read ahead of them.
         if let Some(table) = table.as_deref().filter(|_| self.status.playing) {
@@ -2529,7 +2713,8 @@ impl Worker {
         if span.is_none() {
             self.previous = previous;
         }
-        self.grade(&mut scene, &clips, frame)?;
+        let layered = (clips.as_slice(), shown.as_slice(), stabilize.as_slice());
+        provisional |= self.grade(&mut scene, layered, frame)?;
         // A colour management began to be made as the frame was graded: the colour in force,
         // which its span was not drawn with, is shown meanwhile. It is drawn from its layers.
         if span.is_some() && self.status.color_pending {
@@ -2570,10 +2755,15 @@ impl Worker {
         } else {
             self.compare.prepare(&project, index, frame, &self.grading);
             self.status.compared = self.compare.compared();
+            // A reference of a stand-in is drawn again with the frame, once the derived cache
+            // is written.
+            provisional |= self.compare.provisional();
         }
         // The frame where playback stopped, drawn exactly, of originals alone, as the timeline
-        // shows it, gives back what the render cache keeps of its layers (RC14).
+        // shows it, gives back what the render cache keeps of its layers (RC14); never a frame
+        // of a stand-in for what a model makes (video spec §0.12).
         let whole = exact
+            && !provisional
             && !late
             && !proxy
             && !fused
@@ -2612,7 +2802,12 @@ impl Worker {
         }
         let snapshot = self.present(&scene, frame, Some(snapshot))?;
         self.status.shown = Some(frame);
-        self.status.exact = exact;
+        // A frame of a stand-in is not exact, and it is not late either: a stand-in is no sign
+        // that the clip is slow (video spec §2).
+        self.status.exact = exact && !provisional;
+        if !self.aside {
+            self.stand_ins_shown(provisional);
+        }
         self.status.late += u64::from(late && self.status.playing);
         if late && self.status.playing {
             self.cache.late(table.as_deref(), &clips);
@@ -2671,8 +2866,12 @@ impl Worker {
             exact: true,
             original: false,
             proxy: false,
+            stand_in: false,
         };
         let timeline = project.timelines.iter().find(|t| t.id == nested.timeline);
+        // What models make of the pictures inside is drawn through the seam too (video spec
+        // §10.1), by the clips of that timeline.
+        let (hooks, wanted) = self.sources.video();
         let fetch = |want: &Want| {
             self.readers.get(track).and_then(|reader| {
                 if blocking {
@@ -2718,17 +2917,61 @@ impl Worker {
                         },
                         _ => None,
                     };
+                    // The other side's picture of a layer of a Smooth Cut inside, read as the
+                    // other layer of that transition is.
+                    let partner = match &layer.morph {
+                        Some(morph) => {
+                            let other = Want {
+                                clip: morph.clip.clone(),
+                                media: morph.media.clone(),
+                                tick: morph.tick,
+                                frame,
+                            };
+                            match fetch(&other) {
+                                Some(Ok(partner)) if partner.exact => Some(partner),
+                                Some(Err(_)) => None,
+                                _ => {
+                                    within.exact = false;
+                                    None
+                                }
+                            }
+                        }
+                        None => None,
+                    };
                     within.exact &= read.exact;
                     within.original |= read.source == Source::Original;
                     within.proxy |= read.source == Source::Proxy;
-                    let color = crate::render::layer_color(&read.picture);
-                    let second = second.map(|(second, blend)| {
+                    if let Some((second, _)) = &second {
                         within.original |= second.source == Source::Original;
                         within.proxy |= second.source == Source::Proxy;
-                        crate::render::Second::of(&read, second, blend)
-                    });
-                    let source = crate::render::picture_source(read.picture, second, read.rotation);
-                    (source, color)
+                    }
+                    let found =
+                        timeline.and_then(|timeline| crate::render::clip_in(timeline, &layer.clip));
+                    let drawn = match (found, media_of(project, &want.media)) {
+                        (Some(found), Some(of)) => crate::video_ai::draw::source(
+                            hooks,
+                            project,
+                            found,
+                            of,
+                            &read,
+                            second.as_ref().map(|(second, blend)| (second, *blend)),
+                            partner.as_ref().zip(layer.morph.as_ref()),
+                            wanted,
+                        ),
+                        _ => crate::video_ai::draw::Drawn {
+                            color: crate::render::layer_color(&read.picture),
+                            source: crate::render::picture_source(
+                                Arc::clone(&read.picture),
+                                second.map(|(second, blend)| {
+                                    crate::render::Second::of(&read, second, blend)
+                                }),
+                                read.rotation,
+                            ),
+                            stand_in: false,
+                        },
+                    };
+                    within.stand_in |= drawn.stand_in;
+                    (drawn.source, drawn.color)
                 }
                 resolve::Content::Nested(deeper) => {
                     let shown = deeper.frame;
@@ -2738,6 +2981,7 @@ impl Worker {
                     within.exact &= below.exact;
                     within.original |= below.original;
                     within.proxy |= below.proxy;
+                    within.stand_in |= below.stand_in;
                     let inner = SceneInner {
                         scene: inner,
                         clips: inner_clips,
@@ -2769,10 +3013,18 @@ impl Worker {
 
     /// Grade the layers of `scene`, of the clips `clips`, and its timeline, as they are at
     /// `frame`, their grades made ready on the card first where the project or the card is
-    /// another; and tell the LUTs that cannot be read.
-    fn grade(&mut self, scene: &mut Scene, clips: &[String], frame: i64) -> Result<(), Fault> {
+    /// another; and tell the LUTs that cannot be read. Each layer is given the planes of its
+    /// nodes at the source frame that it shows (`shown`: its media and that frame), moved by its
+    /// stabilize matrix (`stabilize`), as `Grading::grade_layers` asks them (video spec §11.5).
+    /// Whether a plane was pending: the frame is then provisional.
+    fn grade(
+        &mut self,
+        scene: &mut Scene,
+        (clips, shown, stabilize): Layered<'_>,
+        frame: i64,
+    ) -> Result<bool, Fault> {
         let (Some(project), Some(index)) = (&self.project, self.timeline) else {
-            return Ok(());
+            return Ok(false);
         };
         let gpu = self
             .graphics
@@ -2782,7 +3034,19 @@ impl Worker {
             .grading
             .previewed(project, self.status.preview.as_ref());
         self.grading.update(&gpu, &project, index);
-        self.grading.grade(scene, clips, frame);
+        let layers: Vec<crate::grading::GradedLayer<'_>> = clips
+            .iter()
+            .zip(shown)
+            .zip(stabilize)
+            .map(|((clip, shown), stabilize)| crate::grading::GradedLayer {
+                clip: clip.as_str(),
+                media: shown
+                    .as_ref()
+                    .and_then(|(media, at)| media_of(&project, media).map(|media| (media, *at))),
+                stabilize: *stabilize,
+            })
+            .collect();
+        let pending = self.grading.grade_layers(scene, &layers, frame);
         self.grading
             .make_ahead(&project, index, (scene, clips, frame));
         if self.status.missing_luts != self.grading.missing() {
@@ -2803,7 +3067,7 @@ impl Worker {
         if let Some(view) = lock(&self.view).as_ref() {
             view.set_content(crate::managed::content(&output));
         }
-        Ok(())
+        Ok(pending)
     }
 
     /// Compose `scene`, the frame `frame`, hand it to the view, and tell the scopes.
@@ -3033,14 +3297,36 @@ fn played(facts: &Facts) -> Played<'_> {
     )
 }
 
+/// The layers of a frame as their grades are given them ([`Worker::grade`]): the clip of each,
+/// the media and the source frame that it shows, and its stabilize matrix.
+type Layered<'a> = (
+    &'a [String],
+    &'a [Option<(columbina_model::Id, i64)>],
+    &'a [Option<columbina_model::stabilize::Matrix>],
+);
+
+/// What of media its picture depends on: its file, what it is and holds, its proxy, and its
+/// Super Scale with the file that Super Scale made of it (video spec §10.4).
+type Seen<'m> = (
+    &'m str,
+    &'m Identity,
+    Played<'m>,
+    Option<&'m Proxy>,
+    Option<&'m columbina_model::super_scale::SuperScale>,
+    Option<&'m columbina_model::super_scale::Scaled>,
+);
+
 /// What of media the picture of a timeline depends on: its file, what it is and holds, and its
-/// proxy.
-fn seen(media: &Media) -> (&str, &Identity, Played<'_>, Option<&Proxy>) {
+/// proxy; and its Super Scale and the file that it made, read in place of its own where it is
+/// current (video spec §10.4), so that a file recorded by the job is read at once.
+fn seen(media: &Media) -> Seen<'_> {
     (
         &media.path,
         &media.identity,
         played(&media.facts),
         media.proxy.as_ref(),
+        media.ai.super_scale.as_ref(),
+        media.ai.scaled.as_ref(),
     )
 }
 
@@ -3112,9 +3398,10 @@ fn media_inside<'p>(project: &'p Project, clip: &Clip, depth: u8, into: &mut BTr
 
 /// Whether a timeline shows the same pictures in `after` as it did in `before`: the same
 /// size and rate, tracks of picture (but for the grades and the compositions of their clips),
-/// and media (with its proxies) under them. Subtitles, sound, grades and compositions are not
-/// pictures that are read ahead: a composition is drawn of the pictures of its clip, and
-/// changes no place in the media that is read.
+/// and media (with its proxies) under them, and the same Super Scale of output of the project,
+/// which decides which file of media is read (video spec §10.4). Subtitles, sound, grades and
+/// compositions are not pictures that are read ahead: a composition is drawn of the pictures of
+/// its clip, and changes no place in the media that is read.
 fn same_picture(
     before: &Project,
     was: &columbina_model::Timeline,
@@ -3125,6 +3412,7 @@ fn same_picture(
     // that are one allocation shared by the two projects (`Shared::ptr_eq`, P7) are the same
     // and are not looked into: `same_tracks_of_picture` and `same_track_of_picture` say so.
     (was.width, was.height, was.rate) == (now.width, now.height, now.rate)
+        && before.ai.output_super_scale == after.ai.output_super_scale
         && same_tracks_of_picture(was, now)
         && demand(after, now)
             .keys()
@@ -3429,20 +3717,22 @@ fn same_mixing(was: &columbina_model::Timeline, now: &columbina_model::Timeline)
         && was.audio.monitor == now.audio.monitor
 }
 
+/// The chain of a clip of sound besides its gain, pan and fades ([`same_chains`]): its id,
+/// equalizer, effects and pitch, and its sound by models (video spec §15.1).
+type Chain<'t> = (
+    &'t str,
+    &'t columbina_model::Equalizer,
+    &'t [columbina_model::Insert],
+    bool,
+    &'t columbina_model::ClipPitch,
+    Option<&'t columbina_model::audio::sound_ai::SoundAi>,
+);
+
 /// Whether the chain of each clip of sound does the same besides its gain, pan and fades: its
-/// equalizer, effects and pitch.
+/// equalizer, effects and pitch, and its sound by models, whose stems the mixer reads (video
+/// spec §15.1): a change of it plays a new graph.
 fn same_chains(was: &columbina_model::Timeline, now: &columbina_model::Timeline) -> bool {
-    fn chains(
-        timeline: &columbina_model::Timeline,
-    ) -> impl Iterator<
-        Item = (
-            &str,
-            &columbina_model::Equalizer,
-            &[columbina_model::Insert],
-            bool,
-            &columbina_model::ClipPitch,
-        ),
-    > {
+    fn chains(timeline: &columbina_model::Timeline) -> impl Iterator<Item = Chain<'_>> {
         timeline
             .tracks
             .iter()
@@ -3455,6 +3745,7 @@ fn same_chains(was: &columbina_model::Timeline, now: &columbina_model::Timeline)
                     clip.effects.as_slice(),
                     clip.pitch_correction,
                     &clip.pitch,
+                    clip.ai.sound.as_ref(),
                 )
             })
     }
@@ -3571,6 +3862,7 @@ mod tests {
             told: None,
             cache: super::super::cache::Side::default(),
             multicam: super::super::multicam::Grid::new(Arc::new(|_, _| {})),
+            stand_ins: StandIns::default(),
         }
     }
 

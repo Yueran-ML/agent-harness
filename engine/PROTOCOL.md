@@ -4559,7 +4559,8 @@ fails `stale` and nothing is applied.
   `insert_clip`, a copy of each clip cut to each of the speaker's parts as the blade cuts it,
   with all its settings, at the same frames, linked to nothing. The clips split are turned off
   (`set_clip` of `enabled: false`) and are otherwise left as they were. `tracks` are the tracks
-  made, in the order of the project's speakers.
+  made, in the order of the project's speakers; where no speaker is heard in the clips, the job
+  fails `no_speech`.
 
 A job of speech fails with `job_fields` (fields that the kind does not take or out of their
 bounds), `no_timeline`, `no_clip`, `no_track`, `no_media`, `locked` (a clip or a track named on a

@@ -1481,9 +1481,9 @@ fn within_ids(
 /// # Errors
 /// `job_fields` where the fields are not the job's, or name neither clips nor a track and its
 /// frames, or both; `no_timeline`, `no_clip`, `no_track`; `locked`; `no_speech` where a clip has
-/// no sound, or no clip of sound is named; `cancelled`; what the transcription or the speakers of
-/// a media failed with (`model` among them); `refused` where the project refuses what it
-/// changes.
+/// no sound, no clip of sound is named, or no speaker is heard in them; `cancelled`; what the
+/// transcription or the speakers of a media failed with (`model` among them); `refused` where the
+/// project refuses what it changes.
 pub fn run_checkerboard(
     context: &mut VideoJobContext<'_>,
     params: &Value,
@@ -1514,6 +1514,12 @@ pub fn run_checkerboard(
             }
         })
         .collect();
+    if splits.iter().all(|split| split.parts.is_empty()) {
+        return Err(JobFailure::new(
+            "no_speech",
+            "no speaker is heard in the clips of the checkerboard",
+        ));
+    }
     let laid = checkerboard_worked(&project, timeline, heard.changes, &splits, &heard.speakers)?;
     Ok(outcome(
         &project,

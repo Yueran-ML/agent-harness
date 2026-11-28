@@ -117,6 +117,13 @@ const entries = {
   'Smart bins collect the media whose fields match their rules.': [
     '智能素材箱会收集字段符合其规则的媒体。', 'スマートビンには、フィールドがルールに一致するメディアが集まります。',
   ],
+  'A rule of the codec reads the codec of the picture, else of the sound; the width and the height are those of the picture held upright.': [
+    '编码规则读取画面的编码，没有画面时读取声音的编码；宽度和高度是画面摆正后的尺寸。',
+    'コーデックのルールは映像のコーデックを、映像がなければサウンドのコーデックを読み取ります。幅と高さは、正しい向きにした映像の大きさです。',
+  ],
+  'Is Not and Does Not Contain hold of media that names no one or has no subcategories.': [
+    '“不等于”和“不包含”对没有人物或没有子类别的媒体也成立。', '「一致しない」と「含まない」は、人物やサブカテゴリーがないメディアにも当てはまります。',
+  ],
   'Automatic collections of people and of sounds are made where Automatic Smart Bins are on in the Master Settings.': [
     '在“主设置”中打开“自动智能素材箱”后，才会自动生成人物和声音的集合。',
     '「マスター設定」で「自動スマートビン」をオンにすると、人物とサウンドのコレクションが自動で作られます。',

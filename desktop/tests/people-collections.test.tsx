@@ -693,6 +693,19 @@ describe('the Collections of the pool', () => {
     ]);
   });
 
+  it('say what a rule of the codec and of the size reads, and of whom a test of not holding holds', async () => {
+    collectionsOf();
+    await settle();
+    fireEvent.click(screen.getByTestId('new-smart-bin'));
+    expect([screen.queryByTestId('smart-bin-picture'), screen.queryByTestId('smart-bin-none')]).toEqual([null, null]);
+    fireEvent.change(screen.getByTestId('rule-field'), { target: { value: 'width' } });
+    expect(screen.getByTestId('smart-bin-picture')).toBeTruthy();
+    fireEvent.change(screen.getByTestId('rule-field'), { target: { value: 'people' } });
+    fireEvent.change(screen.getByTestId('rule-test'), { target: { value: 'excludes' } });
+    expect([screen.queryByTestId('smart-bin-picture'), screen.getByTestId('smart-bin-none').textContent])
+      .toEqual([null, 'Is Not and Does Not Contain hold of media that names no one or has no subcategories.']);
+  });
+
   it('save no rule of a number whose value is not one, and say so', async () => {
     const { calls } = collectionsOf();
     await settle();

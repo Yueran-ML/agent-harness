@@ -22,6 +22,11 @@ import './people.css';
 /** The words of the editor's labels. */
 type Labels = Readonly<Record<PeopleLabel, string>>;
 
+/** The fields read of the picture as it is held upright, or of the sound where there is no picture, which the editor says so of. */
+const PICTURE_FIELDS: ReadonlySet<RuleField> = new Set<RuleField>(['codec', 'width', 'height']);
+/** The fields of a list of names (the people, the subcategories), whose tests of not holding hold of media of none. */
+const LIST_FIELDS: ReadonlySet<RuleField> = new Set<RuleField>(['people', 'sound_label']);
+
 /** What a value of a field of a few values is called: a kind of media, or a category of sound. */
 function choiceLabel(labels: Labels, field: RuleField, value: string): string {
   if (field === 'kind' && Object.hasOwn(PEOPLE_MEDIA_KINDS, value)) return labels[PEOPLE_MEDIA_KINDS[value as keyof typeof PEOPLE_MEDIA_KINDS]];
@@ -123,6 +128,11 @@ export function SmartBinEditor({ bin, name, onSave, onClose }: {
       <button type="button" className="btn btn-quiet" disabled={draft.rules.length >= MOST_RULES} onClick={addRule} data-test="smart-bin-add-rule">
         <Plus size={14} aria-hidden="true" />{labels['Add Rule']}
       </button>
+      {draft.rules.some(rule => PICTURE_FIELDS.has(rule.field)) && <p className="caption" data-test="smart-bin-picture">
+        {hints['A rule of the codec reads the codec of the picture, else of the sound; the width and the height are those of the picture held upright.']}
+      </p>}
+      {draft.rules.some(rule => LIST_FIELDS.has(rule.field) && (rule.test === 'is_not' || rule.test === 'excludes')) && <p className="caption"
+        data-test="smart-bin-none">{hints['Is Not and Does Not Contain hold of media that names no one or has no subcategories.']}</p>}
       {problem === 'name' && <p className="caption" data-test="smart-bin-problem">{hints['A smart bin needs a name and at least one rule.']}</p>}
       {problem === 'number' && <p className="caption" data-test="smart-bin-problem">{hints['A rule of a number needs a number as its value.']}</p>}
       {failed && <p className="people-problem" role="alert" data-test="smart-bin-failed">{hints['The smart bin could not be saved.']}</p>}

@@ -13,6 +13,7 @@
  * The series are asked `SERIES_DELAY_MS` after a panel is drawn (`useSeriesRuns` of `./parts`): the tests that read them wait so long.
  */
 import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/react';
+import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { colorAiHintsEn, colorAiHintsJa, colorAiHintsZh, colorAiLabelsEn, colorAiLabelsJa, colorAiLabelsZh } from '../src/messages/colorAi';
 import { videoAiHintsEn } from '../src/messages/videoAi';
@@ -20,7 +21,7 @@ import { AiContextOf, type AiContext } from '../src/studio/ai/context';
 import { subjectMatches, type VideoJob, type VideoJobsHandle } from '../src/studio/ai/useVideoJobs';
 import {
   EffectPageContext, canvasOf, fittedSize, framesIn, missingOf, placeOfPage, placedAt, sharesOf, sourceFrameOf, sourceRangeOf, timelineFrameOf,
-  uprightSize, useEffectPageOf, viewerTaker, whereOf, type EffectPage, type EffectWhere,
+  uprightSize, useEffectPageOf, viewerTaker, whereOf, type EffectPage, type EffectPageGiven, type EffectWhere,
 } from '../src/studio/color/ai/effects/effectPage';
 import { FACE_GROUPS, FACE_TRACK_BUTTONS, FaceRefinementPanel, pickEdits, rangeEdits } from '../src/studio/color/ai/effects/FaceRefinementPanel';
 import {
@@ -134,17 +135,30 @@ function editedOf(call: EditedNode['bridge']['call'], params: unknown, frame: nu
   };
 }
 
-/** The Effects palette as it gives a panel its props (`EffectsPalette` of V3-10): the node's effect, and where it is or none. */
-function Harness({ edited, ctx, page, place, bridge, disabled }: {
-  edited: EditedNode; ctx: AiContext | null; page: EffectPage | null; place: EffectPlace | null; bridge: AiContext['bridge']; disabled: boolean;
+const NO_PAGE: EffectPageGiven = { edited: null, timeline: null, clip: null, media: null, frame: 0, onSeek: () => {} };
+
+/**
+ * The Color page and the Effects palette as they give a panel its props (`EffectsPalette` of V3-10): the page's view made by
+ * `useEffectPageOf` (or none), the node's effect, and where it is or none. The panel is drawn anew under another `drawn`, as the
+ * palettes draw it anew whenever the playhead moves; the tool that has taken the viewer's pointer is told to `onTool`.
+ */
+function Harness({ edited, ctx, given, place, bridge, disabled, drawn, onTool }: {
+  edited: EditedNode; ctx: AiContext | null; given: EffectPageGiven | null; place: EffectPlace | null; bridge: AiContext['bridge']; disabled: boolean;
+  drawn: number; onTool: (tool: ViewerPicker | null) => void;
 }) {
+  const made = useEffectPageOf(given ?? NO_PAGE);
+  const tool = given === null ? null : made.tool;
+  useEffect(() => {
+    onTool(tool);
+    return () => onTool(null);
+  }, [tool, onTool]);
   const edit = useNodeEdit(edited);
   const effect = effectOf(edit.corrector);
-  const given = { edit, place, bridge, session: 1, ctx, disabled };
+  const props = { edit, place, bridge, session: 1, ctx, disabled };
   return <AiContextOf.Provider value={ctx}>
-    <EffectPageContext.Provider value={page}>
-      {effect?.kind === 'object_removal' && <ObjectRemovalPanel {...given} effect={effect} />}
-      {effect?.kind === 'face_refinement' && <FaceRefinementPanel {...given} effect={effect} />}
+    <EffectPageContext.Provider value={given === null ? null : made.page}>
+      {effect?.kind === 'object_removal' && <ObjectRemovalPanel key={drawn} {...props} effect={effect} />}
+      {effect?.kind === 'face_refinement' && <FaceRefinementPanel key={drawn} {...props} effect={effect} />}
     </EffectPageContext.Provider>
   </AiContextOf.Provider>;
 }
@@ -160,22 +174,24 @@ function mount({ params = {}, frame = 10, jobs = [], answers = {}, page = true, 
   const studio = jobsOf(jobs);
   const seek = vi.fn();
   let taken: ViewerPicker | null = null;
-  const take = vi.fn((tool: ViewerPicker) => { taken = tool; });
-  const leave = vi.fn((tool: ViewerPicker) => { if (taken === tool) taken = null; });
+  const onTool = (tool: ViewerPicker | null) => { taken = tool; };
   const shown = clip('c1', 0, 100);
   const shownTimeline = timeline([shown]);
   let edited = editedOf(fake.call, params, frame);
+  let drawn = 0;
   const project = { schema: 6, next_id: 20, bins: [], groups: [], media: [media], timelines: [shownTimeline] } as Project;
   const ctx: AiContext = {
     bridge: fake.bridge, session: 1, revision: 10, project, onProblem: vi.fn(), openWindow: vi.fn(), openSettings: vi.fn(), jobs: studio.handle,
   };
-  const pageOf = (at: EditedNode): EffectPage => ({ edited: at, timeline: shownTimeline, clip: shown, media, frame: at.timelineFrame ?? 0, onSeek: seek, take, leave });
-  const tree = () => <Harness edited={edited} ctx={ctx} page={page ? pageOf(edited) : null} place={place ? placeOf(edited, project) : null}
-    bridge={fake.bridge} disabled={disabled} />;
+  const givenOf = (at: EditedNode): EffectPageGiven => ({ edited: at, timeline: shownTimeline, clip: shown, media, frame: at.timelineFrame ?? 0, onSeek: seek });
+  const tree = () => <Harness edited={edited} ctx={ctx} given={page ? givenOf(edited) : null} place={place ? placeOf(edited, project) : null}
+    bridge={fake.bridge} disabled={disabled} drawn={drawn} onTool={onTool} />;
   const view = render(tree());
   return {
-    call: fake.call, ctx, seek, take, leave, asked: studio.asked, handle: studio.handle, finish: studio.finish,
+    call: fake.call, ctx, seek, asked: studio.asked, handle: studio.handle, finish: studio.finish,
     taken: () => taken,
+    /** The panel drawn anew, as the palettes draw it whenever the playhead moves. */
+    redraw: () => { drawn += 1; view.rerender(tree()); },
     /** What the tool that the panel gave the page is told of the pointer. */
     point: (pointer: ViewPointer) => act(() => { taken?.onPointer(pointer); }),
     sent: () => fake.call.mock.calls.filter(([method]) => method === 'transaction.apply').map(([, sent]) => sent as unknown as Sent),
@@ -246,7 +262,8 @@ describe('a point of the viewer on the upright picture of a clip', () => {
   it('is of a node of the clip\'s own grade only, of media with a picture, whose place for its jobs is the page\'s', () => {
     const where = whereOfFixture();
     const page = (change: Partial<EffectPage>): EffectPage => ({
-      edited: where.edited, timeline: where.timeline, clip: where.clip, media, frame: 10, onSeek: () => {}, take: () => {}, leave: () => {}, ...change,
+      edited: where.edited, timeline: where.timeline, clip: where.clip, media, frame: 10, onSeek: () => {}, take: () => {}, leave: () => {},
+      landmark: 1, onLandmark: () => {}, ...change,
     });
     expect(placeOfPage(whereOf(page({}))!)).toEqual({
       target: NODE, timeline: 't1', clip: 'c1', node: 'n1', found: true, media: 'm1', span: [0, 99], frame: 10, composed: false,
@@ -261,14 +278,21 @@ describe('a point of the viewer on the upright picture of a clip', () => {
 });
 
 describe('the pointer of the viewer', () => {
-  it('goes to an armed picker of colour first, then to the tool of a panel, then to the picker of the palette', () => {
-    const armed: ViewerPicker = { cursor: 'crosshair', onPointer: () => {} };
-    const tool: ViewerPicker = { cursor: 'crosshair', onPointer: () => {} };
-    const palette: ViewerPicker = { cursor: 'crosshair', onPointer: () => {} };
-    expect(viewerTaker(armed, tool, palette)).toBe(armed);
-    expect(viewerTaker(null, tool, palette)).toBe(tool);
-    expect(viewerTaker(null, null, palette)).toBe(palette);
-    expect(viewerTaker(null, null, null)).toBeNull();
+  it('goes to the picker of colour in force first, then to the tools of the palettes in their order', () => {
+    const picker: ViewerPicker = { cursor: 'crosshair', onPointer: () => {} };
+    const mask: ViewerPicker = { cursor: 'crosshair', onPointer: () => {} };
+    const face: ViewerPicker = { cursor: 'crosshair', onPointer: () => {} };
+    expect(viewerTaker(picker, mask, face)).toBe(picker);
+    expect(viewerTaker(null, mask, face)).toBe(mask);
+    expect(viewerTaker(null, null, face)).toBe(face);
+    expect(viewerTaker(null, null)).toBeNull();
+  });
+
+  it('keeps the point of a face chosen last for the panels drawn anew', () => {
+    const { result } = renderHook(() => useEffectPageOf({ edited: null, timeline: null, clip: null, media: null, frame: 0, onSeek: () => {} }));
+    expect(result.current.page.landmark).toBe(1);
+    act(() => result.current.page.onLandmark(33));
+    expect(result.current.page.landmark).toBe(33);
   });
 
   it('is given to a tool that takes it and taken back from it alone', () => {
@@ -513,6 +537,14 @@ describe('the Object Removal panel (pp. 3567–3569)', () => {
       job: 'vj1', kind: 'object_removal', subject: { timeline: 't1', clip: 'c1', node: 'n1' }, outcome: 'done', result: { done: [[0, 49]], unfilled: [[3, 5]] },
     }));
     expect(byTest('removal-unfilled')!.textContent).toBe(colorAiHintsEn['{n} frames could not be filled: they are shown gray.'].replace('{n}', '3'));
+    // The palettes draw the panel anew as the playhead moves: what the analysis could not fill is still said.
+    panel.redraw();
+    await settle();
+    expect(byTest('removal-unfilled')).not.toBeNull();
+    // An analysis of another generation has said nothing yet.
+    panel.sync(11, { effect: { generation: 1 } });
+    await settle();
+    expect(byTest('removal-unfilled')).toBeNull();
     expect(unfilledOf(7)).toBe(7);
     expect(unfilledOf([[0, 1], [5, 5]])).toBe(3);
     expect(unfilledOf('none')).toBeNull();
@@ -652,6 +684,10 @@ describe('the Face Refinement panel (pp. 3535–3542)', () => {
     const panel = mount({ params: faceParams({ ...pickedFace, interpolate: true }) });
     await settle();
     fireEvent.change(byTest('face-point')!, { target: { value: '33' } });
+    // The palettes draw the panel anew as the playhead moves: the point chosen stays chosen.
+    panel.redraw();
+    await settle();
+    expect((byTest('face-point') as HTMLSelectElement).value).toBe('33');
     await panel.point(pointerAt('down', 960, 540));
     await panel.point(pointerAt('move', 1056, 594));
     const live = panel.overlays().at(-1)!;

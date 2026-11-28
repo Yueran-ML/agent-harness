@@ -93,10 +93,10 @@ impl Span {
         for (index, &start) in self.starts.iter().enumerate() {
             let first = start * i64::from(scale);
             for (at, weight) in (0_i64..).zip(self.weights(index, scale)) {
-                if let Some(sum) = usize::try_from(first + at)
-                    .ok()
-                    .and_then(|place| sums.get_mut(place))
-                {
+                let Ok(place) = usize::try_from(first + at) else {
+                    continue;
+                };
+                if let Some(sum) = sums.get_mut(place) {
                     *sum += weight;
                 }
             }

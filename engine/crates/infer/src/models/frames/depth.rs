@@ -200,7 +200,7 @@ pub(crate) fn vda_with(
         return Ok(Vec::new());
     }
     let shape = vec![graphs.window, graphs.tokens, graphs.channels];
-    let inputs = encoded(graphs, pictures, run_encoder)?
+    let inputs: Vec<Input> = encoded(graphs, pictures, run_encoder)?
         .into_iter()
         .map(|data| Input::F32 {
             shape: shape.clone(),

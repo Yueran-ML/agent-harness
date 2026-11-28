@@ -461,7 +461,7 @@ fn realesr_general_makes_pictures_twice_and_three_times_as_large_by_area_of_four
     let made = upscaled(&small, 2, 0.0, &runs, TILING);
     for (index, pixel) in (0_u32..).zip(&made.data) {
         let (x, y) = (index % made.width, index / made.width);
-        let rise = if x % 2 == 0 { 0.005 } else { 0.025 };
+        let rise = if x.is_multiple_of(2) { 0.005 } else { 0.025 };
         let wanted = small.data[at(50, x / 2, y / 2)].map(|value| value + rise);
         assert!(near(*pixel, wanted, LAID), "at ({x}, {y})");
     }

@@ -20,8 +20,8 @@ import {
   AudioAssistantDialog, DELIVERY_STANDARDS, STANDARD_NAMES, mixedItems, standardOf,
 } from '../src/studio/fairlight/ai/AudioAssistantDialog';
 import {
-  DialogueMatcherDialog, beforeOf, chosenClips, firstReference, firstTicked, isProfile, matcherStore, neutralOf, removeOps, restoreOps,
-  reverbText, type CapturedProfile,
+  DialogueMatcherDialog, beforeOf, chosenClips, firstReference, firstTicked, isProfile, looksMatched, matcherStore, neutralOf, removeOps,
+  restoreOps, reverbText, type CapturedProfile,
 } from '../src/studio/fairlight/ai/DialogueMatcherDialog';
 import { missingFor } from '../src/studio/fairlight/ai/soundJobs';
 import { FieldsLocked } from '../src/studio/inspector/fields';
@@ -294,8 +294,17 @@ describe('the dialog of the AI Audio Assistant', () => {
 
 const PROFILE: DialogueProfile = { loudness: -23.4, spectrum: Array.from({ length: 31 }, () => -40), rt60: 0.42, model: 'dsp/1' };
 const CAPTURED: CapturedProfile = { timeline: 't1', clip: 'c1', label: 'Main / Interview', profile: PROFILE };
-/** The equaliser that a match fitted: the clip's of a new one, on, its second band lifted by 3 dB. */
-const fitted: Equalizer = { ...defaultEq(true), on: true, bands: defaultEq(true).bands.map((band, place) => (place === 1 ? { ...band, gain_db: 3 } : band)) };
+/** The equaliser that a match fitted: on, a low shelf, two peaks and a high shelf, each band on. */
+const fitted: Equalizer = {
+  on: true, gain_db: 0, bands: [
+    { on: true, kind: 'low_shelf', freq: 120, gain_db: -2, q: 1, slope: 12, range: null },
+    { on: true, kind: 'bell', freq: 400, gain_db: 1.5, q: 1.2, slope: 12, range: null },
+    { on: true, kind: 'bell', freq: 2500, gain_db: 3, q: 2, slope: 12, range: null },
+    { on: true, kind: 'high_shelf', freq: 8000, gain_db: -1, q: 1, slope: 12, range: null },
+  ],
+};
+/** An equaliser set by hand: that of a new clip, turned on, its second band lifted by 3 dB. */
+const byHand: Equalizer = { ...defaultEq(true), on: true, bands: defaultEq(true).bands.map((band, place) => (place === 1 ? { ...band, gain_db: 3 } : band)) };
 const separator = (ambience: number) => ({ dialogue_separator: { on: true, voice_db: 0, background_db: 0, ambience_db: ambience } });
 
 describe('the Dialogue Matcher worked out without the page', () => {
@@ -347,18 +356,24 @@ describe('the Dialogue Matcher worked out without the page', () => {
       .toEqual([{ op: 'set_clip_ai', timeline: 't1', clip: 'c1', sound: null }]);
     expect(restoreOps('t1', of('c1', 'm1', { eq: fitted }), { gain_db: 0, eq: null, sound: null }))
       .toEqual([{ op: 'set_clip', timeline: 't1', id: 'c1', eq: defaultEq(true) }]);
-    // Of a clip of which nothing was kept: its volume back at 0 dB and its equaliser off; keys of volume and the sound by models stay.
+    // Of a clip of which nothing was kept and that looks matched: its volume back at 0 dB and its equaliser off; keys of volume and
+    // the sound by models stay. One that does not look matched (an equaliser set by hand, or none) is left as it is.
+    expect([looksMatched(matched), looksMatched(of('c1', 'm1', { eq: byHand })), looksMatched(of('c1', 'm1', { eq: { ...fitted, on: false } }))])
+      .toEqual([true, false, false]);
     expect(neutralOf(matched)).toEqual({ gain_db: 0, eq: { ...fitted, on: false }, sound: separator(-6) });
     expect(restoreOps('t1', matched, undefined)).toEqual([{ op: 'set_clip', timeline: 't1', id: 'c1', gain_db: 0, eq: { ...fitted, on: false } }]);
-    expect(restoreOps('t1', of('c1', 'm1', { gain_db: { keys: [] } }), undefined)).toEqual([]);
+    expect(restoreOps('t1', of('c1', 'm1', { gain_db: { keys: [] }, eq: fitted }), undefined)).toEqual([{ op: 'set_clip', timeline: 't1', id: 'c1', eq: { ...fitted, on: false } }]);
+    expect(restoreOps('t1', of('c1', 'm1', { gain_db: 3, eq: byHand }), undefined)).toEqual([]);
+    expect(restoreOps('t1', of('c1', 'm1', { gain_db: 3 }), undefined)).toEqual([]);
     // Remove of several clips: each its own, in the order given, but a clip on a locked track.
     const shown = timelineOf([
-      soundTrack('a1', [matched, of('c2', 'm1', { gain_db: 3 }, 250)]), soundTrack('a2', [of('c3', 'm1', { gain_db: 3 })], { locked: true }),
+      soundTrack('a1', [matched, of('c2', 'm1', { gain_db: 3, eq: fitted }, 250), of('c4', 'm1', { gain_db: 3, eq: byHand }, 500)]),
+      soundTrack('a2', [of('c3', 'm1', { gain_db: 3, eq: fitted })], { locked: true }),
     ]);
-    expect(removeOps('t1', chosenClips(shown, ['c1', 'c2', 'c3']), id => (id === 'c1' ? kept : undefined))).toEqual([
+    expect(removeOps('t1', chosenClips(shown, ['c1', 'c2', 'c3', 'c4']), id => (id === 'c1' ? kept : undefined))).toEqual([
       { op: 'set_clip', timeline: 't1', id: 'c1', gain_db: -2, eq: defaultEq(true) },
       { op: 'set_clip_ai', timeline: 't1', clip: 'c1', sound: separator(0) },
-      { op: 'set_clip', timeline: 't1', id: 'c2', gain_db: 0 },
+      { op: 'set_clip', timeline: 't1', id: 'c2', gain_db: 0, eq: { ...fitted, on: false } },
     ]);
   });
 

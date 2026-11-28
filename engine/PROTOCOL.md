@@ -4814,8 +4814,8 @@ corrector of a clip's grade (a grade target as Grades names one), or
 | `face_track` | `target`, `direction`, `frame` | cpu | none: a series | `{done}` |
 | `stems` | `media`, `process: "voice" or "separate" or "remix"`, `strong?`, `rate` (48000), `layout` | where its model runs | none: a series | `{done}` |
 | `leveler` | `media`, `settings` (a Dialogue Leveler), `rate` | cpu | none: a series | `{done}` |
-| `audio_assistant` | `timeline`, `standard: "ebu_r128" or "atsc_a85" or "streaming"` | cpu | one transaction (see Audio Assistant and Music Editor) | `{tracks}` |
-| `music_edit` | `timeline`, `clip`, `length` (frames) | cpu | none | `{options: [{length, changes}]}` |
+| `audio_assistant` | `timeline`, `standard: "ebu_r128" or "atsc_a85" or "streaming"` | cpu | one transaction (see Audio Assistant and Music Editor) | `{standard, target, tracks, bus}` |
+| `music_edit` | `timeline`, `clip`, `length` (frames) | cpu | newly analysed beats, if needed; proposed edits are applied by the caller | `{options: [{length, jumps, ending, changes}], revision, bpm, meter, made}` |
 | `audio_pan` | `timeline`, `track` (of sound), `from`, `to` (frames), `axis: "x"`, `point: [x, y]` (shares of the timeline's picture at `from`) | where its tracker runs | `set_lane` or `splice_lane` of `pan.x` over the range, one step | `{points}` |
 
 **Lanes and order.** A job runs in the lane of the card (`gpu`) where the sessions of its main

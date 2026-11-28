@@ -183,7 +183,13 @@ export interface VideoJobResult {
   clips?: unknown;
   path?: string;
   unfilled?: unknown;
-  options?: { length: number; changes: unknown[] }[];
+  options?: { length: number; jumps?: number; ending?: boolean; changes: unknown[] }[];
+  revision?: number;
+  made?: boolean;
+  standard?: DeliveryStandard;
+  target?: number;
+  bus?: unknown;
+  reason?: string;
   points?: unknown;
   model?: string;
   or?: string[];

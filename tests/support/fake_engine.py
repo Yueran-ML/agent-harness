@@ -2809,7 +2809,13 @@ class Fake:
             name = f"{media['id']}-ss{int(scale.get('factor', 2))}-{settings}.mov"
             return {"path": str(self.directory / "generated" / name)}
         if kind == "music_edit":
-            return {"options": [{"length": job["length"], "changes": []}]}
+            return {
+                "options": [{"length": job["length"], "jumps": 0, "ending": True, "changes": []}],
+                "revision": self.revision,
+                "bpm": 120.0,
+                "meter": 4,
+                "made": False,
+            }
         timeline = self._timeline(str(job["timeline"]), 0, code=-32602)
         if kind == "checkerboard":
             track: dict[str, Any] = {"id": "", "kind": "audio", "name": "Speaker 1"}
@@ -2825,7 +2831,22 @@ class Fake:
         if kind == "reframe":
             return {"clips": copy.deepcopy(job["clips"])}
         if kind == "audio_assistant":
-            return {"tracks": [one["id"] for one in timeline["tracks"] if one["kind"] == "audio"]}
+            return {
+                "standard": job["standard"],
+                "target": {"ebu_r128": -23.0, "atsc_a85": -24.0, "streaming": -14.0}[
+                    job["standard"]
+                ],
+                "tracks": [
+                    {
+                        "track": one["id"],
+                        "category": one.get("category") or "other",
+                        "set": one.get("category") is not None,
+                    }
+                    for one in timeline["tracks"]
+                    if one["kind"] == "audio"
+                ],
+                "bus": None,
+            }
         return copy.deepcopy(_EDITED.get(kind, {}))
 
     def _transcribed(self, by: str, job: dict[str, Any]) -> dict[str, Any]:

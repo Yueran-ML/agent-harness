@@ -136,6 +136,11 @@ mod tests {
     /// How far a ramp smoothed of zero phase may be from it, away from its ends. GUESS.
     const RAMP: f64 = 1e-3;
 
+    /// The least that the forward pass of a filter whose cutoff rises with the speed lags a ramp
+    /// of 1 a second at 30 a second (about 0.065 where it has settled, its cutoff near 2.5 Hz).
+    /// GUESS.
+    const LAG: f64 = 0.05;
+
     /// The rate of the series of these tests: 30 a second.
     const RATE: f64 = 30.0;
 
@@ -196,7 +201,7 @@ mod tests {
         };
         let values = ramp(300);
         let forward = filter.forward(RATE, &values);
-        assert!(values[150] - forward[150] > 0.05, "{}", forward[150]);
+        assert!(values[150] - forward[150] > LAG, "{}", forward[150]);
         let both = filter.zero_phase(RATE, &values);
         for (index, (smoothed, value)) in both.iter().zip(&values).enumerate().take(200).skip(100) {
             assert!((smoothed - value).abs() < RAMP, "{index}: {smoothed}");

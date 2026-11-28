@@ -163,6 +163,11 @@ mod tests {
     /// How far the mean of a bin over the frames may be from 0 once it is taken away. GUESS.
     const MEAN: f32 = 1e-4;
 
+    /// The least that some value of a rising tone's bank must lie from its bin's mean (the tone
+    /// passes through the low bins and leaves them, a difference of several units of the
+    /// natural log). GUESS.
+    const SPREAD: f32 = 0.1;
+
     /// A second of sound of 16 kHz, of a tone that rises and some noise, the same at every run.
     fn speechlike() -> Vec<f32> {
         let mut state = 0x9e37_79b9_u32;
@@ -206,7 +211,7 @@ mod tests {
         let spread = values
             .iter()
             .fold(0.0_f32, |most, value| most.max(value.abs()));
-        assert!(spread > 0.1, "{spread}");
+        assert!(spread > SPREAD, "{spread}");
     }
 
     #[test]

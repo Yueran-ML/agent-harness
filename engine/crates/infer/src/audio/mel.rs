@@ -63,14 +63,8 @@ static BEAT_THIS: OnceLock<Stft> = OnceLock::new();
 /// `samples / 160` (the centred transform's last frame left out, as Whisper leaves it).
 #[must_use]
 pub fn whisper(samples: &[f32], frames: Option<usize>) -> (Vec<f32>, usize) {
-    let fitted;
-    let signal = match frames {
-        Some(frames) => {
-            fitted = fitted_to(samples, frames * WHISPER_HOP);
-            fitted.as_slice()
-        }
-        None => samples,
-    };
+    let fitted = frames.map(|frames| fitted_to(samples, frames * WHISPER_HOP));
+    let signal = fitted.as_deref().unwrap_or(samples);
     let front = whisper_front();
     let spectra = front.stft.forward(signal);
     let count = spectra.len().saturating_sub(1);

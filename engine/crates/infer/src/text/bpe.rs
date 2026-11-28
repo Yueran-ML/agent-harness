@@ -31,7 +31,7 @@ impl std::fmt::Debug for Vocabulary {
             .field("tokens", &self.tokens.len())
             .field("merges", &self.ranks.as_ref().map(HashMap::len))
             .field("added", &self.added.len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

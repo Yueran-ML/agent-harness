@@ -121,6 +121,16 @@ impl Ranges {
     pub fn runs(&self) -> &[[i64; 2]] {
         &self.0
     }
+
+    /// The set of the numbers that this set or `other` holds, their runs merged where they
+    /// overlap or touch.
+    #[must_use]
+    pub fn merged(&self, other: &Ranges) -> Ranges {
+        let mut runs = Vec::with_capacity(self.0.len() + other.0.len());
+        runs.extend_from_slice(&self.0);
+        runs.extend_from_slice(&other.0);
+        Ranges::from(runs)
+    }
 }
 
 impl From<Vec<[i64; 2]>> for Ranges {
@@ -200,8 +210,8 @@ mod tests {
             assert!(!ranges.contains(item), "{item}");
         }
         assert_eq!(ranges.len(), 3 + 4 + 21);
-        assert!(!ranges.is_empty());
-        assert_eq!((Ranges::new().len(), Ranges::new().is_empty()), (0, true));
+        assert_eq!((ranges.is_empty(), Ranges::new().is_empty()), (false, true));
+        assert_eq!(Ranges::new().len(), 0);
         assert_eq!(of(&[[i64::MIN, i64::MAX]]).len(), i64::MAX);
     }
 
@@ -215,6 +225,22 @@ mod tests {
         assert_eq!(ranges.gaps(1, 7), [[3, 5]]);
         assert_eq!(ranges.gaps(5, 4), [] as [[i64; 2]; 0]);
         assert_eq!(Ranges::new().gaps(1, 3), [[1, 3]]);
+    }
+
+    #[test]
+    fn two_sets_merged_hold_the_numbers_of_either() {
+        let a = of(&[[0, 2], [10, 12], [30, 31]]);
+        let b = of(&[[3, 5], [8, 9], [20, 20], [29, 40]]);
+        assert_eq!(a.merged(&b).runs(), [[0, 5], [8, 12], [20, 20], [29, 40]]);
+        assert_eq!(b.merged(&a), a.merged(&b));
+        assert_eq!(a.merged(&Ranges::new()), a);
+        assert_eq!(Ranges::new().merged(&Ranges::new()), Ranges::new());
+        // What is merged is what adding each run of the other gives.
+        let mut added = a.clone();
+        for &[first, last] in b.runs() {
+            added.add(first, last);
+        }
+        assert_eq!(a.merged(&b), added);
     }
 
     #[test]

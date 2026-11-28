@@ -23,7 +23,7 @@ export const BANDS_EVERY_MS = 1000;
  * out, as they show what the job bar and the inspector say.
  */
 export function AiBands({ clip, media, rate, bridge, session }: AiClipDrawingProps) {
-  const shell = useAiShell();
+  const ctx = useAiContext();
   const project = ctx?.project ?? null;
   const timeline = project === null ? null : timelineOfClip(project, clip.id);
   const asks: BandAsk[] = timeline === null ? [] : bandAsks(project, timeline.id, clip);

@@ -12,7 +12,7 @@
 import { act, cleanup, configure, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiBridge, AiContext } from '../src/studio/ai/context';
-import { AiContextOf, AiShellOf } from '../src/studio/ai/context';
+import { AiContextOf } from '../src/studio/ai/context';
 import { subjectMatches, type VideoJob, type VideoJobsHandle } from '../src/studio/ai/useVideoJobs';
 import { MotionEffectsPalette, standingOfNode, whereOf } from '../src/studio/color/ai/MotionEffectsPalette';
 import { fullCorrector } from '../src/studio/color/corrector';
@@ -478,13 +478,14 @@ describe('the bands of what models made of a clip', () => {
     const done = kind === 'speed_warp' ? [[10 * 1024 + 512, 10 * 1024 + 512]] : kind === 'ultra_nr' ? [[0, 49]] : [[50, 99]];
     return { series: [{ media: 'm1', done }] };
   };
-  const mount = () => {
+  const mount = (shown = warped) => {
     const tools = bridgeOf({ 'video.series': series });
-    const ctx = contextOf(project({}, [main([warped])]), tools.bridge);
-    render(<AiShellOf.Provider value={{ bridge: tools.bridge, session: 1, now: () => ctx }}>
-      <AiBands clip={warped} media={interview} pixelsPerFrame={0} rate={{ num: 25, den: 1 }} bridge={tools.bridge} session={1} />
-    </AiShellOf.Provider>);
-    return tools;
+    const ctx = contextOf(project({}, [main([shown])]), tools.bridge);
+    const bands = <AiBands clip={shown} media={interview} pixelsPerFrame={0} rate={{ num: 25, den: 1 }} bridge={tools.bridge} session={1} />;
+    const view = render(<AiContextOf.Provider value={ctx}>{bands}</AiContextOf.Provider>);
+    return { ...tools, changeProject: (fields: Partial<Project>) => {
+      view.rerender(<AiContextOf.Provider value={{ ...ctx, project: project(fields, [main([shown])]) }}>{bands}</AiContextOf.Provider>);
+    } };
   };
   /** The spans that a band draws, each from and to as shares of the clip. */
   const spans = (band: string) => [...document.querySelectorAll<HTMLElement>(`[data-band="${band}"] .picture-ai-band-run`)]
@@ -498,6 +499,20 @@ describe('the bands of what models made of a clip', () => {
     expect(spans('depth:n2')).toEqual([[0.5, 1]]);
     expect(spans('speed_warp')).toEqual([[0.1, 0.11]]);
     expect(byTest('ai-bands').getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('follow the project motion setting while the clip and its element stay the same', async () => {
+    const { calls, changeProject } = mount({ ...warped, ai: undefined });
+    await settle();
+    expect(calls('video.series').map(params => (params?.job as { kind: string }).kind)).toEqual(['ultra_nr', 'depth']);
+    expect(document.querySelector('[data-band="speed_warp"]')).toBeNull();
+    changeProject({ ai: { frame_interpolation: { motion: 'speed_warp_better' } } });
+    await settle();
+    expect(calls('video.series').slice(-3).map(params => (params?.job as { kind: string }).kind)).toEqual(['speed_warp', 'ultra_nr', 'depth']);
+    expect(spans('speed_warp')).toEqual([[0.1, 0.11]]);
+    changeProject({});
+    await settle();
+    expect(document.querySelector('[data-band="speed_warp"]')).toBeNull();
   });
 
   it('are asked again a second after a job of their kinds tells of itself, and not for a job of another kind', async () => {

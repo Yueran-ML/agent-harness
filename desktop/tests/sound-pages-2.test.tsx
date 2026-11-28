@@ -16,14 +16,16 @@ import { AiContextOf, type AiContext } from '../src/studio/ai/context';
 import type { VideoJob, VideoJobsHandle } from '../src/studio/ai/useVideoJobs';
 import { defaultEq } from '../src/studio/audio/processorModel';
 import type { Clip, ClipTrack, Equalizer, LoudnessStandard, Media, Op, Project, Timeline } from '../src/studio/engine';
-import { AudioAssistantDialog, DELIVERY_STANDARDS, STANDARD_NAMES, standardOf } from '../src/studio/fairlight/ai/AudioAssistantDialog';
+import {
+  AudioAssistantDialog, DELIVERY_STANDARDS, STANDARD_NAMES, mixedItems, standardOf,
+} from '../src/studio/fairlight/ai/AudioAssistantDialog';
 import {
   DialogueMatcherDialog, beforeOf, chosenClips, firstReference, firstTicked, isProfile, matcherStore, neutralOf, removeOps, restoreOps,
-  type CapturedProfile,
+  reverbText, type CapturedProfile,
 } from '../src/studio/fairlight/ai/DialogueMatcherDialog';
 import { missingFor } from '../src/studio/fairlight/ai/soundJobs';
 import { FieldsLocked } from '../src/studio/inspector/fields';
-import { LIVE_TRIM_MS, MusicEditorSection, versionsOf } from '../src/studio/inspector/ai/MusicEditorSection';
+import { LIVE_TRIM_MS, MusicEditorSection, versionsOf, workedAt } from '../src/studio/inspector/ai/MusicEditorSection';
 import type { AiModels } from '../src/studio/photoEngine';
 import type { Change } from '../src/studio/timeline/commands';
 import type { DialogueProfile, VideoJobResult } from '../src/studio/videoAiEngine';
@@ -157,6 +159,21 @@ describe('the AI Audio Assistant worked out without the page', () => {
     expect(standardOf(metered('netflix', -27))).toBe('ebu_r128');
   });
 
+  it('reads what the mix turned on for each track from the result of its job, and nothing of a track or a result that tells none', () => {
+    const result = {
+      tracks: [
+        { track: 'a1', category: 'dialogue', set: false, leveler: true, voice_isolation: false, de_esser: true },
+        { track: 'a2', category: 'music', set: false, ducker: ['a1'] }, { track: 'a3', category: 'music', set: false, ducker: [] },
+      ],
+    } as unknown as VideoJobResult;
+    expect(mixedItems(result, 'a1')).toEqual(['leveler', 'de_esser']);
+    expect(mixedItems(result, 'a2')).toEqual(['ducker']);
+    expect(mixedItems(result, 'a3')).toEqual([]);
+    expect(mixedItems(result, 'a9')).toEqual([]);
+    expect(mixedItems(undefined, 'a1')).toEqual([]);
+    expect(mixedItems({ tracks: 'none' } as unknown as VideoJobResult, 'a1')).toEqual([]);
+  });
+
   it('names the models that a kind of job runs and that are not installed, by their purposes', () => {
     const listed = listing([
       { id: 'yamnet', purpose: ['video:classify_sound', 'video:audio_assistant'], installed: false },
@@ -203,12 +220,20 @@ describe('the dialog of the AI Audio Assistant', () => {
     expect(one('audio-assistant-job-left').textContent).toBe('Less than a minute left');
     fireEvent.click(one('audio-assistant-job-cancel'));
     expect(handle.cancel).toHaveBeenCalledWith('vj1');
-    // Done: the tracks with the categories that the mix gave them, and Undo Mix while the project is at the revision of its commit.
+    // Done: the tracks with the categories that the mix gave them and what it turned on for each, and Undo Mix while the project is
+    // at the revision of its commit.
     const mixed = timelineOf([soundTrack('a1', [of('c1', 'm1')], { category: 'dialogue' }), soundTrack('a2', [of('c2', 'm2', {}, 0, 500)], { category: 'music' })]);
-    again({ project: projectOf([mixed]), revision: 8 }, [ended('vj1', 'audio_assistant', { timeline: 't1' }, { revision: 8 })]);
+    const told = {
+      tracks: [
+        { track: 'a1', category: 'dialogue', set: true, leveler: true, voice_isolation: true, de_esser: false },
+        { track: 'a2', category: 'music', set: true, ducker: ['a1'] },
+      ],
+    } as unknown as VideoJobResult;
+    again({ project: projectOf([mixed]), revision: 8 }, [ended('vj1', 'audio_assistant', { timeline: 't1' }, { revision: 8, result: told })]);
     await settle();
     expect(one('audio-assistant-done').querySelector('p')?.textContent).toBe('The mix is done. Play it back and change what you like, or undo it in one step.');
-    expect([...one('audio-assistant-tracks').querySelectorAll('li')].map(each => each.textContent)).toEqual(['A1 · Dialogue', 'A2 · Music']);
+    expect([...one('audio-assistant-tracks').querySelectorAll('li')].map(each => each.textContent))
+      .toEqual(['A1 · Dialogue · Dialogue Leveler · Voice Isolation', 'A2 · Music · Ducker']);
     expect(button('audio-assistant-undo').disabled).toBe(false);
     fireEvent.click(one('audio-assistant-undo'));
     await settle();
@@ -291,8 +316,12 @@ describe('the Dialogue Matcher worked out without the page', () => {
     expect([...firstTicked(chosen, 't2', CAPTURED, 'c2')]).toEqual(['c2', 'c1']);
   });
 
-  it('reads a dialogue profile only as the engine answers one', () => {
+  it('reads a dialogue profile only as the engine answers one, a room whose ring could not be timed among them', () => {
     expect(isProfile(PROFILE)).toBe(true);
+    expect(reverbText(PROFILE)).toBe('0.42 s');
+    const untimed: unknown = { ...PROFILE, rt60: null };
+    expect(isProfile(untimed)).toBe(true);
+    expect(reverbText(untimed as DialogueProfile)).toBe('—');
     expect(isProfile({ ...PROFILE, spectrum: [] })).toBe(false);
     expect(isProfile({ ...PROFILE, rt60: Number.NaN })).toBe(false);
     expect(isProfile({ ...PROFILE, spectrum: [1, 'loud'] })).toBe(false);
@@ -436,12 +465,23 @@ const editsOf = (place: number) => [{ ...BLADE, at: 100 + place }];
 describe('the AI Music Editor worked out without the page', () => {
   it('reads at most four versions of what the job gives, each numbered by its place, and leaves out any that is no version', () => {
     const options = [
-      { length: 250, changes: [BLADE] }, { length: 0, changes: [] }, { length: 251, changes: [{ nothing: true }] }, { length: 249, changes: [] },
-      { length: 252, changes: [BLADE] },
+      { length: 250, jumps: 1, ending: true, changes: [BLADE] }, { length: 0, changes: [] }, { length: 251, changes: [{ nothing: true }] },
+      { length: 249, jumps: 2, ending: false, changes: [] }, { length: 252, changes: [BLADE] },
     ];
-    expect(versionsOf({ options } as unknown as VideoJobResult)).toEqual([{ number: 1, length: 250, changes: [BLADE] }, { number: 4, length: 249, changes: [] }]);
+    expect(versionsOf({ options } as unknown as VideoJobResult)).toEqual([
+      { number: 1, length: 250, changes: [BLADE], ending: true }, { number: 4, length: 249, changes: [], ending: false },
+    ]);
     expect(versionsOf(undefined)).toEqual([]);
     expect(versionsOf({})).toEqual([]);
+  });
+
+  it('applies the versions at the revision of the commit where the job committed the beats, else at that of its snapshot, else as asked', () => {
+    const result = (fields: Record<string, unknown>) => fields as unknown as VideoJobResult;
+    expect(workedAt({ revision: 13, result: result({ revision: 12, made: true }) }, 7)).toBe(13);
+    expect(workedAt({ revision: 13, result: result({ revision: 12, made: false }) }, 7)).toBe(12);
+    expect(workedAt({ result: result({ revision: 12, made: true }) }, 7)).toBe(12);
+    expect(workedAt({ result: result({}) }, 7)).toBe(7);
+    expect(workedAt({}, 7)).toBe(7);
   });
 });
 
@@ -608,13 +648,15 @@ describe('the AI Music Editor of the inspector', () => {
     expect(versionButtons()).toEqual([]);
   });
 
-  it('keeps the versions of a clip and the one applied while its section is not shown, on the same bridge', async () => {
+  it('says which versions cut the original\'s ending, and keeps the versions and the one applied while its section is not shown', async () => {
     const { again, view, element, ctx } = editorOf(projectOf([music()]), 'c1');
     fireEvent.click(one('music-editor-adjust'));
     await settle();
-    again({}, [ended('vj1', 'music_edit', MUSIC_JOB, { result: optionsOf(500, 498) })]);
+    const result = { options: [{ length: 500, jumps: 0, ending: true, changes: editsOf(0) }, { length: 498, jumps: 1, ending: false, changes: editsOf(1) }] };
+    again({}, [ended('vj1', 'music_edit', MUSIC_JOB, { result })]);
     await settle();
     expect(pressed()).toEqual(['true', 'false']);
+    expect(versionButtons().map(each => each.title)).toEqual(['Version 1 · 00:00:20:00', 'Version 2 · 00:00:19:23 · Cuts the Ending']);
     view.unmount();
     render(element({ ...ctx, revision: 9 }));
     expect(pressed()).toEqual(['true', 'false']);

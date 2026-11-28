@@ -34,6 +34,7 @@ from columbina.video import (
     grading,
     look,
     overview,
+    photo_tools,
     stabilize,
     syncing,
     titles,
@@ -423,10 +424,12 @@ class _Duck(_Timeline):
 class _Target(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    level: Literal["clip", "pre_clip", "post_clip", "timeline"] = "clip"
+    level: Literal["clip", "pre_clip", "post_clip", "timeline", "photo", "layer"] = "clip"
     clip: str | None = None
     group: str | None = None
     timeline: str | None = None
+    photo: str | None = None
+    layer: str | None = None
 
 
 class _Still(BaseModel):
@@ -581,7 +584,9 @@ class _Graded(_Timeline):
 
 _TARGET = (
     'A grade: a clip id; {"level": "pre_clip"|"post_clip", "group": id} (a group\'s, before or '
-    'after its clips\'); {"level": "timeline"}; or {"level": "clip", "clip": id}.'
+    'after its clips\'); {"level": "timeline"}; {"level": "clip", "clip": id}; {"level": '
+    '"photo", "photo": id}; or {"level": "layer", "photo": id, "layer": id} (an adjustment '
+    "layer's)."
 )
 _NODE = "A node: its number as DaVinci shows it (from 1), or its id."
 _SETTINGS = (
@@ -2407,4 +2412,4 @@ def apply(ctx: Context, config: Config) -> None:
     videos.progress = lambda progress: ctx.emit(VIDEO_PROGRESS, progress)
     ctx.provide(VIDEOS, videos)
     ctx.effect(lambda: videos.close)
-    ctx.use(TOOLS).add(ctx, *tools_of(videos))
+    ctx.use(TOOLS).add(ctx, *tools_of(videos), *photo_tools.tools_of(videos))

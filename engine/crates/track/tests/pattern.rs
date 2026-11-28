@@ -174,7 +174,7 @@ fn frame_of(blobs: &[Point]) -> Luma {
     Luma::new(W, H, data).unwrap()
 }
 
-/// IntelliTrack's model places the search area of a pattern (the video spec §14.6), so that a
+/// `IntelliTrack`'s model places the search area of a pattern (the video spec §14.6), so that a
 /// pattern that moves further than its search area reaches is followed where the model puts it,
 /// near enough.
 #[test]

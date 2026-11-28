@@ -50,13 +50,23 @@ const beforeKey = (timeline: string, clip: string) => `${timeline}/${clip}`;
 
 // --- What is worked out without the page.
 
-/** Whether something is a dialogue profile as `sound.dialogue_profile` answers one: its loudness, its spectrum in dB, its RT60 and its model. */
+/**
+ * Whether something is a dialogue profile as `sound.dialogue_profile` answers one (PROTOCOL.md, "Dialogue Leveler and Dialogue
+ * Matcher"): its loudness, its spectrum in dB, its RT60 (`null` where the room's ring could not be timed, which the engine takes
+ * back as it gave it) and its model.
+ */
 export function isProfile(value: unknown): value is DialogueProfile {
   if (value === null || typeof value !== 'object') return false;
   const { loudness, spectrum, rt60, model } = value as Record<string, unknown>;
-  return typeof loudness === 'number' && Number.isFinite(loudness) && typeof rt60 === 'number' && Number.isFinite(rt60)
+  return typeof loudness === 'number' && Number.isFinite(loudness) && (rt60 === null || (typeof rt60 === 'number' && Number.isFinite(rt60)))
     && Array.isArray(spectrum) && spectrum.length > 0 && spectrum.every(band => typeof band === 'number' && Number.isFinite(band))
     && typeof model === 'string';
+}
+
+/** How long the room of a profile rings, as the dialog shows it: in seconds, or a dash where it could not be timed. */
+export function reverbText(profile: DialogueProfile): string {
+  const rt60: unknown = profile.rt60;
+  return typeof rt60 === 'number' && Number.isFinite(rt60) ? `${rt60.toFixed(2)} s` : '—';
 }
 
 /** A clip of sound chosen for the Dialogue Matcher, with its track. */
@@ -273,7 +283,7 @@ export function DialogueMatcherDialog({ ctx, onClose, timeline, clips = [] }: Di
         {captured === null ? <p className="caption" data-test="dialogue-matcher-no-profile">{hints['No dialogue profile is captured yet.']}</p> : <>
           <ProfileRow label={labels['Reference Clip']} value={captured.label} test="dialogue-matcher-source" />
           <ProfileRow label={labels.Loudness} value={`${captured.profile.loudness.toFixed(1)} LUFS`} test="dialogue-matcher-loudness" />
-          <ProfileRow label={labels['Reverb Time']} value={`${captured.profile.rt60.toFixed(2)} s`} test="dialogue-matcher-rt60" />
+          <ProfileRow label={labels['Reverb Time']} value={reverbText(captured.profile)} test="dialogue-matcher-rt60" />
         </>}
       </section>
       {chosen.length === 0 ? <p className="project-settings-problem" role="alert" data-test="dialogue-matcher-no-clips">

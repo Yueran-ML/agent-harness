@@ -20,6 +20,10 @@
 //!
 //! The DSP tells no downbeats, so the meter of its beats is not told. Times are seconds from the
 //! first sample given.
+//!
+//! A long recording is given to Beat This in [`parts`] that overlap, so that its sound and its
+//! spectrogram are never held whole; [`Merged`] keeps the beats of each part that lie in what it
+//! owns, so that a beat that two parts found is kept once, of the part whose middle is nearer.
 
 #![allow(
     clippy::cast_precision_loss,
@@ -503,6 +507,80 @@ pub fn meter(downbeats: &[usize]) -> u8 {
     }
 }
 
+/// A part of a long sound that beats are found in by themselves ([`parts`]), in microseconds of
+/// the sound's time: what of the sound it reads, and what of that it owns, where the beats that it
+/// finds are kept ([`Merged`]). Each is from its first up to its second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Part {
+    /// What it reads of the sound.
+    pub read: [i64; 2],
+    /// What it owns of what it reads.
+    pub own: [i64; 2],
+}
+
+/// The parts of a sound of `duration_us`: one every `part_us`, each reading what of the next lies
+/// within `shared_us` too, and owning what lies nearer its middle than the next one's, the first
+/// from the start and the last to the end and past it. A rest of no more than half of `shared_us`
+/// is read by the part before it, so that no part is made of a few seconds alone; none of a sound
+/// of nothing, or of no `part_us`.
+#[must_use]
+pub fn parts(duration_us: i64, part_us: i64, shared_us: i64) -> Vec<Part> {
+    let mut parts = Vec::new();
+    if part_us <= 0 {
+        return parts;
+    }
+    let half = shared_us / 2;
+    let mut start = 0;
+    while start < duration_us {
+        let next = start + part_us;
+        let last = next + half >= duration_us;
+        let first = if start == 0 { 0 } else { start + half };
+        parts.push(Part {
+            read: [start, if last { duration_us } else { next + shared_us }],
+            own: [first, if last { i64::MAX } else { next + half }],
+        });
+        if last {
+            break;
+        }
+        start = next;
+    }
+    parts
+}
+
+/// The beats of the parts of a sound, each kept once, in order: their times in seconds of the
+/// sound's time, and the indices of those that are downbeats.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Merged {
+    /// The time of each beat.
+    pub seconds: Vec<f64>,
+    /// The beats that are downbeats, as indices into `seconds`.
+    pub downbeats: Vec<usize>,
+}
+
+impl Merged {
+    /// The beats that were found in `part`, `seconds` from the start of what it reads and
+    /// `downbeats` indices among them, kept where they lie in what it owns and after those kept
+    /// before; a downbeat whose beat is not kept is not either.
+    pub fn add(&mut self, part: &Part, seconds: &[f64], downbeats: &[usize]) {
+        let start = part.read[0] as f64 / 1e6;
+        let own = part.own[0] as f64 / 1e6..part.own[1] as f64 / 1e6;
+        let mut kept = vec![None; seconds.len()];
+        for (at, second) in seconds.iter().enumerate() {
+            let time = start + second;
+            let after = self.seconds.last().is_none_or(|last| time > *last);
+            if own.contains(&time) && after {
+                kept[at] = Some(self.seconds.len());
+                self.seconds.push(time);
+            }
+        }
+        self.downbeats.extend(
+            downbeats
+                .iter()
+                .filter_map(|beat| kept.get(*beat).copied().flatten()),
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! Bounds of these tests, guessed until they run (the bound of a click's tempo, one beat a
@@ -659,6 +737,50 @@ mod tests {
         assert_eq!(meter(&[0, 2, 4]), 0);
         assert_eq!(meter(&[6]), 0);
         assert_eq!(meter(&[]), 0);
+    }
+
+    /// A second, in microseconds.
+    const S: i64 = 1_000_000;
+
+    #[test]
+    fn a_long_sound_is_cut_into_parts_that_share_what_lies_about_their_ends() {
+        assert_eq!(parts(0, 600 * S, 20 * S), [] as [Part; 0]);
+        assert_eq!(parts(300 * S, 0, 20 * S), [] as [Part; 0]);
+        let whole = |duration: i64| Part {
+            read: [0, duration],
+            own: [0, i64::MAX],
+        };
+        assert_eq!(parts(300 * S, 600 * S, 20 * S), [whole(300 * S)]);
+        // A rest of ten seconds or less is read with the part before it.
+        assert_eq!(parts(610 * S, 600 * S, 20 * S), [whole(610 * S)]);
+        assert_eq!(
+            parts(1500 * S, 600 * S, 20 * S),
+            [
+                Part {
+                    read: [0, 620 * S],
+                    own: [0, 610 * S],
+                },
+                Part {
+                    read: [600 * S, 1220 * S],
+                    own: [610 * S, 1210 * S],
+                },
+                Part {
+                    read: [1200 * S, 1500 * S],
+                    own: [1210 * S, i64::MAX],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn the_beats_of_parts_are_kept_once_each_with_their_downbeats() {
+        let cut = parts(1500 * S, 600 * S, 20 * S);
+        let mut merged = Merged::default();
+        merged.add(&cut[0], &[100.0, 605.0, 615.0], &[0, 2]);
+        merged.add(&cut[1], &[5.0, 15.0, 20.0], &[1]);
+        merged.add(&cut[2], &[5.0, 15.0], &[0, 1]);
+        assert_eq!(merged.seconds, [100.0, 605.0, 615.0, 620.0, 1215.0]);
+        assert_eq!(merged.downbeats, [0, 2, 4]);
     }
 
     #[test]

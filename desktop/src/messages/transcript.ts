@@ -2,7 +2,8 @@
  * The words of the Transcription window (spec of 2026-11-28 §17.6; Reference Manual 20, pp. 848–862), in English, Chinese and
  * Japanese: each is said by its English, as the jobs of photos are (`messages/photoJobs.ts`). They are the parts of the window, its
  * Options, the tools of its right-click menu and of its foot, the Search and Replace bar, the small dialogs it opens, and one
- * sentence for each thing that it tells or that went wrong. The window reads them as they are, by these English keys.
+ * sentence for each thing that it tells or that went wrong. The window reads them as they are, by these English keys; the Chinese
+ * says transcription as the menus of AI Tools say it (`messages/videoAi.ts`).
  *
  * The catalogues of the interface hold them in two places, as they hold every word: what names something (a label, which ends
  * without a full stop) under `label.studio.transcript`, and what is a sentence (which ends with one) under `hint.studio.transcript`.
@@ -11,21 +12,20 @@
  */
 const entries = {
   // The window, its two modes and its parts.
-  'Transcription': ['转写', '文字起こし'],
-  'Timeline Transcription': ['时间线转写', 'タイムラインの文字起こし'],
+  'Transcription': ['转录', '文字起こし'],
+  'Timeline Transcription': ['时间线转录', 'タイムラインの文字起こし'],
   'Clips': ['片段', 'クリップ'],
-  'Transcript': ['转写文本', '文字起こしテキスト'],
-  'Playhead': ['播放头', '再生ヘッド'],
+  'Transcript': ['转录文本', '文字起こしテキスト'],
   'Silence': ['静音', '無音'],
-  'Not transcribed': ['未转写', '未文字起こし'],
-  'Transcription Pending': ['等待转写', '文字起こし待ち'],
-  'Transcribing': ['正在转写', '文字起こし中'],
-  'Transcribe': ['开始转写', '文字起こしを開始'],
+  'Not transcribed': ['未转录', '未文字起こし'],
+  'Transcription Pending': ['等待转录', '文字起こし待ち'],
+  'Transcribing': ['正在转录', '文字起こし中'],
+  'Transcribe': ['转录', '文字起こし'],
   'Download': ['下载', 'ダウンロード'],
   // Search and Replace (p. 850).
   'Search': ['搜索', '検索'],
   'Contains': ['包含', '部分一致'],
-  'Full Word': ['整词', '単語単位'],
+  'Full Word': ['完整单词', '単語単位'],
   'Search for': ['查找内容', '検索する語句'],
   'Replace with': ['替换为', '置換後の語句'],
   'Replace': ['替换', '置換'],
@@ -36,17 +36,17 @@ const entries = {
   'Options': ['选项', 'オプション'],
   'Speaker Detection': ['说话人检测', '話者検出'],
   'Display Speakers': ['显示说话人', '話者を表示'],
-  'Transcribe Missing Clips': ['转写缺少的片段', '未処理のクリップを文字起こし'],
+  'Transcribe Missing Clips': ['转录缺少转录的片段', '未処理のクリップを文字起こし'],
   'Remove Silent Portions': ['移除静音部分', '無音部分を削除'],
   'Create Subtitles from Audio': ['从音频创建字幕', 'オーディオから字幕を作成'],
-  'Import Subtitles': ['导入字幕', '字幕を読み込む'],
-  'Export Subtitles': ['导出字幕', '字幕を書き出す'],
-  'Export Text': ['导出文本', 'テキストを書き出す'],
+  'Import Subtitles': ['导入字幕', '字幕を読み込み'],
+  'Export Subtitles': ['导出字幕', '字幕を書き出し'],
+  'Export Text': ['导出文本', 'テキストを書き出し'],
   'Reset Speaker Data': ['重置说话人数据', '話者データをリセット'],
   // The tools of the right-click menu (p. 852) and of timeline mode (p. 860).
   'Edit': ['编辑', '編集'],
   'Delete': ['删除', '削除'],
-  'Undelete': ['恢复', '削除を取り消す'],
+  'Undelete': ['恢复', '削除を取り消し'],
   'Copy': ['复制', 'コピー'],
   'Cut': ['剪切', 'カット'],
   'Paste': ['粘贴', 'ペースト'],
@@ -60,10 +60,11 @@ const entries = {
   'Marker': ['标记', 'マーカー'],
   'Insert': ['插入', '挿入'],
   'Append': ['追加', '末尾に追加'],
-  'Place on Top': ['放到上层', '最上位トラックに配置'],
-  // The small dialogs: the words of a selection edited, the subtitles exported (p. 862), the speakers reset.
+  'Place on Top': ['放到上层', '上のトラックに配置'],
+  // The small dialogs: the words of a selection edited, a subclip named, the subtitles exported (p. 862), the speakers reset.
   'Edit Words': ['编辑文字', '文字を編集'],
   'Word': ['词', '単語'],
+  'Name': ['名称', '名前'],
   'Max Characters per Line': ['每行最多字符数', '1 行の最大文字数'],
   'Lines': ['行数', '行数'],
   'Gap Between Subtitles': ['字幕间隔', '字幕の間隔'],
@@ -75,17 +76,16 @@ const entries = {
   'Click a word to go to it, and drag over words to set In and Out.': [
     '单击一个词跳到那里，拖过多个词可设置入点和出点。', '単語をクリックするとその位置に移動し、単語の上をドラッグするとイン点とアウト点を設定します。',
   ],
-  'This clip is not transcribed yet.': ['这个片段还没有转写。', 'このクリップはまだ文字起こしされていません。'],
-  'No clip of this timeline is transcribed yet.': ['这条时间线上还没有转写过的片段。', 'このタイムラインには、文字起こし済みのクリップがまだありません。'],
+  'This clip has no transcript yet.': ['这个片段还没有转录。', 'このクリップにはまだ文字起こしがありません。'],
+  'No clip of this timeline is transcribed yet.': ['这条时间线上还没有转录过的片段。', 'このタイムラインには、文字起こし済みのクリップがまだありません。'],
   'This transcript was made of another file, so its words may not match the sound.': [
-    '这份转写来自另一个文件，文字可能与声音对不上。', 'この文字起こしは別のファイルから作られたため、文字が音声と合わないことがあります。',
+    '这份转录来自另一个文件，文字可能与声音对不上。', 'この文字起こしは別のファイルから作られたため、文字が音声と合わないことがあります。',
   ],
-  'Transcribing needs a speech model that is not installed.': ['转写需要的语音模型还没有安装。', '文字起こしに必要な音声モデルがインストールされていません。'],
+  'Transcribing needs a speech model that is not installed.': ['转录需要的语音模型还没有安装。', '文字起こしに必要な音声モデルがインストールされていません。'],
   'The project changed while this was asked, so nothing was applied.': [
     '请求期间项目已有改动，所以没有应用任何更改。', '要求している間にプロジェクトが変更されたため、何も適用しませんでした。',
   ],
-  'The transcript could not be read.': ['无法读取这份转写。', '文字起こしを読み込めませんでした。'],
-  'The change could not be made.': ['无法完成这项更改。', 'この変更を適用できませんでした。'],
+  'The transcript could not be read.': ['无法读取这份转录。', '文字起こしを読み込めませんでした。'],
   'The file could not be read as subtitles.': ['无法把这个文件读作字幕。', 'このファイルを字幕として読み込めませんでした。'],
   'The subtitles run past the end of the clip.': ['字幕超出了片段的结尾。', '字幕がクリップの終わりを超えています。'],
   'The words could not be saved to a file.': ['无法把文字保存到文件。', '文字をファイルに保存できませんでした。'],
@@ -100,7 +100,14 @@ const entries = {
   'Each word is changed on its own, as it is shown.': ['每个词按显示的样子单独修改。', '各単語は表示どおりに個別に変更されます。'],
   'The subtitles are made of the words that are not deleted.': ['字幕由未删除的词生成。', '字幕は削除されていない単語から作られます。'],
   'Every speaker of the project will be taken away from every transcript.': [
-    '项目中的所有说话人都会从每份转写中移除。', 'プロジェクトのすべての話者が、すべての文字起こしから外されます。',
+    '项目中的所有说话人都会从每份转录中移除。', 'プロジェクトのすべての話者が、すべての文字起こしから外されます。',
+  ],
+  'Only media with a moving picture can be made into a subclip.': [
+    '只有带动态画面的媒体才能创建子片段。', 'サブクリップを作成できるのは、動画のあるメディアだけです。',
+  ],
+  'The subclip could not be made.': ['无法创建子片段。', 'サブクリップを作成できませんでした。'],
+  'The subclip is a media of the same file, marked In and Out at the words chosen.': [
+    '子片段是同一文件的媒体，入点和出点标在所选文字上。', 'サブクリップは同じファイルのメディアで、選択した文字の位置にイン点とアウト点が付きます。',
   ],
 } as const;
 

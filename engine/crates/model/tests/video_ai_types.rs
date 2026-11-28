@@ -10,6 +10,7 @@
 //! | bound | chosen | where |
 //! |---|---|---|
 //! | characters of a label of a sound class | 1 to 100 | `sound_class::LONGEST_LABEL` |
+//! | the labels of a sound class | each once | `SoundClass::check` |
 //! | characters of what told a sound class | 1 to 64 | `sound_class::LONGEST_MODEL` |
 //! | characters of what found beats | 1 to 64 | `beats::LONGEST_MODEL` |
 //! | characters of the id of a smart bin | 1 to 64 | `ai::LONGEST_ID`, as the spec gives speakers and people |
@@ -19,6 +20,7 @@
 //! | the centre of a caption style | 0 to 1 each way | `CaptionStyle::check` |
 //! | the radius of the box of a caption style | 0 to 2, as its padding | `CaptionStyle::check` |
 //! | the frames that a word of a subtitle is said for | 0 or more | `captions::check_words` |
+//! | the language of the subtitle settings | empty, or 2 or 3 letters, then subtags of 1 to 8 letters or digits, each after a `-`, in at most 35 characters | `SubtitleSettings::check` |
 
 use columbina_model::ai::{
     check_clip, check_media, check_project, person_in_use, ClipAi, MediaAi, ProjectAi, LONGEST_ID,

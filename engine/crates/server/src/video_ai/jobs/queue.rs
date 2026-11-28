@@ -953,6 +953,9 @@ fn commit(parts: &VideoParts, job: &Queued, outcome: JobOutcome) -> Ended {
         state.apply_for_named(asker, changes)
     };
     drop(state);
+    if applied.is_ok() && job.kind == "super_scale" {
+        crate::video_ai::made::super_scale::committed(parts, &project, &job.params);
+    }
     match applied {
         Ok((revision, names)) => Ended::Done {
             revision: Some(revision),

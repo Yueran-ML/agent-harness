@@ -16,9 +16,9 @@
 //!   `<project>/generated/<media id>-ss<factor>-<12 hex>.mov` (a `.part` of it renamed once it is
 //!   whole); then records it as the engine's own change (`set_media_ai {scaled}`, no step). A side
 //!   that the factor makes odd is made even by its last column or row once more. The file of the
-//!   record before is deleted once the new one is made, where that record is not the current one
+//!   record before is deleted once the new one is committed, where that record is not the current one
 //!   of the project then, and only where its path lies in the project's `generated/` and is named
-//!   as the job names its files, checked just before ([`let_go`]), whatever a project file says.
+//!   as the job names its files, checked just before ([`committed`]), whatever a project file says.
 //!   The job tells its estimate of the time left from its first 8 pictures. A scaled file has no
 //!   checkpoint: a job of the engine's own that gives way starts over when it is asked again.
 //! - **Reading** (`play::sources`): where Super Scale is in force, current and its file there,
@@ -277,22 +277,28 @@ pub fn delete(project: &Path, media: &str, path: &Path) -> bool {
     std::fs::remove_file(path).is_ok()
 }
 
-/// Let go of the file of the record of `media` before the job (`old`), the new one made: where
-/// it is not the file of the record of the project now that is current (an undo may have put its
-/// settings back meanwhile), and only where it may be deleted ([`delete`]).
-fn let_go(parts: &VideoParts, media: &str, old: &Path) {
-    let project = parts.state.blocking_lock().snapshot();
-    let read_now = media_named(&project, media).is_some_and(|now| {
-        current(&project, now)
-            && now
+/// Remove the previous scaled file only after the queue has committed its replacement.
+pub(crate) fn committed(parts: &VideoParts, before: &Project, params: &Value) {
+    let Some(id) = params.get("media").and_then(Value::as_str) else {
+        return;
+    };
+    let Some(old) = media_named(before, id).and_then(|media| media.ai.scaled.as_ref()) else {
+        return;
+    };
+    let state = parts.state.blocking_lock();
+    let now = state.snapshot();
+    let replaced = media_named(&now, id).is_some_and(|media| {
+        current(&now, media)
+            && media
                 .ai
                 .scaled
                 .as_ref()
-                .is_some_and(|scaled| Path::new(&scaled.path) == old)
+                .is_some_and(|scaled| scaled.path != old.path)
     });
-    if !read_now {
-        delete(&parts.project, media, old);
+    if replaced {
+        delete(&parts.project, id, Path::new(&old.path));
     }
+    drop(state);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -718,15 +724,6 @@ pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutco
         digest_of_source: media.identity.digest.clone(),
         settings: settings.clone(),
     };
-    let old = media
-        .ai
-        .scaled
-        .as_ref()
-        .map(|old| PathBuf::from(&old.path))
-        .filter(|old| *old != made.path);
-    if let Some(old) = old {
-        let_go(&context.parts, &media.id, &old);
-    }
     let (id, digest) = (media.id.clone(), media.identity.digest.clone());
     Ok(JobOutcome {
         changes: vec![json!({"op": "set_media_ai", "id": media.id, "scaled": scaled})],

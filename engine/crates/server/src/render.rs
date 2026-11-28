@@ -1240,8 +1240,8 @@ impl Worker {
     /// Tell the state of the export, as [`Worker::tell`] does; with `stage`, what it waits for
     /// before its first frame (`super_scale`, `stems`: video spec §10.4, §15.1), told at once.
     #[allow(clippy::cast_precision_loss, reason = "display-only export speed")]
-    fn tell_as(&mut self, state: &str, stage: Option<&str>) {
-        if state == "running"
+    fn tell_as(&mut self, status: &str, stage: Option<&str>) {
+        if status == "running"
             && stage.is_none()
             && self
                 .told
@@ -1249,7 +1249,7 @@ impl Worker {
         {
             return;
         }
-        let mut note = json!({"job":self.job, "state":state, "frame":self.frame,
+        let mut note = json!({"job":self.job, "state":status, "frame":self.frame,
             "frames":self.plan.frames(),
             "fps":self.frame as f64 / self.since.elapsed().as_secs_f64().max(0.001), "path":self.plan.path});
         if let Some(encoder) = &self.encoder {
@@ -1326,11 +1326,11 @@ impl Worker {
             }
             self.tell_as("running", Some(stage));
             let cancel = Arc::clone(&self.cancel);
-            let waited = waiting(&cancel, |cancel| {
+            let ensured = waiting(&cancel, |cancel| {
                 ensure(hooks, project, &timeline, range, asker, cancel)
             });
             self.cancelled()?;
-            waited.map_err(|failure| {
+            ensured.map_err(|failure| {
                 format!(
                     "the export could not have what it waits for made ({stage}, {}): {}",
                     failure.reason, failure.message

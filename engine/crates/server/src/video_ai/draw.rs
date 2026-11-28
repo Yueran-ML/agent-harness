@@ -891,7 +891,7 @@ fn wanted_of(
                     .iter()
                     .find(|each| each.id == nested.timeline);
                 if let Some(inside) = inside {
-                    let within = (inside, None);
+                    let within: (&Timeline, Option<&resolve::Indexed<'_>>) = (inside, None);
                     wanted_of(parts, project, within, &nested.layers, (depth + 1, wants));
                 }
             }

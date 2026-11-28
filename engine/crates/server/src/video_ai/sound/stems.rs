@@ -931,16 +931,16 @@ mod tests {
         // The first piece is 1 throughout, the second 2: the last second of the first piece goes
         // on a line from the one to the other.
         let ends = samples_of(&series, 2);
-        let fade = 480_000 - 48_000;
-        assert!(ends[..fade]
+        let overlap = 480_000 - 48_000;
+        assert!(ends[..overlap]
             .iter()
             .all(|sample| (sample - 1.0).abs() < NEAR));
         for at in [0, 1, 24_000, 47_999] {
             let wanted = 1.0 + (at as f32 + 0.5) / 48_000.0;
             assert!(
-                (ends[fade + at] - wanted).abs() < RAMP,
+                (ends[overlap + at] - wanted).abs() < RAMP,
                 "{at}: {}",
-                ends[fade + at]
+                ends[overlap + at]
             );
         }
         let next = samples_of(&series, 3);

@@ -455,7 +455,7 @@ where
     let pieces = pieces(len);
     let total: usize = pieces.iter().map(ExactSizeIterator::len).sum();
     let mut out: [Vec<f32>; N] = std::array::from_fn(|_| vec![0.0; len]);
-    let (mut before, mut made) = (0, 0);
+    let (mut before, mut made) = (0_usize, 0_usize);
     for piece in pieces {
         going_on(cancel)?;
         let span = piece.len();
@@ -1013,9 +1013,9 @@ mod tests {
         assert!(voice[31 * SECOND..]
             .iter()
             .all(|sample| (sample - 2.0).abs() < SAME));
-        let fade = &voice[30 * SECOND..31 * SECOND];
-        assert!(fade.windows(2).all(|pair| pair[0] <= pair[1]));
-        assert!((fade[SECOND / 2] - 1.5).abs() < MIDDLE);
+        let overlap = &voice[30 * SECOND..31 * SECOND];
+        assert!(overlap.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert!((overlap[SECOND / 2] - 1.5).abs() < MIDDLE);
     }
 
     #[test]

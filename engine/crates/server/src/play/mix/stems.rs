@@ -85,7 +85,7 @@ impl ClipReader {
                 StemsReader::new(*reader, plan, Arc::clone(stores), rate),
             )),
             (ClipReader::Stems(reader), _, _) => ClipReader::new(reader.into_original()),
-            (plain @ ClipReader::Plain(_), _, _) => plain,
+            (reader @ ClipReader::Plain(_), _, _) => reader,
         }
     }
 

@@ -476,13 +476,13 @@ impl<T> Kept<T> {
             self.kept.push(found);
             return Ok(true);
         }
-        let Some(made) = make()? else {
+        let Some(value) = make()? else {
             return Ok(false);
         };
         if self.kept.len() >= KEPT {
             self.kept.remove(0);
         }
-        self.kept.push((known, made));
+        self.kept.push((known, value));
         Ok(true)
     }
 

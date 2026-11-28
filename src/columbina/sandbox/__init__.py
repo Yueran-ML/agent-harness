@@ -236,6 +236,18 @@ def _studio_file(access: Access) -> bool:
         "video_text_animate",
         "video_look",
         "video_exchange",
+        "photo_list",
+        "photo_adjust",
+        "photo_frame",
+        "photo_copy_settings",
+        "photo_raw",
+        "photo_lens",
+        "photo_layers",
+        "photo_select",
+        "photo_retouch",
+        "photo_beauty",
+        "photo_export",
+        "photo_look",
     }:
         return True
     return (

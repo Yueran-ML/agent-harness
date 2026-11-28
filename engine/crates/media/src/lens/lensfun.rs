@@ -306,7 +306,7 @@ impl Database {
                 Some(camera) => self
                     .lenses
                     .iter()
-                    .filter(|lens| lens.mounts.iter().any(|mount| *mount == camera.mount))
+                    .filter(|lens| lens.mounts.contains(&camera.mount))
                     .map(|lens| (lens, 1.0))
                     .collect(),
                 None => Vec::new(),

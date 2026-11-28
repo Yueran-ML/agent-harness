@@ -6651,7 +6651,7 @@ impl Project {
     /// tracks and the albums may have been put in order by then, and nothing else is changed.
     #[allow(
         clippy::too_many_lines,
-        reason = "a line for each kind of thing that is put in order or whose ids the engine makes"
+        reason = "the order of each kind of thing, then the ids of every kind"
     )]
     pub fn validate(&mut self) -> Result<(), Invalid> {
         for timeline in &mut self.timelines {

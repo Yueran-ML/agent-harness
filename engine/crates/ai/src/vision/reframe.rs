@@ -20,8 +20,8 @@
 //! - [`path`]: per shot, a window that stays still, pans one way, or follows, held within the
 //!   picture, after `AutoFlip`'s three kinds of camera (Apache-2.0: its idea read, none of its
 //!   code).
-//! - [`keys`]: the keys of `transform.x` and `transform.y` of the whole clip, at the samples
-//!   that each shot's path needs, the last of each shot held to the cut.
+//! - [`keys`]: the keys of `transform.x` and `transform.y` of the whole clip, at as few of the
+//!   samples as give every sample its place ([`needed`]), the last of each shot held to the cut.
 //! - [`extent`] and [`salient`]: the box of what a mask holds, for the predictor's masks and
 //!   the saliency of `BiRefNet_lite`.
 
@@ -670,25 +670,33 @@ pub struct Place {
     pub hold: bool,
 }
 
-/// The keys of the place of a clip whose shots are `shots`, in order: of each shot, at as few
-/// of its samples as its path needs ([`Window::place`] of the window's middle there): its first
-/// where it is still, its first and its last where it pans (the keys go on a line between
-/// them), every one where it follows; the last of each shot held, so that the window moves at
-/// the cut and not before. A frame that is not after the key before it is left out, so that the
-/// keys are in the order of their frames, one at a frame.
+/// How far, in widths or heights of the timeline, the place of a sample may be from the line
+/// between the keys about it for it to need no key of its own.
+pub const ON_LINE: f64 = 1e-9;
+
+/// The keys of the place of a clip whose shots are `shots`, in order: of each shot, the places
+/// of its samples ([`Window::place`] of the window's middle at each) at as few of them as give
+/// every one of them, the keys going on a line from each to the next ([`needed`]: one of a
+/// still shot, the two ends of a pan, more where a pan is held at the picture's edge or the
+/// window follows); the last of each shot held, so that the window moves at the cut and not
+/// before. A frame that is not after the key before it is left out, so that the keys are in the
+/// order of their frames, one at a frame.
 #[must_use]
 pub fn keys(window: &Window, shots: &[Planned]) -> Vec<Place> {
     let mut keys: Vec<Place> = Vec::new();
     for shot in shots {
-        let kept = kept_samples(shot);
+        let places: Vec<(i64, [f64; 2])> = shot
+            .frames
+            .iter()
+            .zip(&shot.middles)
+            .map(|(&frame, &middle)| (frame, window.place(middle)))
+            .collect();
+        let kept = needed(&places);
         for (index, &at) in kept.iter().enumerate() {
-            let (Some(&frame), Some(&middle)) = (shot.frames.get(at), shot.middles.get(at)) else {
-                continue;
-            };
+            let (frame, [x, y]) = places[at];
             if keys.last().is_some_and(|key| key.frame >= frame) {
                 continue;
             }
-            let [x, y] = window.place(middle);
             keys.push(Place {
                 frame,
                 x,
@@ -700,17 +708,46 @@ pub fn keys(window: &Window, shots: &[Planned]) -> Vec<Place> {
     keys
 }
 
-/// The samples of `shot`, by their places, that [`keys`] puts its keys at: its first where it is
-/// still (each of its middles is the same), its first and its last where it pans, all where it
-/// follows; none of a shot of no sample.
-fn kept_samples(shot: &Planned) -> Vec<usize> {
-    let count = shot.frames.len().min(shot.middles.len());
-    match (shot.path, count) {
-        (_, 0) => Vec::new(),
-        (Path::Still, _) | (Path::Pan, 1) => vec![0],
-        (Path::Pan, _) => vec![0, count - 1],
-        (Path::Follow, _) => (0..count).collect(),
+/// The samples of a shot, by their indices, that its keys need, of `places` (the source frame of
+/// each sample and the place there, in order): where every place is one, the first alone; else
+/// the first, the last, and each that the line from the sample kept before it to the one after
+/// it does not pass through within [`ON_LINE`], nor the samples between them, so that the keys
+/// give every sample its place.
+#[must_use]
+pub fn needed(places: &[(i64, [f64; 2])]) -> Vec<usize> {
+    let Some(&(_, first)) = places.first() else {
+        return Vec::new();
+    };
+    let same = |place: [f64; 2]| (0..2).all(|axis| (place[axis] - first[axis]).abs() <= ON_LINE);
+    if places.iter().all(|&(_, place)| same(place)) {
+        return vec![0];
     }
+    let count = places.len();
+    let mut kept = vec![0];
+    for index in 1..count - 1 {
+        let from = kept.last().copied().unwrap_or(0);
+        let passes = (from + 1..=index)
+            .all(|between| on_line(places[from], places[index + 1], places[between]));
+        if !passes {
+            kept.push(index);
+        }
+    }
+    kept.push(count - 1);
+    kept
+}
+
+/// Whether the place of `point` (a frame and a place) lies within [`ON_LINE`] of the line from
+/// `from` to `to`, at its frame; never where `to` is not after `from`.
+fn on_line(from: (i64, [f64; 2]), to: (i64, [f64; 2]), point: (i64, [f64; 2])) -> bool {
+    let span = (to.0 - from.0) as f64;
+    if span <= 0.0 {
+        return false;
+    }
+    let share = (point.0 - from.0) as f64 / span;
+    (0..2).all(|axis| {
+        let along = from.1[axis] + (to.1[axis] - from.1[axis]) * share;
+        (along - point.1[axis]).abs() <= ON_LINE
+    })
 }
 
 /// The box (x, y, width and height, in shares) of the cells of a mask of `width` × `height`
@@ -1021,6 +1058,29 @@ mod tests {
         ];
         let kept: Vec<i64> = keys(&window, &late).iter().map(|key| key.frame).collect();
         assert_eq!(kept, [0, 12, 20]);
+    }
+
+    #[test]
+    fn a_key_is_left_out_only_where_the_line_between_the_keys_about_it_gives_its_place() {
+        // A pan held at the picture's edge for its first two samples: the bend keeps a key.
+        let along = |frame: i64, x: f64| (frame, [x, 0.0]);
+        let bend = [
+            along(0, 0.1),
+            along(6, 0.1),
+            along(12, 0.2),
+            along(18, 0.3),
+            along(24, 0.4),
+        ];
+        assert_eq!(needed(&bend), [0, 1, 4]);
+        // Every place one: the first alone.
+        assert_eq!(needed(&[along(0, 0.2), along(6, 0.2), along(12, 0.2)]), [0]);
+        // A turn keeps every sample.
+        assert_eq!(
+            needed(&[along(0, 0.1), along(6, 0.3), along(12, 0.2)]),
+            [0, 1, 2]
+        );
+        assert_eq!(needed(&[]), [] as [usize; 0]);
+        assert_eq!(needed(&[along(3, 0.5)]), [0]);
     }
 
     #[test]

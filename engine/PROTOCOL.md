@@ -4510,10 +4510,12 @@ which the clip shows, of one clip. Of each clip:
   curve of least squares of degree 3 at most, what that leaves of the way smoothed by a One Euro
   filter forward and backward. Every place is held where the window lies within the picture.
 - `transform.x` and `transform.y`, in widths and heights of the timeline as the compositor places
-  a fitted picture, are keyed at the source frames of the samples that each shot's path needs: one
-  of a still shot, the first and the last of a pan, each of a follow; the last key of each shot is
-  `hold`, so that the window moves at the cut, and the others `linear`. An axis along which the
-  window cannot move (the height of a wide picture on an upright timeline) is set to the number 0.
+  a fitted picture, are keyed at the source frames of as few of the samples as give every sample
+  its place on the lines between the keys: one key of a still shot, the two ends of a pan (more
+  where it is held at an edge of the picture), and of a follow each sample where it does not go on
+  a line; the last key of each shot is `hold`, so that the window moves at the cut, and the others
+  `linear`. An axis along which the window cannot move (the height of a wide picture on an upright
+  timeline) is set to the number 0.
 
 The changes are `set_clip_keys` of `transform.scale`, `transform.x` and `transform.y` of each clip,
 all the clips' in one step, applied where each clip has the source and the transform that the job

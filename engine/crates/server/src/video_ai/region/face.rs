@@ -5,12 +5,12 @@
 //!
 //! # Detecting
 //!
-//! `face.detect {timeline, clip, frame}` finds the faces of the clip's picture at a source frame
-//! of its media (as the Color page counts the frames of a clip, and as the face chosen,
-//! `FacePick`, and the corrections by hand name them) by `BlazeFace` (full range) on the whole
-//! picture and on 2 × 2 tiles of it, and gives each face's box in shares of the upright picture,
-//! the surest first. `BlazeFace` and Face Mesh are within their cards' scope here: no one is
-//! identified (D30).
+//! `face.detect {timeline, clip, frame}` finds the faces of the clip's picture at a frame of its
+//! timeline (as `video.nr_analyze` takes one: the source frame that the clip shows there is read)
+//! by `BlazeFace` (full range) on the whole picture and on 2 × 2 tiles of it, and gives each
+//! face's box in shares of the upright picture, the surest first. The face chosen (`FacePick`),
+//! the corrections by hand and the job name source frames. `BlazeFace` and Face Mesh are within
+//! their cards' scope here: no one is identified (D30).
 //!
 //! # Tracking
 //!
@@ -76,6 +76,8 @@ use columbina_model::grade::ai::{FacePick, FaceRefinement, NodeEffect};
 use columbina_model::grade::{Node, Target};
 use columbina_model::keyframes::KeyClock;
 use columbina_model::photo_analysis::mesh as landmark;
+use columbina_model::resolve::Content;
+use columbina_model::span;
 use columbina_model::{Clip, Footage, Id, Media, Project, Rate, Timeline};
 use columbina_pixels::Plane;
 use serde::de::DeserializeOwned;
@@ -1583,7 +1585,7 @@ pub fn plane(hooks: &Hooks, ask: &PlaneAsk<'_>, face: &FaceRefinement) -> Found<
 struct DetectAsked {
     timeline: Id,
     clip: Id,
-    /// A source frame of the clip's media.
+    /// A frame of the timeline that the clip is seen at, as `video.nr_analyze` takes it.
     frame: i64,
 }
 
@@ -1592,13 +1594,38 @@ fn refused(reason: &str, message: impl Into<String>) -> Fault {
     Fault::params(message).with_data(json!({ "reason": reason }))
 }
 
-/// The faces of the clip that `asked` names at its frame (module): `{"faces": [{"rect", "score"},
-/// …]}`, each box in shares of the upright picture, the surest first.
+/// The source frame of `media` that `clip` of `timeline` shows at frame `frame` of the timeline
+/// (as its track shows it, were the track on), as the layer of the clip reads it there: of a
+/// still, its one; none where the clip is not seen at the frame.
+fn source_at(
+    project: &Project,
+    timeline: &Timeline,
+    clip: &Clip,
+    media: &Media,
+    frame: i64,
+) -> Option<i64> {
+    let video = media.facts.video.as_ref()?;
+    let tick = crate::render::clip_layers(project, timeline, &clip.id, frame)
+        .into_iter()
+        .find_map(|layer| match layer.content {
+            Content::Media { media: of, tick } if of == media.id => Some(tick),
+            _ => None,
+        })?;
+    Some(if video.still {
+        0
+    } else {
+        span::media_frame(tick, video.rate, media.facts.duration)
+    })
+}
+
+/// The faces of the clip that `asked` names at its frame of the timeline (module): `{"faces":
+/// [{"rect", "score"}, …]}`, of the source frame that the clip shows there, each box in shares of
+/// the upright picture, the surest first.
 ///
 /// # Errors
 /// The timeline or the clip is not there (`missing`), the clip shows no picture of media
-/// (`no_media`) or not the frame (`out_of_range`); `BlazeFace` is not installed (`-32001`,
-/// `model`); the picture cannot be read, or the model fails (`-32002`).
+/// (`no_media`) or is not seen at the frame (`out_of_range`); `BlazeFace` is not installed
+/// (`-32001`, `model`); the picture cannot be read, or the model fails (`-32002`).
 fn detected(project: &Project, ai: &Runtime, asked: &DetectAsked) -> Result<Value, Fault> {
     let timeline = timeline_in(project, &asked.timeline).ok_or_else(|| {
         refused(
@@ -1618,17 +1645,15 @@ fn detected(project: &Project, ai: &Runtime, asked: &DetectAsked) -> Result<Valu
                 format!("clip {} shows no picture of media", clip.id),
             )
         })?;
-    let span = shown(project, timeline, clip, media)
-        .ok_or_else(|| refused("no_media", format!("clip {} shows no frame", clip.id)))?;
-    if !(span[0]..=span[1]).contains(&asked.frame) {
-        return Err(refused(
+    let frame = source_at(project, timeline, clip, media, asked.frame).ok_or_else(|| {
+        refused(
             "out_of_range",
             format!(
-                "clip {} shows source frames {} to {}, not {}",
-                clip.id, span[0], span[1], asked.frame
+                "clip {} is not seen at frame {} of its timeline",
+                clip.id, asked.frame
             ),
-        ));
-    }
+        )
+    })?;
     if !ai.ready(DETECTOR.id) {
         return Err(Fault::new(
             rpc::REFUSED,
@@ -1637,11 +1662,11 @@ fn detected(project: &Project, ai: &Runtime, asked: &DetectAsked) -> Result<Valu
         .with_data(json!({"reason": "model", "model": DETECTOR.id})));
     }
     let picture = Frames::open(project, media, wanted())?
-        .picture(asked.frame)
+        .picture(frame)
         .ok_or_else(|| {
             Fault::new(
                 rpc::CANNOT_READ,
-                format!("frame {} of media {} cannot be read", asked.frame, media.id),
+                format!("frame {frame} of media {} cannot be read", media.id),
             )
             .with_data(json!({"reason": "frame"}))
         })?;

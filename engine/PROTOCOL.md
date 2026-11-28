@@ -4474,14 +4474,15 @@ anew. Out of their ranges, `out_of_range` `face_refinement`.
 |---|---|---|
 | `face.detect` | `{"timeline": "t1", "clip": "c1", "frame": 120}` | `{"faces": [{"rect": [x, y, w, h], "score"}, ...]}`: the faces of the clip's picture at the frame (Detect Faces in Frame) |
 
-`face.detect` takes a source frame of the clip's media (as the Color page counts the frames of a
-clip, and as `face.frame` and the corrections name them), one that the clip shows. It finds the
-faces there by BlazeFace (`blazeface_full`) on the whole picture and on 2 × 2 tiles of it, each box
-in shares of the upright picture, the surest first; the page writes the one clicked as `face`
-(`{frame, point}`, a point of its box) with `set_node`. Refused: `-32602` `missing` (a timeline or a
-clip that is not there), `no_media` (a clip that shows no picture of media), `out_of_range` (a frame
-that the clip does not show); `-32001` `model` (`"model": "blazeface_full"`) where it is not
-installed; `-32002` `frame` where the picture cannot be read.
+`face.detect` takes a frame of the timeline that the clip is seen at, as `video.nr_analyze` does,
+and reads the source frame of the clip's media that the clip shows there (`face.frame`, the
+corrections and the job name source frames). It finds the faces there by BlazeFace
+(`blazeface_full`) on the whole picture and on 2 × 2 tiles of it, each box in shares of the upright
+picture, the surest first; the page writes the one clicked as `face` (`{frame, point}`: that source
+frame, a point of its box) with `set_node`. Refused: `-32602` `missing` (a timeline or a clip that
+is not there), `no_media` (a clip that shows no picture of media), `out_of_range` (a frame that the
+clip is not seen at); `-32001` `model` (`"model": "blazeface_full"`) where it is not installed;
+`-32002` `frame` where the picture cannot be read.
 
 The job `face_track` (`{target, direction, frame}`, lane `cpu`, stage `tracking`) follows the face
 chosen by its mesh of 478 points (Face Mesh, `face_mesh`) over the source frames that the clip

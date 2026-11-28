@@ -1944,8 +1944,10 @@ mod tests {
         fake.asked
             .iter()
             .find(|(asked, _)| *asked == frame)
-            .map(|(_, rect)| *rect)
-            .unwrap_or_else(|| panic!("no mesh was looked for at {frame}"))
+            .map_or_else(
+                || panic!("no mesh was looked for at {frame}"),
+                |(_, rect)| *rect,
+            )
     }
 
     /// Whether two boxes are the same, within [`BOX_PIXELS`].

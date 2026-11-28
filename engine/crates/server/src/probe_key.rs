@@ -381,8 +381,8 @@ pub fn fitted(size: (u32, u32), longest: u32) -> (u32, u32) {
         return (size.0.max(1), size.1.max(1));
     }
     let scale = f64::from(longest) / f64::from(long);
-    let side = |side: u32| ((f64::from(side) * scale).round() as u32).clamp(1, longest);
-    (side(size.0), side(size.1))
+    let scaled = |length: u32| ((f64::from(length) * scale).round() as u32).clamp(1, longest);
+    (scaled(size.0), scaled(size.1))
 }
 
 /// `pixels`, a picture of `size` drawn stabilized, put back where it lies in the source: each

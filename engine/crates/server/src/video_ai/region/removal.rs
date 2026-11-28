@@ -116,6 +116,8 @@ use crate::video_ai::{Hooks, VideoParts};
 /// The kind of the jobs.
 pub const KIND: &str = "object_removal";
 
+type FlowPair = (Vec<[f32; 2]>, Vec<[f32; 2]>);
+
 /// The kind of the series that the jobs make (§6.3).
 pub const SERIES: &str = "fill";
 
@@ -336,12 +338,26 @@ fn settings_of(holder: &Holder<'_>, grid: Grid, fusion: bool) -> Value {
 }
 
 /// The series of the fill of `holder` of `media` over `grid`.
-fn series_of(media: &Media, holder: &Holder<'_>, grid: Grid, fusion: bool) -> SeriesId {
-    SeriesId::new(
-        SERIES,
-        &media.identity.digest,
-        settings_of(holder, grid, fusion),
-    )
+fn series_of(
+    media: &Media,
+    holder: &Holder<'_>,
+    grid: Grid,
+    fusion: bool,
+    inference: &Value,
+) -> SeriesId {
+    let mut settings = settings_of(holder, grid, fusion);
+    settings["inference"] = inference.clone();
+    SeriesId::new(SERIES, &media.identity.digest, settings)
+}
+
+/// The model identity and device of a fill, including whether inpainting is available.
+fn model_key(ai: &columbina_infer::Runtime) -> Value {
+    json!({
+        "model": MIGAN,
+        "version": ai.registry().model(MIGAN).map(|entry| &entry.version),
+        "device": ai.device_of(MIGAN),
+        "available": ai.ready(MIGAN),
+    })
 }
 
 /// The grid of the analysis of pictures of `video`.
@@ -377,7 +393,11 @@ fn media_named<'p>(project: &'p Project, id: &str) -> Option<&'p Media> {
 /// The timeline, the clip or the node is not there (`missing`); the node holds no Object Removal,
 /// or a grade's node is of a clip with a composition of its own (`params`); the clip shows no media
 /// with a picture (`no_media`).
-fn removing_of<'p>(project: &'p Project, target: &Target) -> Result<Removing<'p>, JobFailure> {
+fn removing_of<'p>(
+    project: &'p Project,
+    target: &Target,
+    inference: &Value,
+) -> Result<Removing<'p>, JobFailure> {
     let timeline: &Timeline = project
         .timelines
         .iter()
@@ -448,7 +468,7 @@ fn removing_of<'p>(project: &'p Project, target: &Target) -> Result<Removing<'p>
         )
     })?;
     let grid = grid_of(video);
-    let id = series_of(media, &holder, grid, target.fusion);
+    let id = series_of(media, &holder, grid, target.fusion, inference);
     Ok(Removing {
         timeline,
         clip,
@@ -605,7 +625,7 @@ fn inferred(error: &InferError) -> JobFailure {
 pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutcome, JobFailure> {
     let target = target_of(params)?;
     let project = context.parts.state.blocking_lock().snapshot();
-    let removing = removing_of(&project, &target)?;
+    let removing = removing_of(&project, &target, &model_key(&context.parts.ai))?;
     let shown = shown_frames(&project, removing.timeline, removing.clip, removing.media);
     if shown.is_empty() {
         return Err(JobFailure::new(
@@ -652,23 +672,27 @@ pub fn lane(_parts: &VideoParts, _params: &Value) -> Lane {
 /// Fields that it does not take, or a node that is not there or holds no Object Removal
 /// (`-32602`).
 pub fn series_ids(
-    _parts: &VideoParts,
+    parts: &VideoParts,
     project: &Project,
     params: &Value,
 ) -> Result<Vec<(Id, SeriesId)>, Fault> {
-    series_for(project, params)
+    series_for(project, params, &model_key(&parts.ai))
 }
 
 /// The series that a job of `params` makes of `project`, as [`series_ids`] gives it.
 ///
 /// # Errors
 /// As [`series_ids`].
-fn series_for(project: &Project, params: &Value) -> Result<Vec<(Id, SeriesId)>, Fault> {
+fn series_for(
+    project: &Project,
+    params: &Value,
+    inference: &Value,
+) -> Result<Vec<(Id, SeriesId)>, Fault> {
     let refused = |failure: JobFailure| {
         Fault::params(failure.message).with_data(json!({ "reason": failure.reason }))
     };
     let target = target_of(params).map_err(refused)?;
-    let removing = removing_of(project, &target).map_err(refused)?;
+    let removing = removing_of(project, &target, inference).map_err(refused)?;
     Ok(vec![(removing.media.id.clone(), removing.id)])
 }
 
@@ -928,7 +952,7 @@ impl<'a> Filling<'a> {
             .sum();
         for segment in &parts {
             if self.outside.is_some() {
-                self.from_outside(context, segment)?;
+                self.fill_from_outside(context, segment)?;
             } else {
                 self.sweeps(context, segment)?;
             }
@@ -1018,7 +1042,7 @@ impl<'a> Filling<'a> {
         parts: &VideoParts,
         (first, second): (usize, usize),
         masks: (&[bool], &[bool]),
-    ) -> Option<(Vec<[f32; 2]>, Vec<[f32; 2]>)> {
+    ) -> Option<FlowPair> {
         let grid = self.removing.grid;
         if self.still {
             return Some((vec![[0.0; 2]; grid.len()], vec![[0.0; 2]; grid.len()]));
@@ -1309,7 +1333,7 @@ impl<'a> Filling<'a> {
     ///
     /// # Errors
     /// As [`run`].
-    fn from_outside(
+    fn fill_from_outside(
         &mut self,
         context: &mut VideoJobContext<'_>,
         segment: &[usize],
@@ -1618,7 +1642,7 @@ pub fn plane(hooks: &Hooks, ask: &PlaneAsk<'_>, _removal: &ObjectRemoval) -> Fou
     let Some(parts) = hooks.parts() else {
         return Found::Pending;
     };
-    let Some(id) = series_at(ask) else {
+    let Some(id) = series_at(ask, &model_key(&parts.ai)) else {
         return Found::Off;
     };
     let plane_id = planes::plane_id(id.key, ask.frame, &json!({ "fusion": ask.fusion }));
@@ -1650,10 +1674,16 @@ pub fn plane(hooks: &Hooks, ask: &PlaneAsk<'_>, _removal: &ObjectRemoval) -> Fou
 
 /// The series that the plane of `ask` is read of: of the node's settings as they are, the media's
 /// grid and the digest of what draws the hole now.
-fn series_at(ask: &PlaneAsk<'_>) -> Option<SeriesId> {
+fn series_at(ask: &PlaneAsk<'_>, inference: &Value) -> Option<SeriesId> {
     let holder = holder_of(ask.clip, ask.node, ask.fusion)?;
     let video = ask.media.facts.video.as_ref()?;
-    Some(series_of(ask.media, &holder, grid_of(video), ask.fusion))
+    Some(series_of(
+        ask.media,
+        &holder,
+        grid_of(video),
+        ask.fusion,
+        inference,
+    ))
 }
 
 /// The plane of the fill of a grade's node of `item` (see the module), its id `id`.

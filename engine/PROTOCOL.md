@@ -6376,7 +6376,7 @@ MI-GAN failing), `cancelled`, and `failed` (a frame cannot be drawn or the serie
 pixels about it) in pixels of the analysis, the size of the analysis, the colours of the patch in
 half floats with alpha 1 where the colour is known and 0 where nothing was found, and the hole.
 Its key holds the settings that decide the fill (but `blend` and `show_mask`), the size of the
-analysis, and a digest of what draws the hole (the node's key, windows, qualifier and Magic Mask
+analysis, the MI-GAN version, device class and installation state, and a digest of what draws the hole (the node's key, windows, qualifier and Magic Mask
 and the keys linked into it; of a composition, its nodes and links but the node itself): a change
 of those leaves the fill of the settings before, and the node draws nothing of it until Scene
 Analysis is run again.

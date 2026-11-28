@@ -106,7 +106,7 @@ fn a_target_is_a_node_of_a_clip_s_grade_or_of_its_composition() {
 #[test]
 fn the_series_of_a_job_is_of_its_clip_s_media_and_a_node_without_object_removal_has_none() {
     let project = project_with(ObjectRemoval::default(), |_| {});
-    let series = series_for(&project, &on_the_grade()).unwrap();
+    let series = series_for(&project, &on_the_grade(), &inference()).unwrap();
     assert_eq!(series.len(), 1);
     let (media, id) = &series[0];
     assert_eq!(media, "m1");
@@ -123,16 +123,16 @@ fn the_series_of_a_job_is_of_its_clip_s_media_and_a_node_without_object_removal_
         }
         plain
     };
-    let refused = series_for(&plain, &on_the_grade()).unwrap_err();
+    let refused = series_for(&plain, &on_the_grade(), &inference()).unwrap_err();
     assert_eq!(refused.code, crate::rpc::INVALID_PARAMS);
     let mut elsewhere = on_the_grade();
     elsewhere["target"]["node"] = json!("n9");
-    assert!(series_for(&project, &elsewhere).is_err());
+    assert!(series_for(&project, &elsewhere, &inference()).is_err());
     // A clip with a composition of its own: its grade's nodes have no plane.
     let mut composed = project_with(ObjectRemoval::default(), |_| {});
     composed.timelines[0].tracks[0].clips[0].fusion =
         Some(columbina_model::fusion::Composition::default());
-    assert!(series_for(&composed, &on_the_grade()).is_err());
+    assert!(series_for(&composed, &on_the_grade(), &inference()).is_err());
 }
 
 #[test]
@@ -142,7 +142,9 @@ fn the_key_of_the_series_changes_with_what_decides_the_fill_and_not_with_blend_o
             corrector.windows.push(window_at(pan));
             corrector.primaries.lift.r = lift.into();
         });
-        series_for(&project, &on_the_grade()).unwrap()[0].1.key
+        series_for(&project, &on_the_grade(), &inference()).unwrap()[0]
+            .1
+            .key
     };
     let first = key(ObjectRemoval::default(), 60.0, 0.0);
     // Drawn as it is: the same fill.
@@ -190,7 +192,7 @@ fn the_key_of_the_series_changes_with_what_decides_the_fill_and_not_with_blend_o
 fn the_frames_of_a_clip_are_its_source_frames_each_once_at_the_first_frame_that_shows_it() {
     let project = project_with(ObjectRemoval::default(), |_| {});
     let target = target_of(&on_the_grade()).unwrap();
-    let removing = removing_of(&project, &target).unwrap();
+    let removing = removing_of(&project, &target, &inference()).unwrap();
     let shown = shown_frames(&project, removing.timeline, removing.clip, removing.media);
     // Of the same rate as the timeline, from its first frame: frame n shows source frame n.
     assert_eq!(shown.len(), 100);
@@ -480,4 +482,29 @@ fn the_external_plate_is_laid_where_it_lies_and_not_beyond_it_nor_from_its_own_h
         }
     }
     assert!(found * 2 >= rect.len(), "{found} of {}", rect.len());
+}
+
+fn inference() -> Value {
+    json!({"model": MIGAN, "version": "1", "device": "cpu", "available": true})
+}
+
+#[test]
+fn a_fill_is_never_reused_across_model_versions_devices_or_installation_states() {
+    let project = project_with(ObjectRemoval::default(), |_| {});
+    let original = inference();
+    let key = |model: &Value| {
+        series_for(&project, &on_the_grade(), model).unwrap()[0]
+            .1
+            .key
+    };
+    let baseline = key(&original);
+    for (field, value) in [
+        ("version", json!("2")),
+        ("device", json!("gpu")),
+        ("available", json!(false)),
+    ] {
+        let mut changed = original.clone();
+        changed[field] = value;
+        assert_ne!(key(&changed), baseline, "{field}");
+    }
 }

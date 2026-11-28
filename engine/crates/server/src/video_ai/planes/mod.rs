@@ -109,9 +109,9 @@ pub fn plane(hooks: &Hooks, ask: &PlaneAsk<'_>) -> Found<Arc<Plane>> {
     planed(ask, &|made| asked(hooks, ask, made))
 }
 
-/// An absent manual matte or face is off, but a later tracking job can fill it without changing the
+/// An absent manual matte, face or removal fill is off, but a later analysis job can fill it without changing the
 /// project. Its preview stays out of the render cache and watches derived writes for a redraw.
-/// No tracking job is requested by this observation.
+/// No analysis job is requested by this observation.
 #[must_use]
 pub(crate) fn watch_off(ask: &PlaneAsk<'_>) -> bool {
     ask.wanted == Wanted::Preview
@@ -119,6 +119,7 @@ pub(crate) fn watch_off(ask: &PlaneAsk<'_>) -> bool {
         && match made_of(ask) {
             Some(Made::Mask(mask)) => !mask.objects.is_empty(),
             Some(Made::Face(face)) => face.face.is_some(),
+            Some(Made::Fill(_)) => true,
             _ => false,
         }
 }

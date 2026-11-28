@@ -2236,7 +2236,8 @@ Curve windows, or implement tracking.
 
 `target` is the normal grade target. Clip and pre/post-group targets require `clip`, the
 current clip in this timeline; a group target requires that clip's membership. A timeline
-target uses the canvas and may omit `clip`. `selected` is a local window id or null. The node
+target uses the canvas and may omit `clip`. The grade of a photo (`photo` or `layer`) names the
+photo in place of the timeline (Of a photo, below). `selected` is a local window id or null. The node
 must be an enabled, unlocked corrector in a complete grade. `tool` is `window`, `image_wipe`,
 or `none`. The answer is `{binding,sequence}`; binding ids increase within the engine and
 belong to the connection that bound them. Rebinding ends the previous capture. With visible
@@ -2244,6 +2245,36 @@ Window controls the native view takes the pointer for that connection, using the
 Hidden controls, outline off, and the other tools release Window pointer ownership. Image Wipe
 may then use the existing `view.pointer` route for its divider. Enabling a comparison alone
 does not change the selected tool or steal Window OSC.
+
+**Of a photo.** The windows of a photo's grade, of its current version (`{"level": "photo",
+"photo": "p1"}`) or of an adjustment layer of it (`{"level": "layer", "photo": "p1", "layer":
+"y30"}`), are drawn and edited on the photo while the timeline monitor shows it in place of its
+timeline (`viewer.photo`), as a clip's are on its frame. The selection names the photo and no
+timeline or clip:
+
+```json
+{"monitor":"timeline","revision":12,"photo":"p1",
+ "target":{"level":"photo","photo":"p1"},
+ "node":"n2","selected":"w1","visible":true,"outline":true,"tool":"window"}
+```
+
+It is refused `{"reason":"monitor"}` while the monitor shows another photo or its timeline,
+and `{"reason":"target"}` where it names a timeline too, or a photo that is not the one of its
+grade (and a selection of any other grade, one that names a photo). The photo monitor draws the
+controls over each picture of the photo shown as it is (not uncropped for the crop tool,
+compared, or tried a preset on, which show no controls), placed on the upright picture that the
+windows of its grade lie on (the picture as its media puts it upright), turned, flipped,
+straightened and cropped by the version's frame as its grade draws them, in the pixels of the
+picture that the view lays out (`viewer.photo`'s `scale`). `snapshot` of `view.pointer` on such
+a frame names `"photo"` in place of `"timeline"`, with `frame` 0. A photo has no frames and its
+grade no keys: `keys.clock` is `clip` and `keys.frame` 0, and its windows are not tracked. A
+down arms as on a frame of a timeline, but where a timeline freezes playback the photo monitor
+hands the view the photo's picture again, frozen for the capture; the capture goes on while the
+frames shown are of the same photo and version, its picture placed alike, and the original
+map, as for a clip (another map, another photo shown, or the photo framed anew by another client
+end it). A Highlight of another node hides the controls, as on a clip. `window.bind` takes the
+pointer of the timeline monitor, so a tool of the Photo page bound on the photo is let go then
+(Tools on photos: reason `pointer`).
 
 The worker receives immutable selections. It draws enabled Circular/Gradient outlines and handles evaluated at the
 actual displayed frame, after final scene selection, Highlight, comparison and Viewer LUT.
@@ -2272,7 +2303,8 @@ edit or create history. Hit priority is selected first, then the last supported 
 overlapping handles choose the nearest device centre, with stable local order breaking ties.
 
 Down returns immediately with `{binding,capture,sequence,phase:"arming",selected,event,
-revision,keys}`. The server then freezes playback at the **clicked timeline frame**, waits for
+revision,keys}`. The server then freezes playback at the **clicked timeline frame** (of a
+photo, the photo monitor presents the photo again: Of a photo, above), waits for
 the worker acknowledgment and a matching successful native presentation, and sends
 `window.state` with `phase:"armed"`. Worker acknowledgment or a queued texture alone cannot
 arm or write history. Arming is bounded to 15 seconds; failure sends `phase:"refused"` and
@@ -2389,13 +2421,14 @@ tool/target changes, project changes and `{binding}` to **`window.unbind`** rele
 `window.unbind` also clears the selection/overlay. Mouse-up stays paused; playback never
 automatically resumes. Ordinary transaction replies and rendered/exported project pixels are
 unchanged. Refusals use `-32001` with a narrow `data.reason` such as `binding`, `capture`,
-`event`, `map`, `hit`, `selection`, `target` or `stale_revision`; invalid parameter schemas are
+`event`, `map`, `hit`, `selection`, `target`, `monitor` or `stale_revision`; invalid parameter schemas are
 `-32602`. The desktop shares one native pointer owner with viewer navigation and Image Wipe.
 
 ### Linear and Polygon Window controls
 
 The same binding, native down evidence, arming/freeze, owned gesture, left-key, Esc and undo rules
-as Circular and Gradient apply. The worker draws enabled Linear and Polygon outlines through the
+as Circular and Gradient apply, and they are drawn and edited on a photo alike (Of a photo, in
+Circular and Gradient Window controls). The worker draws enabled Linear and Polygon outlines through the
 displayed (interpolated, clamped) local points, in their stored order; a self-intersecting outline
 is filled even-odd and never reordered. Only the selected window draws white handles and grey
 feather guides, exactly where its key becomes opaque inside and zero outside: the boundary of the
@@ -2456,8 +2489,9 @@ and off at keyframes (p. 3194).
 ### Curve Window controls
 
 The same binding, native down evidence, arming/freeze, owned gesture, left-key, Esc and undo rules
-as the other shapes apply. A new Curve is an empty open draft and shows no controls (RM20
-p. 3193); clicks in the viewer draw it.
+as the other shapes apply, on a photo too (Of a photo, in Circular and Gradient Window
+controls), whose Curves are drawn, edited and their points selected alike. A new Curve is an
+empty open draft and shows no controls (RM20 p. 3193); clicks in the viewer draw it.
 
 **Drawing.** The outline is the mask's own flattening of the displayed (interpolated, clamped)
 anchors and handles: each edge a cubic `[A, A+A.out, B+B.in, B]`, cut until straight to a quarter
@@ -3493,11 +3527,11 @@ media that a photo is of, plays as a live video, or starts a version from.
 | `photo_time` | a time before the year 1 or after 9999, or a clock more than 18 hours off UTC |
 | `photo_place` | a latitude or a longitude out of its range, an altitude more than 1000 km off the sea, or a number that is not finite |
 
-**What is not drawn yet.** The on-screen controls of the windows of a photo's grade are not
-drawn in the viewer: `window.bind` of a photo's grade is refused as `-32602` `{"reason":
-"photo_not_drawn"}`, as is the grade of a photo named where a frame of a timeline is drawn (a
+**What is not drawn yet.** The grade of a photo named where a frame of a timeline is drawn (a
 `frame` of `luts.preview`, a `timeline` and `frame` of `view.sample` or `scopes.statistics`, a
-node of a timeline's frame drawn off screen). Tracking a window of a photo is refused as
+node of a timeline's frame drawn off screen) is refused as `-32602` `{"reason":
+"photo_not_drawn"}`; the on-screen controls of the windows of a photo's grade are drawn on the
+photo shown (`window.bind`, Of a photo in Circular and Gradient Window controls). Tracking a window of a photo is refused as
 `untrackable` (it has no frames). The grade of an adjustment layer of a photo is refused alike,
 and where a node of it would be shown or measured (`viewer.highlight`, `viewer.preview`,
 `view.sample`, `scopes.statistics`) as `{"reason": "layer"}` (see Grades). `grade.export_lut`
@@ -3787,6 +3821,7 @@ main process calls it with a folder chosen in its dialog, as it calls `render.st
 | `name` | the pattern of the names of the files: text, and `{name}` (the name of the photo's own file, without its extension), `{photo}` (its id), `{version}` (the name of its current version), `{index}` (its place in `photos`, from 1, with as many figures as the last), `{title}` (its title), `{date}` (the day it was taken, `YYYY-MM-DD`: of the time given by hand, else of `DateTimeOriginal`, else nothing) | `{name}` |
 | `suffix` | text put after the name made, before its number and its extension: at most 64 characters, none of `<>:"/\\|?*` or a control | `""` |
 | `overwrite` | whether a file that is there is replaced | `false` |
+| `retouched_flag` | whether the XMP of each file says how its version was made, as the IPTC's digital source type (see Metadata, below): the export dialog's Mark as retouched | `false` |
 | `revision` | as that of `render.start`: refused as `stale_revision` where the project is at another | none |
 
 Unknown fields, formats, spaces and modes are refused (`-32602`). Before a job is made, the
@@ -3876,6 +3911,16 @@ its time as `DateTimeOriginal` (the clock of the place; UTC where its offset is 
 (version 2.3, degrees, minutes and thousandths of seconds, the altitude to a centimetre). The
 XMP, written where the photo has a title, a caption, keywords or a time, has `dc:title`,
 `dc:description`, `dc:subject`, `photoshop:DateCreated` and `xmp:CreatorTool`; it holds no GPS.
+With `retouched_flag`, it also says how the version exported was made, as the vocabulary of
+digital source types of the IPTC names it (`Iptc4xmpExt:DigitalSourceType`, of the namespace
+`http://iptc.org/std/Iptc4xmpExt/2008-02-29/`):
+`http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia` ("Edited
+using Generative AI") where the version is `generated` (Super Resolution made its picture) or
+shows a pixel layer that is `generated` (AI remove painted it), else
+`http://cv.iptc.org/newscodes/digitalsourcetype/humanEdits` where it shows any layer that is not
+the grade layer, else nothing (a version of no layers, or of the grade layer alone, is graded and
+framed, not retouched). The XMP is written then even where the photo was given nothing by hand;
+without `retouched_flag` it is as above, to the byte.
 
 **Names.** A file is named by `name`, made safe (each of `<>:"/\|?*` and the controls made `_`,
 white space at the ends and dots at the end taken away, a name of a device of Windows given a
@@ -4420,17 +4465,44 @@ carry neither.
 
 ### The agent's look at photos
 
-The agent sees a photo as the Photo page shows it, at its own pixels where it asks:
-`photo.look {"photo", "area"?: {"x", "y", "width", "height"}, "scale"?, "bits"?: 16 | 8, "version"?}`
-draws a part of the current version (or of the version `version`) as it is shown, `area` in pixels
-of the output (the whole where it is left out), at `scale` (1 with an area, else the whole fitted
-to 1024), at most 2048 × 2048, and answers it as a PNG of R'G'B' of 16 bits a channel (8 with
-`"bits": 8`), base64, with its `width` and `height`, the `area` and the `scale` drawn, and for
-each channel the least, the mean and the most of its values and the shares clipped to black and
-to white (`stats`). `photos.list {"album"?, "offset"?: 0, "limit"?: 100}` (at most 500) lists the
-albums of the project as a tree and its photos by pages, each with its file, its size, its
-rating, its flag and its label, its versions, how many layers it has, whether it was edited and
-whether it has a selection. Neither changes the project.
+The agent sees a photo as the Photo page shows it, at its own pixels where it asks
+(`crates/server/src/photo/look.rs`):
+
+```
+photo.look {"photo", "area"?: {"x", "y", "width", "height"}, "scale"?, "bits"?: 16 | 8, "version"?}
+  → {"photo", "version", "width", "height", "area": {"x", "y", "width", "height"}, "scale", "bits",
+     "png": "<base64>", "stats": {"min": [r, g, b], "mean": [r, g, b], "max": [r, g, b],
+                                   "clipped": {"shadows": [r, g, b], "highlights": [r, g, b]}}}
+```
+
+- The part is drawn apart from the monitors as a view shows it, through the output transform of
+  the project: of the current version, or of the version `version` (its place in `versions`, from
+  0) as it would be drawn were it current. Nothing of the project changes.
+- `area` is in whole pixels of the output, the photo as its version frames it (what a 1:1 view and
+  an export show); the whole photo where it is left out. One that reaches past the photo is cut to
+  it; one of no width or height, or with nothing on the photo, is refused (`-32602`,
+  `{"reason": "area"}`). The answer's `area` is the one drawn.
+- `scale` is pixels drawn to a pixel of the output, more than 0 and at most 8 (`scale`): 1 where
+  an area is asked, else the whole photo fitted to 1024 on its longer side, never made larger.
+  What is drawn is at most 2048 pixels on a side: a scale that would draw more is made smaller
+  until it fits, and the answer says the scale drawn. The pixels drawn are those that the area
+  covers at that scale, from the pixel that its left and top edges fall in to the one that its
+  right and bottom edges fall in: `width` and `height`.
+- The PNG is of R'G'B' with no alpha, of 16 bits a channel (big-endian, as a PNG holds them), or of
+  8 with `"bits": 8` (any other is `bits`): each value held to 0..1 and made the nearest code, in
+  the output space of the project, which the PNG does not name.
+- `stats` are of the values drawn, channel by channel, each held to 0..1: the least, the mean and
+  the most, to a millionth, and the shares of the pixels clipped, to black where a value is
+  written 0 at 16 bits and to white where it is written 65535.
+- A photo that is not there is refused (`missing`), as is a version that it does not have
+  (`version`); a picture that cannot be read is `-32002`, and one that the card cannot draw
+  `-32004` `{"reason": "draw"}`.
+
+`photos.list {"album"?, "offset"?: 0, "limit"?: 100}` (at most 500) lists the albums of the
+project as a tree and its photos by pages, each with its file, its size, its rating, its flag and
+its label, its versions, how many layers it has, whether it was edited and whether it has a
+selection. Neither changes the project. The agent's `photo_look` asks `photo.look` again where its
+PNG is larger than a model takes: at 8 bits, then at half the scale, six times at most.
 
 ## Inference
 
@@ -6759,9 +6831,9 @@ or a layer that is not an adjustment layer as `-32602` with the model's `out_of_
 data; the others refuse as the operations do (`-32001`). The monitor's Highlight and Live
 Preview, and `view.sample` and `scopes.statistics` at one of its nodes, which show and measure
 the grade of the version itself, refuse it (`-32602`, `{"reason": "layer"}`); tracking a window
-of its grade is `untrackable`, and `window.bind`, a `frame` of `luts.preview` and a node of a
-timeline's frame drawn off screen are `photo_not_drawn`, as for the grade of a photo (see Photos,
-Refusals).
+of its grade is `untrackable`, its windows are bound and drawn on the photo as a photo's are
+(`window.bind`), and a `frame` of `luts.preview` and a node of a timeline's frame drawn off
+screen are `photo_not_drawn`, as for the grade of a photo (see Photos, Refusals).
 
 A **group** is `{id, name, pre, post}` (`pre`/`post` are grades; `name` at most 100
 characters). A clip is in at most one group, named by its `group`; a group that a clip is in

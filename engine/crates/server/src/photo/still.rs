@@ -501,17 +501,6 @@ pub struct Wanted<'a> {
 }
 
 impl<'a> Wanted<'a> {
-    /// The picture of `media` whole, as its file says.
-    #[must_use]
-    pub fn whole(media: &'a Media) -> Wanted<'a> {
-        Wanted {
-            media,
-            raw: None,
-            level: 0,
-            draft: false,
-        }
-    }
-
     /// Any picture of `media` developed with `raw`: for its size, or to read its file. The one
     /// kept, or the least that is made.
     #[must_use]
@@ -575,16 +564,6 @@ impl Library {
         self.kept().pixels.clone()
     }
 
-    /// The picture of `media` as its file is now, whole and as its file says, and what its file
-    /// is ([`Library::picture`] of [`Wanted::whole`]).
-    ///
-    /// # Errors
-    /// Its file cannot be read or decoded (`-32002`).
-    pub fn still(&self, media: &Media) -> Result<(Arc<Still>, Stamp), Fault> {
-        self.picture(&Wanted::whole(media))
-            .map(|picture| (picture.still, picture.stamp))
-    }
-
     /// A picture of a photo as `wanted` asks, of its file as it is now: the one kept, or read
     /// now. This blocks while it is read and developed (seconds, for a picture of many
     /// megapixels developed whole); others that want a picture meanwhile are not held up by it,
@@ -617,7 +596,7 @@ impl Library {
             });
         }
         if !raw {
-            let still = self.decoded(media, key)?;
+            let still = self.decode(media, key)?;
             return Ok(Picture {
                 still,
                 stamp,
@@ -654,7 +633,7 @@ impl Library {
     }
 
     /// The picture of `key`, a file that is not camera raw, decoded whole and kept.
-    fn decoded(&self, media: &Media, key: Key) -> Result<Arc<Still>, Fault> {
+    fn decode(&self, media: &Media, key: Key) -> Result<Arc<Still>, Fault> {
         let decoded = photo::decode(&key.path).map_err(|error| unreadable(&media.path, &error))?;
         let alpha = decoded.pixels.channels.has_alpha();
         let (width, height) = (decoded.pixels.width, decoded.pixels.height);

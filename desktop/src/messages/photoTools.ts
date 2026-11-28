@@ -125,6 +125,40 @@ const entries = {
     '这张照片的图层中有些像素无法读取，这些像素显示为空。',
     'この写真のレイヤーの一部のピクセルを読み取れないため、空白で表示しています。',
   ],
+  // The options bar (what a brush paints into, the ratio of a marquee, the source of a healing brush or a clone stamp).
+  'Paint into': ['绘制到', '描画先'],
+  'Width': ['宽度', '幅'],
+  'Height': ['高度', '高さ'],
+  'Clear source': ['清除源', 'ソースをクリア'],
+  // The Select menu of the Photo page's bar, as Photoshop names its items.
+  'Select': ['选择', '選択範囲'],
+  'All': ['全部', 'すべてを選択'],
+  'Deselect': ['取消选择', '選択を解除'],
+  'Inverse': ['反选', '選択範囲を反転'],
+  'Modify': ['修改', '選択範囲を変更'],
+  'Expand': ['扩展', '拡張'],
+  'Contract': ['收缩', '縮小'],
+  'Color Range': ['色彩范围', '色域指定'],
+  'Load Selection from Layer': ['从图层载入选区', 'レイヤーから選択範囲を読み込む'],
+  'Transparency': ['透明度', '透明部分'],
+  'Layer via Copy': ['通过拷贝的图层', 'コピーしたレイヤー'],
+  'Layer via Cut': ['通过剪切的图层', 'カットしたレイヤー'],
+  'Copy Merged': ['合并拷贝', '結合部分をコピー'],
+  // The dialogs of Modify, each titled by what it does, with the pixels it is asked.
+  'Expand Selection': ['扩展选区', '選択範囲を拡張'],
+  'Contract Selection': ['收缩选区', '選択範囲を縮小'],
+  'Feather Selection': ['羽化选区', '選択範囲をぼかす'],
+  'Smooth Selection': ['平滑选区', '選択範囲を滑らかに'],
+  'Expand by': ['扩展量', '拡張量'],
+  'Contract by': ['收缩量', '縮小量'],
+  'Feather radius': ['羽化半径', 'ぼかしの半径'],
+  'Sample radius': ['取样半径', 'サンプル半径'],
+  'pixels': ['像素', 'ピクセル'],
+  // What the Color Range dialog says of its picker.
+  'Click or drag on the photo to take the colors to select.': [
+    '在照片上单击或拖动，取样要选择的颜色。',
+    '写真をクリックまたはドラッグして、選択する色を取得します。',
+  ],
 } as const;
 
 export type PhotoToolsText = keyof typeof entries;

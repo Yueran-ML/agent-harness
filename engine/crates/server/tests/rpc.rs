@@ -189,6 +189,7 @@ struct Engine {
     _unread: Option<ChildStderr>,
     /// What it writes to stdout after its first line.
     stdout: JoinHandle<String>,
+    _home: tempfile::TempDir,
 }
 
 /// What becomes of the stderr of an engine that is started.
@@ -225,10 +226,12 @@ async fn start_in(
     mode: Stderr,
     env: &[(&str, &std::ffi::OsStr)],
 ) -> Started {
+    let home = tempfile::tempdir().unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_columbina-engine"))
         .arg("--project")
         .arg(dir)
         .args(args)
+        .env("COLUMBINA_HOME", home.path())
         .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -299,6 +302,7 @@ async fn start_in(
         stderr,
         _unread: unread,
         stdout: rest,
+        _home: home,
     }))
 }
 
@@ -2838,8 +2842,7 @@ async fn the_view_is_the_desktops_and_its_params_are_checked() {
     }
 }
 
-/// A window of the test's own, hidden, that the engine's view is made in, as it is made in the
-/// desktop's: in another process.
+/// Windows handles of the tests: a parent window for the engine's view, and process lifetimes.
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod parent {
@@ -2859,6 +2862,47 @@ mod parent {
         RegisterClassExW, TranslateMessage, GWL_STYLE, MSG, WINDOW_EX_STYLE, WM_CLOSE, WNDCLASSEXW,
         WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
     };
+
+    pub struct Process(windows::Win32::Foundation::HANDLE);
+
+    impl Process {
+        pub fn open(pid: u32) -> Option<Self> {
+            use windows::Win32::Foundation::ERROR_INVALID_PARAMETER;
+            use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
+            // SAFETY: only synchronization access to the test's logged child PID is requested.
+            match unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
+                Ok(handle) => Some(Self(handle)),
+                Err(error)
+                    if error.code()
+                        == windows::core::HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) =>
+                {
+                    None
+                }
+                Err(error) => panic!("cannot open test process {pid}: {error}"),
+            }
+        }
+
+        pub fn running(&self) -> bool {
+            use windows::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+            use windows::Win32::System::Threading::WaitForSingleObject;
+            // SAFETY: this live handle is owned here until Drop, and the zero wait never blocks.
+            match unsafe { WaitForSingleObject(self.0, 0) } {
+                WAIT_TIMEOUT => true,
+                WAIT_OBJECT_0 => false,
+                _ => panic!(
+                    "cannot query test process: {}",
+                    windows::core::Error::from_thread()
+                ),
+            }
+        }
+    }
+
+    impl Drop for Process {
+        fn drop(&mut self) {
+            // SAFETY: the handle was opened here and is closed exactly once.
+            let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
+        }
+    }
 
     pub struct Parent {
         pub hwnd: isize,
@@ -5467,13 +5511,6 @@ async fn the_ffmpeg_of_an_engine_that_is_killed_ends_with_it() {
     else {
         return;
     };
-    let running = |pid: u64| {
-        let output = std::process::Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
-            .output()
-            .unwrap();
-        String::from_utf8_lossy(&output.stdout).contains(&format!("\"{pid}\""))
-    };
     // The ffmpeg that makes the proxy, once it has made a frame. Others may have been started
     // before it and have failed at once: those of NVENC, where there is no card of NVIDIA (as on
     // the CI), whose pids are logged first.
@@ -5485,11 +5522,13 @@ async fn the_ffmpeg_of_an_engine_that_is_killed_ends_with_it() {
         })
         .await;
     let deadline = Instant::now() + WAIT;
-    let pid = loop {
+    let (pid, process) = loop {
         if let Some(started) = logged(&engine, "proxy_encoding").pop() {
-            let pid = started["pid"].as_u64().unwrap();
-            if running(pid) {
-                break pid;
+            let pid = u32::try_from(started["pid"].as_u64().unwrap()).unwrap();
+            if let Some(process) = parent::Process::open(pid) {
+                if process.running() {
+                    break (pid, process);
+                }
             }
         }
         assert!(
@@ -5503,7 +5542,7 @@ async fn the_ffmpeg_of_an_engine_that_is_killed_ends_with_it() {
     engine.child.start_kill().unwrap();
     let _ = engine.child.wait().await;
     let deadline = Instant::now() + Duration::from_secs(5);
-    while running(pid) {
+    while process.running() {
         assert!(
             Instant::now() < deadline,
             "ffmpeg {pid} goes on: {:?}",

@@ -4461,6 +4461,111 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
 | `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
 
+### Text-based editing
+
+| method | params | result |
+|---|---|---|
+| `timeline.transcript` | `{"timeline": "t1", "tracks"?: ["A1"], "from"?: 0, "to"?: 250}` | `{"revision": n, "words": [{"clip", "track", "media", "word", "from", "to", "text", "joined"?: true, "silence"?: true, "deleted"?: true, "speaker"?}, ...], "pending": ["c4", ...]}` |
+| `timeline.text_edit` | `{"timeline": "t1", "words": [{"clip": "c2", "first": 3, "last": 5}, ...], "action": "delete", "tracks"?: ["V1", "A1"], "revision"?: n}` | `{"revision": n, "removed": frames}` |
+
+`timeline.transcript` gives the words that a timeline plays, at its frames: of each clip that is
+on of its tracks of sound that are on (or of the tracks named, of any kind but subtitles), the
+words of the transcript of its media whose middle the clip shows, each `from` the first frame
+whose place in the media lies within the word `to` the frame after the last, along the clip's
+speed, its direction and its speed points (a word that no frame shows has `to` equal to `from`);
+in the order of the timeline, by `from`, then by the place of the track. Given `from` or `to`,
+only the words whose frames meet `[from, to)`. `word` is the place of the word among the words of
+the media's transcript, as `timeline.text_edit` names it. A clip whose media has no transcript of
+the file that it is now (none, or one whose `of` is not the media's identity) is `pending`
+("Transcription Pending"), in the order of its track and its start.
+
+`timeline.text_edit` takes the words named out of the timeline (Delete; Cut is this, the page
+keeping its copy): of each clip, the words `first` to `last` of its media's transcript. A run of
+the words chosen of one clip, with the words struck out of the transcript between two chosen, is
+cut from the end of the word that stays before it, 120 ms more (to the nearest frame), to the
+start of the word that stays after it, 120 ms less, never into those words; a run at the start
+of the clip's words is cut from its first word, and one at their end to the end of its last; a
+silence chosen between two words that stay keeps 120 ms beside each, and a silence that stays is
+left whole. The ranges are merged, and two of them less than 300 ms apart with no word that stays
+between them are joined. Each range is cut by a `ripple_delete_range`, the last first: of the
+tracks named and of each track that is not locked with a clip in the range linked to a clip of
+theirs there, or of every track that is not locked where none are named; one step of the asker.
+`removed` is the frames taken out; where nothing is cut, no step is made and `revision` is the
+project's.
+
+| refused | when |
+|---|---|
+| `-32602` `missing` (`timeline` or `clip`) | the timeline, or a clip named, is not there |
+| `-32602` `no_transcript` (`clip`) | the media of a clip named has no transcript of its file |
+| `-32602` `out_of_range` (`"what": "words"`, `clip`) | a word named is not one of that transcript |
+| `-32602` `words` | `timeline.text_edit` names no word |
+| `-32602` `range` | `from` is not before `to` |
+| `-32001` `stale_revision` | `revision` is given and the project is at another |
+| `-32001` `stale` | the project changed while the cut was worked out: nothing is applied |
+
+**The jobs of speech** (`video.job`, see Video jobs). `intelliscript`, `remove_silence` and
+`checkerboard` work their changes out on the project as they read it, applying them one after
+another with the model's own operations and edits as a transaction applies them, so that a
+change that names a clip or a track that an earlier one made names the one that the commit makes;
+the commit, one step, is applied only where the project is still the one they read, else the job
+fails `stale` and nothing is applied.
+
+- `intelliscript {media: [ids], script, name?}` → `{timeline}`. The script, plain text of at most
+  2^20 bytes, is cut into sentences at `.`, `!`, `?`, `。`, `！` and `？` (a run of them and the
+  closing quotes after them stay with their sentence; a full stop between two digits is a decimal
+  point) and at blank lines. Text is matched by its units: in lower case, full-width forms folded,
+  punctuation taken away, Han and kana by character and other scripts by word. A media named that
+  has sound and no transcript of its file is transcribed first, its transcript committed with the
+  timeline; media without sound are passed over. Each sentence is aligned with each transcript
+  (Smith–Waterman on units: match 2, mismatch −1, gap −1); a take scores the mean of the share of
+  the best that the sentence could score and of the Jaccard index of the units of the two, and is
+  a take where it scores 0.3 or more. The best take of each sentence is laid by an `overwrite` on
+  V1, its sound on A1 and linked to it, one after another in the order of the script, from 120 ms
+  before its first word to 120 ms after its last, no further than the words beside it; each other
+  take that scores half the best or more is laid at the same frame on V2 and A2, or V3 and A3 …,
+  the first pair free there, each pair off and added when none is. The new timeline is of the
+  rate and the size of the first media with a moving picture (turned as it is, made even), else
+  of 24 frames a second and 1920 × 1080, named `name` or `IntelliScript`.
+- `remove_silence {timeline, clips?, tracks?, from?, to?, by, threshold_db?, pre_head_ms?,
+  post_tail_ms?, minimum_ms?, fades?, ripple?}` → `{removed}`. The clips named (a clip of picture
+  stands for the clips of sound linked to it), or the clips that are on of the tracks of sound
+  named (those that are on where none are) within `from..to`, not both; the clips of sound of one
+  group of linked clips are decided on together. By `level`, a clip sounds where a block of 10 ms
+  of its media's sound, mixed to mono at 16 kHz, has an RMS of `threshold_db` (−40 dBFS) or more,
+  the clip's own gain added where it is one number; by `speech`, within Silero's segments of its
+  media's VAD series at their defaults (the series made where it is missing), or, where Silero is
+  not installed, within the words of its media's transcript. A frame is silent where its place in
+  the media is; a run of silent frames that lasts `minimum_ms` (500) or more is cut but for
+  `post_tail_ms` (100) after the sound before it and `pre_head_ms` (100) before the sound after
+  it, each made frames and rounded up; a frame is cut where every clip of the group that has it
+  is silent there. Each range is cut out of the group by a `blade` at each of its ends, of the
+  tracks on which a clip of the group lies across it (the clips linked to those cut with them),
+  and a `remove_clip` of every piece of the group within it, leaving a gap; with `ripple`, the
+  ranges where every clip decided on that has them is silent are taken out of every track that is
+  not locked by `ripple_delete_range`, the last first. With `fades` (on), each piece of sound left
+  fades in over the frames of `pre_head_ms` where a cut made its start, and out over those of
+  `post_tail_ms` where one made its end (`set_clip`), no fade longer than the piece; the clip's
+  own ends keep their fades. `removed` is the frames cut. A range or a fade that the project
+  would refuse is left out with what goes with it.
+- `checkerboard {timeline, clips}` or `{timeline, track, from, to}` → `{tracks}`. The clips of
+  sound named that are on (a clip of picture stands for the clips of sound linked to it), each
+  whole, or the clips that are on of the track of sound within `from..to`, each within those
+  frames. Their media without a transcript of their file are transcribed, and the transcripts
+  without speakers are given them (the voices that one media leaves going on to the next), the
+  transcripts, the project's speakers and its voices committed with the rest. A clip is said in
+  turns of its speakers' words, two turns parted in the middle of the pause between them; each
+  speaker heard gets a new track of sound after the last, of the format of the first clip's
+  track, named by the speaker (`Speaker N` by its place where it has no name), and on it, by
+  `insert_clip`, a copy of each clip cut to each of the speaker's parts as the blade cuts it,
+  with all its settings, at the same frames, linked to nothing. The clips split are turned off
+  (`set_clip` of `enabled: false`) and are otherwise left as they were. `tracks` are the tracks
+  made, in the order of the project's speakers.
+
+A job of speech fails with `job_fields` (fields that the kind does not take or out of their
+bounds), `no_timeline`, `no_clip`, `no_track`, `no_media`, `locked` (a clip or a track named on a
+locked track), `no_speech` (no clip, or no media, with sound), `stale`, `refused` (a change that
+the project refused), and what a transcription fails with (`model` among them).
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the

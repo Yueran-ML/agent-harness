@@ -36,7 +36,7 @@ from columbina.llm import Picture
 from columbina.tools import Tool, ToolFailure, ToolRun
 from columbina.video import edits, grading, look
 from columbina.video.editing import receipt
-from columbina.video.engine import Applied, Engine, EngineError
+from columbina.video.engine import Applied, Engine, EngineError, RenderJob
 
 if TYPE_CHECKING:
     from columbina.video import Videos
@@ -490,8 +490,11 @@ def _of_kind(look: Mapping[str, Any], kind: str) -> dict[str, Any] | None:
 
 
 def _media_of(project: Mapping[str, Any], id: object) -> dict[str, Any]:
-    return next(
-        (one for one in map(_object, _items(project.get("media"))) if one.get("id") == id), {}
+    return _object(
+        next(
+            (one for one in map(_object, _items(project.get("media"))) if one.get("id") == id),
+            None,
+        )
     )
 
 
@@ -1309,10 +1312,8 @@ def _in_force(look: Mapping[str, Any], face: str) -> dict[str, Any]:
         kind = content.get("kind")
         if kind not in ("beauty", "reshape") or layer.get("visible") is False:
             continue
-        entry = next(
-            (one for one in map(_object, _items(content.get("faces"))) if one.get("face") == face),
-            {},
-        )
+        faces = map(_object, _items(content.get("faces")))
+        entry = _object(next((one for one in faces if one.get("face") == face), None))
         if entry.get("off"):
             continue
         if kind == "beauty":
@@ -1524,7 +1525,7 @@ async def _exported(
     (job,) = await engine.queue_renders([{"kind": "photos", "settings": settings}])
     run = await engine.start_render_queue([job.id])
     told: dict[str, Any] = {"job": job.id, "folder": str(folder)}
-    ended: list[Any] = []
+    ended: list[RenderJob] = []
     try:
         if args.wait_seconds > 0:
             async with asyncio.timeout(args.wait_seconds):

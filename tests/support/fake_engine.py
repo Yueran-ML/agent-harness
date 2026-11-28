@@ -1924,7 +1924,7 @@ class Fake:
             "asking": asking,
             "photo": photo["id"],
             "kind": kind,
-            "job": copy.deepcopy(job),
+            "job": copy.deepcopy(cast("dict[str, Any]", job)),
             "name": params.get("name"),
         }
         asyncio.get_running_loop().call_later(0.01, self._photo_job_went, made, 0)

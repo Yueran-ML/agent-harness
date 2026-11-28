@@ -315,13 +315,14 @@ async def test_the_sliders_and_the_effects_of_a_photo_are_set_in_one_step(
     result(await desk.call("photo_adjust", photo="p1", effects={"grain": None}))
     assert fake.transactions[-1] == [{"op": "set_photo_effects", "photo": "p1", "effects": None}]
     sent = len(fake.transactions)
-    for asked, said in [
+    cases: list[tuple[dict[str, Any], str]] = [
         ({}, "give basic"),
         ({"basic": {"sharpness": 10}}, "not a slider of the Photo tab"),
         ({"effects": {"bloom": {}}}, "no group of effects"),
         ({"effects": {"grain": {"colour": 1}}}, "is not of grain"),
         ({"layer": "y3", "effects": {"grain": None}}, "layer is of basic"),
-    ]:
+    ]
+    for asked, said in cases:
         refused = await desk.call("photo_adjust", photo="p1", **asked)
         assert refused.error is not None, asked
         assert said in refused.text, (asked, refused.text)

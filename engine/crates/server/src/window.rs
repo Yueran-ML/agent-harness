@@ -4,7 +4,7 @@ use std::sync::Arc;
 use columbina_compose::grade::curve;
 use columbina_model::grade::{
     window::{bounds, topology::TopologyError, MOST_POLYGON_POINTS},
-    Bounds, Corrector, NodeKind, Param, Target, Window, WindowBezierPoint, WindowPoint,
+    Bounds, Corrector, Grade, NodeKind, Param, Target, Window, WindowBezierPoint, WindowPoint,
     WindowShape,
 };
 use columbina_model::{Project, Timeline};
@@ -15,7 +15,7 @@ use columbina_view::window_overlay::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::presentation::FrameSnapshot;
+use crate::presentation::{FrameSnapshot, PhotoShown};
 use crate::rpc::{self, Fault};
 use crate::view::Monitor;
 
@@ -24,7 +24,14 @@ use crate::view::Monitor;
 pub struct Selection {
     pub monitor: Monitor,
     pub revision: u64,
+    /// The timeline whose frame the controls are drawn on; empty, and left out, of a photo's.
+    #[serde(default)]
     pub timeline: String,
+    /// Of the grade of a photo (`Target::Photo`, or `Target::Layer` of an adjustment layer of
+    /// it): the photo, which the timeline monitor shows in place of its timeline; none of any
+    /// other grade.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub photo: Option<String>,
     pub target: Target,
     pub clip: Option<String>,
     pub node: String,
@@ -132,7 +139,56 @@ impl Selection {
             .map(|t| &**t)
     }
 
+    /// The photo whose grade the target is, of its current version or of an adjustment layer of
+    /// it; none of the grade of a timeline, a clip or a group.
+    #[must_use]
+    pub fn photo_target(&self) -> Option<&str> {
+        match &self.target {
+            Target::Photo { photo } | Target::Layer { photo, .. } => Some(photo.as_str()),
+            _ => None,
+        }
+    }
+
+    /// The grade of a photo that the target names, of the photo that the selection names: that
+    /// of its current version, or of an adjustment layer of it (`layers::adjust_grade`).
+    fn photo_grade<'a>(&self, project: &'a Project) -> Option<&'a Grade> {
+        let named = self.photo.as_deref()?;
+        match &self.target {
+            Target::Photo { photo } if photo == named => project
+                .photos
+                .iter()
+                .find(|found| found.id == *photo)?
+                .current()
+                .map(|look| &look.grade),
+            Target::Layer { photo, layer } if photo == named => {
+                columbina_model::layers::adjust_grade(project, photo, layer).ok()
+            }
+            _ => None,
+        }
+    }
+
     pub fn corrector<'a>(&self, project: &'a Project) -> Option<&'a Corrector> {
+        let grade = if self.photo_target().is_some() {
+            self.photo_grade(project)?
+        } else {
+            self.clip_grade(project)?
+        };
+        if !grade.is_complete() {
+            return None;
+        }
+        let node = grade.node(&self.node)?;
+        if !node.enabled || node.locked {
+            return None;
+        }
+        match &node.kind {
+            NodeKind::Corrector(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// The grade of the timeline, the clip or the group that the target names, on the timeline
+    /// that the selection names.
+    fn clip_grade<'a>(&self, project: &'a Project) -> Option<&'a Grade> {
         let timeline = self.timeline(project)?;
         let clip = self.clip.as_ref().and_then(|id| {
             timeline
@@ -159,30 +215,35 @@ impl Selection {
             }
             _ => return None,
         };
-        if !grade.is_complete() {
-            return None;
-        }
-        let node = grade.node(&self.node)?;
-        if !node.enabled || node.locked {
-            return None;
-        }
-        match &node.kind {
-            NodeKind::Corrector(c) => Some(c),
-            _ => None,
-        }
+        Some(grade)
     }
 
-    pub fn validate(&self, project: &Project, revision: u64) -> Result<(), Fault> {
+    /// Whether the selection is one that can be drawn and edited: of the timeline monitor, of
+    /// the revision `revision` of `project`, of an enabled, unlocked corrector of a complete
+    /// grade. A selection of the grade of a photo names the photo and no timeline, and is drawn
+    /// while the timeline monitor shows that photo in place of its timeline: `shown`, the photo
+    /// that it shows, if it shows one.
+    ///
+    /// # Errors
+    /// `refused` with the reason `monitor`, `stale_revision`, `target` or `window`.
+    pub fn validate(
+        &self,
+        project: &Project,
+        revision: u64,
+        shown: Option<&str>,
+    ) -> Result<(), Fault> {
         if self.monitor != Monitor::Timeline {
             return Err(refused("monitor"));
         }
         if self.revision != revision {
             return Err(refused("stale_revision"));
         }
-        // The controls of the windows of a photo's grade, and of the grade of an adjustment layer
-        // of it, are not drawn yet.
-        if matches!(self.target, Target::Photo { .. } | Target::Layer { .. }) {
-            return Err(Fault::photo_not_drawn());
+        let photo = self.photo_target();
+        if self.photo.as_deref() != photo || (photo.is_some() && !self.timeline.is_empty()) {
+            return Err(refused("target"));
+        }
+        if photo.is_some() && shown != photo {
+            return Err(refused("monitor"));
         }
         let c = self.corrector(project).ok_or_else(|| refused("target"))?;
         if self
@@ -197,8 +258,14 @@ impl Selection {
 
     /// Coordinates and clock of the actual retained target layer, after Highlight. None of a
     /// frame of the Fusion view, whose one layer is fitted and not where the timeline puts it.
+    /// Of a frame of a photo, the upright picture of the photo placed on its grid; a photo has
+    /// no frames, so its windows are read at the first.
     pub fn placement(&self, frame: &FrameSnapshot) -> Option<(Affine, (u32, u32), i64)> {
-        if frame.fusion
+        if let Some(shown) = &frame.photo {
+            return self.photo_placement(frame, shown);
+        }
+        if self.photo.is_some()
+            || frame.fusion
             || !frame.editable()
             || frame.revision != self.revision
             || frame.project.timelines[frame.timeline].id != self.timeline
@@ -243,6 +310,40 @@ impl Selection {
             },
             layer.shown_size,
             layer.origin.key_frame,
+        ))
+    }
+
+    /// Of a frame of a photo: its upright picture, on which the windows of its grade lie, placed
+    /// on the grid that the view lays out, where the frame shows the photo that the selection
+    /// names as the selection's revision has it.
+    fn photo_placement(
+        &self,
+        frame: &FrameSnapshot,
+        shown: &PhotoShown,
+    ) -> Option<(Affine, (u32, u32), i64)> {
+        if self.photo.as_deref() != Some(shown.photo.as_str())
+            || !frame.editable()
+            || frame.revision != self.revision
+            || frame
+                .highlight
+                .as_ref()
+                .is_some_and(|h| h.grade != self.target || h.node != self.node)
+        {
+            return None;
+        }
+        self.corrector(&frame.project)?;
+        let [xx, xy, yx, yy, tx, ty] = shown.upright_to_grid;
+        Some((
+            Affine {
+                xx,
+                xy,
+                yx,
+                yy,
+                tx,
+                ty,
+            },
+            shown.upright,
+            0,
         ))
     }
 
@@ -1092,6 +1193,9 @@ impl Movement {
             .clamp(bounds::SIZE.low, bounds::SIZE.high);
         let clock = if matches!(selection.target, Target::Timeline { .. }) {
             "timeline"
+        } else if selection.photo_target().is_some() {
+            // A photo has no frames: its grade is read as a clip's is at its first.
+            "clip"
         } else {
             let timeline = selection.timeline(&frame.project)?;
             let clip = timeline
@@ -1423,7 +1527,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_windows_of_the_grade_of_a_photo_or_of_an_adjustment_layer_of_one_are_not_drawn_yet() {
+    fn the_windows_of_the_grade_of_a_photo_or_of_an_adjustment_layer_of_one_are_taken_by_the_photo_alone_while_the_monitor_shows_it(
+    ) {
+        let project = Project::sample();
         for target in [
             Target::Photo { photo: "p1".into() },
             Target::Layer {
@@ -1434,7 +1540,8 @@ mod tests {
             let selection = Selection {
                 monitor: Monitor::Timeline,
                 revision: 0,
-                timeline: "t1".into(),
+                timeline: String::new(),
+                photo: Some("p1".into()),
                 target,
                 clip: None,
                 node: "n1".into(),
@@ -1446,8 +1553,22 @@ mod tests {
                 chosen: None,
                 band: None,
             };
-            let refused = selection.validate(&Project::sample(), 0).unwrap_err();
-            assert_eq!(refused, Fault::photo_not_drawn());
+            for shown in [None, Some("p2")] {
+                let fault = selection.validate(&project, 0, shown).unwrap_err();
+                assert_eq!(fault, refused("monitor"));
+            }
+            let on_a_timeline = Selection {
+                timeline: "t1".into(),
+                ..selection.clone()
+            };
+            let fault = on_a_timeline.validate(&project, 0, Some("p1")).unwrap_err();
+            assert_eq!(fault, refused("target"));
+            let unnamed = Selection {
+                photo: None,
+                ..selection
+            };
+            let fault = unnamed.validate(&project, 0, Some("p1")).unwrap_err();
+            assert_eq!(fault, refused("target"));
         }
     }
 }

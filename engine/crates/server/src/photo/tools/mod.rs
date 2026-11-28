@@ -16,8 +16,8 @@
 //! The shared parts every painting and retouching tool uses: the brush engine ([`stroke`]), the
 //! layers they paint into ([`target`]), the ops they build ([`ops`]), what retouching samples
 //! ([`sample`]), and the marks the view draws ([`marks`]). The brush and the eraser are
-//! [`brush`]; the tools of wave 3 are in their own modules, each with a `make` of the shape of
-//! [`make`], refused (`not_yet`) until they are written.
+//! [`brush`]; the other tools are in their own modules, each with a `make` of the shape of
+//! [`make`].
 
 pub mod ai_select;
 pub mod blemish;
@@ -246,12 +246,6 @@ impl ToolRefusal {
         }
     }
 
-    /// The refusal of a tool of `kind` that is not written yet (`not_yet`).
-    #[must_use]
-    pub fn not_yet(kind: &str) -> ToolRefusal {
-        ToolRefusal::new("not_yet", format!("the {kind} tool is not there yet"))
-    }
-
     /// The refusal of a stroke whose version or target layer changed while it went on
     /// (`stale`).
     #[must_use]
@@ -305,8 +299,8 @@ pub trait Tool: Send {
 /// The tool of a spec (one arm per kind of spec §7.7, each calling `<module>::make`).
 ///
 /// # Errors
-/// There is no such kind (`kind`), the kind is not written yet (`not_yet`), or its module
-/// refuses the spec on this look (its layer, its options).
+/// There is no such kind (`kind`), or its module refuses the spec on this look (its layer, its
+/// options).
 pub fn make(spec: &ToolSpec, context: &mut ToolContext<'_>) -> Result<Box<dyn Tool>, ToolRefusal> {
     match spec.kind.as_str() {
         "brush" | "eraser" => brush::make(spec, context),

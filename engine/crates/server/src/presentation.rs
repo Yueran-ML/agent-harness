@@ -37,6 +37,30 @@ pub struct LayerSnapshot {
     pub editable: bool,
 }
 
+/// What a frame of a photo shows of it, where the photo monitor presents a photo in place of a
+/// frame of the timeline (`crate::photo::monitor`): the photo, and where the windows of its grade
+/// lie on the picture that the view lays out and the pointer is in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PhotoShown {
+    /// The photo, and the place of its current version that is drawn.
+    pub photo: String,
+    pub version: usize,
+    /// The size of the picture that the view lays out and the pointer is in: the grid of the
+    /// photo at the scale that it is shown at (`crate::photo::geometry::grid`).
+    pub grid: (u32, u32),
+    /// The size of the upright picture that the windows of its grade are placed on: the picture
+    /// as its media puts it upright, before its frame turns it.
+    pub upright: (u32, u32),
+    /// From normalised coordinates of the upright picture (0 to 1 across and down) to pixels of
+    /// the grid, through the turns, flips, straightening and crop of its frame and the scale it is
+    /// shown at: `[xx, xy, yx, yy, tx, ty]` as `LayerSnapshot::picture_to_canvas` has them
+    /// (`x' = xx·x + xy·y + tx`, `y' = yx·x + yy·y + ty`).
+    pub upright_to_grid: [f64; 6],
+    /// The rectangle of the grid that the picture handed to the view holds: its left, top, width
+    /// and height (`columbina_view::Region::rect`).
+    pub area: [f64; 4],
+}
+
 /// A scene together with the model version it was built from. The colour readiness and
 /// comparison are frozen after composition and Viewer LUT, before this frame is submitted.
 #[derive(Clone)]
@@ -57,6 +81,11 @@ pub struct FrameSnapshot {
     /// the composition of a clip, fitted, in place of the frame of the timeline. Its layers
     /// are not where the timeline puts them, and no window of a grade is drawn or edited on it.
     pub fusion: bool,
+    /// Of a frame of a photo that the photo monitor presents in place of the timeline's, what it
+    /// shows of the photo; none of a frame of the timeline. A frame of a photo names no timeline
+    /// (its `timeline` and `timeline_frame` are 0 and never read: its project may have no
+    /// timeline), and has no layers.
+    pub photo: Option<PhotoShown>,
 }
 
 impl FrameSnapshot {
@@ -67,18 +96,23 @@ impl FrameSnapshot {
     }
 
     /// Only the small public description travels with a pointer. Source Identity and the
-    /// Project (including its local paths) stay inside this process.
+    /// Project (including its local paths) stay inside this process. A frame of a photo names
+    /// the photo in place of a timeline.
     pub fn written(&self) -> Value {
-        json!({
+        let mut written = json!({
             "revision": self.revision,
-            "timeline": self.project.timelines[self.timeline].id,
             "frame": self.timeline_frame,
             "canvas": self.canvas,
             "ready": self.ready,
             "editable": self.editable(),
             "comparison": self.comparison["mode"],
             "window": self.selection.as_ref().zip(self.overlay.as_ref()).map(|(s,_)| json!({"binding":s.binding,"selected":s.selected,"points":s.points()})),
-        })
+        });
+        match &self.photo {
+            Some(shown) => written["photo"] = json!(shown.photo),
+            None => written["timeline"] = json!(self.project.timelines[self.timeline].id),
+        }
+        written
     }
 }
 
@@ -678,6 +712,7 @@ mod tests {
             frozen: 0,
             highlight: None,
             fusion: false,
+            photo: None,
         })
     }
     fn shown(serial: u64, tag: u64) -> Presentation {
@@ -737,6 +772,36 @@ mod tests {
             39
         );
         assert!(old_weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn a_frame_of_a_photo_names_the_photo_and_no_timeline_of_a_project_that_has_none() {
+        // The project has no timeline: a frame of a photo must not look one up.
+        let frame = FrameSnapshot {
+            canvas: (300, 200),
+            photo: Some(PhotoShown {
+                photo: "p1".into(),
+                version: 1,
+                grid: (300, 200),
+                upright: (300, 200),
+                upright_to_grid: [300.0, 0.0, 0.0, 200.0, 0.0, 0.0],
+                area: [0.0, 0.0, 300.0, 200.0],
+            }),
+            ..(*snapshot(project(), 6)).clone()
+        };
+        let written = frame.written();
+        assert_eq!(written["photo"], "p1");
+        assert_eq!(written.get("timeline"), None);
+        assert_eq!(written["revision"], 6);
+        assert_eq!(written["canvas"], json!([300, 200]));
+        assert_eq!(written["editable"], true);
+        assert_eq!(written["window"], Value::Null);
+        // A frame of the timeline names its timeline, and no photo.
+        let mut timeline = Project::sample();
+        timeline.timelines[0].id = "t7".into();
+        let written = snapshot(Arc::new(timeline), 2).written();
+        assert_eq!(written["timeline"], "t7");
+        assert_eq!(written.get("photo"), None);
     }
 
     #[test]

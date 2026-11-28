@@ -18,6 +18,8 @@
 //! - [`grade`]: a grade of the Color page at a frame, made into an operation of a [`Stage`].
 //! - [`neighbourhood`]: the filters of the pixels about each one that operations of colour read
 //!   (Midtone Detail; blur and sharpen), on the processor as the card takes them.
+//! - [`plane`]: the bitmaps made on the processor that operations of colour read (the planes of
+//!   grades: Magic Mask's mattes, depth maps and the other maps of effects).
 //! - [`sample`]: a few pixels of a frame read back as they are, for a picker of colour.
 //! - [`ocio`]: the transforms of colour management (`OpenColorIO`) as operations of a stage.
 //! - [`tone`]: the tone mappings of colour management (its DRTs), and the matrices and limits
@@ -30,6 +32,7 @@ pub mod color;
 mod compose;
 pub mod flow;
 pub mod fusion;
+mod fusion_ai;
 pub mod geometry;
 mod gpu;
 pub mod grade;
@@ -43,6 +46,7 @@ pub mod ocio;
 pub mod overlay;
 pub mod photo_effects;
 mod pipelines;
+pub mod plane;
 pub mod poisson;
 mod ready;
 pub mod sample;

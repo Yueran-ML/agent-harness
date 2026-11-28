@@ -86,10 +86,13 @@
 //! is filtered.
 
 use std::fmt::Write as _;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use columbina_media::{ColorFacts, NativePicture};
 pub use columbina_media::{ColorRange, YuvMatrix};
+
+use crate::plane::Plane;
 
 /// How the planes of a picture are made R'G'B': its matrix, and the range of its codes (one
 /// that is not said is taken as limited, the range of video).
@@ -219,15 +222,25 @@ pub struct Neighbourhood {
 /// - `param($P + k)` is the `k`th of the operation's `params` (a `vec4<f32>`);
 /// - `$T0`, `$T1`, … are its `textures`, and `$S` a linear sampler that clamps to the edges;
 /// - `$N0`, `$N1`, … are its `neighbourhoods`, each a `vec3<f32>`: the colour filtered, at the
-///   pixel.
+///   pixel;
+/// - `$U0`, `$U1`, … are its `planes` (video spec §11.1), each a `texture_2d<f32>` sampled with
+///   `$S`, bound after the textures; the compositor puts each on the card by its id.
 ///
 /// `library` is WGSL put once before every operation, for functions that the bodies call: the
 /// same library, by its text, is put once however many operations name it. Names in it are to
 /// be of the operation's kind (`lut_tetrahedral`), so as not to meet others.
 ///
-/// The text of `body` and `library`, the kinds of `textures`, and how many `neighbourhoods` there
-/// are and their bodies make the shader: keep them the same from frame to frame, and change only
-/// `params`, the textures themselves, and the filters.
+/// The text of `body` and `library`, the kinds of `textures`, how many `planes` there are, and
+/// how many `neighbourhoods` there are and their bodies make the shader: keep them the same from
+/// frame to frame, and change only `params`, the textures and planes themselves, and the filters.
+///
+/// The planes share the textures that a stage of the card samples with the planes of the
+/// pictures, the LUTs, the tables of colour management and the neighbourhoods. Those of a
+/// program that do not fit within what the card samples (`room`) are not bound, and every line
+/// of a body (or of a neighbourhood's body) that names one of them, as `$U<k>` or by the mark
+/// `$I<k>` (which is nothing where the plane is bound), is left out: so a body sets first what it
+/// does without its planes, and reads each in lines of its own (a node of a grade then draws as
+/// one without its plane, `crate::grade`). That is told once.
 #[derive(Clone, Debug, Default)]
 pub struct ColorOp {
     pub body: Arc<str>,
@@ -237,6 +250,8 @@ pub struct ColorOp {
     pub neighbourhoods: Vec<Neighbourhood>,
     /// Reads the position in the input picture, even if its colours are uniform.
     pub spatial: bool,
+    /// The bitmaps that it reads, made on the processor ([`crate::plane`]).
+    pub planes: Vec<Arc<Plane>>,
 }
 
 /// A stage of colour: its operations, in the order they are done. None is the identity: nothing
@@ -288,10 +303,12 @@ pub(crate) struct Program {
     pub textures: Vec<TextureKind>,
 }
 
-/// What a program reads for one draw.
+/// What a program reads for one draw: its parameters, its textures, and then the planes that it
+/// binds after them, which the compositor puts on the card.
 pub(crate) struct Inputs {
     pub params: Vec<[f32; 4]>,
     pub textures: Vec<wgpu::TextureView>,
+    pub planes: Vec<Arc<Plane>>,
 }
 
 /// The function that does nothing, in the shaders as they are written, between these lines.
@@ -329,7 +346,42 @@ pub(crate) fn program(stages: &[&Stage]) -> Option<(Program, Inputs)> {
 
 /// The program of `part` of `stages`, and what it reads, `neighbours` being the textures of
 /// their neighbourhoods, filtered ([`filters`]): as many as come before the neighbourhood of
-/// `part`, or all of them. None where it does nothing.
+/// `part`, or all of them. None where it does nothing. Every plane of its operations is bound
+/// (see [`program_within`]).
+///
+/// # Panics
+/// Fewer `neighbours` are given than the program reads.
+pub(crate) fn program_of(
+    stages: &[&Stage],
+    part: Part,
+    neighbours: &[wgpu::TextureView],
+) -> Option<(Program, Inputs)> {
+    program_within(stages, part, neighbours, usize::MAX)
+}
+
+/// The textures that the shaders of the compositor sample in a stage besides those of a program
+/// of colour: the planes of two pictures that are mixed (three each), the flows between them,
+/// and the canvas under a layer that is blended.
+pub(crate) const OTHER_TEXTURES: u32 = 8;
+
+/// How many textures a program of colour may bind on a card of `limits`: those that a stage of it
+/// samples, less [`OTHER_TEXTURES`].
+pub(crate) fn room(limits: &wgpu::Limits) -> usize {
+    usize::try_from(
+        limits
+            .max_sampled_textures_per_shader_stage
+            .saturating_sub(OTHER_TEXTURES),
+    )
+    .unwrap_or(usize::MAX)
+}
+
+/// Whether planes were left unbound, which is told once.
+static LEFT_OUT: AtomicBool = AtomicBool::new(false);
+
+/// The program of `part` of `stages` as [`program_of`] gives it, binding at most `room` textures
+/// ([`room`]): the textures of its operations and of their neighbourhoods are bound, and then their
+/// planes, in order, as many as fit. The lines that name a plane that does not fit are left out
+/// (see [`ColorOp`]), and that is told once.
 ///
 /// # Panics
 /// Fewer `neighbours` are given than the program reads.
@@ -337,10 +389,11 @@ pub(crate) fn program(stages: &[&Stage]) -> Option<(Program, Inputs)> {
     clippy::too_many_lines,
     reason = "the parts of a program, one after another"
 )]
-pub(crate) fn program_of(
+pub(crate) fn program_within(
     stages: &[&Stage],
     part: Part,
     neighbours: &[wgpu::TextureView],
+    room: usize,
 ) -> Option<(Program, Inputs)> {
     let all: Vec<&ColorOp> = stages.iter().flat_map(|stage| &stage.ops).collect();
     // The number of the first neighbourhood of each operation.
@@ -369,6 +422,36 @@ pub(crate) fn program_of(
         "a program reads {reads} neighbourhoods, and {} are given",
         neighbours.len()
     );
+    // The planes bound, after every texture of the operations and of their neighbourhoods: each
+    // operation's by the number of its texture where it fits, else none. Which fit is decided as
+    // the whole program binds them, after every texture of all the operations and all their
+    // neighbourhoods, whatever part this is: so the program of a neighbourhood leaves out what
+    // the whole leaves out.
+    let textures = ops.iter().map(|op| op.textures.len()).sum::<usize>() + reads;
+    let taken = all.iter().map(|op| op.textures.len()).sum::<usize>() + count;
+    let mut bound: Vec<Arc<Plane>> = Vec::new();
+    let mut numbers: Vec<Vec<Option<usize>>> = Vec::with_capacity(ops.len());
+    let mut left_out = 0_usize;
+    for op in ops {
+        let mut of_op = Vec::with_capacity(op.planes.len());
+        for plane in &op.planes {
+            if taken + bound.len() < room {
+                of_op.push(Some(textures + bound.len()));
+                bound.push(Arc::clone(plane));
+            } else {
+                of_op.push(None);
+                left_out += 1;
+            }
+        }
+        numbers.push(of_op);
+    }
+    if left_out > 0 && !LEFT_OUT.swap(true, Ordering::Relaxed) {
+        eprintln!(
+            "columbina: {left_out} planes of grades are not bound: a stage of this card samples \
+             {room} textures for its colour at most, and the nodes that read them are drawn \
+             without them"
+        );
+    }
     let mut code = String::new();
     let mut libraries: Vec<&str> = Vec::new();
     for op in ops {
@@ -401,12 +484,14 @@ pub(crate) fn program_of(
             Vec::new()
         },
         textures: Vec::new(),
+        planes: Vec::new(),
     };
     for (index, op) in ops.iter().enumerate() {
         let body = match &last_body {
             Some(body) if index + 1 == ops.len() => body,
             _ => &op.body,
         };
+        let body = planes_in(body, &numbers[index]);
         let base = inputs.params.len();
         let mut body = if indirect {
             #[allow(
@@ -458,6 +543,17 @@ pub(crate) fn program_of(
         kinds.push(TextureKind::D2);
         inputs.textures.push(view.clone());
     }
+    // The planes, after every texture, as their numbers above have them.
+    for _ in 0..bound.len() {
+        let binding = kinds.len();
+        let _ = writeln!(
+            code,
+            "@group(1) @binding({}) var colour_texture_{binding}: texture_2d<f32>;",
+            FIRST_TEXTURE_BINDING as usize + binding
+        );
+        kinds.push(TextureKind::D2);
+    }
+    inputs.planes = bound;
     code.push_str("fn colour(rgb: vec3<f32>) -> vec3<f32> {\n    var out = rgb;\n");
     for index in 0..ops.len() {
         let _ = writeln!(code, "    out = colour_op_{index}(out);");
@@ -501,6 +597,63 @@ fn neighbour_code(number: usize, binding: usize) -> String {
          return filtered.rgb / filtered.a;\n}}\n",
         FIRST_TEXTURE_BINDING as usize + binding,
     )
+}
+
+/// `body`, the body of an operation (or of one of its neighbourhoods), with its planes named as
+/// the program binds them, `numbers[k]` being the texture of plane `k` where it is bound: `$U<k>`
+/// that texture, and the mark `$I<k>` nothing; and, where a plane is not bound, every line that
+/// names it left out. A body without planes is as it was.
+fn planes_in(body: &str, numbers: &[Option<usize>]) -> String {
+    if numbers.is_empty() {
+        return body.to_owned();
+    }
+    let kept = if numbers.iter().any(Option::is_none) {
+        let unbound =
+            |line: &str| plane_names(line).any(|k| numbers.get(k).is_some_and(Option::is_none));
+        let lines: Vec<&str> = body.lines().filter(|line| !unbound(line)).collect();
+        lines.join("\n")
+    } else {
+        body.to_owned()
+    };
+    let mut out = String::with_capacity(kept.len() + 16);
+    let mut rest = kept.as_str();
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        if let Some(letter @ (b'U' | b'I')) = after.as_bytes().first().copied() {
+            let digits = &after[1..];
+            let length = digits.bytes().take_while(u8::is_ascii_digit).count();
+            let binding = digits[..length]
+                .parse::<usize>()
+                .ok()
+                .and_then(|k| numbers.get(k).copied().flatten());
+            if let Some(binding) = binding {
+                if letter == b'U' {
+                    let _ = write!(out, "colour_texture_{binding}");
+                }
+                rest = &digits[length..];
+                continue;
+            }
+        }
+        out.push('$');
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The numbers of the planes that a line of a body names, as `$U<k>` or `$I<k>`.
+fn plane_names(line: &str) -> impl Iterator<Item = usize> + '_ {
+    line.match_indices('$').filter_map(|(at, _)| {
+        let after = &line[at + 1..];
+        let letter = *after.as_bytes().first()?;
+        if letter != b'U' && letter != b'I' {
+            return None;
+        }
+        let digits = &after[1..];
+        let length = digits.bytes().take_while(u8::is_ascii_digit).count();
+        digits[..length].parse().ok()
+    })
 }
 
 /// A shader with the function of colour that it is written with (the identity) put in place by
@@ -784,5 +937,126 @@ mod tests {
             textures: Vec::new(),
         };
         assert_eq!(with_program(shader, &program), "a\nfn colour(x) {}\nb");
+    }
+
+    /// A plane of one pixel, of `id`.
+    fn plane(id: u64) -> Arc<Plane> {
+        Arc::new(Plane {
+            id,
+            width: 1,
+            height: 1,
+            format: crate::plane::PlaneFormat::R8,
+            bytes: vec![255_u8].into(),
+        })
+    }
+
+    #[test]
+    fn planes_are_bound_after_the_textures_and_read_by_their_names() {
+        let op = ColorOp {
+            body: "rgb = rgb * textureSampleLevel($U0, $S, vec2<f32>(0.5), 0.0).r;\n\
+                   $I1 rgb = rgb + textureSampleLevel($U1, $S, vec2<f32>(0.5), 0.0).rgb;"
+                .into(),
+            planes: vec![plane(1), plane(2)],
+            ..ColorOp::default()
+        };
+        let stage = Stage { ops: vec![op] };
+        let (made, inputs) = program(&[&stage]).unwrap();
+        assert_eq!(made.textures, [TextureKind::D2, TextureKind::D2]);
+        let ids: Vec<u64> = inputs.planes.iter().map(|plane| plane.id).collect();
+        assert_eq!(ids, [1, 2]);
+        assert!(made
+            .code
+            .contains("@group(1) @binding(2) var colour_texture_0: texture_2d<f32>;"));
+        assert!(made
+            .code
+            .contains("@group(1) @binding(3) var colour_texture_1: texture_2d<f32>;"));
+        assert!(made
+            .code
+            .contains("rgb = rgb * textureSampleLevel(colour_texture_0, colour_sampler"));
+        assert!(made
+            .code
+            .contains(" rgb = rgb + textureSampleLevel(colour_texture_1, colour_sampler"));
+        assert!(!made.code.contains("$U"));
+        assert!(!made.code.contains("$I"));
+        // The planes themselves are not of the shader: others of the same kinds make the same.
+        let other = Stage {
+            ops: vec![ColorOp {
+                planes: vec![plane(3), plane(4)],
+                ..stage.ops[0].clone()
+            }],
+        };
+        assert_eq!(program(&[&other]).unwrap().0, made);
+    }
+
+    #[test]
+    fn planes_beyond_the_room_are_not_bound_and_the_lines_that_name_them_are_left_out() {
+        let op = ColorOp {
+            body: "var m = 0.0;\n\
+                   m = textureSampleLevel($U0, $S, vec2<f32>(0.5), 0.0).r;\n\
+                   $I1 if (true) {\n\
+                   $I1 m = m + textureSampleLevel($U1, $S, vec2<f32>(0.5), 0.0).r;\n\
+                   $I1 }\n\
+                   rgb = rgb * m;"
+                .into(),
+            planes: vec![plane(1), plane(2)],
+            ..ColorOp::default()
+        };
+        let stage = Stage { ops: vec![op] };
+        let (one, inputs) = program_within(&[&stage], Part::Whole, &[], 1).unwrap();
+        assert_eq!(one.textures, [TextureKind::D2]);
+        let ids: Vec<u64> = inputs.planes.iter().map(|plane| plane.id).collect();
+        assert_eq!(ids, [1]);
+        assert!(one
+            .code
+            .contains("m = textureSampleLevel(colour_texture_0, colour_sampler"));
+        assert!(!one.code.contains("colour_texture_1"));
+        assert!(!one.code.contains("if (true)"));
+        assert!(one.code.contains("rgb = rgb * m;"));
+        // Where none fits, the operation is as one without its planes.
+        let (none, inputs) = program_within(&[&stage], Part::Whole, &[], 0).unwrap();
+        assert_eq!(none.textures, []);
+        let ids: Vec<u64> = inputs.planes.iter().map(|plane| plane.id).collect();
+        assert_eq!(ids, [] as [u64; 0]);
+        assert!(none.code.contains("var m = 0.0;"));
+        assert!(!none.code.contains("textureSampleLevel"));
+        assert!(none.code.contains("rgb = rgb * m;"));
+    }
+
+    #[test]
+    fn the_program_of_a_neighbourhood_leaves_out_the_planes_that_the_whole_leaves_out() {
+        // The whole binds the texture of the neighbourhood and then one plane in a room of 2;
+        // the program of the neighbourhood, which binds no texture of a neighbourhood, binds that
+        // one plane alone too.
+        let op = ColorOp {
+            body: "rgb = rgb * $N0 * textureSampleLevel($U0, $S, vec2<f32>(0.5), 0.0).r;\n\
+                   $I1 rgb = rgb * textureSampleLevel($U1, $S, vec2<f32>(0.5), 0.0).r;"
+                .into(),
+            neighbourhoods: vec![Neighbourhood {
+                body: "rgb = rgb * textureSampleLevel($U0, $S, vec2<f32>(0.5), 0.0).r;\n\
+                       $I1 rgb = rgb * textureSampleLevel($U1, $S, vec2<f32>(0.5), 0.0).r;"
+                    .into(),
+                filter: Filter::Gaussian { sigma: [1.0; 2] },
+            }],
+            planes: vec![plane(1), plane(2)],
+            ..ColorOp::default()
+        };
+        let stage = Stage { ops: vec![op] };
+        let (made, inputs) = program_within(&[&stage], Part::Neighbourhood(0), &[], 2).unwrap();
+        let ids: Vec<u64> = inputs.planes.iter().map(|plane| plane.id).collect();
+        assert_eq!(ids, [1]);
+        assert_eq!(made.textures, [TextureKind::D2]);
+        assert!(!made.code.contains("colour_texture_1"));
+    }
+
+    #[test]
+    fn the_room_of_a_program_is_what_a_stage_samples_less_the_textures_of_the_shaders() {
+        let limits = wgpu::Limits::default();
+        assert_eq!(limits.max_sampled_textures_per_shader_stage, 16);
+        assert_eq!(room(&limits), 8);
+        let few = wgpu::Limits {
+            max_sampled_textures_per_shader_stage: 4,
+            ..wgpu::Limits::default()
+        };
+        assert_eq!(room(&few), 0);
     }
 }

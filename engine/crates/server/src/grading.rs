@@ -67,14 +67,28 @@
 //! monitor over the frame it shows, into a picture of its own for its view
 //! ([`Grading::viewed`]): the frame itself, which the scopes measure, is without it, and an
 //! export never has it.
+//!
+//! # Planes
+//!
+//! A node of a clip's grade may have a Magic Mask and an effect, whose codes read bitmaps of the
+//! clip's source at the frame that its layer shows (video spec §11). Those are asked of the
+//! planes of video AI ([`crate::video_ai::planes`]) through the hooks that the Grading is given
+//! ([`Grading::set_video`]), as a preview or an export wants them, by [`Grading::grade_layers`],
+//! which tells whether one of them was not made yet (the frame is then provisional); it keeps
+//! the media, the source frame and the stabilizer's matrix that each such clip was last drawn
+//! with, so that Highlight ([`Grading::layer_showing`]) shows its Magic Mask too. [`Grading::grade`]
+//! asks none: there a Magic Mask keys nothing and an effect does nothing.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
+use columbina_compose::grade::effects::{Codes, PlaneKind};
 use columbina_compose::grade::{CardLuts, GradeOptions, Look, LutCache, Prepared, Roots};
 use columbina_compose::ocio::CardOps;
+use columbina_compose::plane::Plane;
 use columbina_compose::{
     ColorOp, Compositor, Gpu, Inner, Interpolation, LayerColor, Scene, Source, Stage, Target,
 };
@@ -82,11 +96,15 @@ use columbina_model::color_management::LutInterpolation;
 use columbina_model::grade::{Grade, NodeKind};
 use columbina_model::keyframes::KeyClock;
 use columbina_model::project::{Source as ClipSource, TrackKind};
-use columbina_model::{Project, Timeline};
+use columbina_model::stabilize::Matrix;
+use columbina_model::{Clip, Media, Project, Shared, Timeline};
 use serde::Serialize;
 use serde_json::json;
 
 use crate::managed::{Colour, Key, Output};
+use crate::video_ai::draw::{Found, Wanted};
+use crate::video_ai::planes::PlaneAsk;
+use crate::video_ai::Hooks;
 
 /// How many bytes of tables of LUTs are kept read, for all the monitors and exports of an
 /// engine.
@@ -179,6 +197,23 @@ pub enum Level {
     Post,
 }
 
+/// A layer of a frame as [`Grading::grade_layers`] grades it (video spec §11.5).
+#[allow(
+    dead_code,
+    reason = "made by every path that draws a clip, which V2-09 has grade its layers so"
+)]
+#[derive(Clone, Copy, Debug)]
+pub struct GradedLayer<'a> {
+    /// The clip whose layer it is.
+    pub clip: &'a str,
+    /// The media and the source frame that the layer shows (of the picture nearer to it, where its
+    /// frame lies between two), none for a title or a colour.
+    pub media: Option<(&'a Media, i64)>,
+    /// The layer's stabilize matrix (`resolve::Layer.stabilize`), where its stabilizer moves the
+    /// picture.
+    pub stabilize: Option<Matrix>,
+}
+
 /// The grades that apply to a clip.
 #[derive(Clone)]
 struct ClipGrades {
@@ -187,6 +222,28 @@ struct ClipGrades {
     pre: Option<Arc<Prepared>>,
     own: Option<Arc<Prepared>>,
     post: Option<Arc<Prepared>>,
+    /// Where its own grade reads planes: the clip, as the project holds it, and the id of the
+    /// timeline that it is on, which they are asked with.
+    planes: Option<(Arc<Clip>, String)>,
+}
+
+/// What a clip whose grade reads planes was last drawn with ([`Grading::grade_layers`]): the
+/// media and the source frame that its layer showed, and its stabilizer's matrix.
+#[derive(Clone, Debug)]
+struct Shown {
+    media: String,
+    frame: i64,
+    stabilize: Option<Matrix>,
+}
+
+/// What the planes of a layer are asked with: of its clip, its media and its frame.
+struct Asking<'a> {
+    project: &'a Project,
+    timeline: &'a str,
+    clip: &'a Clip,
+    media: &'a Media,
+    frame: i64,
+    stabilize: Option<Matrix>,
 }
 
 /// The pre-clip and post-clip grades of a group, ready.
@@ -243,6 +300,16 @@ pub struct Grading {
     colour_error: Option<String>,
     /// The project that a Live Preview draws (`crate::viewer_preview`).
     previewed: crate::viewer_preview::Previewed,
+    /// The hooks that the planes of grades are asked through, and whether it grades for a
+    /// preview or an export ([`Grading::set_video`]): off, for a preview, until it is given them.
+    video: (Hooks, Wanted),
+    /// Of each clip whose grade reads planes, what [`Grading::grade_layers`] last drew it with,
+    /// by the clip: behind a lock of its own, as it takes `&self` (the comparison grades with the
+    /// monitor's `&Grading`).
+    shown: Mutex<HashMap<String, Shown>>,
+    /// What makes the codes of the Magic Masks and the effects of nodes: those of their kinds,
+    /// or the tests' own.
+    codes: Codes,
 }
 
 impl Grading {
@@ -272,7 +339,21 @@ impl Grading {
             made: 0,
             colour_error: None,
             previewed: crate::viewer_preview::Previewed::default(),
+            video: (Hooks::default(), Wanted::Preview),
+            shown: Mutex::new(HashMap::new()),
+            codes: Codes::default(),
         }
+    }
+
+    /// The hooks that the planes of its grades are asked through, and whether it grades for a
+    /// preview (a plane not made yet is a stand-in, and the job that makes it is asked) or an
+    /// export (it is made there and then).
+    #[allow(
+        dead_code,
+        reason = "called by every path that draws a clip, which V2-09 gives its hooks"
+    )]
+    pub fn set_video(&mut self, hooks: Hooks, wanted: Wanted) {
+        self.video = (hooks, wanted);
     }
 
     /// The grades of a monitor, whose colour management, once it has some, is made again on a
@@ -415,6 +496,12 @@ impl Grading {
                 &mut missing,
             );
             if pre.is_some() || own.is_some() || post.is_some() {
+                // Where its own grade reads planes, they are asked of the clip as the project
+                // holds it, on the timeline that it is on.
+                let planes = own
+                    .as_ref()
+                    .filter(|own| own.reads_planes())
+                    .map(|_| (Arc::clone(Shared::arc(clip)), of.id.clone()));
                 self.clips.insert(
                     clip.id.clone(),
                     ClipGrades {
@@ -424,6 +511,7 @@ impl Grading {
                         pre,
                         own,
                         post,
+                        planes,
                     },
                 );
             }
@@ -475,7 +563,7 @@ impl Grading {
         }
         luts.prepare(grade);
         unread(missing);
-        let prepared = Prepared::new(grade, &self.options, luts);
+        let prepared = Prepared::with_codes(grade, &self.options, luts, self.codes);
         self.made += 1;
         (!prepared.is_identity()).then(|| Arc::new(prepared))
     }
@@ -533,6 +621,112 @@ impl Grading {
         }
     }
 
+    /// Grade `scene` as [`Grading::grade`] does, each layer's nodes given their planes at the
+    /// source frame that the layer shows, as `layers` says of it, one at the place of each layer
+    /// (video spec §11.5): true where a plane was pending, the frame then provisional (a preview
+    /// draws it without that plane, and draws it again once the plane is made). It keeps, of each
+    /// clip whose grade reads planes, the media, source frame and matrix that it was given, which
+    /// [`Grading::layer_showing`] reads.
+    #[allow(
+        dead_code,
+        reason = "called by every path that draws a clip, which V2-09 has grade its layers so"
+    )]
+    pub fn grade_layers(&self, scene: &mut Scene, layers: &[GradedLayer<'_>], frame: i64) -> bool {
+        let clips: Vec<&str> = layers.iter().map(|layer| layer.clip).collect();
+        self.grade(scene, &clips, frame);
+        let Some((project, _)) = &self.of else {
+            return false;
+        };
+        let pending = Cell::new(false);
+        for (drawn, layer) in scene.layers.iter_mut().zip(layers) {
+            let Some(grades) = self.clips.get(layer.clip) else {
+                continue;
+            };
+            let (Some((clip, timeline)), Some((media, frame_shown))) =
+                (&grades.planes, layer.media)
+            else {
+                continue;
+            };
+            self.shown
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(
+                    layer.clip.to_owned(),
+                    Shown {
+                        media: media.id.clone(),
+                        frame: frame_shown,
+                        stabilize: layer.stabilize,
+                    },
+                );
+            let asking = Asking {
+                project,
+                timeline,
+                clip,
+                media,
+                frame: frame_shown,
+                stabilize: layer.stabilize,
+            };
+            let planes = |node: &str, kind: PlaneKind| self.plane_of(&asking, node, kind, &pending);
+            drawn.color.grade = layer_with(grades, frame, &planes);
+        }
+        pending.get()
+    }
+
+    /// The plane of `kind` of node `node` of the layer that `asking` says, through the hooks of
+    /// the Grading; `pending` set where it is not made yet.
+    fn plane_of(
+        &self,
+        asking: &Asking<'_>,
+        node: &str,
+        kind: PlaneKind,
+        pending: &Cell<bool>,
+    ) -> Option<Arc<Plane>> {
+        let (hooks, wanted) = &self.video;
+        let ask = PlaneAsk {
+            project: asking.project,
+            timeline: asking.timeline,
+            clip: asking.clip,
+            node,
+            fusion: false,
+            media: asking.media,
+            frame: asking.frame,
+            stabilize: asking.stabilize,
+            kind,
+            wanted: *wanted,
+        };
+        match crate::video_ai::planes::plane(hooks, &ask) {
+            Found::Ready(plane) => Some(plane),
+            Found::Pending => {
+                pending.set(true);
+                None
+            }
+            Found::Off => None,
+        }
+    }
+
+    /// What the planes of clip `clip` are asked with, from what [`Grading::grade_layers`] last
+    /// drew it with: none where its grade reads none, or it was not drawn so, or its media is
+    /// gone.
+    fn asking_of<'a>(&'a self, clip: &str, grades: &'a ClipGrades) -> Option<Asking<'a>> {
+        let (shown_clip, timeline) = grades.planes.as_ref()?;
+        let (project, _) = self.of.as_ref()?;
+        let shown = self
+            .shown
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(clip)
+            .cloned()?;
+        let media = project.media.iter().find(|media| media.id == shown.media)?;
+        Some(Asking {
+            project,
+            timeline,
+            clip: shown_clip,
+            media,
+            frame: shown.frame,
+            stabilize: shown.stabilize,
+        })
+    }
+
     /// Colour `scene`, what is burned into the pictures of an export after their output
     /// transform, by the colour management in force ([`Colour::apply_over`]): no grade is done
     /// to it.
@@ -560,7 +754,9 @@ impl Grading {
     /// The grade of the layer of clip `clip` at `frame` as [`Grading::layer`] gives it, but with
     /// its grade of `level` showing what `look` asks of one of its nodes (the Highlight modes,
     /// `crate::highlight`), and, where `alone`, without the grades after that one; none where the
-    /// clip has no such grade or the node is not one that it runs through.
+    /// clip has no such grade or the node is not one that it runs through. The nodes of a grade
+    /// that reads planes are given them as [`Grading::grade_layers`] last drew the clip, so that
+    /// Highlight shows a Magic Mask.
     pub fn layer_showing(
         &self,
         clip: &str,
@@ -570,6 +766,14 @@ impl Grading {
         alone: bool,
     ) -> Option<Stage> {
         let grades = self.clips.get(clip)?;
+        let asking = self.asking_of(clip, grades);
+        // A plane not made yet is left out here: the frame that it is shown in was told
+        // provisional as its layers were graded.
+        let pending = Cell::new(false);
+        let planes = |node: &str, kind: PlaneKind| {
+            let asking = asking.as_ref()?;
+            self.plane_of(asking, node, kind, &pending)
+        };
         let frame = at(grades.clock.at(frame));
         let mut ops: Vec<ColorOp> = Vec::new();
         let mut shown = false;
@@ -580,10 +784,10 @@ impl Grading {
         ] {
             let Some(grade) = grade else { continue };
             if here == level {
-                ops.extend(grade.ops_showing(frame, look)?);
+                ops.extend(grade.ops_showing_with(frame, look, &planes)?);
                 shown = true;
             } else if !(alone && shown) {
-                ops.extend(grade.ops_at(frame));
+                ops.extend(grade.ops_with(frame, &planes));
             }
         }
         shown.then_some(Stage { ops })
@@ -846,6 +1050,17 @@ impl Grading {
         self.groups.clear();
         self.timeline = None;
         self.missing.clear();
+        self.shown
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
+    /// Have the codes of the Magic Masks and the effects of its nodes made by `codes`, for the
+    /// grades made ready from now on: for the tests, which give codes that read planes.
+    #[cfg(test)]
+    pub(crate) fn set_codes(&mut self, codes: Codes) {
+        self.codes = codes;
     }
 
     /// The LUTs that the grades of the timeline name and that cannot be read, by name.
@@ -931,6 +1146,22 @@ fn at(frame: i64) -> f64 {
     frame as f64
 }
 
+/// The grade of the layer of a clip whose grades are `grades` at `frame` of the timeline, as
+/// [`Grading::layer`] gives it, each node's Magic Mask and effect given its planes by `planes`.
+fn layer_with(
+    grades: &ClipGrades,
+    frame: i64,
+    planes: &dyn Fn(&str, PlaneKind) -> Option<Arc<Plane>>,
+) -> Stage {
+    let frame = at(grades.clock.at(frame));
+    let ops: Vec<ColorOp> = [&grades.pre, &grades.own, &grades.post]
+        .into_iter()
+        .flatten()
+        .flat_map(|grade| grade.ops_with(frame, planes))
+        .collect();
+    Stage { ops }
+}
+
 /// The clips of the tracks of picture of `timeline`, each with the timeline that it is on; and,
 /// after them, those of every track of another timeline that a clip among them is cut from,
 /// followed as deep as `resolve` follows it ([`columbina_model::footage::DEEPEST`]), each
@@ -938,8 +1169,8 @@ fn at(frame: i64) -> f64 {
 fn shown_clips<'p>(
     project: &'p Project,
     timeline: &'p Timeline,
-) -> Vec<(&'p columbina_model::Clip, &'p Timeline)> {
-    let mut shown: Vec<(&columbina_model::Clip, &Timeline)> =
+) -> Vec<(&'p Shared<Clip>, &'p Timeline)> {
+    let mut shown: Vec<(&Shared<Clip>, &Timeline)> =
         video_clips(timeline).map(|clip| (clip, timeline)).collect();
     let mut seen: std::collections::HashSet<(&str, &str)> = std::collections::HashSet::new();
     let mut from = 0;
@@ -957,7 +1188,7 @@ fn shown_clips<'p>(
                 continue;
             };
             let named = of.tracks.iter().filter(|r| r.id == *track);
-            found.extend(named.flat_map(|r| &r.clips).map(|clip| (&**clip, &**of)));
+            found.extend(named.flat_map(|r| &r.clips).map(|clip| (clip, &**of)));
         }
         if found.is_empty() {
             break;
@@ -968,14 +1199,13 @@ fn shown_clips<'p>(
     shown
 }
 
-/// The clips of the tracks of picture of a timeline.
-fn video_clips(timeline: &Timeline) -> impl Iterator<Item = &columbina_model::Clip> {
+/// The clips of the tracks of picture of a timeline, as the project holds them.
+fn video_clips(timeline: &Timeline) -> impl Iterator<Item = &Shared<Clip>> {
     timeline
         .tracks
         .iter()
         .filter(|track| track.kind == TrackKind::Video)
         .flat_map(|track| &track.clips)
-        .map(|clip| &**clip)
 }
 
 /// The names of the LUTs of the correctors of `grade`.
@@ -1054,6 +1284,131 @@ mod tests {
         // whose rate its grade is kept by; `c5`, of a track that no clip shows, is not.
         assert_eq!(ids[..mine.len()], mine[..]);
         assert_eq!(ids[mine.len()..], [("c3", "t2")]);
+    }
+
+    /// A Magic Mask whose matte is its plane at the pixel, as the code of a later wave reads it
+    /// (the code of this wave reads none).
+    fn mask_code(
+        _: &columbina_model::grade::ai::MagicMask,
+        _: f64,
+    ) -> columbina_compose::grade::effects::EffectCode {
+        columbina_compose::grade::effects::EffectCode {
+            body: "magic_key = textureSampleLevel($U0, $S, pos, 0.0).r;",
+            planes: vec![PlaneKind::Mask],
+            ..columbina_compose::grade::effects::EffectCode::default()
+        }
+    }
+
+    /// The sample, its clip `c1` graded by a corrector `n1` that raises red, with a Magic Mask
+    /// where `masked`.
+    fn with_mask(masked: bool) -> Project {
+        use columbina_model::grade::ai::{MagicMask, MaskClick, MaskObject};
+        use columbina_model::grade::{Link, Node, Port, OUTPUT, SOURCE};
+        let mut node = Node::corrector("n1");
+        if let NodeKind::Corrector(corrector) = &mut node.kind {
+            corrector.primaries.offset.r = 40.0.into();
+            corrector.magic_mask = masked.then(|| MagicMask {
+                objects: vec![MaskObject {
+                    id: "o1".into(),
+                    clicks: vec![MaskClick {
+                        frame: 0,
+                        x: 0.5,
+                        y: 0.5,
+                        add: true,
+                    }],
+                    strokes: Vec::new(),
+                }],
+                ..MagicMask::default()
+            });
+        }
+        let link = |from: &str, to: &str| Link {
+            from: from.into(),
+            to: to.into(),
+            kind: Port::Rgb,
+            input: 0,
+        };
+        let mut project = Project::sample();
+        project.timelines[0].tracks[0].clips[0].grade = Grade {
+            nodes: vec![node],
+            links: vec![link(SOURCE, "n1"), link("n1", OUTPUT)],
+        };
+        project
+    }
+
+    #[test]
+    fn layers_graded_with_their_planes_tell_where_one_is_pending() {
+        use columbina_compose::grade::Show;
+        use columbina_compose::{SceneLayer, Transform};
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let scene = || Scene {
+            layers: vec![SceneLayer {
+                source: Source::Color([0.4, 0.4, 0.4, 1.0]),
+                transform: Transform::NONE,
+                opacity: 1.0,
+                color: LayerColor::default(),
+                crop: columbina_compose::Crop::default(),
+                composite: columbina_model::grade::Composite::Normal,
+            }],
+            ..Scene::default()
+        };
+        let graded = |masked: bool| {
+            let project = Arc::new(with_mask(masked));
+            let mut grading = Grading::new(LutPlaces::with_library(dir.path(), vec![]));
+            grading.set_codes(Codes {
+                mask: mask_code,
+                effect: columbina_compose::grade::effects::code,
+            });
+            grading.update(&gpu, &project, 0);
+            (grading, project)
+        };
+        let (grading, project) = graded(true);
+        let media: &Media = &project.media[0];
+        // The hooks are off, as before the engine's video parts are attached: the matte is
+        // pending, and the node reads the plane of nothing meanwhile.
+        let mut drawn = scene();
+        let shown = [GradedLayer {
+            clip: "c1",
+            media: Some((media, 12)),
+            stabilize: None,
+        }];
+        assert!(grading.grade_layers(&mut drawn, &shown, 0));
+        let op = drawn.layers[0]
+            .color
+            .grade
+            .ops
+            .last()
+            .expect("the clip's grade");
+        assert_eq!(op.planes.len(), 1);
+        // Highlight of its node, as its layer was last drawn, is given the plane too.
+        let look = Look {
+            node: "n1".into(),
+            show: Show::Matte,
+        };
+        let highlit = grading
+            .layer_showing("c1", 0, Level::Own, &look, false)
+            .expect("the node's key");
+        assert_eq!(highlit.ops.last().map(|op| op.planes.len()), Some(1));
+        // A layer that shows no media, as a title or a colour, asks for none.
+        let mut drawn = scene();
+        let titled = [GradedLayer {
+            clip: "c1",
+            media: None,
+            stabilize: None,
+        }];
+        assert!(!grading.grade_layers(&mut drawn, &titled, 0));
+        // Nor does a grade without a Magic Mask or an effect.
+        let (grading, project) = graded(false);
+        let media: &Media = &project.media[0];
+        let mut drawn = scene();
+        let shown = [GradedLayer {
+            clip: "c1",
+            media: Some((media, 12)),
+            stabilize: None,
+        }];
+        assert!(!grading.grade_layers(&mut drawn, &shown, 0));
     }
 
     #[test]

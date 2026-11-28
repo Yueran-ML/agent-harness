@@ -594,13 +594,17 @@ fn wanted_features(adapter: &wgpu::Adapter) -> wgpu::Features {
 }
 
 /// The limits that are asked for: the defaults, with textures as large as the adapter takes,
-/// for pictures beyond 8K, and buffers as large, for the planes of pictures that are rendered.
+/// for pictures beyond 8K, and buffers as large, for the planes of pictures that are rendered;
+/// and as many textures sampled in a stage as it takes, for the planes of grades, which share a
+/// stage's textures with the planes of the pictures, the LUTs, the tables of colour management
+/// and the neighbourhoods (16 by default; Direct3D 12 and Vulkan cards take far more).
 fn wanted_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
     let most = adapter.limits();
     wgpu::Limits {
         max_texture_dimension_2d: most.max_texture_dimension_2d,
         max_storage_buffer_binding_size: most.max_storage_buffer_binding_size,
         max_buffer_size: most.max_buffer_size,
+        max_sampled_textures_per_shader_stage: most.max_sampled_textures_per_shader_stage,
         ..wgpu::Limits::default()
     }
 }

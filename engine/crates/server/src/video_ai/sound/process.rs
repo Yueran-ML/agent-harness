@@ -19,17 +19,18 @@
 //!   less these); where `strong`, the vocals are those of `Voc_FT`, run first.
 //!
 //! A sound is worked in pieces of 30 s, each run on for a second more, the second that two pieces
-//! share cross-faded linearly from the one to the other, and a last piece that would be shorter
-//! than 10 s taken into the one before it: a piece of 31 s, as the job hands them, is worked
-//! whole. The cancel is looked at before each piece and before each model; a model that is not
-//! installed fails at once, before anything runs, with reason `model` and the result
-//! `{"model": id}`; a model that fails as it runs fails so too, and one cancelled as it runs with
-//! `cancelled`.
+//! share cross-faded linearly from the one to the other; where no more than 10 s would be left
+//! after a piece, that piece runs on to the end of the sound, so that a sound of up to 41 s (a
+//! piece of 31 s, as the job hands them) is worked whole. The cancel is looked at before each
+//! piece and before each model; a model that is not installed fails at once, before anything
+//! runs, with reason `model` and the result `{"model": id}`; a model that fails as it runs fails
+//! so too, and one cancelled as it runs with `cancelled`.
 //!
 //! The models run through [`Models`]: in the engine those of the runtime of the parts
 //! ([`Installed`]), each run given the job's cancel; in the tests fakes. Every change of rate is
 //! `media_io::resample`'s.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use columbina_ai::sound::wpe;
@@ -79,8 +80,8 @@ const PIECE: usize = 30 * 48_000;
 /// The samples that a piece runs on past the start of the next, cross-faded: 1 s.
 const OVERLAP: usize = 48_000;
 
-/// The fewest samples that a last piece has: what would be left shorter is taken into the piece
-/// before it (10 s).
+/// The most samples that may be left after a piece for that piece to run on to the end of the
+/// sound (10 s): no piece after the first is 11 s long or shorter.
 const LEAST: usize = 10 * 48_000;
 
 /// The share of the work of a piece that `Voc_FT` takes where it runs first.
@@ -280,7 +281,7 @@ fn remix_by(
 ) -> Result<[Stereo; 3], JobFailure> {
     ready(models, SPLEETER, strong)?;
     let len = left.len().max(right.len());
-    let (left, right) = (fitted(left.to_vec(), len), fitted(right.to_vec(), len));
+    let (left, right) = (padded(left, len), padded(right, len));
     let [vocals_left, vocals_right, drums_left, drums_right, bass_left, bass_right] =
         by_pieces(len, cancel, progress, |piece, told| {
             remix_piece(
@@ -477,8 +478,8 @@ where
 }
 
 /// Where each piece of a sound of `len` samples lies: [`PIECE`] samples from one start to the
-/// next, each [`OVERLAP`] longer, the last running to the end where less than [`LEAST`] would be
-/// left after it; none of no sound.
+/// next, each [`OVERLAP`] longer, a piece running on to the end where no more than [`LEAST`]
+/// would be left after it; none of no sound.
 fn pieces(len: usize) -> Vec<Range<usize>> {
     let mut pieces = Vec::new();
     let mut start = 0;
@@ -539,6 +540,14 @@ fn share(part: usize, whole: usize) -> f64 {
 fn fitted(mut samples: Vec<f32>, len: usize) -> Vec<f32> {
     samples.resize(len, 0.0);
     samples
+}
+
+/// `samples` as `len` samples: as they are where they are as many or more (cut), else a copy
+/// followed by silence, so that a channel of a remix is copied only where it is the shorter.
+fn padded(samples: &[f32], len: usize) -> Cow<'_, [f32]> {
+    samples
+        .get(..len)
+        .map_or_else(|| Cow::Owned(fitted(samples.to_vec(), len)), Cow::Borrowed)
 }
 
 /// `samples` (`channels` interleaved) at `from` Hz made `to` Hz and `len` samples a channel: cut,
@@ -628,6 +637,7 @@ mod tests {
     //! | [`AFTER_RATES`] | 0.01 | the most that a sample of a sine of 1 kHz or less changes, made 44.1 kHz and 48 kHz again |
     //! | [`DRY_CUT_DB`] | 6 | the least that the tails of the dry dialogue lie below those of the dialogue |
     //! | [`SAME`] | 1e-6 | the most that a sample changes through pieces of a fake that gives what it is given |
+    //! | [`MIDDLE`] | 1e-3 | the most that the middle of a cross-fade from 1 to 2 lies off 1.5 |
 
     use std::cell::RefCell;
 
@@ -650,6 +660,8 @@ mod tests {
     const DRY_CUT_DB: f64 = 6.0;
     /// The most that a sample changes through pieces of a fake that gives what it is given.
     const SAME: f32 = 1e-6;
+    /// The most that the middle of a cross-fade from 1 to 2 lies off 1.5.
+    const MIDDLE: f32 = 1e-3;
     /// A second at 48 kHz.
     const SECOND: usize = 48_000;
 
@@ -996,7 +1008,7 @@ mod tests {
             .all(|sample| (sample - 2.0).abs() < SAME));
         let fade = &voice[30 * SECOND..31 * SECOND];
         assert!(fade.windows(2).all(|pair| pair[0] <= pair[1]));
-        assert!((fade[SECOND / 2] - 1.5).abs() < 1e-3);
+        assert!((fade[SECOND / 2] - 1.5).abs() < MIDDLE);
     }
 
     #[test]

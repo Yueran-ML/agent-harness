@@ -4466,7 +4466,9 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 The processes of the `stems` job take sound at 48 kHz and make its stems at 48 kHz, each as long
 as the sound given: `voice` and `separate` take one channel, `remix` two. A sound is processed in
 pieces of 30 s, each with one second more, the second that two pieces share cross-faded from the
-one to the other; a last piece that would be shorter than 10 s is taken into the one before it.
+one to the other; where no more than 10 s would be left after a piece, that piece runs on to the
+end of the sound, so that a sound of up to 41 s (a piece of 31 s, as the job hands them) is
+processed whole.
 
 | process | stems, in this order | models, at their rates |
 |---|---|---|

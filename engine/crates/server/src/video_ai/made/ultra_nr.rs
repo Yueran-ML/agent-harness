@@ -142,15 +142,13 @@ pub(super) fn lane_of_model(parts: &VideoParts, model: &str) -> Lane {
     }
 }
 
-/// That `model` is installed for the device in force.
+/// That `model` can be run as it is: its files for the device that it runs on are there and
+/// checked (`Runtime::ready`), asked before anything is read.
 ///
 /// # Errors
 /// It is not (`model`, its id in the result, §7.1).
 pub(super) fn installed(ai: &Runtime, model: &'static str) -> Result<(), JobFailure> {
-    if ai
-        .status(model)
-        .is_some_and(|status| status.state.is_present())
-    {
+    if ai.ready(model) {
         return Ok(());
     }
     Err(JobFailure {

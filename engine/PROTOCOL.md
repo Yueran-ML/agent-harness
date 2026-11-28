@@ -4633,7 +4633,7 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32602` `relative` (`path`) | `ai.import` of a path that is not absolute |
 | `-32602` `not_a_file` (`path`) | `ai.import` of what is not a file |
 | `-32602` `file_name` (`model`, `path`) | `ai.import` of a file named as none of the entry's, where the entry has more than one file that runs |
-| `-32602` `with_missing` (`model`, `path`) | `ai.import` of a file whose `with` names a file that is not beside it |
+| `-32602` `with_missing` (`model`, `path`, `missing`) | `ai.import` of a file whose `with` names files that are not beside it, `missing` their names |
 | `-32001` `desktop` | `ai.import` of a client that is not the desktop, whose main process calls it with the file chosen in the dialog of the system |
 | `-32001` `sha256` (`model`) | `ai.import` of a file of another SHA-256 than the one pinned: it is deleted, and nothing is kept |
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
@@ -4722,8 +4722,9 @@ with the same fields while one waits or runs is answered that one's id.
 `video.job` answers at once, before anything is told of the job. It refuses a kind that is not one
 of the table (`-32602` `job_kind`), fields that the kind does not take or a job that is no object
 (`-32602` `job_fields`), a `revision` that the project is no longer at (`-32001`
-`stale_revision`), and any job while the engine is ending (`stopping`). `video.job.cancel` of a
-job that is not there is `-32602` `missing`; of a job that ended already it answers `{}`.
+`stale_revision`), and any job while the engine is ending (`-32001` `stopping`).
+`video.job.cancel` of a job that is not there is `-32602` `missing`; of a job that ended already
+it answers `{}`.
 
 A job ends `done`, with the `result` of its kind and the `revision` of what it applied (none where
 it changed nothing); `cancelled`, with the reason `cancelled`; or `failed`, with a `reason` and a

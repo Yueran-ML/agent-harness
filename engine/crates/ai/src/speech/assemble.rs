@@ -1,9 +1,9 @@
 //! Transcripts made of what speech recognition heard (spec §12.1, step 4): the units of the
 //! chunks of a media, each chunk recognised on its own and timed in media time, made the words of
 //! one [`Transcript`] in the order said; each word joined to the one before where it is written so
-//! (CJK and punctuation), an item of silence in every pause of at least half a second
-//! ([`PAUSE_US`]), and the words cut into sentences at sentence-final punctuation (`。！？.!?`) and
-//! at pauses of at least a second and a half ([`SENTENCE_PAUSE_US`]).
+//! (CJK and punctuation), an item of silence in every pause of at least half a second (the
+//! model's [`SILENCE_US`]), and the words cut into sentences at sentence-final punctuation
+//! (`。！？.!?`) and at pauses of at least a second and a half ([`SENTENCE_PAUSE_US`]).
 //!
 //! Pure: no model runs here and nothing is read. The server's transcription
 //! (`video_ai/speech/transcribe.rs`) recognises each chunk, keeps it as an item of its
@@ -12,12 +12,8 @@
 //! not take), its units are given the times of their chunk spread by their characters
 //! ([`spread`]).
 
-use columbina_model::transcript::{Transcript, Word, TRANSCRIPT_VERSION};
+use columbina_model::transcript::{Transcript, Word, SILENCE_US, TRANSCRIPT_VERSION};
 use serde::{Deserialize, Serialize};
-
-/// The least pause between two words that is an item of silence of its own (shown as "(...)"):
-/// half a second.
-pub const PAUSE_US: i64 = 500_000;
 
 /// The least pause that ends a sentence where no punctuation does: a second and a half.
 pub const SENTENCE_PAUSE_US: i64 = 1_500_000;
@@ -68,7 +64,7 @@ pub struct Unit {
 /// lasts at least a microsecond, so that words are in order, do not overlap and never last
 /// nothing. A word is `joined` where its unit says so or where it is written so: it begins with
 /// punctuation that closes, follows one that opens, or is a CJK character after one; never the
-/// first word, nor a word after a silence. Each pause of at least [`PAUSE_US`] between two words
+/// first word, nor a word after a silence. Each pause of at least [`SILENCE_US`] between two words
 /// is an item of silence of its own. Its sentences end after a word whose text ends with `。`,
 /// `！`, `？`, `.`, `!` or `?` (closing quotes and brackets passed over) and after a silence of at
 /// least [`SENTENCE_PAUSE_US`]; a silence that follows the end of a sentence ends that sentence
@@ -170,7 +166,7 @@ fn words_of(chunks: &[Chunk]) -> Vec<Word> {
         let finish = unit.end_us.max(start.saturating_add(1));
         let mut joined = false;
         if let Some(before) = said {
-            if start - end >= PAUSE_US {
+            if start - end >= SILENCE_US {
                 words.push(silence(end, start));
             } else {
                 joined = unit.joined || attaches(before, text);

@@ -211,6 +211,12 @@
   color: var(--moon-0);
 }
 
+.people-bin:focus-visible,
+.people-face-tile:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
 .people-bin-name {
   flex: 1;
   min-width: 0;

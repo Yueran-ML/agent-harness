@@ -138,13 +138,23 @@ function PersonCard({ person, cache, labels, drop, onShow, onName, onRole }: {
   </li>;
 }
 
+/** The keys held as a face is picked: Ctrl or ⌘ for one more, Shift for a run. */
+type Held = Pick<MouseEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>;
+
 /** A face of a person's bin or of Other People: picked by a click, dragged onto who it is given to. */
 function FaceTile({ face, picked, cache, labels, onPick, onDrag }: {
-  face: ListedFace; picked: boolean; cache: FaceCache; labels: Labels; onPick: (face: ListedFace, event: MouseEvent) => void;
+  face: ListedFace; picked: boolean; cache: FaceCache; labels: Labels; onPick: (face: ListedFace, held: Held) => void;
   onDrag: (face: ListedFace, data: DataTransfer) => void;
 }) {
-  return <li role="option" aria-selected={picked} className="people-face-tile" draggable data-face={faceKey(face)} data-manual={face.manual || undefined}
-    data-test="face" onClick={event => onPick(face, event)} onDragStart={event => onDrag(face, event.dataTransfer)}>
+  // Space and Enter pick it as a click does, with Ctrl for one more and Shift for a run.
+  const keys = (event: KeyboardEvent<HTMLLIElement>) => {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    event.preventDefault();
+    onPick(face, event);
+  };
+  return <li role="option" aria-selected={picked} className="people-face-tile" tabIndex={0} draggable data-face={faceKey(face)}
+    data-manual={face.manual || undefined} data-test="face" onClick={event => onPick(face, event)} onKeyDown={keys}
+    onDragStart={event => onDrag(face, event.dataTransfer)}>
     <FaceImage cache={cache} face={face} label={labels.People} />
     {face.manual && <span className="people-manual" title={labels['Tagged by hand']}><Hand size={12} aria-hidden="true" /></span>}
   </li>;
@@ -241,7 +251,7 @@ export function PeopleWindow({ ctx, onClose }: PeopleWindowProps) {
   });
 
   /** Pick a face: alone, one more (Ctrl or ⌘), or every face from the one picked last (Shift), in the order shown. */
-  const pick = (face: ListedFace, event: MouseEvent) => {
+  const pick = (face: ListedFace, event: Held) => {
     const key = faceKey(face);
     if (event.shiftKey && anchor.current !== null) {
       const keys = faces.map(faceKey);
@@ -276,16 +286,26 @@ export function PeopleWindow({ ctx, onClose }: PeopleWindowProps) {
   const others = listed.people.filter(each => view.kind !== 'person' || each.id !== view.id);
   const mainLabel = view.kind === 'all' ? labels.People : person === null ? labels['Other People'] : nameOf(labels, person);
 
+  /** What shows a bin: a click, or Space or Enter where it has the keyboard. */
+  const opens = (next: Shown) => ({
+    tabIndex: 0,
+    onClick: () => show(next),
+    onKeyDown: (event: KeyboardEvent<HTMLLIElement>) => {
+      if (event.key !== ' ' && event.key !== 'Enter') return;
+      event.preventDefault();
+      show(next);
+    },
+  });
   const bins = <ul className="people-bins" role="listbox" aria-label={labels['People Management']} data-test="people-bins">
-    <li role="option" aria-selected={view.kind === 'all'} className="people-bin" onClick={() => show({ kind: 'all' })} data-test="people-bin-all">
+    <li role="option" aria-selected={view.kind === 'all'} className="people-bin" {...opens({ kind: 'all' })} data-test="people-bin-all">
       <Users size={14} aria-hidden="true" /><span className="people-bin-name">{labels.People}</span>
       <span className="caption">{listed.people.length}</span>
     </li>
     {listed.people.map(each => <li key={each.id} role="option" aria-selected={view.kind === 'person' && view.id === each.id} className="people-bin"
-      data-person={each.id} onClick={() => show({ kind: 'person', id: each.id })} data-test="people-bin" {...dropOn({ person: each.id })}>
+      data-person={each.id} {...opens({ kind: 'person', id: each.id })} data-test="people-bin" {...dropOn({ person: each.id })}>
       <span className="people-bin-name">{nameOf(labels, each)}</span><span className="caption">{each.tracks}</span>
     </li>)}
-    <li role="option" aria-selected={view.kind === 'others'} className="people-bin" onClick={() => show({ kind: 'others' })} data-test="people-bin-others"
+    <li role="option" aria-selected={view.kind === 'others'} className="people-bin" {...opens({ kind: 'others' })} data-test="people-bin-others"
       {...dropOn({ untag: true })}>
       <UserX size={14} aria-hidden="true" /><span className="people-bin-name">{labels['Other People']}</span>
       <span className="caption">{listed.unassigned}</span>

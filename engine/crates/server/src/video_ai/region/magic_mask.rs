@@ -59,8 +59,8 @@
 //! kept in memory by its id (`planes::plane_id` of the series' key, the frame and every setting
 //! that made it of the series). Its Invert is the code's (`compose/src/grade/effects/mask.rs`).
 //!
-//! A frame that no tracking reached is `Pending` in a preview, `Off` in an export: drawn without
-//! the correction, the frame of a preview is provisional, so that it is never written to the
+//! A frame that no tracking reached is `Off`: drawn without the correction. Its preview watches
+//! subsequent manual tracking writes separately and is provisional, so that it is never written to the
 //! render cache and is drawn again when the derived cache is written, as tracking proceeds or a
 //! click's frame is made; an export draws it without, for no track reached it. Where the parts
 //! of a frame are asked and not made, a preview is `Pending` and asks the job `parts` as the

@@ -668,13 +668,13 @@ mod tests {
         assert!(!added.unrecorded);
         assert!((added.check)(&project));
         // Ids made meanwhile do not matter; another version shown does.
-        let mut later = project.clone();
-        later.next_id += 5;
-        assert!((added.check)(&later));
-        let look = later.photos[0].versions[0].clone();
-        later.photos[0].versions.push(look);
-        later.photos[0].version = 1;
-        assert!(!(added.check)(&later));
+        let mut changed = project.clone();
+        changed.next_id += 5;
+        assert!((added.check)(&changed));
+        let look = changed.photos[0].versions[0].clone();
+        changed.photos[0].versions.push(look);
+        changed.photos[0].version = 1;
+        assert!(!(added.check)(&changed));
     }
 
     #[test]

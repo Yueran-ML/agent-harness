@@ -617,7 +617,7 @@ impl Library {
             });
         }
         if !raw {
-            let still = self.decoded(media, key)?;
+            let still = self.decode(media, key)?;
             return Ok(Picture {
                 still,
                 stamp,
@@ -654,7 +654,7 @@ impl Library {
     }
 
     /// The picture of `key`, a file that is not camera raw, decoded whole and kept.
-    fn decoded(&self, media: &Media, key: Key) -> Result<Arc<Still>, Fault> {
+    fn decode(&self, media: &Media, key: Key) -> Result<Arc<Still>, Fault> {
         let decoded = photo::decode(&key.path).map_err(|error| unreadable(&media.path, &error))?;
         let alpha = decoded.pixels.channels.has_alpha();
         let (width, height) = (decoded.pixels.width, decoded.pixels.height);

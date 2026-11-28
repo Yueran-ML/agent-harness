@@ -639,7 +639,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let runs = Cell::new(0);
         let model = repeating(2, &runs);
-        let into = Writing {
+        let writing = Writing {
             folder: dir.path(),
             stem: "p1",
             factor: 2,
@@ -647,7 +647,7 @@ mod tests {
         };
         let shares = std::cell::RefCell::new(Vec::new());
         let made = enlarged(
-            &into,
+            &writing,
             &picture(301, 201),
             &model,
             &mut |share: f64| shares.borrow_mut().push(share),

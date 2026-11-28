@@ -193,7 +193,7 @@ fn size_of(rect: Rect) -> (u32, u32) {
 /// The tiles of [`TILE`] pixels that cover a picture of `size`, row after row, those of its right
 /// and bottom edges smaller.
 fn tiles_of(size: (u32, u32)) -> Vec<Rect> {
-    let side = i64::from(TILE);
+    let edge = i64::from(TILE);
     let (width, height) = (i64::from(size.0), i64::from(size.1));
     let mut tiles = Vec::new();
     let mut y0 = 0;
@@ -203,12 +203,12 @@ fn tiles_of(size: (u32, u32)) -> Vec<Rect> {
             tiles.push(Rect {
                 x0,
                 y0,
-                x1: (x0 + side).min(width),
-                y1: (y0 + side).min(height),
+                x1: (x0 + edge).min(width),
+                y1: (y0 + edge).min(height),
             });
-            x0 += side;
+            x0 += edge;
         }
-        y0 += side;
+        y0 += edge;
     }
     tiles
 }

@@ -875,13 +875,13 @@ pub fn run(
         }
         None => (plan.pixels.clone(), plan.transform),
     };
-    let content = LayerContent::Pixel {
+    let lower_content = LayerContent::Pixel {
         pixels,
         transform,
         retouch: plan.retouch,
         generated: plan.generated(),
     };
-    outcome(photo, &plan, &content)
+    outcome(photo, &plan, &lower_content)
 }
 
 #[cfg(test)]

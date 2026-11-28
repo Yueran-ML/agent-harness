@@ -636,10 +636,10 @@ mod tests {
             picture,
         );
         let bounds = coverage.bounds().unwrap();
-        let read = around(&mut pixels, &|rect| coverage.mask(rect), bounds, LONGEST).unwrap();
-        assert_eq!(read.level, 0);
-        let written = read.rect;
-        let patch = filled(read, &|| false, None).unwrap();
+        let hole = around(&mut pixels, &|rect| coverage.mask(rect), bounds, LONGEST).unwrap();
+        assert_eq!(hole.level, 0);
+        let written = hole.rect;
+        let patch = filled(hole, &|| false, None).unwrap();
         let (mut filled_pixels, mut continued) = (0_u32, 0_u32);
         for y in written.y0..written.y1 {
             for x in written.x0..written.x1 {

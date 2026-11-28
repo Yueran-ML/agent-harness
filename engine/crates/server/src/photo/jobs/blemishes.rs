@@ -69,13 +69,13 @@ pub fn run(
     let changes = if added == 0 {
         Vec::new()
     } else {
-        let content = LayerContent::Beauty(Box::new(Beauty {
+        let beauty = LayerContent::Beauty(Box::new(Beauty {
             analysis: Some(hash),
             spots: all,
             ..base
         }));
         let layer = found.map(|(_, layer, _)| layer.id.as_str());
-        vec![change(photo, layer, "", &content, context.name.as_deref())?]
+        vec![change(photo, layer, "", &beauty, context.name.as_deref())?]
     };
     Ok(JobOutcome {
         changes,

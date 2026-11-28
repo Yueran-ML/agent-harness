@@ -73,8 +73,8 @@ pub fn parts(
         let Some(crop) = grown(*person, size) else {
             continue;
         };
-        let side = (crop.x1 - crop.x0).max(crop.y1 - crop.y0) as f64;
-        let scale = (PART_LONG / side).min(1.0);
+        let extent = (crop.x1 - crop.x0).max(crop.y1 - crop.y0) as f64;
+        let scale = (PART_LONG / extent).min(1.0);
         let near = pictures.part(crop, scale)?;
         let found = selfie::parts(&near.plane, runs.parts)
             .map_err(|error| Failed::of_model(PARTS_MODEL.id, &error))?;

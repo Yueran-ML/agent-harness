@@ -535,7 +535,7 @@ impl Laying<'_> {
         value: &dyn Fn([f64; 2]) -> [f32; 2],
     ) -> Result<Option<Mask>, ToolRefusal> {
         let base = match mask {
-            Some(mask) => TileSet::clone(&set_of(self.store, &mask.pixels)?),
+            Some(mask) => Arc::unwrap_or_clone(set_of(self.store, &mask.pixels)?),
             None => target::reveal_all(self.picture),
         };
         let laid = self.lay_r8(&base, value)?;
@@ -1391,14 +1391,14 @@ pub(super) mod tests {
             assert_eq!(pixel_of(&store, filled, outside), [0.0; 4], "{outside:?}");
         }
         // The check passes against the project the click saw, and not once the layer changed.
-        let read = fill_painted(&project);
+        let painted = fill_painted(&project);
         let selection = fill.selection.as_ref();
-        assert!(super::painted_still(&project, "p1", 0, &read, selection));
+        assert!(super::painted_still(&project, "p1", 0, &painted, selection));
         assert!(!super::painted_still(
             history.project(),
             "p1",
             0,
-            &read,
+            &painted,
             selection
         ));
     }

@@ -3,9 +3,9 @@
  * (`EffectPanelProps` of `./parts`; video spec §2, §16, §17.6): the clip, its timeline and its media as models, the playhead as a frame
  * of the timeline and a way to move it, and the viewer's pointer, which a tool of a panel takes while it works on the picture (Face
  * Refinement's pick of a face, and the points of a face moved by hand). The page makes it with `useEffectPageOf` and gives it through
- * `EffectPageContext`; the viewer's input (`useViewerInput`) is handed the tool that has taken the pointer as its picker, after a
- * picker of colour that is armed and before a palette's own (`viewerTaker`). Where the palette was not told where the node is (its
- * `place`), the page's is taken (`placeOfPage`).
+ * `EffectPageContext`; the viewer's input (`useViewerInput`) is handed the tool that has taken the pointer as its picker, after the
+ * picker of colour in force (`viewerTaker`), as the Magic Mask palette's tool is. Where the palette was not told where the node is
+ * (its `place`), the page's is taken (`placeOfPage`).
  *
  * Beside it, what the two panels share: where a point of the timeline monitor lies on the upright picture of the clip's source, in
  * shares (x right, y down, 0 to 1 over its width and height), and the other way; which source frame the clip shows at a frame of the

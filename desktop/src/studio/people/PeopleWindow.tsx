@@ -192,17 +192,17 @@ export function PeopleWindow({ ctx, onClose }: PeopleWindowProps) {
     setBusy(true);
     setProblem(null);
     let revision = ctx.revision;
-    let person = assignee(to);
+    let whom = assignee(to);
     try {
       for (const group of groups) {
-        const answer = await callEngine(bridge, 'people.assign', { media: group.media, tracks: group.tracks, person, revision }, { expectedSession: session });
+        const answer = await callEngine(bridge, 'people.assign', { media: group.media, tracks: group.tracks, person: whom, revision }, { expectedSession: session });
         revision = answer.revision;
         // The faces of the next media go to the new person that the first made.
-        if (person !== null && typeof person === 'object' && typeof answer.person === 'string') person = answer.person;
+        if (whom !== null && typeof whom === 'object' && typeof answer.person === 'string') whom = answer.person;
       }
       setPicked(NONE);
       anchor.current = null;
-      if ('new' in to && typeof person === 'string') setShown({ kind: 'person', id: person });
+      if ('new' in to && typeof whom === 'string') setShown({ kind: 'person', id: whom });
     } catch (failure) {
       setProblem({ said: hints['The faces could not be tagged.'], detail: problemOf(failure) });
     } finally {

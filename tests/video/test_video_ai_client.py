@@ -1061,10 +1061,12 @@ async def test_the_noise_the_faces_and_the_dialogue_of_a_clip_are_measured(
         "video.nr_analyze",
         {"timeline": "t1", "clip": "c1", "frame": 12},
     )
-    assert noise == {"luma": 12.0, "chroma": 6.0, "patch": [0.0, 0.0, 64.0, 64.0]}
-    patched = await engine.nr_analyze("t1", "c1", 12, patch=[100, 200, 64, 64])
-    assert fake.video_calls[-1][1]["patch"] == [100, 200, 64, 64]
-    assert patched["patch"] == [100, 200, 64, 64]
+    # A patch is in shares of the picture: the fake's flattest is 64 pixels square at its corner.
+    corner = [0.0, 0.0, 64 / 1920, 64 / 1080]
+    assert noise == {"luma": 12.0, "chroma": 6.0, "patch": corner}
+    patched = await engine.nr_analyze("t1", "c1", 12, patch=[0.25, 0.5, 0.1, 0.1])
+    assert fake.video_calls[-1][1]["patch"] == [0.25, 0.5, 0.1, 0.1]
+    assert patched["patch"] == [0.25, 0.5, 0.1, 0.1]
 
     faces = await engine.face_detect("t1", "c1", 30)
     assert fake.video_calls[-1] == ("face.detect", {"timeline": "t1", "clip": "c1", "frame": 30})
@@ -1118,7 +1120,8 @@ async def test_an_answer_that_the_protocol_does_not_say_is_refused_as_unexpected
     await transcribed(engine)
     for job in ({"kind": "people", "media": ["m1"]}, {"kind": "beats", "media": "m1"}):
         await asyncio.wait_for(engine.video_job(job), SECONDS)
-    jobs = {
+    # Declared, as an empty list or object of them is of no type that pyright can tell.
+    jobs: dict[str, Any] = {
         "job": "vj1",
         "kind": "depth",
         "subject": {},
@@ -1129,9 +1132,15 @@ async def test_an_answer_that_the_protocol_does_not_say_is_refused_as_unexpected
         "own": False,
     }
     word = {"clip": "c2", "track": "A1", "media": "m1", "word": 0, "to": 1, "text": "a"}
-    person = {"id": "pe-1", "name": "", "role": "", "media": [], "tracks": 0}
-    probabilities = {"media": "m1", "method": "classic", "from": 0, "values": "AAA=", "done": []}
-    loud = {"loudness": "-23", "spectrum": [], "rt60": None, "model": "dsp/1"}
+    person: dict[str, Any] = {"id": "pe-1", "name": "", "role": "", "media": [], "tracks": 0}
+    probabilities: dict[str, Any] = {
+        "media": "m1",
+        "method": "classic",
+        "from": 0,
+        "values": "AAA=",
+        "done": [],
+    }
+    loud: dict[str, Any] = {"loudness": "-23", "spectrum": [], "rt60": None, "model": "dsp/1"}
     cases: list[tuple[str, dict[str, Any], Callable[[], Awaitable[object]]]] = [
         ("video.job", {}, lambda: engine.video_job({"kind": "super_scale", "media": "m1"})),
         ("video.jobs", {"jobs": [jobs]}, lambda: engine.video_jobs()),

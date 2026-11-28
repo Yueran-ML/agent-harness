@@ -2645,10 +2645,15 @@ class Fake:
 
     def video_nr_analyze(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         """The noise of a frame of a clip, made up: thresholds of 12 and 6, of the patch given, or
-        of a block of 64 by 64 pixels at the corner of the picture."""
+        of a block of 64 by 64 pixels at the corner of the picture of its media; a patch is in
+        shares of the picture, as the protocol gives it."""
         self.video_calls.append(("video.nr_analyze", copy.deepcopy(params)))
-        self._clip_named(params)
-        patch = cast("list[float]", params.get("patch") or [0.0, 0.0, 64.0, 64.0])
+        source = cast("dict[str, Any]", self._clip_named(params).get("source") or {})
+        of = source.get("media")
+        media = next((one for one in self.project["media"] if one["id"] == of), None)
+        width, height = _size_of(cast("dict[str, Any]", media or {}))
+        corner = [0.0, 0.0, 64 / width, 64 / height]
+        patch = cast("list[float]", params.get("patch") or corner)
         return {"luma": 12.0, "chroma": 6.0, "patch": list(patch)}
 
     def face_detect(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
@@ -6166,6 +6171,13 @@ def _rate_of(media: dict[str, Any]) -> dict[str, int]:
     facts = cast("dict[str, Any]", media.get("facts") or {})
     video = cast("dict[str, Any]", facts.get("video") or {})
     return cast("dict[str, int]", video.get("rate") or {"num": 25, "den": 1})
+
+
+def _size_of(media: dict[str, Any]) -> tuple[int, int]:
+    """The width and the height of the picture of media: 1920 by 1080 where its facts say none."""
+    facts = cast("dict[str, Any]", media.get("facts") or {})
+    video = cast("dict[str, Any]", facts.get("video") or {})
+    return int(video.get("width") or 1920), int(video.get("height") or 1080)
 
 
 def _media_seconds(media: dict[str, Any]) -> float:

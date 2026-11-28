@@ -315,9 +315,7 @@ fn counted(width: u32, height: u32) -> Plane<[f32; 4]> {
 /// A field over a picture of `picture` pixels that moves every point by `by`.
 fn uniform(picture: (u32, u32), by: [f32; 2]) -> Field {
     let mut field = Field::zero(picture, CELL);
-    for value in &mut field.data.data {
-        *value = by;
-    }
+    field.data.data.fill(by);
     field
 }
 

@@ -136,6 +136,12 @@ export function ExportDialog({ sets, exports, session, language, onClose }: {
         <legend>{labels.metadata}</legend>
         <label className="photo-export-check"><input type="checkbox" checked={choices.strip_gps}
           onChange={event => set({ strip_gps: event.target.checked })} data-test="export-strip-gps" />{labels.stripGps}</label>
+        {/* Mark as retouched (spec of 2026-11-27 §13.6.6): the XMP says how each version was made, off unless ticked. */}
+        <label className="photo-export-check"><input type="checkbox" checked={choices.retouched_flag} aria-describedby={`${id}-retouched-said`}
+          onChange={event => set({ retouched_flag: event.target.checked })} data-test="export-retouched" />
+          {words.label.studio.photoBeauty['Mark as retouched']}</label>
+        <p id={`${id}-retouched-said`} className="caption" data-test="export-retouched-said">
+          {words.hint.studio.photoBeauty['The file says in its XMP that the photo was retouched, by hand or with generative AI.']}</p>
       </fieldset>
       <fieldset className="photo-export-group">
         <legend>{labels.names}</legend>

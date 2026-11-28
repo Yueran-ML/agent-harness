@@ -560,7 +560,7 @@ def test_the_settings_of_a_photo_are_copied_pasted_and_reset_as_the_protocol_say
 
 def test_the_lens_the_effects_the_beauty_and_the_reshaping_are_copied_and_reset_whole() -> None:
     photo = _photo_with_settings()
-    lens = edits.photo_lens(profile="none", rotate=1.5) | {"constrain": True}
+    lens: dict[str, Any] = edits.photo_lens(profile="none", rotate=1.5) | {"constrain": True}
     effects = {"grain": {"amount": 0.2, "size": 0.25, "roughness": 0.5}}
     beauty = {
         "kind": "beauty",

@@ -280,6 +280,10 @@ impl LensPass {
     /// # Errors
     /// The window or the part is larger than the card takes, or the window does not hold its
     /// size ([`ComposeError::Target`]); the card was lost, or what it drew cannot be read back.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the window uploaded, bound, drawn and read back, one after another"
+    )]
     pub fn draw(
         &self,
         gpu: &Arc<Gpu>,

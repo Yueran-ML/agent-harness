@@ -227,6 +227,7 @@ contextBridge.exposeInMainWorld('columbina', {
       size: asked?.size === undefined || asked.size === null ? asked?.size
         : { mode: asked.size.mode, pixels: asked.size.pixels, width: asked.size.width, height: asked.size.height, percent: asked.size.percent },
       enlarge: asked?.enlarge, strip_gps: asked?.strip_gps, name: asked?.name, suffix: asked?.suffix, overwrite: asked?.overwrite,
+      retouched_flag: asked?.retouched_flag,
     }),
     render: (options) => ipcRenderer.invoke('columbina:engine-render', {
       ...exportOf(options), language: options?.language, name: options?.name,

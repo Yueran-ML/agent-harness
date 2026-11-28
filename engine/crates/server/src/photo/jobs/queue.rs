@@ -206,10 +206,6 @@ impl Jobs {
     /// Ask for a job of the engine's own (photo spec §13.2.5: the analyses that `after` asks
     /// for): asked by none and told to nobody, what it changes the engine's own. Where one of
     /// the same photo, kind and fields waits or runs already, that one's id, and no other.
-    #[allow(
-        dead_code,
-        reason = "asked by analysis::after, which W3-08 writes in wave 3 over the stub of this wave"
-    )]
     pub fn ask_internal(&self, photo: &str, kind: &str, params: Value) -> String {
         let fields = if let Value::Object(fields) = params {
             fields

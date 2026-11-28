@@ -8,8 +8,10 @@
 //! Hann's periodic window. As Spleeter makes its stems (read, not copied): each stem's soft
 //! mask is its magnitude squared over the sum of the four's ([`POWER`], with Spleeter's
 //! [`EPSILON`], so that the four masks of a bin add up to one); the bins from 1024 on, which the
-//! graphs are not given, take the mean of the frame's mask; each stem is the mixture's spectrum
-//! multiplied by its mask, transformed back.
+//! graphs are not given, take the mean of the frame's mask (Spleeter's `average` extension, as
+//! the spec asks, so that the four stems add up to the mixture there too: the configuration of
+//! its four stems extends a mask by zeros); each stem is the mixture's spectrum multiplied by its
+//! mask, transformed back.
 //!
 //! The sound is cut into pieces of one segment ([`PIECE`] samples, whose spectrum is 512
 //! frames), the first beginning [`BEFORE`] samples (a frame of zeros, as Spleeter pads) before

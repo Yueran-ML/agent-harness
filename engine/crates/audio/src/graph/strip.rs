@@ -255,16 +255,8 @@ impl Strip {
             } else {
                 // At a speed (T18): each sample out where the warp puts it on the timeline, as
                 // `Lane::value_at` gives it there; the cursor finds its place again after.
-                lane.cursor.reset();
-                for (sample, value) in (start - lane.delay..).zip(values.iter_mut()) {
-                    let ticks = warp.timeline(sample);
-                    #[allow(clippy::cast_possible_truncation, reason = "a value of a parameter")]
-                    let at = lane
-                        .lane
-                        .value_at(columbina_model::Time { ticks, scale: rate })
-                        as f32;
-                    *value = at;
-                }
+                lane.cursor
+                    .fill_warped(&lane.lane, start - lane.delay, warp, rate, values);
             }
             // A control touched while automation is recorded (T16), however the lane was read.
             if lane.held.is_held() {

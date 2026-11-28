@@ -117,6 +117,7 @@ mod cursor {
             shape in 0usize..3,
             scale in prop::sample::select(vec![1000u32, 44_100, 48_000, 96_000, 15_360, 7]),
             rate in prop::sample::select(vec![44_100u32, 48_000, 96_000]),
+            speed in prop::sample::select(vec![-8i64, -2, -1, 1, 2, 8]),
             runs in prop::collection::vec((-50_000i64..420_000, prop::collection::vec(1usize..3000, 1..6)), 1..4),
         ) {
             // The points at the samples drawn, as ticks of their scale, so that they fall among
@@ -144,6 +145,7 @@ mod cursor {
                 lane.scale = Some(LaneScale::Log);
             }
             let mut cursor = Cursor::default();
+            let mut warped_cursor = Cursor::default();
             let mut out = [0f32; 3000];
             for (start, blocks) in &runs {
                 let mut at = *start;
@@ -153,6 +155,13 @@ mod cursor {
                         let n = at + i64::try_from(k).unwrap();
                         let want = expected(&lane, n, rate);
                         prop_assert_eq!(got.to_bits(), want.to_bits(), "sample {}", n);
+                    }
+                    let warp = super::super::Warp::new(speed, *start, *start);
+                    warped_cursor.fill_warped(&lane, at, warp, rate, &mut out[..frames]);
+                    for (k, got) in out[..frames].iter().enumerate() {
+                        let n = warp.timeline(at + i64::try_from(k).unwrap());
+                        let want = expected(&lane, n, rate);
+                        prop_assert_eq!(got.to_bits(), want.to_bits(), "warped sample {}", n);
                     }
                     at += i64::try_from(frames).unwrap();
                 }

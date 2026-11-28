@@ -48,6 +48,37 @@ fn place(ticks: i64, of: u32) -> i128 {
 }
 
 impl Cursor {
+    /// Read a sped-up or reversed block, filling constant tails once for the whole block.
+    #[allow(clippy::cast_possible_truncation, reason = "a value of a parameter")]
+    pub(crate) fn fill_warped(
+        &mut self,
+        lane: &Lane,
+        start: i64,
+        warp: super::Warp,
+        rate: u32,
+        out: &mut [f32],
+    ) {
+        self.reset();
+        let (Some(first), Some(last)) = (lane.points.first(), lane.points.last()) else {
+            out.fill(0.0);
+            return;
+        };
+        let end =
+            start.saturating_add(i64::try_from(out.len().saturating_sub(1)).unwrap_or(i64::MAX));
+        let from = i128::from(warp.timeline(start)) * i128::from(first.at.scale);
+        let to = i128::from(warp.timeline(end)) * i128::from(first.at.scale);
+        if from.max(to) < place(first.at.ticks, rate) {
+            out.fill(first.value as f32);
+        } else if from.min(to) >= place(last.at.ticks, rate) {
+            out.fill(last.value as f32);
+        } else {
+            for (sample, value) in (start..).zip(out.iter_mut()) {
+                let ticks = warp.timeline(sample);
+                *value = lane.value_at(columbina_model::Time { ticks, scale: rate }) as f32;
+            }
+        }
+    }
+
     /// Fills `out` with the values of `lane` at the samples from `start` on, of a timeline of
     /// `rate` samples a second: at sample `n`, `lane.value_at(Time { ticks: n, scale: rate })`,
     /// as a single.

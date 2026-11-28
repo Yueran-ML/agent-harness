@@ -211,9 +211,10 @@ function remember(memo: Map<string, ItemRuns>, key: string, runs: ItemRuns): voi
  * The runs that the series of a job hold of the clip's media (`video.series {job}`, of the media of the clip, else the first
  * answered), asked `SERIES_DELAY_MS` after the panel is drawn, again where what decides them (`again`) changes and where `refresh`
  * is called; not while a change of the node is on its way (`settled` false), since the engine may not hold the effect yet. Until it
- * answers, what it answered last for the same job; null where it never has.
+ * answers, what it answered last for the same job; null where it never has. The panels of wave 4 read the series of Scene Analysis
+ * and of a face's tracking by it too.
  */
-function useSeries(bridge: AiBridge, session: number, job: VideoJobAsk, media: string | null, again: string, settled: boolean): [ItemRuns | null, () => void] {
+export function useSeriesRuns(bridge: AiBridge, session: number, job: VideoJobAsk, media: string | null, again: string, settled: boolean): [ItemRuns | null, () => void] {
   const key = `${session}:${JSON.stringify(job)}:${again}`;
   const [held, setHeld] = useState<{ key: string; runs: ItemRuns } | null>(null);
   const [asked, setAsked] = useState(0);
@@ -256,7 +257,7 @@ function AnalysisRow({ kind, place, bridge, session, ctx, settled, again, primar
   const jobLabels = words.label.studio.videoAi;
   const jobHints = words.hint.studio.videoAi;
   const job = analysisJob(kind, place.target);
-  const [series, refresh] = useSeries(bridge, session, job, place.media, again, settled);
+  const [series, refresh] = useSeriesRuns(bridge, session, job, place.media, again, settled);
   const handle = ctx === null ? null : ctx.jobs;
   const node = `${place.timeline}/${place.clip}/${place.node}`;
   useEffect(() => {

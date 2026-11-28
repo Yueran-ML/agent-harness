@@ -778,7 +778,7 @@ async def test_the_audio_assistant_mixes_a_timeline_to_its_standard_after_the_ca
     # Asked at the revision of the categories, and committed as one step after it.
     assert asked["revision"] + 1 == told["revision"] == fake.revision
     assert told["loudness"] == -14.0
-    assert {"track": "A2", "name": "A2", "category": "music"} in told["tracks"]
+    assert {"track": "A2", "name": "A2", "category": "music", "set": True} in told["tracks"]
     assert [one["track"] for one in told["tracks"]] == ["A1", "A2"]
     refused = await desk.call("video_auto_mix", categories={"V1": "dialogue"})
     assert refused.error is not None

@@ -760,7 +760,7 @@ async def test_scenes_are_cut_on_a_timeline_found_in_media_and_added_to_the_pool
         "threshold": 0.6,
         "method": "classic",
     }
-    assert told["cuts"] == 0
+    assert told["cuts"] == []
     told = result(
         await desk.call(
             "video_scene_cuts", action="analyze", media="m1", range={"from": 0, "to": 50}
@@ -786,8 +786,9 @@ async def test_people_are_found_told_by_names_and_counts_named_and_given_tracks_
     assert jobs_of(fake)[-1] == {"kind": "people", "media": ["m1"]}
     assert told["found"] == {"people": 1, "tracks": 1}
     (person,) = told["people"]
-    # Names and counts: no face, nor where one was seen.
-    assert set(person) == {"id", "name", "role", "media", "tracks"}
+    # Names, counts and track numbers for assignment: no face, nor where one was seen.
+    assert set(person) == {"id", "name", "role", "media", "tracks", "faces"}
+    assert person["faces"] == {"m1": [0]}
     assert (person["media"], person["tracks"]) == (["m1"], 1)
     id = person["id"]
     result(await desk.call("video_people", action="name", person=id, name="Ann", role="host"))

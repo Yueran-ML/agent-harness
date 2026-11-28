@@ -115,12 +115,12 @@ RESULTS: dict[str, set[str]] = {
     "depth": {"done"},
     "normals": {"done"},
     "object_removal": {"done", "unfilled"},
-    "face_track": {"done"},
+    "face_track": {"done", "lost"},
     "stems": {"done"},
     "leveler": {"done"},
-    "audio_assistant": {"tracks"},
-    "music_edit": {"options"},
-    "audio_pan": {"points"},
+    "audio_assistant": {"standard", "target", "tracks", "bus"},
+    "music_edit": {"options", "revision", "bpm", "meter", "made"},
+    "audio_pan": {"points", "lost", "model"},
 }
 """What the result of a job of each kind holds, as the table of the kinds says."""
 

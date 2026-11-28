@@ -96,6 +96,10 @@ const LABEL_LEAST: f64 = 0.1;
 /// The sound read at a time (30 s).
 const BLOCK_US: i64 = 30_000_000;
 
+/// The most channels that the sound of media is read in, as the engine's sound has them: the
+/// channels of a file of more are mixed into these as it is read.
+const MOST_CHANNELS: u16 = 24;
+
 /// The parts that Beat This is run on, and what each shares with the next.
 const PART_US: i64 = 600_000_000;
 const SHARED_US: i64 = 20_000_000;
@@ -1104,7 +1108,7 @@ impl Heard {
         let Some(audio) = &media.facts.audio else {
             return Ok(None);
         };
-        let channels = audio.channels.max(1);
+        let channels = audio.channels.clamp(1, MOST_CHANNELS);
         let sound = Sound::open(media, rate, channels).map_err(from_fault)?;
         let end_us = sound.duration_us();
         Ok(Some(Heard {

@@ -522,6 +522,12 @@ impl Sessions {
         }
     }
 
+    /// Let go of the sessions of `model` on the graphics card, those on the processor kept: what
+    /// the admission of another model lets go of.
+    pub(crate) fn unload_from_card(&self, model: &str) {
+        lock(&self.made).retain(|(id, ..), kept| id != model || kept.device != Device::Gpu);
+    }
+
     /// The models that a session is made of.
     pub(crate) fn models(&self) -> BTreeSet<String> {
         lock(&self.made)
@@ -582,19 +588,25 @@ impl Sessions {
         {
             let mut made = lock(&self.made);
             made.retain(|_, kept| {
-                if Arc::strong_count(&kept.session) > 1 {
+                let held = Arc::strong_count(&kept.session) > 1;
+                if held {
                     kept.used = now;
-                    true
-                } else if now.saturating_duration_since(kept.used) < idle {
-                    true
-                } else {
-                    let_go.push(Arc::clone(&kept.session));
-                    false
                 }
+                let keep = still_kept(held, kept.used, now, idle);
+                if !keep {
+                    let_go.push(Arc::clone(&kept.session));
+                }
+                keep
             });
         }
         drop(let_go);
     }
+}
+
+/// Whether a session last used at `used` is kept at `now`: while it is held (by a run or a
+/// stepper), or until no one used it for `idle`.
+pub(crate) fn still_kept(held: bool, used: Instant, now: Instant, idle: Duration) -> bool {
+    held || now.saturating_duration_since(used) < idle
 }
 
 /// An error of ONNX Runtime, or of what is made of its answers, as the failure of a run.

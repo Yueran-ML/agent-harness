@@ -120,7 +120,10 @@ pub(crate) fn card() -> Option<CardMemory> {
 pub(crate) fn adapter() -> Option<String> {
     let (_, description) = chosen()?;
     let name = &description.Description;
-    let length = name.iter().position(|&unit| unit == 0).unwrap_or(name.len());
+    let length = name
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(name.len());
     let text = String::from_utf16_lossy(&name[..length]);
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_owned())

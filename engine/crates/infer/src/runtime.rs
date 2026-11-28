@@ -866,7 +866,8 @@ impl Runtime {
 
     /// The file of entry `id` that `source` is imported as ([`Runtime::import`]): the one of its
     /// name (letter case aside), else, for an entry of one file that runs, that one. What goes
-    /// with it (its `with`) is taken from beside it.
+    /// with it (its [`File::with`]) is for the caller to take in from beside it, each by its own
+    /// name (`ai.import` does).
     ///
     /// # Errors
     /// [`InferError::Missing`] where `id` is not in the registry or no file of it is the one.
@@ -951,20 +952,29 @@ impl Runtime {
     }
 
     /// Whether the files of `entry` that are of `device` (named so) are all there and checked:
-    /// an entry whose files for the card are not installed runs on the processor.
+    /// an entry whose files for the card are not installed runs on the processor. Only those
+    /// files are looked at, each hashed once for each size and time of change.
     fn present_for(&self, entry: &Entry, device: Device) -> bool {
-        let files = self.files_of(Kind::Model, entry);
+        let folder = self.paths.entry_folder(Kind::Model, entry);
+        let imported = Imported::read(&folder.join(IMPORTED));
         entry
             .files
             .iter()
-            .zip(&files)
-            .filter(|(file, _)| !file.is_licence() && file.device == Some(device))
-            .all(|(_, status)| status.state.is_present())
+            .filter(|file| !file.is_licence() && file.device == Some(device))
+            .all(|file| {
+                let path = folder.join(&file.name);
+                session::file_state(&self.checks, &path, file, &imported).is_present()
+            })
     }
 
     /// The session of graph (or file) `graph` of a model, with the dimensions `dims` fixed, for
     /// the device of the model: kept where it is made, else made, the runtime loaded and the
     /// card's memory asked first. Sessions that no one used for [`IDLE`] are let go first.
+    ///
+    /// A model that the card's memory sends to the processor whose files for the processor are
+    /// not installed (a download fetches the files of the device in force alone) is made on the
+    /// card all the same: the card's memory is what the system lets this process use, beyond
+    /// which it pages, and a run that fails there falls back as any other.
     fn session_of(
         &self,
         model: &str,
@@ -978,7 +988,8 @@ impl Runtime {
         if let Some(found) = self.kept(entry, file, dims) {
             return Ok(found);
         }
-        self.check(entry, file, &self.paths.file(Kind::Model, entry, &file.name))?;
+        let path = self.paths.file(Kind::Model, entry, &file.name);
+        self.check(entry, file, &path)?;
         let environment = self.environment()?;
         // The library loaded decides first (a GPU wanted may have fallen back to the CPU's),
         // then the card's memory.
@@ -991,12 +1002,23 @@ impl Runtime {
         if device == wanted {
             return self.made(&environment, entry, graph, file, device, dims);
         }
-        let file = file_of(entry, graph, device)?;
-        if let Some(found) = self.kept(entry, file, dims) {
+        let on_card = on_library == Device::Gpu;
+        let processor = match file_of(entry, graph, device) {
+            Ok(processor) => processor,
+            Err(_) if on_card => {
+                return self.made(&environment, entry, graph, file, Device::Gpu, dims)
+            }
+            Err(error) => return Err(error),
+        };
+        if let Some(found) = self.kept(entry, processor, dims) {
             return Ok(found);
         }
-        self.check(entry, file, &self.paths.file(Kind::Model, entry, &file.name))?;
-        self.made(&environment, entry, graph, file, device, dims)
+        let path = self.paths.file(Kind::Model, entry, &processor.name);
+        match self.check(entry, processor, &path) {
+            Ok(()) => self.made(&environment, entry, graph, processor, device, dims),
+            Err(_) if on_card => self.made(&environment, entry, graph, file, Device::Gpu, dims),
+            Err(error) => Err(error),
+        }
     }
 
     /// The session of `file` of `entry` with `dims` fixed, where one is kept.
@@ -1071,7 +1093,7 @@ impl Runtime {
             Admission::Fits => Device::Gpu,
             Admission::Unload(models) => {
                 for model in &models {
-                    self.sessions.unload(Some(model.as_str()));
+                    self.sessions.unload_from_card(model);
                 }
                 Device::Gpu
             }

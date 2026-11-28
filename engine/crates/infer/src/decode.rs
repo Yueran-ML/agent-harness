@@ -341,67 +341,32 @@ impl Stepper {
         self.length
     }
 
-    /// The step, its session's lock held while it binds and runs.
-    fn step_held(&mut self, inputs: Vec<Input>, cancel: &Cancel) -> Result<Vec<Output>, InferError> {
+    /// The step, its session's lock held while it binds and runs. What is kept changes only once
+    /// the run gave every output bound.
+    fn step_held(
+        &mut self,
+        inputs: Vec<Input>,
+        cancel: &Cancel,
+    ) -> Result<Vec<Output>, InferError> {
+        let first = !self.stepped;
         let shared = Arc::clone(&self.session);
-        let Stepper {
-            binding,
-            kept_on,
-            copied_on,
-            inputs: names,
-            outputs,
-            declared,
-            entries,
-            kept,
-            length,
-            stepped,
-            ..
-        } = self;
-        // What a step only reads.
-        let (names, outputs, declared): (&[String], &[String], &[TensorSpec]) =
-            (names, outputs, declared);
-        let (entries, kept_on, copied_on): (&[Layered], &MemoryInfo<'static>, &MemoryInfo<'static>) =
-            (entries, kept_on, copied_on);
-        let first = !*stepped;
         let mut held = lock(&shared);
-        for (name, input) in names.iter().zip(inputs) {
-            let value = session::tensor_of(input)?;
-            binding.bind_input(name.as_str(), &value).or_run()?;
-        }
-        for (entry, value) in entries.iter().zip(kept.iter()) {
-            if let Some(value) = value {
-                binding.bind_input(entry.past.as_str(), value).or_run()?;
-            } else {
-                let empty = zero_length(entry)?;
-                binding.bind_input(entry.past.as_str(), &empty).or_run()?;
-            }
-        }
-        // Bound again at every step: a present of another length is a new tensor, never the
-        // one bound as the past.
-        binding.clear_outputs();
-        for name in outputs {
-            binding
-                .bind_output_to_device(name.as_str(), copied_on)
-                .or_run()?;
-        }
-        for entry in entries.iter().filter(|entry| first || !entry.fixed) {
-            binding
-                .bind_output_to_device(entry.present.as_str(), kept_on)
-                .or_run()?;
-        }
+        self.bind(inputs, first)?;
         let options = Arc::new(RunOptions::new().or_run()?);
         let terminating = Arc::clone(&options);
         let watcher = Watcher::start(cancel.clone(), move || {
             let _ = terminating.terminate();
         });
-        let ran = held.run_binding_with_options(binding, &options).or_run();
+        let ran = held
+            .run_binding_with_options(&self.binding, &options)
+            .or_run();
         let terminated = watcher.stop();
         if terminated || cancel.is_cancelled() {
             return Err(InferError::Cancelled);
         }
         let mut given = ran?;
-        let mut presents = Vec::with_capacity(entries.len());
-        for entry in entries {
+        let mut presents = Vec::with_capacity(self.entries.len());
+        for entry in &self.entries {
             let present = if first || !entry.fixed {
                 let value = given
                     .remove(entry.present.as_str())
@@ -412,12 +377,11 @@ impl Stepper {
             };
             presents.push(present);
         }
-        let mut copied = Vec::with_capacity(outputs.len());
-        for name in outputs {
-            let value = given
-                .remove(name.as_str())
-                .ok_or_else(|| gave_none(name))?;
-            let element = declared
+        let mut copied = Vec::with_capacity(self.outputs.len());
+        for name in &self.outputs {
+            let value = given.remove(name.as_str()).ok_or_else(|| gave_none(name))?;
+            let element = self
+                .declared
                 .iter()
                 .find(|spec| spec.name == *name)
                 .map(|spec| spec.element);
@@ -425,15 +389,56 @@ impl Stepper {
         }
         drop(given);
         drop(held);
-        for (slot, present) in kept.iter_mut().zip(presents) {
+        for (slot, present) in self.kept.iter_mut().zip(presents) {
             if let Some(present) = present {
                 *slot = Some(present);
             }
         }
-        *length = grown(entries, kept);
-        *stepped = true;
-        let order: Vec<&str> = declared.iter().map(|spec| spec.name.as_str()).collect();
+        self.length = grown(&self.entries, &self.kept);
+        self.stepped = true;
+        let order: Vec<&str> = self
+            .declared
+            .iter()
+            .map(|spec| spec.name.as_str())
+            .collect();
         Ok(session::in_order(copied, &order))
+    }
+
+    /// Bind what a step takes and gives: `inputs` by the names of the graph's inputs that are
+    /// not of the cache, the cache of the step before as the pasts (of length 0 at a first
+    /// step), the outputs that are not of the cache to the processor's memory, and the presents
+    /// to where the cache is kept (a fixed entry's at a first step only). The outputs are bound
+    /// again at every step: a present of another length is a new tensor, never the one bound as
+    /// the past.
+    fn bind(&mut self, inputs: Vec<Input>, first: bool) -> Result<(), InferError> {
+        for (name, input) in self.inputs.iter().zip(inputs) {
+            let value = session::tensor_of(input)?;
+            self.binding.bind_input(name.as_str(), &value).or_run()?;
+        }
+        for (entry, kept) in self.entries.iter().zip(&self.kept) {
+            if let Some(value) = kept {
+                self.binding
+                    .bind_input(entry.past.as_str(), value)
+                    .or_run()?;
+            } else {
+                let empty = zero_length(entry)?;
+                self.binding
+                    .bind_input(entry.past.as_str(), &empty)
+                    .or_run()?;
+            }
+        }
+        self.binding.clear_outputs();
+        for name in &self.outputs {
+            self.binding
+                .bind_output_to_device(name.as_str(), &self.copied_on)
+                .or_run()?;
+        }
+        for entry in self.entries.iter().filter(|entry| first || !entry.fixed) {
+            self.binding
+                .bind_output_to_device(entry.present.as_str(), &self.kept_on)
+                .or_run()?;
+        }
+        Ok(())
     }
 }
 

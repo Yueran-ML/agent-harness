@@ -16,9 +16,17 @@
 //! - `memory`: what the sessions and the graphics card hold.
 //! - [`models`]: what each model takes and gives, made of and into pictures.
 //!
+//! What the video models add (§8 of the video AI spec):
+//!
+//! - [`decode`]: a decoder run step by step, its key-value cache kept by the runtime.
+//! - [`audio`]: the front-ends that make the models' inputs of sound (log-mel, fbank, STFT).
+//! - [`text`]: the byte-level BPE of the speech models.
+//!
 //! The engine starts as ever with no library of ONNX Runtime: nothing of `ort` is called before
 //! a model is run, and what cannot be loaded is told, never a panic.
 
+pub mod audio;
+pub mod decode;
 pub mod error;
 #[allow(unsafe_code)]
 mod memory;
@@ -28,15 +36,17 @@ pub mod registry;
 pub mod runtime;
 pub mod session;
 pub mod tensor;
+pub mod text;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+pub use decode::{Step, Stepper};
 pub use error::InferError;
 pub use memory::{CardMemory, Memory};
 pub use paths::Paths;
 pub use registry::Registry;
 pub use runtime::{Device, Runtime, RuntimeState};
-pub use session::{Cancel, EntryStatus, FileStatus, State};
+pub use session::{ByDevice, Cancel, EntryStatus, FileStatus, State};
 pub use tensor::{Input, Output, OutputData};
 
 /// The lock of `mutex`, taken also where a thread that held it panicked: what it guards is
@@ -47,3 +57,5 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_video;

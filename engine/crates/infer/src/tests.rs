@@ -208,7 +208,19 @@ fn close(a: f32, b: f32) -> bool {
 #[test]
 fn the_registry_as_built_names_every_model_with_its_files_and_licence_texts() {
     let registry = Registry::builtin();
-    assert_eq!(registry.models.len(), MODELS.len());
+    // The video models (§8.2 of the video AI spec), whose purposes are all of video, are those
+    // of `tests_video`.
+    let photo_models = registry
+        .models
+        .iter()
+        .filter(|entry| {
+            entry
+                .purpose
+                .iter()
+                .any(|purpose| !purpose.starts_with("video:"))
+        })
+        .count();
+    assert_eq!(photo_models, MODELS.len());
     for (id, running, licences) in MODELS {
         let entry = registry.model(id).unwrap_or_else(|| panic!("{id}"));
         let names: Vec<&str> = entry
@@ -661,7 +673,7 @@ fn every_entry_of_the_registry_as_built_reports_unpinned_until_the_author_pins_i
     let dir = tempfile::tempdir().unwrap();
     let runtime = Runtime::new(paths_in(dir.path()));
     let statuses = runtime.statuses();
-    assert_eq!(statuses.len(), 1 + MODELS.len());
+    assert_eq!(statuses.len(), 1 + Registry::builtin().models.len());
     for status in statuses {
         assert_eq!(status.state, State::Unpinned, "{}", status.id);
         assert!(!status.loaded, "{}", status.id);
@@ -731,14 +743,22 @@ fn an_entry_is_judged_by_its_files_that_run_and_its_licence_texts_are_told_apart
         ([State::Partial, State::Installed], State::Partial),
         ([State::Missing, State::Installed], State::Missing),
     ] {
-        assert_eq!(entry_state(pinned, &states), expected, "{states:?}");
+        assert_eq!(
+            entry_state(pinned, &states, Device::Cpu),
+            expected,
+            "{states:?}"
+        );
     }
     for (states, expected) in [
         ([State::Missing, State::Missing], State::Unpinned),
         ([State::Unpinned, State::Imported], State::Unpinned),
         ([State::Imported, State::Missing], State::Imported),
     ] {
-        assert_eq!(entry_state(loose, &states), expected, "{states:?}");
+        assert_eq!(
+            entry_state(loose, &states, Device::Cpu),
+            expected,
+            "{states:?}"
+        );
     }
 }
 

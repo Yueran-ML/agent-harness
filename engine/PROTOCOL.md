@@ -4643,6 +4643,7 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
 | `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
 
+<<<<<<< HEAD
 ## Video AI
 
 The Neural Engine features of DaVinci Resolve 20 on the video side (`crates/model/src/ai.rs` and
@@ -5939,6 +5940,119 @@ the panner has no height, and Front–Back is set by hand only; a frame where th
 the last value; without a range nothing is tracked. Manual is the page's: each move of the Tracker
 Object while the transport is stopped writes a point of `pan.x` and `pan.y` at the playhead by the
 same operations, one step a move.
+=======
+### Smart Reframe and SmartSwitch
+
+Two video jobs of the Edit page, `reframe` and `smart_switch` (see Video jobs), each of which
+commits one step that can be undone, and neither of which makes a series of its own: `video.series`
+of either answers `{"series": []}`. What they read is made in the job where it is missing, as the
+jobs that make it make it: the `scene` series of each clip's media for Smart Reframe (as
+`scene_cuts` does, by TransNetV2 where it is installed, else by the classic method), and the `vad`
+series of each angle's media for SmartSwitch (as `transcribe` does).
+
+```
+video.job {"job": {"kind": "reframe", "timeline", "clips": [ids], "object": {"auto": {}} | {"box": [x, y, width, height], "frame": n}}} → {"job"}
+video.job {"job": {"kind": "smart_switch", "timeline", "clip", "settings"?: {...}}} → {"job"}
+```
+
+**Smart Reframe** (Reference Manual 20, pp. 811–812) keys the place of clips of media with a moving
+picture on tracks of picture, so that a picture of another shape than the timeline's fills it and
+keeps what it is about in view; what Resolve does with Mismatched Resolution set to Scale Full
+Frame With Crop is done here by the clip's own scale. `object` is `{"auto": {}}`, Auto (the only
+one of several clips), or a Reference Point: a box in shares of the clip's upright picture (x right,
+y down, 0 to 1 over its width and its height; cut to the picture) drawn at the source frame `frame`,
+which the clip shows, of one clip. Of each clip:
+
+- The window is the largest of the timeline's shape that fits in the upright picture, and
+  `transform.scale` is set once to the number that makes it fill the timeline (at most 16). A clip
+  whose picture has the timeline's shape is left as it is, and is not among the `clips` of the
+  result.
+- The frames of the media that the clip shows are cut into shots at each frame whose `scene`
+  probability is 0.5 or more, above that of the frame before it and no lower than that of the frame
+  after it.
+- Each shot is looked at 4 times a second, from its first frame, in pictures of at most 640 pixels
+  on their long side, colour managed. Auto finds there the objects of D-FINE-N (`dfine_n`; a person
+  is COCO's class 0, any other class another thing), or without it the people of `pose_full`, or
+  without either the salient part of the picture by `birefnet_lite`; and the faces of
+  `blazeface_full` where it is installed. A thing goes on the track of its kind that it overlaps
+  most, at an intersection over union of 0.3 or more, across at most 2 samples where it was not
+  found; the shot follows the track of most weight: the share of its samples that the track is
+  found at, times the mean area of its boxes, times how near the middle of the picture they are (1
+  there, 0 at a corner), times 3 for a face, 2 for a person and 1 for another thing. A Reference
+  Point is followed from its frame to both ends of the clip: by `vittrack` from frame to frame
+  (lost where its score is below 0.2), else by `edgetam_video` from sample to sample given the
+  box by its corners, as SAM 2 is, else by the point tracker on the box's corners, which needs no
+  model.
+  A sample where nothing was found takes the place between its neighbours that were.
+- The window of a shot stays still at the mean place where what it follows moves less than a
+  tenth of the window's free travel each way; pans on the line of least squares where it goes one
+  way (back by at most a twentieth of the travel from one sample to the next); else follows the
+  curve of least squares of degree 3 at most, what that leaves of the way smoothed by a One Euro
+  filter forward and backward. Every place is held where the window lies within the picture.
+- `transform.x` and `transform.y`, in widths and heights of the timeline as the compositor places
+  a fitted picture, are keyed at the source frames of as few of the samples as give every sample
+  its place on the lines between the keys: one key of a still shot, the two ends of a pan (more
+  where it is held at an edge of the picture), and of a follow each sample where it does not go on
+  a line; the last key of each shot is `hold`, so that the window moves at the cut, and the others
+  `linear`. An axis along which the window cannot move (the height of a wide picture on an upright
+  timeline) is set to the number 0.
+
+The changes are `set_clip_keys` of `transform.scale`, `transform.x` and `transform.y` of each clip,
+all the clips' in one step, applied where each clip has the source and the transform that the job
+read and the timeline its size (else the job fails `stale`). The result is `{"clips": [ids]}`, the
+clips keyed. The job's lane is that of D-FINE-N: `gpu` where its sessions run on the graphics
+card. Auto fails at once with the reason `model` and `"result": {"model": "dfine_n", "or":
+["pose_full", "birefnet_lite"]}` where none of the three is installed.
+
+**SmartSwitch** (pp. 900–902) cuts a clip of a multicam clip, `clip` (its picture, or a clip of its
+sound linked to it), to the angle of whoever speaks. It takes the clip whole, which plays forward
+at one speed. `settings` holds the controls of the dialog, each of Resolve's name and its default
+where it is left out:
+
+| setting | default | what |
+|---|---|---|
+| `min_edit_s` | 2 | Minimum Edit Duration, 0.1 to 60 s: no piece is shorter, the first and the last among them |
+| `delay_s` | 0.5 | Edit Change Delay, 0 to 10 s: how long after the speaker changes the angle does |
+| `auto_wide` | true | an angle is wide where most of the times that it was looked at it shows two faces or more, or a largest face below 0.15 of the picture's height, or none (BlazeFace finds no face further than about 5 m) |
+| `wide` | `[]` | the angles that are wide besides, by their place in the table of angles |
+| `wide_frequency` | `"medium"` | `"low"`, `"medium"` or `"high"`: in each stretch of 30, 20 or 10 s with no wide shot, its quietest 3 s on a wide angle, longer up to 6 s while it stays quiet |
+| `wide_at_ends` | true | the first and the last 3 s on a wide angle |
+| `wide_in_silence` | true | each silence of more than 2 s, where no angle's speech is 0.5 or more, on a wide angle |
+| `switch` | `"video"` | `"video"` (Video Only: the picture changes angle, and the sound is cut with it and keeps its own) or `"both"` (Video and Audio) |
+| `fast` | false | Use Audio Only Fast Analysis: nothing is looked at |
+
+Every 100 ms of the clip, each angle with a track of picture is weighed: the mean of its `vad`
+series over the block, times the logistic of its level there (the RMS of its sound at 16 kHz, in
+dB) above the median level of its blocks of speech, over 6 dB, so that of the angles that hear one
+speaker the one whose microphone is nearest hears them most; 0.5 more where the speaker of the
+words there, in a transcript of its media that names speakers, is one that it hears best of the
+angles. Unless `fast`, the angle is looked at 5 times a second: the faces of `blazeface_full`, and
+the gap of the lips of the largest by `face_mesh` (its points 13 and 14) over the face's height; its
+weight times one half and half its closeness (the largest face's height over 0.35 of the picture's,
+at most 1), times one and its mouth's movement (the deviation of the gap over 0.5 s, over 0.02, at
+most 1). A dynamic programme chooses the angle of each block that is worth the most in all, each
+change costing 1, every piece at least `min_edit_s` long, the weights moved `delay_s` later, and a
+wide angle worth 4 where a wide shot is wanted and nothing elsewhere.
+
+The changes, worked out on the project as the job read it, one step: `switch_angle` of the clip to
+the angle of its first piece where it shows another, then `cut_angle` at the first frame of each
+later piece, each naming the clip that lies across that frame once the edits before it are made
+(`which` as `switch` says, `linked` true); they are applied where the project is still the one read
+(else the job fails `stale`), so that the clips that those edits name are the ones that the commit
+makes. The result is `{"cuts": [frames], "angles": [angles]}`: the frames of the timeline cut at,
+and the angle of each piece from the clip's first frame, by its place in the table of angles. The
+job's lane is `cpu`. Unless `fast`, it fails at once with the reason `model` and `"result":
+{"model": "blazeface_full"}` (or `face_mesh`) where that is not installed; without Silero VAD it
+fails as the `vad` series does.
+
+| failed | when |
+|---|---|
+| `job_fields` | a field that the kind does not take; `object` of neither shape, or a box with nothing of the picture; a Reference Point of several clips, or at a frame that the clip does not show; `settings` out of their bounds, or naming an angle that is not there |
+| `stale` | the timeline, a clip or its media is not there, or the project changed as said above |
+| `no_media` | a clip of `reframe` that is not of media with a moving picture on a track of picture; a clip of `smart_switch` that is of no multicam clip, or of one with fewer than two angles of picture |
+| `failed` | a clip of `smart_switch` that plays backward or along speed points; a picture or a sound that cannot be read; an edit that is refused (a track locked) |
+| `model`, `cancelled` | as every video job |
+>>>>>>> ai-v2-08
 
 ## The transport
 

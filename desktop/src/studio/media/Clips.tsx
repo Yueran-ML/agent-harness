@@ -14,7 +14,7 @@ import { usePoolText } from './poolWords';
 import { RawMark } from './rawStatus';
 import type { Sort } from './search';
 import { Thumbnail, type Thumbnails } from './Thumbnails';
-import { AiBadges } from './AiBadges';
+import { AiBadges, SoundCell } from './AiBadges';
 
 const Row = memo(function Row({ media, place, count, told, said, chosen, loaded, tabbable, thumbnails, top, left, width, height, onChoose, onLoad, onMakeAgain, onDrag, rename, onRename, onCancel }: {
   media: Media; place: number; count: number; told: ProxyEvent | undefined; said: Said;
@@ -47,7 +47,9 @@ const Row = memo(function Row({ media, place, count, told, said, chosen, loaded,
       </span>
     </> : <>
       <span className="pool-cell pool-cell-name" data-column="name"><Icon size={15} aria-hidden="true" />{name}{proxy}</span>
-      {COLUMNS.slice(1).map(column => <span key={column.id} className="pool-cell" data-column={column.id}>{column.cell(media, said)}</span>)}
+      {/* The Audio Category cell offers its five categories to set by hand (`AiBadges.tsx`); every other says its column's words. */}
+      {COLUMNS.slice(1).map(column => (column.id === 'sound' ? <SoundCell key={column.id} media={media} said={said} />
+        : <span key={column.id} className="pool-cell" data-column={column.id}>{column.cell(media, said)}</span>))}
     </>}
   </li>;
 });

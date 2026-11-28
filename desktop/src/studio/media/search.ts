@@ -69,7 +69,7 @@ export class MediaIndex {
     if (!kept) { kept = new WeakMap(); this.keys.set(by, kept); }
     let key = kept.get(media);
     if (key === undefined) {
-      const given = columnOf(by).key(media);
+      const given = columnOf(by).key(media, this.said);
       key = typeof given === 'string' ? naturalKey(given) : given;
       kept.set(media, key);
     }

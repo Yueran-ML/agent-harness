@@ -355,6 +355,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
     color={project?.color}
     photos={project?.photos ?? NO_PHOTOS}
     onOpenTimeline={setChosenTimeline}
+    people={project?.ai?.people}
   />;
   const onExport = useCallback((marks: Marks | null) => setExporting({ marks }), []);
   const conversationWords = conversationHidden ? words.label.studio.showConversation : words.label.studio.hideConversation;

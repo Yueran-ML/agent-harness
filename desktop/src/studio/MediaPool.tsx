@@ -19,7 +19,7 @@ import { MediaFile } from './media/MediaFile';
 import { audioSources, standardLayout } from './media/audioLayout';
 import type { TrackFormat } from './engine';
 import { chosenOf, NONE_CHOSEN, only, orderOf, type Chosen } from './media/chosen';
-import type { ColumnId, MediaKind, Said } from './media/columns';
+import { peopleNames, type ColumnId, type MediaKind, type Said } from './media/columns';
 import { PoolSearch } from './media/PoolSearch';
 import { SlatePanel } from './media/SlatePanel';
 import { usePoolText } from './media/poolWords';
@@ -65,7 +65,7 @@ function inUse(error: unknown, photos: readonly Photo[], said: { mediaUsed: stri
 }
 
 /** Media IDs and metadata are edited through one engine transaction; the original files stay where they are. */
-export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxies, loaded, bridge, session, onImport, onLoad, onMakeAgain, initialGrid = false, onBin, follow = null, color, audioFilters = false, photos = NO_PHOTOS, onOpenTimeline }: {
+export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxies, loaded, bridge, session, onImport, onLoad, onMakeAgain, initialGrid = false, onBin, follow = null, color, audioFilters = false, photos = NO_PHOTOS, onOpenTimeline, people }: {
   media: readonly Media[] | null; bins: readonly Bin[]; timelines: readonly { id: string; name: string; rate: Rate; multicam?: Multicam }[];
   proxies: Readonly<Record<string, ProxyEvent>>; loaded: string | null; bridge: Pick<EngineBridge, 'call' | 'onEvent'>; session: number;
   onImport: (bin: string | null) => void; onLoad: (id: string) => void; onMakeAgain: (id: string) => void;
@@ -83,6 +83,8 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   photos?: readonly Photo[];
   /** Open a timeline on the timeline: a multicam clip of the bin, by Open in Timeline (p. 895). */
   onOpenTimeline?: (id: string) => void;
+  /** The people of the project, whose names the People column says of the media they are seen in (`project.ai.people`). */
+  people?: readonly { id: string; name?: string }[];
 }) {
   const words = useWords();
   const t = useFairlightText();
@@ -145,7 +147,9 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   // when one of them changes, and otherwise follows the project by itself (`media/search.ts`).
   const soundRate = timelines[0]?.rate;
   const counted = useMemo(() => (soundRate === undefined ? [] : [{ rate: { num: soundRate.num, den: soundRate.den } }]), [soundRate?.num, soundRate?.den]);
-  const said = useMemo<Said>(() => ({ text: poolText, timelines: counted }), [poolText, counted]);
+  // The names that the People column says: the index is made anew where a person is named (`media/columns.ts`).
+  const named = useMemo(() => peopleNames(people), [people]);
+  const said = useMemo<Said>(() => ({ text: poolText, timelines: counted, people: named }), [poolText, counted, named]);
   const index = useMemo(() => new MediaIndex(said), [said]);
   const terms = useMemo(() => termsOf(query), [query]);
   // A search looks in the bin that is open, or in all bins where it is set to (p. 402); with nothing typed the open bin is shown.

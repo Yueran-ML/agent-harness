@@ -50,6 +50,14 @@ const entries = {
   'Scene': ['场次', 'シーン'],
   'Shot': ['镜次', 'ショット'],
   'Take': ['条次', 'テイク'],
+  // What the AI features hold of media, each a column: the people seen in it, and the category of its sound (pp. 413–416).
+  'People': ['人物', '人物'],
+  'Audio Category': ['音频类别', 'オーディオカテゴリー'],
+  'Dialogue': ['对白', 'ダイアログ'],
+  'Effect': ['效果', 'エフェクト'],
+  'Music': ['音乐', '音楽'],
+  'Silence': ['静音', '無音'],
+  'Uncategorized': ['未分类', '未分類'],
 } as const;
 
 export type PoolText = keyof typeof entries;

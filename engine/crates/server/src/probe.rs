@@ -54,6 +54,10 @@ use crate::play::sources::Sources;
 use crate::rpc::{self, Fault};
 use crate::snapshot::Snapshot;
 
+// The key of a node drawn for Object Removal (video spec §16.1): `Probe::draw_key`.
+#[path = "probe_key.rs"]
+pub(crate) mod key;
+
 /// The most pixels on a side of the square that `view.sample` averages.
 pub const MOST_SIZE: u32 = 31;
 

@@ -323,6 +323,17 @@ describe('Create Subtitles from Audio', () => {
     expect(openSettings).toHaveBeenCalledWith('ai');
   });
 
+  it('needs the models of speech only where a clip of the range that it works on has no transcript', async () => {
+    const short = { ...main, tracks: [track('a1', 'audio', [of('c1', 'm1', 0), of('c2', 'm2', 100)])] };
+    const { mount } = shellOf({ given: project({ timelines: [short] }), installed: [] });
+    mount(ctx => <SubtitlesDialog ctx={ctx} onClose={vi.fn()} timeline="t1" from={0} to={100} />);
+    await settle();
+    // Between In and Out, only the clip of the media transcribed is heard.
+    expect(screen.queryByTestId('speech-models')).toBeNull();
+    fireEvent.click(input('subtitles-in-out'));
+    expect(screen.getAllByTestId('speech-model')).toHaveLength(2);
+  });
+
   it('asks again what is installed when the engine says that it changed, and then says nothing of what was missing', async () => {
     const { models, emit, mount } = shellOf({ installed: [] });
     mount(ctx => <SubtitlesDialog ctx={ctx} onClose={vi.fn()} timeline="t1" />);

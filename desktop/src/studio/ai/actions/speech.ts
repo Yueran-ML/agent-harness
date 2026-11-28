@@ -81,19 +81,28 @@ export function audioTrackOf(timeline: Timeline | null, id: string | undefined):
   return audioTracks(timeline).find(track => track.id === id) ?? null;
 }
 
+/** Whether a clip shows any frame of a range of the timeline (all of it where there is no range). */
+function clipIn(clip: Clip, range: InOutRange | null): boolean {
+  return range === null || (clip.start < range.to && clip.start + clip.length > range.from);
+}
+
 /**
  * The media of the clips that a timeline plays the sound of: those on its audio tracks that are turned on, as the words of a
- * timeline are read (§12.4), each media once, in the order of the tracks and then of the clips.
+ * timeline are read (§12.4), within a range of it where one is given, each media once, in the order of the tracks and then of
+ * the clips.
  */
-export function mediaOfTimeline(project: Project | null, timeline: Timeline): Media[] {
+export function mediaOfTimeline(project: Project | null, timeline: Timeline, range: InOutRange | null = null): Media[] {
   const ids = audioTracks(timeline).filter(track => track.enabled)
-    .flatMap(track => track.clips.flatMap(clip => (clip.source.kind === 'media' ? [clip.source.media] : [])));
+    .flatMap(track => track.clips.filter(clip => clipIn(clip, range)).flatMap(clip => (clip.source.kind === 'media' ? [clip.source.media] : [])));
   return soundMedia(project, ids);
 }
 
-/** The media of the clips of sound of a timeline that have no transcript of their file as it is now: "Transcription Pending". */
-export function missingTranscripts(project: Project | null, timeline: Timeline): Media[] {
-  return mediaOfTimeline(project, timeline).filter(each => currentTranscript(each) === null);
+/**
+ * The media of the clips of sound of a timeline (within a range of it where one is given) that have no transcript of their file
+ * as it is now: "Transcription Pending".
+ */
+export function missingTranscripts(project: Project | null, timeline: Timeline, range: InOutRange | null = null): Media[] {
+  return mediaOfTimeline(project, timeline, range).filter(each => currentTranscript(each) === null);
 }
 
 /**

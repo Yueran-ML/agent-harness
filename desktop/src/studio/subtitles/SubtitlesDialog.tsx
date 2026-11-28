@@ -123,7 +123,8 @@ export function SubtitlesDialog({ ctx, onClose, timeline, from, to }: AiWindowPr
   const job = useSpeechJob(ctx, (ended) => { if (ended.outcome === 'done') onClose(); });
   const maxLineValue = typedNumber(maxLine, SUBTITLE_BOUNDS.max_line);
   const gapValue = typedNumber(gap, SUBTITLE_BOUNDS.gap_frames);
-  const needs = shown !== null && missingTranscripts(ctx.project, shown).length > 0 ? [NEEDS_ASR, NEEDS_VAD] : [];
+  // The job transcribes first the media of the clips that it works on that have no transcript (§12.5).
+  const needs = shown !== null && missingTranscripts(ctx.project, shown, inOut ? range : null).length > 0 ? [NEEDS_ASR, NEEDS_VAD] : [];
   const ended = !job.running && job.job !== null && job.job.outcome !== 'done' ? job.job : null;
   const openModels = () => ctx.openSettings('ai');
 

@@ -139,6 +139,7 @@ fn composed(source: Source, size: (u32, u32)) -> Source {
             output: Some(2),
         },
         size,
+        planes: std::collections::BTreeMap::new(),
     }))
 }
 
@@ -154,6 +155,7 @@ fn first(source: Source, size: (u32, u32)) -> Source {
             output: Some(0),
         },
         size,
+        planes: std::collections::BTreeMap::new(),
     }))
 }
 

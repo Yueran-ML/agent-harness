@@ -192,6 +192,7 @@ fn fused_of(
         source,
         composition: Fused { nodes, output },
         size,
+        planes: std::collections::BTreeMap::new(),
     }))
 }
 

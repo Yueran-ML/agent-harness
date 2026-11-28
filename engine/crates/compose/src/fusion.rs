@@ -68,6 +68,10 @@
 //!   or none: see The Planar Tracker below;
 //! - a Text+ is its picture drawn on the processor and put on the card (`Pass::Text`), and a
 //!   pass of `fusion.wgsl` more where it has a mask, or none: see Text+ below;
+//! - a Magic Mask, a Depth Map, a Relight and an Object Removal, the nodes of models, are one
+//!   pass each of `fusion_ai.wgsl` (`Pass::Ai`), drawn with the planes that the engine gives the
+//!   composition at the frame ([`Fusion::planes`]); one whose plane is not given hands on the
+//!   picture of its input, and is no pass (`fusion_ai.rs`);
 //! - a node that changes nothing is no pass: its picture is that of its input. So is a
 //!   Transform as it is at first, a Merge whose foreground gives no picture or whose Blend is
 //!   0 (its background), and a Merge as it is at first over no background (its foreground):
@@ -484,6 +488,12 @@ pub(crate) enum Keyed {
     Cells,
 }
 
+/// What the engine asks of the planes of the nodes of models of a composition (video spec
+/// §14.5): the planes that a node reads ([`planes_of`]), the key of a Relight's depth
+/// ([`depth_key`]), and the matte of a Magic Mask through its Erode/Dilate and its Blur, made on
+/// the processor before it is given ([`refined_matte`], [`matte_id`]).
+pub use crate::fusion_ai::{depth_key, matte_id, planes_of, refined_matte};
+
 /// What a layer of a clip that has a composition shows ([`crate::Source::Fused`]): the picture
 /// that comes out of the composition, in place of the source of the clip.
 #[derive(Clone, Debug)]
@@ -498,6 +508,11 @@ pub struct Fusion {
     /// the nodes are shares of it, and the picture that comes out is fitted to the canvas by
     /// its shape, as a picture of that size is.
     pub size: (u32, u32),
+    /// The planes of its nodes of models at the frame (video spec §14.5), of the clip's source at
+    /// the source frame that the layer shows: by the id of the node, and the depth of a Relight
+    /// by [`depth_key`] of it ([`planes_of`]). A node whose plane is not here hands on the
+    /// picture of its input; a composition that has none of those nodes reads none.
+    pub planes: std::collections::BTreeMap<String, std::sync::Arc<crate::plane::Plane>>,
 }
 
 impl Fusion {
@@ -531,6 +546,10 @@ fn is_drawn(kind: &FusedKind) -> bool {
             | FusedKind::Tracker { .. }
             | FusedKind::PlanarTracker { .. }
             | FusedKind::TextPlus { .. }
+            | FusedKind::MagicMask { .. }
+            | FusedKind::DepthMap { .. }
+            | FusedKind::Relight { .. }
+            | FusedKind::ObjectRemoval { .. }
             | FusedKind::Stabilize { .. }
             | FusedKind::Hold { .. }
     )
@@ -744,6 +763,10 @@ pub(crate) enum Pass {
         /// The size that it is drawn at.
         raster: (u32, u32),
     },
+    /// A node of models (a Magic Mask, a Depth Map, a Relight, an Object Removal): its picture
+    /// made with the planes of the node by a pass of `fusion_ai.wgsl`, which makes one picture of
+    /// the composition (`fusion_ai.rs`).
+    Ai(Box<crate::fusion_ai::AiPass>),
 }
 
 /// A control of the matte of a keyer that reads the pixels about each one (Erode/Dilate, the
@@ -795,6 +818,7 @@ impl Pass {
                 mask,
                 ..
             } => [*input, *garbage, *solid, *mask],
+            Pass::Ai(ai) => ai.reads(),
         }
     }
 
@@ -857,6 +881,7 @@ impl Pass {
                 mask: renumbered(mask),
                 keying,
             },
+            Pass::Ai(ai) => Pass::Ai(Box::new((*ai).with_reads(renumbered))),
         }
     }
 }
@@ -926,6 +951,12 @@ impl Plan {
             .any(|pass| matches!(pass, Pass::Key { .. }))
     }
 
+    /// Whether a pass of it is one of a node of models, of `fusion_ai.wgsl`, which needs its
+    /// pipeline.
+    pub(crate) fn ai(&self) -> bool {
+        self.passes.iter().any(|pass| matches!(pass, Pass::Ai(_)))
+    }
+
     /// Whether a pass of it goes through a filter of the neighbourhoods, which needs their
     /// pipeline: a Blur, and a Delta Keyer that reads the pixels about each one.
     pub(crate) fn filters(&self) -> bool {
@@ -936,7 +967,8 @@ impl Plan {
             | Pass::Lay { .. }
             | Pass::Mask { .. }
             | Pass::Mosaic { .. }
-            | Pass::Text { .. } => false,
+            | Pass::Text { .. }
+            | Pass::Ai(_) => false,
         })
     }
 
@@ -999,16 +1031,39 @@ impl Plan {
     }
 }
 
-/// The passes of `composition`, whose pictures are of `nominal` pixels, drawn `size` pixels
-/// large; `luma` the weights of R, G and B in the luma of the working space, which some Apply
-/// Modes read. `source` says whether the source of the clip gives a picture: a title that is
-/// not seen gives none, and a `MediaIn` is then no picture.
+/// The passes of `composition` as [`plan_with`] makes them, its nodes of models given no plane:
+/// for the tests, which plan compositions alone.
+#[cfg(test)]
 pub(crate) fn plan(
     composition: &Fused,
     size: (u32, u32),
     nominal: (u32, u32),
     luma: [f32; 3],
     source: bool,
+) -> Plan {
+    plan_with(
+        composition,
+        size,
+        nominal,
+        luma,
+        source,
+        &std::collections::BTreeMap::new(),
+    )
+}
+
+/// The passes of `composition`, whose pictures are of `nominal` pixels, drawn `size` pixels
+/// large; `luma` the weights of R, G and B in the luma of the working space, which some Apply
+/// Modes read. `source` says whether the source of the clip gives a picture: a title that is
+/// not seen gives none, and a `MediaIn` is then no picture. `planes` are the planes of its nodes
+/// of models at the frame ([`Fusion::planes`]): one whose plane is not among them hands on the
+/// picture of its input.
+pub(crate) fn plan_with(
+    composition: &Fused,
+    size: (u32, u32),
+    nominal: (u32, u32),
+    luma: [f32; 3],
+    source: bool,
+    planes: &std::collections::BTreeMap<String, std::sync::Arc<crate::plane::Plane>>,
 ) -> Plan {
     let mut passes: Vec<Pass> = Vec::new();
     let mut made: Vec<Reads> = Vec::with_capacity(composition.nodes.len());
@@ -1098,6 +1153,14 @@ pub(crate) fn plan(
             // Before the arm of the kinds not known here, which would hand its input on, and so
             // draw the source of a clip that is held directly.
             FusedKind::Hold { input } => copied(read(*input), size, luma, &mut passes),
+            // The nodes of models, drawn with their planes; and, before the arm of the kinds not
+            // known here, each of them handing its input on where it has no plane.
+            ai @ (FusedKind::MagicMask { .. }
+            | FusedKind::DepthMap { .. }
+            | FusedKind::Relight { .. }
+            | FusedKind::ObjectRemoval { .. }) => {
+                crate::fusion_ai::planned(&node.id, ai, read, planes, nominal, &mut passes)
+            }
             other => match mask::of_node(other) {
                 // A mask node: a pass whatever its settings are, as a mask of nothing is a
                 // picture too, which limits what reads it to nothing.

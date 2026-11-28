@@ -1138,11 +1138,14 @@ impl Recogniser for Qwen3Ears {
         let embed = |inputs: Vec<Input>| ai.run(QWEN3_ASR, "embed", inputs, cancel);
         self.decoder.reset();
         let asked = self.language.as_ref().map(|(name, _)| name.as_str());
+        // V1-06 gives `recognise` the model's vocabulary beside the arguments of §8.4: the name of
+        // the language that the model writes is read by it.
         let recognised = qwen3_asr::recognise(
             &audio,
             tokens,
             asked,
             &self.prompt,
+            &self.text,
             &embed,
             &mut self.decoder,
             cancel,

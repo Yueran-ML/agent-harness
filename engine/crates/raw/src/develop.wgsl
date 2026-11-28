@@ -82,9 +82,16 @@ fn channel_at(at: vec2<i32>) -> u32 {
 }
 
 // The linear value of a site of the plane, which is within it: black 0, white 1 and no more.
+// A code at the white or above it is 1 exactly, as its quotient of 1 or more is made 1 on the
+// processor: the card divides only to within a few units in the last place (2.5 by WGSL), so
+// that a full site could come out a part in ten million below 1, which `fs_balance` would not
+// take for full.
 fn linear_at(at: vec2<i32>) -> f32 {
     let place = at + vec2<i32>(params.area.xy);
     let code = f32(textureLoad(mosaic, place, 0).r);
+    if (code >= params.gains.w) {
+        return 1.0;
+    }
     let black = params.black[u32(place.y & 1) * 2u + u32(place.x & 1)];
     return min((code - black) / (params.gains.w - black), 1.0);
 }

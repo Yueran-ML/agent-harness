@@ -1,7 +1,7 @@
 //! Speaker Detection (video spec §12.2, requirement V1.2) and the editing of transcripts (§12.3,
 //! V1.3).
 //!
-//! The voices of a project are remembered across its media (p. 854): every speaker found is kept
+//! The voices of a project are remembered across its media (p. 852): every speaker found is kept
 //! in the project's speakers (`ai.speakers`, shown as "Speaker 1", "Speaker 2" until named, and
 //! named once for all), and the print of its voice in the project's voice prints (`ai.voices`, an
 //! analysis of the pixel store, §5.2), so that media transcribed later is given the speakers
@@ -18,6 +18,10 @@
 //! away (`reset`); either commits as one step. `transcript.edit` applies the changes of the
 //! Transcription window to a media's transcript (`Transcript::changed`) as one step of the one
 //! who asked.
+//!
+//! The part that reads the sound and runs CAM++ is given the sound through `Sounding` and the job
+//! through `Printing`, and CAM++ as a `Run` closure, so that the tests give fakes of each and never
+//! a model's file.
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -36,7 +40,6 @@ use columbina_pixels::{Digest, Store};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
-use sha2::{Digest as _, Sha256};
 
 use crate::photo::jobs::{JobFailure, JobOutcome};
 use crate::rpc::{self, Fault};
@@ -44,26 +47,26 @@ use crate::session::{Connection, Engine, Kind, Reply};
 use crate::video_ai::jobs::{Lane, Progress, VideoJobContext};
 use crate::video_ai::media_io::Sound;
 use crate::video_ai::speech::transcribe::vad_of;
-use crate::video_ai::store::SeriesId;
+use crate::video_ai::store::{analyses, Series, SeriesId};
 use crate::video_ai::VideoParts;
 
 /// The model whose prints tell voices apart (§8.2): CAM++ of 3D-Speaker, run on the processor.
 const MODEL: &str = "campplus_zh_en";
 
-/// Its file.
+/// Its graph.
 const FILE: &str = "campplus_zh_en_16k.onnx";
 
-/// What the voice prints of a project say they were made by (§5.2).
+/// What the voice prints of a project say they were made by, their version and their kind
+/// (§5.2).
 const PRINTS_MODEL: &str = "campplus_zh_en/1";
-
-/// The version of the voice prints (§5.2).
 const PRINTS_VERSION: u32 = 1;
+const PRINTS_KIND: &str = "voices";
 
 /// The rate of the sound that prints are taken of: the VAD's (§12.1).
 const RATE: u32 = 16_000;
 
 /// The samples of an item of the VAD series: 32 ms (§6.3).
-const BLOCK: usize = 512;
+const BLOCK: usize = silero::CHUNK;
 
 /// A window whose print is taken: 1.5 s of speech (§12.2).
 const WINDOW: usize = 24_000;
@@ -78,11 +81,19 @@ const STEP: usize = 12_000;
 /// than of the voice). The words of shorter speech take the speaker of the nearest window.
 const SHORTEST: usize = 6_400;
 
+/// The most sound read at once for prints: 30 s, so that a long run of speech is not held whole.
+const READ_MOST: usize = 480_000;
+
 /// The bins of the filter bank that CAM++ takes (§8.4).
 const BINS: usize = 80;
 
 /// The cosine at and above which two voices are one speaker's (§12.2): a guess.
 const SAME_SPEAKER: f32 = 0.6;
+
+/// The most prints that are clustered together, an hour of speech: the clustering holds the
+/// cosine of every two (46 MB for these). Of more, every so many are clustered, and each of the
+/// others is given the cluster whose centroid is nearest it.
+const MOST_CLUSTERED: usize = 4_800;
 
 /// How far a word that no window is over may be from the nearest window, to be given its
 /// speaker: 1 s, a guess.
@@ -97,10 +108,7 @@ const SPEECH_FOUND: silero::VadOptions = silero::VadOptions {
     pad_ms: 30,
 };
 
-/// The stage of the progress in which the speech of the sound is found.
-const SPEECH: &str = "speech";
-
-/// The stage in which the prints of the speech are taken and the speakers told apart.
+/// The stage of the progress in which the prints of the speech are taken.
 const SPEAKERS: &str = "speakers";
 
 /// The stage in which the transcripts given speakers are written.
@@ -126,7 +134,7 @@ pub struct Assigned {
 /// SHA-256 of its centroid's bytes, of no name); each word the speaker of the windows over its
 /// middle (the one whose middle is nearest it), or of the nearest window within 1 s, and a
 /// silence none; the voices moved, each by the windows of what was heard of it. Voices of no
-/// speaker of `speakers`, or of another model, are not heard.
+/// speaker of `speakers`, or of another model or version, are not heard.
 ///
 /// # Errors
 /// CAM++ is not installed, or fails (`model`, its id in `result`); the job is cancelled
@@ -142,398 +150,67 @@ pub fn assign(
 ) -> Result<Assigned, JobFailure> {
     let parts = Arc::clone(&context.parts);
     require(&parts.ai)?;
-    tell(context, SPEECH, 0.0);
     let vad = vad_of(context, media)?;
-    let mut sound = Sound::open(media, RATE, 1).map_err(|fault| unheard(media, &fault))?;
+    let mut sound = Sound::open(media, RATE, 1).map_err(|fault| unheard(&media.id, &fault))?;
     let samples = samples_in(sound.duration_us());
-    let blocks = samples.div_ceil(BLOCK);
-    let mut probabilities = Vec::with_capacity(blocks);
-    for block in 0..blocks {
-        let held = vad.get(item_of(block)).map_err(|error| {
-            failed(format!(
-                "the speech of media {} cannot be read: {error}",
-                media.id
-            ))
-        })?;
-        probabilities.push(
-            held.and_then(|bytes| bytes.first().copied())
-                .map_or(0.0, |byte| f32::from(byte) / 255.0),
-        );
-    }
+    let probabilities = probabilities_of(&vad, samples.div_ceil(BLOCK), &media.id)?;
     let segments = silero::segments(&probabilities, &SPEECH_FOUND, samples);
     let cancel = context.cancel.clone();
     let run = |inputs: Vec<Input>| parts.ai.run(MODEL, FILE, inputs, &cancel);
-    let printed = printed(context, media, &mut sound, &segments, &run)?;
-    tell(context, SPEAKERS, 1.0);
-    Ok(assigned(transcript, &printed, speakers, voices, count))
+    let taken = printed(context, &mut sound, &media.id, &segments, &run)?;
+    Ok(assigned(transcript, &taken, speakers, voices, count))
 }
 
-/// The params of the job `speakers` (§7.2), its `kind` among them.
-#[derive(Debug, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum Asked {
-    /// The speakers of the words of `media` (of every media that has a transcript where none
-    /// is named), told apart into `count` speakers where it is given; or, where `reset`, every
-    /// speaker taken away.
-    Speakers {
-        #[serde(default)]
-        media: Option<Vec<Id>>,
-        #[serde(default)]
-        count: Option<usize>,
-        #[serde(default)]
-        reset: bool,
-    },
-}
-
-impl Asked {
-    /// The job of `params`.
-    ///
-    /// # Errors
-    /// They are not of the job `speakers`, name a field that it does not take, give `reset` with
-    /// `media` or `count`, ask for no speaker, or name no media (`job_fields`).
-    fn of(params: &Value) -> Result<Asked, JobFailure> {
-        let asked = Asked::deserialize(params)
-            .map_err(|error| fields(&format!("the fields of the job speakers: {error}")))?;
-        let Asked::Speakers {
-            media,
-            count,
-            reset,
-        } = &asked;
-        if *reset && (media.is_some() || count.is_some()) {
-            return Err(fields(
-                "the job speakers with reset takes every speaker away, of every media: it takes \
-                 no media and no count",
-            ));
-        }
-        if *count == Some(0) {
-            return Err(fields(
-                "the job speakers is asked for no speaker: count is at least 1",
-            ));
-        }
-        if media.as_ref().is_some_and(Vec::is_empty) {
-            return Err(fields(
-                "the job speakers is asked of no media: media names one at least, or is left out",
-            ));
-        }
-        Ok(asked)
-    }
-}
-
-/// Run the job `speakers` (§12.2): `reset` takes every speaker away from the words of every
-/// transcript and from the project (its speakers and its voices), one step; else the speakers of
-/// each media asked are given by [`assign`], the voices heard in one going on to the next, and
-/// committed with the project's speakers and voices, one step. The result is `{speakers: [{id,
-/// name}]}`: the speakers heard, in the order of the project's (none for `reset`).
+/// The probability of speech of each of the first `blocks` blocks that `series` (the VAD series of
+/// media `media`) holds: none held is no speech.
 ///
 /// # Errors
-/// The fields are not the job's (`job_fields`); CAM++ is not installed (`model`); a media asked
-/// is not in the project (`no_media`), or has no transcript that can be read (`no_transcript`),
-/// or none has where none is asked; no speech is heard over the words of any (`no_speech`);
-/// and as [`assign`].
-pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutcome, JobFailure> {
-    let Asked::Speakers {
-        media,
-        count,
-        reset,
-    } = Asked::of(params)?;
-    let parts = Arc::clone(&context.parts);
-    let project = parts.state.blocking_lock().snapshot();
-    if reset {
-        return reset_all(&parts.pixels, &project);
-    }
-    require(&parts.ai)?;
-    let chosen = chosen(&project, media.as_deref())?;
-    detect(context, &parts.pixels, &project, &chosen, count)
-}
-
-/// The lane of the job `speakers`: the processor's, where CAM++ runs (§8.2).
-pub fn lane(_parts: &VideoParts, _params: &Value) -> Lane {
-    Lane::Cpu
-}
-
-/// The series that a job `speakers` makes: none of its own (the VAD series that it reads is
-/// made by transcription's `vad_of`, whose series it is).
-///
-/// # Errors
-/// Never: the signature of every kind's (§7.9).
-#[allow(
-    clippy::unnecessary_wraps,
-    reason = "the signature of every kind's series_ids (video spec §7.9): this kind makes none"
-)]
-pub fn series_ids(
-    _parts: &VideoParts,
-    _project: &Project,
-    _params: &Value,
-) -> Result<Vec<(Id, SeriesId)>, Fault> {
-    Ok(Vec::new())
-}
-
-/// A media whose speakers a job tells, and the reference of its transcript as the job read it.
-struct Chosen<'p> {
-    media: &'p Media,
-    read: TranscriptRef,
-}
-
-/// The media of `project` that a job asks the speakers of, each once: those of `asked`, or every
-/// media that has a transcript where none is asked.
-///
-/// # Errors
-/// A media asked is not in the project (`no_media`) or has no transcript (`no_transcript`); no
-/// media has one where none is asked (`no_transcript`).
-fn chosen<'p>(project: &'p Project, asked: Option<&[Id]>) -> Result<Vec<Chosen<'p>>, JobFailure> {
-    let Some(asked) = asked else {
-        let every: Vec<Chosen<'p>> = project
-            .media
-            .iter()
-            .filter_map(|media| {
-                let read = media.ai.transcript.clone()?;
-                Some(Chosen { media, read })
-            })
-            .collect();
-        if every.is_empty() {
-            return Err(JobFailure::new(
-                "no_transcript",
-                "no media of the project has a transcript",
-            ));
-        }
-        return Ok(every);
-    };
-    let mut chosen: Vec<Chosen<'p>> = Vec::with_capacity(asked.len());
-    for id in asked {
-        if chosen.iter().any(|held| held.media.id == *id) {
-            continue;
-        }
-        let media = project
-            .media
-            .iter()
-            .find(|media| media.id == *id)
-            .ok_or_else(|| {
-                JobFailure::new("no_media", format!("there is no media {id} in the project"))
-            })?;
-        let read = media.ai.transcript.clone().ok_or_else(|| {
-            JobFailure::new("no_transcript", format!("media {id} has no transcript"))
-        })?;
-        chosen.push(Chosen { media, read });
-    }
-    Ok(chosen)
-}
-
-/// The speakers of `chosen` given by [`assign`], one media after another, and what commits them.
-///
-/// # Errors
-/// As [`run`].
-fn detect(
-    context: &mut VideoJobContext<'_>,
-    pixels: &Store,
-    project: &Project,
-    chosen: &[Chosen<'_>],
-    count: Option<usize>,
-) -> Result<JobOutcome, JobFailure> {
-    let mut speakers = project.ai.speakers.clone();
-    let mut voices = voices_of(pixels, project)?;
-    let mut made = Vec::with_capacity(chosen.len());
-    for each in chosen {
-        let transcript = transcript_at(pixels, &each.read.digest).map_err(|message| {
-            JobFailure::new(
-                "no_transcript",
-                format!(
-                    "the transcript of media {} cannot be read: {message}",
-                    each.media.id
-                ),
-            )
-        })?;
-        let assigned = assign(
-            context,
-            each.media,
-            &transcript,
-            &speakers,
-            voices.as_ref(),
-            count,
-        )?;
-        speakers = assigned.speakers;
-        voices = Some(assigned.voices);
-        made.push(assigned.transcript);
-    }
-    let heard = heard(&speakers, &made);
-    if heard.is_empty() {
-        return Err(JobFailure::new(
-            "no_speech",
-            "no speech was heard over the words of the media",
-        ));
-    }
-    tell(context, WRITING, 0.95);
-    let mut changes = Vec::new();
-    let mut read = Vec::with_capacity(chosen.len());
-    for (each, transcript) in chosen.iter().zip(&made) {
-        let digest = put_transcript(pixels, transcript).map_err(|message| {
-            failed(format!(
-                "the transcript of media {} cannot be written: {message}",
-                each.media.id
-            ))
-        })?;
-        let reference = TranscriptRef {
-            digest,
-            speakers: true,
-            ..each.read.clone()
-        };
-        if reference != each.read {
-            changes.push(set_transcript(&each.media.id, &reference));
-        }
-        read.push((each.media.id.clone(), Some(each.read.clone())));
-    }
-    let voices = voices
-        .filter(|prints| !prints.voices.is_empty())
-        .map(|prints| put_voices(pixels, &prints))
-        .transpose()
-        .map_err(|message| {
-            failed(format!(
-                "the voice prints of the project cannot be written: {message}"
-            ))
-        })?;
-    changes.extend(project_change(project, &speakers, voices.as_deref()));
-    Ok(JobOutcome {
-        changes,
-        check: unchanged(read, project),
-        result: json!({ "speakers": heard }),
-        unrecorded: false,
-    })
-}
-
-/// The job `speakers` with `reset` (§12.2, Reset Speaker Data, p. 850): every speaker taken
-/// away from the words of every transcript of `project`, and from its speakers and voices. A
-/// transcript that cannot be read keeps what it holds.
-///
-/// # Errors
-/// A transcript cannot be written (`failed`).
-fn reset_all(pixels: &Store, project: &Project) -> Result<JobOutcome, JobFailure> {
-    let mut changes = Vec::new();
-    let mut read = Vec::new();
-    for media in &project.media {
-        let Some(reference) = media.ai.transcript.as_ref() else {
-            continue;
-        };
-        read.push((media.id.clone(), Some(reference.clone())));
-        let Ok(transcript) = transcript_at(pixels, &reference.digest) else {
-            continue;
-        };
-        let cleared = without_speakers(&transcript);
-        let digest = if cleared == transcript {
-            reference.digest.clone()
-        } else {
-            put_transcript(pixels, &cleared).map_err(|message| {
+/// The series cannot be read (`failed`).
+fn probabilities_of(series: &Series, blocks: usize, media: &str) -> Result<Vec<f32>, JobFailure> {
+    (0..blocks)
+        .map(|block| {
+            let held = series.get(item_of(block)).map_err(|error| {
                 failed(format!(
-                    "the transcript of media {} cannot be written: {message}",
-                    media.id
+                    "the speech of media {media} cannot be read: {error}"
                 ))
-            })?
-        };
-        let made = TranscriptRef {
-            digest,
-            speakers: false,
-            ..reference.clone()
-        };
-        if made != *reference {
-            changes.push(set_transcript(&media.id, &made));
-        }
-    }
-    changes.extend(project_change(project, &[], None));
-    Ok(JobOutcome {
-        changes,
-        check: unchanged(read, project),
-        result: json!({ "speakers": [] }),
-        unrecorded: false,
-    })
-}
-
-/// `transcript` with no speaker on any word.
-fn without_speakers(transcript: &Transcript) -> Transcript {
-    let mut cleared = transcript.clone();
-    for word in &mut cleared.words {
-        word.speaker = None;
-    }
-    cleared
-}
-
-/// The voice prints of `project`: none where it has none, or where they are of another model or
-/// version (they are then made anew).
-///
-/// # Errors
-/// They cannot be read (`failed`).
-fn voices_of(pixels: &Store, project: &Project) -> Result<Option<VoicePrints>, JobFailure> {
-    let Some(digest) = project.ai.voices.as_deref() else {
-        return Ok(None);
-    };
-    let prints = voices_at(pixels, digest).map_err(|message| {
-        failed(format!(
-            "the voice prints of the project cannot be read: {message}"
-        ))
-    })?;
-    Ok(Some(prints)
-        .filter(|prints| prints.version == PRINTS_VERSION && prints.model == PRINTS_MODEL))
-}
-
-/// The speakers of `speakers` whose ids some word of `transcripts` names, in their order, as the
-/// result of the job writes them: `{id, name}`.
-fn heard(speakers: &[Speaker], transcripts: &[Transcript]) -> Vec<Value> {
-    let named: BTreeSet<&str> = transcripts
-        .iter()
-        .flat_map(|transcript| &transcript.words)
-        .filter_map(|word| word.speaker.as_deref())
-        .collect();
-    speakers
-        .iter()
-        .filter(|speaker| named.contains(speaker.id.as_str()))
-        .map(|speaker| json!({"id": speaker.id, "name": speaker.name}))
+            })?;
+            Ok(held
+                .and_then(|bytes| bytes.first().copied())
+                .map_or(0.0, |byte| f32::from(byte) / 255.0))
+        })
         .collect()
 }
 
-/// The `set_project_ai` that gives `project` `speakers` and `voices`, of what differs alone;
-/// none where nothing does (a change that changes nothing is no step, and alone is refused).
-fn project_change(project: &Project, speakers: &[Speaker], voices: Option<&str>) -> Option<Value> {
-    let mut change = serde_json::Map::new();
-    if project.ai.speakers != speakers {
-        change.insert("speakers".to_owned(), json!(speakers));
-    }
-    if project.ai.voices.as_deref() != voices {
-        change.insert("voices".to_owned(), json!(voices));
-    }
-    if change.is_empty() {
-        return None;
-    }
-    change.insert("op".to_owned(), json!("set_project_ai"));
-    Some(Value::Object(change))
+/// The sound that prints are taken of: 16 kHz mono, in media time. A media's `Sound` is one; the
+/// tests give a fake.
+trait Sounding {
+    /// Its samples from `from_us` to `to_us`, silence beyond the media.
+    fn samples(&mut self, from_us: i64, to_us: i64) -> Result<Vec<f32>, Fault>;
 }
 
-/// The `set_media_ai` that names `reference` the transcript of `media`.
-fn set_transcript(media: &str, reference: &TranscriptRef) -> Value {
-    json!({"op": "set_media_ai", "id": media, "transcript": reference})
+impl Sounding for Sound {
+    fn samples(&mut self, from_us: i64, to_us: i64) -> Result<Vec<f32>, Fault> {
+        self.read(from_us, to_us)
+    }
 }
 
-/// The transcripts that a job read, by the ids of their media.
-type Read = Vec<(Id, Option<TranscriptRef>)>;
-
-/// Whether the project that a job commits to is as the job read it: of the speakers and the
-/// voices of `project`, and each media of `read` of the transcript read (a speaker renamed, or a
-/// transcript made or edited, while the job ran makes it stale).
-fn unchanged(read: Read, project: &Project) -> Box<dyn Fn(&Project) -> bool + Send> {
-    let speakers = project.ai.speakers.clone();
-    let voices = project.ai.voices.clone();
-    Box::new(move |now: &Project| {
-        now.ai.speakers == speakers
-            && now.ai.voices == voices
-            && read
-                .iter()
-                .all(|(media, reference)| transcript_ref(now, media) == reference.as_ref())
-    })
+/// What prints are taken within: whether to stop, and where how far they have come is told. A
+/// job's context is one; the tests give a fake.
+trait Printing {
+    /// Whether the job was cancelled.
+    fn stopped(&self) -> bool;
+    /// Tell the share of the windows printed.
+    fn told(&mut self, share: f64);
 }
 
-/// The reference of the transcript of `media` in `project`.
-fn transcript_ref<'p>(project: &'p Project, media: &str) -> Option<&'p TranscriptRef> {
-    project
-        .media
-        .iter()
-        .find(|held| held.id == media)
-        .and_then(|held| held.ai.transcript.as_ref())
+impl Printing for VideoJobContext<'_> {
+    fn stopped(&self) -> bool {
+        self.cancel.is_cancelled()
+    }
+
+    fn told(&mut self, share: f64) {
+        tell(self, SPEAKERS, share);
+    }
 }
 
 /// A window of speech whose print is taken: its samples at 16 kHz from the media's origin,
@@ -588,61 +265,76 @@ fn windows_in(segment: &Range<usize>) -> Vec<Window> {
     windows
 }
 
+/// The windows of `windows` (in order) that are read together, as places among them: each run of
+/// windows of at most `READ_MOST` samples from the start of its first to the end of its last.
+fn read_together(windows: &[Window]) -> Vec<Range<usize>> {
+    let mut runs = Vec::new();
+    let mut first = 0;
+    while first < windows.len() {
+        let start = windows[first].start;
+        let mut after = first + 1;
+        while after < windows.len() && windows[after].end - start <= READ_MOST {
+            after += 1;
+        }
+        runs.push(first..after);
+        first = after;
+    }
+    runs
+}
+
 /// The windows of speech of a media and their prints, in their order.
 struct Printed {
     windows: Vec<Window>,
     prints: Vec<Vec<f32>>,
 }
 
-/// The prints of the windows of `segments` of the sound of `media` (`sound`, at 16 kHz): Kaldi's
-/// filter bank of each, and CAM++ of it (`run`).
+/// The prints of the windows of `segments` of the sound of media `media` (`sound`, at 16 kHz):
+/// Kaldi's filter bank of each, and CAM++ of it (`run`), the sound read a run of windows at a
+/// time (`read_together`).
 ///
 /// # Errors
 /// The job is cancelled (`cancelled`); the sound cannot be read (`failed`); CAM++ fails
 /// (`model`).
 fn printed(
-    context: &mut VideoJobContext<'_>,
-    media: &Media,
-    sound: &mut Sound,
+    work: &mut dyn Printing,
+    sound: &mut dyn Sounding,
+    media: &str,
     segments: &[Range<usize>],
     run: Run<'_>,
 ) -> Result<Printed, JobFailure> {
     let planned: Vec<Vec<Window>> = segments.iter().map(windows_in).collect();
     let total = planned.iter().map(Vec::len).sum::<usize>();
-    let mut printed = Printed {
+    let mut taken = Printed {
         windows: Vec::with_capacity(total),
         prints: Vec::with_capacity(total),
     };
     let mut done = 0;
-    for (segment, windows) in segments.iter().zip(planned) {
-        if windows.is_empty() {
-            continue;
-        }
-        let samples = sound
-            .read(us_of(segment.start), us_of(segment.end))
-            .map_err(|fault| unheard(media, &fault))?;
-        for window in windows {
-            if context.cancelled() {
-                return Err(cancelled());
+    for windows in &planned {
+        for together in read_together(windows) {
+            let first = windows[together.start].start;
+            let end = windows[together.end - 1].end;
+            let samples = sound
+                .samples(us_of(first), us_of(end))
+                .map_err(|fault| unheard(media, &fault))?;
+            for window in &windows[together] {
+                if work.stopped() {
+                    return Err(cancelled());
+                }
+                done += 1;
+                let from = (window.start - first).min(samples.len());
+                let to = (window.end - first).min(samples.len());
+                let (features, frames) = fbank::kaldi(&samples[from..to], BINS);
+                if frames > 0 {
+                    let print = campplus::embedding(&features, frames, run)
+                        .map_err(|error| model_failure(&error))?;
+                    taken.windows.push(*window);
+                    taken.prints.push(print);
+                }
+                work.told(share(done, total));
             }
-            done += 1;
-            let start = window
-                .start
-                .saturating_sub(segment.start)
-                .min(samples.len());
-            let end = window.end.saturating_sub(segment.start).min(samples.len());
-            let (features, frames) = fbank::kaldi(&samples[start..end], BINS);
-            if frames == 0 {
-                continue;
-            }
-            let print = campplus::embedding(&features, frames, run)
-                .map_err(|error| model_failure(&error))?;
-            printed.windows.push(window);
-            printed.prints.push(print);
-            tell(context, SPEAKERS, share(done, total));
         }
     }
-    Ok(printed)
+    Ok(taken)
 }
 
 /// The windows of a cluster of prints and their centroid (L2-normalised).
@@ -654,24 +346,38 @@ struct Cluster {
 /// The clusters of `prints` (`columbina_ai::cluster::agglomerate` at `SAME_SPEAKER`, or into
 /// `count`), in the order of their first window.
 fn clusters_of(prints: &[Vec<f32>], count: Option<usize>) -> Vec<Cluster> {
+    clusters_within(prints, count, MOST_CLUSTERED)
+}
+
+/// [`clusters_of`], of at most `most` prints clustered together: of more, every so many (the
+/// first among them) are clustered, and each of the others is given the cluster whose centroid
+/// is nearest it.
+fn clusters_within(prints: &[Vec<f32>], count: Option<usize>, most: usize) -> Vec<Cluster> {
     if prints.is_empty() {
         return Vec::new();
     }
-    let labels = cluster::agglomerate(prints, SAME_SPEAKER, count);
-    let mut seen: Vec<usize> = Vec::new();
-    let mut members: Vec<Vec<usize>> = Vec::new();
-    for (window, label) in labels.iter().enumerate().take(prints.len()) {
-        let at = if let Some(at) = seen.iter().position(|held| held == label) {
-            at
-        } else {
-            seen.push(*label);
-            members.push(Vec::new());
-            members.len() - 1
-        };
-        members[at].push(window);
-    }
-    members
+    let every = prints.len().div_ceil(most.max(1));
+    let labels = if every <= 1 {
+        cluster::agglomerate(prints, SAME_SPEAKER, count)
+    } else {
+        let sampled: Vec<Vec<f32>> = prints.iter().step_by(every).cloned().collect();
+        let found = cluster::agglomerate(&sampled, SAME_SPEAKER, count);
+        let centroids = centroids_of(&sampled, &found);
+        prints
+            .iter()
+            .enumerate()
+            .map(|(at, print)| {
+                if at % every == 0 {
+                    found[at / every]
+                } else {
+                    nearest_centroid(&centroids, print)
+                }
+            })
+            .collect()
+    };
+    let mut clusters: Vec<Cluster> = members_of(&labels)
         .into_iter()
+        .filter(|windows| !windows.is_empty())
         .map(|windows| {
             let held: Vec<&[f32]> = windows
                 .iter()
@@ -682,7 +388,46 @@ fn clusters_of(prints: &[Vec<f32>], count: Option<usize>) -> Vec<Cluster> {
                 windows,
             }
         })
+        .collect();
+    clusters.sort_by_key(|cluster| cluster.windows[0]);
+    clusters
+}
+
+/// The places of the members of each cluster of `labels` (a cluster number for each place), by
+/// cluster number.
+fn members_of(labels: &[usize]) -> Vec<Vec<usize>> {
+    let mut members: Vec<Vec<usize>> = Vec::new();
+    for (at, &label) in labels.iter().enumerate() {
+        if members.len() <= label {
+            members.resize_with(label + 1, Vec::new);
+        }
+        members[label].push(at);
+    }
+    members
+}
+
+/// The centroid of each cluster of `labels` over `prints`, by cluster number.
+fn centroids_of(prints: &[Vec<f32>], labels: &[usize]) -> Vec<Vec<f32>> {
+    members_of(labels)
+        .iter()
+        .map(|members| {
+            let held: Vec<&[f32]> = members.iter().map(|&at| prints[at].as_slice()).collect();
+            cluster::centroid(&held)
+        })
         .collect()
+}
+
+/// The number of the centroid of `centroids` nearest `print` by their cosine (the first of two as
+/// near).
+fn nearest_centroid(centroids: &[Vec<f32>], print: &[f32]) -> usize {
+    let mut best: Option<(usize, f32)> = None;
+    for (at, centroid) in centroids.iter().enumerate() {
+        let cosine = cluster::cosine(centroid, print);
+        if best.is_none_or(|(_, most)| cosine > most) {
+            best = Some((at, cosine));
+        }
+    }
+    best.map_or(0, |(at, _)| at)
 }
 
 /// What each voice heard again is moved by: the centroid of each cluster of it, and its windows.
@@ -696,18 +441,11 @@ fn assigned(
     voices: Option<&VoicePrints>,
     count: Option<usize>,
 ) -> Assigned {
-    let known: Vec<Voice> = voices.map_or_else(Vec::new, |prints| {
-        prints
-            .voices
-            .iter()
-            .filter(|voice| speakers.iter().any(|speaker| speaker.id == voice.speaker))
-            .cloned()
-            .collect()
-    });
+    let known = known_voices(speakers, voices);
     let mut list = speakers.to_vec();
     let mut heard = known.clone();
     let mut moves: Vec<Moves> = vec![Vec::new(); known.len()];
-    let mut of_window = vec![String::new(); printed.windows.len()];
+    let mut of_window: Vec<Option<Id>> = vec![None; printed.windows.len()];
     for cluster in clusters_of(&printed.prints, count) {
         let windows = u32::try_from(cluster.windows.len()).unwrap_or(u32::MAX);
         let speaker = if let Some(at) = nearest(&known, &cluster.centroid) {
@@ -728,7 +466,7 @@ fn assigned(
         };
         for &window in &cluster.windows {
             if let Some(held) = of_window.get_mut(window) {
-                held.clone_from(&speaker);
+                *held = Some(speaker.clone());
             }
         }
     }
@@ -746,11 +484,30 @@ fn assigned(
         speakers: list,
         voices: VoicePrints {
             version: PRINTS_VERSION,
-            kind: "voices".to_owned(),
+            kind: PRINTS_KIND.to_owned(),
             model: PRINTS_MODEL.to_owned(),
             voices: heard,
         },
     }
+}
+
+/// The voices of `voices` that are heard again: of a speaker of `speakers`, in prints of the model
+/// and version that this engine makes.
+fn known_voices(speakers: &[Speaker], voices: Option<&VoicePrints>) -> Vec<Voice> {
+    let Some(prints) = voices.filter(|prints| is_ours(prints)) else {
+        return Vec::new();
+    };
+    prints
+        .voices
+        .iter()
+        .filter(|voice| speakers.iter().any(|speaker| speaker.id == voice.speaker))
+        .cloned()
+        .collect()
+}
+
+/// Whether `prints` are voice prints of the model and version that this engine makes.
+fn is_ours(prints: &VoicePrints) -> bool {
+    prints.version == PRINTS_VERSION && prints.kind == PRINTS_KIND && prints.model == PRINTS_MODEL
 }
 
 /// The place in `voices` of the one nearest `centroid` by their cosine, where that is at least
@@ -777,7 +534,7 @@ fn new_id(centroid: &[f32], speakers: &[Speaker]) -> Id {
         .iter()
         .flat_map(|value| value.to_le_bytes())
         .collect();
-    let hex = format!("{:x}", Sha256::digest(&bytes));
+    let hex = Digest::of(&bytes).hex();
     let taken = |id: &str| speakers.iter().any(|speaker| speaker.id == id);
     for at in (0..hex.len()).step_by(8) {
         let id = format!("sp-{}", &hex[at..at + 8]);
@@ -791,7 +548,7 @@ fn new_id(centroid: &[f32], speakers: &[Speaker]) -> Id {
         if !taken(&id) {
             return id;
         }
-        more += 1;
+        more = more.saturating_add(1);
     }
 }
 
@@ -829,9 +586,9 @@ fn moved_voice(voice: &Voice, moved: &[(Vec<f32>, u32)]) -> Voice {
 
 /// The speaker of `word`: of the window over its middle whose own middle is nearest it, else of
 /// the nearest window within `REACH_US`; none for a silence, or where no window is near.
-/// `speakers` gives the speaker of each window, `""` for none.
-fn speaker_at(windows: &[Window], speakers: &[String], word: &Word) -> Option<Id> {
-    if word.silence || windows.len() != speakers.len() {
+/// `speakers` gives the speaker of each window.
+fn speaker_at(windows: &[Window], speakers: &[Option<Id>], word: &Word) -> Option<Id> {
+    if word.silence {
         return None;
     }
     let middle = word.start_us + (word.end_us - word.start_us) / 2;
@@ -839,21 +596,32 @@ fn speaker_at(windows: &[Window], speakers: &[String], word: &Word) -> Option<Id
     let over = (0..after)
         .rev()
         .take_while(|&at| middle - windows[at].start_us() < WINDOW_US)
-        .filter(|&at| middle < windows[at].end_us() && !speakers[at].is_empty())
+        .filter(|&at| middle < windows[at].end_us() && speakers[at].is_some())
         .min_by_key(|&at| (windows[at].centre_us() - middle).abs());
-    let near = || {
-        let before = after
-            .checked_sub(1)
-            .map(|at| (at, middle - windows[at].end_us()));
-        let later = (after < windows.len()).then(|| (after, windows[after].start_us() - middle));
-        [before, later]
-            .into_iter()
-            .flatten()
-            .filter(|&(at, gap)| gap <= REACH_US && !speakers[at].is_empty())
-            .min_by_key(|&(_, gap)| gap)
-            .map(|(at, _)| at)
-    };
-    over.or_else(near).map(|at| speakers[at].clone())
+    let at = over.or_else(|| nearest_window(windows, speakers, after, middle))?;
+    speakers[at].clone()
+}
+
+/// The place of the window nearest `middle` within `REACH_US` that has a speaker, of the last
+/// that starts at or before it and the first that starts after it (`after`).
+fn nearest_window(
+    windows: &[Window],
+    speakers: &[Option<Id>],
+    after: usize,
+    middle: i64,
+) -> Option<usize> {
+    let before = after
+        .checked_sub(1)
+        .map(|at| (at, middle - windows[at].end_us()));
+    let later = windows
+        .get(after)
+        .map(|window| (after, window.start_us() - middle));
+    [before, later]
+        .into_iter()
+        .flatten()
+        .filter(|&(at, gap)| gap <= REACH_US && speakers[at].is_some())
+        .min_by_key(|&(_, gap)| gap)
+        .map(|(at, _)| at)
 }
 
 /// The samples of 16 kHz that `duration_us` microseconds of media time hold.
@@ -893,6 +661,384 @@ fn tell(context: &mut VideoJobContext<'_>, stage: &'static str, share: f64) {
     });
 }
 
+/// The fields of a job `speakers` (§7.2), its `kind` aside.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Asked {
+    /// The media whose speakers are told; none for every media that has a transcript of its
+    /// file and sound.
+    #[serde(default)]
+    media: Option<Vec<Id>>,
+    /// The speakers that each media is told apart into; none for as many as are heard.
+    #[serde(default)]
+    count: Option<usize>,
+    /// Every speaker taken away instead (Reset Speaker Data, p. 850).
+    #[serde(default)]
+    reset: bool,
+}
+
+impl Asked {
+    /// The fields of `params` (its `kind` aside).
+    ///
+    /// # Errors
+    /// They name a field that the job does not take or are not of their kinds, give `reset` with
+    /// `media` or `count`, ask for no speaker, or name no media (`job_fields`).
+    fn of(params: &Value) -> Result<Asked, JobFailure> {
+        let mut fields = params.as_object().cloned().unwrap_or_default();
+        fields.remove("kind");
+        let asked: Asked = serde_json::from_value(Value::Object(fields)).map_err(|error| {
+            job_fields(&format!(
+                "a speakers job takes media?, count? and reset?: {error}"
+            ))
+        })?;
+        if asked.reset && (asked.media.is_some() || asked.count.is_some()) {
+            return Err(job_fields(
+                "a speakers job with reset takes every speaker away, of every media: it takes no \
+                 media and no count",
+            ));
+        }
+        if asked.count == Some(0) {
+            return Err(job_fields(
+                "a speakers job is asked for no speaker: count is at least 1",
+            ));
+        }
+        if asked.media.as_ref().is_some_and(Vec::is_empty) {
+            return Err(job_fields(
+                "a speakers job is asked of no media: media names one at least, or is left out",
+            ));
+        }
+        Ok(asked)
+    }
+}
+
+/// Run the job `speakers` (§12.2): `reset` takes every speaker away from the words of every
+/// transcript and from the project (its speakers and its voices), one step; else the speakers of
+/// each media asked are given by [`assign`], the voices heard in one going on to the next, and
+/// committed with the project's speakers and voices, one step. The result is `{speakers: [{id,
+/// name}]}`: the speakers heard, in the order of the project's (none for `reset`).
+///
+/// # Errors
+/// The fields are not the job's (`job_fields`); CAM++ is not installed (`model`); a media asked
+/// is not in the project (`no_media`), or has no transcript of its file (`no_transcript`), or no
+/// media has where none is asked; no speech is heard over the words of any (`no_speech`); and as
+/// [`assign`].
+pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutcome, JobFailure> {
+    let asked = Asked::of(params)?;
+    let parts = Arc::clone(&context.parts);
+    let project = parts.state.blocking_lock().snapshot();
+    if asked.reset {
+        return reset_all(&parts.pixels, &project);
+    }
+    require(&parts.ai)?;
+    let chosen = chosen(&project, asked.media.as_deref())?;
+    detect(context, &parts.pixels, &project, &chosen, asked.count)
+}
+
+/// The lane of the job `speakers`: the processor's, where CAM++ runs (§8.2).
+#[must_use]
+pub fn lane(_parts: &VideoParts, _params: &Value) -> Lane {
+    Lane::Cpu
+}
+
+/// The series that a job `speakers` makes: none of its own (the VAD series that it reads is
+/// made by transcription's `vad_of`, whose series it is).
+///
+/// # Errors
+/// Never: the signature of every kind's (§7.9).
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the signature of every kind's series_ids (video spec §7.9): this kind makes none"
+)]
+pub fn series_ids(
+    _parts: &VideoParts,
+    _project: &Project,
+    _params: &Value,
+) -> Result<Vec<(Id, SeriesId)>, Fault> {
+    Ok(Vec::new())
+}
+
+/// A media whose speakers a job tells, and the reference of its transcript as the job read it.
+struct Chosen<'p> {
+    media: &'p Media,
+    read: TranscriptRef,
+}
+
+/// The media of `project` that a job asks the speakers of, each once: those of `asked`, or every
+/// media that has a transcript of its file and sound where none is asked (a transcript of
+/// another file is of words that its sound does not say).
+///
+/// # Errors
+/// A media asked is not in the project (`no_media`), or has no transcript, or one of another file
+/// (`no_transcript`); no media has a transcript of its file and sound where none is asked
+/// (`no_transcript`).
+fn chosen<'p>(project: &'p Project, asked: Option<&[Id]>) -> Result<Vec<Chosen<'p>>, JobFailure> {
+    let Some(asked) = asked else {
+        let every: Vec<Chosen<'p>> = project
+            .media
+            .iter()
+            .filter_map(|media| {
+                let read = media.ai.transcript.clone()?;
+                let heard = read.of == media.identity.digest && media.facts.audio.is_some();
+                heard.then_some(Chosen {
+                    media: &**media,
+                    read,
+                })
+            })
+            .collect();
+        if every.is_empty() {
+            return Err(JobFailure::new(
+                "no_transcript",
+                "no media of the project has a transcript of its file and sound",
+            ));
+        }
+        return Ok(every);
+    };
+    let mut chosen: Vec<Chosen<'p>> = Vec::with_capacity(asked.len());
+    for id in asked {
+        if chosen.iter().any(|held| held.media.id == *id) {
+            continue;
+        }
+        let media = project
+            .media
+            .iter()
+            .find(|media| media.id == *id)
+            .ok_or_else(|| {
+                JobFailure::new("no_media", format!("there is no media {id} in the project"))
+            })?;
+        let read = media.ai.transcript.clone().ok_or_else(|| {
+            JobFailure::new("no_transcript", format!("the media {id} has no transcript"))
+        })?;
+        if read.of != media.identity.digest {
+            return Err(JobFailure::new(
+                "no_transcript",
+                format!(
+                    "the transcript of media {id} is of another file than the media is now: it is \
+                     transcribed again first"
+                ),
+            ));
+        }
+        chosen.push(Chosen {
+            media: &**media,
+            read,
+        });
+    }
+    Ok(chosen)
+}
+
+/// The speakers of `chosen` given by [`assign`], one media after another, and what commits them:
+/// `set_project_ai {speakers, voices}` where they changed, then `set_media_ai {transcript}` of
+/// each media whose transcript changed, one step, applied only where the project's speakers and
+/// voices and each transcript are as the job read them.
+///
+/// # Errors
+/// As [`run`].
+fn detect(
+    context: &mut VideoJobContext<'_>,
+    pixels: &Store,
+    project: &Project,
+    chosen: &[Chosen<'_>],
+    count: Option<usize>,
+) -> Result<JobOutcome, JobFailure> {
+    let mut speakers = project.ai.speakers.clone();
+    let mut voices = voices_of(pixels, project)?;
+    let mut made = Vec::with_capacity(chosen.len());
+    for each in chosen {
+        let transcript = transcript_at(pixels, &each.read.digest).map_err(|message| {
+            JobFailure::new(
+                "no_transcript",
+                format!(
+                    "the transcript of media {} cannot be read: {message}",
+                    each.media.id
+                ),
+            )
+        })?;
+        let assigned = assign(
+            context,
+            each.media,
+            &transcript,
+            &speakers,
+            voices.as_ref(),
+            count,
+        )?;
+        speakers = assigned.speakers;
+        voices = Some(assigned.voices);
+        made.push(assigned.transcript);
+    }
+    let heard = heard(&speakers, &made);
+    if heard.is_empty() {
+        return Err(JobFailure::new(
+            "no_speech",
+            "no speech was heard over the words of the media",
+        ));
+    }
+    tell(context, WRITING, 0.0);
+    let voices = voices
+        .filter(|prints| !prints.voices.is_empty())
+        .map(|prints| analyses::put(pixels, &prints))
+        .transpose()
+        .map_err(|fault| unwritten("the voice prints of the project", &fault))?;
+    let mut changes: Vec<Value> = project_change(project, &speakers, voices.as_deref())
+        .into_iter()
+        .collect();
+    let mut read = Vec::with_capacity(chosen.len());
+    for (each, transcript) in chosen.iter().zip(&made) {
+        let digest = analyses::put(pixels, transcript).map_err(|fault| {
+            unwritten(
+                &format!("the transcript of media {}", each.media.id),
+                &fault,
+            )
+        })?;
+        let reference = TranscriptRef {
+            digest,
+            speakers: true,
+            ..each.read.clone()
+        };
+        if reference != each.read {
+            changes.push(set_transcript(&each.media.id, &reference));
+        }
+        read.push((each.media.id.clone(), each.read.clone()));
+    }
+    Ok(JobOutcome {
+        changes,
+        check: unchanged(read, project),
+        result: json!({ "speakers": heard }),
+        unrecorded: false,
+    })
+}
+
+/// The job `speakers` with `reset` (§12.2, Reset Speaker Data, p. 850): every speaker taken
+/// away from the project (its speakers and its voices) and from the words of every transcript,
+/// each transcript then said to have no speakers, one step. A transcript that cannot be read
+/// keeps its words.
+///
+/// # Errors
+/// A transcript cannot be written (`failed`).
+fn reset_all(pixels: &Store, project: &Project) -> Result<JobOutcome, JobFailure> {
+    let mut changes: Vec<Value> = project_change(project, &[], None).into_iter().collect();
+    let mut read = Vec::new();
+    for media in &project.media {
+        let Some(reference) = media.ai.transcript.as_ref() else {
+            continue;
+        };
+        read.push((media.id.clone(), reference.clone()));
+        let digest = match transcript_at(pixels, &reference.digest) {
+            Ok(transcript) if transcript.words.iter().any(|word| word.speaker.is_some()) => {
+                let cleared = without_speakers(&transcript);
+                analyses::put(pixels, &cleared).map_err(|fault| {
+                    unwritten(&format!("the transcript of media {}", media.id), &fault)
+                })?
+            }
+            _ => reference.digest.clone(),
+        };
+        let made = TranscriptRef {
+            digest,
+            speakers: false,
+            ..reference.clone()
+        };
+        if made != *reference {
+            changes.push(set_transcript(&media.id, &made));
+        }
+    }
+    Ok(JobOutcome {
+        changes,
+        check: unchanged(read, project),
+        result: json!({ "speakers": [] }),
+        unrecorded: false,
+    })
+}
+
+/// `transcript` with no speaker on any word.
+fn without_speakers(transcript: &Transcript) -> Transcript {
+    let mut cleared = transcript.clone();
+    for word in &mut cleared.words {
+        word.speaker = None;
+    }
+    cleared
+}
+
+/// The voice prints of `project`: none where it has none, or where they are of another model or
+/// version, or are no voice prints (they are then made anew).
+///
+/// # Errors
+/// They cannot be read from the pixel store (`failed`).
+fn voices_of(pixels: &Store, project: &Project) -> Result<Option<VoicePrints>, JobFailure> {
+    let Some(digest) = project.ai.voices.as_deref() else {
+        return Ok(None);
+    };
+    let bytes = analysis_at(pixels, digest).map_err(|message| {
+        failed(format!(
+            "the voice prints of the project cannot be read: {message}"
+        ))
+    })?;
+    Ok(serde_json::from_slice::<VoicePrints>(&bytes)
+        .ok()
+        .filter(is_ours))
+}
+
+/// The speakers of `speakers` whose ids some word of `transcripts` names, in their order, as the
+/// result of the job writes them: `{id, name}`.
+fn heard(speakers: &[Speaker], transcripts: &[Transcript]) -> Vec<Value> {
+    let named: BTreeSet<&str> = transcripts
+        .iter()
+        .flat_map(|transcript| &transcript.words)
+        .filter_map(|word| word.speaker.as_deref())
+        .collect();
+    speakers
+        .iter()
+        .filter(|speaker| named.contains(speaker.id.as_str()))
+        .map(|speaker| json!({"id": speaker.id, "name": speaker.name}))
+        .collect()
+}
+
+/// The `set_project_ai` that gives `project` `speakers` and `voices`, of what differs alone;
+/// none where nothing does (a change that changes nothing is no step, and alone is refused).
+fn project_change(project: &Project, speakers: &[Speaker], voices: Option<&str>) -> Option<Value> {
+    let mut change = serde_json::Map::new();
+    if project.ai.speakers != speakers {
+        change.insert("speakers".to_owned(), json!(speakers));
+    }
+    if project.ai.voices.as_deref() != voices {
+        change.insert("voices".to_owned(), json!(voices));
+    }
+    if change.is_empty() {
+        return None;
+    }
+    change.insert("op".to_owned(), json!("set_project_ai"));
+    Some(Value::Object(change))
+}
+
+/// The `set_media_ai` that names `reference` the transcript of `media`.
+fn set_transcript(media: &str, reference: &TranscriptRef) -> Value {
+    json!({"op": "set_media_ai", "id": media, "transcript": reference})
+}
+
+/// The transcripts that a job read, by the ids of their media.
+type Read = Vec<(Id, TranscriptRef)>;
+
+/// Whether the project that a job commits to is as the job read it: of the speakers and the
+/// voices of `project`, and each media of `read` of the transcript read (a speaker renamed, or a
+/// transcript made or edited, while the job ran makes it stale).
+fn unchanged(read: Read, project: &Project) -> Box<dyn Fn(&Project) -> bool + Send> {
+    let speakers = project.ai.speakers.clone();
+    let voices = project.ai.voices.clone();
+    Box::new(move |now: &Project| {
+        now.ai.speakers == speakers
+            && now.ai.voices == voices
+            && read
+                .iter()
+                .all(|(media, reference)| transcript_ref(now, media) == Some(reference))
+    })
+}
+
+/// The reference of the transcript of `media` in `project`.
+fn transcript_ref<'p>(project: &'p Project, media: &str) -> Option<&'p TranscriptRef> {
+    project
+        .media
+        .iter()
+        .find(|held| held.id == media)
+        .and_then(|held| held.ai.transcript.as_ref())
+}
+
 /// That CAM++ is installed, before anything is read (§7.1: a kind that needs a model that is not
 /// installed fails at once).
 ///
@@ -914,15 +1060,13 @@ fn require(runtime: &Runtime) -> Result<(), JobFailure> {
 }
 
 /// The failure of a run of CAM++ that met `error`: `cancelled` where it was cancelled, else
-/// `model`.
+/// `model`, with the model named.
 fn model_failure(error: &InferError) -> JobFailure {
-    if matches!(error, InferError::Cancelled) {
-        return cancelled();
-    }
+    let reason = error.reason();
     JobFailure {
-        reason: "model",
+        reason,
         message: format!("{MODEL}: {error}"),
-        result: Some(json!({ "model": MODEL })),
+        result: (reason == "model").then(|| json!({ "model": MODEL })),
     }
 }
 
@@ -936,20 +1080,25 @@ fn failed(message: String) -> JobFailure {
     JobFailure::new("failed", message)
 }
 
-/// The failure of a job of `media`, whose sound could not be read.
-fn unheard(media: &Media, fault: &Fault) -> JobFailure {
+/// The failure of a job of media `media`, whose sound could not be read.
+fn unheard(media: &str, fault: &Fault) -> JobFailure {
     failed(format!(
-        "the sound of media {} cannot be read: {}",
-        media.id, fault.message
+        "the sound of media {media} cannot be read: {}",
+        fault.message
     ))
 }
 
+/// The failure of a job that could not write `what` into the pixel store.
+fn unwritten(what: &str, fault: &Fault) -> JobFailure {
+    failed(format!("{what} cannot be written: {}", fault.message))
+}
+
 /// The failure of a job asked with fields that it does not take.
-fn fields(message: &str) -> JobFailure {
+fn job_fields(message: &str) -> JobFailure {
     JobFailure::new("job_fields", message)
 }
 
-/// The analysis of `digest` in the pixel store.
+/// The bytes of the analysis `digest` of the pixel store.
 fn analysis_at(pixels: &Store, digest: &str) -> Result<Arc<Vec<u8>>, String> {
     let parsed = Digest::parse(digest)
         .ok_or_else(|| format!("{digest} is not the digest of an analysis"))?;
@@ -959,29 +1108,6 @@ fn analysis_at(pixels: &Store, digest: &str) -> Result<Arc<Vec<u8>>, String> {
 /// The transcript of `digest` in the pixel store, of the version that the engine reads.
 fn transcript_at(pixels: &Store, digest: &str) -> Result<Transcript, String> {
     Transcript::from_bytes(&analysis_at(pixels, digest)?)
-}
-
-/// `transcript` put in the pixel store: its digest.
-fn put_transcript(pixels: &Store, transcript: &Transcript) -> Result<String, String> {
-    pixels
-        .put_analysis(&transcript.to_bytes())
-        .map(|digest| digest.hex())
-        .map_err(|error| error.to_string())
-}
-
-/// The voice prints of `digest` in the pixel store.
-fn voices_at(pixels: &Store, digest: &str) -> Result<VoicePrints, String> {
-    serde_json::from_slice(&analysis_at(pixels, digest)?).map_err(|error| error.to_string())
-}
-
-/// `voices` put in the pixel store, as compact JSON of its fields in their order (§5): its
-/// digest.
-fn put_voices(pixels: &Store, voices: &VoicePrints) -> Result<String, String> {
-    let bytes = serde_json::to_vec(voices).map_err(|error| error.to_string())?;
-    pixels
-        .put_analysis(&bytes)
-        .map(|digest| digest.hex())
-        .map_err(|error| error.to_string())
 }
 
 /// Whether `method` is one of this module's: `transcript.edit`.
@@ -1026,7 +1152,10 @@ pub async fn call(
     }
     let asked: Edit = rpc::params(method, EDIT_TAKES, params)?;
     if asked.changes.is_empty() {
-        return Err(Fault::params("transcript.edit takes one change at least").into());
+        return Err(Fault::params(format!(
+            "transcript.edit takes one change at least: {EDIT_TAKES}"
+        ))
+        .into());
     }
     let parts = engine.video_parts();
     let result = blocking(move || edit(&parts, kind, &asked)).await?;
@@ -1074,11 +1203,11 @@ struct Worked {
 /// says that its words were given speakers where the one read did or where a word has one now.
 ///
 /// # Errors
-/// `-32602` where there is no such media (`no_media`) or it has no transcript (`no_transcript`);
-/// `-32002` where its transcript cannot be read or written; `-32001` where a change is refused,
-/// as an operation of a transaction is (its place in `index`, beside the reason): one that does
-/// not fit the words (`out_of_range`, `what: "transcript"`), or one that gives words a speaker
-/// that the project has not (`missing`, `what: "speaker"`).
+/// `-32602` where there is no such media (`missing`, with `media`) or it has no transcript
+/// (`no_transcript`, with `media`); `-32002` where its transcript cannot be read or written;
+/// `-32001` where a change is refused, as an operation of a transaction is (its place in `index`,
+/// beside the reason): one that does not fit the words (`out_of_range`, `what: "transcript"`), or
+/// one that gives words a speaker that the project has not (`missing`, `what: "speaker"`).
 fn worked_out(pixels: &Store, project: &Project, asked: &Edit) -> Result<Worked, Fault> {
     let media = project
         .media
@@ -1086,11 +1215,11 @@ fn worked_out(pixels: &Store, project: &Project, asked: &Edit) -> Result<Worked,
         .find(|held| held.id == asked.media)
         .ok_or_else(|| {
             Fault::params(format!("there is no media {} in the project", asked.media))
-                .with_data(json!({"reason": "no_media"}))
+                .with_data(json!({"reason": "missing", "media": asked.media}))
         })?;
     let read = media.ai.transcript.clone().ok_or_else(|| {
-        Fault::params(format!("media {} has no transcript", asked.media))
-            .with_data(json!({"reason": "no_transcript"}))
+        Fault::params(format!("the media {} has no transcript", asked.media))
+            .with_data(json!({"reason": "no_transcript", "media": asked.media}))
     })?;
     let before = transcript_at(pixels, &read.digest).map_err(|message| {
         Fault::new(
@@ -1126,15 +1255,7 @@ fn worked_out(pixels: &Store, project: &Project, asked: &Edit) -> Result<Worked,
     if after == before && speakers == read.speakers {
         return Ok(Worked { read, made: None });
     }
-    let digest = put_transcript(pixels, &after).map_err(|message| {
-        Fault::new(
-            rpc::CANNOT_READ,
-            format!(
-                "the transcript of media {} cannot be written: {message}",
-                asked.media
-            ),
-        )
-    })?;
+    let digest = analyses::put(pixels, &after)?;
     let made = TranscriptRef {
         digest,
         speakers,
@@ -1149,7 +1270,7 @@ fn worked_out(pixels: &Store, project: &Project, asked: &Edit) -> Result<Worked,
 /// That the transcript of `media` in `now` is still `read`, which an edit was worked out on.
 ///
 /// # Errors
-/// It is not (`-32001`, reason `stale`): nothing is applied.
+/// It is not (`-32001`, reason `stale`, with `media`): nothing is applied.
 fn still_read(now: &Project, media: &str, read: &TranscriptRef) -> Result<(), Fault> {
     if transcript_ref(now, media) == Some(read) {
         Ok(())
@@ -1161,7 +1282,7 @@ fn still_read(now: &Project, media: &str, read: &TranscriptRef) -> Result<(), Fa
                  nothing was applied"
             ),
         )
-        .with_data(json!({"reason": "stale"})))
+        .with_data(json!({"reason": "stale", "media": media})))
     }
 }
 
@@ -1205,9 +1326,13 @@ mod tests {
     //! |---|---|
     //! | the centroid of prints that are one print | its cosine with that print above 0.9999 |
     //! | a voice moved toward the windows heard of it | its second axis above 0 and below theirs, its length 1 within 1e-5 |
+    //! | prints of the windows read | the clusters of axes of CAM++'s fake, as told by the cosine above 0.9999 |
 
+    use std::cell::Cell;
+
+    use columbina_infer::{Output, OutputData};
     use columbina_model::transcript::TRANSCRIPT_VERSION;
-    use sha2::Digest as _;
+    use sha2::{Digest as _, Sha256};
 
     use super::*;
 
@@ -1243,10 +1368,14 @@ mod tests {
 
     /// A word over the middle of window `at` of [`printed_by`]: 0.1 s on either side of it.
     fn word_over(text: &str, at: usize) -> Word {
-        let centre = us_of(at * STEP + WINDOW / 2);
+        word_at_us(text, us_of(at * STEP + WINDOW / 2))
+    }
+
+    /// A word of 0.2 s whose middle is at `middle_us`.
+    fn word_at_us(text: &str, middle_us: i64) -> Word {
         Word {
-            start_us: centre - 100_000,
-            end_us: centre + 100_000,
+            start_us: middle_us - 100_000,
+            end_us: middle_us + 100_000,
             text: text.to_owned(),
             confidence: 1.0,
             joined: false,
@@ -1297,7 +1426,7 @@ mod tests {
     fn prints_of(voices: Vec<Voice>) -> VoicePrints {
         VoicePrints {
             version: PRINTS_VERSION,
-            kind: "voices".to_owned(),
+            kind: PRINTS_KIND.to_owned(),
             model: PRINTS_MODEL.to_owned(),
             voices,
         }
@@ -1321,7 +1450,7 @@ mod tests {
         voices: Option<&VoicePrints>,
     ) -> Project {
         let mut project = Project::sample();
-        let digest = put_transcript(store, transcript).unwrap();
+        let digest = analyses::put(store, transcript).unwrap();
         project.media[0].ai.transcript = Some(TranscriptRef {
             digest,
             language: "en".to_owned(),
@@ -1330,8 +1459,49 @@ mod tests {
             speakers: transcript.words.iter().any(|word| word.speaker.is_some()),
         });
         project.ai.speakers = speakers;
-        project.ai.voices = voices.map(|voices| put_voices(store, voices).unwrap());
+        project.ai.voices = voices.map(|voices| analyses::put(store, voices).unwrap());
         project
+    }
+
+    /// The sound of the tests: silence of as many samples as asked, and the spans asked.
+    #[derive(Default)]
+    struct Tape {
+        asked: Vec<(i64, i64)>,
+    }
+
+    impl Sounding for Tape {
+        fn samples(&mut self, from_us: i64, to_us: i64) -> Result<Vec<f32>, Fault> {
+            self.asked.push((from_us, to_us));
+            let count = usize::try_from((to_us - from_us).max(0) * 2 / 125).unwrap_or(0);
+            Ok(vec![0.0; count])
+        }
+    }
+
+    /// The job of the tests: the shares told, cancelled once `stop_after` shares are told.
+    #[derive(Default)]
+    struct Watch {
+        shares: Vec<f64>,
+        stop_after: Option<usize>,
+    }
+
+    impl Printing for Watch {
+        fn stopped(&self) -> bool {
+            self.stop_after
+                .is_some_and(|after| self.shares.len() >= after)
+        }
+
+        fn told(&mut self, share: f64) {
+            self.shares.push(share);
+        }
+    }
+
+    /// An answer of CAM++ of `print`.
+    fn embedded(print: Vec<f32>) -> Vec<Output> {
+        vec![Output {
+            name: "embedding".to_owned(),
+            shape: vec![1, 192],
+            data: OutputData::F32(print),
+        }]
     }
 
     #[test]
@@ -1381,6 +1551,116 @@ mod tests {
     }
 
     #[test]
+    fn the_windows_of_long_speech_are_read_thirty_seconds_at_a_time() {
+        let windows = windows_in(&(0..1_200_000));
+        let runs = read_together(&windows);
+        assert_eq!(runs.first(), Some(&(0..39)), "39 windows end by 30 s");
+        assert_eq!(runs.last().map(|run| run.end), Some(windows.len()));
+        for run in &runs {
+            let first = windows[run.start].start;
+            assert!(windows[run.end - 1].end - first <= READ_MOST, "{run:?}");
+        }
+        for pair in runs.windows(2) {
+            assert_eq!(pair[0].end, pair[1].start);
+        }
+        assert_eq!(read_together(&[]), [] as [Range<usize>; 0]);
+    }
+
+    #[test]
+    fn each_window_of_the_speech_is_printed_of_the_sound_read_once_for_its_run() {
+        let calls = Cell::new(0_usize);
+        let run = |_inputs: Vec<Input>| -> Result<Vec<Output>, InferError> {
+            let call = calls.get();
+            calls.set(call + 1);
+            Ok(embedded(if call < 3 { axis(0) } else { axis(1) }))
+        };
+        let mut tape = Tape::default();
+        let mut watch = Watch::default();
+        let segments = [0..48_000, 64_000..88_000];
+        let taken = printed(&mut watch, &mut tape, "m1", &segments, &run).unwrap();
+        assert_eq!(
+            tape.asked,
+            [(0, 3_000_000), (4_000_000, 5_500_000)],
+            "the windows of a segment are read together"
+        );
+        assert_eq!(calls.get(), 4);
+        assert_eq!(
+            taken.windows,
+            [
+                Window {
+                    start: 0,
+                    end: 24_000
+                },
+                Window {
+                    start: 12_000,
+                    end: 36_000
+                },
+                Window {
+                    start: 24_000,
+                    end: 48_000
+                },
+                Window {
+                    start: 64_000,
+                    end: 88_000
+                },
+            ]
+        );
+        assert_eq!(watch.shares, [0.25, 0.5, 0.75, 1.0]);
+        let words = vec![word_at_us("one", 750_000), word_at_us("two", 4_750_000)];
+        let made = assigned(&transcript_of(words), &taken, &[], None, None);
+        assert_eq!(made.speakers.len(), 2);
+        assert_eq!(
+            speakers_of(&made.transcript),
+            [
+                Some(made.speakers[0].id.as_str()),
+                Some(made.speakers[1].id.as_str())
+            ]
+        );
+        assert!(cluster::cosine(&made.voices.voices[0].centroid, &axis(0)) > 0.9999);
+        assert_eq!(made.voices.voices[1].count, 1);
+    }
+
+    #[test]
+    fn printing_stops_at_the_next_window_once_the_job_is_cancelled() {
+        let calls = Cell::new(0_usize);
+        let run = |_inputs: Vec<Input>| -> Result<Vec<Output>, InferError> {
+            calls.set(calls.get() + 1);
+            Ok(embedded(axis(0)))
+        };
+        let mut watch = Watch {
+            stop_after: Some(1),
+            ..Watch::default()
+        };
+        let failure = printed(&mut watch, &mut Tape::default(), "m1", &[0..48_000], &run)
+            .err()
+            .map(|failure| failure.reason);
+        assert_eq!((failure, calls.get()), (Some("cancelled"), 1));
+    }
+
+    #[test]
+    fn a_failed_run_of_cam_fails_the_job_as_the_model_and_a_cancelled_one_as_cancelled() {
+        let refused = |error: InferError| {
+            let run = move |_inputs: Vec<Input>| -> Result<Vec<Output>, InferError> {
+                Err(error.clone())
+            };
+            printed(
+                &mut Watch::default(),
+                &mut Tape::default(),
+                "m1",
+                &[0..24_000],
+                &run,
+            )
+            .err()
+            .map(|failure| (failure.reason, failure.result))
+        };
+        assert_eq!(
+            refused(InferError::Run("broken".to_owned())),
+            Some(("model", Some(json!({"model": "campplus_zh_en"}))))
+        );
+        assert_eq!(refused(InferError::Cancelled), Some(("cancelled", None)));
+    }
+
+    #[test]
     fn two_voices_give_two_new_speakers_and_each_word_the_one_of_the_window_over_its_middle() {
         let prints = vec![
             axis(0),
@@ -1426,8 +1706,12 @@ mod tests {
         assert!(cluster::cosine(&made.voices.voices[0].centroid, &axis(0)) > 0.9999);
         assert!(cluster::cosine(&made.voices.voices[1].centroid, &axis(1)) > 0.9999);
         assert_eq!(
-            (made.voices.version, made.voices.model.as_str()),
-            (1, "campplus_zh_en/1")
+            (
+                made.voices.version,
+                made.voices.kind.as_str(),
+                made.voices.model.as_str()
+            ),
+            (1, "voices", "campplus_zh_en/1")
         );
     }
 
@@ -1521,6 +1805,31 @@ mod tests {
     }
 
     #[test]
+    fn many_prints_are_clustered_by_a_sample_and_the_rest_take_the_nearest_cluster() {
+        let prints = vec![
+            axis(0),
+            leaning(0, 2, 0.1),
+            axis(1),
+            axis(1),
+            leaning(0, 3, 0.1),
+            leaning(1, 2, 0.1),
+        ];
+        let clusters = clusters_within(&prints, None, 2);
+        let members: Vec<&[usize]> = clusters
+            .iter()
+            .map(|cluster| cluster.windows.as_slice())
+            .collect();
+        assert_eq!(members, [&[0, 1, 4][..], &[2, 3, 5][..]]);
+        assert!(cluster::cosine(&clusters[1].centroid, &axis(1)) > 0.9);
+        let whole = clusters_within(&prints, None, 6);
+        let members: Vec<&[usize]> = whole
+            .iter()
+            .map(|cluster| cluster.windows.as_slice())
+            .collect();
+        assert_eq!(members, [&[0, 1, 4][..], &[2, 3, 5][..]]);
+    }
+
+    #[test]
     fn a_word_that_no_window_is_over_takes_the_nearest_within_a_second_and_a_silence_none() {
         // The windows of two prints end at 2.25 s.
         let near = Word {
@@ -1587,6 +1896,27 @@ mod tests {
     }
 
     #[test]
+    fn voices_of_another_model_are_not_heard_and_not_kept() {
+        let known = speaker("sp-0000aaaa", "Ann");
+        let other = VoicePrints {
+            model: "wespeaker/1".to_owned(),
+            ..prints_of(vec![voice("sp-0000aaaa", axis(0), 12)])
+        };
+        let made = assigned(
+            &transcript_of(vec![word_over("hm", 0)]),
+            &printed_by(vec![axis(0)]),
+            std::slice::from_ref(&known),
+            Some(&other),
+            None,
+        );
+        assert_eq!(made.speakers.len(), 2, "the voice of Ann is not known");
+        assert_eq!(made.speakers[0], known);
+        assert_eq!(made.voices.voices.len(), 1);
+        assert_eq!(made.voices.voices[0].speaker, made.speakers[1].id);
+        assert_eq!(made.voices.model, "campplus_zh_en/1");
+    }
+
+    #[test]
     fn reset_takes_every_speaker_away_from_the_words_of_every_transcript_and_from_the_project() {
         let store = Store::in_memory();
         let mut said = transcript_of(vec![word_over("one", 0), word_over("two", 1)]);
@@ -1600,19 +1930,19 @@ mod tests {
         );
         let outcome = reset_all(&store, &project).unwrap();
         assert_eq!(outcome.changes.len(), 2, "{:?}", outcome.changes);
-        let set = &outcome.changes[0];
+        assert_eq!(
+            outcome.changes[0],
+            json!({"op": "set_project_ai", "speakers": [], "voices": null})
+        );
+        let set = &outcome.changes[1];
         assert_eq!(
             (set["op"].as_str(), set["id"].as_str()),
             (Some("set_media_ai"), Some("m1"))
         );
-        assert!(set["transcript"].get("speakers").is_none(), "{set}");
+        assert_eq!(set["transcript"].get("speakers"), None, "{set}");
         let cleared = transcript_at(&store, set["transcript"]["digest"].as_str().unwrap()).unwrap();
         assert_eq!(speakers_of(&cleared), [None, None]);
         assert_eq!(cleared.words[0].text, "one");
-        assert_eq!(
-            outcome.changes[1],
-            json!({"op": "set_project_ai", "speakers": [], "voices": null})
-        );
         assert_eq!(outcome.result, json!({"speakers": []}));
         assert!((outcome.check)(&project));
         let mut renamed = project.clone();
@@ -1634,6 +1964,30 @@ mod tests {
     }
 
     #[test]
+    fn reset_says_a_transcript_whose_words_have_no_speaker_has_none_without_writing_it_again() {
+        let store = Store::in_memory();
+        let mut project = project_with(
+            &store,
+            &transcript_of(vec![word_over("one", 0)]),
+            vec![speaker("sp-0000aaaa", "")],
+            None,
+        );
+        let read = project.media[0].ai.transcript.clone().unwrap();
+        project.media[0].ai.transcript = Some(TranscriptRef {
+            speakers: true,
+            ..read.clone()
+        });
+        let outcome = reset_all(&store, &project).unwrap();
+        assert_eq!(
+            outcome.changes,
+            [
+                json!({"op": "set_project_ai", "speakers": []}),
+                set_transcript("m1", &read),
+            ]
+        );
+    }
+
+    #[test]
     fn the_job_takes_media_and_count_or_reset_alone() {
         let reason = |params: &Value| Asked::of(params).err().map(|failure| failure.reason);
         assert_eq!(reason(&json!({"kind": "speakers"})), None);
@@ -1646,9 +2000,10 @@ mod tests {
             json!({"kind": "speakers", "reset": true, "media": ["m1"]}),
             json!({"kind": "speakers", "reset": true, "count": 2}),
             json!({"kind": "speakers", "count": 0}),
+            json!({"kind": "speakers", "count": -1}),
             json!({"kind": "speakers", "media": []}),
+            json!({"kind": "speakers", "media": "m1"}),
             json!({"kind": "speakers", "language": "en"}),
-            json!({"kind": "people"}),
         ] {
             assert_eq!(reason(&refused), Some("job_fields"), "{refused}");
         }
@@ -1690,6 +2045,36 @@ mod tests {
     }
 
     #[test]
+    fn a_transcript_of_another_file_or_of_media_without_sound_is_passed_over_or_refused() {
+        let store = Store::in_memory();
+        let project = project_with(
+            &store,
+            &transcript_of(vec![word_over("one", 0)]),
+            Vec::new(),
+            None,
+        );
+        let reason = |result: Result<Vec<Chosen<'_>>, JobFailure>| {
+            result.err().map(|failure| failure.reason)
+        };
+        let first = ["m1".to_owned()];
+        let mut replaced = project.clone();
+        replaced.media[0].identity.digest = "1".repeat(64);
+        assert_eq!(reason(chosen(&replaced, None)), Some("no_transcript"));
+        assert_eq!(
+            reason(chosen(&replaced, Some(&first[..]))),
+            Some("no_transcript")
+        );
+        let mut silent = project.clone();
+        silent.media[0].facts.audio = None;
+        assert_eq!(reason(chosen(&silent, None)), Some("no_transcript"));
+        assert_eq!(
+            chosen(&silent, Some(&first[..])).map(|taken| taken.len()),
+            Ok(1),
+            "a media named is asked of its sound, whose lack the speech of it tells"
+        );
+    }
+
+    #[test]
     fn the_project_is_changed_only_in_what_differs_and_the_result_names_the_speakers_heard() {
         let project = Project::sample();
         assert_eq!(project_change(&project, &[], None), None);
@@ -1717,6 +2102,27 @@ mod tests {
                 json!({"id": "sp-1", "name": "Ann"}),
                 json!({"id": "sp-2", "name": ""})
             ]
+        );
+    }
+
+    #[test]
+    fn the_voices_of_the_project_are_read_where_they_are_ours_and_else_made_anew() {
+        let store = Store::in_memory();
+        let transcript = transcript_of(vec![word_over("one", 0)]);
+        let library = prints_of(vec![voice("sp-0000aaaa", axis(0), 12)]);
+        let project = project_with(&store, &transcript, Vec::new(), Some(&library));
+        assert_eq!(voices_of(&store, &project), Ok(Some(library.clone())));
+        let older = VoicePrints {
+            version: 0,
+            ..library
+        };
+        let project = project_with(&store, &transcript, Vec::new(), Some(&older));
+        assert_eq!(voices_of(&store, &project), Ok(None));
+        let mut lost = project.clone();
+        lost.ai.voices = Some("b".repeat(64));
+        assert_eq!(
+            voices_of(&store, &lost).err().map(|failure| failure.reason),
+            Some("failed")
         );
     }
 
@@ -1790,14 +2196,17 @@ mod tests {
         let missing = refusal(&project, "m9", delete());
         assert_eq!(
             (missing.code, missing.data),
-            (rpc::INVALID_PARAMS, Some(json!({"reason": "no_media"})))
+            (
+                rpc::INVALID_PARAMS,
+                Some(json!({"reason": "missing", "media": "m9"}))
+            )
         );
         let bare = refusal(&Project::sample(), "m1", delete());
         assert_eq!(
             (bare.code, bare.data),
             (
                 rpc::INVALID_PARAMS,
-                Some(json!({"reason": "no_transcript"}))
+                Some(json!({"reason": "no_transcript", "media": "m1"}))
             )
         );
         let stranger = refusal(
@@ -1827,8 +2236,8 @@ mod tests {
         let past = refusal(&project, "m1", TranscriptChange::Delete { from: 0, to: 2 });
         let data = past.data.expect("the refusal's fields");
         assert_eq!(
-            (&data["reason"], &data["what"]),
-            (&json!("out_of_range"), &json!("transcript"))
+            (&data["reason"], &data["what"], &data["index"]),
+            (&json!("out_of_range"), &json!("transcript"), &json!(0))
         );
     }
 
@@ -1857,10 +2266,18 @@ mod tests {
         let stale = still_read(&edited, "m1", &worked.read).unwrap_err();
         assert_eq!(
             (stale.code, stale.data),
-            (rpc::REFUSED, Some(json!({"reason": "stale"})))
+            (
+                rpc::REFUSED,
+                Some(json!({"reason": "stale", "media": "m1"}))
+            )
         );
         let mut cleared = project.clone();
         cleared.media[0].ai.transcript = None;
-        assert!(still_read(&cleared, "m1", &worked.read).is_err());
+        assert_eq!(
+            still_read(&cleared, "m1", &worked.read)
+                .err()
+                .map(|fault| fault.code),
+            Some(rpc::REFUSED)
+        );
     }
 }

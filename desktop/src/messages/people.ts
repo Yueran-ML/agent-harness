@@ -106,6 +106,7 @@ const entries = {
   ],
   'The people could not be listed.': ['无法列出人物。', '人物を一覧にできませんでした。'],
   'The faces could not be tagged.': ['无法标记这些人脸。', '顔にタグを付けられませんでした。'],
+  'The name or the role could not be written.': ['无法写入姓名或角色。', '名前または役割を書き込めませんでした。'],
   'The face database could not be reset.': ['无法重置人脸数据库。', '顔データベースをリセットできませんでした。'],
   'The models that find and recognise faces are not installed.': [
     '用于查找和识别人脸的模型还没有安装。', '顔を見つけて識別するモデルがインストールされていません。',

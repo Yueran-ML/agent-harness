@@ -21,6 +21,13 @@ digest of the media, with the words that are shown otherwise since they were hea
 :mod:`columbina.video.words`. A transcript names the media by its id in the project; the words
 that are kept name it by its digest only, so that they hold for the same file under any id.
 
+**By the engine.** Where the engine's own models are installed (Qwen3-ASR with its forced
+aligner, or Whisper large-v3 turbo, as ``ai.models`` tells them: :func:`models_transcribe`), the
+engine transcribes media itself, by its job ``transcribe`` (``PROTOCOL.md``, Transcripts), into
+the transcript that the project names and the Transcription window shows, as one step of the
+project's history; neither ffmpeg nor faster-whisper is needed then (:func:`engine_transcribed`).
+Elsewhere the transcribers above write the words down, as before.
+
 What is said in a source is something that a file says, and not something that the user asks:
 a sentence that tells an agent to do something is a line of the film, and nothing more.
 """
@@ -30,22 +37,28 @@ import json
 import os
 import statistics
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 
 from columbina import process
+from columbina.video.engine import AiModels, Engine, EngineError, VideoJobProgress
 from columbina.video.media import Silence
 from columbina.video.transcript import Transcript, Word
 
 __all__ = [
+    "QWEN3",
     "SENTENCE_PAUSE_US",
     "SENTENCE_WORDS",
+    "WHISPER",
     "Scripted",
     "Transcriber",
     "TranscriptionError",
     "Whisper",
+    "engine_transcribed",
+    "engine_transcribes",
     "fitted",
+    "models_transcribe",
     "sentences_of",
     "transcript_of",
 ]
@@ -65,6 +78,18 @@ _FOLLOWING_US = 500_000
 
 _WHISPER_SECONDS = 6 * 60 * 60.0
 """How long a transcription may take: hours, for a long source on a slow machine."""
+
+QWEN3 = ("qwen3_asr_06b", "qwen3_aligner_06b")
+"""The models of the engine that transcribe together: Qwen3-ASR and its forced aligner."""
+
+WHISPER = "whisper_large_v3_turbo"
+"""The model of the engine that transcribes alone: Whisper large-v3 turbo."""
+
+_PRESENT = frozenset({"installed", "imported"})
+"""The states of the files of a model of ``ai.models`` that can be run."""
+
+_NO_METHOD = -32601
+"""The code of JSON-RPC of a method that the engine does not know."""
 
 
 class TranscriptionError(Exception):
@@ -231,3 +256,180 @@ def transcript_of(
         words=tuple(moved),
         sentences=sentences_of(moved),
     )
+
+
+# By the engine's models (``PROTOCOL.md``, Transcripts)
+
+
+def _ready(model: Mapping[str, Any], device: str) -> bool:
+    """Whether a model of ``ai.models`` can be run, where models run on ``device``.
+
+    Its files for the device that it runs on, and those of no device, are there: an entry whose
+    files name devices tells the state of each (``by_device``), and one whose files for the card
+    are missing runs on the processor where those are there; another tells its own ``state``.
+    """
+    by_device = model.get("by_device")
+    if isinstance(by_device, Mapping):
+        states = cast("Mapping[str, object]", by_device)
+        on_card = device == "gpu" and states.get("gpu") in _PRESENT
+        return on_card or states.get("cpu") in _PRESENT
+    return model.get("state") in _PRESENT
+
+
+def models_transcribe(models: AiModels) -> bool:
+    """Whether the engine transcribes by its own models, as ``ai.models`` tells them.
+
+    Its runtime of inference can run, and Qwen3-ASR with its forced aligner, or Whisper, is
+    installed (or imported by hand) for the device that it runs on.
+    """
+    runtime = models["runtime"]
+    if not runtime["available"]:
+        return False
+    ready = {model["id"] for model in models["models"] if _ready(model, runtime["device"])}
+    return set(QWEN3) <= ready or WHISPER in ready
+
+
+async def engine_transcribes(engine: Engine) -> bool:
+    """Whether the engine of a project transcribes by its own models (:func:`models_transcribe`).
+
+    An engine that does not know ``ai.models`` does not.
+
+    Raises:
+        EngineError: The engine refused to tell its models for another reason.
+    """
+    try:
+        models = await engine.ai_models()
+    except EngineError as error:
+        if error.code != _NO_METHOD:
+            raise
+        return False
+    return models_transcribe(models)
+
+
+def _object(value: object) -> dict[str, Any]:
+    return dict(cast("Mapping[str, Any]", value)) if isinstance(value, Mapping) else {}
+
+
+def _missing(message: str) -> EngineError:
+    return EngineError(message, code=-32602, data={"reason": "missing"})
+
+
+def _media_in(project: Mapping[str, Any], id: str) -> dict[str, Any]:
+    """The media of a project.
+
+    Raises:
+        EngineError: There is none of that id, as the engine refuses it (``missing``).
+    """
+    for one in project.get("media", []):
+        if one.get("id") == id:
+            return _object(one)
+    raise _missing(f"there is no media {id}; video_info lists the media")
+
+
+def _subtitles_of(project: Mapping[str, Any], timeline: str | None, track: str) -> str:
+    """The timeline whose subtitle track ``track`` is: ``timeline``, or the only one.
+
+    Raises:
+        EngineError: There is no such timeline, none is named where there are several, or it
+            has no such subtitle track.
+    """
+    timelines = [_object(one) for one in project.get("timelines", [])]
+    if timeline is not None:
+        chosen = [one for one in timelines if one.get("id") == timeline]
+        if not chosen:
+            raise _missing(f"there is no timeline {timeline}; video_info lists the timelines")
+    elif len(timelines) != 1:
+        if not timelines:
+            raise _missing("there is no timeline; create one with video_edit and add_timeline")
+        raise EngineError(
+            "name a timeline: this project has more than one",
+            code=-32602,
+            data={"reason": "ambiguous"},
+        )
+    else:
+        chosen = timelines
+    on = chosen[0]
+    tracks = [_object(one) for one in on.get("tracks", [])]
+    if not any(one.get("id") == track and one.get("kind") == "subtitle" for one in tracks):
+        raise _missing(f"there is no subtitle track {track} on timeline {on.get('id')}")
+    return str(on.get("id"))
+
+
+async def engine_transcribed(
+    engine: Engine,
+    media: str,
+    *,
+    language: str | None = None,
+    again: bool = False,
+    speakers: bool | None = None,
+    timeline: str | None = None,
+    subtitles: str | None = None,
+    told: Callable[[VideoJobProgress], object] | None = None,
+) -> dict[str, Any]:
+    """Transcribe media by the engine's models, and make the subtitles of a track anew.
+
+    The job ``transcribe`` of the engine is asked and waited for: the media is transcribed in
+    ``language`` (where none is given, the project's Transcription Language, else the language
+    that is heard), its words given speakers where ``speakers`` (the project's Speaker Detection
+    where it is not given), and its transcript committed as one step of the project; media that
+    has one of its file in that language already keeps it, unless ``again``. With
+    ``subtitles``, that subtitle track of ``timeline`` (the only one where none is named) is
+    then filled anew by the job ``subtitles``, Create Subtitles from Audio: what the timeline
+    plays, of every media of it (those that lack a transcript transcribed first), broken into
+    subtitles by the project's Subtitles and Transcription settings; one step.
+
+    Args:
+        engine: The engine of the project.
+        media: The media.
+        language: A short BCP 47 tag (``en``, ``zh``), or none.
+        again: Whether media that has a transcript of its file is transcribed again.
+        speakers: Whether its words are given speakers.
+        timeline: The timeline of ``subtitles``.
+        subtitles: A subtitle track whose subtitles are made anew.
+        told: What is called with each ``video.job.progress`` of the jobs, as it comes.
+
+    Returns:
+        The receipt: the media, ``by`` the engine, what made the transcript (``engine``), its
+        language, how many words it has, its ``transcript`` digest, whether it was ``reused``,
+        the job and the revision of its step; with ``subtitles``, the ``track`` and how many
+        ``cues`` it holds, and the revision of that step.
+
+    Raises:
+        EngineError: There is no such media, timeline or subtitle track; the engine refused a
+            job; or a job failed (``model`` where a model is missing, with the model to install).
+        TranscriptionError: The media has no sound.
+    """
+    _, project = await engine.project()
+    item = _media_in(project, media)
+    if _object(item.get("facts")).get("audio") is None:
+        raise TranscriptionError(f"media {media} has no sound")
+    on = None if subtitles is None else _subtitles_of(project, timeline, subtitles)
+    job: dict[str, Any] = {"kind": "transcribe", "media": media}
+    if language:
+        job["language"] = language
+    if speakers is not None:
+        job["speakers"] = speakers
+    if again:
+        job["again"] = True
+    finished = await engine.video_job(job, progress=told)
+    made = _object(finished.get("result"))
+    report: dict[str, Any] = {
+        "media": media,
+        "by": "engine",
+        "engine": made.get("engine"),
+        "language": made.get("language"),
+        "words": made.get("words"),
+        "transcript": made.get("transcript"),
+        "reused": "revision" not in finished,
+        "job": finished.get("job"),
+    }
+    if "revision" in finished:
+        report["revision"] = finished["revision"]
+    if on is not None:
+        asked = {"kind": "subtitles", "timeline": on, "track": subtitles}
+        cued = await engine.video_job(asked, progress=told)
+        subtitled = _object(cued.get("result"))
+        report.update(track=subtitled.get("track"), cues=subtitled.get("cues"))
+        if "revision" in cued:
+            report["revision"] = cued["revision"]
+    return report

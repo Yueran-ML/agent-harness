@@ -56,7 +56,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const TARGET: Target = { level: 'clip', timeline: 't1', clip: 'c1' };
 const NODE_TARGET = { grade: TARGET, node: 'n1' };
 const ALL_MODELS = ['edgetam_video', 'sam21_tiny_video', 'selfie_multiclass', 'face_mesh', 'pose_full'];
-const close = (value: number, wanted: number, within = 1e-9) => Math.abs(value - wanted) <= within;
+const close = (value: number, wanted: number, tolerance = 1e-9) => Math.abs(value - wanted) <= tolerance;
 const byTest = (name: string) => document.querySelector<HTMLElement>(`[data-test="${name}"]`);
 
 const click = (frame: number, x: number, y: number, add = true): MaskClick => ({ frame, x, y, add });

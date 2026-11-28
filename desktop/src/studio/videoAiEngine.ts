@@ -328,10 +328,10 @@ export interface MediaBeats { beats_us: number[]; downbeats: number[]; bpm: numb
 
 /** A rectangle in pixels of the original's picture: its left, top, width and height. */
 export type PixelRect = [x: number, y: number, width: number, height: number];
-/** What `video.nr_analyze` is asked: the noise of a clip's original at a frame, in the patch given or in the flattest block. */
-export interface NrAnalyzeParams { timeline: string; clip: string; frame: number; patch?: PixelRect }
-/** What `video.nr_analyze` answers: the thresholds of luma and chroma (0..100), and the patch measured. */
-export interface NrAnalyzed { luma: number; chroma: number; patch: PixelRect }
+/** What `video.nr_analyze` is asked: noise at a timeline frame, in a patch given in shares of the upright picture or in its flattest block. */
+export interface NrAnalyzeParams { timeline: string; clip: string; frame: number; patch?: ShareRect }
+/** What `video.nr_analyze` answers: thresholds of luma and chroma (0..100), and the patch in shares of the upright picture. */
+export interface NrAnalyzed { luma: number; chroma: number; patch: ShareRect }
 /** What `face.detect` is asked: the faces of a clip at a frame. */
 export interface FaceDetectParams { timeline: string; clip: string; frame: number }
 /** What `face.detect` answers: each face's box in shares of the upright picture, and its score. */

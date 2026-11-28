@@ -720,12 +720,15 @@ async def test_a_transcript_is_imported_from_subtitles_and_refused_past_the_medi
 
     # A file whose times run past the media, or one of no subtitle, is refused.
     late = "1\n00:00:20,000 --> 00:00:21,000\nLate\n"
-    for refused in (late, "no subtitle here"):
+    for refused, reason in (
+        (late, {"reason": "out_of_range", "what": "srt"}),
+        ("no subtitle here", {"reason": "srt"}),
+    ):
         with pytest.raises(EngineError) as past:
             await engine.transcript_import("m1", refused, revision=fake.revision)
         assert (past.value.code, past.value.data) == (
             -32602,
-            {"reason": "out_of_range", "what": "srt"},
+            reason,
         )
     assert fake.video_calls[-1][1] == {
         "media": "m1",

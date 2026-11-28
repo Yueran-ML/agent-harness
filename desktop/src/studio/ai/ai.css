@@ -68,11 +68,52 @@
   flex: 1;
 }
 
+/* --- The windows and dialogs of the AI tools: each lays itself out, the host takes no place of its own. */
+.ai-windows {
+  display: contents;
+}
+
+/* --- The side of the media pool: its bins, and its Collections below them. */
+.pool-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+}
+
+.pool-side > .pool-bins {
+  flex: 1;
+  min-height: 0;
+  border-right: none;
+}
+
+.pool-side > .pool-collections {
+  flex: none;
+  width: 120px;
+  max-height: 45%;
+  overflow: auto;
+}
+
 /* --- A button that opens a menu of AI Tools, in a bar of a page. */
 .ai-menu-button {
   display: inline-flex;
   align-items: center;
   gap: var(--s1);
+}
+
+/* --- The Fairlight viewer: the Tracker Controls along its lower edge, and its tools menu at the right. */
+.fairlight-viewer-ai {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: 24px;
+  padding: 0 var(--s2);
+}
+
+.fairlight-viewer-tools {
+  margin-left: auto;
 }
 
 /* --- The Media page: its Scene Cut Detector and People above the viewer. */

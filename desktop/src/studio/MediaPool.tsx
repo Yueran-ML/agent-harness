@@ -1,6 +1,6 @@
 import { useFairlightText } from './fairlight/words';
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Grid2X2, Import, List, RotateCw, Search, Trash2, X } from 'lucide-react';
+import { Grid2X2, Import, List, MessageCircle, RotateCw, Search, Trash2, X } from 'lucide-react';
 import { useWords } from '../app/locale';
 import { studioSupported } from '../app/system';
 import type { EngineBridge } from '../bridge';
@@ -29,9 +29,29 @@ import { AutoSyncAudio } from './media/AutoSyncAudio';
 import { MakeMulticam, useMulticamText } from './media/MakeMulticam';
 import { exchangeItems, useExchange } from './exchange/ExchangeDialogs';
 import { useExchangeText } from './exchange/words';
+import { useAiContext, useAiShell } from './ai/context';
+import { aiToolsMenu, poolAiItems } from './ai/menus';
+import { transcribe } from './ai/actions/speech';
+import { Collections } from './media/Collections';
+import './ai/ai.css';
 export { factsOf, proxyStanding } from './media/facts';
 
 const NO_PHOTOS: readonly Photo[] = [];
+
+/** A collection of the pool chosen (a smart bin or an automatic one), with the media it holds, which the pool shows alone. */
+interface ChosenCollection { id: string; members: ReadonlySet<string> }
+
+/**
+ * The Collections of the pool, below its bins (spec of the video AI round, §17.1): they read the project from the AI context, so that
+ * they are drawn again as the project changes and the pool is not. Nothing where the studio has no AI context.
+ */
+function PoolCollections({ chosen, onChoose, onProblem }: {
+  chosen: string | null; onChoose: (id: string | null, members: ReadonlySet<string> | null) => void; onProblem: (said: string) => void;
+}) {
+  const ai = useAiContext();
+  return ai === null ? null : <Collections bridge={ai.bridge} session={ai.session} revision={ai.revision} project={ai.project} chosen={chosen}
+    onChoose={onChoose} onProblem={onProblem} />;
+}
 
 /**
  * What is said of media that the engine keeps as it is used (`in_use`): by a photo, as its still, as the still that a version of
@@ -98,7 +118,17 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   const currentSession = useRef(session);
   currentSession.current = session;
   const [audioOpened, setAudioOpened] = useState<{ session: number; ids: string[] } | null>(null);
-  useEffect(() => { setAudioOpened(null); setMenu(null); setProblem(null); setTold(null); }, [session]);
+  // The AI tools of the pool (spec of the video AI round, §17.1): the AI context of the studio is read when an item is chosen, and
+  // the collection chosen below the bins, whose members alone the pool then shows.
+  const aiShell = useAiShell();
+  const aiLabels = words.label.studio.videoAi;
+  const [collection, setCollection] = useState<ChosenCollection | null>(null);
+  const chooseCollection = useCallback((id: string | null, members: ReadonlySet<string> | null) => {
+    setCollection(id === null || members === null ? null : { id, members });
+    setChosen(NONE_CHOSEN);
+  }, []);
+  const sayCollections = useCallback((said: string) => setProblem({ said, detail: '' }), []);
+  useEffect(() => { setAudioOpened(null); setMenu(null); setProblem(null); setTold(null); setCollection(null); }, [session]);
   const selectedBin = bins.some(each => each.id === bin) ? bin : null;
   // The multicam clips kept in the bin shown, which DaVinci Resolve shows among its media (p. 891).
   const multicams = useMemo(() => timelines.filter(each => each.multicam !== undefined && each.multicam.bin === selectedBin), [timelines, selectedBin]);
@@ -120,8 +150,10 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   const terms = useMemo(() => termsOf(query), [query]);
   // A search looks in the bin that is open, or in all bins where it is set to (p. 402); with nothing typed the open bin is shown.
   const everywhere = scope === 'all' && terms.length > 0;
-  const within = useMemo(() => (media ?? []).filter(each => (everywhere || each.bin === selectedBin) && (!audioFilters || audioFilter === 'all' ||
-    (each.facts.audio !== null && (audioFilter === 'with-audio' || each.facts.video === null)))), [media, everywhere, selectedBin, audioFilters, audioFilter]);
+  // A collection chosen shows its members, from whatever bin they are in.
+  const within = useMemo(() => (media ?? []).filter(each => (collection !== null ? collection.members.has(each.id) : everywhere || each.bin === selectedBin)
+    && (!audioFilters || audioFilter === 'all' || (each.facts.audio !== null && (audioFilter === 'with-audio' || each.facts.video === null)))),
+  [media, everywhere, selectedBin, audioFilters, audioFilter, collection]);
   const asked = useMemo(() => ({ terms, field, kind }), [terms, field, kind]);
   const matching = useMemo(() => found(index, within, asked), [index, within, asked]);
   const visible = useMemo(() => sortedBy(index, matching, sort), [index, matching, sort]);
@@ -164,7 +196,7 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
       if (currentSession.current === session) setProblem({ said: words.hint.studio.mediaEditFailed, detail: error instanceof Error ? error.message : String(error) });
     }
   }, [bridge, words, labels, session]);
-  const selectBin = (id: string | null) => { setBin(id); setChosen(NONE_CHOSEN); };
+  const selectBin = (id: string | null) => { setBin(id); setChosen(NONE_CHOSEN); setCollection(null); };
   const move = (ids: string[], target: string | null) => {
     const dragged = new Set(ids);
     const moving = (media ?? []).filter(each => dragged.has(each.id) && each.bin !== target);
@@ -217,17 +249,28 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   };
   const matches = asks(asked) ? { found: matching.length, of: within.length } : null;
   // Names what the list shows, for it to begin at its top when that changes: the bin, the search, the kinds and the order.
-  const shownAs = [selectedBin ?? '', everywhere ? 'all' : 'bin', query, field, kind, sort === null ? '' : `${sort.by}${sort.descending ? '-' : '+'}`, audioFilter].join('/');
+  const shownAs = [selectedBin ?? '', everywhere ? 'all' : 'bin', query, field, kind, sort === null ? '' : `${sort.by}${sort.descending ? '-' : '+'}`, audioFilter,
+    collection?.id ?? ''].join('/');
   const fileFormat = details?.audio_config?.length === 1 ? details.audio_config[0].format
     : details?.audio_config ? 'custom' : details?.facts.audio?.channels === 1 ? 'mono' : details?.facts.audio?.channels === 2 ? 'stereo' : details?.facts.audio?.channels === 6 ? '5.1' : 'adaptive';
   const timelinesMenu = exchange === null ? [] : [{ id: 'timelines', label: exchangeText('Timelines'), items: exchangeItems(exchange, exchangeText) }];
+  // AI Tools of the media chosen, with the AI context as it is now (none where the studio has none).
+  const aiNow = menuOf === null || menuOf.of.length === 0 ? null : aiShell?.now() ?? null;
+  const aiMenu = menuOf === null || aiNow === null ? [] : aiToolsMenu(poolAiItems(aiNow, menuOf.of.map(each => each.id), aiLabels), aiLabels);
   const menu: Menu | null = menuOf === null ? null : {
     x: menuOf.x, y: menuOf.y, label: labels.menu, items: menuOf.of.length === 0 ? timelinesMenu : [...mediaColorItems(menuOf.of, keptColor({ color }), labels, ops => void edit(ops),
       { library: listedLuts.library, favorites: favoriteLuts, words: words.label.studio.colorPage.lutPanel }),
       { id: 'clip-attributes', label: t('Clip Attributes'), disabled: !audioTargets(menuOf.of).length, run: () => openAudio(menuOf.of) },
       { id: 'refresh-media', label: labels.refresh, run: () => void refresh(menuOf.of) },
       { id: 'make-multicam', label: mt('Create New Multicam Clip Using Selected Clips'), run: () => setMaking({ session, of: menuOf.of }) },
-      { id: 'auto-sync-audio', label: mt('Auto Sync Audio'), disabled: menuOf.of.length < 2, run: () => setSyncing({ session, of: menuOf.of }) }, ...timelinesMenu],
+      { id: 'auto-sync-audio', label: mt('Auto Sync Audio'), disabled: menuOf.of.length < 2, run: () => setSyncing({ session, of: menuOf.of }) }, ...aiMenu,
+      ...timelinesMenu],
+  };
+  // Transcribe Audio of the pool's tool bar (Reference Manual 20, p. 848): the media chosen that have sound.
+  const sounding = picked.filter(each => Boolean(each.facts.audio)).map(each => each.id);
+  const transcribeChosen = () => {
+    const ai = aiShell?.now() ?? null;
+    if (ai !== null && sounding.length > 0) transcribe(ai, sounding);
   };
   return <section className="pool" aria-label={words.label.studio.pool} data-test="pool">
     <header className="pool-head">
@@ -237,6 +280,8 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
           onClick={() => { if (searching) leaveSearch(); else setSearching(true); }} data-test="pool-search-open"><Search size={14} /></button>
         <button type="button" className="icon-btn" aria-label={labels.list} title={labels.list} aria-pressed={!grid} onClick={() => setGrid(false)}><List size={14} /></button>
         <button type="button" className="icon-btn" aria-label={labels.thumbnails} title={labels.thumbnails} aria-pressed={grid} onClick={() => setGrid(true)}><Grid2X2 size={14} /></button>
+        {aiShell !== null && <button type="button" className="icon-btn" aria-label={aiLabels['Transcribe Audio']} title={aiLabels['Transcribe Audio']}
+          disabled={sounding.length === 0} onClick={transcribeChosen} data-test="transcribe-audio"><MessageCircle size={14} /></button>}
         <button type="button" className="btn btn-quiet" onClick={() => onImport(selectedBin)} data-test="import"><Import size={14} aria-hidden="true" />{words.label.studio.import}</button>
       </div>
     </header>
@@ -252,7 +297,11 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
     {/* The list keeps a height of its own: what is told of the chosen medium is one pane beneath it that scrolls by itself. */}
     <div className="pool-body">
       <div className="pool-browser">
-        <Bins bins={bins} selected={selectedBin} onSelect={selectBin} onEdit={edit} onMove={move} session={session} />
+        {aiShell === null ? <Bins bins={bins} selected={selectedBin} onSelect={selectBin} onEdit={edit} onMove={move} session={session} />
+          : <div className="pool-side">
+            <Bins bins={bins} selected={selectedBin} onSelect={selectBin} onEdit={edit} onMove={move} session={session} />
+            <PoolCollections chosen={collection?.id ?? null} onChoose={chooseCollection} onProblem={sayCollections} />
+          </div>}
         <div className="pool-clips" onContextMenu={colorMenu}>
           {multicams.length > 0 && <ul className="pool-multicams" aria-label={mt('Multicam clips')} data-test="pool-multicams">
             {multicams.map(each => <li key={each.id} data-test="pool-multicam">

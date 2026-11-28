@@ -10,17 +10,22 @@ import { CurvesPalette, type CurveMode } from './Curves';
 import { keyChanged } from './KeyPalette';
 import { PrimariesPalette, type PrimariesMode } from './Primaries';
 import { useNodeEdit, type EditedNode, type NodeEdit } from './useNodeEdit';
+import { useAiContext, type AiContext } from '../ai/context';
+import { EffectsPalette } from './ai/EffectsPalette';
+import { MagicMaskPalette } from './ai/MagicMaskPalette';
+import { MotionEffectsPalette } from './ai/MotionEffectsPalette';
 import './palettes.css';
 
 /**
  * The palettes of the Color page, in DaVinci Resolve's order (Reference Manual 20, pp. 2975–2977):
- * the left ones (of which this studio has Camera Raw, which the page gives, and Primaries), the center ones (Curves, Qualifier, Window,
- * Tracker, Blur, Key), and at the right the Keyframe Editor or the scopes. Palettes this studio
- * does not have are not shown, not even greyed (the interaction reference, §1.1).
+ * the left ones (of which this studio has Camera Raw, which the page gives, Primaries and Motion Effects), the center ones (Curves,
+ * Qualifier, Window, Magic Mask, Tracker, Blur, Key), and at the right the Keyframe Editor, the scopes or the Effects of nodes. Palettes
+ * this studio does not have are not shown, not even greyed (the interaction reference, §1.1). Motion Effects, Magic Mask and Effects
+ * are the AI features' (spec of the video AI round, §17.1), drawn by their own palettes with the engine of the studio.
  */
-export const LEFT_PALETTES = ['raw', 'primaries'] as const;
-export const CENTER_PALETTES = ['curves', 'qualifier', 'window', 'tracker', 'blur', 'key'] as const;
-export const RIGHT_PANELS = ['keyframes', 'scopes'] as const;
+export const LEFT_PALETTES = ['raw', 'primaries', 'motion_effects'] as const;
+export const CENTER_PALETTES = ['curves', 'qualifier', 'window', 'magic_mask', 'tracker', 'blur', 'key'] as const;
+export const RIGHT_PANELS = ['keyframes', 'scopes', 'effects'] as const;
 export type LeftPalette = typeof LEFT_PALETTES[number];
 export type CenterPalette = typeof CENTER_PALETTES[number];
 export type RightPanel = typeof RIGHT_PANELS[number];
@@ -39,6 +44,16 @@ interface Filled {
   windows?: (edit: NodeEdit) => ReactNode;
   /** The palettes that the page gives whole (Qualifier and Key, T21/T22). */
   bodies?: Partial<Record<Palette, (edit: NodeEdit) => ReactNode>>;
+  /** The AI context of the studio, which the palettes of the AI features are drawn with; none, and they say what a palette lacks. */
+  ai: AiContext | null;
+}
+
+/** The palette of an AI feature, on the current node, with the engine of the studio; null for a palette that is not one of them. */
+function aiPalette(palette: Palette, edit: NodeEdit, ai: AiContext): ReactNode {
+  if (palette === 'motion_effects') return <MotionEffectsPalette key={edit.interaction} edit={edit} bridge={ai.bridge} session={ai.session} />;
+  if (palette === 'magic_mask') return <MagicMaskPalette key={edit.interaction} edit={edit} bridge={ai.bridge} session={ai.session} />;
+  if (palette === 'effects') return <EffectsPalette key={edit.interaction} edit={edit} bridge={ai.bridge} session={ai.session} />;
+  return null;
 }
 
 /** One group of palettes: its buttons along its top, and the palette chosen beneath them. */
@@ -63,6 +78,8 @@ function PaletteGroup<T extends Palette>({ name, palettes, chosen, onChoose, sid
     const given = filled.bodies?.[chosen];
     if (given !== undefined) return given(edit);
     if (chosen === 'scopes' && filled.scopes !== undefined) return filled.scopes;
+    const ofAi = filled.ai === null ? null : aiPalette(chosen, edit, filled.ai);
+    if (ofAi !== null) return ofAi;
     if (chosen === 'blur') return edit.enabled ? <BlurPalette key={edit.interaction} edit={edit} />
       : <p className="caption color-empty" data-test="no-corrector">{words.hint.studio.colorPage.noCorrector}</p>;
     if (chosen !== 'primaries' && chosen !== 'curves') return <p className="caption color-empty">{words.hint.studio.colorPage.palette}</p>;
@@ -185,7 +202,8 @@ export function Palettes({ merged, left, center, last, right, onLeft, onCenter, 
     return () => window.removeEventListener('keydown', down);
   }, []);
 
-  const filled: Filled = { edit, primaries, onPrimaries: setPrimaries, curves, onCurves: setCurves, onAuto: auto.run, status: auto.status, changed, scopes, windows, bodies };
+  const ai = useAiContext();
+  const filled: Filled = { edit, primaries, onPrimaries: setPrimaries, curves, onCurves: setCurves, onAuto: auto.run, status: auto.status, changed, scopes, windows, bodies, ai };
   return <div className="color-palettes" data-merged={merged || undefined} role="region" aria-label={labels.palettes} data-test="palettes">
     {merged
       ? <PaletteGroup name={labels.palettes} palettes={both} chosen={last === 'left' ? left : center}

@@ -25,6 +25,8 @@ import { InsertSlots } from './InsertSlots';
 import { PortalMenu } from '../audio/PortalMenu';
 import { DuckerPanel } from '../audio/DuckerPanel';
 import { StripCopy } from '../audio/StripCopy';
+import { applyWith, useAiContext } from '../ai/context';
+import { TrackAiFx } from './ai/TrackAiFx';
 
 /** The strip's meter: the only part of a strip drawn again at each reading. */
 function StripMeter({ strip, source, prefader, shadow }: {
@@ -85,6 +87,12 @@ export function ChannelStrip({ strip, seconds, value, selected, meters, prefader
     }
   };
   const automationState = automation?.status(target);
+  // The Track FX of models of a track of sound, beside the Ducker (spec of the video AI round, §17.1): none without an AI context.
+  const ai = useAiContext();
+  const aiTrack = ai === null || strip.kind !== 'track' ? undefined : processorContext.timeline.tracks.find(each => each.id === strip.id);
+  const trackFx = ai === null || aiTrack === undefined || aiTrack.kind !== 'audio' ? null : <TrackAiFx bridge={ai.bridge} session={ai.session}
+    revision={processorContext.revision} timeline={processorContext.timeline} track={aiTrack}
+    onApply={ops => applyWith(ai.bridge, ai.session, processorContext.revision, ops, ai.onProblem)} onProblem={ai.onProblem} />;
   return <article className="mixer-strip" data-mixer-strip={strip.key} data-selected={selected || undefined} data-disabled={!strip.enabled || undefined}
     data-recording={automationState==='write'||undefined} data-preview={automationState==='preview'||undefined}
     data-automated={automationState==='read'||undefined} data-trim={trim||undefined} aria-label={strip.name} onClick={event => { if (event.target === event.currentTarget) onSelect(event); }}
@@ -95,7 +103,7 @@ export function ChannelStrip({ strip, seconds, value, selected, meters, prefader
       <div data-core data-section="input"><dt>{t('Input')}</dt><dd><button type="button" aria-label={`${t('Path Settings')} ${strip.name}`} onClick={event => {
         const rect = event.currentTarget.getBoundingClientRect(); setPathOpen(pathOpen ? null : { x: Math.max(8, Math.min(window.innerWidth - 220, rect.left)), y: Math.max(8, Math.min(window.innerHeight - 240, rect.bottom)) });
       }}>{t('Audio')}</button></dd></div>
-      {strip.kind === 'track' && <div data-section="trackfx"><dt>{t('Track FX')}</dt><dd><button type="button" onClick={() => setDuckerOpen(true)}>{t('Ducker')}</button></dd></div>}
+      {strip.kind === 'track' && <div data-section="trackfx"><dt>{t('Track FX')}</dt><dd><button type="button" onClick={() => setDuckerOpen(true)}>{t('Ducker')}</button>{trackFx}</dd></div>}
       <div data-core data-section="order"><dt>{t('Order')}</dt><dd><select aria-label={`${t('Order')} ${strip.name}`} disabled={strip.locked} value={(model?.order ?? ORDERINGS[0]).join(',')}
         onChange={event => onStripSetting('order', event.target.value.split(','), {})}>{ORDERINGS.map(order => <option key={order.join(',')} value={order.join(',')}>{order.map(s => s === 'fx' ? 'FX' : s === 'eq' ? 'EQ' : 'DY').join(' › ')}</option>)}</select></dd></div>
       <div data-core data-insert-slots data-section="effects"><dt>{t('Effects')}</dt><dd><InsertSlots {...processorContext} /></dd></div>

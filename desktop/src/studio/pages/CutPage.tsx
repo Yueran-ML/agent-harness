@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Clapperboard, PanelLeft, PanelRight, Upload } from 'lucide-react';
+import { Brain, Clapperboard, PanelLeft, PanelRight, Upload } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
@@ -24,6 +24,10 @@ import { useMulticamActions } from '../timeline/useMulticamActions';
 import { useMulticamText } from '../media/MakeMulticam';
 import { MulticamControls } from '../multicam/MulticamControls';
 import { useMulticamViewer } from '../multicam/useMulticamViewer';
+import { CoveringMenu } from '../color/CoveringMenu';
+import { useAiContext } from '../ai/context';
+import { timelineAiItems } from '../ai/menus';
+import '../ai/ai.css';
 
 const NO_BINS: readonly Bin[] = [];
 /** Narrower than this, the Cut page has its buttons without their names, and its pool narrower. */
@@ -100,6 +104,11 @@ export function CutPage({
   const [chosenTransition, setChosenTransition] = useState<string | null>(null);
   const [chosenCue, setChosenCue] = useState<string | null>(null);
   const [speedClips, setSpeedClips] = useState<string[] | null>(null);
+  // The AI items of Timeline Actions (spec of the video AI round, §17.5), on the timeline and the clips chosen on it; none where the
+  // studio has no AI context.
+  const ai = useAiContext();
+  const aiLabels = words.label.studio.videoAi;
+  const [aiMenu, setAiMenu] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => { setChosenClips([]); setChosenTransition(null); setChosenCue(null); setSpeedClips(null); }, [session, selected?.id]);
   const [narrow, setNarrow] = useState(false);
   // Whether the source monitor shows the tape, kept while the viewer shows the timeline, to go back to.
@@ -235,6 +244,11 @@ export function CutPage({
         {timelines.map(each => <option key={each.id} value={each.id}>{each.name}</option>)}
       </select>
       {timelines.length === 0 && <span className="caption" data-test="cut-no-timeline">{words.hint.studio.cutPage.noTimeline}</span>}
+      {ai !== null && <button type="button" className="btn btn-quiet ai-menu-button" aria-haspopup="menu" aria-expanded={aiMenu !== null}
+        disabled={selected === null} onClick={(event) => {
+          const box = event.currentTarget.getBoundingClientRect();
+          setAiMenu(open => (open ? null : { x: box.left, y: box.bottom }));
+        }} data-test="timeline-ai-tools"><Brain size={14} aria-hidden="true" />{aiLabels['AI Tools']}</button>}
       <span className="edit-bar-gap" />
       <button type="button" className="icon-btn" aria-label={words.label.studio.editPage.inspector} aria-pressed={inspectorOpen}
         onClick={() => setInspectorOpen(open => !open)} data-test="toggle-inspector"><PanelRight size={15} /></button>
@@ -266,5 +280,7 @@ export function CutPage({
     </aside>}
     {speedClips !== null && selected && <SpeedDialog key={JSON.stringify([session, selected.id, speedClips])} clips={speedClips} timeline={selected}
       bridge={bridge} session={session} revision={revision} onClose={() => setSpeedClips(null)} />}
+    {aiMenu !== null && ai !== null && selected !== null && <CoveringMenu menu={{ ...aiMenu, label: aiLabels['AI Tools'],
+      items: timelineAiItems(ai, selected.id, chosenClips, aiLabels) }} onClose={() => setAiMenu(null)} />}
   </div>;
 }

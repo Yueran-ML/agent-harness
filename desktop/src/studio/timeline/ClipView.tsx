@@ -15,6 +15,10 @@ import { AngleName, MulticamBadge } from './MulticamMark';
 import { OpenRetimeControls } from './useRetimeControls';
 import { Waveform } from './Waveform';
 import { binsOf, type Waveforms } from './waveforms';
+import { useAiShell } from '../ai/context';
+import { hasBeats, mayShowAiBands } from '../ai/drawn';
+import { AiBands } from './ai/AiBands';
+import { BeatLines } from './ai/BeatLines';
 
 const NO_NAMES: TimelineNames = new Map();
 
@@ -95,6 +99,13 @@ export const ClipView = memo(function ClipView({ clip, kind, media, rate, scale 
   const unread = rawProblem(useContext(RawStatusContext).states, clip.source.kind === 'media' ? clip.source.media : null);
   // A clip too narrow for its name to show says it as its label, so that it is called by it all the same.
   const named = detail >= 2;
+  // What the AI features draw in a clip wide enough for everything (spec of the video AI round, §17.1): the beats of the media of a
+  // clip of sound that has some, and the bands of what models may make of a clip of picture (`mayShowAiBands`). They read the engine
+  // of the session alone, so that the clip is not drawn again for them; an ordinary clip mounts nothing for them, nor one without it.
+  const ai = useAiShell();
+  const drawn = ai === null || detail < 3 || media === undefined || clip.source.kind !== 'media' ? null : kind === 'audio'
+    ? hasBeats(media) ? <BeatLines clip={clip} media={media} pixelsPerFrame={scale} rate={rate} bridge={ai.bridge} session={ai.session} /> : null
+    : mayShowAiBands(clip) ? <AiBands clip={clip} media={media} pixelsPerFrame={scale} rate={rate} bridge={ai.bridge} session={ai.session} /> : null;
   return <div className="timeline-clip" data-clip={clip.id} data-kind={type} data-enabled={clip.enabled} data-raw={unread?.state} role="option" aria-selected={selected}
     aria-label={named ? undefined : name} style={spanStyle(clip.start, clip.length)}
     title={`${name}${angle ? ` · ${angle.name}` : ''} · ${timecode(clip.start, clock)} – ${timecode(clip.start + clip.length, clock)}`}>
@@ -105,6 +116,7 @@ export const ClipView = memo(function ClipView({ clip, kind, media, rate, scale 
     {detail >= 1 && (children ?? (kind === 'audio' && media?.facts.audio && clip.source.kind === 'media' && <Waveform cache={waves} media={clip.source.media} clip={clip} rate={rate} scale={scale}
       from={Math.max(from, clip.start)} to={Math.min(to, clip.start + clip.length)} length={binsOf(media)} />))}
     {named && unread && <RawMark media={unread.id} className="timeline-clip-raw" />}
+    {drawn}
     {overlay}
     {/* The keys of its transform and crop: nothing is mounted for a clip that has none, or that is too narrow to show them. */}
     {named && kind === 'video' && hasKeys(clip) && <ClipKeyMarks clip={clip} media={media} rate={rate} />}

@@ -35,7 +35,14 @@ import type { Marks } from '../timeline/snap';
 import { Mixer } from '../fairlight/Mixer';
 import { analysisStandardId } from '../audio/mixerModel';
 import { mixerOrder, moveMixerItems, useMixerLayout } from '../audio/mixerLayout';
+import { Brain, Ellipsis } from 'lucide-react';
+import { useWords } from '../../app/locale';
+import { useAiContext } from '../ai/context';
+import { aiToolsMenu, fairlightAiItems } from '../ai/menus';
+import { useShellWords } from '../ai/shellWords';
+import { PanTracker } from '../fairlight/ai/PanTracker';
 import '../fairlight/fairlight.css';
+import '../ai/ai.css';
 
 interface Props {
   bridge: Pick<EngineBridge, 'call' | 'onEvent' | 'viewRect' | 'viewShow'>; native: boolean; session: number; revision: number;
@@ -132,7 +139,29 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
     ] };
   };
   const soundClips = clips.filter(id => selected?.tracks.some(track => track.kind === 'audio' && track.clips.some(clip => clip.id === id)));
-  const viewer = <MonitorPane bridge={bridge} native={native} active={cinema || (view.viewer && view.meters)} controls={timelineMonitor} notice={noticeOf('timeline')} onRetry={onRetry} />;
+  // The AI tools of the page (spec of the video AI round, §17.5 and §14.7): IntelliCut and the AI items of the timeline, in the footer
+  // and in a clip's right click; and the Tracker Controls of Audio Panning to Video along the lower edge of the viewer, shown by Show
+  // Tracker Controls of the viewer's tools menu, on the track of sound chosen. None where the studio has no AI context.
+  const ai = useAiContext();
+  const words = useWords();
+  const aiLabels = words.label.studio.videoAi;
+  const viewerOptions = words.label.studio.colorPage.viewerOptions;
+  const shellWords = useShellWords();
+  const [trackerShown, setTrackerShown] = useState(false);
+  const [viewerMenu, setViewerMenu] = useState<{ x: number; y: number } | null>(null);
+  const [aiMenu, setAiMenu] = useState<{ x: number; y: number } | null>(null);
+  const panTrack = track !== null && selected?.tracks.some(each => each.id === track && each.kind === 'audio') ? track : null;
+  const viewerTools = ai === null || !selected ? undefined : <div className="fairlight-viewer-ai" data-test="fairlight-viewer-ai">
+    {trackerShown && <PanTracker ctx={ai} timeline={selected.id} track={panTrack} frame={state ? timelineMonitor.frame ?? 0 : 0}
+      range={marks.in !== null && marks.out !== null ? [marks.in, marks.out] : null} />}
+    <button type="button" className="icon-btn fairlight-viewer-tools" aria-label={viewerOptions} title={viewerOptions} aria-haspopup="menu"
+      aria-expanded={viewerMenu !== null} onClick={(event) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        setViewerMenu(open => (open ? null : { x: box.left, y: box.bottom }));
+      }} data-test="fairlight-viewer-tools"><Ellipsis size={14} /></button>
+  </div>;
+  const viewer = <MonitorPane bridge={bridge} native={native} active={cinema || (view.viewer && view.meters)} controls={timelineMonitor} notice={noticeOf('timeline')} onRetry={onRetry}
+    footer={viewerTools} />;
   const showLeft = view.pool || view.index || view.effects || view.groups;
   const content = <div className="studio-body fairlight-page" data-test="fairlight-page" style={{ '--fairlight-left': `${showLeft ? view.leftWidth : 0}px`, '--fairlight-right': `${view.inspector ? view.rightWidth : 0}px` } as CSSProperties}>
     <Toolbar view={view} update={update} reset={reset} timelines={timelines} selected={selected?.id ?? null} onSelect={onSelect} />
@@ -180,6 +209,10 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
     <footer className="fairlight-footer"><button type="button" aria-pressed={view.viewer} onClick={() => update({ viewer: !view.viewer })}>{t('Viewer')}</button>
       {normalize.menu}
       <button type="button" onClick={() => setCinema(old => !old)}>{t('Cinema viewer')}</button>
+      {ai !== null && selected && <button type="button" className="ai-menu-button" aria-haspopup="menu" aria-expanded={aiMenu !== null} onClick={(event) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        setAiMenu(open => (open ? null : { x: box.left, y: box.top }));
+      }} data-test="fairlight-ai-tools"><Brain size={13} aria-hidden="true" />{aiLabels['AI Tools']}</button>}
       {selected && <LevelMatcher ref={matcher} key={`${session}/${selected.id}`} bridge={bridge} session={session} timeline={selected} media={media} revision={revision} clips={soundClips} profile={profile} onCapture={onCapture} onPending={setMatching} />}
     </footer>
     {context && <CoveringMenu onClose={() => setContext(null)} menu={{ ...context, label: t('Audio clip'), items: [...(context.sourcesOnly ? [] : [
@@ -190,7 +223,13 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
       { id: 'apply-level', label: t('Apply Level Profile'), disabled: !profile || matching,
         run: () => matcher.current?.apply(soundClips.includes(context.clip) ? soundClips : [context.clip]) },
       trackWaveformMenu(context.clip),
+      ...(ai === null || !selected ? [] : aiToolsMenu(fairlightAiItems(ai, selected.id, soundClips.includes(context.clip) ? soundClips : [context.clip], aiLabels), aiLabels)),
     ]), ...channelSources.items(context), ...(context.sourcesOnly ? [] : [{ id: 'close', label: t('Close') }]),
+    ] }} />}
+    {aiMenu !== null && ai !== null && selected && <CoveringMenu onClose={() => setAiMenu(null)} menu={{ ...aiMenu, label: aiLabels['AI Tools'],
+      items: fairlightAiItems(ai, selected.id, soundClips, aiLabels) }} />}
+    {viewerMenu !== null && <CoveringMenu onClose={() => setViewerMenu(null)} menu={{ ...viewerMenu, label: viewerOptions, items: [
+      { id: 'show-tracker-controls', label: shellWords.labels['Show Tracker Controls'], checked: trackerShown, run: () => setTrackerShown(on => !on) },
     ] }} />}
     {channelSources.problem && <div role="alert">{channelSources.problem}<button type="button" onClick={channelSources.clear}>{t('Close')}</button></div>}
     {normalize.dialog}

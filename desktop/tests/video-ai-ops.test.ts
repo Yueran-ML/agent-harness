@@ -5,19 +5,20 @@
  * nothing is left; and the records over the kinds and the inputs of the nodes of compositions, and the words, that grow with them.
  */
 import { describe, expect, it } from 'vitest';
+import { newCorrectorNode } from '../src/studio/color/nodeEdits';
 import { en } from '../src/messages/en';
 import { ja } from '../src/messages/ja';
 import { VIDEO_AI_KINDS, VIDEO_AI_REASONS, VIDEO_AI_STAGES, VIDEO_AI_TRACK_CATEGORIES } from '../src/messages/videoAi';
 import { zhCN } from '../src/messages/zh-CN';
 import {
   applyOp, CopyMismatch, emptyGrade,
-  type Clip, type ClipTrack, type Cue, type Media, type Op, type Project, type SubtitleTrack, type Track, type Transition,
+  type Clip, type ClipTrack, type Corrector, type Cue, type Media, type Op, type Project, type SubtitleTrack, type Track, type Transition,
 } from '../src/studio/engine';
 import { handedOn, INPUTS, matteInputs, pictureInputs } from '../src/studio/fusion/graph';
 import { FUSION_SETTINGS } from '../src/studio/fusion/settings';
 import {
   DEFAULT_SMOOTH_CUT, DEFAULT_SUBTITLE_SETTINGS, keptClipAi, keptMediaAi, keptProjectAi,
-  type CaptionStyle, type CueWord, type ProjectAi, type SmartBin, type TranscriptRef,
+  type CaptionStyle, type CueWord, type MagicMask, type ProjectAi, type SmartBin, type TranscriptRef,
 } from '../src/studio/videoAiModel';
 
 const SCALE = 15360;
@@ -162,6 +163,18 @@ describe('the operations of the AI features of video in the copy of the project'
     expect((trackOf(set, 'A1') as ClipTrack).strip?.sound_ai).toStrictEqual(isolation);
     const taken = applyOp(set, { op: 'set_track_audio', timeline: 't1', track: 'A1', patch: { strip: { sound_ai: null } } });
     expect('sound_ai' in ((trackOf(taken, 'A1') as ClipTrack).strip ?? {})).toBe(false);
+  });
+
+  it('gives a corrector its Magic Mask, and writes none where a patch of the node takes it away by null', () => {
+    const grade = { level: 'clip', timeline: 't1', clip: 'c1' } as const;
+    const graded = applyOp(project(), { op: 'add_node', grade, node: newCorrectorNode('n1') });
+    const mask: MagicMask = { objects: [{ id: 'o1', clicks: [{ frame: 0, x: 0.5, y: 0.5, add: true }] }], quality: 'faster' };
+    const corrector = (of: Project): Corrector => (trackOf(of, 'V1') as ClipTrack).clips[0].grade.nodes[0].params as Corrector;
+    const masked = applyOp(graded, { op: 'set_node', grade, id: 'n1', params: { magic_mask: mask } });
+    expect(corrector(masked).magic_mask).toStrictEqual(mask);
+    const taken = applyOp(masked, { op: 'set_node', grade, id: 'n1', params: { magic_mask: null } });
+    expect('magic_mask' in corrector(taken)).toBe(false);
+    expect(taken).toStrictEqual(graded);
   });
 
   it('takes the words of a cue away where its start, length or text is given without them, and puts them where they are given', () => {

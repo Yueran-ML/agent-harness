@@ -4292,7 +4292,18 @@ function inInserts(timeline: Timeline, of: InsertsOf, change: (inserts: Insert[]
 function setNode(node: GradeNode, op: Extract<Op, { op: 'set_node' }>): GradeNode {
   // `pos: null` puts a node back where the editor lays it out; left out, it stays.
   const changed = patched(node, op, ['label', 'enabled', 'locked', 'pos'], ['pos']);
-  return op.params == null ? changed : { ...changed, params: mergePatch(changed.params, op.params) } as GradeNode;
+  return op.params == null ? changed : { ...changed, params: settledCorrector(node.kind, mergePatch(changed.params, op.params)) } as GradeNode;
+}
+
+/** The settings of a corrector that the AI features of video add, each written only where it is set (PROTOCOL.md, "Schema 6"). */
+const CORRECTOR_AI = ['motion', 'magic_mask', 'effect'] as const;
+
+/** The settings of a node as the engine writes them once a patch is merged in: of a corrector, one of `CORRECTOR_AI` taken away (`null`) is none. */
+function settledCorrector(kind: NodeKind, params: unknown): unknown {
+  if (kind !== 'corrector' || !isObject(params) || !CORRECTOR_AI.some(field => params[field] === null)) return params;
+  const kept: Record<string, unknown> = { ...params };
+  for (const field of CORRECTOR_AI) if (kept[field] === null) delete kept[field];
+  return kept;
 }
 
 /**

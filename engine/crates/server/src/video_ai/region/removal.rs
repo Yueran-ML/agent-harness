@@ -374,9 +374,9 @@ fn media_named<'p>(project: &'p Project, id: &str) -> Option<&'p Media> {
 /// What a job on `target` of `project` works on.
 ///
 /// # Errors
-/// The timeline, the clip or the node is not there, the node holds no Object Removal, or a grade's
-/// node is of a clip with a composition of its own (`failed`); the clip shows no media with a
-/// picture (`no_media`).
+/// The timeline, the clip or the node is not there (`missing`); the node holds no Object Removal,
+/// or a grade's node is of a clip with a composition of its own (`params`); the clip shows no media
+/// with a picture (`no_media`).
 fn removing_of<'p>(project: &'p Project, target: &Target) -> Result<Removing<'p>, JobFailure> {
     let timeline: &Timeline = project
         .timelines
@@ -385,7 +385,7 @@ fn removing_of<'p>(project: &'p Project, target: &Target) -> Result<Removing<'p>
         .map(|each| &**each)
         .ok_or_else(|| {
             JobFailure::new(
-                "failed",
+                "missing",
                 format!("there is no timeline {}", target.timeline),
             )
         })?;
@@ -398,16 +398,29 @@ fn removing_of<'p>(project: &'p Project, target: &Target) -> Result<Removing<'p>
         .map(|each| &**each)
         .ok_or_else(|| {
             JobFailure::new(
-                "failed",
+                "missing",
                 format!(
                     "there is no clip {} of picture in timeline {}",
                     target.clip, target.timeline
                 ),
             )
         })?;
+    let there = if target.fusion {
+        clip.fusion
+            .as_ref()
+            .is_some_and(|composition| composition.node(&target.node).is_some())
+    } else {
+        clip.grade.node(&target.node).is_some()
+    };
+    if !there {
+        return Err(JobFailure::new(
+            "missing",
+            format!("there is no node {} of clip {}", target.node, clip.id),
+        ));
+    }
     if !target.fusion && clip.fusion.is_some() {
         return Err(JobFailure::new(
-            "failed",
+            "params",
             format!(
                 "clip {} has a composition of its own, where the nodes of its grade have no plane: \
                  its composition's Object Removal serves it",
@@ -427,7 +440,7 @@ fn removing_of<'p>(project: &'p Project, target: &Target) -> Result<Removing<'p>
     })?;
     let holder = holder_of(clip, &target.node, target.fusion).ok_or_else(|| {
         JobFailure::new(
-            "failed",
+            "params",
             format!(
                 "node {} of clip {} holds no Object Removal",
                 target.node, clip.id
@@ -584,11 +597,11 @@ fn inferred(error: &InferError) -> JobFailure {
 /// of the hole was not found.
 ///
 /// # Errors
-/// Fields that it does not take (`job_fields`); the timeline, the clip or the node is not there,
-/// the node holds no Object Removal, a grade's node is of a clip with a composition of its own,
-/// the plate frame is not shown by the clip, or a frame cannot be drawn or the series kept
-/// (`failed`); the clip shows no media with a picture (`no_media`); MI-GAN failing (`model`); the
-/// job cancelled (`cancelled`), or asked to give way (`yielded`).
+/// Fields that it does not take (`job_fields`); the timeline, the clip or the node is not there
+/// (`missing`); the node holds no Object Removal, a grade's node is of a clip with a composition of
+/// its own, or the plate frame is not shown by the clip (`params`); the clip shows no media with a
+/// picture (`no_media`); MI-GAN failing (`model`); a frame cannot be drawn or the series kept
+/// (`failed`); the job cancelled (`cancelled`), or asked to give way (`yielded`).
 pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutcome, JobFailure> {
     let target = target_of(params)?;
     let project = context.parts.state.blocking_lock().snapshot();
@@ -1204,11 +1217,12 @@ impl<'a> Filling<'a> {
     /// The External clean plate: the frame `plate_frame` of the clip as the node is given it.
     ///
     /// # Errors
-    /// It has no plate frame, or the clip does not show it, or it cannot be drawn (`failed`).
+    /// It has no plate frame, or the clip does not show it (`params`); it cannot be drawn
+    /// (`failed`).
     fn external_plate(&self, context: &VideoJobContext<'_>) -> Result<Outside, JobFailure> {
         let plate = self.removing.settings.plate_frame.ok_or_else(|| {
             JobFailure::new(
-                "failed",
+                "params",
                 "the External clean plate names no frame of the clip",
             )
         })?;
@@ -1218,7 +1232,7 @@ impl<'a> Filling<'a> {
             .position(|frame| frame.source == plate)
             .ok_or_else(|| {
                 JobFailure::new(
-                    "failed",
+                    "params",
                     format!("the clip does not show frame {plate}, its clean plate"),
                 )
             })?;

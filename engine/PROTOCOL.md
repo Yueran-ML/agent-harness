@@ -4511,12 +4511,12 @@ video.job {"job": {"kind": "object_removal",
 
 `done` are the runs of source frames that the series holds, `unfilled` those of them where
 something of the hole was not found. It runs in the lane of the card, and fails with `job_fields`
-(a target that is not a node of a clip's grade or of a composition), `no_media` (a clip of no
-picture), `model` (`"result": {"model": "migan"}`, MI-GAN failing), `cancelled`, and `failed` (the
-timeline, the clip or the node is not there, the node holds no Object Removal, a grade's node is of
-a clip with a composition of its own, whose nodes of its grade draw nothing of models, the plate
-frame is not shown, or a frame cannot be drawn). `video.series` of the job names the series that it
-makes.
+(a target that is not a node of a clip's grade or of a composition), `missing` (the timeline, the
+clip or the node is not there), `params` (the node holds no Object Removal, a grade's node is of a
+clip with a composition of its own, whose grade's nodes draw nothing of models, or the clip does not
+show the plate frame), `no_media` (a clip of no picture), `model` (`"result": {"model": "migan"}`,
+MI-GAN failing), `cancelled`, and `failed` (a frame cannot be drawn or the series kept).
+`video.series` of the job names the series that it makes.
 
 **The series** `fill` keeps an item a source frame: the patch (the bounds of the hole and of the 8
 pixels about it) in pixels of the analysis, the size of the analysis, the colours of the patch in

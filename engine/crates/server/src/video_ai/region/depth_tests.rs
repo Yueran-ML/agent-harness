@@ -85,7 +85,7 @@ fn output(name: &str, shape: &[usize], data: Vec<f32>) -> Output {
 
 impl Models for Fakes {
     fn device(&self, model: &str) -> Device {
-        if self.card.iter().any(|each| *each == model) {
+        if self.card.contains(&model) {
             Device::Gpu
         } else {
             Device::Cpu
@@ -93,7 +93,7 @@ impl Models for Fakes {
     }
 
     fn installed(&self, model: &str) -> bool {
-        self.present.iter().any(|each| *each == model)
+        self.present.contains(&model)
     }
 
     fn infer(
@@ -400,7 +400,7 @@ fn each_window_of_vda_is_given_the_depths_of_the_frames_it_shares_and_writes_the
             window.len(),
             shared.iter().map(|depth| depth.data[0]).collect(),
         ));
-        let rising = windows % 2 == 0;
+        let rising = windows.is_multiple_of(2);
         let made = window
             .iter()
             .enumerate()
@@ -617,7 +617,7 @@ fn blanking_regions_make_the_bars_the_crop_within_them_or_the_crop_0_on_the_plan
     // Auto + Extra Crop: the bars, and the crop of what is within them.
     let both = zeros(Blanking::AutomaticCrop, [0.0, 0.0, 0.0, 0.25]);
     assert_eq!(both.len(), 40);
-    assert!(both.iter().all(|&(_, y)| y < 2 || y >= 8));
+    assert!(both.iter().all(|&(_, y)| !(2..8).contains(&y)));
 }
 
 #[test]
@@ -673,7 +673,7 @@ fn contract_and_expand_erode_and_dilate_a_map_and_blur_and_the_post_filter_smoot
     assert!(blurred[49] > FINESSE && blurred[49] < 1.0 - FINESSE);
     assert!(blurred[10].abs() < 1e-5 && (blurred[90] - 1.0).abs() < 1e-5);
     // Post Filter: noise within the far side is smoothed, the edge between the sides kept.
-    let noisy = |x: usize| if x % 2 == 0 { 0.22 } else { 0.18 };
+    let noisy = |x: usize| if x.is_multiple_of(2) { 0.22 } else { 0.18 };
     let posted = finished_by(
         Finish {
             post_filter: 100.0,

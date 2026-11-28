@@ -1085,20 +1085,19 @@ fn track<P: Predictor>(
             return Err(stop);
         }
         let reused = kept.take().filter(|_| first == Some(visit.frame));
-        let (picture, features) = match reused {
-            Some(both) => both,
-            None => {
-                let Some(picture) = io.picture(visit.frame) else {
-                    if visit.write {
-                        io.keep(visit.frame, &[])?;
-                    }
-                    done += 1;
-                    io.told(done, count);
-                    continue;
-                };
-                let features = predictor.encode(&picture).map_err(run)?;
-                (picture, features)
-            }
+        let (picture, features) = if let Some(both) = reused {
+            both
+        } else {
+            let Some(picture) = io.picture(visit.frame) else {
+                if visit.write {
+                    io.keep(visit.frame, &[])?;
+                }
+                done += 1;
+                io.told(done, count);
+                continue;
+            };
+            let features = predictor.encode(&picture).map_err(run)?;
+            (picture, features)
         };
         let mut masks = Vec::with_capacity(tracks.clicked.len());
         for (object, clicks) in tracks.clicked.iter().enumerate() {

@@ -347,7 +347,7 @@ impl Predictor for Fake {
             "the features are those of the frame stepped"
         );
         self.steps.push((frame, object, clicks.len()));
-        let seen = object % 2 == 0;
+        let seen = object.is_multiple_of(2);
         let logit = if seen { 10.0 } else { -10.0 };
         Ok((vec![logit; video_seg::MASK * video_seg::MASK], seen))
     }

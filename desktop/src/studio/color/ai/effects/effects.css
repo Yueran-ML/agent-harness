@@ -1,0 +1,225 @@
+/*
+ * The Effects palette of the Color page (video spec §17.6; Reference Manual 20, pp. 3418–3422): its Library of the effects of nodes,
+ * the header of the node's effect, the groups and rows of its panel, and its analysis, a bar of the source frames of the clip with
+ * what is analysed of them. Every colour is a token of the themes.
+ */
+.effects-palette {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.effects-note {
+  padding: 0 var(--s2);
+  color: var(--warn);
+}
+
+/* --- The Library: a category of effects under its name, an item for each. */
+.effects-library {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2);
+}
+
+.effects-category {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.effects-items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.effects-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: var(--s1) var(--s2);
+  border: 1px solid transparent;
+  border-radius: var(--r1);
+  background: var(--ink-1);
+  color: var(--moon-1);
+  text-align: left;
+}
+
+.effects-item:hover:not(:disabled) {
+  background: var(--ink-2);
+}
+
+.effects-item[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.effects-item:disabled {
+  opacity: 0.5;
+}
+
+.effects-item-name {
+  font-weight: 600;
+  color: var(--moon-0);
+}
+
+.effects-item-on {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent);
+}
+
+/* --- The node's effect: its name, its category and the trash can, then its panel. */
+.effects-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) var(--s2);
+}
+
+.effects-name {
+  font-weight: 600;
+  color: var(--moon-0);
+}
+
+.effects-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+}
+
+.effects-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s1) var(--s2);
+  border-top: 1px solid var(--line);
+}
+
+.effects-group-title {
+  color: var(--moon-2);
+}
+
+.effects-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+}
+
+.effects-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.effects-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.effects-choice-name {
+  white-space: nowrap;
+}
+
+/* --- What models need and what they made: the missing models, the analysis of each kind and its bar. */
+.effects-models {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0 var(--s2);
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r1);
+  background: var(--warn-wash);
+  color: var(--warn);
+}
+
+.effects-models-names {
+  color: var(--moon-0);
+}
+
+.effects-analysis-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.effects-analysis-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+
+.effects-analysis-name {
+  min-width: 9ch;
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.effects-runs {
+  position: relative;
+  flex: 1;
+  min-width: 60px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--ink-2);
+}
+
+.effects-run {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--accent);
+}
+
+.effects-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--moon-0);
+}
+
+.effects-analysed {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.effects-progress {
+  flex: 1;
+  min-width: 60px;
+  accent-color: var(--accent);
+}
+
+.effects-why {
+  color: var(--bad);
+}
+
+.effects-generate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.effects-generate .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

@@ -1052,9 +1052,9 @@ fn track<P: Predictor>(
         .iter()
         .map(|clicks| !(tracks.alone && clicks.contains_key(&tracks.start)))
         .collect();
-    let primed = primed_frames(tracks.clicked, &primes, tracks.start);
+    let encoded = primed_frames(tracks.clicked, &primes, tracks.start);
     let visits: usize = tracks.passes.iter().map(Vec::len).sum();
-    let count = primed.len() + visits;
+    let count = encoded.len() + visits;
     let first = tracks
         .passes
         .first()
@@ -1062,7 +1062,7 @@ fn track<P: Predictor>(
         .map(|visit| visit.frame);
     let mut kept: Option<(Plane<[f32; 3]>, P::Features)> = None;
     let mut done = 0;
-    for frame in primed {
+    for frame in encoded {
         if let Some(stop) = io.stop() {
             return Err(stop);
         }

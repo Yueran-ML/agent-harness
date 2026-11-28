@@ -2123,8 +2123,8 @@ fn normals_bitmap(item: &NormalsItem, id: u64) -> Bitmap {
             } else {
                 255
             };
-            let [r, g, b] = normal.map(|axis| byte(axis * 0.5 + 0.5));
-            [r, g, b, alpha]
+            let [red, green, blue] = normal.map(|axis| byte(axis * 0.5 + 0.5));
+            [red, green, blue, alpha]
         })
         .collect();
     Bitmap {

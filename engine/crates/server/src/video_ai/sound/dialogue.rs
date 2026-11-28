@@ -992,9 +992,9 @@ fn answer(connection: &Connection, id: &RawValue, result: &Value) -> Reply {
 ///
 /// # Errors
 /// As [`target_of`] and [`profile_of`].
-async fn captured(engine: &Engine, asker: Kind, asked: ProfileAsked) -> Result<Profile, Fault> {
+async fn captured(engine: &Engine, asker: Kind, params: ProfileAsked) -> Result<Profile, Fault> {
     let project = crate::session::snapshot(engine).await;
-    let target = target_of(&project, &asked.timeline, &asked.clip)?;
+    let target = target_of(&project, &params.timeline, &params.clip)?;
     let parts = engine.video_parts();
     tokio::task::spawn_blocking(move || profile_of(&parts, asker, &target))
         .await
@@ -1014,10 +1014,10 @@ async fn apply_match(
     connection: &Connection,
     asker: Kind,
     id: &RawValue,
-    asked: MatchAsked,
+    params: MatchAsked,
 ) -> Result<Reply, Reply> {
-    check_clips(&asked.clips)?;
-    if !asked.profile.is_usable() {
+    check_clips(&params.clips)?;
+    if !params.profile.is_usable() {
         let fault = Fault::params(format!(
             "a profile is one that sound.dialogue_profile answers: of {}, of numbers",
             matcher::MODEL
@@ -1028,18 +1028,18 @@ async fn apply_match(
     let (project, revision) = {
         let state = engine.state.lock().await;
         let now = state.revision();
-        if let Some(expected) = asked.revision.filter(|expected| *expected != now) {
+        if let Some(expected) = params.revision.filter(|expected| *expected != now) {
             return Err(crate::session::stale_revision(expected, now).into());
         }
         (state.snapshot(), now)
     };
-    let targets = asked
+    let targets = params
         .clips
         .iter()
-        .map(|clip| target_of(&project, &asked.timeline, clip))
+        .map(|clip| target_of(&project, &params.timeline, clip))
         .collect::<Result<Vec<Target>, Fault>>()?;
     let parts = engine.video_parts();
-    let (timeline, profile) = (asked.timeline, asked.profile);
+    let (timeline, profile) = (params.timeline, params.profile);
     let changes = tokio::task::spawn_blocking(move || {
         worked_out(&parts, asker, &timeline, &profile, &targets)
     })

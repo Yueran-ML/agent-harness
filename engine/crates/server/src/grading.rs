@@ -1364,7 +1364,7 @@ mod tests {
             let mut grading = Grading::new(LutPlaces::with_library(dir.path(), vec![]));
             grading.set_codes(Codes {
                 mask: mask_code,
-                effect: columbina_compose::grade::effects::code,
+                effect: columbina_compose::grade::effects::code_tracked,
             });
             grading.update(&gpu, &project, 0);
             (grading, project)

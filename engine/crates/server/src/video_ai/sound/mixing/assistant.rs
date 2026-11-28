@@ -899,7 +899,8 @@ impl Ear {
             let input = f64::from(*sample);
             let shelved = self.weighting[0].push(input);
             let loud = self.weighting[1].push(shelved);
-            let above = self.band[1].push(self.band[0].push(input));
+            let filtered = self.band[0].push(input);
+            let above = self.band[1].push(filtered);
             let band = self.band[2].push(above);
             weighted += loud * loud;
             whole += input * input;
@@ -944,12 +945,12 @@ impl Biquad {
 
     /// The high or low pass of the second order at `hz`, of a Q of 1/√2 (the cookbook of
     /// R. Bristow-Johnson).
-    fn pass(rate: u32, hz: f64, side: Pass) -> Biquad {
+    fn pass(rate: u32, hz: f64, kind: Pass) -> Biquad {
         let turn = std::f64::consts::TAU * hz / f64::from(rate.max(1));
         let (sine, cosine) = turn.sin_cos();
         let alpha = sine * std::f64::consts::FRAC_1_SQRT_2;
         let first = 1.0 + alpha;
-        let (outer, middle) = match side {
+        let (outer, middle) = match kind {
             Pass::High => (f64::midpoint(1.0, cosine), -(1.0 + cosine)),
             Pass::Low => ((1.0 - cosine) / 2.0, 1.0 - cosine),
         };

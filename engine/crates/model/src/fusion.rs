@@ -4055,6 +4055,10 @@ mod tests {
             Kind::Tracker,
             Kind::PlanarTracker,
             Kind::TextPlus,
+            Kind::MagicMask,
+            Kind::DepthMap,
+            Kind::Relight,
+            Kind::ObjectRemoval,
         ] {
             // What is handed on is an input of the kind, and its mask comes after its pictures.
             let inputs = kind.inputs();
@@ -4080,6 +4084,9 @@ mod tests {
             Input::GarbageMatte,
             Input::SolidMatte,
             Input::Mask,
+            Input::Normals,
+            Input::CleanPlate,
+            Input::Matte,
         ] {
             assert_eq!(serde_json::to_value(input).unwrap(), json!(input.name()));
         }

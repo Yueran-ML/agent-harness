@@ -37,7 +37,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 /** An engine that applies every transaction, revision 4 on. */
 function engine() {
   let revision = 3;
-  const call = vi.fn(async (method: string): Promise<unknown> => {
+  const call = vi.fn(async (method: string, _params?: Record<string, unknown>): Promise<unknown> => {
     if (method === 'transaction.apply') return { ok: true, result: { revision: ++revision, done: [], names: {}, next_id: 30, clamped: [] } };
     return { ok: true, result: {} };
   });

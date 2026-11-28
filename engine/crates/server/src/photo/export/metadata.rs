@@ -20,6 +20,15 @@
 //! taken as `DateTimeOriginal` (the clock of the place) and `OffsetTimeOriginal`, the place
 //! where it was taken as the fields of GPS. Without its GPS (`strip_gps`), no field of GPS is
 //! written, neither the file's nor the photo's.
+//!
+//! # How it was made
+//!
+//! Where the export is asked to mark retouched photos (`retouched_flag`, the export dialog's
+//! "Mark as retouched", spec of 2026-11-27 §13.6.6), the XMP says how the version exported was
+//! made, as the IPTC's vocabulary of digital source types says it ([`DigitalSource`],
+//! `Iptc4xmpExt:DigitalSourceType`): edited with generative AI where the version is a picture
+//! that a generative model made or shows a layer of pixels that one painted into, edited by hand
+//! where it shows any other layer but the grade layer, and nothing where it shows none.
 
 use std::fmt::Write as _;
 use std::fs::File;
@@ -27,7 +36,9 @@ use std::io::BufReader;
 use std::path::Path;
 
 use columbina_media::photo::Space;
+use columbina_model::layers::LayerContent;
 use columbina_model::photo::{Location, Taken};
+use columbina_model::Look;
 use exif::{Context, Field, In};
 
 use super::ifd::{Entry, Order, Tree};
@@ -387,12 +398,70 @@ fn escaped(text: &str) -> String {
     out
 }
 
+/// The namespace of the IPTC Extension of XMP, whose `DigitalSourceType` says how a picture was
+/// made.
+const IPTC_EXTENSION: &str = "http://iptc.org/std/Iptc4xmpExt/2008-02-29/";
+
+/// How the picture of an exported photo was made, as the vocabulary of digital source types of
+/// the IPTC (cv.iptc.org/newscodes/digitalsourcetype) names it: what the XMP of a photo exported
+/// with `retouched_flag` says (`Iptc4xmpExt:DigitalSourceType`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DigitalSource {
+    /// "Edited using Generative AI" (`compositeWithTrainedAlgorithmicMedia`): the version is a
+    /// picture that a generative model made (Super Resolution), or shows a layer of pixels that
+    /// one painted into (AI remove).
+    Generative,
+    /// "Human edits" (`humanEdits`): the version shows a layer that is not the grade layer, and
+    /// nothing that a generative model made.
+    Human,
+}
+
+impl DigitalSource {
+    /// The code of the vocabulary that the XMP writes.
+    #[must_use]
+    pub fn uri(self) -> &'static str {
+        match self {
+            DigitalSource::Generative => {
+                "http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia"
+            }
+            DigitalSource::Human => "http://cv.iptc.org/newscodes/digitalsourcetype/humanEdits",
+        }
+    }
+
+    /// How `look`, the version exported, was made: by a generative model where it is
+    /// `generated` or shows a pixel layer that is `generated`; else by hand where it shows any
+    /// layer but the grade layer; else none is said (a version of no layers, or of the grade
+    /// layer alone, is graded and framed, not retouched).
+    #[must_use]
+    pub fn of(look: &Look) -> Option<DigitalSource> {
+        let shown = || look.layers.iter().filter(|layer| layer.visible);
+        let painted = shown().any(|layer| {
+            matches!(
+                layer.content,
+                LayerContent::Pixel {
+                    generated: true,
+                    ..
+                }
+            )
+        });
+        if look.generated || painted {
+            Some(DigitalSource::Generative)
+        } else if shown().any(|layer| !matches!(layer.content, LayerContent::Grade)) {
+            Some(DigitalSource::Human)
+        } else {
+            None
+        }
+    }
+}
+
 /// The XMP packet of what the photo was given by hand: its title (`dc:title`), its caption
 /// (`dc:description`), its keywords (`dc:subject`), when it was taken
-/// (`photoshop:DateCreated`), and the software that wrote the file (`xmp:CreatorTool`); none
-/// where it was given none of the first four.
+/// (`photoshop:DateCreated`), and the software that wrote the file (`xmp:CreatorTool`); and how
+/// its picture was made (`Iptc4xmpExt:DigitalSourceType`), where `source` says it. None where it
+/// was given none of the first four and no `source`; without a `source`, the packet is as it
+/// was before the source was written.
 #[must_use]
-pub fn xmp(details: &Details) -> Option<String> {
+pub fn xmp(details: &Details, source: Option<DigitalSource>) -> Option<String> {
     let time = details.time.and_then(|time| {
         let (year, month, day, hour, minute, second) = clock(time);
         (0..=9999).contains(&year).then(|| {
@@ -404,6 +473,7 @@ pub fn xmp(details: &Details) -> Option<String> {
         && details.caption.is_empty()
         && details.keywords.is_empty()
         && time.is_none()
+        && source.is_none()
     {
         return None;
     }
@@ -414,8 +484,14 @@ pub fn xmp(details: &Details) -> Option<String> {
          <rdf:Description rdf:about=\"\"\n \
          xmlns:dc=\"http://purl.org/dc/elements/1.1/\"\n \
          xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\"\n \
-         xmlns:photoshop=\"http://ns.adobe.com/photoshop/1.0/\">\n",
+         xmlns:photoshop=\"http://ns.adobe.com/photoshop/1.0/\"",
     );
+    if source.is_some() {
+        out.push_str("\n xmlns:Iptc4xmpExt=\"");
+        out.push_str(IPTC_EXTENSION);
+        out.push('"');
+    }
+    out.push_str(">\n");
     let _ = writeln!(
         out,
         " <xmp:CreatorTool>{}</xmp:CreatorTool>",
@@ -444,6 +520,13 @@ pub fn xmp(details: &Details) -> Option<String> {
         let _ = writeln!(
             out,
             " <photoshop:DateCreated>{time}</photoshop:DateCreated>"
+        );
+    }
+    if let Some(source) = source {
+        let _ = writeln!(
+            out,
+            " <Iptc4xmpExt:DigitalSourceType>{}</Iptc4xmpExt:DigitalSourceType>",
+            source.uri()
         );
     }
     out.push_str("</rdf:Description>\n</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end=\"w\"?>");

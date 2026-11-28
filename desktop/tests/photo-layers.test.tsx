@@ -126,7 +126,7 @@ function carrier() {
  * page's `start`, its tool to the page's `pick`.
  */
 function mountPanel(photo: Photo | null, given: { selected?: string | null; picture?: Media } = {}) {
-  const call = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+  const call = vi.fn(async (method: string, params?: Record<string, unknown>): Promise<unknown> => {
     if (method === 'photo.empty') {
       const hash = params?.format === 'r8' ? HASH(params.fill === 255 ? 'f' : '0') : HASH('e');
       return { ok: true, result: { hash, width: 6000, height: 4000, cell: params?.cell ?? 1 } };

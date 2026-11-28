@@ -4461,6 +4461,80 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
 | `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
 
+### Transcripts
+
+Audio Transcription (pp. 848–862): the video job `transcribe` makes the transcript of a media, an
+analysis of the pixel store (`kind` `transcript`, version 1) that the media names by its digest
+(`ai.transcript`: `{"digest", "language", "engine", "of", "speakers"?}`); `media.transcript` reads
+it, and `transcript.export` writes it, or the words that a timeline plays, as text, SRT or WebVTT.
+
+| method | params | result |
+|---|---|---|
+| `media.transcript` | `{"media": "m1"}` | `{"media", "transcript": transcript \| null, "digest"?, "stale"?: true}`: the transcript that the media names, as the pixel store keeps it, and its digest; `stale` where it was made of another file than the media is now (its `of` is not the media's identity digest); `null` where it names none |
+| `transcript.export` | `{"media": "m1"}` or `{"timeline": "t1", "tracks"?: ["A1"]}`, and `"format"?: "text" \| "srt" \| "vtt"` (`text`), `"speakers"?: true`, `"timecodes"?: true`, `"deleted"?: false`, `"max_line"?`, `"lines"?`, `"gap_frames"?` | `{"text"}`, as below; nothing of the project changes |
+
+**The job.** `{"kind": "transcribe", "media", "language"?, "speakers"?, "again"?}` (see Video
+jobs). `language` is a short tag of at most 35 characters; `""` or none asks for the project's
+Transcription Language (`ai.subtitles.language`), and where that is empty too, for Auto.
+`speakers` is the project's Speaker Detection where it is left out. A media whose transcript is of
+its file already, in the language asked (any, with Auto), and given speakers where they are asked
+for, is not transcribed again unless `again`: the job ends `done` with no revision, its `result`
+that transcript's. Qwen3-ASR with its forced aligner transcribes Auto and the aligner's eleven
+languages (`zh`, `en`, `yue`, `fr`, `de`, `it`, `ja`, `ko`, `pt`, `ru`, `es`, a region aside),
+where both are installed; Whisper large-v3 turbo any other language, or every one where Qwen3 is
+not installed. With Auto, a media that Qwen3 finds to be in another language is done again by
+Whisper where it is installed; else its words share the time of their chunk by their characters,
+and its `engine` ends `+even`. `engine` names the models and their versions,
+`qwen3_asr_06b/1+qwen3_aligner_06b/1` or `whisper_large_v3_turbo/1`. A job that cannot run fails at
+once with the reason `model` and `"result": {"model", "or"?}`: Silero VAD (`silero_vad`) where it is
+missing, then `qwen3_asr_06b` (or `qwen3_aligner_06b` where the ASR is there) with `"or":
+["whisper_large_v3_turbo"]` for Auto or a language of the eleven, `whisper_large_v3_turbo` for
+another, and `campplus_zh_en` where speakers are asked for. Its stages are `finding_speech`,
+`recognising_speech` (twice where Whisper does a media again), `speakers` and `writing`, the
+`share` of each from 0 to 1; `done` holds the blocks of 32 ms of the media's sound found or heard
+so far. It commits `set_project_ai {speakers, voices}`, where speakers were given, and
+`set_media_ai {id, transcript}`, one step, and ends `stale` where the media is gone or is of
+another identity by then, or, where speakers were given, the project's speakers or voices changed
+meanwhile. Its result is `{"transcript": digest, "language", "words", "engine"}`, `words` the count
+of its words, silences aside. A media in which no speech is found is given a transcript of no
+words. It fails `no_media` where the media is not in the project, `no_speech` where it has no
+sound, `language` where the recogniser has no prompt or token of the language asked, and
+`disk_space` where the cache of AI has no room.
+
+**What it keeps.** The probability of speech of each block of 512 samples of the media's sound at
+16 kHz mono (32 ms) is an item of its series `vad` (a byte, the probability × 255; chunks of 4096
+blocks; settings exactly `{"model": "silero_vad", "version": "1", "device": "cpu"}`), made where
+blocks are missing, which every reader of speech shares. The speech that it finds is cut into
+chunks of at most 30 s, a function of the sound alone, and each chunk recognised is an item of a
+series `transcribe` (item: the chunk's number; chunks of 16; settings the recogniser's `model`,
+`version` and `device`, and `engine`, `models`, `language` and `"chunking": {"most_s": 30}`): the
+JSON `{"text", "language", "units": [{"text", "start_us", "end_us", "joined"}]}`, in media time,
+written as soon as the chunk is heard, so that a job cancelled, failed or asked again goes on from
+the chunks that are not there. `video.series` of a job `transcribe` gives its media's `vad` series
+and the `transcribe` series of the recogniser that it would run first.
+
+**What is exported.** As `text`, a line for each run of the words of one sentence of one clip
+said by one speaker: `[HH:MM:SS:FF] Name: words`, the timecode of its first word from the media's
+own (or `00:00:00:00`) at the rate of its picture (of sound alone: the first timeline's, else 24
+frames a second), or from the timeline's start at its rate; the speaker by its name, or `Speaker N`
+by its place among the project's; silences left out, words written joined with no space between
+them, and each line ended by a line feed. `speakers: false` leaves the names out and `timecodes:
+false` the timecodes. As `srt` or `vtt` (Export Subtitles), the words are broken into subtitles by
+the project's Subtitles and Transcription settings, `max_line`, `lines` and `gap_frames` given in
+their stead, in frames of the media's rate from its start (a media's times are its own) or of the
+timeline from its frame 0, and written as the SRT and the WebVTT beside an exported film are
+(see Rendering a timeline). Words struck out are left out of every format unless `deleted`. Of a
+timeline, the words are those of the clips that are on of its tracks of sound that are on, or of
+`tracks`; a clip whose media has no transcript adds none.
+
+| refused | when |
+|---|---|
+| `-32602` `missing` (`media` or `timeline`) | the media or the timeline is not in the project |
+| `-32602` `subject` | `transcript.export` names neither a media nor a timeline, or both, or `tracks` of a media |
+| `-32602` `no_transcript` (`media`) | `transcript.export` of a media that names no transcript that can be read |
+| `-32602` `out_of_range` (`"what": "subtitle_settings"`) | `max_line` is not 1 to 200, `lines` 1 or 2, or `gap_frames` 0 to 100 |
+| `-32002` `analysis` (`digest`) | the analysis that a media names is not a transcript of version 1 |
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the

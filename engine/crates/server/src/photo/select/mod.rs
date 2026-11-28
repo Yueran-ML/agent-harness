@@ -797,17 +797,17 @@ impl Block {
     }
 }
 
-/// The blocks of `side` pixels a side that a plane of `size` is cut into, row after row from its
+/// The blocks of `edge` pixels a side that a plane of `size` is cut into, row after row from its
 /// top left; those at its right and bottom smaller.
-fn blocks(size: (u32, u32), side: u32) -> Vec<Block> {
-    let side = side.max(1);
+fn blocks(size: (u32, u32), edge: u32) -> Vec<Block> {
+    let edge = edge.max(1);
     let mut made = Vec::new();
     let mut y0 = 0;
     while y0 < size.1 {
-        let y1 = y0.saturating_add(side).min(size.1);
+        let y1 = y0.saturating_add(edge).min(size.1);
         let mut x0 = 0;
         while x0 < size.0 {
-            let x1 = x0.saturating_add(side).min(size.0);
+            let x1 = x0.saturating_add(edge).min(size.0);
             made.push(Block { x0, y0, x1, y1 });
             x0 = x1;
         }

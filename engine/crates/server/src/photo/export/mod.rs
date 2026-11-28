@@ -9,7 +9,8 @@
 //!   without seams.
 //! - [`write`]: the file, written as its rows are made, its colours made those of its space
 //!   (`columbina_media::photo::Converter`).
-//! - [`metadata`] and [`ifd`]: its EXIF and XMP.
+//! - [`metadata`] and [`ifd`]: its EXIF and XMP, and, where it is asked to mark retouched
+//!   photos (`retouched_flag`), how its version was made.
 //! - [`names`]: the name of its file, and how it is kept from what is there.
 //!
 //! # Colour
@@ -48,7 +49,7 @@ use crate::play::Notify;
 use crate::probe::drawing;
 use crate::rpc::Fault;
 use ifd::Order;
-use metadata::{Details, Written};
+use metadata::{Details, DigitalSource, Written};
 use names::{Facts, Names, Pattern};
 pub use pixels::Tiling;
 use pixels::{Bands, Pixels};
@@ -85,6 +86,10 @@ impl From<Colours> for Space {
 /// What `photo.export` is asked (PROTOCOL.md, Exporting photos).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "four settings of yes or no, each a field of the request"
+)]
 pub struct Request {
     pub photos: Vec<String>,
     pub folder: String,
@@ -107,6 +112,10 @@ pub struct Request {
     pub suffix: String,
     #[serde(default)]
     pub overwrite: bool,
+    /// Whether the XMP of each photo says how its version was made, where it is retouched
+    /// ([`DigitalSource`]); false unless asked (the export dialog's "Mark as retouched").
+    #[serde(default)]
+    pub retouched_flag: bool,
     /// The revision of the project that the client prepared the export by, checked by the
     /// session as `render.start`'s is.
     #[serde(default)]
@@ -117,7 +126,7 @@ pub struct Request {
 #[derive(Clone, Debug)]
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "four settings of yes or no, each of the request"
+    reason = "five settings of yes or no, each of the request"
 )]
 pub struct Settings {
     pub format: Format,
@@ -130,6 +139,8 @@ pub struct Settings {
     pub pattern: Pattern,
     pub suffix: String,
     pub overwrite: bool,
+    /// Whether the XMP says how the version exported was made ([`DigitalSource`]).
+    pub retouched_flag: bool,
     pub tiling: Tiling,
 }
 
@@ -202,6 +213,7 @@ impl Settings {
             pattern,
             suffix: suffix.clone(),
             overwrite: request.overwrite,
+            retouched_flag: request.retouched_flag,
             tiling: Tiling::default(),
         })
     }
@@ -372,6 +384,11 @@ pub fn export_one(
     let order = original
         .as_ref()
         .map_or(Order::Little, |original| original.order);
+    // How the version drawn was made, where the export is asked to say it.
+    let source = found
+        .current()
+        .filter(|_| settings.retouched_flag)
+        .and_then(DigitalSource::of);
     let meta = Meta {
         icc: settings
             .space
@@ -380,7 +397,7 @@ pub fn export_one(
         exif: metadata::tree(original.as_ref(), &details, &written, order, true),
         lean: metadata::tree(original.as_ref(), &details, &written, order, false),
         order,
-        xmp: metadata::xmp(&details),
+        xmp: metadata::xmp(&details, source),
         title: details.title.clone(),
         caption: details.caption.clone(),
     };

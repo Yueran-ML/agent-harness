@@ -64,7 +64,7 @@ fn whole_offset(transform: &Affine, level: u32) -> Option<(i64, i64)> {
     let step = f64::from(1_u32 << level.min(30));
     let (x, y) = (e / step, f / step);
     let whole = |value: f64| value.is_finite() && value.fract() == 0.0 && value.abs() < 1e12;
-    (whole(x) && whole(y)).then(|| (x as i64, y as i64))
+    (whole(x) && whole(y)).then_some((x as i64, y as i64))
 }
 
 /// The level of a layer's pyramid that `transform` is sampled at for `level` of the picture: the

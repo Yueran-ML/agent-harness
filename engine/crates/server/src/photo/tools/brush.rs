@@ -186,7 +186,7 @@ impl Painted {
     fn put_on(&self, layer: &mut Layer) {
         match self {
             Painted::Content(content) => layer.content = content.clone(),
-            Painted::Mask(mask) => layer.mask = mask.clone(),
+            Painted::Mask(mask) => layer.mask.clone_from(mask),
         }
     }
 

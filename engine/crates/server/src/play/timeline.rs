@@ -2606,6 +2606,7 @@ impl Worker {
             frozen: self.frozen,
             highlight,
             fusion: fused,
+            photo: None,
         };
         if let Some(canvas) = span {
             self.cache.put_span(canvas);
@@ -3501,6 +3502,7 @@ mod tests {
             monitor: Monitor::Timeline,
             revision: 0,
             timeline: "t1".into(),
+            photo: None,
             target: columbina_model::grade::Target::Timeline {
                 timeline: "t1".into(),
             },

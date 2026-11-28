@@ -4,7 +4,7 @@
  * clips of the timeline to the photos of an album, or opened on a photo by the Photo page; the strip of photos, the viewer that
  * shows the photo graded (`viewer.photo`) and gives the timeline back; the node of the Photo tab, which the Color page does not
  * change, and the default node after it; what is not offered for a photo (keyframes, tracking, the levels, wipes, the
- * mini-timeline, the on-screen controls of windows); and the Gallery, which grabs the photo and applies stills to photos. And,
+ * mini-timeline), and the windows bound on the photo shown; and the Gallery, which grabs the photo and applies stills to photos. And,
  * apart from the page, the rules it works from (`photoSubject.ts`, `nodeEdits.ts`).
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -335,7 +335,7 @@ describe('the node of the Photo tab on the Color page', () => {
 });
 
 describe('what the Color page does not offer for a photo', () => {
-  it('says quietly why a photo has no keyframes and no tracking, and edits its windows by their numbers alone', async () => {
+  it('says quietly why a photo has no keyframes and no tracking, and binds the windows of its grade on the photo shown', async () => {
     const { bridge } = await mountPhotos();
     await gradePhotos();
     fireEvent.click(screen.getByRole('tab', { name: 'Keyframes' }));
@@ -344,23 +344,27 @@ describe('what the Color page does not offer for a photo', () => {
     expect(document.querySelector('[data-test="photo-no-tracking"]')!.textContent).toBe('A photo has no frames, so its windows are not tracked.');
     fireEvent.click(screen.getByRole('tab', { name: 'Window' }));
     await settle();
-    expect(document.querySelector('[data-test="window-photo-note"]')!.textContent)
-      .toBe('The windows of a photo are changed with these numbers. They are not drawn on the viewer yet.');
+    // In place of the keys and the clock of a window: a photo has no frames.
+    expect(document.querySelector('[data-test="window-photo-note"]')!.textContent).toBe('A photo has no frames, so its grade has no keyframes.');
     bridge.call.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Add Circular Window' }));
     await settle();
     const [ops] = sent(bridge) as Record<string, unknown>[][];
     expect(ops).toHaveLength(1);
     expect(ops[0]).toMatchObject({ op: 'set_node', grade: { level: 'photo', photo: 'p1' }, id: 'n2' });
-    // No window is bound to the viewer: the engine draws no on-screen controls of a photo's windows.
-    await settle();
-    expect(calls(bridge, 'window.bind')).toEqual([]);
+    // The window is bound on the photo that the viewer shows, by the photo and no timeline: the engine draws its controls over it.
+    await settle(); await settle();
+    const bound = calls(bridge, 'window.bind').at(-1);
+    expect(bound).toMatchObject({ monitor: 'timeline', photo: 'p1', target: { level: 'photo', photo: 'p1' }, node: 'n2', selected: 'w1', visible: true,
+      outline: true, tool: 'window' });
+    expect(bound).not.toHaveProperty('timeline');
+    expect(bound).not.toHaveProperty('clip');
     // The Track keys track nothing.
     await letter('t', { ctrlKey: true }); await settle();
     expect(calls(bridge, 'track.start')).toEqual([]);
-    // The on-screen controls of windows and the Image Wipe are not to be chosen.
+    // The on-screen controls of windows are to be chosen; the Image Wipe is not.
     const osc = document.querySelector<HTMLSelectElement>('[data-test="viewer-osc"]')!;
-    expect([...osc.options].map(option => [option.value, option.disabled])).toEqual([['none', false], ['qualifier', false], ['window', true], ['image_wipe', true]]);
+    expect([...osc.options].map(option => [option.value, option.disabled])).toEqual([['none', false], ['qualifier', false], ['window', false], ['image_wipe', true]]);
   });
 
   it('wipes and splits nothing, and its menu grabs a still', async () => {

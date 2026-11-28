@@ -38,6 +38,10 @@ import { PresetsPanel } from '../photo/PresetsPanel';
 import { layerRefusals } from '../photo/layers/layers';
 import type { ProjectSettings } from '../settings/ProjectSettings';
 import { CropPanel, useCropTool } from '../photo/CropTool';
+import { PhotoMenu, useModelPrompt } from '../photo/tools/AiActions';
+import { ColorRangeDialog } from '../photo/tools/ColorRangeDialog';
+import { SelectMenu } from '../photo/tools/SelectMenu';
+import { keepMergedLayer } from '../photo/layers/clipboard';
 import type { ViewerNotice } from '../Viewer';
 import { StillsList } from '../photo/StillsList';
 import { JobBar } from '../photo/jobs/JobBar';
@@ -133,6 +137,7 @@ export function PhotoPage(props: Props) {
 
 function PhotoSession({
   bridge, native, noticeOf, onRetry, session, revision, media, photos, albums, color, language, onProblem, onOpenInColor: openInColor,
+  onOpenSettings,
 }: Props) {
   const words = useWords();
   const labels = words.label.studio.photoPage;
@@ -318,6 +323,11 @@ function PhotoSession({
   const bindable = native && !lightbox && !croppingNow && compare === null && shown.state === 'shown' && shown.photo === current;
   const tool = usePhotoTool({
     bridge, session, photo: current, enabled: bindable, layers, layer: chosenLayer, words: toolWords, jobs, onApply: apply, onFailure: refused,
+    // Copy Merged by its key while a tool is bound (Ctrl+Shift+C), as by the Select menu: into the page's clipboard of layers.
+    onCopied: (copied, from) => {
+      const source = photos.find(each => each.id === from);
+      if (source !== undefined) keepMergedLayer(bridge, session, source, mediaById.get(pictureOf(source)), copied);
+    },
   });
   const toolTakes = useRef(tool.takes);
   toolTakes.current = tool.takes;
@@ -327,6 +337,13 @@ function PhotoSession({
     setAlbum(id);
     setSelection(EMPTY_SELECTION);
   };
+  // Select ▸ Color Range, above the view where the crop panel goes, while the photo is shown as it is (its picker samples it there);
+  // and a job that lacks the model it needs opens the AI models of the settings.
+  const [ranging, setRanging] = useState(false);
+  useEffect(() => { if (!tool.available) setRanging(false); }, [tool.available]);
+  useModelPrompt(jobs.jobs, onOpenSettings);
+  const rangePanel = ranging && currentPhoto !== null ? <ColorRangeDialog bridge={bridge} session={session} photo={currentPhoto} control={tool}
+    onClose={() => setRanging(false)} onFailure={refused} /> : null;
   // What the cards are given stays the same from one moment to the next: they read what is shown now.
   const now = useRef({ shownIds, chosenIds });
   now.current = { shownIds, chosenIds };
@@ -550,6 +567,9 @@ function PhotoSession({
       </span>}
       <PhotoExportStatus exports={exports} mediaById={mediaById} photos={photos} />
       <span className="photo-gap" />
+      <SelectMenu bridge={bridge} session={session} control={tool} photo={currentPhoto} picture={currentPicture} layers={layers} layer={chosenLayer}
+        onColorRange={() => setRanging(true)} onFailure={refused} />
+      <PhotoMenu photo={currentPhoto?.id ?? null} picture={currentPicture} jobs={jobs} />
       <span className="photo-tool-group" role="group" aria-label={settingsLabels.copyTitle}>
         <button type="button" className="photo-tool" disabled={currentPhoto === null} aria-label={settingsLabels.copy}
           title={`${settingsLabels.copy} (Ctrl+Shift+C)`} onClick={() => run.current({ kind: 'copySettings' })} data-test="settings-copy">
@@ -628,7 +648,7 @@ function PhotoSession({
           active={shown.state === 'shown' || (shown.state === 'showing' && everShown.current)} notice={noticeOf('timeline')} onRetry={onRetry}
           fallback={fallback} empty={empty} onFit={() => viewport({ mode: 'fit' })}
           onActualSize={() => viewport({ mode: 'scale', scale: 1, center: { x: 0.5, y: 0.5 } })}
-          cropping={croppingNow} onCrop={() => run.current({ kind: 'crop' })} cropPanel={croppingNow ? <CropPanel tool={crop} /> : null}
+          cropping={croppingNow} onCrop={() => run.current({ kind: 'crop' })} cropPanel={croppingNow ? <CropPanel tool={crop} /> : rangePanel}
           comparing={{ ...comparing, before }} onCompare={setComparing}
           status={status !== null && status.photo === current ? status : null} toolBar={toolBar} toolOptions={toolOptions} />}
       <JobBar jobs={jobs.jobs} onCancel={jobs.cancel} onDismiss={jobs.dismiss} />

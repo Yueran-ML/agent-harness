@@ -6318,6 +6318,10 @@ impl Project {
     /// # Errors
     /// A thing of the project is not as an operation would have made it. The things of the
     /// tracks and the albums may have been put in order by then, and nothing else is changed.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the order of each kind of thing, then the ids of every kind"
+    )]
     pub fn validate(&mut self) -> Result<(), Invalid> {
         for timeline in &mut self.timelines {
             // Its own to change, once, so that its fields are borrowed apart below.

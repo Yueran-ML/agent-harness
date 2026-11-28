@@ -15,7 +15,7 @@ import {
   AiNodeInspector, CLICK_SPACING, clickRoom, clicksAt, firstClickFrame, jobDirection, MOST_CLICKS, nodePatch, STROKE_OBJECT, strokeClicks, strokedObjects,
   timelineFrameOf, withoutClicksAt, type AiFusionNode, type AiNodeKind,
 } from '../src/studio/fusion/ai/AiNodeInspector';
-import { ADDABLE_EFFECTS, addNode, newMagicMask, newNode } from '../src/studio/fusion/edits';
+import { ADDABLE_EFFECTS, addNode, newMagicMask, newNode, newObjectRemoval } from '../src/studio/fusion/edits';
 import { ADD_ICONS, matchingTools, TOOLS } from '../src/studio/fusion/SelectTool';
 import type { Build } from '../src/studio/inspector/useCommit';
 import { likeABrowser } from './mounted';
@@ -282,5 +282,23 @@ describe('the inspectors of the nodes of models', () => {
     fireEvent.click(marked('ai-scene-analysis')!); await settle();
     expect(sent()).toEqual([[{ op: 'set_fusion_node', ...AT, id: 'n9', params: { generation: 1 } }]]);
     expect(asked(call, 'video.job')).toEqual([{ job: { kind: 'object_removal', target: { fusion: { timeline: 't1', clip: 'c1', node: 'n9' } } } }]);
+    // An External clean plate is a frame of the clip: the source frame at the playhead, where none is chosen yet.
+    fireEvent.change(document.querySelector('[data-field="clean_plate"] select')!, { target: { value: 'external' } }); await settle();
+    expect(sent()[1]).toEqual([{ op: 'set_fusion_node', ...AT, id: 'n9', params: { clean_plate: 'external', plate_frame: 10 } }]);
+  });
+
+  it('take the frame of the External clean plate of an Object Removal at the playhead, and go to it', async () => {
+    const external = (plate: number | null) =>
+      ({ ...aiNode('object_removal'), params: { ...newObjectRemoval(), clean_plate: 'external', plate_frame: plate } }) as AiFusionNode;
+    const none = mount(external(null));
+    expect(marked('fusion-ai-no-plate')!.textContent).toBe(said['An external clean plate is a frame of the clip: choose one.']);
+    expect((marked('ai-plate-go') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(marked('ai-plate-current')!); await settle();
+    expect(none.sent()).toEqual([[{ op: 'set_fusion_node', ...AT, id: 'n9', params: { plate_frame: 10 } }]]);
+    cleanup();
+    const chosen = mount(external(30));
+    expect(marked('fusion-ai-no-plate')).toBeNull();
+    fireEvent.click(marked('ai-plate-go')!);
+    expect(chosen.onSeek).toHaveBeenCalledWith(30, false);
   });
 });

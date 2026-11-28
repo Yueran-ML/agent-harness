@@ -564,20 +564,30 @@ function RelightSettings({ node, common, normalsLinked }: { node: NodeOf<'religh
 /**
  * The settings of an Object Removal (pp. 2229–2232): Show Mask Overlay; Analysis, the button Scene Analysis (the job `object_removal`,
  * after the generation of the node is raised so that what it made before is made again), Assume No Motion, Scene Mode and Analysis
- * Boundary; Render, Search Range and Blend Mode; and the Clean Plate Source.
+ * Boundary; Render, Search Range and Blend Mode; and the Clean Plate Source, of which External is a frame of the clip (`plate_frame`,
+ * the source frame at the playhead where none is chosen yet), with Use Current Frame and Go to Frame, as the Color page's palette has it.
  */
-function ObjectRemovalSettings({ node, common, bridge, timeline, clip }: {
+function ObjectRemovalSettings({ node, common, bridge, timeline, clip, source, frame, onSeek }: {
   node: NodeOf<'object_removal'>;
   common: Common;
   bridge: Pick<EngineBridge, 'call'>;
   timeline: Timeline;
   clip: Clip;
+  source: Media | undefined;
+  frame: number;
+  onSeek: (frame: number, scrubbing: boolean) => void;
 }) {
   const words = useWords();
   const { labels, said, locked, send } = common;
   const params = node.params;
+  const at = sourceFrameOf(clip, timeline, source, frame);
+  const plate = params.plate_frame ?? null;
   const [problem, setProblem] = useState<string | null>(null);
   const set = (patch: Record<string, unknown>) => void send(found => (found.kind === 'object_removal' ? patch : null));
+  const choosePlate = (chosen: CleanPlate) => void send(found => (found.kind !== 'object_removal' ? null
+    // An external clean plate is a frame of the clip: the one at the playhead where none is chosen yet.
+    : chosen === 'external' && (found.params.plate_frame ?? null) === null && at !== null ? { clean_plate: chosen, plate_frame: at }
+      : { clean_plate: chosen }));
   const analyse = () => {
     setProblem(null);
     const target: VideoJobTarget = { fusion: { timeline: timeline.id, clip: clip.id, node: node.id } };
@@ -608,8 +618,20 @@ function ObjectRemovalSettings({ node, common, bridge, timeline, clip }: {
       options={BLENDS.map(each => ({ value: each, label: labels[BLEND_NAMES[each]] }))} onCommit={blend => set({ blend })} />
     <h3 className="inspector-section">{labels['Clean Plate']}</h3>
     <ChoiceField<CleanPlate> name="clean_plate" label={labels['Clean Plate Source']} value={params.clean_plate}
-      options={PLATES.map(each => ({ value: each, label: labels[PLATE_NAMES[each]] }))} onCommit={plate => set({ clean_plate: plate })} />
-    {params.clean_plate === 'external' && <p className="caption" data-test="fusion-ai-external">{said['External takes the picture linked to the Clean Plate input.']}</p>}
+      options={PLATES.map(each => ({ value: each, label: labels[PLATE_NAMES[each]] }))} onCommit={choosePlate} />
+    {params.clean_plate === 'external' && <>
+      {plate === null
+        ? <p className="caption" data-test="fusion-ai-no-plate">{said['An external clean plate is a frame of the clip: choose one.']}</p>
+        : numberField('plate_frame', labels['Plate Frame'], plate, 0, { min: 0, max: Number.MAX_SAFE_INTEGER, digits: 0, scrub: 0.2 },
+          value => set({ plate_frame: Math.max(0, Math.round(value)) }))}
+      <div className="fusion-points-tools">
+        <button type="button" className="color-tool" disabled={locked || at === null || at === plate} data-test="ai-plate-current"
+          onClick={() => { if (at !== null) set({ plate_frame: at }); }}><Crosshair size={14} aria-hidden="true" />{labels['Use Current Frame']}</button>
+        <button type="button" className="color-tool" disabled={plate === null || at === plate} data-test="ai-plate-go"
+          onClick={() => { if (plate !== null) onSeek(timelineFrameOf(clip, timeline, source, plate), false); }}>
+          <Scan size={14} aria-hidden="true" />{labels['Go to Frame']}</button>
+      </div>
+    </>}
   </>;
 }
 
@@ -638,7 +660,8 @@ export function AiNodeInspector({ bridge, timeline, clip, media, node, frame, on
     const linked = (clip.fusion?.links ?? []).some(link => link.to === node.id && link.input === 'normals');
     body = <RelightSettings node={node} common={common} normalsLinked={linked} />;
   } else if (node.kind === 'object_removal') {
-    body = <ObjectRemovalSettings node={node} common={common} bridge={bridge} timeline={timeline} clip={clip} />;
+    body = <ObjectRemovalSettings node={node} common={common} bridge={bridge} timeline={timeline} clip={clip} source={source} frame={frame}
+      onSeek={onSeek} />;
   }
   return <div className="fusion-ai-node" data-node={node.id} data-kind={node.kind} data-test="ai-node-inspector">
     {source === undefined

@@ -116,6 +116,9 @@ const entries = {
   'Gray Image': ['灰色图像', 'グレーの画像'],
   'Internal': ['内部', '内部'],
   'External': ['外部', '外部'],
+  'Plate Frame': ['背景板帧', 'プレートのフレーム'],
+  'Use Current Frame': ['使用当前帧', '現在のフレームを使用'],
+  'Go to Frame': ['转到该帧', 'フレームへ移動'],
   // What the inspectors say.
   "The node works on the picture of the clip's source at the frame that the clip shows. Fed by the MediaIn, or by nodes that do not move the picture, its plane lies over its input; after a Transform or a Merge that moves the picture, it lies where the source's picture was.": [
     '节点作用于片段在当前帧所示的片段源画面。由媒体输入直接输入，或经过不移动画面的节点输入时，平面与输入重合；在移动画面的变换或合并之后，平面仍位于源画面原来的位置。',
@@ -147,7 +150,10 @@ const entries = {
     '将要移除部分的遮罩连接到移除遮罩输入，然后按场景分析。更改这些设置后请再按一次。',
     '除去する部分のマスクを除去マット入力に接続してから、シーン解析を押してください。設定を変えた後はもう一度押してください。',
   ],
-  'External takes the picture linked to the Clean Plate input.': ['外部使用连接到干净背景板输入的画面。', '外部では、クリーンプレート入力に接続された画像を使います。'],
+  'An external clean plate is a frame of the clip: choose one.': [
+    '外部干净背景板是片段中的一帧，请选择一帧。',
+    '外部のクリーンプレートはクリップのフレームです。フレームを選んでください。',
+  ],
 } as const;
 
 export type FusionAiText = keyof typeof entries;

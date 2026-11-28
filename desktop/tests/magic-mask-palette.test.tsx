@@ -349,6 +349,8 @@ function mount(given: {
     params: () => node.params as unknown as Record<string, unknown>,
     /** The copy of the project has what the engine applied. */
     sync: async () => { view.rerender(tree()); await settle(); },
+    /** The playhead moved to a frame of the timeline. */
+    seek: async (to: number) => { frame = to; view.rerender(tree()); await settle(); },
     /** The jobs of the studio as they are now, the copy drawn again with them. */
     setJobs: async (now: VideoJob[]) => { jobs = now; view.rerender(tree()); await settle(); },
     finish: async (told: VideoJobFinished) => { await act(async () => { for (const listener of [...finished]) listener(told); }); await settle(); },
@@ -416,6 +418,19 @@ describe('the Magic Mask palette', () => {
     await full.press(192, 108);
     expect(full.sent()).toEqual([]);
     expect(byTest('magic-mask-said')!.textContent).toBe('An object has at most 64 clicks.');
+  });
+
+  it('keeps its tool and the object chosen as the playhead moves, and clicks on the frame that the viewer then shows', async () => {
+    const palette = mount({ params: { magic_mask: written([click(10, 0.5, 0.5)], [click(10, 0.7, 0.7)]) } });
+    await settle();
+    fireEvent.click(byTest('magic-mask-object-o2')!);
+    fireEvent.click(screen.getByRole('radio', { name: 'Click to Subtract' }));
+    await palette.seek(20);
+    expect(screen.getByRole('radio', { name: 'Click to Subtract' }).getAttribute('aria-checked')).toBe('true');
+    expect(byTest('magic-mask-object-o2')!.getAttribute('aria-pressed')).toBe('true');
+    await palette.point(pointer('down', 192, 108, {}, 20));
+    await palette.point(pointer('up', 192, 108, {}, 20));
+    expect(palette.sent().at(-1)!.ops[0].params).toEqual({ magic_mask: written([click(10, 0.5, 0.5)], [click(10, 0.7, 0.7), click(20, 0.1, 0.1, false)]) });
   });
 
   it('says why a press on another clip or beyond the picture is not taken', async () => {

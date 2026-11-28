@@ -28,7 +28,9 @@
 //! over the canvas, the subtitles are drawn, and the output transform is done last.
 //!
 //! Subtitles are drawn over the timeline grade, in a preview only: white with a black outline, in
-//! the middle at the bottom, letters a twentieth of the height of the canvas high.
+//! the middle at the bottom, letters a twentieth of the height of the canvas high. The captions
+//! of a frame, the subtitles of tracks with a style, are drawn after them as they are, each
+//! where and as its style says ([`crate::captions`]).
 //!
 //! What is burned into the pictures of an export (subtitles, a watermark, a timecode) is a
 //! scene of its own, composed over the pictures themselves once they are of the size that
@@ -169,6 +171,11 @@ pub struct Scene {
     pub layers: Vec<SceneLayer>,
     /// The texts of the subtitles shown, a line (or more) each, from the top down.
     pub subtitles: Vec<String>,
+    /// The captions shown, of the tracks of subtitles that have a style (AI Animated
+    /// Subtitles): each drawn over the subtitles where its style puts it, by the text machinery
+    /// of titles, and wherever the subtitles are drawn (`crate::captions`); none where no track
+    /// has a style. Their colours are done as those of the subtitles (`subtitle_colour`).
+    pub captions: Vec<crate::captions::Caption>,
     /// What is done to the colours of the subtitles themselves, before they are laid on the
     /// canvas. Nothing in a preview, where they go through the output transform with the
     /// canvas under them; in what is drawn over pictures that went through it already
@@ -198,6 +205,7 @@ impl Default for Scene {
             units: 1.0,
             layers: Vec::new(),
             subtitles: Vec::new(),
+            captions: Vec::new(),
             subtitle_colour: Stage::default(),
             grade: Stage::default(),
             output: Stage::default(),
@@ -2714,6 +2722,49 @@ impl Compositor {
                         layer: scene.layers.len(),
                         message,
                     });
+                }
+            }
+        }
+        // The captions of the tracks of subtitles with a style, over the subtitles, each where
+        // its style puts it: laid as the subtitles are, by the text machinery of titles, their
+        // colours done as those of the subtitles (`crate::captions`).
+        if target.export.is_none() || target.over {
+            let place = placement(canvas, canvas, &Transform::NONE);
+            for caption in &scene.captions {
+                let put = self.put_fitted(
+                    |per| crate::captions::spec(caption, per),
+                    1.0,
+                    |block| crate::captions::origin(caption, block),
+                    &place,
+                    canvas,
+                );
+                match put {
+                    Ok(Some((quad, view, _))) => {
+                        uniforms.push(layer_uniform(
+                            &place,
+                            canvas,
+                            quad,
+                            1.0,
+                            1.0,
+                            1,
+                            Some([1.0; 4]),
+                        ));
+                        draws.push(Draw::Texture(view, false));
+                        let coloured = color::program(&[&scene.subtitle_colour]);
+                        colours.push(coloured.map(|(program, inputs)| Graded {
+                            layer: scene.layers.len(),
+                            program: self.number(program),
+                            inputs,
+                        }));
+                    }
+                    Ok(None) => {}
+                    Err(message) => {
+                        self.give_back(draws, sources);
+                        return Err(ComposeError::Layer {
+                            layer: scene.layers.len(),
+                            message,
+                        });
+                    }
                 }
             }
         }

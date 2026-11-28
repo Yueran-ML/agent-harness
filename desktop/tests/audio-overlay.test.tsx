@@ -409,3 +409,29 @@ it('restores the captured value in the gesture on Escape and respects locked tra
   fireEvent.pointerDown(locked, pointer(40, 30)); fireEvent.pointerMove(locked, pointer(40, 15)); fireEvent.pointerUp(locked, pointer(40, 15)); await settle();
   expect(updates(call)).toHaveLength(0);
 });
+
+it('continues and ends a held gesture when unchanged previews are refused as empty', async () => {
+  vi.useFakeTimers();
+  const view = mount(-6);
+  const line = screen.getByTestId('volume-line-a1c');
+  fireEvent.pointerDown(line, pointer(40, 40));
+  fireEvent.pointerMove(line, pointer(40, 30)); await settle();
+  const first = updates(view.call)[0][1];
+  let gain = first.ops[0].gain_db, revision = 18;
+  view.call.mockImplementation(async (method, args?: any) => {
+    if (method !== 'transaction.apply') return { ok: true, result: {} } as never;
+    if (args.ops[0].gain_db === gain) return { ok: false, error: { code: -32001, message: 'unchanged', data: { reason: 'empty' } } } as never;
+    gain = args.ops[0].gain_db;
+    return { ok: true, result: { revision: ++revision, done: [] } } as never;
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(12000); });
+  expect(updates(view.call)).toHaveLength(3);
+  fireEvent.pointerMove(line, pointer(40, 20)); await settle();
+  fireEvent.pointerUp(line, pointer(40, 20)); await settle();
+  expect(updates(view.call)).toHaveLength(5);
+  expect(gain).not.toBe(first.ops[0].gain_db);
+  expect(updates(view.call).at(-1)![1].gesture).toEqual({ id: first.gesture.id, end: true });
+  expect(screen.queryByRole('alert')).toBeNull();
+  await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+  expect(updates(view.call)).toHaveLength(5);
+});

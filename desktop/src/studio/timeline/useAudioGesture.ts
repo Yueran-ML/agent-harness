@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { EngineBridge } from '../../bridge';
-import { callEngine } from '../engine';
+import { callEngine, EngineError } from '../engine';
 import type { Change } from './commands';
 
 interface Context { bridge: Pick<EngineBridge, 'call'>; session: number; revision: number; identity: string; locked: boolean; onFailure: (error: unknown) => void }
@@ -40,6 +40,9 @@ export function useAudioGesture(context: Context) {
       g.confirmed = result.revision;
       if (owner.current === g) confirmed.current = result.revision;
     }).catch(error => {
+      if (error instanceof EngineError && error.code === -32001
+        && error.data !== null && typeof error.data === 'object'
+        && (error.data as { reason?: unknown }).reason === 'empty') return;
       g.failed = true; g.next = null;
       if (live.current && now.current.session === g.context.session) now.current.onFailure(error);
     }).finally(() => {
@@ -49,7 +52,7 @@ export function useAudioGesture(context: Context) {
         if (owner.current === g) owner.current = null;
       } else if (g.next) pump(g);
       else if (live.current && owner.current === g && !g.ending) {
-        // Replaying an absolute preview is a real write in the same undo step. It keeps a held
+        // Replaying an absolute preview refreshes the gesture, even if unchanged. It keeps a held
         // pointer cancellable without rebasing; queued motion, release and cancel always take priority.
         g.idle = setTimeout(() => {
           g.idle = null;

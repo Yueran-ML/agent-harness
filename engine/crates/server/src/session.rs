@@ -1918,6 +1918,13 @@ impl State {
                 .change_with(requested, kind.as_str(), &mut names),
         }
         .map_err(|error| {
+            if matches!(error, columbina_model::TransactionError::Empty)
+                && gesture.is_some_and(|(key, end)| {
+                    !end && self.history.gesture().is_some_and(|(open, _)| open == key)
+                })
+            {
+                self.gesture_last = Some(now);
+            }
             // Wire end=true also ends a matching gesture when applying it fails.
             if gesture.is_some() && self.history.gesture().is_none() {
                 self.gesture_last = None;

@@ -719,3 +719,39 @@ fn failed_worked_out_requests_preserve_an_existing_wire_gesture_and_input_error_
         assert!(!state.history.can_undo());
     }
 }
+
+#[test]
+fn an_unchanged_ai_preview_keeps_only_its_own_wire_gesture_alive_without_a_revision() {
+    let mut state = state();
+    let before = state.history.project().clone();
+    let now = Instant::now();
+    let setting =
+        json!({"op": "set_track_ai", "timeline": "t1", "track": "A1", "category": "music"});
+    wire(&mut state, "7:held", false, now, vec![setting.clone()]).unwrap();
+    let revision = state.history.revision();
+    let repeated = now + Duration::from_secs(5);
+    let refused = wire(
+        &mut state,
+        "8:other",
+        false,
+        repeated,
+        vec![setting.clone()],
+    )
+    .unwrap_err();
+    assert_eq!(refused.data.unwrap()["reason"], "empty");
+    assert_eq!(state.gesture_last, Some(now));
+    let refused = wire(&mut state, "7:held", false, repeated, vec![setting.clone()]).unwrap_err();
+    assert_eq!(refused.data.unwrap()["reason"], "empty");
+    assert_eq!(state.gesture_last, Some(repeated));
+    assert_eq!(state.history.revision(), revision);
+    let continued = now + Duration::from_secs(12);
+    state.end_idle_gesture(continued);
+    assert_eq!(state.history.gesture(), Some(("7:held", 0)));
+    let refused = wire(&mut state, "7:held", true, continued, vec![setting]).unwrap_err();
+    assert_eq!(refused.data.unwrap()["reason"], "empty");
+    assert_eq!(state.history.gesture(), None);
+    assert_eq!(state.gesture_last, None);
+    state.history.undo("desktop").unwrap().unwrap();
+    assert_eq!(state.history.project(), &before);
+    assert!(!state.history.can_undo());
+}

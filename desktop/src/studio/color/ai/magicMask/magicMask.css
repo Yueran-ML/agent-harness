@@ -1,0 +1,212 @@
+/*
+ * The Magic Mask palette of the Color page (Reference Manual 20, pp. 3206–3208): the toolbar along the top, the objects and the click
+ * list at the left, Quality, Smart Refine, Matte Finesse and the parts of a person at the right. A click that adds and the frames
+ * tracked are of the accent, as DaVinci's blue; one that takes away is of the colour of what went wrong, as its red. Every colour is a
+ * token of the themes.
+ */
+.magic-mask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2);
+  min-width: 0;
+}
+
+.magic-mask-head {
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+.magic-mask-track,
+.magic-mask-tools,
+.magic-mask-objects,
+.magic-mask-part-boxes {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+
+.magic-mask-tool[aria-checked='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.magic-mask-brush {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.magic-mask-brush input {
+  width: 96px;
+  accent-color: var(--accent);
+}
+
+.magic-mask-note {
+  margin: 0;
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.magic-mask-note[data-kind='warn'] {
+  color: var(--warn);
+}
+
+.magic-mask-note button {
+  margin-left: var(--s2);
+}
+
+.magic-mask-progress {
+  font-variant-numeric: tabular-nums;
+  color: var(--moon-1);
+}
+
+.magic-mask-body {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--s2);
+  min-height: 0;
+}
+
+.magic-mask-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+}
+
+.magic-mask-new {
+  border: 1px dashed var(--accent);
+  color: var(--accent);
+}
+
+.magic-mask-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.magic-mask-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 14em) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--text-caption);
+}
+
+.magic-mask-row[data-test='magic-mask-overall'] {
+  grid-template-columns: minmax(120px, 14em) minmax(0, 1fr);
+}
+
+.magic-mask-row[aria-selected='true'] {
+  background: var(--accent-soft);
+  border-radius: var(--r1);
+}
+
+.magic-mask-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--moon-1);
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+}
+
+.magic-mask-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--bad);
+}
+
+.magic-mask-dot[data-add] {
+  background: var(--accent);
+}
+
+.magic-mask-lane {
+  position: relative;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--ink-0);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.magic-mask-run {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--accent-soft);
+  border-left: 1px solid var(--accent);
+  border-right: 1px solid var(--accent);
+}
+
+.magic-mask-mark {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 3px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--bad);
+}
+
+.magic-mask-mark[data-add] {
+  background: var(--accent);
+}
+
+.magic-mask-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--moon-0);
+}
+
+.magic-mask-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+}
+
+.magic-mask-quality,
+.magic-mask-finesse-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+
+.magic-mask-finesse .color-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 2px var(--s2);
+}
+
+.magic-mask-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--text-caption);
+  margin-right: var(--s2);
+}
+
+.magic-mask[data-enabled='false'] .magic-mask-body {
+  opacity: 0.6;
+}

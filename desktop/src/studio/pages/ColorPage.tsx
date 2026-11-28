@@ -50,6 +50,7 @@ import { ComparisonBar, comparisonMenuItems, splitMenu } from '../color/Comparis
 import { CoveringMenu } from '../color/CoveringMenu';
 import type { Menu } from '../color/ColorMenu';
 import { PickerContext, usePickerHub } from '../color/pickers';
+import { MagicMaskContext, useMagicMaskPage } from '../color/ai/magicMask/page';
 import { QualifierPalette } from '../color/Qualifier';
 import { KeyPalette } from '../color/KeyPalette';
 import { TrackerPalette } from '../color/TrackerPalette';
@@ -375,6 +376,13 @@ export function ColorPage({
     grade: onLayer ? null : grades.target, node: currentNode, onFailure: paletteFailed });
   // Highlight turned on by its keys on the grade of an adjustment layer goes off again: the monitor is told nothing of it.
   useEffect(() => { if (onLayer && modes.highlight !== 'off') modes.setHighlight('off'); }, [onLayer, modes.highlight]);
+  // The Magic Mask palette (spec of the video AI round, §17.6): the node and the clip that it masks, the playhead, Mask Overlay as the
+  // viewer's Highlight, and its tools on the viewer, which take the pointer while one is chosen, after a picker of colour that is in force.
+  const setHighlight = modes.setHighlight;
+  const maskOverlay = useCallback((on: boolean) => setHighlight(on ? 'highlight' : 'off'), [setHighlight]);
+  const magicMask = useMagicMaskPage({ edited, timeline: photoMode ? null : selected, clip: photoMode ? null : current?.clip ?? null,
+    media: photoMode ? null : clockMedia ?? null, photo: photoMode, frame: frame ?? 0, onSeek: seekTo, highlight: modes.highlight !== 'off',
+    onHighlight: maskOverlay });
   // The LUTs of nodes (T18): Apply LUT to Current Node and drags from the browser, the node menu's LUT ▸, and Reveal Selected LUT.
   const lutLibrary = useLutLibrary(bridge).library;
   const favoriteLuts = useFavoriteLuts();
@@ -495,7 +503,7 @@ export function ColorPage({
     timeline: photoMode ? null : selected?.id ?? null, photo: shownPhoto, tool: photoMode && viewerTool === 'image_wipe' ? 'none' : viewerTool,
     selection: windows.selection,
     intention: windows.intention, creating: windows.pending, comparison: shownComparison, viewer: viewerElement, onMenu: onPointerMenu,
-    onWindowState: windows.onState, onDeleted: windows.onDeleted, onIdleEscape: windows.leaveDraft, picker: pickers.active });
+    onWindowState: windows.onState, onDeleted: windows.onDeleted, onIdleEscape: windows.leaveDraft, picker: pickers.active ?? magicMask.tool });
   // The Color › Tracker menu and the track going on are the page's, as in DaVinci (p. 3231): Stop works whichever palette is open.
   // A photo has no frames to track a window through: its windows are not offered to the keys of the menu.
   const tracking = useTracking({ edited, bridge, window: photoMode ? null : windows.selected?.id ?? null, onSeek: frame => timelineMonitor.seek(frame, false) });
@@ -800,6 +808,7 @@ export function ColorPage({
     </div>}
     <div className="color-palettes-area" {...focusOf('palettes')}>
       <PickerContext.Provider value={pickers.hub}>
+      <MagicMaskContext.Provider value={magicMask.page}>
       <Palettes merged={merged} left={left} center={center} last={last} right={right} edited={edited} scopes={scopes.docked}
         windows={edit => <WindowPalette edit={edit} controls={windows} capturing={viewerInput.capturing} busy={viewerInput.busy} status={viewerInput.status} notice={viewerInput.notice} points={viewerInput.points}
           photo={photoMode ? said.photos.noKeyframes : null} />}
@@ -817,6 +826,7 @@ export function ColorPage({
             onCurrent={onCurrentNode} span={keySpan} frame={frame} keys={keyframes} editing={grades.editing} onSeek={timelineMonitor.seek}
             onFailure={paletteFailed} hint={noTimeline} />) }}
         onLeft={(each) => { setLeft(each); setLast('left'); }} onCenter={(each) => { setCenter(each); setLast('center'); if (each === 'window' || each === 'tracker') setViewerTool('window'); if (each === 'qualifier') setViewerTool('qualifier'); }} onRight={setRight} />
+      </MagicMaskContext.Provider>
       </PickerContext.Provider>
     </div>
     {grades.menu}

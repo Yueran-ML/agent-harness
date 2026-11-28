@@ -8,9 +8,10 @@
  * in force; else the one that the runtime wants) and those of no device, its licence files among
  * them, so that every model on this computer carries its licence (spec of video AI, §8.1, §8.5):
  * a graph that has a file for the processor and one for the graphics card is fetched for the one
- * device only. A file that another names among the files that go with it (`with`: its external
- * data) is fetched right after that file, and only with it. A file of the other device is neither
- * fetched nor checked, so that one of them that is not pinned yet refuses nothing.
+ * device only, as the engine judges the entry for that device. A file that another names among the
+ * files that go with it (`with`: its external data) is fetched right after that file. A file of the
+ * other device is neither fetched nor checked, so that one of them that is not pinned yet refuses
+ * nothing.
  *
  * A file is fetched from the addresses of the registry in their order (the mirror first): written
  * into its part as it comes, hashed by SHA-256 and counted as it comes, its part deleted where its
@@ -154,13 +155,19 @@ function withOf(file) {
 
 /**
  * The files of an entry (`id`) that a download for `device` fetches, in the order in which they are fetched: each file of that
- * device or of none, in the order of the registry, each followed by the files that go with it (`with`), and theirs. A file that
- * another names in its `with` is fetched with such a file only, so that the external data of a graph of the other device is
- * not. Refused where a `with` names no file of the entry (`registry`).
+ * device or of none, as the engine judges the entry for that device (`Entry::pinned_for`, video spec §8.1), in the order of the
+ * registry, each followed by those of them that go with it (`with`), and theirs. A file of the other device is not fetched, even
+ * where one of these names it: external data that the registry gives the device of the card is fetched for the card alone.
+ * Refused where a `with` of one of them names no file of the entry (`registry`).
  */
 function filesFor(id, files, device) {
   const named = new Map(files.map((file) => [file.name, file]));
-  const companions = new Set(files.flatMap(withOf));
+  const isOwn = (file) => {
+    const own = deviceOfFile(file);
+    return own === null || own === device;
+  };
+  const owned = files.filter(isOwn);
+  const companions = new Set(owned.flatMap(withOf));
   const taken = [];
   const seen = new Set();
   const take = (file) => {
@@ -170,13 +177,14 @@ function filesFor(id, files, device) {
     for (const name of withOf(file)) {
       const companion = named.get(name);
       if (companion === undefined) throw new Refusal('registry', `${file.name} of ${id} goes with ${name}, which is no file of it.`, file.name);
-      take(companion);
+      if (isOwn(companion)) take(companion);
     }
   };
-  for (const file of files) {
-    const own = deviceOfFile(file);
-    if (!companions.has(file.name) && (own === null || own === device)) take(file);
+  for (const file of owned) {
+    if (!companions.has(file.name)) take(file);
   }
+  // Files that go with one another alone are fetched where the registry has them.
+  for (const file of owned) take(file);
   return taken;
 }
 

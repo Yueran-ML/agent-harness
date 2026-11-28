@@ -7124,13 +7124,16 @@ describe('the engine of the studio', () => {
   /** What `ai.models` answers, of a runtime that wants `device`. */
   const wanting = (device: string, listing: ReturnType<typeof listingOf>) => ({ ...listing, runtime: { ...listing.runtime, wanted: device } });
   const GIB = 1024 ** 3;
-  /** A graph of an encoder for the processor (int8), one for the graphics card (fp16), the external data of the latter, and the licence. */
+  /**
+   * A graph of an encoder for the processor (int8), one for the graphics card (fp16), the external data of the latter (of the card, as
+   * its graph), and the licence.
+   */
   const int8 = new TextEncoder().encode('the int8 graph of the encoder');
   const fp16 = new TextEncoder().encode('the fp16 graph of the encoder');
   const fp16Data = new TextEncoder().encode('the external data of the fp16 graph');
   const cpuGraph = { ...modelFile('encoder_int8.onnx', int8), device: 'cpu', graph: 'encoder' };
   const gpuGraph = { ...modelFile('encoder_fp16.onnx', fp16), device: 'gpu', graph: 'encoder', with: ['encoder_fp16.onnx_data'] };
-  const gpuData = modelFile('encoder_fp16.onnx_data', fp16Data);
+  const gpuData = { ...modelFile('encoder_fp16.onnx_data', fp16Data), device: 'gpu' };
   const encoderLicence = { ...modelFile('LICENSE', licenceText), role: 'licence' };
   const byDevice = (shell: Shell) => serving(shell, {
     [cpuGraph.urls[0]]: int8, [gpuGraph.urls[0]]: fp16, [gpuData.urls[0]]: fp16Data, [encoderLicence.urls[0]]: licenceText,
@@ -7167,7 +7170,7 @@ describe('the engine of the studio', () => {
     expect(fetched(card)).toEqual([gpuGraph.urls[0], gpuData.urls[0], encoderLicence.urls[0]]);
     expect(card.modelDisk.get(gpuData.path)).toEqual(Buffer.from(fp16Data));
     expect(card.modelDisk.has(cpuGraph.path)).toBe(false);
-    // For the processor: its graph and the licence, and not the data of the card's graph, though that names no device.
+    // For the processor: its graph and the licence, and neither the card's graph nor its data, which is the card's too.
     const processor = await shellHarness(undefined, { LOCALAPPDATA: localData });
     byDevice(processor);
     const unpinned = [{ ...gpuData, size: null, sha256: null }, cpuGraph, { ...gpuGraph, size: null, sha256: null }, encoderLicence];
@@ -7181,6 +7184,12 @@ describe('the engine of the studio', () => {
     await expect(downloadOf(processor, listingOf([{ ...gpuGraph, with: ['encoder.onnx_data'] }, encoderLicence]), 'gpu'))
       .rejects.toMatchObject({ reason: 'registry', file: 'encoder_fp16.onnx' });
     expect(fetched(processor)).toHaveLength(2);
+    // Data that goes with the card's graph and names no device is of both, as the engine judges the entry: fetched for the processor too.
+    const either = await shellHarness(undefined, { LOCALAPPDATA: localData });
+    byDevice(either);
+    const ofBoth = modelFile('encoder_fp16.onnx_data', fp16Data);
+    expect(await downloadOf(either, listingOf([cpuGraph, gpuGraph, ofBoth, encoderLicence]), 'cpu')).toEqual({ state: 'installed' });
+    expect(fetched(either)).toEqual([cpuGraph.urls[0], ofBoth.urls[0], encoderLicence.urls[0]]);
   });
 
   it('downloads for the device that the runtime wants where the page asks for none, or for no device that there is', async () => {

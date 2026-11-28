@@ -118,24 +118,12 @@ export function deviceInForce(runtime: AiRuntimeState): AiDevice {
 }
 
 /**
- * The files of an entry that a device takes, as the shell downloads them (`models.cjs`): each file of that device or of none, and
- * the files that go with it (`with`), and theirs; a file that another names in its `with` is taken with such a file only.
+ * The files of an entry that a device takes, as the shell downloads them (`models.cjs`) and the engine judges the entry for that
+ * device (video spec §8.1): each file of that device or of none. The files that go with one (`with`) are among them where they are
+ * of that device or of none, and are not where they are of the other.
  */
-export function filesOfDevice<T extends Pick<AiFile, 'name' | 'device' | 'with'>>(files: readonly T[], device: AiDevice): T[] {
-  const companions = new Set(files.flatMap(file => file.with ?? []));
-  const taken = new Set(files.filter(file => !companions.has(file.name) && (!file.device || file.device === device)).map(file => file.name));
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const file of files) {
-      if (!taken.has(file.name)) continue;
-      for (const name of file.with ?? []) {
-        if (taken.has(name)) continue;
-        taken.add(name);
-        grew = true;
-      }
-    }
-  }
-  return files.filter(file => taken.has(file.name));
+export function filesOfDevice<T extends Pick<AiFile, 'device'>>(files: readonly T[], device: AiDevice): T[] {
+  return files.filter(file => !file.device || file.device === device);
 }
 
 const DOWNLOAD_STATES: readonly ModelDownload['state'][] = ['running', 'done', 'failed', 'cancelled'];

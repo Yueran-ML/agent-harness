@@ -329,11 +329,14 @@ describe('the AI models panel, of the models of video', () => {
   ];
   /** The words of each job that a model is used for, in order. */
   const usedFor = (id: string) => [...within(rowOf(id)).getByTestId('ai-purpose').querySelectorAll('span')].map(span => span.textContent ?? '');
-  /** A model of speech whose encoder has a graph for the processor (100 MB) and one for the card (300 MB, with 200 MB of external data). */
+  /**
+   * A model of speech whose encoder has a graph for the processor (100 MB) and one for the card (300 MB, with 200 MB of external data,
+   * which is the card's too).
+   */
   const asr = (given: Partial<AiModelEntry> = {}, gpu: Partial<AiFile> = {}) => modelOf('qwen3_asr_06b', 'Qwen3-ASR 0.6B', [
     fileOf('qwen3_asr_06b', 'encoder_int8.onnx', { size: 100 * MIB, device: 'cpu', graph: 'encoder' }),
     fileOf('qwen3_asr_06b', 'encoder_fp16.onnx', { size: 300 * MIB, device: 'gpu', graph: 'encoder', with: ['encoder_fp16.onnx_data'], ...gpu }),
-    fileOf('qwen3_asr_06b', 'encoder_fp16.onnx_data', { size: 200 * MIB, ...gpu }),
+    fileOf('qwen3_asr_06b', 'encoder_fp16.onnx_data', { size: 200 * MIB, device: 'gpu', ...gpu }),
     fileOf('qwen3_asr_06b', 'LICENSE', { size: 1024, role: 'licence' }),
   ], { purpose: ['video:transcribe', 'video:subtitles'], licence: 'Apache-2.0', ...given });
   /** What `ai.models` answers of these models, of a runtime that wants `wanted` and has loaded `loaded`. */

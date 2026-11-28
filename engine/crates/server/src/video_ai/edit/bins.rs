@@ -4,32 +4,34 @@
 //! - **Smart bins** are the rules of `Project.ai.smart_bins`, each media tested by
 //!   `columbina_model::smart_bin::matches`; their members are worked out when they are asked
 //!   for (`smart_bins.members`, and `media.list {smart_bin}` through [`members_of`]), never
-//!   stored. A bin whose rules test a transcript is given the text of each media's transcript,
-//!   read from the pixel store and kept by its digest (an analysis is never another under its
-//!   digest), [`TEXTS_MOST`] bytes of text at most. The automatic collections that
-//!   `Project.ai.auto_bins` turns on are one per named person (`people:<id>`), one per category of
-//!   sound that some media holds (`sound:<category>`) and one per label of sound held
-//!   (`sound_label:<label>`, p. 415: "Each Category and Subcategory found … automatically creates
-//!   Smart Bins").
+//!   stored. A bin whose rules test a transcript is given the text of each media's transcript
+//!   (its words not struck out, its silences left out), read from the pixel store and kept by its
+//!   digest, which never names another text: [`TEXTS_MOST`] bytes of texts at most, all let go
+//!   once more would be kept. The automatic collections that `Project.ai.auto_bins` turns on
+//!   are one per named person (`people:<id>`, even of no media), one per category of sound that
+//!   some media holds (`sound:<category>`) and one per label of sound held (`sound_label:<label>`,
+//!   p. 415: "Each Category and Subcategory found … automatically creates Smart Bins").
 //! - **`classify_sound {media: [ids]}`** reads each media's sound at 16 kHz, the mean of its
-//!   channels, in the windows of `YAMNet` (0.975 s every 0.48 s, the last filled with silence).
-//!   A window below −60 dB of full scale (its RMS) is silent. Media is `silence` where at least
-//!   90 % of its windows are; else, of its other windows, `dialogue` where speech is the class
-//!   that `YAMNet` scores highest in at least 40 %, `music` where music is, else `effect`; media of
-//!   no window at all (no sound) is `uncategorized`. Its labels are the names of the classes of the
-//!   five highest mean scores of at least 0.1 over its windows that are not silent, highest
-//!   first. Without `YAMNet` only `silence` or `uncategorized` is told (`level/1`). A class set by
-//!   hand (`manual`, the pool's Sound column) is kept as it was given, and told as it is: Clear
-//!   Classification takes it away first. The classes are committed as `set_media_ai {sound}` of
-//!   each media whose class changed, one step.
+//!   channels, in the windows of `YAMNet` (0.975 s every 0.48 s, a last one of what no window
+//!   held, filled with silence). A window whose RMS is below −60 dB of full scale is silent, and
+//!   is never given to the model. Media is `silence` where at least 90 % of its windows are
+//!   silent; else, of its other windows, `dialogue` where speech is the class that `YAMNet`
+//!   scores highest in at least 40 %, else `music` where music is, else `effect`; media of no
+//!   window (no sound) is `uncategorized`. Its labels, of dialogue, music and effect only, are the
+//!   names of the classes of the five highest mean scores of at least 0.1 over its windows that
+//!   are not silent, highest first. Without `YAMNet` only `silence` or `uncategorized` is told
+//!   (`level/1`). A class set by hand (`manual`, the pool's Sound column) is kept as it was
+//!   given: Clear Classification takes it away first. The classes are committed as
+//!   `set_media_ai {sound}` of each media whose class changed, one step, once each media is
+//!   still the file and of the class that the job read.
 //! - **`beats {media}`** reads the sound at 22 050 Hz, the mean of its channels, and finds its
-//!   beats by Beat This where it is installed (its spectrogram, its logits and their peaks, in
-//!   parts of ten minutes that share twenty seconds, so that a long recording is never held whole;
-//!   the beats shared are those of the part whose middle is nearer), else by the DSP of
-//!   `columbina_ai::sound::beats` (no downbeats). The tempo is 60 over the median interval, each
-//!   measured over eight beats; the meter the median count of beats in a bar where it is 3 or 4.
-//!   The `Beats` analysis is put in the pixel store and committed as `set_media_ai {beats}`, one
-//!   step; `media.beats {media}` answers it.
+//!   beats by Beat This where it is installed (its spectrogram, logits and peaks, in parts of ten
+//!   minutes that share twenty seconds, so that a long recording is never held whole:
+//!   `columbina_ai::sound::beats::parts`), else by the DSP of `columbina_ai::sound::beats`,
+//!   which tells no downbeats. The tempo is 60 over the median interval, each measured over eight
+//!   beats; the meter the median count of beats from one downbeat to the next where it is 3 or
+//!   4, else 0. The `Beats` analysis is put in the pixel store and committed as
+//!   `set_media_ai {beats}`, one step; `media.beats {media}` answers it.
 //!
 //! Neither job is ever the engine's own, and neither makes a series: their results are the
 //! project's own (§7.6, §6.3).
@@ -42,10 +44,10 @@ use columbina_infer::audio::mel;
 use columbina_infer::models::sound::{beat_this, yamnet};
 use columbina_infer::models::Run;
 use columbina_infer::{Cancel, InferError, Input, Runtime};
-use columbina_model::beats::{Beats, BeatsRef};
+use columbina_model::beats::{Beats, BeatsRef, BEATS_VERSION, LEAST_BPM, MOST_BPM};
 use columbina_model::project::{Id, Media, Project};
 use columbina_model::smart_bin::{self, RuleField, SmartBin};
-use columbina_model::sound_class::{SoundCategory, SoundClass};
+use columbina_model::sound_class::{SoundCategory, SoundClass, LONGEST_LABEL, MANUAL, MOST_LABELS};
 use columbina_model::transcript::Transcript;
 use columbina_pixels::{Digest, Store};
 use serde::Deserialize;
@@ -81,22 +83,14 @@ const BY_LEVEL: &str = "level/1";
 const BY_BEAT_THIS: &str = "beat_this/1";
 const BY_DSP: &str = "dsp/1";
 
-/// The model of a class set by hand.
-const MANUAL: &str = "manual";
-
 /// The rate that the class of sound is told at (`YAMNet`'s).
 const CLASS_RATE: u32 = 16_000;
 
 /// A window whose RMS is below this share of full scale (−60 dB) is silent.
 const SILENT_RMS: f32 = 0.001;
 
-/// The most labels of a class, and the least mean score of one.
-const LABELS_MOST: usize = 5;
+/// The least mean score of a label.
 const LABEL_LEAST: f64 = 0.1;
-
-/// The tempi that `BeatsRef.bpm` holds.
-const BPM_LEAST: f64 = 20.0;
-const BPM_MOST: f64 = 300.0;
 
 /// The sound read at a time (30 s).
 const BLOCK_US: i64 = 30_000_000;
@@ -108,9 +102,10 @@ const SHARED_US: i64 = 20_000_000;
 /// The most bytes of the texts of transcripts kept for the smart bins.
 const TEXTS_MOST: usize = 64 << 20;
 
-/// The stages of the jobs: reading the sound, running the model, writing the result.
-const SOUND: &str = "sound";
-const MODEL: &str = "model";
+/// The stages of the jobs, as the page has words for them: reading the sound, running the model,
+/// writing the result.
+const READING: &str = "reading_sound";
+const RUNNING: &str = "running_model";
 const WRITING: &str = "writing";
 
 /// The categories of sound, in the order that their collections are told.
@@ -123,7 +118,7 @@ const CATEGORIES: [SoundCategory; 5] = [
 ];
 
 /// What a job of this file is asked: its fields as `video.job` gives them, its kind among them.
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Asked {
     ClassifySound { media: Vec<Id> },
@@ -193,12 +188,12 @@ pub fn run_beats(
     let Some(bpm) = pulse::tempo(&seconds) else {
         return Err(no_beats(&media, "none were found in its sound"));
     };
-    (context.progress)(progress(WRITING, 0.95));
+    (context.progress)(progress(WRITING, 0.0));
     let analysis = Beats {
-        version: 1,
+        version: BEATS_VERSION,
         kind: "beats".to_owned(),
         media: found.identity.digest.clone(),
-        beats_us: seconds.iter().map(|second| micros(*second)).collect(),
+        beats_us: seconds.iter().map(|time| micros(*time)).collect(),
         downbeats: downbeats
             .iter()
             .filter_map(|beat| u32::try_from(*beat).ok())
@@ -206,10 +201,11 @@ pub fn run_beats(
     };
     let beats = BeatsRef {
         digest: stored(&context.parts.pixels, &analysis)?,
-        bpm: bpm.clamp(BPM_LEAST, BPM_MOST),
+        bpm: bpm.clamp(LEAST_BPM, MOST_BPM),
         meter: pulse::meter(&downbeats),
         model: model.to_owned(),
     };
+    (context.progress)(progress(WRITING, 1.0));
     let result = json!({"bpm": beats.bpm, "meter": beats.meter, "beats": seconds.len()});
     let change = json!({"op": "set_media_ai", "id": found.id, "beats": beats});
     let (id, identity) = (found.id.clone(), found.identity.digest.clone());
@@ -228,18 +224,9 @@ pub fn run_beats(
 
 /// The lane of a job of this file: the processor's, where `YAMNet`, Beat This (models of the
 /// processor only, §8.2) and the DSP run.
+#[must_use]
 pub fn lane(_parts: &VideoParts, _params: &Value) -> Lane {
     Lane::Cpu
-}
-
-/// The jobs of this file that the project asks for by itself: none, as classes and beats are made
-/// only when they are asked for (§7.6).
-#[allow(
-    dead_code,
-    reason = "every file of kinds has it (§7.9); the fill asks it of the kinds that it fills"
-)]
-pub fn wanted(_project: &Project) -> Vec<Value> {
-    Vec::new()
 }
 
 /// The series that a job of this file makes: none, its results being the project's own.
@@ -247,7 +234,6 @@ pub fn wanted(_project: &Project) -> Vec<Value> {
 /// # Errors
 /// Never: the signature is that of every file of kinds (§7.9).
 #[allow(
-    dead_code,
     clippy::unnecessary_wraps,
     reason = "the signature of every file of kinds (§7.9), which video.series asks by the kind"
 )]
@@ -260,10 +246,6 @@ pub fn series_ids(
 }
 
 /// Whether `method` is one of this file's: `smart_bins.members` and `media.beats`.
-#[allow(
-    dead_code,
-    reason = "every file of methods has it (§7.9), which the routing of video_ai may ask"
-)]
 pub fn is_method(method: &str) -> bool {
     matches!(method, "smart_bins.members" | "media.beats")
 }
@@ -290,7 +272,11 @@ pub async fn call(
             rpc::no_params(method, params)?;
             let project = crate::session::snapshot(engine).await;
             let pixels = Arc::clone(engine.pixels());
-            blocking(move || Ok(members(&project, &texts_of(&project, &pixels)))).await?
+            blocking(move || {
+                let texts = texts_of(&project, &pixels, &project.ai.smart_bins);
+                Ok(members(&project, &texts))
+            })
+            .await?
         }
         "media.beats" => {
             let asked: Of = rpc::params(method, r#"{"media": "m1"}"#, params)?;
@@ -299,7 +285,10 @@ pub async fn call(
             blocking(move || beats_of(&project, &pixels, &asked.media)).await?
         }
         _ => {
-            let fault = Fault::new(rpc::METHOD_NOT_FOUND, format!("no method {method}"));
+            let fault = Fault::new(
+                rpc::METHOD_NOT_FOUND,
+                format!("there is no method {method}"),
+            );
             return Err(fault.into());
         }
     };
@@ -313,15 +302,15 @@ pub async fn call(
 /// `media.list {smart_bin}` lists (`session/overview.rs`), worked out on a thread of its own.
 ///
 /// # Errors
-/// There is no such smart bin or collection in the project (`-32602`, `missing`).
+/// There is no such smart bin in the project, nor such an automatic collection now (`-32602`,
+/// `missing`).
 pub(crate) async fn members_of(
     project: Arc<Project>,
     pixels: Arc<Store>,
     id: String,
 ) -> Result<BTreeSet<String>, Fault> {
     blocking(move || {
-        let texts = texts_of(&project, &pixels);
-        collection(&project, &texts, &id).ok_or_else(|| {
+        collection(&project, &pixels, &id).ok_or_else(|| {
             Fault::params(format!(
                 "there is no smart bin or collection {id} in the project"
             ))
@@ -446,15 +435,12 @@ fn automatic(project: &Project) -> Vec<Collection<'_>> {
 }
 
 /// The ids of the media of the smart bin, or else of the automatic collection, `id`; none where
-/// the project has neither.
-fn collection(project: &Project, texts: &Texts, id: &str) -> Option<BTreeSet<String>> {
+/// the project has neither. Only the transcripts that the bin tests are read.
+fn collection(project: &Project, pixels: &Store, id: &str) -> Option<BTreeSet<String>> {
     if let Some(bin) = project.ai.smart_bins.iter().find(|bin| bin.id == id) {
-        return Some(
-            of_bin(project, bin, texts)
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        );
+        let texts = texts_of(project, pixels, std::slice::from_ref(bin));
+        let media = of_bin(project, bin, &texts);
+        return Some(media.into_iter().map(str::to_owned).collect());
     }
     automatic(project)
         .into_iter()
@@ -484,13 +470,12 @@ fn category_name(category: SoundCategory) -> &'static str {
     }
 }
 
-/// The texts of the transcripts of the media of the project, by their digests, where a smart bin
-/// tests a transcript; none where none does (nothing is read then).
-fn texts_of(project: &Project, pixels: &Store) -> Texts {
+/// The texts of the transcripts of the media of the project, by their digests, where one of
+/// `bins` tests a transcript; none where none does (nothing is read then). A transcript that
+/// cannot be read gives no text: a rule of it fails.
+fn texts_of(project: &Project, pixels: &Store, bins: &[SmartBin]) -> Texts {
     let mut texts = Texts::new();
-    let wanted = project
-        .ai
-        .smart_bins
+    let wanted = bins
         .iter()
         .flat_map(|bin| &bin.rules)
         .any(|rule| rule.field == RuleField::Transcript);
@@ -531,8 +516,9 @@ impl Kept {
     }
 }
 
-/// The text of the transcript `digest` as a smart bin tests it (its words not deleted, its
-/// silences left out), kept once it is read; none where it cannot be read.
+/// The text of the transcript `digest` as a smart bin tests it (its words not struck out, its
+/// silences left out), kept once it is read; none where it cannot be read. What is kept is of
+/// every engine of the process: a digest names one transcript wherever it is.
 fn transcript_text(pixels: &Store, digest: &str) -> Option<Arc<str>> {
     static KEPT: OnceLock<Mutex<Kept>> = OnceLock::new();
     let kept = KEPT.get_or_init(Mutex::default);
@@ -570,10 +556,10 @@ fn beats_of(project: &Project, pixels: &Store, id: &str) -> Result<Value, Fault>
                 .with_data(json!({"reason": "missing", "media": id}))
         })?;
     let Some(found) = &media.ai.beats else {
-        return Err(Fault::params(format!(
-            "media {id} has no beats: the job beats finds them"
-        ))
-        .with_data(json!({"reason": "no_beats", "media": id})));
+        return Err(
+            Fault::params(format!("media {id} has no beats: the job beats finds them"))
+                .with_data(json!({"reason": "no_beats", "media": id})),
+        );
     };
     let analysis = read_beats(pixels, &found.digest)?;
     Ok(json!({
@@ -587,7 +573,8 @@ fn beats_of(project: &Project, pixels: &Store, id: &str) -> Result<Value, Fault>
 /// The `Beats` analysis of `digest`.
 ///
 /// # Errors
-/// It is not in the pixel store, or it is not an analysis of beats of this version (`-32002`).
+/// It is not in the pixel store, or it is not an analysis of beats of this version (`-32002`,
+/// `beats`).
 fn read_beats(pixels: &Store, digest: &str) -> Result<Beats, Fault> {
     let unreadable = |why: String| {
         Fault::new(
@@ -600,13 +587,7 @@ fn read_beats(pixels: &Store, digest: &str) -> Result<Beats, Fault> {
     let bytes = pixels
         .analysis(&parsed)
         .map_err(|error| unreadable(error.to_string()))?;
-    let beats: Beats =
-        serde_json::from_slice(&bytes).map_err(|error| unreadable(error.to_string()))?;
-    if beats.version != 1 || beats.kind != "beats" {
-        let what = format!("it is of version {} and kind {}", beats.version, beats.kind);
-        return Err(unreadable(what));
-    }
-    Ok(beats)
+    Beats::from_bytes(&bytes).map_err(unreadable)
 }
 
 // ---- The classes of sound ----
@@ -720,24 +701,22 @@ fn classify(
         let cancel = context.cancel.clone();
         let run = move |inputs: Vec<Input>| ai.run(YAMNET, YAMNET_FILE, inputs, &cancel);
         let model: Option<Run<'_>> = classifier.names.is_some().then_some(&run as Run<'_>);
-        let stage = if model.is_some() { MODEL } else { SOUND };
+        let stage = if model.is_some() { RUNNING } else { READING };
         let mut windows = Windows::default();
         while let Some(block) = heard.block()? {
             if context.cancelled() {
                 return Err(cancelled());
             }
-            let cancel = &context.cancel;
-            windows.push(&block, &mut |window| tally.window(window, model, cancel))?;
+            tally.take(&mut windows, &block, model, &context.cancel)?;
             (context.progress)(progress(stage, share_of(at, of, heard.share())));
         }
-        let cancel = &context.cancel;
-        windows.finish(&mut |window| tally.window(window, model, cancel))?;
+        tally.finish(&mut windows, model, &context.cancel)?;
     }
     Ok(tally.class(classifier.names(), classifier.model()))
 }
 
-/// The share of a job of `of` media done at a share `within` of its `at`th.
-#[allow(clippy::cast_precision_loss, reason = "counts of media")]
+/// The share of a job of `of` items done at a share `within` of its `at`th.
+#[allow(clippy::cast_precision_loss, reason = "counts of media and of parts")]
 fn share_of(at: usize, of: usize, within: f64) -> f64 {
     (at as f64 + within) / of.max(1) as f64
 }
@@ -756,7 +735,34 @@ struct Tally {
 }
 
 impl Tally {
-    /// A window, silent, scored by `model` where there is one, or else only counted.
+    /// The windows that `block` of the sound completes, each taken in ([`Tally::window`]).
+    ///
+    /// # Errors
+    /// `YAMNet` failed (`model`), or the job was cancelled.
+    fn take(
+        &mut self,
+        windows: &mut Windows,
+        block: &[f32],
+        model: Option<Run<'_>>,
+        cancel: &Cancel,
+    ) -> Result<(), JobFailure> {
+        windows.push(block, &mut |window| self.window(window, model, cancel))
+    }
+
+    /// The last window of the sound, of what no window held, where there is some.
+    ///
+    /// # Errors
+    /// `YAMNet` failed (`model`), or the job was cancelled.
+    fn finish(
+        &mut self,
+        windows: &mut Windows,
+        model: Option<Run<'_>>,
+        cancel: &Cancel,
+    ) -> Result<(), JobFailure> {
+        windows.finish(&mut |window| self.window(window, model, cancel))
+    }
+
+    /// A window: silent, or else scored by `model` where there is one, or else only counted.
     ///
     /// # Errors
     /// `YAMNet` failed (`model`), or the job was cancelled.
@@ -776,12 +782,13 @@ impl Tally {
         };
         let mut samples = window.to_vec();
         samples.resize(yamnet::WINDOW, 0.0);
-        let scores = yamnet::scores(&samples, run, cancel).map_err(|error| failure(YAMNET, &error))?;
-        let Some(first) = scores.into_iter().next() else {
+        let scores =
+            yamnet::scores(&samples, run, cancel).map_err(|error| failure(YAMNET, &error))?;
+        let Some(first) = scores.first() else {
             let error = InferError::Run("YAMNet gave no scores of a window".to_owned());
             return Err(failure(YAMNET, &error));
         };
-        self.heard(&first);
+        self.heard(first);
         Ok(())
     }
 
@@ -837,9 +844,10 @@ impl Tally {
         }
     }
 
-    /// The names of the classes of the [`LABELS_MOST`] highest mean scores of at least
+    /// The names of the classes of the [`MOST_LABELS`] highest mean scores of at least
     /// [`LABEL_LEAST`] over the windows scored, highest first (the class of the lower number
-    /// first of two alike).
+    /// first of two alike): each once, and only a name that a label may be (1 to
+    /// [`LONGEST_LABEL`] characters).
     #[allow(clippy::cast_precision_loss, reason = "a count of windows")]
     fn labels(&self, names: &[String]) -> Vec<String> {
         if self.heard == 0 {
@@ -854,11 +862,20 @@ impl Tally {
             .filter(|(_, mean)| *mean >= LABEL_LEAST)
             .collect();
         means.sort_by(|one, other| other.1.total_cmp(&one.1).then(one.0.cmp(&other.0)));
-        means
-            .into_iter()
-            .filter_map(|(class, _)| names.get(class).cloned())
-            .take(LABELS_MOST)
-            .collect()
+        let mut labels: Vec<String> = Vec::with_capacity(MOST_LABELS);
+        for (class, _) in means {
+            let Some(name) = names.get(class) else {
+                continue;
+            };
+            let length = name.chars().count();
+            if (1..=LONGEST_LABEL).contains(&length) && !labels.contains(name) {
+                labels.push(name.clone());
+            }
+            if labels.len() == MOST_LABELS {
+                break;
+            }
+        }
+        labels
     }
 
     /// The class that the windows tell: its labels only of a category of sound that is heard
@@ -897,8 +914,8 @@ fn rms(samples: &[f32]) -> f32 {
 }
 
 /// The windows of `YAMNet` over sound given a block at a time: [`yamnet::WINDOW`] samples every
-/// [`yamnet::HOP`], and a last one of what is left that no window held (shorter: the model is
-/// given it filled with silence).
+/// [`yamnet::HOP`], as `yamnet::windows` counts them, and a last one of what is left that no
+/// window held (shorter: the model is given it filled with silence).
 #[derive(Default)]
 struct Windows {
     /// The samples from the start of the next window.
@@ -962,18 +979,17 @@ fn by_dsp(context: &mut VideoJobContext<'_>, heard: &mut Heard) -> Result<Vec<f6
             return Err(cancelled());
         }
         envelope.push(&block);
-        (context.progress)(progress(SOUND, 0.9 * heard.share()));
+        (context.progress)(progress(READING, heard.share()));
     }
-    (context.progress)(progress(MODEL, 0.9));
     Ok(pulse::track(&envelope.finish()))
 }
 
-/// The beats of the sound by Beat This, in seconds, and its downbeats (indices of the beats).
+/// The beats of the sound by Beat This, in seconds, and its downbeats (indices of the beats),
+/// a part of the sound at a time.
 ///
 /// # Errors
 /// The filter bank cannot be read or Beat This failed (`model`), the sound cannot be read
 /// (`failed`), or the job was cancelled.
-#[allow(clippy::cast_precision_loss, reason = "counts of parts")]
 fn by_model(
     context: &mut VideoJobContext<'_>,
     heard: &mut Heard,
@@ -982,16 +998,17 @@ fn by_model(
     let ai = Arc::clone(&context.parts.ai);
     let cancel = context.cancel.clone();
     let run = move |inputs: Vec<Input>| ai.run(BEAT_THIS, BEAT_THIS_FILE, inputs, &cancel);
-    let parts = parts_of(heard.end_us);
-    let mut merged = Merged::default();
-    for (at, part) in parts.iter().enumerate() {
+    let cut = pulse::parts(heard.end_us, PART_US, SHARED_US);
+    let mut merged = pulse::Merged::default();
+    for (at, part) in cut.iter().enumerate() {
         if context.cancelled() {
             return Err(cancelled());
         }
-        (context.progress)(progress(SOUND, 0.9 * at as f64 / parts.len() as f64));
+        (context.progress)(progress(READING, share_of(at, cut.len(), 0.0)));
         let samples = heard.range(part.read[0], part.read[1])?;
         let (spect, frames) = mel::beat_this(&samples, &filters);
-        (context.progress)(progress(MODEL, 0.9 * (at as f64 + 0.5) / parts.len() as f64));
+        drop(samples);
+        (context.progress)(progress(RUNNING, share_of(at, cut.len(), 0.5)));
         let (beat, downbeat) = beat_this::logits(&spect, frames, &run, &context.cancel)
             .map_err(|error| failure(BEAT_THIS, &error))?;
         let (seconds, downbeats) = beat_this::peaks(&beat, &downbeat);
@@ -1023,75 +1040,6 @@ fn filter_bank(runtime: &Runtime) -> Result<Vec<f32>, JobFailure> {
         .collect())
 }
 
-/// A part of a sound that Beat This is run on: what of it is read, and what of it is its own (its
-/// beats kept), in microseconds of media time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Part {
-    read: [i64; 2],
-    own: [i64; 2],
-}
-
-/// The parts of a sound of `duration_us`: [`PART_US`] each, and what of the next is within
-/// [`SHARED_US`]; each owns what lies nearer its middle than the next one's, the first from the
-/// start and the last to the end (a part whose own would be nothing but silence after the end is
-/// not made).
-fn parts_of(duration_us: i64) -> Vec<Part> {
-    let mut parts = Vec::new();
-    let mut start = 0;
-    while start < duration_us {
-        let next = start + PART_US;
-        let last = next + SHARED_US / 2 >= duration_us;
-        let first = if start == 0 { 0 } else { start + SHARED_US / 2 };
-        parts.push(Part {
-            read: [
-                start,
-                if last {
-                    duration_us
-                } else {
-                    next + SHARED_US
-                },
-            ],
-            own: [first, if last { i64::MAX } else { next + SHARED_US / 2 }],
-        });
-        if last {
-            break;
-        }
-        start = next;
-    }
-    parts
-}
-
-/// The beats of the parts, each kept once, in order, and their downbeats.
-#[derive(Debug, Default, PartialEq)]
-struct Merged {
-    seconds: Vec<f64>,
-    downbeats: Vec<usize>,
-}
-
-impl Merged {
-    /// The beats of `part` (`seconds` from the start of what it reads, `downbeats` indices among
-    /// them) that lie in what it owns, after those kept.
-    #[allow(clippy::cast_precision_loss, reason = "microseconds of media within 2^53")]
-    fn add(&mut self, part: &Part, seconds: &[f64], downbeats: &[usize]) {
-        let start = part.read[0] as f64 / 1e6;
-        let own = part.own[0] as f64 / 1e6..part.own[1] as f64 / 1e6;
-        let mut kept = vec![None; seconds.len()];
-        for (at, second) in seconds.iter().enumerate() {
-            let time = start + second;
-            let after = self.seconds.last().is_none_or(|last| time > *last);
-            if own.contains(&time) && after {
-                kept[at] = Some(self.seconds.len());
-                self.seconds.push(time);
-            }
-        }
-        self.downbeats.extend(
-            downbeats
-                .iter()
-                .filter_map(|beat| kept.get(*beat).copied().flatten()),
-        );
-    }
-}
-
 /// Seconds as whole microseconds.
 #[allow(
     clippy::cast_possible_truncation,
@@ -1104,13 +1052,10 @@ fn micros(seconds: f64) -> i64 {
 /// The analysis `beats` put in the pixel store: its digest.
 ///
 /// # Errors
-/// It cannot be written or stored (`failed`).
+/// It cannot be stored (`failed`).
 fn stored(pixels: &Store, beats: &Beats) -> Result<String, JobFailure> {
-    let bytes = serde_json::to_vec(beats).map_err(|error| {
-        JobFailure::new("failed", format!("the beats cannot be written: {error}"))
-    })?;
     pixels
-        .put_analysis(&bytes)
+        .put_analysis(&beats.to_bytes())
         .map(|digest| digest.hex())
         .map_err(|error| JobFailure::new("failed", format!("the beats cannot be stored: {error}")))
 }
@@ -1178,7 +1123,10 @@ impl Heard {
     }
 
     /// How much of the sound the blocks read so far hold.
-    #[allow(clippy::cast_precision_loss, reason = "microseconds of media within 2^53")]
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "microseconds of media within 2^53"
+    )]
     fn share(&self) -> f64 {
         if self.end_us > 0 {
             self.at_us as f64 / self.end_us as f64
@@ -1196,7 +1144,7 @@ fn mono(interleaved: &[f32], channels: usize) -> Vec<f32> {
     }
     let share = 1.0 / channels as f32;
     interleaved
-        .chunks(channels)
+        .chunks_exact(channels)
         .map(|frame| frame.iter().sum::<f32>() * share)
         .collect()
 }
@@ -1253,7 +1201,7 @@ fn media_of<'a>(project: &'a Project, id: &str) -> Result<&'a Media, JobFailure>
         })
 }
 
-/// What a job tells of how far it has come.
+/// What a job tells of how far it has come within `stage`.
 fn progress(stage: &'static str, share: f64) -> Progress {
     Progress {
         stage,
@@ -1307,10 +1255,12 @@ fn from_fault(fault: Fault) -> JobFailure {
 
 #[cfg(test)]
 mod tests {
-    //! Bounds of these tests: none is guessed (the classes, the members and the parts are
-    //! counted exactly).
+    //! Bounds of these tests: none is guessed (the classes, the members and the windows are
+    //! counted exactly). The rules of smart bins are tested in the model's own tests
+    //! (`model/tests/smart_bins.rs`); the parts of Beat This and the DSP in
+    //! `columbina_ai::sound::beats`.
 
-    use columbina_model::time::Time;
+    use columbina_infer::{Output, OutputData};
     use columbina_model::Shared;
 
     use super::*;
@@ -1321,55 +1271,39 @@ mod tests {
             .unwrap()
     }
 
-    /// A smart bin of `rules` (each a field, a test and a value).
+    /// A smart bin of `rules` (each a field, a test and a value), of Match All where `all`.
     fn bin(id: &str, all: bool, rules: &[[&str; 3]]) -> SmartBin {
         let rules: Vec<Value> = rules
             .iter()
             .map(|[field, test, value]| json!({"field": field, "test": test, "value": value}))
             .collect();
-        serde_json::from_value(json!({"id": id, "name": format!("Bin {id}"), "all": all, "rules": rules}))
-            .unwrap()
+        let bin = json!({"id": id, "name": format!("Bin {id}"), "all": all, "rules": rules});
+        serde_json::from_value(bin).unwrap()
     }
 
-    /// Three media: a talk (`m1`, of a picture of 1920 × 1080 at 25 frames a second and of sound,
-    /// ten seconds, camera A, take 3, with Ada in it, its sound dialogue), a song (`m2`, sound
-    /// alone, three minutes, its sound music) and a photo (`m3`, a still of 4000 × 3000 turned a
-    /// quarter, of no sound and no class); the people Ada and one not named.
+    /// Three media: a talk (`m1`, the sample's, with Ada in it, its sound dialogue labelled
+    /// speech in a small room), a song (`m2`, sound alone, its sound music labelled music and
+    /// guitar) and a photo (`m3`, a still of no sound and no class); the people Ada and one not
+    /// named.
     fn project() -> Project {
         let mut project = Project::sample();
         let talk = (*project.media[0]).clone();
         let mut song = talk.clone();
         song.id = "m2".to_owned();
         song.name = "song.wav".to_owned();
-        song.path = "C:/media/song.wav".to_owned();
         song.facts.video = None;
-        song.facts.duration = Time {
-            ticks: 180 * 48_000,
-            scale: 48_000,
-        };
-        if let Some(audio) = song.facts.audio.as_mut() {
-            audio.codec = "pcm_s16le".to_owned();
-        }
         let mut photo = talk;
         photo.id = "m3".to_owned();
         photo.name = "photo.png".to_owned();
-        photo.path = "C:/media/photo.png".to_owned();
         photo.facts.audio = None;
         if let Some(video) = photo.facts.video.as_mut() {
             video.still = true;
-            video.codec = "png".to_owned();
-            video.width = 4000;
-            video.height = 3000;
-            video.rotation = 90;
         }
         project.media.push(Shared::new(song));
         project.media.push(Shared::new(photo));
         project.ai.people =
-            serde_json::from_value(json!([{"id": "pe-1", "name": "Ada"}, {"id": "pe-2"}]))
-                .unwrap();
+            serde_json::from_value(json!([{"id": "pe-1", "name": "Ada"}, {"id": "pe-2"}])).unwrap();
         let talk = Shared::make_mut(&mut project.media[0]);
-        talk.slate.camera = Some("A".to_owned());
-        talk.slate.take = Some("3".to_owned());
         talk.ai.people = vec!["pe-1".to_owned()];
         talk.ai.sound = Some(class(
             "dialogue",
@@ -1381,110 +1315,16 @@ mod tests {
         project
     }
 
-    /// Whether each of the three media matches a bin of the one rule `rule`, without transcripts.
-    fn matched(project: &Project, rule: [&str; 3]) -> [bool; 3] {
-        let one = bin("f1", true, &[rule]);
-        let of = |at: usize| smart_bin::matches(project, &one, &project.media[at], None);
-        [of(0), of(1), of(2)]
-    }
-
-    #[test]
-    fn every_field_and_test_of_a_rule_reads_what_the_project_holds_of_media() {
-        let project = project();
-        let table: Vec<([&str; 3], [bool; 3])> = vec![
-            (["name", "contains", "song"], [false, true, false]),
-            (["name", "is", "TALK.MP4"], [true, false, false]),
-            (["name", "starts_with", "pho"], [false, false, true]),
-            (["name", "excludes", ".png"], [true, true, false]),
-            (["name", "is_not", "song.wav"], [true, false, true]),
-            (["camera", "is", "a"], [true, false, false]),
-            (["camera", "is", ""], [false, true, true]),
-            (["angle", "starts_with", ""], [true, true, true]),
-            (["scene", "contains", "1"], [false, false, false]),
-            (["shot", "is_not", "2"], [true, true, true]),
-            (["take", "above", "2"], [true, false, false]),
-            (["take", "below", "3"], [false, false, false]),
-            (["people", "is", "ada"], [true, false, false]),
-            (["people", "is_not", "Ada"], [false, true, true]),
-            (["sound_category", "is", "Dialogue"], [true, false, false]),
-            (["sound_category", "is", ""], [false, false, true]),
-            (["sound_label", "contains", "guitar"], [false, true, false]),
-            (["sound_label", "is", "inside, small room"], [true, false, false]),
-            (["codec", "is", "aac"], [true, false, false]),
-            (["codec", "starts_with", "pcm"], [false, true, false]),
-            (["rate", "is", "25"], [true, false, false]),
-            (["rate", "is_not", "25"], [false, false, false]),
-            (["rate", "above", "24"], [true, false, false]),
-            (["duration", "above", "60"], [false, true, false]),
-            (["duration", "is", "10"], [true, false, true]),
-            (["duration", "below", "10.5"], [true, false, true]),
-            (["width", "is", "3000"], [false, false, true]),
-            (["height", "above", "1000"], [true, false, true]),
-            (["width", "contains", "19"], [true, false, false]),
-            (["width", "excludes", "19"], [false, false, true]),
-            (["kind", "is", "still"], [false, false, true]),
-            (["kind", "is_not", "video"], [false, true, true]),
-            (["kind", "above", "1"], [false, false, false]),
-        ];
-        for (rule, expected) in table {
-            assert_eq!(matched(&project, rule), expected, "{rule:?}");
-        }
-    }
-
-    #[test]
-    fn a_rate_is_the_value_within_a_two_hundredth_of_a_frame_a_second() {
-        let mut project = project();
-        if let Some(video) = Shared::make_mut(&mut project.media[0]).facts.video.as_mut() {
-            video.rate = columbina_model::Rate {
-                num: 24_000,
-                den: 1001,
-            };
-        }
-        assert_eq!(matched(&project, ["rate", "is", "23.98"]), [true, false, false]);
-        assert_eq!(matched(&project, ["rate", "is", "23.976"]), [true, false, false]);
-        assert_eq!(matched(&project, ["rate", "is", "24"]), [false, false, false]);
-        assert_eq!(matched(&project, ["rate", "starts_with", "23.9"]), [true, false, false]);
-        assert_eq!(matched(&project, ["rate", "is", "fast"]), [false, false, false]);
-    }
-
-    #[test]
-    fn a_rule_of_a_transcript_fails_without_one_and_tests_its_text_with_one() {
-        let project = project();
-        let talk = &project.media[0];
-        let has = bin("f1", true, &[["transcript", "contains", "hello"]]);
-        let lacks = bin("f2", true, &[["transcript", "excludes", "bye"]]);
-        assert!(!smart_bin::matches(&project, &has, talk, None));
-        assert!(!smart_bin::matches(&project, &lacks, talk, None));
-        assert!(smart_bin::matches(&project, &has, talk, Some("Hello world.")));
-        assert!(smart_bin::matches(&project, &lacks, talk, Some("Hello world.")));
-        assert!(!smart_bin::matches(&project, &has, talk, Some("Bye now.")));
-    }
-
-    #[test]
-    fn match_all_needs_every_rule_and_match_any_one_of_them() {
-        let project = project();
-        let rules = [["kind", "is", "audio"], ["sound_category", "is", "music"]];
-        let all = bin("f1", true, &rules);
-        let any = bin("f2", false, &[["kind", "is", "still"], ["sound_category", "is", "dialogue"]]);
-        let of = |bin: &SmartBin| -> Vec<bool> {
-            project
-                .media
-                .iter()
-                .map(|media| smart_bin::matches(&project, bin, media, None))
-                .collect()
-        };
-        assert_eq!(of(&all), [false, true, false]);
-        assert_eq!(of(&any), [true, false, true]);
-        let all_of_kinds = bin("f3", true, &[["kind", "is", "audio"], ["kind", "is", "still"]]);
-        assert_eq!(of(&all_of_kinds), [false, false, false]);
-    }
-
     #[test]
     fn the_members_of_the_smart_bins_and_of_the_automatic_collections_are_told() {
         let mut project = project();
         project.ai.smart_bins = vec![
             bin("f1", true, &[["sound_category", "is", "dialogue"]]),
-            bin("f2", false, &[["kind", "is", "still"], ["name", "contains", "song"]]),
+            bin(
+                "f2",
+                false,
+                &[["kind", "is", "still"], ["name", "contains", "song"]],
+            ),
         ];
         project.ai.auto_bins =
             serde_json::from_value(json!({"people": true, "sound": true})).unwrap();
@@ -1537,6 +1377,11 @@ mod tests {
         project.ai.auto_bins = serde_json::from_value(json!({"people": true})).unwrap();
         let ids: Vec<String> = automatic(&project).into_iter().map(|one| one.id).collect();
         assert_eq!(ids, ["people:pe-1"]);
+        // A named person seen in no media has a collection of no media; one not named has none.
+        Shared::make_mut(&mut project.media[0]).ai.people = Vec::new();
+        let found = automatic(&project);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].media, [] as [&str; 0]);
     }
 
     #[test]
@@ -1544,20 +1389,20 @@ mod tests {
         let mut project = project();
         project.ai.smart_bins = vec![bin("f1", true, &[["kind", "is_not", "audio"]])];
         project.ai.auto_bins = serde_json::from_value(json!({"sound": true})).unwrap();
-        let texts = Texts::new();
+        let pixels = Store::in_memory();
         let ids = |found: Option<BTreeSet<String>>| -> Option<Vec<String>> {
             found.map(|set| set.into_iter().collect())
         };
         assert_eq!(
-            ids(collection(&project, &texts, "f1")),
+            ids(collection(&project, &pixels, "f1")),
             Some(vec!["m1".to_owned(), "m3".to_owned()])
         );
         assert_eq!(
-            ids(collection(&project, &texts, "sound_label:Guitar")),
+            ids(collection(&project, &pixels, "sound_label:Guitar")),
             Some(vec!["m2".to_owned()])
         );
-        assert_eq!(collection(&project, &texts, "people:pe-1"), None);
-        assert_eq!(collection(&project, &texts, "f9"), None);
+        assert_eq!(collection(&project, &pixels, "people:pe-1"), None);
+        assert_eq!(collection(&project, &pixels, "f9"), None);
     }
 
     #[test]
@@ -1584,14 +1429,27 @@ mod tests {
             .unwrap(),
         );
         project.ai.smart_bins = vec![bin("f1", true, &[["kind", "is", "video"]])];
-        assert_eq!(texts_of(&project, &pixels).len(), 0);
+        assert_eq!(texts_of(&project, &pixels, &project.ai.smart_bins).len(), 0);
         project.ai.smart_bins = vec![bin("f1", true, &[["transcript", "contains", "WORLD"]])];
-        let texts = texts_of(&project, &pixels);
+        let texts = texts_of(&project, &pixels, &project.ai.smart_bins);
         assert!(texts[&digest].contains("world"), "{}", texts[&digest]);
         assert_eq!(
             members(&project, &texts)["bins"],
             json!([{"id": "f1", "media": ["m1"]}])
         );
+        assert_eq!(
+            collection(&project, &pixels, "f1").map(|set| set.into_iter().collect::<Vec<_>>()),
+            Some(vec!["m1".to_owned()])
+        );
+        // A transcript that the store does not hold gives no text: the rule fails.
+        if let Some(named) = Shared::make_mut(&mut project.media[0])
+            .ai
+            .transcript
+            .as_mut()
+        {
+            named.digest = "a".repeat(64);
+        }
+        assert_eq!(collection(&project, &pixels, "f1"), Some(BTreeSet::new()));
     }
 
     #[test]
@@ -1642,13 +1500,124 @@ mod tests {
         scores
     }
 
-    /// A class of speech, one of music, and one of neither, as `YAMNet` numbers them.
+    /// A class of speech, one of music, and one of neither (`Siren`), as `YAMNet` numbers them.
     const SPEECH: usize = 0;
     const MUSIC: usize = 137;
     const SIREN: usize = 390;
 
+    /// Names of classes as a class map gives them.
     fn names() -> Vec<String> {
         (0..521).map(|class| format!("class {class}")).collect()
+    }
+
+    /// A fake `YAMNet`, which scores every window that it is given `scores`.
+    fn fake(scores: &[f32]) -> impl Fn(Vec<Input>) -> Result<Vec<Output>, InferError> + '_ {
+        move |inputs: Vec<Input>| {
+            assert_eq!(inputs[0].shape(), [yamnet::WINDOW]);
+            Ok(vec![Output {
+                name: "scores".to_owned(),
+                shape: vec![1, 521],
+                data: OutputData::F32(scores.to_vec()),
+            }])
+        }
+    }
+
+    /// A tone of 440 Hz at 16 kHz of `seconds`, its peak `level` of full scale.
+    #[allow(clippy::cast_precision_loss, reason = "counts of samples")]
+    fn tone(seconds: usize, level: f32) -> Vec<f32> {
+        (0..seconds * 16_000)
+            .map(|at| level * (2.0 * std::f32::consts::PI * 440.0 * at as f32 / 16_000.0).sin())
+            .collect()
+    }
+
+    /// The class that the windows of `sound` (16 kHz mono) tell, given a second at a time as the
+    /// job gives its blocks, scored by `model` where there is one.
+    fn class_of(sound: &[f32], model: Option<Run<'_>>) -> SoundClass {
+        let cancel = Cancel::new();
+        let mut tally = Tally::default();
+        let mut windows = Windows::default();
+        for block in sound.chunks(16_000) {
+            tally.take(&mut windows, block, model, &cancel).unwrap();
+        }
+        tally.finish(&mut windows, model, &cancel).unwrap();
+        let by = if model.is_some() { BY_YAMNET } else { BY_LEVEL };
+        tally.class(&names(), by)
+    }
+
+    #[test]
+    fn silence_is_silence_and_its_windows_are_never_given_to_the_model() {
+        let never = |_: Vec<Input>| -> Result<Vec<Output>, InferError> {
+            unreachable!("YAMNet is not run on silence")
+        };
+        assert_eq!(
+            class_of(&vec![0.0; 10 * 16_000], Some(&never)),
+            class("silence", &[], "yamnet/1")
+        );
+    }
+
+    #[test]
+    fn speech_on_top_is_dialogue_music_on_top_is_music_and_other_sounds_are_effects() {
+        let sound = tone(5, 0.5);
+        let speech = scores(SPEECH, &[(SIREN, 0.3)]);
+        assert_eq!(
+            class_of(&sound, Some(&fake(&speech))),
+            class("dialogue", &["class 0", "class 390"], "yamnet/1")
+        );
+        let music = scores(MUSIC, &[]);
+        assert_eq!(
+            class_of(&sound, Some(&fake(&music))),
+            class("music", &["class 137"], "yamnet/1")
+        );
+        let siren = scores(SIREN, &[(SPEECH, 0.2)]);
+        assert_eq!(
+            class_of(&sound, Some(&fake(&siren))),
+            class("effect", &["class 390", "class 0"], "yamnet/1")
+        );
+    }
+
+    #[test]
+    fn a_sound_of_no_samples_is_uncategorized() {
+        let speech = scores(SPEECH, &[]);
+        assert_eq!(
+            class_of(&[], Some(&fake(&speech))),
+            class("uncategorized", &[], "yamnet/1")
+        );
+        assert_eq!(
+            Tally::default().class(&names(), BY_YAMNET),
+            class("uncategorized", &[], "yamnet/1")
+        );
+    }
+
+    #[test]
+    fn without_yamnet_a_loud_sound_is_uncategorized_and_a_quiet_one_silence() {
+        assert_eq!(
+            class_of(&tone(5, 0.5), None),
+            class("uncategorized", &[], "level/1")
+        );
+        assert_eq!(
+            class_of(&tone(5, 0.0005), None),
+            class("silence", &[], "level/1")
+        );
+    }
+
+    #[test]
+    fn a_model_that_fails_fails_the_job_as_model_and_one_cancelled_as_cancelled() {
+        let broken = |_: Vec<Input>| -> Result<Vec<Output>, InferError> {
+            Err(InferError::Run("broken".to_owned()))
+        };
+        let mut tally = Tally::default();
+        let failed = tally
+            .window(&tone(1, 0.5), Some(&broken), &Cancel::new())
+            .unwrap_err();
+        assert_eq!(failed.reason, "model");
+        assert_eq!(failed.result, Some(json!({"model": "yamnet"})));
+        let cancel = Cancel::new();
+        cancel.cancel();
+        let speech = scores(SPEECH, &[]);
+        let stopped = tally
+            .window(&tone(1, 0.5), Some(&fake(&speech)), &cancel)
+            .unwrap_err();
+        assert_eq!(stopped.reason, "cancelled");
     }
 
     #[test]
@@ -1658,8 +1627,7 @@ mod tests {
             tally.silent();
         }
         tally.heard(&scores(SPEECH, &[]));
-        let told = tally.class(&names(), BY_YAMNET);
-        assert_eq!(told, class("silence", &[], "yamnet/1"));
+        assert_eq!(tally.category(), SoundCategory::Silence);
         let mut louder = Tally::default();
         for _ in 0..8 {
             louder.silent();
@@ -1690,34 +1658,17 @@ mod tests {
     }
 
     #[test]
-    fn a_sound_of_no_window_is_uncategorized() {
-        let tally = Tally::default();
-        assert_eq!(
-            tally.class(&names(), BY_YAMNET),
-            class("uncategorized", &[], "yamnet/1")
-        );
-    }
-
-    #[test]
-    fn without_yamnet_a_loud_sound_is_uncategorized_and_a_quiet_one_silence() {
-        let mut loud = Tally::default();
-        for _ in 0..5 {
-            loud.silent();
-            loud.unheard();
-        }
-        assert_eq!(loud.class(&[], BY_LEVEL), class("uncategorized", &[], "level/1"));
-        let mut quiet = Tally::default();
-        for _ in 0..19 {
-            quiet.silent();
-        }
-        quiet.unheard();
-        assert_eq!(quiet.class(&[], BY_LEVEL), class("silence", &[], "level/1"));
-    }
-
-    #[test]
     fn the_labels_are_the_names_of_the_five_highest_mean_scores_of_a_tenth_or_more() {
         let mut tally = Tally::default();
-        let others = [(1, 0.5), (2, 0.3), (3, 0.3), (4, 0.2), (5, 0.15), (6, 0.11), (7, 0.05)];
+        let others = [
+            (1, 0.5),
+            (2, 0.3),
+            (3, 0.3),
+            (4, 0.2),
+            (5, 0.15),
+            (6, 0.11),
+            (7, 0.05),
+        ];
         tally.heard(&scores(SIREN, &others));
         tally.heard(&scores(SIREN, &others));
         let told = tally.class(&names(), BY_YAMNET);
@@ -1730,6 +1681,19 @@ mod tests {
         halved.heard(&scores(SIREN, &[(1, 0.15)]));
         halved.heard(&scores(SIREN, &[]));
         assert_eq!(halved.labels(&names()), ["class 390"]);
+    }
+
+    #[test]
+    fn a_label_is_only_a_name_that_a_label_may_be_and_each_is_told_once() {
+        let mut tally = Tally::default();
+        tally.heard(&scores(SIREN, &[(1, 0.5), (2, 0.4), (3, 0.3)]));
+        let mut named = names();
+        named[1] = String::new();
+        named[2] = "class 390".to_owned();
+        named[3] = "x".repeat(LONGEST_LABEL + 1);
+        assert_eq!(tally.labels(&named), ["class 390"]);
+        // A class past the names of the map is no label.
+        assert_eq!(tally.labels(&names()[..1]), [] as [String; 0]);
     }
 
     #[test]
@@ -1757,13 +1721,15 @@ mod tests {
         let outcome = classified(told);
         assert_eq!(
             outcome.changes,
-            [json!({"op": "set_media_ai", "id": "m1", "sound": {"category": "music", "labels": ["Music"], "model": "yamnet/1"}})]
+            [
+                json!({"op": "set_media_ai", "id": "m1", "sound": {"category": "music", "labels": ["Music"], "model": "yamnet/1"}})
+            ]
         );
         assert_eq!(
             outcome.result,
             json!({"classes": {"m1": "music", "m2": "effect"}})
         );
-        // m2's class as read is not the manual one: the project changed under the job.
+        // m2's class as read is not the one that the project holds: the project changed.
         assert!(!(outcome.check)(&project));
     }
 
@@ -1819,6 +1785,12 @@ mod tests {
             windows_of(10 * hop + window, 777),
             windows_of(10 * hop + window, 50_000)
         );
+        // As many as YAMNet frames a sound in: one, and one more for each hop that the sound
+        // reaches past the first window.
+        for total in [100, window, window + hop + 1, 10 * hop + window + 5] {
+            let framed = 1 + total.saturating_sub(window).div_ceil(hop);
+            assert_eq!(windows_of(total, 4096).len(), framed);
+        }
     }
 
     #[test]
@@ -1832,53 +1804,6 @@ mod tests {
     }
 
     #[test]
-    fn a_long_sound_is_read_in_parts_that_share_twenty_seconds_each_owning_the_nearer_beats() {
-        const S: i64 = 1_000_000;
-        assert_eq!(parts_of(0), []);
-        assert_eq!(
-            parts_of(300 * S),
-            [Part {
-                read: [0, 300 * S],
-                own: [0, i64::MAX],
-            }]
-        );
-        assert_eq!(
-            parts_of(605 * S),
-            [Part {
-                read: [0, 605 * S],
-                own: [0, i64::MAX],
-            }]
-        );
-        assert_eq!(
-            parts_of(1500 * S),
-            [
-                Part {
-                    read: [0, 620 * S],
-                    own: [0, 610 * S],
-                },
-                Part {
-                    read: [600 * S, 1220 * S],
-                    own: [610 * S, 1210 * S],
-                },
-                Part {
-                    read: [1200 * S, 1500 * S],
-                    own: [1210 * S, i64::MAX],
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn the_beats_of_parts_are_kept_once_each_with_their_downbeats() {
-        let parts = parts_of(1500 * 1_000_000);
-        let mut merged = Merged::default();
-        merged.add(&parts[0], &[100.0, 605.0, 615.0], &[0, 2]);
-        merged.add(&parts[1], &[5.0, 15.0, 20.0], &[1]);
-        assert_eq!(merged.seconds, [100.0, 605.0, 615.0, 620.0]);
-        assert_eq!(merged.downbeats, [0, 2]);
-    }
-
-    #[test]
     fn the_params_of_the_jobs_are_read_by_their_kind_and_others_refused() {
         assert!(matches!(
             asked(&json!({"kind": "classify_sound", "media": ["m1", "m2"]})),
@@ -1888,20 +1813,28 @@ mod tests {
             asked(&json!({"kind": "beats", "media": "m1"})),
             Ok(Asked::Beats { media }) if media == "m1"
         ));
-        let refused = |params: Value| asked(&params).err().map(|failure| failure.reason);
+        let refused = |params: &Value| asked(params).err().map(|failure| failure.reason);
         assert_eq!(
-            refused(json!({"kind": "beats", "media": "m1", "speed": 2})),
+            refused(&json!({"kind": "beats", "media": "m1", "speed": 2})),
             Some("job_fields")
         );
-        assert_eq!(refused(json!({"kind": "beats"})), Some("job_fields"));
-        assert_eq!(refused(json!({"kind": "people", "media": ["m1"]})), Some("job_fields"));
+        assert_eq!(refused(&json!({"kind": "beats"})), Some("job_fields"));
+        assert_eq!(
+            refused(&json!({"kind": "people", "media": ["m1"]})),
+            Some("job_fields")
+        );
         let project = project();
-        let reasons = |ids: &[&str]| {
+        let chose = |ids: &[&str]| -> Result<Vec<String>, &'static str> {
             let ids: Vec<Id> = ids.iter().map(|id| (*id).to_owned()).collect();
-            chosen(&project, &ids).map(|found| found.iter().map(|one| one.id.clone()).collect::<Vec<_>>()).map_err(|failure| failure.reason)
+            chosen(&project, &ids)
+                .map(|found| found.iter().map(|one| one.id.clone()).collect())
+                .map_err(|failure| failure.reason)
         };
-        assert_eq!(reasons(&["m2", "m1", "m2"]), Ok(vec!["m2".to_owned(), "m1".to_owned()]));
-        assert_eq!(reasons(&[]), Err("job_fields"));
-        assert_eq!(reasons(&["m1", "m9"]), Err("no_media"));
+        assert_eq!(
+            chose(&["m2", "m1", "m2"]),
+            Ok(vec!["m2".to_owned(), "m1".to_owned()])
+        );
+        assert_eq!(chose(&[]), Err("job_fields"));
+        assert_eq!(chose(&["m1", "m9"]), Err("no_media"));
     }
 }

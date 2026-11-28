@@ -282,10 +282,13 @@ fn chunks_of_30_seconds_are_cut_at_the_longest_pause_and_long_speech_in_equal_pa
         [0..470_000, 600_000..700_000]
     );
     assert_eq!(
-        silero::chunks(&[0..1_000_000], most),
+        silero::chunks(std::slice::from_ref(&(0..1_000_000)), most),
         [0..333_333, 333_333..666_666, 666_666..1_000_000]
     );
-    assert_eq!(silero::chunks(&[0..1000, 5000..9000], most), [0..9000]);
+    assert_eq!(
+        silero::chunks(&[0..1000, 5000..9000], most),
+        std::slice::from_ref(&(0..9000))
+    );
     assert_eq!(silero::chunks(&[], most), [] as [Range<usize>; 0]);
 }
 

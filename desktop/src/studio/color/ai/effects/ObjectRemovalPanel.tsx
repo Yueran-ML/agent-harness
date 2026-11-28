@@ -1,71 +1,56 @@
 import { useEffect, useState } from 'react';
 import { useWords } from '../../../../app/locale';
-import { problemOf, useAiContext, type AiPaletteProps } from '../../../ai/context';
-import { jobStageLabel, reasonHint, reasonOf, refusalSentence } from '../../../ai/reasons';
+import type { ColorAiLabel } from '../../../../messages/colorAi';
+import { problemOf } from '../../../ai/context';
+import { reasonOf, refusalSentence } from '../../../ai/reasons';
 import { subjectMatches } from '../../../ai/useVideoJobs';
-import { callEngine, type Corrector } from '../../../engine';
+import { callEngine } from '../../../engine';
 import type { VideoJobAsk } from '../../../videoAiEngine';
 import type { CleanPlate, ObjectRemoval, RemovalBlend, SceneMode } from '../../../videoAiModel';
-import type { Edits, NodeEdit } from '../../useNodeEdit';
+import type { Edits } from '../../useNodeEdit';
 import {
-  EffectChoice, EffectGroup, EffectNumber, EffectSwitch, ModelsWanted, RunsBar, framesIn, jobsOfNode, sourceFrameOf, sourceRangeOf, targetOf,
-  timelineFrameOf, useEffectPage, useLatest, useMissingModels, useSeriesRuns, whereOf, type EffectWhere,
+  JobRow, ModelsLine, WholeNumberRow, framesIn, placeOfPage, timelineFrameOf, useEffectPage, useLatest, whereOf,
 } from './effectPage';
+import { ChoiceRow, Group, NumberRow, SwitchRow, type EffectPanelProps } from './parts';
+import { effectEdit, fullObjectRemoval, type EffectPlace, type NumberSpec } from './settings';
 
 /**
- * The panel of the Object Removal of a node, in the Effects palette of the Color page (Reference Manual 20, pp. 3567–3569; video spec
- * §3.9, §16.1, §17.6). Its props are those that the palettes give the Effects palette (`AiPaletteProps`): the current node's editing,
- * and the engine of the session; what it works on of the page (the clip, its media, the playhead) it reads from `EffectPageContext`,
- * and the video jobs from the AI context of the studio.
+ * The props of the panel of Object Removal, as the Effects palette gives them (`EffectPanelProps<'object_removal'>` of `./parts`,
+ * fixed by V3-10):
  *
- * The hole is the node's key (its windows, its qualifier and its Magic Mask), which the user draws and tracks with the other
- * palettes. The panel holds the manual's groups, each setting set by `set_node` at its path under `effect`:
- *
- * - **General**: Show Mask Overlay (`show_mask`), the node showing the hole, drawn by the engine.
- * - **Analysis**: Scene Analysis, which raises `generation` (one step, so that the fill is made again) and asks the job
- *   `object_removal` of the node; Assume No Motion; Scene Mode; Analysis Boundary (`grow`, the pixels at 1080 lines that the hole is
- *   grown by).
- * - **Render**: Search Range (`search`, the frames each way), Blend Mode.
- * - **Clean Plate**: Clean Plate Source (Gray Image, Internal, External: a frame of the clip, `plate_frame`, taken from the frame
- *   shown), and Build Clean Plate, which analyses again as Scene Analysis does: the plate is made in the analysis.
- *
- * Beneath, the job as it goes, the source frames filled (`video.series`, and the runs of the job as it goes), and what the last
- * analysis could not fill: those frames are shown grey, as Resolve shows them.
+ * - `edit: NodeEdit`: the current node's editing; a control sends its change as `edit.commit(effectEdit(path, value))` (one step),
+ *   or a number dragged as `edit.preview(…)` and then `edit.commit(…)` (one gesture), `effectEdit` of `./settings`;
+ * - `effect: EffectOf<'object_removal'>`: the node's Object Removal as it holds it, read whole by `fullObjectRemoval`;
+ * - `place: EffectPlace | null`: where the node is (`place.target`, which `object_removal {target}` takes; the timeline, the clip,
+ *   its media, the source frames that the clip shows and the one at the playhead, which an External clean plate takes); null where
+ *   the palette was not told, and then the Color page's (`EffectPageContext`) is taken, or nothing is asked of the engine of it;
+ * - `bridge: AiBridge` and `session: number`: the engine of the session (`video.series {job}` of the `fill` series);
+ * - `ctx: AiContext | null`: the AI context of the studio, whose `jobs` ask Scene Analysis; null outside the studio;
+ * - `disabled: boolean`: the controls take no change (the node's grade is not of a clip).
  */
-export type ObjectRemovalPanelProps = AiPaletteProps;
+export type ObjectRemovalPanelProps = EffectPanelProps<'object_removal'>;
 
 /** The model that Object Removal needs where no frame shows what lies behind the object: MI-GAN (video spec §16.1). */
-export const REMOVAL_MODELS = ['migan'] as const;
+export const REMOVAL_MODELS: readonly string[] = ['migan'];
 
-/** Object Removal as at first, as the engine makes it (`ObjectRemoval::default`). */
-export const DEFAULT_OBJECT_REMOVAL: ObjectRemoval = {
-  assume_no_motion: false, scene: 'background', grow: 4, search: 10, blend: 'linear', clean_plate: 'internal', plate_frame: null,
-  show_mask: false, generation: 0,
-};
+/** The numbers of Object Removal, as the engine bounds them (`ObjectRemoval::check`), with their values at first. */
+export const REMOVAL_NUMBERS = {
+  grow: { neutral: 4, low: 0, high: 64, digits: 1, perPx: 0.1 },
+  search: { neutral: 10, low: 1, high: 120, digits: 0, perPx: 0.2 },
+  plate_frame: { neutral: 0, low: 0, high: 0, digits: 0, perPx: 0.2 },
+} as const satisfies Record<string, NumberSpec>;
 
-/** The bounds of the numbers of Object Removal, as the engine checks them, and their values at first. */
-export const REMOVAL_BOUNDS = {
-  grow: { low: 0, high: 64, neutral: 4 },
-  search: { low: 1, high: 120, neutral: 10 },
-} as const;
-
-/** The Object Removal of a corrector as the panel shows it, what it leaves out as at first; none where its effect is of another kind. */
-export function removalOf(corrector: Corrector): ObjectRemoval | null {
-  const effect = corrector.effect;
-  if (!effect || effect.kind !== 'object_removal') return null;
-  const { kind: _kind, ...settings } = effect;
-  return { ...DEFAULT_OBJECT_REMOVAL, ...settings };
-}
-
-/** The edits that put a number that the engine keeps whole (a count of frames, a source frame): rounded. */
-export const wholeEdits = (path: string) => (value: number): Edits => [[path, Math.round(value)]];
+/** The Scene Modes, the Blend Modes and the sources of a Clean Plate, by their names (pp. 3567–3568). */
+export const SCENE_MODES: readonly (readonly [SceneMode, ColorAiLabel])[] = [['background', 'Background'], ['boundary', 'Boundary'], ['object', 'Object']];
+export const BLEND_MODES: readonly (readonly [RemovalBlend, ColorAiLabel])[] = [['linear', 'Linear'], ['adaptive', 'Adaptive']];
+export const CLEAN_PLATES: readonly (readonly [CleanPlate, ColorAiLabel])[] = [['gray', 'Gray Image'], ['internal', 'Internal'], ['external', 'External']];
 
 /** The edits that choose a clean plate: an external one is a frame of the clip, the one shown where none is chosen yet. */
 export function plateEdits(removal: ObjectRemoval, plate: CleanPlate, shown: number | null): Edits {
   if (plate === 'external' && (removal.plate_frame === null || removal.plate_frame === undefined) && shown !== null) {
-    return [['effect.clean_plate', { whole: plate }], ['effect.plate_frame', shown]];
+    return [...effectEdit('clean_plate', plate), ...effectEdit('plate_frame', shown)];
   }
-  return [['effect.clean_plate', { whole: plate }]];
+  return effectEdit('clean_plate', plate);
 }
 
 /** How many frames the last analysis could not fill, as its result says them: a count, or runs of source frames; none where it does not. */
@@ -76,101 +61,70 @@ export function unfilledOf(said: unknown): number | null {
   return runs.length === said.length ? framesIn(runs) : null;
 }
 
-/** The operation that raises the generation of the node's Object Removal, so that its fill is made again. */
-export function regenerated(where: EffectWhere, removal: ObjectRemoval): Record<string, unknown> {
-  return { op: 'set_node', grade: where.edited.target, id: where.edited.node.id, params: { effect: { generation: removal.generation + 1 } } };
+/** The operation that raises the generation of the node's Object Removal (Scene Analysis), so that its fill is made again. */
+export function regenerated(place: EffectPlace, removal: ObjectRemoval): Record<string, unknown> {
+  return { op: 'set_node', grade: place.target.grade, id: place.node, params: { effect: { generation: removal.generation + 1 } } };
 }
 
-function CleanPlateControls({ edit, removal, source, range, onGo, onBuild, building }: {
-  edit: NodeEdit;
-  removal: ObjectRemoval;
-  source: number | null;
-  /** The least and the greatest source frame that the clip shows, which a plate is one of. */
-  range: [number, number];
-  onGo: (sourceFrame: number) => void;
-  onBuild: (() => void) | null;
-  building: boolean;
-}) {
+/** What decides the series `fill` besides the node and its key: the settings of the analysis and its generation (video spec §6.3). */
+export function fillSettings(removal: ObjectRemoval): string {
+  const { show_mask: _shown, ...settings } = removal;
+  return JSON.stringify(settings);
+}
+
+/**
+ * The panel of Object Removal in the Effects palette (Reference Manual 20, pp. 3567–3569; video spec §3.9, §16.1, §17.6). The hole is
+ * the node's key (its windows, its qualifier and its Magic Mask), which the other palettes draw and track. Its groups are the
+ * manual's, each setting put by `set_node` at its path under `effect`:
+ *
+ * - General: Show Mask Overlay (`show_mask`), the node showing the hole, drawn by the engine;
+ * - Analysis: Scene Analysis, which raises `generation` (one step, so that the fill is made again) and then asks the job
+ *   `object_removal` of the node; Assume No Motion; Scene Mode; Analysis Boundary (`grow`, the pixels at 1080 lines that the hole
+ *   is grown by);
+ * - Render: Search Range (`search`, the frames each way, whole), Blend Mode;
+ * - Clean Plate: Clean Plate Source (Gray Image, Internal, External: a frame of the clip, `plate_frame`, the frame shown where none
+ *   is chosen), the plate's frame, Use Current Frame, and Build Clean Plate, which analyses again as Scene Analysis does: the plate
+ *   is made in the analysis.
+ *
+ * Beneath, the frames filled of the series `fill` with the job as it goes, and what the last analysis could not fill: those frames
+ * are shown grey, as Resolve shows them.
+ */
+export function ObjectRemovalPanel({ edit, effect, place, bridge, session, ctx, disabled }: ObjectRemovalPanelProps) {
   const words = useWords();
   const labels = words.label.studio.colorAi;
   const hints = words.hint.studio.colorAi;
-  const plates: readonly { value: CleanPlate; label: string }[] = [
-    { value: 'gray', label: labels['Gray Image'] }, { value: 'internal', label: labels.Internal }, { value: 'external', label: labels.External },
-  ];
-  const plate = removal.plate_frame ?? null;
-  return <EffectGroup name={labels['Clean Plate']} test="removal-clean-plate" open>
-    <span className="effect-choice" data-field="effect.clean_plate">
-      <span className="effect-choice-name">{labels['Clean Plate Source']}</span>
-      <span className="color-modes" role="radiogroup" aria-label={labels['Clean Plate Source']}>
-        {plates.map(each => <button key={each.value} type="button" role="radio" aria-checked={removal.clean_plate === each.value} className="color-mode"
-          disabled={!edit.enabled} onClick={() => { if (removal.clean_plate !== each.value) edit.commit(plateEdits(removal, each.value, source)); }}
-          data-value={each.value}>{each.label}</button>)}
-      </span>
-    </span>
-    {removal.clean_plate === 'external' && <>
-      {plate === null ? <span className="caption effect-note" data-test="removal-plate-none">{hints['An external clean plate is a frame of the clip: choose one.']}</span>
-        : <EffectNumber edit={edit} path="effect.plate_frame" name={labels['Plate Frame']} low={Math.max(0, range[0])} high={Math.max(0, range[0], range[1])}
-          neutral={plate} digits={0} perPx={0.2} edits={wholeEdits('effect.plate_frame')} />}
-      <button type="button" className="btn btn-quiet" disabled={!edit.enabled || source === null || source === plate}
-        onClick={() => { if (source !== null) edit.commit([['effect.plate_frame', source]]); }} data-test="removal-plate-current">{labels['Use Current Frame']}</button>
-      {plate !== null && <button type="button" className="btn btn-quiet" disabled={source === null || source === plate} onClick={() => onGo(plate)}
-        data-test="removal-plate-go">{labels['Go to Frame']}</button>}
-    </>}
-    <button type="button" className="btn" disabled={onBuild === null || building || removal.clean_plate === 'gray'} onClick={() => onBuild?.()}
-      data-test="removal-build-plate">{labels['Build Clean Plate']}</button>
-  </EffectGroup>;
-}
-
-export function ObjectRemovalPanel({ edit, bridge, session }: ObjectRemovalPanelProps) {
-  const words = useWords();
-  const labels = words.label.studio.colorAi;
-  const hints = words.hint.studio.colorAi;
-  const ctx = useAiContext();
+  const removal = fullObjectRemoval(effect);
   const page = useEffectPage();
   const where = whereOf(page);
-  const removal = removalOf(edit.corrector);
-  const base = removalOf(edit.base);
-  const missing = useMissingModels(bridge, session, REMOVAL_MODELS);
+  const at = place ?? (where === null ? null : placeOfPage(where));
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   // What the last analysis of this node, at its generation, could not fill.
   const [result, setResult] = useState<{ key: string; unfilled: number | null } | null>(null);
-  const playhead = page?.frame ?? 0;
-  const source = where === null ? null : sourceFrameOf(where.clip, where.media, where.timeline.rate, playhead);
-  const range: [number, number] = where === null ? [0, 0] : sourceRangeOf(where.clip, where.media, where.timeline.rate);
-  const target = where === null ? null : targetOf(where);
-  const jobs = jobsOfNode(ctx?.jobs ?? null, where, 'object_removal');
-  const running = jobs.find(each => each.outcome === null) ?? null;
-  const ended = running === null ? jobs.find(each => each.outcome !== null) ?? null : null;
-  const seriesJob: VideoJobAsk | null = target === null || base === null ? null : { kind: 'object_removal', target };
-  // The settings decide the series that holds the fill: it is asked again as they change, and as a job of the node ends.
-  const series = useSeriesRuns(bridge, session, seriesJob, JSON.stringify([base, jobs.map(each => `${each.job}:${each.outcome ?? ''}`)]));
-  const runs = running?.done ?? series;
-  const keyOf = (generation: number) => (where === null ? '' : `${where.timeline.id}/${where.clip.id}/${where.edited.node.id}/${generation}`);
-  const latest = useLatest({ key: base === null ? '' : keyOf(base.generation) });
-  const jobsHandle = ctx?.jobs ?? null;
-  const timelineId = where?.timeline.id ?? null;
-  const clipId = where?.clip.id ?? null;
-  const nodeId = where?.edited.node.id ?? null;
+  const keyOf = (generation: number) => (at === null ? '' : `${at.timeline}/${at.clip}/${at.node}/${generation}`);
+  const latest = useLatest(keyOf(removal.generation));
+  const handle = ctx?.jobs ?? null;
+  const node = at === null ? null : { timeline: at.timeline, clip: at.clip, node: at.node };
+  const nodeKey = node === null ? '' : JSON.stringify(node);
   useEffect(() => {
-    if (jobsHandle === null || timelineId === null || clipId === null || nodeId === null) return undefined;
-    return jobsHandle.onFinished((finished) => {
-      if (finished.kind !== 'object_removal' || finished.outcome !== 'done'
-        || !subjectMatches(finished.subject, { timeline: timelineId, clip: clipId, node: nodeId })) return;
-      setResult({ key: latest.current.key, unfilled: unfilledOf(finished.result?.unfilled) });
+    if (handle === null || nodeKey === '') return undefined;
+    const subject = JSON.parse(nodeKey) as { timeline: string; clip: string; node: string };
+    return handle.onFinished((finished) => {
+      if (finished.kind !== 'object_removal' || finished.outcome !== 'done' || !subjectMatches(finished.subject, subject)) return;
+      setResult({ key: latest.current, unfilled: unfilledOf(finished.result?.unfilled) });
     });
-  }, [jobsHandle, timelineId, clipId, nodeId, latest]);
+  }, [handle, nodeKey, latest]);
 
-  if (removal === null || base === null) {
-    return <p className="caption color-empty" data-test="object-removal-other">{hints['The effect of this node is of another kind.']}</p>;
-  }
+  const put = (path: string, value: unknown) => edit.commit(effectEdit(path, value));
+  const running = ctx !== null && at !== null && ctx.jobs.of({ timeline: at.timeline, clip: at.clip, node: at.node })
+    .some(each => each.kind === 'object_removal' && each.outcome === null);
+  const canAnalyse = at !== null && ctx !== null && !disabled && !running && !asking && !edit.pending();
   const analyse = () => {
-    if (where === null || ctx === null || target === null) return;
-    const at = where;
-    const asked: VideoJobAsk = { kind: 'object_removal', target };
+    if (at === null || ctx === null) return;
+    const asked: VideoJobAsk = { kind: 'object_removal', target: at.target };
     setAsking(true);
     setFailed(null);
-    callEngine(bridge, 'transaction.apply', { revision: at.edited.revision, ops: [regenerated(at, base)] }, { expectedSession: session })
+    callEngine(bridge, 'transaction.apply', { revision: ctx.revision, ops: [regenerated(at, removal)] }, { expectedSession: session })
       .then(() => ctx.jobs.ask(asked))
       .catch((failure: unknown) => setFailed(reasonOf(failure) === null ? problemOf(failure) : refusalSentence(failure, words.hint.studio.videoAi)))
       .finally(() => setAsking(false));
@@ -180,52 +134,52 @@ export function ObjectRemovalPanel({ edit, bridge, session }: ObjectRemovalPanel
     const to = timelineFrameOf(where.clip, where.media, where.timeline.rate, sourceFrame);
     if (to !== null) page.onSeek(to);
   };
-  const canAnalyse = where !== null && ctx !== null && edit.enabled && running === null && !asking && !edit.pending();
-  const scenes: readonly { value: SceneMode; label: string }[] = [
-    { value: 'background', label: labels.Background }, { value: 'boundary', label: labels.Boundary }, { value: 'object', label: labels.Object },
-  ];
-  const blends: readonly { value: RemovalBlend; label: string }[] = [{ value: 'linear', label: labels.Linear }, { value: 'adaptive', label: labels.Adaptive }];
-  const unfilled = result !== null && result.key === keyOf(base.generation) ? result.unfilled : null;
-  const videoLabels = words.label.studio.videoAi;
-  const videoHints = words.hint.studio.videoAi;
-  return <div className="effect-panel" data-test="object-removal-panel">
-    <ModelsWanted missing={missing} onOpen={ctx === null ? null : () => ctx.openSettings('ai')} />
-    {where === null && <p className="caption effect-note" data-test="removal-no-clip">{hints['Choose a clip of the timeline to work on its picture.']}</p>}
-    <p className="caption effect-note" data-test="removal-hint">
+  const shown = at === null ? null : at.frame;
+  const plate = removal.plate_frame ?? null;
+  const span = at?.span ?? null;
+  const unfilled = result !== null && result.key === keyOf(removal.generation) ? result.unfilled : null;
+  const choices = <T extends string>(of: readonly (readonly [T, ColorAiLabel])[]) => of.map(([each, name]) => [each, labels[name]] as const);
+  return <div className="effects-panel" data-kind="object_removal" data-test="object-removal-panel">
+    <ModelsLine wanted={REMOVAL_MODELS} bridge={bridge} session={session} ctx={ctx} />
+    <p className="caption effect-hint" data-test="removal-hint">
       {hints['The hole is the key of this node: isolate the object with a window, the qualifier or Magic Mask, then press Scene Analysis.']}</p>
-    <EffectGroup name={labels.General} test="removal-general" open>
-      <EffectSwitch edit={edit} path="effect.show_mask" name={labels['Show Mask Overlay']} />
-    </EffectGroup>
-    <EffectGroup name={labels.Analysis} test="removal-analysis" open>
+    <Group title={labels.General} test="removal-general">
+      <SwitchRow name={labels['Show Mask Overlay']} checked={removal.show_mask} disabled={disabled} onChange={on => put('show_mask', on)} test="removal-show-mask" />
+    </Group>
+    <Group title={labels.Analysis} test="removal-analysis">
       <button type="button" className="btn" disabled={!canAnalyse} onClick={analyse} data-test="removal-analyse">{labels['Scene Analysis']}</button>
-      <EffectSwitch edit={edit} path="effect.assume_no_motion" name={labels['Assume No Motion']} />
-      <EffectChoice edit={edit} path="effect.scene" name={labels['Scene Mode']} choices={scenes} />
-      <EffectNumber edit={edit} path="effect.grow" name={labels['Analysis Boundary']} low={REMOVAL_BOUNDS.grow.low} high={REMOVAL_BOUNDS.grow.high}
-        neutral={REMOVAL_BOUNDS.grow.neutral} digits={1} perPx={0.1} />
-      <p className="caption effect-note">{hints['Press Scene Analysis again after changing a setting of the analysis.']}</p>
-    </EffectGroup>
-    <EffectGroup name={labels.Render} test="removal-render" open>
-      <EffectNumber edit={edit} path="effect.search" name={labels['Search Range']} low={REMOVAL_BOUNDS.search.low} high={REMOVAL_BOUNDS.search.high}
-        neutral={REMOVAL_BOUNDS.search.neutral} digits={0} perPx={0.2} edits={wholeEdits('effect.search')} />
-      <EffectChoice edit={edit} path="effect.blend" name={labels['Blend Mode']} choices={blends} />
-    </EffectGroup>
-    <CleanPlateControls edit={edit} removal={base} source={source} range={range} onGo={goTo} onBuild={canAnalyse ? analyse : null} building={asking} />
-    <div className="effect-status" data-test="removal-status">
-      {running !== null && <>
-        <span data-test="removal-job-stage">{videoLabels[jobStageLabel(running.stage)]}</span>
-        <progress max={1} value={running.share} aria-label={videoLabels['Object Removal']} />
-        <span data-test="removal-job-share">{`${Math.round(running.share * 100)}%`}</span>
-        <button type="button" className="btn btn-quiet" disabled={running.cancelling} onClick={() => ctx?.jobs.cancel(running.job)}
-          data-test="removal-job-cancel">{labels.Stop}</button>
+      <SwitchRow name={labels['Assume No Motion']} checked={removal.assume_no_motion} disabled={disabled} onChange={on => put('assume_no_motion', on)}
+        test="removal-no-motion" />
+      <ChoiceRow name={labels['Scene Mode']} value={removal.scene} choices={choices(SCENE_MODES)} disabled={disabled} onChange={scene => put('scene', scene)}
+        test="removal-scene" />
+      <NumberRow edit={edit} path="grow" name={labels['Analysis Boundary']} spec={REMOVAL_NUMBERS.grow} value={removal.grow} disabled={disabled} />
+      <p className="caption effect-hint">{hints['Press Scene Analysis again after changing a setting of the analysis.']}</p>
+    </Group>
+    <Group title={labels.Render} test="removal-render">
+      <WholeNumberRow edit={edit} path="search" name={labels['Search Range']} spec={REMOVAL_NUMBERS.search} value={removal.search} disabled={disabled} />
+      <ChoiceRow name={labels['Blend Mode']} value={removal.blend} choices={choices(BLEND_MODES)} disabled={disabled} onChange={blend => put('blend', blend)}
+        test="removal-blend" />
+    </Group>
+    <Group title={labels['Clean Plate']} test="removal-clean-plate">
+      <ChoiceRow name={labels['Clean Plate Source']} value={removal.clean_plate} choices={choices(CLEAN_PLATES)} disabled={disabled}
+        onChange={source => edit.commit(plateEdits(removal, source, shown))} test="removal-plate" />
+      {removal.clean_plate === 'external' && <>
+        {plate === null ? <span className="caption effect-hint" data-test="removal-plate-none">{hints['An external clean plate is a frame of the clip: choose one.']}</span>
+          : <WholeNumberRow edit={edit} path="plate_frame" name={labels['Plate Frame']} spec={REMOVAL_NUMBERS.plate_frame} value={plate} disabled={disabled}
+            low={Math.max(0, span?.[0] ?? 0)} high={Math.max(0, span?.[0] ?? 0, span?.[1] ?? plate)} />}
+        <button type="button" className="btn btn-quiet" disabled={disabled || shown === null || shown === plate}
+          onClick={() => { if (shown !== null) put('plate_frame', shown); }} data-test="removal-plate-current">{labels['Use Current Frame']}</button>
+        {plate !== null && <button type="button" className="btn btn-quiet" disabled={where === null || shown === plate} onClick={() => goTo(plate)}
+          data-test="removal-plate-go">{labels['Go to Frame']}</button>}
       </>}
-      {ended !== null && ended.outcome === 'failed' && <span className="effect-problem" title={ended.message} data-test="removal-job-why">
-        {videoHints[reasonHint(ended.reason)]}</span>}
-      {failed !== null && <span className="effect-problem" role="status" data-test="removal-failed">{failed}</span>}
-    </div>
-    <RunsBar label="Frames filled" runs={runs} range={range} at={source} test="removal-filled" />
-    {running === null && series !== null && series.length === 0 && <p className="caption effect-note" data-test="removal-not-analysed">
-      {hints['These settings have not been analysed yet.']}</p>}
-    {unfilled !== null && <p className="caption effect-note" role="status" data-test="removal-unfilled">
+      <button type="button" className="btn" disabled={!canAnalyse || removal.clean_plate === 'gray'} onClick={analyse}
+        data-test="removal-build-plate">{labels['Build Clean Plate']}</button>
+    </Group>
+    {at === null ? <p className="caption effect-hint" data-test="removal-no-clip">{hints['Choose a clip of the timeline to work on its picture.']}</p>
+      : <JobRow kind="object_removal" job={{ kind: 'object_removal', target: at.target }} place={at} bridge={bridge} session={session} ctx={ctx}
+        again={fillSettings(removal)} settled={!edit.pending()} label="Frames filled" empty="These settings have not been analysed yet." test="removal-filled" />}
+    {failed !== null && <p className="caption effects-why" role="status" data-test="removal-failed">{failed}</p>}
+    {unfilled !== null && <p className="caption effect-hint" role="status" data-test="removal-unfilled">
       {unfilled > 0 ? hints['{n} frames could not be filled: they are shown gray.'].replace('{n}', String(unfilled)) : hints['Every frame that was analysed is filled.']}
     </p>}
   </div>;

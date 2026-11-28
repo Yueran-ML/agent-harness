@@ -1,16 +1,16 @@
 /**
- * The Color page as the panels of the effects of a node see it (video spec §2, §16, §17.6): Object Removal and Face Refinement work
- * on the picture of the current clip's source, so they are given the node that the palettes edit and where its grade is, the
- * timeline, the current clip and its media, the playhead and a way to move it, and the viewer's pointer, which a tool of a panel
- * takes while it works on the picture (Face Refinement's pick of a face, and the points of a face moved by hand). The page makes it
- * with `useEffectPageOf` and gives it through `EffectPageContext`; the viewer's input (`useViewerInput`) is handed the tool that has
- * taken the pointer as its picker, after a picker of colour that is armed and before a palette's own (`viewerTaker`).
+ * The Color page as the panels of Object Removal and Face Refinement see it beside what the Effects palette gives them
+ * (`EffectPanelProps` of `./parts`; video spec §2, §16, §17.6): the clip, its timeline and its media as models, the playhead as a frame
+ * of the timeline and a way to move it, and the viewer's pointer, which a tool of a panel takes while it works on the picture (Face
+ * Refinement's pick of a face, and the points of a face moved by hand). The page makes it with `useEffectPageOf` and gives it through
+ * `EffectPageContext`; the viewer's input (`useViewerInput`) is handed the tool that has taken the pointer as its picker, after a
+ * picker of colour that is armed and before a palette's own (`viewerTaker`). Where the palette was not told where the node is (its
+ * `place`), the page's is taken (`placeOfPage`).
  *
- * Beside it, what both panels share: where a point of the timeline monitor lies on the upright picture of the clip's source, in
+ * Beside it, what the two panels share: where a point of the timeline monitor lies on the upright picture of the clip's source, in
  * shares (x right, y down, 0 to 1 over its width and height), and the other way; which source frame the clip shows at a frame of the
- * timeline, and the other way; the node that a job works on (`targetOf`) and its jobs; the runs of frames that a job's series holds
- * (`video.series`, which runs nothing); the models that a panel needs and that are not installed (`ai.models`, §17.2); and the
- * controls of the settings of an effect, each at a path under `effect`.
+ * timeline, and the other way; the jobs of a kind of the node; the line of the models that are missing; a number that the engine keeps
+ * whole; and the row of what a job of the node has made of the clip's frames, with the job as it goes.
  *
  * The engine lays a clip's picture as `compose/src/geometry.rs` says: the upright picture (its media's mirror and rotation done)
  * fitted to the canvas, its shape kept, in the middle; then moved by the clip's transform (shares of the canvas), made larger about
@@ -18,20 +18,23 @@
  * an analysed stabilizer, and a composition that moves the picture (the AI nodes of the Color page do nothing on a clip with a
  * composition of its own, §11.4).
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Download } from 'lucide-react';
 import { useWords } from '../../../../app/locale';
-import type { ColorAiLabel } from '../../../../messages/colorAi';
-import type { AiBridge } from '../../../ai/context';
+import type { ColorAiLabel, ColorAiSentence } from '../../../../messages/colorAi';
+import type { AiBridge, AiContext } from '../../../ai/context';
+import { jobStageLabel, reasonHint } from '../../../ai/reasons';
 import type { VideoJob, VideoJobsHandle } from '../../../ai/useVideoJobs';
-import { callEngine, type Clip, type Media, type Rate, type Timeline, type Transform, type VideoFacts } from '../../../engine';
+import type { Clip, Media, Rate, Timeline, Transform, VideoFacts } from '../../../engine';
 import { valueAt } from '../../../keyframes/value';
 import type { AiModels } from '../../../photoEngine';
-import type { ItemRuns, VideoJobAsk, VideoJobTarget } from '../../../videoAiEngine';
+import type { ItemRuns, VideoJobAsk } from '../../../videoAiEngine';
 import { NumberControl } from '../../controls';
-import { getAt } from '../../corrector';
 import { firstShowing, keyClockOf, keyRunsOf, shownKeyRange } from '../../keyFrames';
 import type { ViewerPicker } from '../../pickers';
 import type { EditedNode, Edits, NodeEdit } from '../../useNodeEdit';
+import { percent, useModels, useSeriesRuns } from './parts';
+import { effectEdit, heldIn, isHeld, mergedRuns, runParts, type EffectPlace, type NumberSpec } from './settings';
 import './removalFace.css';
 
 // --- Where a point of the viewer lies on the picture of the clip.
@@ -141,7 +144,7 @@ export function sourceRangeOf(clip: Clip, media: Media, rate: Rate): [number, nu
 
 // --- The page.
 
-/** The Color page as the panels of the effects of a node see it. */
+/** The Color page as the panels of Object Removal and Face Refinement see it. */
 export interface EffectPage {
   /** The node that the palettes edit, where its grade is, and the playhead as its keys count it; none where there is no node. */
   edited: EditedNode | null;
@@ -158,10 +161,10 @@ export interface EffectPage {
   leave(tool: ViewerPicker): void;
 }
 
-/** The Color page of the panels of the effects; none outside the page (a test that mounts a panel alone), where they say so. */
+/** The Color page of the panels; none outside the page (a test that mounts a panel alone), where they work without the viewer. */
 export const EffectPageContext = createContext<EffectPage | null>(null);
 
-/** The Color page of the panels of the effects, or none. */
+/** The Color page of the panels, or none. */
 export function useEffectPage(): EffectPage | null {
   return useContext(EffectPageContext);
 }
@@ -191,7 +194,7 @@ export function viewerTaker(armed: ViewerPicker | null, tool: ViewerPicker | nul
   return armed ?? tool ?? active;
 }
 
-/** What a panel works on: the node of a clip's own grade, the clip, its timeline and its media, which has a picture. */
+/** What a panel works on, of the page: the node of a clip's own grade, the clip, its timeline and its media, which has a picture. */
 export interface EffectWhere { edited: EditedNode; timeline: Timeline; clip: Clip; media: Media }
 
 /** What a panel works on, where the page shows a clip of media with a picture whose own grade's node the palettes edit. */
@@ -205,51 +208,31 @@ export function whereOf(page: EffectPage | null): EffectWhere | null {
   return { edited, timeline, clip, media };
 }
 
-/** The node that a job of a panel works on: the corrector of the clip's grade. */
-export function targetOf(where: EffectWhere): VideoJobTarget {
-  return { grade: where.edited.target, node: where.edited.node.id };
+/** Where the node is for its jobs, as the Effects palette says it (`EffectPlace`), worked out from what the page shows. */
+export function placeOfPage(where: EffectWhere): EffectPlace {
+  const { edited, timeline, clip, media } = where;
+  return {
+    target: { grade: edited.target, node: edited.node.id }, timeline: timeline.id, clip: clip.id, node: edited.node.id, found: true,
+    media: media.id, span: sourceRangeOf(clip, media, timeline.rate), frame: sourceFrameOf(clip, media, timeline.rate, timelineFrameOfEdited(edited)),
+    composed: clip.fusion != null,
+  };
 }
 
-/** The jobs of a kind of the node that a panel works on, as the studio follows them; the one that waits or runs first. */
-export function jobsOfNode(jobs: VideoJobsHandle | null, where: EffectWhere | null, kind: string): readonly VideoJob[] {
-  if (jobs === null || where === null) return [];
-  const of = jobs.of({ timeline: where.timeline.id, clip: where.clip.id, node: where.edited.node.id }).filter(each => each.kind === kind);
-  return [...of.filter(each => each.outcome === null), ...of.filter(each => each.outcome !== null)];
+/** The frame of the timeline of the playhead that the node edited is told of; its frame of keys where it is told none. */
+function timelineFrameOfEdited(edited: EditedNode): number {
+  return edited.timelineFrame ?? edited.frame;
 }
 
-// --- What the series of a job holds.
+/** The jobs of a kind of the node, as the studio follows them: those that wait or run first, then those that ended, the latest first. */
+export function jobsOfNode(jobs: VideoJobsHandle | null, place: EffectPlace | null, kind: string): readonly VideoJob[] {
+  if (jobs === null || place === null) return [];
+  const of = jobs.of({ timeline: place.timeline, clip: place.clip, node: place.node }).filter(each => each.kind === kind);
+  return [...of.filter(each => each.outcome === null), ...of.filter(each => each.outcome !== null).reverse()];
+}
 
 /** How many frames runs hold, each `[first, last]` inclusive. */
 export function framesIn(runs: ItemRuns): number {
   return runs.reduce((count, [first, last]) => count + Math.max(0, last - first + 1), 0);
-}
-
-/** Whether runs hold a frame. */
-export function holds(runs: ItemRuns | null | undefined, frame: number): boolean {
-  return runs?.some(([first, last]) => first <= frame && frame <= last) === true;
-}
-
-/**
- * The runs of frames that the series of a job holds (`video.series`, which runs nothing), asked again whenever `again` changes; null
- * while none is known (no job to ask, or the engine did not answer). A job of a node makes the series of the clip's one media.
- */
-export function useSeriesRuns(bridge: AiBridge, session: number, job: VideoJobAsk | null, again: string): ItemRuns | null {
-  const [runs, setRuns] = useState<ItemRuns | null>(null);
-  const asked = job === null ? '' : JSON.stringify(job);
-  useEffect(() => {
-    if (asked === '' || session <= 0) {
-      setRuns(null);
-      return undefined;
-    }
-    let gone = false;
-    callEngine(bridge, 'video.series', { job: JSON.parse(asked) as VideoJobAsk }, { expectedSession: session }).then((answer) => {
-      if (gone) return;
-      const series = Array.isArray(answer?.series) ? answer.series : [];
-      setRuns(series.flatMap(each => (Array.isArray(each.done) ? each.done : [])));
-    }, () => { if (!gone) setRuns(null); });
-    return () => { gone = true; };
-  }, [bridge, session, asked, again]);
-  return runs;
 }
 
 // --- The models that a panel needs (spec §17.2).
@@ -267,130 +250,109 @@ export function missingOf(listed: Pick<AiModels, 'models'> | null | undefined, w
   });
 }
 
-/** The models among `wanted` that are not installed: `ai.models` asked once, and again as the engine tells that they changed. */
-export function useMissingModels(bridge: AiBridge, session: number, wanted: readonly string[]): { id: string; title: string }[] {
-  const [missing, setMissing] = useState<{ id: string; title: string }[]>([]);
-  const [changed, setChanged] = useState(0);
-  const names = wanted.join(' ');
-  useEffect(() => bridge.onEvent((event) => {
-    if (event.kind === 'notification' && event.method === 'ai.changed' && event.session === session) setChanged(count => count + 1);
-  }), [bridge, session]);
-  useEffect(() => {
-    if (session <= 0 || names === '') return undefined;
-    let gone = false;
-    callEngine(bridge, 'ai.models', {}, { expectedSession: session }).then((listed) => {
-      if (!gone) setMissing(missingOf(listed, names.split(' ')));
-    }, () => { /* Without the list nothing is said: a job that needs a missing model says so itself. */ });
-    return () => { gone = true; };
-  }, [bridge, session, names, changed]);
-  return missing;
-}
-
-// --- The controls of the settings of an effect, each at a path under `effect`.
-
 /**
- * A number of an effect at `path`: dragged as a gesture and sent once at its end, or typed (`NumberControl`); where the node leaves it
- * out (an older one), it is shown as at first, `neutral`.
+ * Above a panel's controls, where a model that its effect needs is not installed: that it is not, the models by their titles, and
+ * Download, which opens the AI models panel of the Project Settings (as the Effects palette's own `ModelsWanted` says those of the
+ * Depth Map and Relight). Nothing where all are there, or until `ai.models` has answered.
  */
-export function EffectNumber({ edit, path, name, low, high, neutral = 0, digits = 3, perPx, edits, disabled = false }: {
-  edit: NodeEdit;
-  path: string;
-  name: string;
-  low: number;
-  high: number;
-  neutral?: number;
-  digits?: number;
-  /** What a pixel of dragging adds: a two-hundred-and-fiftieth of the range where none is given. */
-  perPx?: number;
-  /** The edits that put a value there, where it is not the number at `path` alone (an item of a list is sent with the list). */
-  edits?: (value: number) => Edits;
-  disabled?: boolean;
-}) {
-  const made = edits ?? ((value: number): Edits => [[path, value]]);
-  const value = typeof getAt(edit.corrector, path) === 'number' ? edit.value(path) : neutral;
-  return <NumberControl key={edit.controlKey([path])} name={name} field={path} value={value} neutral={neutral} low={low} high={high}
-    digits={digits} perPx={perPx ?? (high - low) / 250} disabled={disabled || !edit.enabled}
-    onPreview={value => edit.preview(made(value))} onCommit={value => edit.commit(made(value))} onCancel={edit.cancel} />;
-}
-
-/** A switch of an effect at `path`, put whole as one step; where the node leaves it out, as at first, `fallback`. */
-export function EffectSwitch({ edit, path, name, fallback = false, disabled = false }: {
-  edit: NodeEdit; path: string; name: string; fallback?: boolean; disabled?: boolean;
-}) {
-  const at = getAt(edit.corrector, path);
-  const on = typeof at === 'boolean' ? at : fallback;
-  return <label className="effect-switch" data-field={path}>
-    <input type="checkbox" checked={on} disabled={disabled || !edit.enabled} onChange={() => edit.commit([[path, { whole: !on }]])} />
-    <span>{name}</span>
-  </label>;
-}
-
-/**
- * A choice of an effect at `path` among a few, each a button of the palette's modes; the one chosen again sends nothing. Where the node
- * leaves it out, the first is chosen, as at first.
- */
-export function EffectChoice<T extends string>({ edit, path, name, choices, disabled = false }: {
-  edit: NodeEdit;
-  path: string;
-  name: string;
-  choices: readonly { value: T; label: string }[];
-  disabled?: boolean;
-}) {
-  const at = getAt(edit.corrector, path);
-  const chosen = choices.some(each => each.value === at) ? at : choices[0]?.value;
-  return <span className="effect-choice" data-field={path}>
-    <span className="effect-choice-name">{name}</span>
-    <span className="color-modes" role="radiogroup" aria-label={name}>
-      {choices.map(each => <button key={each.value} type="button" role="radio" aria-checked={chosen === each.value} className="color-mode"
-        disabled={disabled || !edit.enabled} onClick={() => { if (chosen !== each.value) edit.commit([[path, { whole: each.value }]]); }}
-        data-value={each.value}>{each.label}</button>)}
-    </span>
-  </span>;
-}
-
-/** A group of the settings of an effect, under its name; open at first where `open`. */
-export function EffectGroup({ name, test, open = false, children }: { name: string; test: string; open?: boolean; children: ReactNode }) {
-  return <details className="effect-group" open={open} data-test={test}>
-    <summary className="overline">{name}</summary>
-    <div className="color-settings effect-group-body">{children}</div>
-  </details>;
-}
-
-/**
- * The frames that a clip shows of its source, as a bar, with the runs that a series holds over them and the source frame shown;
- * nothing where the clip shows one frame alone (a still).
- */
-export function RunsBar({ label, runs, range, at, test }: {
-  label: ColorAiLabel;
-  runs: ItemRuns | null;
-  range: [number, number];
-  at: number | null;
-  test: string;
-}) {
-  const labels = useWords().label.studio.colorAi;
-  const [first, last] = range;
-  if (last <= first) return null;
-  const span = last - first + 1;
-  const share = (frame: number) => `${((Math.min(last + 1, Math.max(first, frame)) - first) / span) * 100}%`;
-  const held = (runs ?? []).filter(([from, to]) => to >= first && from <= last);
-  return <div className="effect-runs" role="img" aria-label={labels[label]} title={labels[label]} data-test={test}
-    data-frames={runs === null ? undefined : framesIn(held)} data-held={(at !== null && holds(runs, at)) || undefined}>
-    {held.map(([from, to]) => <span key={`${from}-${to}`} className="effect-run"
-      style={{ left: share(from), width: `calc(${share(to + 1)} - ${share(from)})` }} data-run={`${from}-${to}`} />)}
-    {at !== null && at >= first && at <= last && <span className="effect-runs-at" style={{ left: share(at) }} />}
+export function ModelsLine({ wanted, bridge, session, ctx }: { wanted: readonly string[]; bridge: AiBridge; session: number; ctx: AiContext | null }) {
+  const words = useWords();
+  const listed = useModels(bridge, session);
+  const missing = listed === null ? [] : missingOf(listed, wanted);
+  if (missing.length === 0) return null;
+  return <div className="effects-models" role="note" data-test="effects-models">
+    <span className="caption">{words.hint.studio.colorAi['A model that this effect needs is not installed.']}</span>
+    <span className="caption effects-models-names" data-test="effects-models-names">{missing.map(each => each.title).join(', ')}</span>
+    {ctx !== null && <button type="button" className="btn btn-quiet" onClick={() => ctx.openSettings('ai')} data-test="effects-models-download">
+      <Download size={13} aria-hidden="true" />{words.label.studio.photoAi.Download}
+    </button>}
   </div>;
 }
 
-/** The sentence and the button of a panel whose models are not installed: Download opens the AI models panel (spec §17.2). */
-export function ModelsWanted({ missing, onOpen }: { missing: readonly { id: string; title: string }[]; onOpen: (() => void) | null }) {
+// --- A number that the engine keeps whole (a count of frames, a source frame).
+
+/** A number of the effect that the engine keeps whole: dragged as one gesture and typed as the others are, and sent rounded. */
+export function WholeNumberRow({ edit, path, name, spec, value, disabled, low = spec.low, high = spec.high }: {
+  edit: NodeEdit; path: string; name: string; spec: NumberSpec; value: number; disabled: boolean; low?: number; high?: number;
+}) {
+  const edits = (next: number): Edits => effectEdit(path, Math.round(next));
+  return <NumberControl key={edit.controlKey([`effect.${path}`])} name={name} field={`effect.${path}`} value={value} neutral={spec.neutral}
+    low={low} high={high} digits={0} perPx={spec.perPx} disabled={disabled}
+    onPreview={next => edit.preview(edits(next))} onCommit={next => edit.commit(edits(next))} onCancel={edit.cancel} />;
+}
+
+// --- What a job of the node has made of the clip's frames.
+
+/**
+ * A job of the node and its series, as the Effects palette shows the analysis of an effect: a bar of the source frames that the clip
+ * shows with those that the series holds (`video.series {job}`, and the runs of the job as it goes) and the playhead's, how much of
+ * them is made, and the job of the node that waits or runs, with its stage, how far it has come and Cancel; where one just failed, its
+ * sentence; and, where the series is known to hold nothing and no job runs, `empty`. The series are asked again as a job of this kind
+ * of the node ends, and as `again` changes.
+ */
+export function JobRow({ kind, job, place, bridge, session, ctx, again, settled, label, empty, test }: {
+  kind: string;
+  job: VideoJobAsk;
+  place: EffectPlace;
+  bridge: AiBridge;
+  session: number;
+  ctx: AiContext | null;
+  /** What decides the series besides the node: another series is held once it changes. */
+  again: string;
+  /** Whether no change of the node is on its way, so that the engine holds the effect as the panel shows it. */
+  settled: boolean;
+  label: ColorAiLabel;
+  empty?: ColorAiSentence;
+  test: string;
+}) {
   const words = useWords();
-  if (missing.length === 0) return null;
-  return <p className="caption effect-models" role="status" data-test="effect-models">
-    <span>{words.hint.studio.videoAi['A model that this needs is not installed.']}</span>
-    <span className="effect-models-names" data-test="effect-models-names">{missing.map(each => each.title).join(', ')}</span>
-    {onOpen !== null && <button type="button" className="btn btn-quiet" onClick={onOpen} data-test="effect-models-download">
-      {words.label.studio.photoAi.Download}</button>}
-  </p>;
+  const labels = words.label.studio.colorAi;
+  const hints = words.hint.studio.colorAi;
+  const jobLabels = words.label.studio.videoAi;
+  const jobHints = words.hint.studio.videoAi;
+  const [series, refresh] = useSeriesRuns(bridge, session, job, place.media, again, settled);
+  const handle = ctx === null ? null : ctx.jobs;
+  const node = `${place.timeline}/${place.clip}/${place.node}`;
+  useEffect(() => {
+    if (handle === null) return undefined;
+    return handle.onFinished((finished) => {
+      const of = finished.subject;
+      if (finished.kind === kind && 'node' in of && `${of.timeline}/${of.clip}/${of.node}` === node) refresh();
+    });
+  }, [handle, kind, node, refresh]);
+  const jobs = jobsOfNode(handle, place, kind);
+  const running = jobs.find(each => each.outcome === null) ?? null;
+  const ended = running === null ? jobs.find(each => each.outcome !== null) ?? null : null;
+  const runs = mergedRuns(series, running?.done);
+  const known = series !== null || running?.done !== undefined;
+  const span = place.span;
+  const frames = span === null ? 0 : span[1] - span[0] + 1;
+  const share = span === null || frames <= 0 ? null : heldIn(runs, span) / frames;
+  const atPlayhead = span !== null && place.frame >= span[0] && place.frame <= span[1];
+  const name = labels[label];
+  return <div className="effects-analysis-row" data-kind={kind} data-test={test} data-frames={known ? framesIn(runs) : undefined}
+    data-held={(atPlayhead && isHeld(runs, place.frame)) || undefined}>
+    <div className="effects-analysis-line">
+      <span className="effects-analysis-name">{name}</span>
+      {span !== null && <div className="effects-runs" role="img" aria-label={share === null ? name : `${name}: ${percent(share)}`}>
+        {runParts(runs, span).map((part, at) => <span key={at} className="effects-run" data-test="effects-run"
+          style={{ left: `${part.left * 100}%`, width: `${part.width * 100}%` }} />)}
+        {atPlayhead && <span className="effects-playhead" style={{ left: `${((place.frame - span[0] + 0.5) / frames) * 100}%` }} />}
+      </div>}
+      {known && share !== null && <span className="caption effects-analysed" data-test={`${test}-share`}>{`${labels.Analysed} ${percent(share)}`}</span>}
+    </div>
+    {running !== null && <div className="effects-analysis-line" data-test={`${test}-job`}>
+      <span className="caption" data-test={`${test}-stage`}>{jobLabels[jobStageLabel(running.stage)]}</span>
+      <progress className="effects-progress" max={1} value={running.share} aria-label={name} />
+      <span className="caption" data-test={`${test}-job-share`}>{percent(running.share)}</span>
+      <button type="button" className="btn btn-quiet" disabled={running.cancelling} onClick={() => handle?.cancel(running.job)}
+        data-test={`${test}-cancel`}>{jobLabels.Cancel}</button>
+    </div>}
+    {ended !== null && ended.outcome === 'failed' && <p className="caption effects-why" title={ended.message} data-test={`${test}-why`}>
+      {jobHints[reasonHint(ended.reason)]}</p>}
+    {empty !== undefined && running === null && series !== null && series.length === 0 && <p className="caption effects-note"
+      data-test={`${test}-empty`}>{hints[empty]}</p>}
+  </div>;
 }
 
 /** The latest of a value, read when it is used: what a handler that stays one object reads. */

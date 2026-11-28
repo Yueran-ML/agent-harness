@@ -3856,15 +3856,15 @@ function keptClip(clip: Clip): Clip {
 }
 /** A clip with what it sets of the AI features as the engine writes it: none where it sets nothing. */
 function clipAiKept(clip: Clip): Clip {
-  if (clip.ai === undefined) return clip;
   const { ai, ...rest } = clip;
+  if (ai === undefined) return clip;
   const written = keptClipAi(ai);
   return written === undefined ? rest : { ...rest, ai: written };
 }
 /** Media as the engine keeps it: no `ai` where it holds nothing of the AI features. */
 function keptMedia(media: Media): Media {
-  if (media.ai === undefined) return media;
   const { ai, ...rest } = media;
+  if (ai === undefined) return media;
   const written = keptMediaAi(ai);
   return written === undefined ? rest : { ...rest, ai: written };
 }

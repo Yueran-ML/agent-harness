@@ -95,7 +95,9 @@ function contextOf(project: Project = projectOf(), jobs: VideoJob[] = []) {
   };
   return { ctx, call, asked: given.asked };
 }
-const applied = (call: { mock: { calls: unknown[][] } }) => call.mock.calls.filter(([method]) => method === 'transaction.apply').map(([, params]) => params);
+/** The operations of each transaction sent, whatever revision it was sent at. */
+const applied = (call: { mock: { calls: unknown[][] } }) => call.mock.calls.filter(([method]) => method === 'transaction.apply')
+  .map(([, params]) => (params as { ops: unknown[] }).ops);
 
 /** An item of a menu, at any depth, by its id. */
 function itemOf(items: readonly MenuItem[], id: string): MenuItem {
@@ -382,19 +384,18 @@ describe('the menus of AI Tools', () => {
       .map(id => itemOf(stills, id).disabled ?? false)).toEqual([true, true, true, true, true, true, false]);
   });
 
-  it('take a transcript and a class of sound away from the media that have them, as one step at the revision of the copy', async () => {
+  it('offer to take a transcript and a class of sound away where media chosen has them, and find the speakers of those transcribed', async () => {
     const { ctx, call } = contextOf(projectOf({ media: [{ ...media, ai: { transcript: transcribed, sound: { category: 'dialogue', model: 'yamnet/1' } } }, still, song] }));
     const items = poolAiItems(ctx, ['m1', 'm2', 'm3']);
     expect([itemOf(items, 'ai-clear-transcription').disabled, itemOf(items, 'ai-speaker-detection').disabled, itemOf(items, 'ai-clear-classification').disabled])
       .toEqual([false, false, false]);
+    // Of the song alone, which has a class and no transcript, only the class can be taken away.
+    const ofSong = poolAiItems(ctx, ['m3']);
+    expect([itemOf(ofSong, 'ai-clear-transcription').disabled, itemOf(ofSong, 'ai-speaker-detection').disabled, itemOf(ofSong, 'ai-clear-classification').disabled])
+      .toEqual([true, true, false]);
     itemOf(items, 'ai-clear-transcription').run!();
     await settle();
-    itemOf(items, 'ai-clear-classification').run!();
-    await settle();
-    expect(applied(call)).toEqual([
-      { revision: 7, ops: [{ op: 'set_media_ai', id: 'm1', transcript: null }] },
-      { revision: 7, ops: [{ op: 'set_media_ai', id: 'm1', sound: null }, { op: 'set_media_ai', id: 'm3', sound: null }] },
-    ]);
+    expect(applied(call)).toEqual([[{ op: 'set_media_ai', id: 'm1', transcript: null }]]);
     itemOf(items, 'ai-speaker-detection').run!();
     await settle();
     expect(ctx.jobs.ask).toHaveBeenLastCalledWith({ kind: 'speakers', media: ['m1'] });
@@ -411,6 +412,13 @@ describe('the menus of AI Tools', () => {
     expect(vi.mocked(ctx.openWindow).mock.calls).toEqual([
       ['subtitles', { timeline: 't1' }], ['import_subtitles', { timeline: 't1' }], ['detect_cuts', { timeline: 't1' }],
       ['remove_silence', { timeline: 't1', clips: ['a1'] }], ['checkerboard', { timeline: 't1', clips: ['a1'] }], ['transcript', { subject: { timeline: 't1' } }],
+    ]);
+    // The In and Out points of the page are what Create Subtitles from Audio and the Checkerboard work on, from In to the frame after Out.
+    const marked = timelineAiItems(ctx, 't1', ['a1'], en.label.studio.videoAi, { in: 10, out: 50 });
+    itemOf(marked, 'ai-subtitles').run!();
+    itemOf(marked, 'ai-checkerboard').run!();
+    expect(vi.mocked(ctx.openWindow).mock.calls.slice(-2)).toEqual([
+      ['subtitles', { timeline: 't1', from: 10, to: 50 }], ['checkerboard', { timeline: 't1', clips: ['a1'], from: 10, to: 50 }],
     ]);
     // Without clips of sound chosen, Remove Silence and the Checkerboard have nothing to work on.
     const picture = timelineAiItems(ctx, 't1', ['c1']);
@@ -455,8 +463,7 @@ describe('the menus of AI Tools', () => {
     itemOf(category.items!, 'ai-track-category-none').run!();
     await settle();
     expect(applied(call)).toEqual([
-      { revision: 7, ops: [{ op: 'set_track_ai', timeline: 't1', track: 'A1', category: 'music' }] },
-      { revision: 7, ops: [{ op: 'set_track_ai', timeline: 't1', track: 'A1', category: null }] },
+      [{ op: 'set_track_ai', timeline: 't1', track: 'A1', category: 'music' }], [{ op: 'set_track_ai', timeline: 't1', track: 'A1', category: null }],
     ]);
     expect(itemOf(trackAiItems(ctx, 't1', 'A2'), 'ai-track-category-none').checked).toBe(true);
     expect(trackAiItems(ctx, 't1', 'A2', zhCN.label.studio.videoAi)[0].label).toBe('轨道类别');

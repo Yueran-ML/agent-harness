@@ -796,8 +796,15 @@ fn a_stroke_of_the_frame_paints_its_plane_and_none_other() {
     let project = project_with(mask.clone());
     let id = mask_series(&engine.parts.ai, &project, &project.media[0], &mask);
     let series = Series::open(&engine.parts.stores, &id, CHUNK, ENCODING).unwrap();
+    // Keep x=300 in solid foreground after bilinear upsampling: a 2x2 matte's transition
+    // already starts at x=256, while this 4x4 matte's starts at x=384.
+    let matte = Matte {
+        width: 4,
+        height: 4,
+        data: [1.0, 1.0, 0.0, 0.0].repeat(4),
+    };
     for frame in [3, 4] {
-        series.put(frame, &item_of(&left_column())).unwrap();
+        series.put(frame, &item_of(&matte)).unwrap();
     }
     series.flush().unwrap();
     let plane_at = |frame: i64| {

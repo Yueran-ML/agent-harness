@@ -1,0 +1,21 @@
+[package]
+name = "columbina-ai"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The project's types (ids, times, transcripts, clips, media) that the algorithms of the features
+# take and give (src/speech, src/vision, src/sound). Nothing here reads a project's file.
+columbina-model = { path = "../model" }
+# The transforms of Fourier of the analyses of sound (src/sound), and the complex numbers of their
+# spectra.
+realfft.workspace = true
+rustfft.workspace = true
+# The runs of items that are held (src/ranges.rs), and the results that the server keeps and
+# tells, written as JSON.
+serde.workspace = true
+serde_json.workspace = true

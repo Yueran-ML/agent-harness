@@ -38,7 +38,7 @@
               the RPCs of the cache list them"
 )]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
@@ -603,6 +603,10 @@ struct Pending {
     items: BTreeMap<i64, Vec<u8>>,
     /// Whether it counts among the series being written, which room is never made of.
     writing: bool,
+    /// Of each chunk put to, the numbers of it known to be held: those that its file held when
+    /// it was first put to, and those put since. Its file is looked at once, not at each put;
+    /// whatever another writer did meanwhile, a chunk written is merged with its file as it is.
+    covered: HashMap<i64, BTreeSet<i64>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -749,46 +753,48 @@ impl Series {
     /// of that chunk is then not kept.
     pub fn put(&self, item: i64, bytes: &[u8]) -> Result<(), StoreError> {
         let kept = self.encoding.encode(bytes)?;
-        {
+        let index = self.index_of(item);
+        let looked = lock(&self.pending).covered.contains_key(&index);
+        let on_file = if looked {
+            Vec::new()
+        } else {
+            self.held_on_file(index)
+        };
+        let whole = {
             let mut pending = lock(&self.pending);
             if !pending.writing {
                 self.inner.begin_writing(self.id.key);
                 pending.writing = true;
             }
             pending.items.insert(item, kept);
-        }
+            let covered = pending.covered.entry(index).or_default();
+            covered.extend(on_file);
+            covered.insert(item);
+            covered.len() >= self.chunk as usize
+        };
         self.inner.forget(self.id.key, item);
-        let index = self.index_of(item);
-        if self.whole(index) {
+        if whole {
             self.write(index)?;
         }
         Ok(())
     }
 
-    /// Whether every item of the chunk `index` is put or held.
-    fn whole(&self, index: i64) -> bool {
+    /// The numbers of the chunk `index` that its file holds, as its table says; none of a chunk
+    /// of one item, which is whole as it is put.
+    fn held_on_file(&self, index: i64) -> Vec<i64> {
         let Some((first, last)) = self.numbers(index) else {
-            return false;
+            return Vec::new();
         };
-        let chunk = self.chunk as usize;
-        let mut numbers: BTreeSet<i64> = lock(&self.pending)
-            .items
-            .range(first..=last)
-            .map(|(item, _)| *item)
-            .collect();
-        if numbers.len() == chunk {
-            return true;
+        if self.chunk == 1 {
+            return Vec::new();
         }
-        let Some(path) = self.path_of(index) else {
-            return false;
-        };
-        numbers.extend(
+        self.path_of(index).map_or_else(Vec::new, |path| {
             self.inner
                 .items_at(&path)
                 .into_iter()
-                .filter(|item| (first..=last).contains(item)),
-        );
-        numbers.len() == chunk
+                .filter(|item| (first..=last).contains(item))
+                .collect()
+        })
     }
 
     /// The chunk `index` written with what was put of it.
@@ -844,7 +850,11 @@ impl Series {
     /// # Errors
     /// A file of it cannot be deleted.
     pub fn clear(&self) -> Result<(), StoreError> {
-        lock(&self.pending).items.clear();
+        {
+            let mut pending = lock(&self.pending);
+            pending.items.clear();
+            pending.covered.clear();
+        }
         self.inner.clear_series(&self.id)
     }
 }

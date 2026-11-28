@@ -892,7 +892,7 @@ mod tests {
     //! |---|---|---|
     //! | `SAME` | a sample against what it should be: zone L of the layers merged against that of the two layers (drawn on the card), merged pixels against their formula (half floats) | 1e-3 |
     //! | `GREY` | how far apart the channels of a colour taken for a grey are | 0.02 |
-    //! | `0.01` | the least red of the grey that the adjustment makes of red | 0.01 |
+    //! | `0.01` | the least red of the grey that the adjustment makes of the red of sRGB (some 0.037 by the sums: 0.2126 of the codes of sRGB, made linear); of the red of Rec.2020, beyond the gamut of sRGB, it made −0.0698 at the first run | 0.01 |
     //! | `0.1` | how much bluer than red the background left blue is | 0.1 |
 
     use columbina_model::grade::{Grade, Kind, Link, Node, NodeKind, Param};
@@ -1472,7 +1472,13 @@ mod tests {
         let path = dir.path().join("still.png");
         crate::photo::tests::png(&path, 40, 30, |_, _| [40, 80, 200]);
         let store = Store::in_memory();
-        let red = stored(&store, &Plane::new(20, 30, [1.0, 0.0, 0.0, 1.0]));
+        // The red of sRGB, in linear Rec.2020. A project of DaVinci YRGB grades in the codes of
+        // sRGB (`managed::photo_input`), which keep a colour beyond its gamut beyond 0..1: the
+        // red of Rec.2020 itself is such a colour, and its grey there is below 0.
+        let red = stored(
+            &store,
+            &Plane::new(20, 30, [0.627_4, 0.069_1, 0.016_4, 1.0]),
+        );
         let project = with_layers(
             &crate::photo::tests::project(&path, (40, 30), 0, false),
             vec![

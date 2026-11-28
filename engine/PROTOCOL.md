@@ -4536,7 +4536,8 @@ photo.look {"photo", "area"?: {"x", "y", "width", "height"}, "scale"?, "bits"?: 
   the output space of the project, which the PNG does not name.
 - `stats` are of the values drawn, channel by channel, each held to 0..1: the least, the mean and
   the most, to a millionth, and the shares of the pixels clipped, to black where a value is
-  written 0 at 16 bits and to white where it is written 65535.
+  written 0 at 16 bits and to white where it is within a step of a half float of 1 (65503 or more
+  at 16 bits: the part is drawn in half floats, which a card may write a step below a white).
 - A photo that is not there is refused (`missing`), as is a version that it does not have
   (`version`); a picture that cannot be read is `-32002`, and one that the card cannot draw
   `-32004` `{"reason": "draw"}`.

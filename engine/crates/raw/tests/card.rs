@@ -20,15 +20,17 @@ use columbina_raw::{
 };
 
 // ---------------------------------------------------------------------------------------------
-// The bounds of this file. Those marked GUESS were written without the tests having run: they
-// are to be set by what the first run says, and then kept.
+// The bounds of this file. Those marked MEASURED were guesses until the first run of the tests
+// (2026-11-28, on a card through DX12), which gave what each says; each is kept.
 // ---------------------------------------------------------------------------------------------
 
 /// How far a value that the card developed may be from the value that the processor developed.
-/// GUESS. The card's is rounded to a half float (a part in 2048 of it, values here being up to
-/// about 2), and its sums may be made in another order or with a fused multiplication; where
-/// two directions change alike to the last bit, the two may also choose differently, which in
-/// a smooth scene moves a value by less than this.
+/// The card's is rounded to a half float (a part in 2048 of it: up to 2⁻¹⁰ below 4 and 2⁻⁹
+/// from 4 to 8, where the highlights recovered at half a stop up lie), and its sums may be made
+/// in another order or with a fused multiplication; where two directions change alike to the
+/// last bit, the two may also choose differently, which in a smooth scene moves a value by less
+/// than this. MEASURED: 1.95e-3 of the highlights recovered behind a Bayer pattern, the
+/// rounding of half floats from 4 to 8, and 9.8e-4 elsewhere, behind X-Trans too; kept.
 const CARD: f32 = 2e-3;
 
 // ---------------------------------------------------------------------------------------------

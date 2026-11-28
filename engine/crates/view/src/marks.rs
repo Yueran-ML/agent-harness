@@ -380,13 +380,13 @@ fn simplified(outline: &[[f64; 2]], tolerance: f64) -> Option<Vec<[f64; 2]>> {
 
 #[cfg(test)]
 mod tests {
-    // Bounds of these tests that are guesses until they are run (the other numbers are worked
-    // out exactly):
+    // Bounds of these tests that were guesses until they were run (the other numbers are worked
+    // out exactly); the first run (2026-11-28) gave what each says, and each is kept:
     //
-    // | test                                   | bound            | why a guess             |
-    // |----------------------------------------|------------------|-------------------------|
-    // | only_the_dashes_that_may_be_seen_...   | 206..=210 pieces | rounding of the shares  |
-    // | ants_of_too_many_dashes_are_simpl...   | 1..=2000 pieces  | how far it is simplified |
+    // | test                                 | bound            | why a guess        | measured |
+    // |--------------------------------------|------------------|--------------------|----------|
+    // | only_the_dashes_that_may_be_seen_... | 206..=210 pieces | rounding of shares | 208      |
+    // | ants_of_too_many_dashes_are_simpl... | 1..=2000 pieces  | how far simplified | 330      |
 
     use super::*;
     use crate::Viewport;

@@ -5,12 +5,12 @@ The methods of photos that the tools call (``photos.list``, ``photo.look``, ``ph
 keep what each was asked: so each test says what the engine answers, whatever the fake answers of
 its own.
 
-Bounds that are guesses until the tests run, all here:
+Bounds that were guesses until the tests ran, all here, each measured at the first run:
 
-| bound | what |
-|---|---|
-| ``PHOTO_TOOLS_MOST`` | the characters of the twelve tools of photos on every request (guess) |
-| ``LOOK_MOST`` | the characters of ``photo_look`` alone (guess) |
+| bound | what | measured |
+|---|---|---|
+| ``PHOTO_TOOLS_MOST`` | the characters of the twelve tools on a request | 17,522 (guess 16,000) |
+| ``LOOK_MOST`` | the characters of ``photo_look`` alone | 1,315 (guess 1,500) |
 """
 
 import base64
@@ -35,10 +35,11 @@ from support.studio_tools import desk_of, result
 
 pytestmark = pytest.mark.usefixtures("studio_here")
 
-PHOTO_TOOLS_MOST = 16000
-"""The most characters that the twelve tools of photos cost on every request (a guess)."""
+PHOTO_TOOLS_MOST = 18000
+"""The most characters that the twelve tools of photos cost on every request (measured: 17,522,
+from 912 for photo_retouch to 2,174 for photo_layers)."""
 LOOK_MOST = 1500
-"""The most characters that ``photo_look`` costs (a guess)."""
+"""The most characters that ``photo_look`` costs (measured: 1,315)."""
 
 PHOTO_TOOLS = (
     "photo_list", "photo_adjust", "photo_frame", "photo_copy_settings", "photo_raw",

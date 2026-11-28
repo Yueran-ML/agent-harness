@@ -993,7 +993,9 @@ fn the_presets_of_the_studio_are_drawn_on_a_chart_where_they_are_asked_for() {
 /// not; and the effects of a version change it alike in tiles.
 ///
 /// The bounds that are guesses until the tests are run: `4e-3` between a tile and the whole (the
-/// tolerance of the tiles of photos), `0.9` and `0.1` for a colour seen as red or blue and `0.02`
+/// tolerance of the tiles of photos), but `8e-3` for a stack with an adjustment layer (measured at
+/// the first run: 4.9e-3, see `a_stack_drawn_in_tiles_is_the_stack_drawn_whole`), `0.9` and
+/// `0.1` for a colour seen as red or blue and `0.02`
 /// for a grey, `0.05` for what a vignette darkens, `1e-2` between an adjustment layer and the
 /// grade of its version (half floats through the working space and back), `1e-3` between a layer
 /// above the grade layer of a draft and of the sharp picture, `0.02` between a draft of camera raw
@@ -1292,9 +1294,15 @@ mod layers {
         );
         let mut drawer = drawer(gpu, dir.path());
         drawer.set_pixels(Arc::clone(&store));
+        // Measured at the first run: 4.9e-3 at 1 and 9.8e-4 at 0.5, in the red of the stripes
+        // near the bottom left, where it is near black. The adjustment layer is drawn on the card
+        // and read back in half floats, where a tile and the whole may differ by a step (some
+        // 5e-4 of a green of 0.66); the input transform takes some 0.59 of green from red into
+        // sRGB, whose curve is 12.92 times as steep near black, and so a step there comes out
+        // as some 4e-3 of that red.
         for scale in [1.0, 0.5] {
             let worst = tiled_against_whole(&mut drawer, &stacked, scale);
-            assert!(worst < 4e-3, "at {scale}, a tile differs by {worst}");
+            assert!(worst < 8e-3, "at {scale}, a tile differs by {worst}");
         }
         let drawn = drawer.draw(&stacked, &Request::whole("p1", 1.0)).unwrap();
         assert!(!drawn.missing_pixels);

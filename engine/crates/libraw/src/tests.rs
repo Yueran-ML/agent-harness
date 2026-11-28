@@ -11,15 +11,17 @@ use crate::ffi::Info;
 use crate::synthetic::{Dng, Exif};
 
 // ---------------------------------------------------------------------------------------------
-// The bounds of this file. Those marked GUESS were written without the tests having run.
+// The bounds of this file. Those marked MEASURED were guesses until the first run of the tests
+// (2026-11-28), which gave what each says; each is kept, for values that are not whole ten
+// thousandths, as those of these tests are.
 // ---------------------------------------------------------------------------------------------
 
 /// How far a value of a matrix read back may be from what was written: a rational over 10 000
-/// in the file, a float of 32 bits in `LibRaw`. GUESS.
+/// in the file, a float of 32 bits in `LibRaw`. MEASURED: 4.8e-8, the float of 32 bits.
 const MATRIX: f64 = 2e-4;
 
 /// How far a focal length or an f-number of EXIF read back may be from what was written: a
-/// rational over 10 000 in the file, a float of 32 bits in `LibRaw`. GUESS.
+/// rational over 10 000 in the file, a float of 32 bits in `LibRaw`. MEASURED: 0.
 const SHOT: f32 = 1e-3;
 
 /// How far two matrices are apart at most.

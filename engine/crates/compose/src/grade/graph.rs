@@ -127,7 +127,11 @@ impl AiUse {
     /// parameters, as many as it had when the grade was made.
     fn write(&self, params: &mut [[f32; 4]], code: &EffectCode) {
         let at = self.block as usize;
-        let header = if self.code.planes.is_empty() { 1.0 } else { 0.0 };
+        let header = if self.code.planes.is_empty() {
+            1.0
+        } else {
+            0.0
+        };
         params[at] = [header, 0.0, 0.0, 0.0];
         let own = &mut params[at + 1..at + 1 + self.size as usize];
         for (slot, value) in own.iter_mut().zip(&code.params) {
@@ -558,7 +562,8 @@ impl Plan {
         let block = self.fixed;
         self.fixed += 1 + size;
         let plane = self.planes.len();
-        self.planes.extend(code.planes.iter().map(|kind| (node, *kind)));
+        self.planes
+            .extend(code.planes.iter().map(|kind| (node, *kind)));
         let mut hoods = Vec::new();
         if effect {
             for number in 0..code.neighbourhoods.len() {
@@ -924,7 +929,8 @@ impl Plan {
                 .expect("a neighbourhood of an effect is of a corrector with one");
             let _ = writeln!(
                 code,
-                "{{\nlet grade_in = {};\nvar effect_rgb = grade_in;",
+                "{{\nlet grade_in = {};\nvar effect_key = 1.0;\nvar effect_shown = false;\n\
+                 var effect_rgb = grade_in;",
                 o(*input)
             );
             let body = ai.code.neighbourhoods[number].0;
@@ -960,10 +966,7 @@ impl Plan {
             _ => o(*input),
         };
         let _ = match hood.reads {
-            Reads::Detail => writeln!(
-                code,
-                "rgb = grade_detail_source({picture}, $P + {block}u);"
-            ),
+            Reads::Detail => writeln!(code, "rgb = grade_detail_source({picture}, $P + {block}u);"),
             Reads::Pre => writeln!(code, "rgb = {picture};"),
             Reads::Near(_) | Reads::Wide(_) => {
                 let (primary, lut) = self.made_code(at);
@@ -1478,13 +1481,17 @@ impl Plan {
                     windows,
                     hoods,
                     blur,
+                    magic,
+                    effect,
                     ..
                 } => {
                     let input = picture(&o, *input);
                     if let Some(hood) = stop.filter(|hood| hood.step == s) {
                         return Walked::Stopped(match hood.reads {
                             Reads::Detail => maths::detail_source(constants, p, *block, input),
-                            Reads::Pre => input,
+                            // The code of an effect is the card's alone: on the processor the
+                            // effect is off, and its neighbourhoods are of the node's input.
+                            Reads::Pre | Reads::Effect(_) => input,
                             Reads::KeyBlur => [k[key.expect("a key coming in")]; 3],
                             Reads::Near(_) | Reads::Wide(_) => {
                                 let mut x = match (hoods.detail, around) {
@@ -1558,6 +1565,7 @@ impl Plan {
                         (None, Some(w)) => Some(w),
                         (own, None) => own,
                     };
+                    let own = ai_key_value(own, magic.is_some(), effect.is_some());
                     let key_in = match (own, incoming) {
                         (None, None) => 1.0,
                         (None, Some(incoming)) => incoming,
@@ -1684,6 +1692,92 @@ fn o(from: From) -> String {
 )]
 fn place(count: usize) -> f32 {
     count as f32
+}
+
+/// The own key of a corrector (`own`: of its qualifier and its windows, where it has them) times
+/// the keys of its Magic Mask and its effect, where it has them (video spec §11.2): of a node
+/// with neither qualifier nor windows, those keys alone.
+fn ai_key(own: Option<String>, magic: bool, effect: bool) -> Option<String> {
+    let keys = match (magic, effect) {
+        (false, false) => return own,
+        (true, false) => "magic_key",
+        (false, true) => "effect_key",
+        (true, true) => "magic_key * effect_key",
+    };
+    Some(own.map_or_else(|| keys.to_owned(), |own| format!("({own}) * {keys}")))
+}
+
+/// What [`ai_key`] makes of the own key of a corrector on the processor, where there are no
+/// planes: a Magic Mask keys nothing (0), and an effect is off (its key 1), as on the card
+/// without their planes.
+fn ai_key_value(own: Option<f32>, magic: bool, effect: bool) -> Option<f32> {
+    if !magic && !effect {
+        return own;
+    }
+    let keys = if magic { 0.0 } else { 1.0 };
+    Some(own.map_or(keys, |own| own * keys))
+}
+
+/// The WGSL of `body`, of the code of `ai` (its body, or the body of one of its
+/// neighbourhoods), as the body of the grade reads it: `$P` its own parameters, after the header
+/// of its block; `$U<k>` and `$I<k>` its `k`th plane, and `$N<k>` its `k`th neighbourhood, each
+/// numbered among the grade's. The rest as it is.
+fn ai_body(body: &str, ai: &AiUse) -> String {
+    let mut out = String::with_capacity(body.len() + 16);
+    let mut rest = body;
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let Some(letter) = after.chars().next() else {
+            out.push('$');
+            rest = after;
+            continue;
+        };
+        let digits = &after[letter.len_utf8()..];
+        let length = digits.bytes().take_while(u8::is_ascii_digit).count();
+        let number: Option<usize> = digits[..length].parse().ok();
+        match (letter, number) {
+            ('P', _) => {
+                let _ = write!(out, "($P + {}u)", ai.block + 1);
+                rest = digits;
+            }
+            ('U' | 'I', Some(k)) => {
+                let _ = write!(out, "${letter}{}", ai.plane + k);
+                rest = &digits[length..];
+            }
+            ('N', Some(k)) => {
+                let _ = write!(out, "$N{}", ai.hoods.get(k).copied().unwrap_or(k));
+                rest = &digits[length..];
+            }
+            _ => {
+                out.push('$');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The WGSL of `body`, of the code of `ai` ([`ai_body`]), put at the end of `code`: done where the
+/// header of its block says that its planes are there, after `begin` (what it is given of the
+/// node) and before `end` (what the node takes of it), with `pos` where the pixel lies in the
+/// upright picture. Every line is marked with its planes (`$I…`, `crate::color`), so that where
+/// the card cannot bind one of them the whole of it is left out, and the node is as one without
+/// it.
+fn ai_block(ai: &AiUse, body: &str, begin: &str, end: &str, code: &mut String) {
+    let marks = ai.marks();
+    let _ = writeln!(code, "{marks}if (param($P + {}u).x > 0.5) {{", ai.block);
+    for line in [begin, "let pos = colour_window_at();"] {
+        let _ = writeln!(code, "{marks}{line}");
+    }
+    for line in ai_body(body, ai).lines() {
+        let _ = writeln!(code, "{marks}{line}");
+    }
+    if !end.is_empty() {
+        let _ = writeln!(code, "{marks}{end}");
+    }
+    let _ = writeln!(code, "{marks}}}");
 }
 
 /// The body of the operation of a LUT, put into the body of a grade: its parameters read from

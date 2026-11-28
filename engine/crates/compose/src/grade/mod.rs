@@ -168,6 +168,16 @@
 //!     its key, through neighbourhoods of it ([`blur`]). At rest it reads none and has no
 //!     parameters: the node is as it was, to the bit.
 //!
+//! # Magic Mask and effects
+//!
+//! A corrector of a clip's grade may have a Magic Mask and one effect (video spec §11.2,
+//! [`effects`]), each done first in the node by its code, which reads bitmaps of the clip's
+//! source at the frame ([`crate::plane`]) that the grade is given by node and kind
+//! ([`Prepared::ops_with`]): the effect makes the picture that the node's corrections are done
+//! to, and the node's key is its own times the Magic Mask's matte and the effect's key. Without
+//! its planes a Magic Mask keys nothing and an effect does nothing, with the same shader; a grade
+//! that has neither is made as it always was, to the bit.
+//!
 //! # The node of the Photo tab
 //!
 //! The grade of a photo may begin with the node of the Photo tab
@@ -183,6 +193,7 @@
 pub mod basic;
 pub mod blur;
 pub mod curve;
+pub mod effects;
 mod graph;
 pub mod layout;
 mod luts;
@@ -194,9 +205,11 @@ use std::sync::Arc;
 use columbina_model::grade::Grade;
 
 use crate::neighbourhood::{self, Image};
+use crate::plane::Plane;
 use crate::{ColorOp, Stage};
 /// The cache and the folders that [`CardLuts`] reads LUTs by, from the LUT crate.
 pub use columbina_lut::{LutCache, Roots};
+use effects::{Codes, PlaneKind};
 use graph::Plan;
 pub use luts::{CardLuts, TEXTURE_BUDGET};
 use maths::Constants;
@@ -355,7 +368,20 @@ impl Prepared {
     /// `grade` made ready, in the space of `options`, with the LUTs that `luts` has.
     #[must_use]
     pub fn new(grade: &Grade, options: &GradeOptions, luts: &dyn Luts) -> Prepared {
-        let plan = Plan::of(grade, luts);
+        Prepared::with_codes(grade, options, luts, Codes::default())
+    }
+
+    /// `grade` made ready as [`Prepared::new`] makes it, but the code of each Magic Mask and
+    /// effect of its nodes made by `codes` (by default those of their kinds, [`effects::Codes`]):
+    /// for the tests, which give codes that read planes as those of the later waves will.
+    #[must_use]
+    pub fn with_codes(
+        grade: &Grade,
+        options: &GradeOptions,
+        luts: &dyn Luts,
+        codes: Codes,
+    ) -> Prepared {
+        let plan = Plan::of(grade, luts, codes);
         let mut ops = Vec::new();
         if let Some(plan) = &plan {
             let mut textures = Vec::with_capacity(plan.textures);
@@ -387,10 +413,19 @@ impl Prepared {
                     ..ColorOp::default()
                 });
             }
+            // The functions of the codes of its Magic Masks and effects, each once.
+            for code in plan.ai_libraries() {
+                ops.push(ColorOp {
+                    library: code.into(),
+                    ..ColorOp::default()
+                });
+            }
             ops.push(ColorOp {
                 body: plan.body().into(),
                 library: library(options).into(),
-                spatial: plan.spatial(),
+                // The planes of its Magic Masks and effects are read where the pixel lies, as
+                // its windows are.
+                spatial: plan.positional(),
                 params: Vec::new(),
                 textures,
                 neighbourhoods: plan.neighbourhoods(grade, 0.0),
@@ -418,25 +453,75 @@ impl Prepared {
     }
 
     /// Its operations at `frame`: the code as it was made, and the parameters of the frame and
-    /// the filters of its neighbourhoods there.
+    /// the filters of its neighbourhoods there. A Magic Mask or an effect of a node that reads
+    /// planes is given none ([`Prepared::ops_with`]): the Magic Mask keys nothing, and the effect
+    /// does nothing.
     pub fn ops_at(&self, frame: f64) -> impl Iterator<Item = ColorOp> + '_ {
         let last = self.ops.len().saturating_sub(1);
         self.ops.iter().enumerate().map(move |(i, op)| {
             let mut op = op.clone();
             if i == last {
-                if let Some(plan) = &self.plan {
-                    op.params = plan.params(&self.grade, frame, self.luma);
-                    for (kept, filter) in op
-                        .neighbourhoods
-                        .iter_mut()
-                        .zip(plan.filters(&self.grade, frame))
-                    {
-                        kept.filter = filter;
-                    }
-                }
+                self.at_frame(&mut op, frame, &|_, _| None);
             }
             op
         })
+    }
+
+    /// Its operations at `frame` as [`Prepared::ops_at`] gives them, each node's Magic Mask and
+    /// effect given its planes by `planes`, which is asked for each by the id of the node and the
+    /// kind of the plane (video spec §11.2). A code whose planes are not all given is not done: a
+    /// Magic Mask keys nothing (its key 0), an effect does nothing (its key 1, the picture as it
+    /// came). The shader is the same whether they are given or not.
+    #[must_use]
+    pub fn ops_with(
+        &self,
+        frame: f64,
+        planes: &dyn Fn(&str, PlaneKind) -> Option<Arc<Plane>>,
+    ) -> Vec<ColorOp> {
+        let last = self.ops.len().saturating_sub(1);
+        self.ops
+            .iter()
+            .enumerate()
+            .map(|(i, op)| {
+                let mut op = op.clone();
+                if i == last {
+                    self.at_frame(&mut op, frame, planes);
+                }
+                op
+            })
+            .collect()
+    }
+
+    /// Whether a node of it has a Magic Mask or an effect whose code reads planes, which
+    /// [`Prepared::ops_with`] asks for.
+    #[must_use]
+    pub fn reads_planes(&self) -> bool {
+        self.plan
+            .as_ref()
+            .is_some_and(|plan| !plan.planes.is_empty())
+    }
+
+    /// `op`, the operation of the grade, at `frame`: the parameters of the frame, the filters of
+    /// its neighbourhoods there, and the planes of its Magic Masks and effects as `planes` gives
+    /// them, the plane of nothing where it gives none.
+    fn at_frame(
+        &self,
+        op: &mut ColorOp,
+        frame: f64,
+        planes: &dyn Fn(&str, PlaneKind) -> Option<Arc<Plane>>,
+    ) {
+        let Some(plan) = &self.plan else {
+            return;
+        };
+        op.params = plan.params(&self.grade, frame, self.luma);
+        for (kept, filter) in op
+            .neighbourhoods
+            .iter_mut()
+            .zip(plan.filters(&self.grade, frame))
+        {
+            kept.filter = filter;
+        }
+        op.planes = plan.planes_of(&self.grade, &mut op.params, planes);
     }
 
     /// Its operations at `frame` as [`Prepared::ops_at`] gives them, but showing what `look`
@@ -446,10 +531,22 @@ impl Prepared {
     /// and neighbourhoods are the same.
     #[must_use]
     pub fn ops_showing(&self, frame: f64, look: &Look) -> Option<Vec<ColorOp>> {
+        self.ops_showing_with(frame, look, &|_, _| None)
+    }
+
+    /// What [`Prepared::ops_showing`] gives, each node's Magic Mask and effect given its planes
+    /// by `planes`, as [`Prepared::ops_with`] gives them: Highlight shows a node's Magic Mask so.
+    #[must_use]
+    pub fn ops_showing_with(
+        &self,
+        frame: f64,
+        look: &Look,
+        planes: &dyn Fn(&str, PlaneKind) -> Option<Arc<Plane>>,
+    ) -> Option<Vec<ColorOp>> {
         let plan = self.plan.as_ref()?;
         let node = self.grade.position(&look.node)?;
         let step = plan.step_of(node)?;
-        let mut ops: Vec<ColorOp> = self.ops_at(frame).collect();
+        let mut ops = self.ops_with(frame, planes);
         let last = ops.last_mut()?;
         last.body = plan.body_showing(Some((step, look.show))).into();
         Some(ops)
@@ -522,7 +619,7 @@ pub fn evaluate_with(
     lut: &dyn Fn(&str, [f32; 3]) -> [f32; 3],
     rgb: [f32; 3],
 ) -> [f32; 3] {
-    let Some(plan) = Plan::of(grade, luts) else {
+    let Some(plan) = Plan::of(grade, luts, Codes::default()) else {
         return rgb;
     };
     let params = plan.params(grade, frame, options.luma64());
@@ -593,7 +690,7 @@ pub fn evaluate_picture_showing(
     look: Option<&Look>,
 ) -> Vec<[f32; 3]> {
     assert_eq!(pixels.len(), width as usize * height as usize);
-    let Some(plan) = Plan::of(grade, luts) else {
+    let Some(plan) = Plan::of(grade, luts, Codes::default()) else {
         return pixels.to_vec();
     };
     let show = look.and_then(|look| {
@@ -673,7 +770,7 @@ pub fn evaluate_showing(
     rgb: [f32; 3],
     look: &Look,
 ) -> [f32; 3] {
-    let Some(plan) = Plan::of(grade, luts) else {
+    let Some(plan) = Plan::of(grade, luts, Codes::default()) else {
         return rgb;
     };
     let show = grade

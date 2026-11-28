@@ -45,7 +45,7 @@
 //! p2999 and p3003), the comparison with it; [`SCOPES_SEE_COMPARISON`] says so in one place, to
 //! be checked against `DaVinci Resolve` itself.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -352,6 +352,9 @@ pub struct Comparison {
     /// The frame of the timeline that each reference shows for the frame being drawn, or none
     /// (`prepare`).
     at: Vec<Option<i64>>,
+    /// The references drawn with a stand-in for what a model makes (video spec §10.6): drawn
+    /// again with each frame, until they are drawn without.
+    stand_ins: HashSet<Key>,
 }
 
 impl Default for Comparison {
@@ -373,6 +376,7 @@ impl Comparison {
             shown: Vec::new(),
             compared: None,
             at: Vec::new(),
+            stand_ins: HashSet::new(),
         }
     }
 
@@ -384,6 +388,13 @@ impl Comparison {
         self.shown.clear();
         self.compared = None;
         self.at.clear();
+        self.stand_ins.clear();
+    }
+
+    /// Whether a reference that the frame being drawn is compared with has a stand-in for what
+    /// a model makes: the frame is then drawn again once the derived cache is written.
+    pub fn provisional(&self) -> bool {
+        self.wanted.iter().any(|key| self.stand_ins.contains(key))
     }
 
     /// Take a change, the timeline `index` of `project` being loaded with its playhead at
@@ -514,7 +525,9 @@ impl Comparison {
                 found,
                 size,
             };
-            if !self.drawn.contains_key(&key)
+            // A reference drawn with a stand-in is drawn again, until it is drawn without.
+            let stale = !self.drawn.contains_key(&key) || self.stand_ins.remove(&key);
+            if stale
                 && !self.scenes.iter().any(|(made, _)| *made == key)
                 && key.found != Found::Current
             {
@@ -525,11 +538,17 @@ impl Comparison {
                         layers: vec![crate::render::picture_layer(Arc::clone(picture), 0)],
                         ..Scene::default()
                     }),
+                    // Drawn as the monitor draws its frames: through the seam of what models
+                    // make, by the hooks of its readers, each layer graded with the planes of
+                    // its nodes (video spec §10.6, §11.5).
                     Found::Frame(at) => {
-                        match crate::render::scene(project, timeline, *at, &self.sources) {
-                            Ok((mut scene, clips)) => {
-                                grading.grade(&mut scene, &clips, *at);
-                                Some(scene)
+                        match crate::render::scene_told(project, timeline, *at, &self.sources) {
+                            Ok(mut told) => {
+                                let pending = told.grade(project, grading, *at);
+                                if told.provisional || pending {
+                                    self.stand_ins.insert(key.clone());
+                                }
+                                Some(told.scene)
                             }
                             Err(message) => {
                                 crate::log::log(
@@ -592,6 +611,7 @@ impl Comparison {
             self.drawn.insert(key, target);
         }
         self.drawn.retain(|key, _| wanted.contains(key));
+        self.stand_ins.retain(|key| wanted.contains(key));
         let size = current.size();
         self.shown.retain(|target| target.size() == size);
         let out = if let Some(free) = self.shown.iter().find(|target| {

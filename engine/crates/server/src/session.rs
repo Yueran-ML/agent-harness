@@ -741,6 +741,12 @@ impl Engine {
             });
             crate::video_ai::jobs::VideoJobs::attach(&parts.jobs, &parts);
             self.video_hooks().attach(&parts);
+            // The fill looks at the project as it is opened, as after each revision: the queue is
+            // not kept, and the engine asks its own jobs again by itself (video spec §7.4). Never
+            // waited for: where the state is held, the next revision hands it.
+            if let Ok(state) = self.state.try_lock() {
+                parts.jobs.fill(&state.snapshot());
+            }
             parts
         });
         Arc::clone(parts)

@@ -723,6 +723,33 @@ fn the_device_of_a_model_is_told_before_any_library_loads_by_the_device_wanted_a
 }
 
 #[test]
+fn a_model_is_ready_by_its_files_for_the_device_it_runs_on_whatever_the_device_in_force() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = Runtime::with_registry(paths_in(dir.path()), video_registry());
+    assert!(!runtime.ready("split"));
+    for name in ["enc_int8.onnx", "config.json"] {
+        runtime
+            .import("split", &chosen(dir.path(), name, name.as_bytes()))
+            .unwrap();
+    }
+    assert!(runtime.ready("split"));
+    // The card wanted and its runtime installed: the entry is not there for the card, the
+    // device in force, but its file for the card is not installed, so it runs on the processor,
+    // where it is ready.
+    assert_eq!(runtime.set_wanted(Device::Gpu), Ok(false));
+    for name in ["onnxruntime.dll", "DirectML.dll"] {
+        runtime
+            .import(GPU_RUNTIME, &chosen(dir.path(), name, b"not a library"))
+            .unwrap();
+    }
+    assert_eq!(runtime.status("split").unwrap().state, State::Unpinned);
+    assert_eq!(runtime.device_of("split"), Device::Cpu);
+    assert!(runtime.ready("split"));
+    assert!(!runtime.ready("any"));
+    assert!(!runtime.ready("nothing"));
+}
+
+#[test]
 fn a_graph_or_a_file_of_a_model_that_is_not_there_is_refused_before_anything_is_loaded() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = Runtime::with_registry(paths_in(dir.path()), video_registry());

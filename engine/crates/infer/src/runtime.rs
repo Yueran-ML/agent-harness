@@ -733,6 +733,24 @@ impl Runtime {
         }
     }
 
+    /// Whether `model` can be run as it is: its files for the device that it runs on
+    /// ([`Runtime::device_of`]) and those of none are there and checked, as its state for that
+    /// device says. What a job that needs it asks before it reads anything: the entry's `state`
+    /// is for the device in force, and a model whose files for the card are not installed runs
+    /// on the processor all the same.
+    #[must_use]
+    pub fn ready(&self, model: &str) -> bool {
+        let Some(entry) = self.registry.model(model) else {
+            return false;
+        };
+        let states: Vec<State> = self
+            .files_of(Kind::Model, entry)
+            .iter()
+            .map(|file| file.state)
+            .collect();
+        session::entry_state(entry, &states, self.device_of(model)).is_present()
+    }
+
     /// Let go of the sessions that no one used for [`IDLE`]: what the video jobs call between
     /// jobs (each call of [`Runtime::session`] does it too).
     pub fn trim(&self) {

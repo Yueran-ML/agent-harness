@@ -396,12 +396,13 @@ impl Correction {
 
 #[cfg(test)]
 mod tests {
-    //! Bounds of the tests of Constrain Crop, guessed until they are run:
+    //! Bounds of the tests of Constrain Crop, guessed until they were run; the first run
+    //! (2026-11-28) gave what each says, and each is kept:
     //!
-    //! | test | bound |
-    //! |---|---|
-    //! | a border read from beyond the picture (a pincushion of 0.08 taken out) | a factor of 1.05 to 1.2 (1.126 by hand) |
-    //! | a turned picture enlarged until it covers its frame | twice the tolerance of the bisection above cos 5° + 1.5 sin 5° |
+    //! | test | bound | measured |
+    //! |---|---|---|
+    //! | a border read from beyond the picture (a pincushion of 0.08 taken out) | a factor of 1.05 to 1.2 (1.126 by hand) | 1.1262 |
+    //! | a turned picture enlarged until it covers its frame | twice the tolerance of the bisection above cos 5° + 1.5 sin 5° | 2.5e-5 above |
 
     use super::*;
     use columbina_model::lens::LensProfile;

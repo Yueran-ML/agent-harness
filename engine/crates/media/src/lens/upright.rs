@@ -402,14 +402,15 @@ fn inverted(matrix: [[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
 
 #[cfg(test)]
 mod tests {
-    //! Bounds of these tests, guessed until they are run:
+    //! Bounds of these tests, guessed until they were run; the first run (2026-11-28) gave what
+    //! each says, and each is kept:
     //!
-    //! | test | bound |
-    //! |---|---|
-    //! | a tilted horizon levelled | 1e-3° |
-    //! | the lines of a picture levelled | 0.5° |
-    //! | converging lines after Vertical and Full | 0.05° |
-    //! | the vertical of a vanishing point 4 high | 0.6 to 0.85 |
+    //! | test | bound | measured |
+    //! |---|---|---|
+    //! | a tilted horizon levelled | 1e-3° | 0, in the thousandths it is written to |
+    //! | the lines of a picture levelled | 0.5° | 0.003°, of the one line found |
+    //! | converging lines after Vertical and Full | 0.05° | 7e-4° and 3e-4° |
+    //! | the vertical of a vanishing point 4 high | 0.6 to 0.85 | 0.7143 |
 
     use super::*;
 

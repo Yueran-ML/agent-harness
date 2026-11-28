@@ -376,6 +376,13 @@ export function ColorPage({
     grade: onLayer ? null : grades.target, node: currentNode, onFailure: paletteFailed });
   // Highlight turned on by its keys on the grade of an adjustment layer goes off again: the monitor is told nothing of it.
   useEffect(() => { if (onLayer && modes.highlight !== 'off') modes.setHighlight('off'); }, [onLayer, modes.highlight]);
+  // The Magic Mask palette (spec of the video AI round, §17.6): the node and the clip that it masks, the playhead, Mask Overlay as the
+  // viewer's Highlight, and its tools on the viewer, which take the pointer while one is chosen, after a picker of colour that is in force.
+  const setHighlight = modes.setHighlight;
+  const maskOverlay = useCallback((on: boolean) => setHighlight(on ? 'highlight' : 'off'), [setHighlight]);
+  const magicMask = useMagicMaskPage({ edited, timeline: photoMode ? null : selected, clip: photoMode ? null : current?.clip ?? null,
+    media: photoMode ? null : clockMedia ?? null, photo: photoMode, frame: frame ?? 0, onSeek: seekTo, highlight: modes.highlight !== 'off',
+    onHighlight: maskOverlay });
   // The LUTs of nodes (T18): Apply LUT to Current Node and drags from the browser, the node menu's LUT ▸, and Reveal Selected LUT.
   const lutLibrary = useLutLibrary(bridge).library;
   const favoriteLuts = useFavoriteLuts();
@@ -489,13 +496,6 @@ export function ColorPage({
   // draws no on-screen controls of a photo's windows) and drags no wipe.
   const shownComparison = useMemo<Comparison>(() => (photoMode ? { ...comparison, splitting: false, wiping: false, pointerCursor: null } : comparison),
     [photoMode, comparison]);
-  // The Magic Mask palette (spec of the video AI round, §17.6): the node and the clip that it masks, the playhead, Mask Overlay as the
-  // viewer's Highlight, and its tools on the viewer, which take the pointer while one is chosen, after a picker of colour that is in force.
-  const setHighlight = modes.setHighlight;
-  const maskOverlay = useCallback((on: boolean) => setHighlight(on ? 'highlight' : 'off'), [setHighlight]);
-  const magicMask = useMagicMaskPage({ edited, timeline: photoMode ? null : selected, clip: photoMode ? null : current?.clip ?? null,
-    media: photoMode ? null : clockMedia ?? null, photo: photoMode, frame: frame ?? 0, onSeek: seekTo, highlight: modes.highlight !== 'off',
-    onHighlight: maskOverlay });
   const viewerInput = useViewerInput({ bridge, session, native, loaded: shownLoaded,
     timeline: photoMode ? null : selected?.id ?? null, tool: photoMode && viewerTool === 'image_wipe' ? 'none' : viewerTool, selection: windows.selection,
     intention: windows.intention, creating: windows.pending, comparison: shownComparison, viewer: viewerElement, onMenu: onPointerMenu,

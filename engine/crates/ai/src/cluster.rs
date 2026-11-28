@@ -268,6 +268,18 @@ mod tests {
     /// How far a centroid's values may be from those worked out by hand. GUESS.
     const CLOSE: f32 = 1e-6;
 
+    /// How much less similar the next merge of the plain clustering must be than the one before
+    /// for a cut between them to be checked: the chain's similarities are kept in `f32`, the
+    /// plain ones worked out in `f64`, and a cut nearer to either than this could fall on its
+    /// other side by rounding alone. Not a bound of a result: a margin chosen to leave out
+    /// near ties.
+    const SURE: f64 = 1e-4;
+
+    /// The least number of the 22 cuts between the 23 merges of 24 scattered vectors that are
+    /// far enough from a tie to be checked (merges within a group are some hundredths apart).
+    /// GUESS.
+    const LEAST_CHECKED: usize = 12;
+
     /// A vector of length 1 at `degrees` in the plane.
     fn at_angle(degrees: f32) -> Vec<f32> {
         let radians = degrees.to_radians();
@@ -283,6 +295,101 @@ mod tests {
             vec![0.1, 0.9, 0.0],
             vec![1.0, 0.0, 0.0],
         ]
+    }
+
+    /// `count` vectors of `size` numbers in three groups about three directions, with noise, the
+    /// members of the groups interleaved; the same at every run.
+    fn scattered(count: usize, size: usize) -> Vec<Vec<f32>> {
+        let mut state = 0x1234_5678_u32;
+        let mut next = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as f32 / 16_777_216.0 - 0.5
+        };
+        let centres: Vec<Vec<f32>> = (0..3)
+            .map(|_| (0..size).map(|_| next()).collect())
+            .collect();
+        (0..count)
+            .map(|index| {
+                centres[index % 3]
+                    .iter()
+                    .map(|&x| x + 0.4 * next())
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The mean cosine of the vectors of `first` and of `second` (indices into `units`).
+    fn mean_cosine(units: &[Vec<f32>], first: &[usize], second: &[usize]) -> f64 {
+        let mut sum = 0.0;
+        for &a in first {
+            for &b in second {
+                sum += f64::from(cosine(&units[a], &units[b]));
+            }
+        }
+        sum / (first.len() * second.len()) as f64
+    }
+
+    /// The plain average-link clustering of `vectors`, for a check of the chain of nearest
+    /// neighbours: the pair of clusters whose members' mean cosine is the highest merged first,
+    /// again and again until one is left. For each merge, its similarity and the clusters after
+    /// it, numbered by their first members.
+    fn plainly(vectors: &[Vec<f32>]) -> Vec<(f64, Vec<usize>)> {
+        let units: Vec<Vec<f32>> = vectors.iter().map(|vector| normalised(vector)).collect();
+        // Kept in the order of their first members: a cluster merged into one before it leaves
+        // that order as it was.
+        let mut clusters: Vec<Vec<usize>> = (0..units.len()).map(|index| vec![index]).collect();
+        let mut steps = Vec::new();
+        while clusters.len() > 1 {
+            let mut best = (f64::NEG_INFINITY, 0, 1);
+            for (a, first) in clusters.iter().enumerate() {
+                for (b, second) in clusters.iter().enumerate().skip(a + 1) {
+                    let similarity = mean_cosine(&units, first, second);
+                    if similarity > best.0 {
+                        best = (similarity, a, b);
+                    }
+                }
+            }
+            let (similarity, kept, gone) = best;
+            let members = clusters.remove(gone);
+            clusters[kept].extend(members);
+            let mut numbers = vec![0; units.len()];
+            for (number, members) in clusters.iter().enumerate() {
+                for &member in members {
+                    numbers[member] = number;
+                }
+            }
+            steps.push((similarity, numbers));
+        }
+        steps
+    }
+
+    #[test]
+    fn the_chain_of_nearest_neighbours_cuts_where_the_most_similar_pair_first_cuts() {
+        let vectors = scattered(24, 8);
+        let steps = plainly(&vectors);
+        assert_eq!(steps.len(), vectors.len() - 1);
+        let mut checked = 0;
+        for (index, pair) in steps.windows(2).enumerate() {
+            let ((similarity, clusters), (next, _)) = (&pair[0], &pair[1]);
+            if similarity - next < SURE {
+                continue;
+            }
+            let threshold = f64::midpoint(*similarity, *next) as f32;
+            assert_eq!(
+                &agglomerate(&vectors, threshold, None),
+                clusters,
+                "cut at {threshold}, after merge {index}"
+            );
+            let left = vectors.len() - index - 1;
+            assert_eq!(
+                &agglomerate(&vectors, 2.0, Some(left)),
+                clusters,
+                "{left} clusters asked for"
+            );
+            checked += 1;
+        }
+        // Most cuts are far from a tie: the check is not left empty by the margin.
+        assert!(checked >= LEAST_CHECKED, "{checked} cuts checked");
     }
 
     #[test]

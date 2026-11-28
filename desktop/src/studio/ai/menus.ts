@@ -9,6 +9,7 @@ import { VIDEO_AI_TRACK_CATEGORIES, videoAiLabelsEn } from '../../messages/video
 import type { MenuItem } from '../color/ColorMenu';
 import type { ClipTrack, Media, Project, Timeline } from '../engine';
 import { clipLocations } from '../timeline/selection';
+import type { Marks } from '../timeline/snap';
 import type { AiContext } from './context';
 import type { VideoAiLabels } from './reasons';
 import { detectBeats, smartSwitch } from './actions/editTools';
@@ -101,9 +102,12 @@ export function poolAiItems(ctx: AiContext, chosen: readonly string[], labels: V
  * Audio Transcription (Transcribe the media of the clips chosen, else of the timeline; Transcribe Missing Clips; Open Transcription of
  * the timeline; Speaker Detection), Create Subtitles from Audio, Import Subtitles, Detect Scene Cuts, Remove Silence and AI
  * Checkerboard to New Tracks of the clips of sound chosen, Detect Music Beats of their media, and Multicam SmartSwitch where the one
- * clip chosen is of a multicam clip. None where the project has no such timeline.
+ * clip chosen is of a multicam clip. None where the project has no such timeline. The page's In and Out points (`marks`), where it
+ * gives them, are what Create Subtitles from Audio and the Checkerboard work on from In to Out.
  */
-export function timelineAiItems(ctx: AiContext, timeline: string, selection: readonly string[], labels: VideoAiLabels = videoAiLabelsEn): MenuItem[] {
+export function timelineAiItems(
+  ctx: AiContext, timeline: string, selection: readonly string[], labels: VideoAiLabels = videoAiLabelsEn, marks: Marks | null = null,
+): MenuItem[] {
   const shown = timelineOf(ctx.project, timeline);
   if (shown === undefined) return [];
   const media = mediaOfClips(ctx.project, shown, selection.length > 0 ? selection : null);
@@ -118,11 +122,11 @@ export function timelineAiItems(ctx: AiContext, timeline: string, selection: rea
       { id: 'ai-open-transcription', label: labels['Open Transcription'], run: () => openTranscript(ctx, { timeline }) },
       { id: 'ai-speaker-detection', label: labels['Speaker Detection'], disabled: spoken.length === 0, run: () => detectSpeakers(ctx, spoken) },
     ] },
-    { id: 'ai-subtitles', label: labels['Create Subtitles from Audio'], run: () => createSubtitles(ctx, timeline) },
+    { id: 'ai-subtitles', label: labels['Create Subtitles from Audio'], run: () => createSubtitles(ctx, timeline, marks) },
     { id: 'ai-import-subtitles', label: labels['Import Subtitles'], run: () => importSubtitles(ctx, timeline) },
     { id: 'ai-detect-cuts', label: labels['Detect Scene Cuts'], run: () => detectSceneCuts(ctx, timeline) },
     { id: 'ai-remove-silence', label: labels['Remove Silence'], disabled: soundClips.length === 0, run: () => removeSilence(ctx, timeline, soundClips) },
-    { id: 'ai-checkerboard', label: labels['AI Checkerboard to New Tracks'], disabled: soundClips.length === 0, run: () => checkerboard(ctx, timeline, soundClips) },
+    { id: 'ai-checkerboard', label: labels['AI Checkerboard to New Tracks'], disabled: soundClips.length === 0, run: () => checkerboard(ctx, timeline, soundClips, marks) },
     { id: 'ai-beats', label: labels['Detect Music Beats'], disabled: soundOfClips.length === 0, run: () => detectBeats(ctx, soundOfClips) },
     ...(selection.length === 1 ? multicamAiItems(ctx, timeline, selection[0], labels) : []),
   ];
@@ -132,9 +136,11 @@ export function timelineAiItems(ctx: AiContext, timeline: string, selection: rea
  * The items of the Fairlight page's IntelliCut and AI tools, on a timeline and the clips chosen on it (Reference Manual 20, pp.
  * 3791–3793): IntelliCut (Remove Silence, AI Checkerboard to New Tracks) of the clips of sound chosen, the AI Audio Assistant of the
  * timeline, the Dialogue Matcher of the clips of sound chosen, and Detect Music Beats of their media. None where the project has no
- * such timeline.
+ * such timeline. The page's In and Out points (`marks`), where it gives them, are what the Checkerboard works on from In to Out.
  */
-export function fairlightAiItems(ctx: AiContext, timeline: string, selection: readonly string[], labels: VideoAiLabels = videoAiLabelsEn): MenuItem[] {
+export function fairlightAiItems(
+  ctx: AiContext, timeline: string, selection: readonly string[], labels: VideoAiLabels = videoAiLabelsEn, marks: Marks | null = null,
+): MenuItem[] {
   const shown = timelineOf(ctx.project, timeline);
   if (shown === undefined) return [];
   const soundClips = soundClipsOf(shown, selection);
@@ -142,7 +148,7 @@ export function fairlightAiItems(ctx: AiContext, timeline: string, selection: re
   return [
     { id: 'ai-intellicut', label: labels.IntelliCut, items: [
       { id: 'ai-remove-silence', label: labels['Remove Silence'], disabled: soundClips.length === 0, run: () => removeSilence(ctx, timeline, soundClips) },
-      { id: 'ai-checkerboard', label: labels['AI Checkerboard to New Tracks'], disabled: soundClips.length === 0, run: () => checkerboard(ctx, timeline, soundClips) },
+      { id: 'ai-checkerboard', label: labels['AI Checkerboard to New Tracks'], disabled: soundClips.length === 0, run: () => checkerboard(ctx, timeline, soundClips, marks) },
     ] },
     { id: 'ai-audio-assistant', label: labels['AI Audio Assistant'], run: () => audioAssistant(ctx, timeline) },
     { id: 'ai-dialogue-matcher', label: labels['Dialogue Matcher'], run: () => dialogueMatcher(ctx, timeline, soundClips) },

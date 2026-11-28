@@ -200,7 +200,8 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel, sessio
             <h3 className="overline">{labels.color}</h3>
             <Check label={labels.sCurve} checked={settings.s_curve_contrast} onChange={on => edit({ s_curve_contrast: on })} test="s_curve_contrast" />
           </section>}
-        <p className="caption">{said.settings.applied}</p>
+        {/* The panels of the AI features act at once, as they send their changes themselves: Save is not what applies them. */}
+        {panel !== 'master' && panel !== 'subtitles' && <p className="caption">{said.settings.applied}</p>}
       </div>
     </div>
   </Sheet>;

@@ -1,10 +1,7 @@
 import type { AiWindowProps } from './context';
 
-/**
- * What the windows of the AI tools give the dialog of Create New Timeline Using IntelliScript: the media whose takes the script is
- * matched in (spec of the video AI round, §17.1; `timeline`, `track` and `clips` as the dialogs of speech share them).
- */
-export type IntelliScriptDialogProps = AiWindowProps & { media?: string[]; timeline?: string; track?: string; clips?: string[] };
+/** What the windows of the AI tools give the dialog of Create New Timeline Using IntelliScript: the media whose takes the script is matched in. */
+export type IntelliScriptDialogProps = AiWindowProps & { media?: string[]; timeline?: string; track?: string };
 
 /**
  * The dialog of Create New Timeline Using IntelliScript (spec of the video AI round, §17.6): a place kept for it in the windows of the

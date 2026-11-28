@@ -50,6 +50,11 @@ function oneOf(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+/** A param that is a frame: a whole number, else none. */
+function frameOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) ? value : undefined;
+}
+
 /** A param that names several things: a list of strings that are not empty, else none. */
 function manyOf(value: unknown): string[] | undefined {
   return Array.isArray(value) && value.every(each => typeof each === 'string' && each !== '') ? [...value as string[]] : undefined;
@@ -73,21 +78,25 @@ function windowOf(ctx: AiContext, shown: OpenAiWindow, onClose: () => void): Rea
   const clips = manyOf(params.clips);
   const track = oneOf(params.track);
   const clip = oneOf(params.clip);
+  // The In to Out of the timeline that a dialog works on, where the page gave it: both frames, or neither.
+  const from = frameOf(params.from);
+  const to = frameOf(params.to);
+  const range = from !== undefined && to !== undefined && to > from ? { from, to } : {};
   switch (shown.name) {
     case 'transcript': {
       const subject = transcriptSubjectOf(params.subject);
       return subject === undefined ? null : <TranscriptWindow ctx={ctx} onClose={onClose} subject={subject} />;
     }
     case 'subtitles':
-      return timeline === undefined ? null : <SubtitlesDialog ctx={ctx} onClose={onClose} timeline={timeline} />;
+      return timeline === undefined ? null : <SubtitlesDialog ctx={ctx} onClose={onClose} timeline={timeline} {...range} />;
     case 'import_subtitles':
       return timeline === undefined ? null : <ImportSubtitles ctx={ctx} onClose={onClose} timeline={timeline} />;
     case 'intelliscript':
-      return many === undefined ? null : <IntelliScriptDialog ctx={ctx} onClose={onClose} media={many} timeline={timeline} track={track} clips={clips} />;
+      return many === undefined ? null : <IntelliScriptDialog ctx={ctx} onClose={onClose} media={many} timeline={timeline} track={track} />;
     case 'remove_silence':
       return timeline === undefined ? null : <RemoveSilenceDialog ctx={ctx} onClose={onClose} media={many} timeline={timeline} track={track} clips={clips} />;
     case 'checkerboard':
-      return timeline === undefined ? null : <CheckerboardDialog ctx={ctx} onClose={onClose} media={many} timeline={timeline} track={track} clips={clips} />;
+      return timeline === undefined ? null : <CheckerboardDialog ctx={ctx} onClose={onClose} media={many} timeline={timeline} track={track} clips={clips} {...range} />;
     case 'scene_detect':
       return media === undefined && timeline === undefined ? null : <SceneDetectWindow ctx={ctx} onClose={onClose} media={media} timeline={timeline} />;
     case 'detect_cuts':

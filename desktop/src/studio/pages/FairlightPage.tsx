@@ -223,11 +223,12 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
       { id: 'apply-level', label: t('Apply Level Profile'), disabled: !profile || matching,
         run: () => matcher.current?.apply(soundClips.includes(context.clip) ? soundClips : [context.clip]) },
       trackWaveformMenu(context.clip),
-      ...(ai === null || !selected ? [] : aiToolsMenu(fairlightAiItems(ai, selected.id, soundClips.includes(context.clip) ? soundClips : [context.clip], aiLabels), aiLabels)),
+      ...(ai === null || !selected ? [] : aiToolsMenu(fairlightAiItems(ai, selected.id, soundClips.includes(context.clip) ? soundClips : [context.clip], aiLabels, marks),
+        aiLabels)),
     ]), ...channelSources.items(context), ...(context.sourcesOnly ? [] : [{ id: 'close', label: t('Close') }]),
     ] }} />}
     {aiMenu !== null && ai !== null && selected && <CoveringMenu onClose={() => setAiMenu(null)} menu={{ ...aiMenu, label: aiLabels['AI Tools'],
-      items: fairlightAiItems(ai, selected.id, soundClips, aiLabels) }} />}
+      items: fairlightAiItems(ai, selected.id, soundClips, aiLabels, marks) }} />}
     {viewerMenu !== null && <CoveringMenu onClose={() => setViewerMenu(null)} menu={{ ...viewerMenu, label: viewerOptions, items: [
       { id: 'show-tracker-controls', label: shellWords.labels['Show Tracker Controls'], checked: trackerShown, run: () => setTrackerShown(on => !on) },
     ] }} />}

@@ -281,6 +281,6 @@ export function CutPage({
     {speedClips !== null && selected && <SpeedDialog key={JSON.stringify([session, selected.id, speedClips])} clips={speedClips} timeline={selected}
       bridge={bridge} session={session} revision={revision} onClose={() => setSpeedClips(null)} />}
     {aiMenu !== null && ai !== null && selected !== null && <CoveringMenu menu={{ ...aiMenu, label: aiLabels['AI Tools'],
-      items: timelineAiItems(ai, selected.id, chosenClips, aiLabels) }} onClose={() => setAiMenu(null)} />}
+      items: timelineAiItems(ai, selected.id, chosenClips, aiLabels, detail.current?.marks() ?? null) }} onClose={() => setAiMenu(null)} />}
   </div>;
 }

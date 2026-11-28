@@ -362,7 +362,7 @@ export function EditPage({
       ...channelSources.items(audioContext),
     ] }} onClose={() => setAudioContext(null)} />}
     {aiMenu !== null && ai !== null && selected !== null && <CoveringMenu menu={{ ...aiMenu, label: aiLabels['AI Tools'],
-      items: timelineAiItems(ai, selected.id, chosenClips, aiLabels) }} onClose={() => setAiMenu(null)} />}
+      items: timelineAiItems(ai, selected.id, chosenClips, aiLabels, timeline.current?.marks() ?? null) }} onClose={() => setAiMenu(null)} />}
     {channelSources.problem && <div role="alert">{channelSources.problem}<button type="button" onClick={channelSources.clear}>{audioText('Close')}</button></div>}
     {motionPath.menu}
     {normalize.dialog}

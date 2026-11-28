@@ -1,7 +1,10 @@
 import type { AiWindowProps } from '../ai/context';
 
-/** What the windows of the AI tools give the dialog of Create Subtitles from Audio: the timeline it makes subtitles of. */
-export type SubtitlesDialogProps = AiWindowProps & { timeline: string };
+/**
+ * What the windows of the AI tools give the dialog of Create Subtitles from Audio: the timeline it makes subtitles of, and its In to
+ * Out (`from`, the frame after the Out as `to`) where the page gave its In and Out points.
+ */
+export type SubtitlesDialogProps = AiWindowProps & { timeline: string; from?: number; to?: number };
 
 /**
  * The dialog of Create Subtitles from Audio (spec of the video AI round, §17.6): a place kept for it in the windows of the AI tools

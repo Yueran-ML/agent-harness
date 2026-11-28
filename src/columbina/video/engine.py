@@ -2695,6 +2695,13 @@ class PersonSample(TypedDict):
     rect: list[float]
 
 
+class ListedFace(PersonSample):
+    """A track of faces, with its source sample and whether it was assigned by hand."""
+
+    track: int
+    manual: bool
+
+
 class ListedPerson(TypedDict):
     """A person of the project, as ``people.list`` lists it.
 
@@ -2704,6 +2711,7 @@ class ListedPerson(TypedDict):
         role: Its role, as the People Management window shows it; empty for none.
         media: The media that its faces were seen in.
         tracks: How many tracks of faces are its.
+        faces: The tracks, their samples and manual assignments.
         sample: Where the face that is shown of it was seen; left out (or ``None``) where it has
             no face.
     """
@@ -2713,6 +2721,7 @@ class ListedPerson(TypedDict):
     role: str
     media: list[str]
     tracks: int
+    faces: list[ListedFace]
     sample: NotRequired[PersonSample | None]
 
 
@@ -2722,10 +2731,12 @@ class PeopleList(TypedDict):
     Attributes:
         people: The people, named or not, in the order found.
         unassigned: How many tracks of faces are of no person.
+        others: Those unassigned tracks and their samples.
     """
 
     people: list[ListedPerson]
     unassigned: int
+    others: list[ListedFace]
 
 
 class PersonAssigned(TypedDict):
@@ -3058,9 +3069,15 @@ def _people_list(said: dict[str, Any]) -> PeopleList:
     for person in _objects(said.get("people"), method):
         _held(person, method, id=_is_text, name=_is_text, role=_is_text, media=_is_texts)
         _held(person, method, tracks=_is_whole)
+        for face in _objects(person.get("faces"), method):
+            _held(face, method, media=_is_text, frame=_is_whole, rect=_is_rect)
+            _held(face, method, track=_is_whole, manual=_is_yes)
         if person.get("sample") is not None:
             sample = _object(person["sample"], method)
             _held(sample, method, media=_is_text, frame=_is_whole, rect=_is_rect)
+    for face in _objects(said.get("others"), method):
+        _held(face, method, media=_is_text, frame=_is_whole, rect=_is_rect)
+        _held(face, method, track=_is_whole, manual=_is_yes)
     return cast("PeopleList", said)
 
 

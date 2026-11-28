@@ -5901,7 +5901,7 @@ processed whole.
 |---|---|---|
 | `voice` | the voice | DeepFilterNet3 (`deepfilternet3`, 48 kHz) with no limit on what it takes away (the Amount is the mixer's); with `strong`, UVR MDX-NET Voc_FT (`uvr_mdx_voc_ft`, 44.1 kHz stereo) first, which takes the music out from under the voice: the channel made 44.1 kHz and given as both of its channels, the mean of the two vocals made 48 kHz again and given to DeepFilterNet3 |
 | `separate` | the dialogue, the dialogue made dry | DeepFilterNet3 as for `voice`; the dry dialogue is the dialogue less its late reverberation, which weighted prediction error finds (taps 10, delay 3, 3 iterations, frames of 512 samples every 128: the defaults of nara_wpe) at 16 kHz, the rate those defaults are made for, made 48 kHz again: what lies above 8 kHz keeps its reverberation |
-| `remix` | vocals, drums, bass (two channels each) | Spleeter 4 stems (`spleeter_4stems`, 44.1 kHz stereo), the two channels made 44.1 kHz and its stems made 48 kHz again; other is the original less these three; with `strong`, the vocals are those of Voc_FT, run first |
+| `remix` | vocals, drums, bass (two channels each) | Spleeter 4 stems (`spleeter_4stems`, 44.1 kHz stereo), the two channels made 44.1 kHz and its stems made 48 kHz again; other is the original less these three |
 
 A model that is not installed fails the job at once, before anything is processed, with the reason
 `model` and `"result": {"model": id}` (`deepfilternet3`, `spleeter_4stems`, and with `strong`

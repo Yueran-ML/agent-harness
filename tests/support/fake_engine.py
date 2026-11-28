@@ -2371,8 +2371,8 @@ class Fake:
         """The subtitles of an SRT or a WebVTT text made the transcript of media, as one step:
         their words by spaces (Chinese and Japanese by the character), the time of each subtitle
         spread over them by their characters, a silence between two that are half a second
-        apart or more, a sentence of each; refused where none is read, or where their times run
-        past the media (``out_of_range``, ``srt``)."""
+        apart or more, a sentence of each; refused where none is read (``srt``), or where their
+        times run past the media (``out_of_range``, ``srt``)."""
         self.video_calls.append(("transcript.import", copy.deepcopy(params)))
         self._revision_held(params)
         media = self._media_named(params.get("media"))
@@ -2561,14 +2561,25 @@ class Fake:
         in the project and the named people of each media written to it, as one step."""
         self.video_calls.append(("people.assign", copy.deepcopy(params)))
         self._revision_held(params)
-        media = self._media_named(params.get("media"))
+        if not self.faces:
+            raise RefusedError(-32602, "the project has no faces analysed", {"reason": "faces"})
+        media = next(
+            (one for one in self.project["media"] if one["id"] == params.get("media")), None
+        )
+        if media is None:
+            raise RefusedError(-32602, "there is no such media", {"reason": "media"})
         tracks = cast("list[object]", params.get("tracks") or [])
+        if not tracks:
+            raise RefusedError(-32602, "no tracks were given", {"reason": "tracks"})
+        own = [one for one in self.faces if one["media"] == media["id"]]
+        if not own:
+            raise RefusedError(-32602, "the media has no faces analysed", {"reason": "media"})
         faces = [
             one for one in self.faces if one["media"] == media["id"] and one["track"] in tracks
         ]
-        if not faces:
+        if any(not any(one["track"] == track for one in faces) for track in tracks):
             message = f"media {media['id']} has none of the tracks of faces given"
-            raise RefusedError(-32602, message, {"reason": "missing", "tracks": tracks})
+            raise RefusedError(-32602, message, {"reason": "tracks"})
         people = self._project_ai_list("people")
         person = params.get("person")
         if isinstance(person, dict):
@@ -2579,7 +2590,7 @@ class Fake:
             person = made["id"]
         elif person is not None and not any(one["id"] == person for one in people):
             message = f"there is no person {person}"
-            raise RefusedError(-32602, message, {"reason": "missing", "person": person})
+            raise RefusedError(-32602, message, {"reason": "person"})
         before = copy.deepcopy(self.faces)
         for face in faces:
             face.update(person=person, manual=True)
@@ -2784,9 +2795,7 @@ class Fake:
         if kind in _VIDEO_SERIES:
             return self._series_made(kind, job)
         if kind == "speakers":
-            speakers: list[dict[str, Any]] = [] if job.get("reset") else self._speakers_or_one()
-            self._video_step(by, [{"op": "set_project_ai", "speakers": speakers}])
-            return {"speakers": copy.deepcopy(speakers)}
+            return self._speakers_assigned(by, job)
         if kind == "subtitles":
             return self._subtitled(by, job)
         if kind in ("people", "classify_sound", "beats"):
@@ -3027,6 +3036,47 @@ class Fake:
         digest = _hash_of("transcript", transcript)
         self.transcripts[digest] = copy.deepcopy(transcript)
         return digest
+
+    def _speakers_assigned(self, by: str, job: dict[str, Any]) -> dict[str, Any]:
+        """Assign the first speaker to spoken words, or clear every assignment on reset."""
+        reset = job.get("reset") is True
+        speakers = [] if reset else self._speakers_or_one()
+        selected = cast("list[str] | None", job.get("media"))
+        ops: list[dict[str, Any]] = []
+        heard: set[str] = set()
+        for media in cast("list[dict[str, Any]]", self.project["media"]):
+            if not reset and selected is not None and media["id"] not in selected:
+                continue
+            held = self._transcript_or_none(str(media["id"]))
+            if held is None:
+                if selected is not None and not reset:
+                    self._held_transcript(media)
+                continue
+            transcript = copy.deepcopy(held)
+            for word in cast("list[dict[str, Any]]", transcript["words"]):
+                if reset or word.get("silence"):
+                    word.pop("speaker", None)
+                else:
+                    word["speaker"] = speakers[0]["id"]
+                    heard.add(str(word["speaker"]))
+            ref = copy.deepcopy(cast("dict[str, Any]", _ai_of(media)["transcript"]))
+            ref["digest"] = self._transcript_kept(transcript)
+            if reset:
+                ref.pop("speakers", None)
+            else:
+                ref["speakers"] = True
+            ops.append({"op": "set_media_ai", "id": media["id"], "transcript": ref})
+        change: dict[str, Any] = {"op": "set_project_ai", "speakers": speakers}
+        if reset:
+            change["voices"] = None
+        self._video_step(by, [change, *ops])
+        return {
+            "speakers": [
+                {"id": one["id"], "name": one.get("name", "")}
+                for one in speakers
+                if one["id"] in heard
+            ]
+        }
 
     def _speakers_or_one(self) -> list[dict[str, Any]]:
         """The speakers of the project, or one found, who is not named, where it has none."""

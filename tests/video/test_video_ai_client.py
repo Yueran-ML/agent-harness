@@ -555,6 +555,24 @@ async def test_the_cache_of_ai_is_told_by_kind_and_cleared_by_kind_or_media(
 # Transcripts
 
 
+async def test_speaker_assignment_updates_words_and_reset_clears_them(
+    studio: tuple[Engine, Fake],
+) -> None:
+    engine, _ = studio
+    await transcribed(engine)
+    finished = await engine.video_job({"kind": "speakers", "media": ["m1"]})
+    (speaker,) = finished["result"]["speakers"]
+    assert speaker["name"] == ""
+    said = (await engine.media_transcript("m1"))["transcript"]
+    assert said is not None
+    assert {word["speaker"] for word in said["words"] if not word.get("silence")} == {speaker["id"]}
+    cleared = await engine.video_job({"kind": "speakers", "reset": True})
+    assert cleared["result"] == {"speakers": []}
+    said = (await engine.media_transcript("m1"))["transcript"]
+    assert said is not None
+    assert all("speaker" not in word for word in said["words"])
+
+
 async def test_a_transcript_is_read_edited_and_exported_as_text_and_as_subtitles(
     studio: tuple[Engine, Fake],
 ) -> None:
@@ -930,6 +948,9 @@ async def test_people_are_found_named_untagged_and_reset(studio: tuple[Engine, F
         "media": ["m1"],
         "tracks": 1,
         "sample": {"media": "m1", "frame": 0, "rect": [0.4, 0.2, 0.2, 0.3]},
+        "faces": [
+            {"media": "m1", "track": 0, "frame": 0, "rect": [0.4, 0.2, 0.2, 0.3], "manual": False}
+        ],
     }
     assert listed["unassigned"] == 0
     # Analysed again, its faces are of the people that they were of.
@@ -968,10 +989,10 @@ async def test_people_are_found_named_untagged_and_reset(studio: tuple[Engine, F
         await engine.people_assign("m1", [0], ada, new="Bea")
     with pytest.raises(EngineError) as nobody:
         await engine.people_assign("m1", [0], "pe-00000000")
-    assert nobody.value.data == {"reason": "missing", "person": "pe-00000000"}
+    assert nobody.value.data == {"reason": "person"}
     with pytest.raises(EngineError) as faceless:
         await engine.people_assign("m2", [0], ada)
-    assert faceless.value.data == {"reason": "missing", "tracks": [0]}
+    assert faceless.value.data == {"reason": "media"}
 
     # Reset Face Database forgets every face and every person.
     steps = len(fake.steps)
@@ -979,7 +1000,7 @@ async def test_people_are_found_named_untagged_and_reset(studio: tuple[Engine, F
     assert fake.video_calls[-1] == ("people.reset", {"revision": reset - 1})
     assert reset == fake.revision
     assert len(fake.steps) == steps + 1
-    assert await engine.people_list() == {"people": [], "unassigned": 0}
+    assert await engine.people_list() == {"people": [], "unassigned": 0, "others": []}
     assert "ai" not in fake.project["media"][0]
     assert "ai" not in fake.project
 
@@ -1191,8 +1212,15 @@ async def test_an_answer_that_the_protocol_does_not_say_is_refused_as_unexpected
         (
             "people.list",
             {
-                "people": [{**person, "sample": {"media": "m1", "frame": 0, "rect": [0, 0, 1]}}],
+                "people": [
+                    {
+                        **person,
+                        "faces": [],
+                        "sample": {"media": "m1", "frame": 0, "rect": [0, 0, 1]},
+                    }
+                ],
                 "unassigned": 0,
+                "others": [],
             },
             lambda: engine.people_list(),
         ),

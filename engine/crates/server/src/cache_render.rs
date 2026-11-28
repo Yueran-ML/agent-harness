@@ -42,6 +42,8 @@ pub(crate) mod job;
 pub(crate) mod smart;
 pub(crate) mod span;
 #[cfg(test)]
+mod stand_ins;
+#[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -868,12 +870,62 @@ struct Worker {
 /// engine's video parts are attached, or the table is another, so that they are not drawn again
 /// and again while the jobs that make what they lack run.
 #[derive(Default)]
-struct Aside {
+pub(crate) struct Aside {
     /// The table that they were drawn of.
     generation: u64,
     /// What tells of the writes of the derived cache, once the engine's video parts are attached.
     written: Option<tokio::sync::watch::Receiver<u64>>,
     keys: HashSet<Key>,
+}
+
+impl Aside {
+    /// `keys`, of a frame of the table `generation` drawn with a stand-in, left aside; those of
+    /// another table let go. `written` tells of the writes of the derived cache from now on,
+    /// where none did yet.
+    pub(crate) fn set(
+        &mut self,
+        generation: u64,
+        keys: impl IntoIterator<Item = Key>,
+        written: Option<tokio::sync::watch::Receiver<u64>>,
+    ) {
+        if self.generation != generation {
+            self.keys.clear();
+            self.generation = generation;
+        }
+        if self.written.is_none() {
+            self.written = written;
+        }
+        self.keys.extend(keys);
+    }
+
+    /// Whether the keys left aside may be drawn again, of the table `generation`: it is another,
+    /// the derived cache was written since they were left aside, or the engine's video parts
+    /// are attached (`attached`) where they were not when they were left aside. They are then
+    /// let go.
+    pub(crate) fn lapsed(&mut self, generation: u64, attached: bool) -> bool {
+        if self.keys.is_empty() {
+            return false;
+        }
+        let written = self.written.as_mut().is_some_and(|written| {
+            let changed = written.has_changed().unwrap_or(false);
+            if changed {
+                written.mark_unchanged();
+            }
+            changed
+        });
+        let since = self.written.is_none() && attached;
+        if self.generation != generation || written || since {
+            self.keys.clear();
+            self.written = None;
+            return true;
+        }
+        false
+    }
+
+    /// Whether `key` is left aside.
+    pub(crate) fn holds(&self, key: &Key) -> bool {
+        self.keys.contains(key)
+    }
 }
 
 impl Worker {
@@ -899,39 +951,16 @@ impl Worker {
     /// a model makes, left aside: out of the plan until the derived cache is written or the
     /// table is another.
     fn set_aside(&mut self, generation: u64, due: &Due) {
-        if self.aside.generation != generation {
-            self.aside.keys.clear();
-            self.aside.generation = generation;
-        }
-        if self.aside.written.is_none() {
-            let parts = self.setup.video.parts();
-            self.aside.written = parts.map(|parts| parts.stores.written());
-        }
+        let written = self.setup.video.parts().map(|parts| parts.stores.written());
         let keys = due.layers.iter().map(|(_, key, _)| *key).chain(due.span);
-        self.aside.keys.extend(keys);
+        self.aside.set(generation, keys, written);
     }
 
-    /// Whether the frames left aside may be drawn again, of the table `generation`: it is
-    /// another, the derived cache was written since they were left aside, or the engine's video
-    /// parts were attached since. They are then let go, and the plan is to be made again.
+    /// Whether the frames left aside may be drawn again, of the table `generation`
+    /// ([`Aside::lapsed`]): the plan is then to be made again.
     fn aside_lapsed(&mut self, generation: u64) -> bool {
-        if self.aside.keys.is_empty() {
-            return false;
-        }
-        let written = self.aside.written.as_mut().is_some_and(|written| {
-            let changed = written.has_changed().unwrap_or(false);
-            if changed {
-                written.mark_unchanged();
-            }
-            changed
-        });
-        let attached = self.aside.written.is_none() && self.setup.video.parts().is_some();
-        if self.aside.generation != generation || written || attached {
-            self.aside.keys.clear();
-            self.aside.written = None;
-            return true;
-        }
-        false
+        let attached = self.setup.video.parts().is_some();
+        self.aside.lapsed(generation, attached)
     }
 
     /// Until the engine ends: what is to be done, done, a frame at a time.
@@ -1061,8 +1090,8 @@ impl Worker {
         }
         let failed = &self.failed.1;
         // Of the work done unasked, the frames left aside, of a stand-in, wait too.
-        let aside = &self.aside.keys;
-        let skipped = |key: &Key| failed.contains(key) || (!asked && aside.contains(key));
+        let aside = &self.aside;
+        let skipped = |key: &Key| failed.contains(key) || (!asked && aside.holds(key));
         for frame in &mut due {
             frame.layers.retain(|(_, key, _)| !skipped(key));
             frame.span = frame.span.filter(|key| !skipped(key));

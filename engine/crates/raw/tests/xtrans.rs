@@ -186,6 +186,9 @@ fn the_cells_of_xtrans_are_a_third_of_the_size_and_the_whole_size_is_the_area() 
 const DARK: f32 = 13107.0 / WHITE;
 const LIGHT: f32 = 45875.0 / WHITE;
 
+/// A scene: its colour at a place of the mosaic, in sites.
+type Scene = fn(f32, f32) -> [f32; 3];
+
 /// Dark to the left of column 18, light from it on.
 fn edge_across(x: f32, _: f32) -> [f32; 3] {
     [if x < 18.0 { DARK } else { LIGHT }; 3]
@@ -198,8 +201,7 @@ fn edge_down(_: f32, y: f32) -> [f32; 3] {
 
 #[test]
 fn an_edge_of_grey_keeps_its_place_behind_xtrans_in_each_way() {
-    let scenes: [(&str, fn(f32, f32) -> [f32; 3]); 2] =
-        [("across", edge_across), ("down", edge_down)];
+    let scenes: [(&str, Scene); 2] = [("across", edge_across), ("down", edge_down)];
     for cfa in phases() {
         for (name, scene) in scenes {
             let mosaic = mosaicked(42, 36, cfa, scene);

@@ -354,7 +354,8 @@ fn inverse(m: &Matrix) -> Option<Matrix> {
         .then_some(inverse)
 }
 
-/// Where `m` puts `point` (`[x, y, 1]`, divided by its third row); none where that row is 0 there.
+/// Where `m` puts the point `[x, y]` (taken as `[x, y, 1]`, divided by what the third row makes
+/// of it); none where that is 0.
 fn applied(m: &Matrix, [x, y]: [f64; 2]) -> Option<[f64; 2]> {
     let w = m[2][0] * x + m[2][1] * y + m[2][2];
     if !w.is_finite() || w.abs() < 1e-12 {
@@ -636,16 +637,16 @@ mod tests {
         let made = plane_of(7, 4, 1, vec![0, 255, 0, 0]);
         // The stabilizer puts each point a quarter of the width to the right.
         asked.stabilize = Some([[1.0, 0.0, 0.25], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
-        let Found::Ready(moved) = planed(&asked, &|_| Found::Ready(Arc::clone(&made))) else {
+        let Found::Ready(shifted) = planed(&asked, &|_| Found::Ready(Arc::clone(&made))) else {
             panic!("a plane");
         };
-        assert_eq!(&*moved.bytes, &[0, 0, 255, 0]);
-        assert_ne!(moved.id, made.id);
+        assert_eq!(&*shifted.bytes, &[0, 0, 255, 0]);
+        assert_ne!(shifted.id, made.id);
         // Kept by its id and its matrix: asked again, it is not moved again.
         let Found::Ready(again) = planed(&asked, &|_| Found::Ready(Arc::clone(&made))) else {
             panic!("a plane");
         };
-        assert!(Arc::ptr_eq(&again, &moved));
+        assert!(Arc::ptr_eq(&again, &shifted));
         // A stabilizer that moves nothing, or whose matrix cannot be undone, leaves it.
         for matrix in [
             columbina_model::stabilize::IDENTITY,
@@ -664,8 +665,9 @@ mod tests {
         // Moved half the width to the left: the right half comes of nothing.
         let shift = [[1.0, 0.0, -0.5], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         let made = plane_of(8, 4, 1, vec![10, 20, 30, 40]);
-        let moved = moved(&made, &shift, 9).expect("a matrix that can be undone");
-        assert_eq!(&*moved.bytes, &[30, 40, 0, 0]);
+        let shifted = moved(&made, &shift, 9).expect("a matrix that can be undone");
+        assert_eq!(&*shifted.bytes, &[30, 40, 0, 0]);
+        assert_eq!(shifted.id, 9);
         // A half float of 0.5 at each pixel stays 0.5 where it is moved within the plane.
         let half = columbina_media::photo::half(0.5).to_le_bytes();
         let halves = Plane {
@@ -676,9 +678,12 @@ mod tests {
             bytes: half.repeat(4).into(),
         };
         let down = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]];
-        let moved = moved(&halves, &down, 11).expect("a matrix that can be undone");
+        let lowered = moved(&halves, &down, 11).expect("a matrix that can be undone");
         let zero = columbina_media::photo::half(0.0).to_le_bytes();
-        assert_eq!(&*moved.bytes, [zero, zero, half, half].concat().as_slice());
+        assert_eq!(
+            &*lowered.bytes,
+            [zero, zero, half, half].concat().as_slice()
+        );
     }
 
     #[test]

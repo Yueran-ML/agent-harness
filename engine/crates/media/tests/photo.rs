@@ -1756,6 +1756,37 @@ fn broken_files_are_errors_that_say_why_and_nothing_panics() {
 // --- stills of the timeline -----------------------------------------------------------------
 
 #[test]
+fn numbered_stills_and_literal_patterns_decode_only_the_named_file() {
+    let image = quadrants();
+    for (extension, bytes) in [
+        ("jpg", jpeg(&image)),
+        ("png", png(&image)),
+        ("tiff", tiff(&image)),
+        ("webp", webp(&image)),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), &format!("2.{extension}"), &bytes);
+        for name in [
+            format!("1.{extension}"),
+            format!("%d.{extension}"),
+            "disguised.bin".to_owned(),
+        ] {
+            let path = write(dir.path(), &name, &bytes);
+            let facts = columbina_media::probe(&path).unwrap();
+            let video = facts.video.unwrap();
+            assert!(video.still, "{extension}: {name}");
+            assert_eq!((video.width, video.height), (64, 32));
+            let mut decoder = VideoDecoder::open(&path, Hardware::Off).unwrap();
+            assert!(decoder.next_decoded().unwrap().is_some(), "{name}");
+            assert!(decoder.next_decoded().unwrap().is_none(), "{name}");
+        }
+        let pattern = dir.path().join(format!("%02d.{extension}"));
+        assert!(columbina_media::probe(&pattern).is_err());
+        assert!(VideoDecoder::open(&pattern, Hardware::Off).is_err());
+    }
+}
+
+#[test]
 fn a_still_is_turned_and_mirrored_as_its_exif_says_in_its_facts_and_its_pictures() {
     let dir = tempfile::tempdir().unwrap();
     for (value, rotation, mirror) in [

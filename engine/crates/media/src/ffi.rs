@@ -25,6 +25,39 @@ use ffmpeg_next as ff;
 
 use crate::Picture;
 
+/// Open with a known demuxer and the same restrictions as an automatically detected input.
+pub(crate) fn input_with_format(
+    url: &str,
+    format: &CStr,
+    options: ff::Dictionary<'_>,
+) -> Result<ff::format::context::Input, String> {
+    let url = CString::new(url).map_err(|error| error.to_string())?;
+    // SAFETY: both names are NUL-terminated. The format is borrowed from libav's static
+    // registry. libav owns the context after opening; on success its sole owner is Input,
+    // and on failure it is closed here. The unconsumed dictionary is reclaimed on every path.
+    unsafe {
+        let format = ff::ffi::av_find_input_format(format.as_ptr());
+        if format.is_null() {
+            return Err("this build of libav has no such demuxer".to_owned());
+        }
+        let mut context = std::ptr::null_mut();
+        let mut options = options.disown();
+        let code =
+            ff::ffi::avformat_open_input(&raw mut context, url.as_ptr(), format, &raw mut options);
+        drop(ff::Dictionary::own(options));
+        if code < 0 {
+            ff::ffi::avformat_close_input(&raw mut context);
+            return Err(error_text(code));
+        }
+        let code = ff::ffi::avformat_find_stream_info(context, std::ptr::null_mut());
+        if code < 0 {
+            ff::ffi::avformat_close_input(&raw mut context);
+            return Err(error_text(code));
+        }
+        Ok(ff::format::context::Input::wrap(context))
+    }
+}
+
 /// The text of an error code of libav.
 fn error_text(code: c_int) -> String {
     let mut text = [0 as std::ffi::c_char; 256];

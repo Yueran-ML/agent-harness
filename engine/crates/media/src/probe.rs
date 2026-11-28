@@ -1,5 +1,6 @@
 //! What a file holds: how long it lasts, its picture and its sound.
 
+use std::io::Read as _;
 use std::path::Path;
 
 use columbina_model::project::LONGEST_REEL;
@@ -612,8 +613,23 @@ pub(crate) fn open(path: &Path) -> Result<Input, MediaError> {
     let mut options = ff::Dictionary::new();
     options.set("protocol_whitelist", "file");
     options.set("format_whitelist", &DEMUXERS.join(","));
-    let input = ff::format::input_with_dictionary(&url, options)
-        .map_err(|error| MediaError::Open(error.to_string()))?;
+    // A numeric name such as 1.jpg otherwise selects image2, which can read neighbouring
+    // files. Choose a single-file demuxer by the bytes, keeping image2 out of the whitelist.
+    let mut head = Vec::with_capacity(12);
+    std::fs::File::open(path)?.take(12).read_to_end(&mut head)?;
+    let format = match crate::photo::Format::of_head(&head) {
+        Some(crate::photo::Format::Jpeg) => Some(c"jpeg_pipe"),
+        Some(crate::photo::Format::Png) => Some(c"png_pipe"),
+        Some(crate::photo::Format::Tiff) => Some(c"tiff_pipe"),
+        Some(crate::photo::Format::Webp) => Some(c"webp_pipe"),
+        _ if head.starts_with(&[0x76, 0x2f, 0x31, 0x01]) => Some(c"exr_pipe"),
+        _ => None,
+    };
+    let input = match format {
+        Some(format) => ffi::input_with_format(&url, format, options),
+        None => ff::format::input_with_dictionary(&url, options).map_err(|error| error.to_string()),
+    }
+    .map_err(MediaError::Open)?;
     refuse_unread_prores_raw(&input, path)?;
     Ok(input)
 }

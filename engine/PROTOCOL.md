@@ -4461,6 +4461,78 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
 | `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
 
+### Object Removal
+
+The effect of the kind `object_removal` (pp. 3567–3569):
+
+```
+{"kind": "object_removal", "assume_no_motion": false, "scene": "background" | "boundary" | "object", "grow": 4, "search": 10,
+ "blend": "linear" | "adaptive", "clean_plate": "gray" | "internal" | "external", "plate_frame": frame | null, "show_mask": false, "generation": 0}
+```
+
+`grow` is the pixels at 1080 lines that the hole is grown by (0 to 64), `search` the frames each
+way that it looks in (1 to 120). Settings out of their ranges are refused (`out_of_range`
+`object_removal`).
+
+**The hole** of a source frame is the node's key (its windows, its qualifier and its Magic Mask)
+as Highlight BW draws it, of the clip alone over the upright picture of its source at the size of
+the analysis (its long side 1280 at most, never larger), the clip's transform, crop and opacity
+left out, its stabilizer undone and the node's own effect not done; a pixel above 1/255 of it is of
+the hole, which is grown by `grow`. Of the node of a composition, the hole is the picture of the
+node linked into its `matte` input as the composition draws it, its red: a mask node's picture is
+white premultiplied by its mask.
+
+**Scene Analysis** is the job `object_removal`, which fills the hole at every source frame that
+the clip shows (its transitions' too) and that the series `fill` of its media does not hold yet,
+of the picture that comes into the node there (of a composition's node, the clip's source). The
+flows between frames are the Dense Inverse Search of Optical Flow, read back from the card; within
+each hole they are made again of the flow about it as the Scene Mode says (`background`: the
+picture's motion fitted as an affine map and the rest made harmonic across the hole; `boundary`:
+made harmonic; `object`: as measured, of an object that moves with what is behind it). A sweep
+forward and a sweep backward carry into each hole the pixels of the nearest frames within `search`
+that show them, along the flows, where the way back holds. What no frame shows is, with the
+`internal` clean plate, made by MI-GAN on every eighth frame and carried along to the frames before
+it, or, of a still camera (`assume_no_motion`, or a still), taken of the median of up to 16
+frames' pixels that the hole does not cover; the `external` clean plate is the frame `plate_frame`
+of the clip, which the clip must show, moved onto each frame by the homography that the cloud
+tracker finds, in place of the sweeps; `gray` takes nothing. The fill is laid with the Laplace
+correction of its seam, and what is left of the hole is grey (0.5), as Resolve shows that nothing
+was found. Where MI-GAN is not installed, what it would make is left grey too, and the result says
+`"inpainted": false` with the model. A job cancelled keeps what it wrote, and goes on from the
+frames that are missing when it is asked again; `generation`, raised by Scene Analysis, makes the
+fill anew.
+
+```
+video.job {"job": {"kind": "object_removal",
+                   "target": {"grade": {"level": "clip", "timeline": "t1", "clip": "c1"}, "node": "n2"}
+                           | {"fusion": {"timeline": "t1", "clip": "c1", "node": "n4"}}}}
+    finished with "result": {"done": [[first, last], …], "unfilled": [[first, last], …], "inpainted"?: false, "model"?: "migan"}
+```
+
+`done` are the runs of source frames that the series holds, `unfilled` those of them where
+something of the hole was not found. It runs in the lane of the card, and fails with `job_fields`
+(a target that is not a node of a clip's grade or of a composition), `no_media` (a clip of no
+picture), `model` (`"result": {"model": "migan"}`, MI-GAN failing), `cancelled`, and `failed` (the
+timeline, the clip or the node is not there, the node holds no Object Removal, a grade's node is of
+a clip with a composition of its own, whose nodes of its grade draw nothing of models, the plate
+frame is not shown, or a frame cannot be drawn). `video.series` of the job names the series that it
+makes.
+
+**The series** `fill` keeps an item a source frame: the patch (the bounds of the hole and of the 8
+pixels about it) in pixels of the analysis, the size of the analysis, the colours of the patch in
+half floats with alpha 1 where the colour is known and 0 where nothing was found, and the hole.
+Its key holds the settings that decide the fill (but `blend` and `show_mask`), the size of the
+analysis, and a digest of what draws the hole (the node's key, windows, qualifier and Magic Mask
+and the keys linked into it; of a composition, its nodes and links but the node itself): a change
+of those leaves the fill of the settings before, and the node draws nothing of it until Scene
+Analysis is run again.
+
+**As it is drawn**, the node lays the fill where the hole is: `linear` as it is, `adaptive` shifted
+by the mean difference about the hole between what comes into the node now and the picture that
+the fill was made of; `show_mask` shows what comes into the node with the hole tinted red, and none
+of the node's corrections. The node's own key keeps the fill to the hole. A frame that the series
+does not hold, or where the hole is empty, has no fill: the node is as one without the effect.
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the

@@ -868,6 +868,10 @@ impl Plan {
     /// The WGSL of the body of neighbourhood `number`: the steps that the input of its corrector
     /// comes of (and none other), or that the key coming into it does, and then what it filters
     /// of them.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "each neighbourhood emits the ordered effects and corrections it reads"
+    )]
     pub(crate) fn hood_body(&self, number: usize) -> String {
         let hood = self.hoods[number];
         let at = hood.step;

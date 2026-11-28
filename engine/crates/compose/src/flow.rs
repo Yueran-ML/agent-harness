@@ -49,6 +49,13 @@ use std::collections::HashMap;
 use crate::gpu::Gpu;
 use crate::yuv::Texel;
 
+// The flows of two pictures read back from the card, for Object Removal (video spec §16.1): the
+// same passes into a texture of their own, nothing of the flows above changed.
+#[path = "flow_read.rs"]
+mod read;
+
+pub use read::{read_flows, FlowField, FlowReader};
+
 /// The shader of the passes.
 const SHADER: &str = include_str!("flow.wgsl");
 

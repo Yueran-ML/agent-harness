@@ -190,7 +190,9 @@ export interface VideoJobResult {
   target?: number;
   bus?: unknown;
   reason?: string;
-  points?: unknown;
+  points?: number;
+  lost?: number | ItemRuns;
+  inpainted?: boolean;
   model?: string | null;
   or?: string[];
 }

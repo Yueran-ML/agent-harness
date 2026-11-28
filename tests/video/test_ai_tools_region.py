@@ -569,7 +569,7 @@ async def test_an_object_removal_is_of_the_node_of_the_mask_and_scene_analysis_m
     effect = {**OBJECT_REMOVAL, "grow": 8.0, "clean_plate": "external", "plate_frame": 30}
     assert op["params"] == {"effect": effect}
     assert jobs_of(fake)[-1] == {"kind": "object_removal", "target": {"grade": CLIP, "node": "n10"}}
-    assert told["made"]["unfilled"] == 0
+    assert told["made"]["unfilled"] == []
     assert told["plate_timeline_frame"] == 30
     # Scene Analysis again: its generation raised, so that the fill is made again.
     result(await desk.call("video_remove_object", clip="c1"))

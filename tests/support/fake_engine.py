@@ -2897,7 +2897,9 @@ class Fake:
             if kind == "scene_cuts":
                 self.scenes.setdefault(media, _cut_in_the_middle(runs[0][1] + 1))
         if kind == "object_removal":
-            return {"done": runs, "unfilled": 0}
+            return {"done": runs, "unfilled": []}
+        if kind == "face_track":
+            return {"done": runs, "lost": []}
         if kind == "scene_cuts":
             return {"done": runs, "method": "classic"}
         return {"done": runs}

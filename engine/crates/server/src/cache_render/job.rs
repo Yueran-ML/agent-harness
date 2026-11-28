@@ -9,11 +9,22 @@
 //! studio is not in front ([`goes_on`]), so that nothing runs while the user is elsewhere (the
 //! fans, plan Q34). Its entries are the user's ([`columbina_cache::Kind::User`]), deleted for
 //! room last. A clip marked Render Cache Fusion Output Off is never cached, even so.
+//!
+//! What models make of the pictures of its frames (Speed Warp's in-betweens, the morphs of
+//! Smooth Cuts, `UltraNR`, the planes of grades) is made there and then, on the renderer's
+//! thread, as an export makes it, and then written ([`WANTED`], video spec §10.6): it never
+//! writes a stand-in.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::background::{Allowed, Why};
+use crate::video_ai::draw::Wanted;
+
+/// For whom a job asked for draws what models make (video spec §10.6): as an export, for the
+/// length of the job; the work done unasked draws for a preview, and leaves its stand-ins
+/// unwritten.
+pub(crate) const WANTED: Wanted = Wanted::Export;
 
 /// What `cache.render` is asked: the clips, or the frames of the timeline from `from` to the
 /// one before `to`, or both (the frames of those clips between them); every clip that the cache
@@ -144,6 +155,11 @@ mod tests {
         assert!(!some.covers("c1", 20));
         assert!(!some.covers("c1", 9));
         assert!(!some.covers("c2", 15));
+    }
+
+    #[test]
+    fn a_job_asked_for_makes_what_models_make_as_an_export_does() {
+        assert_eq!(WANTED, Wanted::Export);
     }
 
     #[test]

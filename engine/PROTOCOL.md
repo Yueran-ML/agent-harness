@@ -10091,7 +10091,7 @@ real ids. For example:
 | `engine.yielding` | `{"to": "desktop"}`: the engine is about to end, to yield the project to the desktop's engine (see `engine.yield`) |
 | `media.proxy` | `{"media": "m1", "state": "queued" \| "running" \| "done" \| "failed", "progress": 0.5, "message"?: "..."}` (see Proxies) |
 | `media.waveform` | `{"media": "m1"}`, with the requested `stream`, exact `mix` array or `remix` count when present, and `from` and `to` of the bins of the chunk that is done where bins were asked for (background analysis finished; query again for data or error) |
-| `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "encoder"?, "fallback"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?, "light_pass"?, "light"?, "vivid"?, "clips"?, "written"?}`; of an export of photos `{"job", "kind": "photos", "state", "frame", "frames", "fps", "path", "failed", "photo"?, "part"?, "files"?, "message"?}` (see Rendering a timeline, Each clip as a file of its own, Grades in the picture, The sound of an export, and Exporting photos) |
+| `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "stage"?: "super_scale" \| "stems", "encoder"?, "fallback"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?, "light_pass"?, "light"?, "vivid"?, "clips"?, "written"?}`; of an export of photos `{"job", "kind": "photos", "state", "frame", "frames", "fps", "path", "failed", "photo"?, "part"?, "files"?, "message"?}` (see Rendering a timeline, Each clip as a file of its own, Grades in the picture, The sound of an export, and Exporting photos) |
 | `render.queue.changed` | `{"jobs": [job, ...], "running": true \| false, "serial": n, "set_aside"?: "<file>"}`: the render queue as `render.queue.list` answers it, each time its table or whether it runs changes; a client keeps the one of the greatest `serial` (see The render queue) |
 | `render.queue.progress` | as `render.progress`, of a job of the render queue: `job` is the job of the queue (`job-1`) and `render` its export (`render-7`) |
 | `render.presets.changed` | `{}`: the user's render presets were changed; call `render.presets.list` again (see Render presets) |
@@ -10415,6 +10415,20 @@ it encodes it. Where that does not open either (a picture of 10 bits, a system w
 engine tries ProRes in a `.mov`, reports that change, and checks the new destination against
 the same overwrite rules. Either way `fallback` is `true` and `message` says what wrote the
 film. An `encoder` asked for by name is no fallback, and has none.
+
+**What models make.** An export draws what models make of the pictures of its clips as the
+monitor draws it once it is made (Speed Warp's in-betweens, the morphs of Smooth Cuts with Speed
+Warp, `UltraNR`'s denoised pictures, the planes that grades read; see Video AI): where the
+derived cache lacks one, the export makes it there and then, on its own thread, and keeps it in
+the cache for the next. It never draws the stand-in that a preview draws meanwhile: a frame of
+which one cannot be made (its model is not installed, or its run fails) fails the export, and
+`message` says the frame and why. Before its first frame, and before its sound is measured, it
+waits for what it cannot make a frame at a time, each asked of the video jobs as the export's
+own (`video.job.progress` tells how far each is) and told by a `render.progress` with `stage`:
+first `"super_scale"`, the files of Super Scale of the media that its range shows whose file is
+not made for the Super Scale in force; then `"stems"`, the stems and envelopes of the sound by
+models that its range needs. A job that fails fails the export, `message` saying the stage, the
+reason and what the job said. Every other `render.progress` has no `stage`.
 
 Each track in `subtitle_tracks` gets an SRT, in the order of the tracks of the timeline: one
 track uses `film.srt`; multiple tracks use `film.<language-or-track-name>.srt`. Unsafe filename characters are

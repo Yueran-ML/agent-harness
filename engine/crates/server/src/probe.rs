@@ -129,6 +129,16 @@ pub fn drawing(message: &str) -> Fault {
     Fault::new(rpc::TRANSPORT_FAILED, message).with_data(json!({ "reason": "draw" }))
 }
 
+/// The grades of `drawing` given the hooks of its readers that the planes of their nodes are
+/// asked through, for a preview (video spec §10.6, §11.5): the probe draws what the monitor
+/// would show, a stand-in where a result of a model is not made yet.
+fn hooked(drawing: &mut Drawing) {
+    let hooks = drawing.sources.video().0.clone();
+    drawing
+        .grading
+        .set_video(hooks, crate::video_ai::draw::Wanted::Preview);
+}
+
 impl Probe {
     pub fn new(graphics: Arc<Graphics>, luts: LutPlaces) -> Probe {
         Probe {
@@ -182,16 +192,19 @@ impl Probe {
         };
         self.with_drawing(|gpu, drawn| {
             let timeline = &project.timelines[index];
-            let (mut scene, mut clips) =
-                crate::render::scene(&project, timeline, frame, &drawn.sources)
-                    .map_err(|message| drawing(&message))?;
+            let mut told = crate::render::scene_told(&project, timeline, frame, &drawn.sources)
+                .map_err(|message| drawing(&message))?;
             if let Some(only) = &only {
-                let mut kept = clips.iter().map(|clip| clip == only);
-                scene.layers.retain(|_| kept.next().unwrap_or(false));
-                clips.retain(|clip| clip == only);
+                told.retain(|clip| clip == only);
             }
             drawn.grading.update(gpu, &project, index);
-            drawn.grading.grade(&mut scene, &clips, frame);
+            hooked(drawn);
+            told.grade(&project, &drawn.grading, frame);
+            let crate::render::Told {
+                mut scene,
+                mut clips,
+                ..
+            } = told;
             if let Some(node) = node.filter(|node| node.place == Place::Key) {
                 let matte = crate::highlight::Highlight {
                     mode: crate::highlight::Mode::Bw,
@@ -263,15 +276,14 @@ impl Probe {
         let layer = view.layer(&project, shown, frame, layers);
         let told = view.told(&project, shown, layer.is_some());
         let drawn = self.with_drawing(|gpu, drawn| {
-            let (mut scene, clips) = crate::render::scene_of(
-                &project,
-                shown,
-                layer.into_iter().collect(),
-                &drawn.sources,
-            )
-            .map_err(|message| drawing(&message))?;
+            let layers = layer.into_iter().collect();
+            let mut told =
+                crate::render::scene_of_told(&project, shown, layers, &drawn.sources, &|_| None)
+                    .map_err(|message| drawing(&message))?;
             drawn.grading.update(gpu, &project, index);
-            drawn.grading.grade(&mut scene, &clips, frame);
+            hooked(drawn);
+            told.grade(&project, &drawn.grading, frame);
+            let mut scene = told.scene;
             // No grade of the clip, of its group or of the timeline: the picture as it is.
             crate::grading::bypass(&mut scene);
             Ok((scene, drawn.grading.output().signal))
@@ -331,11 +343,13 @@ impl Probe {
                 }
                 None => resolve::video_at(timeline, &project, frame),
             };
-            let (mut scene, clips) =
-                crate::render::scene_of(&project, timeline, layers, &drawn.sources)
+            let mut told =
+                crate::render::scene_of_told(&project, timeline, layers, &drawn.sources, &|_| None)
                     .map_err(|message| drawing(&message))?;
             drawn.grading.update(gpu, &project, index);
-            drawn.grading.grade(&mut scene, &clips, frame);
+            hooked(drawn);
+            told.grade(&project, &drawn.grading, frame);
+            let mut scene = told.scene;
             if clip.is_some() {
                 for layer in &mut scene.layers {
                     layer.transform = columbina_compose::Transform::NONE;

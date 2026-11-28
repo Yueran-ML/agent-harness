@@ -39,7 +39,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::gpu::Graphics;
-use crate::grading::{Grading, LutPlaces, MissingLut};
+use crate::grading::{GradedLayer, Grading, LutPlaces, MissingLut};
 use crate::managed::{self, Output};
 use crate::play::{
     sources::{Read, Sources},
@@ -47,6 +47,8 @@ use crate::play::{
 };
 use crate::rpc::{self, Fault};
 use crate::srt;
+use crate::video_ai::draw::{self, Wanted};
+use crate::video_ai::Hooks;
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1231,9 +1233,16 @@ impl Worker {
         }
     }
 
-    #[allow(clippy::cast_precision_loss, reason = "display-only export speed")]
     fn tell(&mut self, state: &str) {
+        self.tell_as(state, None);
+    }
+
+    /// Tell the state of the export, as [`Worker::tell`] does; with `stage`, what it waits for
+    /// before its first frame (`super_scale`, `stems`: video spec §10.4, §15.1), told at once.
+    #[allow(clippy::cast_precision_loss, reason = "display-only export speed")]
+    fn tell_as(&mut self, state: &str, stage: Option<&str>) {
         if state == "running"
+            && stage.is_none()
             && self
                 .told
                 .is_some_and(|at| at.elapsed() < Duration::from_millis(250))
@@ -1270,10 +1279,67 @@ impl Worker {
             note["measuring"] = json!({"pass": measuring.pass, "passes": measuring.passes,
                 "frame": measuring.done, "frames": measuring.frames});
         }
+        if let Some(stage) = stage {
+            note["stage"] = json!(stage);
+        }
         // HDR (studio5-vivid): the light of the film and its HDR Vivid, once they are known.
         self.plan.hdr.tell(&mut note);
         (self.notify)(&note);
         self.told = Some(Instant::now());
+    }
+
+    /// Before the first frame of the export, and before its sound is measured: what models make
+    /// that the export cannot make frame by frame, asked as the export's own and waited for
+    /// (video spec §10.4, §15.1), each told as a stage of `render.progress`: the files of Super
+    /// Scale of the media that the range shows (`super_scale`), then the stems and envelopes of
+    /// the sound by models that it needs (`stems`). Through `hooks`, the hooks of the export's
+    /// readers; nothing is asked where they are off.
+    ///
+    /// # Errors
+    /// A job that was waited for failed (its reason and message said), or the export was
+    /// cancelled meanwhile.
+    fn ensure_models(&mut self, project: &Project, hooks: &Hooks) -> Result<(), String> {
+        type Ensure = fn(
+            &Hooks,
+            &Project,
+            &str,
+            Option<(i64, i64)>,
+            crate::session::Kind,
+            &columbina_infer::Cancel,
+        ) -> Result<(), crate::photo::jobs::JobFailure>;
+        let stages: [(&str, Ensure); 2] = [
+            (
+                "super_scale",
+                crate::video_ai::made::super_scale::ensure_for_export,
+            ),
+            ("stems", crate::video_ai::sound::ensure_for_export),
+        ];
+        let timeline = project.timelines[self.plan.timeline].id.clone();
+        let range = Some((self.plan.range.start, self.plan.range.end));
+        // The client that asked for the export is not known here: it waits as the desktop's.
+        let asker = crate::session::Kind::Desktop;
+        // Of an export of sound alone, no file of Super Scale; of one without sound, no stems.
+        let wanted = [self.plan.video.is_some(), self.plan.sound.is_some()];
+        for ((stage, ensure), wanted) in stages.into_iter().zip(wanted) {
+            if !wanted {
+                continue;
+            }
+            self.tell_as("running", Some(stage));
+            let cancel = Arc::clone(&self.cancel);
+            let waited = waiting(&cancel, |cancel| {
+                ensure(hooks, project, &timeline, range, asker, cancel)
+            });
+            self.cancelled()?;
+            waited.map_err(|failure| {
+                format!(
+                    "the export could not have what it waits for made ({stage}, {}): {}",
+                    failure.reason, failure.message
+                )
+            })?;
+        }
+        // The next progress is told at once, of no stage.
+        self.told = None;
+        Ok(())
     }
 
     fn writer(&mut self, outputs: &mut output::Files, tracks: &Tracks) -> Result<Writer, String> {
@@ -1495,7 +1561,11 @@ impl Worker {
         self.cancelled()?;
         let project = Arc::clone(&self.plan.project);
         let timeline = &project.timelines[self.plan.timeline];
+        // The readers of the export's pictures, which hold the hooks of the engine's video
+        // parts that it draws what models make through (video spec §7.8).
+        let sources = self.sources();
         self.tell("running");
+        self.ensure_models(&project, sources.video().0)?;
         let mut mixes = self.mixes(&project, timeline)?;
         self.cancelled()?;
         // HDR (studio5-vivid): the film drawn once before it is written, where its light or the
@@ -1569,7 +1639,6 @@ impl Worker {
             }
             File::Sound(_) => None,
         };
-        let sources = self.sources();
         let mut samples = 0;
         let mut shot = Shot::default();
         // The index of the timeline, made once for all the frames of the film.
@@ -1696,6 +1765,7 @@ impl Worker {
         };
         Ok(Drawing {
             grading: Grading::new(self.luts.clone()),
+            graded_for: None,
             gpu,
             compositor,
             target,
@@ -1734,7 +1804,7 @@ impl Worker {
         let shown = self.plan.shown(number);
         // Of a film of the rate of its timeline, the layers of compositions kept in the render
         // cache, where the export reads it, are drawn from it.
-        let (mut scene, clips) = if shown.next.is_none() && self.cache.reads() {
+        let mut told = if shown.next.is_none() && self.cache.reads() {
             let at = project.timelines.iter().position(|t| t.id == timeline.id);
             if let Some(at) = at {
                 self.cache
@@ -1742,14 +1812,15 @@ impl Worker {
             }
             let layers = indexed.video_at(&project, shown.frame);
             let cached = |layer: &resolve::Layer| self.cache.drawn(layer, shown.frame);
-            scene_of_with(&project, timeline, layers, sources, &cached)?
+            scene_of_told(&project, timeline, layers, sources, &cached)?
         } else {
             scene_shown(&project, indexed, shown, sources)?
         };
         self.draw(
             drawing,
             timeline,
-            (&mut scene, &clips, shown.frame, number),
+            (&mut told, shown.frame, number),
+            sources.video(),
             shot,
         )?;
         Ok(drawing.target.sampling() != Some(Sampling::Yuv420))
@@ -1791,11 +1862,17 @@ impl Worker {
     /// is drawn again with it (its grades made again on it): nothing of the frame was written
     /// yet, so the export goes on from the last frame that it wrote. The export fails, saying
     /// so, where no card can be made again within [`RESTORE`].
+    ///
+    /// Each layer is graded with the planes of its nodes at the source frame that it shows,
+    /// through `video`, the hooks and what the export's readers draw for (video spec §11.5).
+    /// An export never draws a stand-in for what a model makes (§2): a frame of which the draw
+    /// or the grade says that one was drawn fails the export, saying why.
     fn draw(
         &mut self,
         drawing: &mut Drawing,
         timeline: &columbina_model::Timeline,
-        (scene, clips, frame, number): (&mut Scene, &[String], i64, i64),
+        (told, frame, number): (&mut Told, i64, i64),
+        (hooks, wanted): (&Hooks, Wanted),
         shot: &mut Shot,
     ) -> Result<(), String> {
         #[cfg(test)]
@@ -1818,12 +1895,23 @@ impl Worker {
             drawing
                 .grading
                 .update(&drawing.gpu, &self.plan.project, self.plan.timeline);
-            drawing.grading.grade(scene, clips, frame);
-            let burned = self.burned(drawing, timeline, clips, (frame, number));
+            if drawing.graded_for != Some(wanted) {
+                drawing.grading.set_video(hooks.clone(), wanted);
+                drawing.graded_for = Some(wanted);
+            }
+            let pending = told.grade(&self.plan.project, &drawing.grading, frame);
+            if told.provisional || pending {
+                let why = draw::failure()
+                    .unwrap_or_else(|| "a result of a model is not made yet".to_owned());
+                return Err(format!(
+                    "frame {number} of the export could not have what models make of it: {why}"
+                ));
+            }
+            let burned = self.burned(drawing, timeline, &told.clips, (frame, number));
             let drawn = {
                 let _turn = self.graphics.draw_turn(false);
                 self.cancelled()?;
-                drawing.render(scene, burned.as_ref(), shot)
+                drawing.render(&told.scene, burned.as_ref(), shot)
             };
             match drawn {
                 Ok(()) => return Ok(()),
@@ -2190,10 +2278,42 @@ fn tags_of(output: &Output) -> ColorTags {
 /// How long an export waits for a card to be made again after one was lost.
 const RESTORE: Duration = Duration::from_secs(30);
 
+/// How often the thread that watches an export waiting for jobs of models looks whether it was
+/// cancelled.
+const WAIT_LOOKS: Duration = Duration::from_millis(50);
+
+/// What `wait` gives, which waits for jobs of models, given a cancel of the models' runtime that
+/// is set as soon as `cancelled` is (the export cancelled meanwhile): a thread of its own looks
+/// at it every [`WAIT_LOOKS`] while `wait` runs. Where no such thread can be made, the wait is
+/// not cut short.
+fn waiting<T>(cancelled: &AtomicBool, wait: impl FnOnce(&columbina_infer::Cancel) -> T) -> T {
+    let cancel = columbina_infer::Cancel::new();
+    let over = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let _watcher = std::thread::Builder::new()
+            .name("columbina-export-wait".into())
+            .spawn_scoped(scope, || {
+                while !over.load(Ordering::Acquire) {
+                    if cancelled.load(Ordering::Acquire) {
+                        cancel.cancel();
+                        return;
+                    }
+                    std::thread::sleep(WAIT_LOOKS);
+                }
+            });
+        let waited = wait(&cancel);
+        over.store(true, Ordering::Release);
+        waited
+    })
+}
+
 /// What an export draws its frames with.
 struct Drawing {
     /// The grades of the timeline, ready on the card.
     grading: Grading,
+    /// For whom the grades were given the hooks that their planes are asked through (video
+    /// spec §11.5), once; none until then.
+    graded_for: Option<Wanted>,
     gpu: Arc<columbina_compose::Gpu>,
     compositor: Compositor,
     target: Target,
@@ -2235,22 +2355,34 @@ impl Drawing {
 
 /// What an export shows at `frame` of the timeline, not yet graded, and the clip of each of its
 /// layers (or the transition, for the colour of a dip), for [`Grading::grade`].
+#[allow(
+    dead_code,
+    reason = "kept with its signature (video spec §10.1) for whoever grades without planes; the \
+              tests call it, and the paths of this engine call `scene_told`"
+)]
 pub(crate) fn scene(
     project: &Project,
     timeline: &columbina_model::Timeline,
     frame: i64,
     sources: &Sources,
 ) -> Result<(Scene, Vec<String>), String> {
-    scene_of(
-        project,
-        timeline,
-        resolve::video_at(timeline, project, frame),
-        sources,
-    )
+    scene_told(project, timeline, frame, sources).map(|told| (told.scene, told.clips))
+}
+
+/// What [`scene`] makes of `frame` of the timeline, told as [`scene_of_told`] tells it: what
+/// each layer shows of media, and whether a picture of it was a stand-in.
+pub(crate) fn scene_told(
+    project: &Project,
+    timeline: &columbina_model::Timeline,
+    frame: i64,
+    sources: &Sources,
+) -> Result<Told, String> {
+    let layers = resolve::video_at(timeline, project, frame);
+    scene_of_told(project, timeline, layers, sources, &|_| None)
 }
 
 /// What a frame of a film shows ([`Shown`]): the scene of its frame of the timeline, as
-/// [`scene`] makes it; and, of a film of another rate whose frame lies between two of the
+/// [`scene_told`] makes it; and, of a film of another rate whose frame lies between two of the
 /// timeline, each layer of media of it shown between the picture that its clip shows at that
 /// frame and the one that it shows at the next, as a clip that is retimed by Frame Blend or by
 /// Optical Flow shows two pictures of its media ([`towards`]): the one path that mixes two
@@ -2261,12 +2393,12 @@ pub(crate) fn scene_shown(
     indexed: &resolve::Indexed<'_>,
     shown: Shown,
     sources: &Sources,
-) -> Result<(Scene, Vec<String>), String> {
+) -> Result<Told, String> {
     let mut layers = indexed.video_at(project, shown.frame);
     if let Some(next) = shown.next {
         towards(&mut layers, &indexed.video_at(project, next.frame), next);
     }
-    scene_of(project, indexed.timeline(), layers, sources)
+    scene_of_told(project, indexed.timeline(), layers, sources, &|_| None)
 }
 
 /// Give each layer of media of `layers`, what a timeline shows at a frame, the picture that
@@ -2280,7 +2412,8 @@ pub(crate) fn scene_shown(
 /// transform, the crop, the opacity, the composition and the grade of every layer are.
 pub(crate) fn towards(layers: &mut [resolve::Layer], after: &[resolve::Layer], next: Next) {
     for layer in layers {
-        if layer.blend.is_some() {
+        // A layer of a Smooth Cut shows its morph, and mixes no second picture of its own.
+        if layer.blend.is_some() || layer.morph.is_some() {
             continue;
         }
         let resolve::Content::Media { media, tick } = &layer.content else {
@@ -2339,6 +2472,11 @@ pub(crate) fn clip_layers(
 /// made here as this one is, of the size of that timeline, each picture read by the clip of
 /// that timeline whose layer it is (its tier and its RAW settings are of that clip); it is
 /// graded with this one ([`Grading::grade`]) and composed before it (`Source::Scene`).
+#[allow(
+    dead_code,
+    reason = "kept with its signature for whoever draws without being told what each layer \
+              shows; the paths of this engine call `scene_of_told`"
+)]
 pub(crate) fn scene_of(
     project: &Project,
     timeline: &columbina_model::Timeline,
@@ -2354,6 +2492,12 @@ type Cached<'a> = dyn Fn(&resolve::Layer) -> Option<Arc<columbina_compose::Ready
 
 /// The scene of `layers`, as [`scene_of`] makes it, each layer that comes out of a composition
 /// drawn from what `cached` gives of it, where it gives one: of that layer, nothing is read.
+/// What [`scene_of_told`] tells beside, it leaves out.
+#[allow(
+    dead_code,
+    reason = "kept with its signature (video spec §10.1); the paths of this engine call \
+              `scene_of_told`"
+)]
 pub(crate) fn scene_of_with(
     project: &Project,
     timeline: &columbina_model::Timeline,
@@ -2361,16 +2505,135 @@ pub(crate) fn scene_of_with(
     sources: &Sources,
     cached: &Cached<'_>,
 ) -> Result<(Scene, Vec<String>), String> {
-    let mut scene = Scene {
-        width: timeline.width,
-        height: timeline.height,
-        ..Scene::default()
+    scene_of_told(project, timeline, layers, sources, cached).map(|told| (told.scene, told.clips))
+}
+
+/// A frame drawn of a timeline, and what is told of it (video spec §10.1, §11.5): its scene,
+/// not yet graded; the clip of each of its layers (or the transition, for the colour of a dip);
+/// the media and the source frame that each layer shows, of the nearer picture where it shows
+/// two (none of a title, a colour or a picture made of another timeline); the stabilize matrix
+/// of each layer, where its stabilizer moves its picture; and whether a picture of it was a
+/// stand-in for what a model makes ([`draw::Drawn::stand_in`]): the frame is then provisional,
+/// never written to the render cache, and an export never takes it.
+pub(crate) struct Told {
+    pub scene: Scene,
+    pub clips: Vec<String>,
+    pub sources: Vec<Option<(columbina_model::Id, i64)>>,
+    pub stabilize: Vec<Option<columbina_model::stabilize::Matrix>>,
+    pub provisional: bool,
+}
+
+impl Told {
+    /// Grade the layers of its scene, and its timeline, at `frame` by `grading`, each layer
+    /// given the planes of its nodes at the source frame that it shows, of the media of
+    /// `project` (`Grading::grade_layers`, video spec §11.5). Whether a plane was pending: the
+    /// frame is then provisional too.
+    pub(crate) fn grade(&mut self, project: &Project, grading: &Grading, frame: i64) -> bool {
+        let layers: Vec<GradedLayer<'_>> = self
+            .clips
+            .iter()
+            .zip(&self.sources)
+            .zip(&self.stabilize)
+            .map(|((clip, shown), stabilize)| GradedLayer {
+                clip: clip.as_str(),
+                media: shown
+                    .as_ref()
+                    .and_then(|(media, at)| media_named(project, media).map(|media| (media, *at))),
+                stabilize: *stabilize,
+            })
+            .collect();
+        grading.grade_layers(&mut self.scene, &layers, frame)
+    }
+
+    /// Keep the layers of the clips that `keep` says, and those alone, each with what is told
+    /// of it.
+    pub(crate) fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+        let kept: Vec<bool> = self.clips.iter().map(|clip| keep(clip)).collect();
+        kept_of(&mut self.scene.layers, &kept);
+        kept_of(&mut self.clips, &kept);
+        kept_of(&mut self.sources, &kept);
+        kept_of(&mut self.stabilize, &kept);
+    }
+}
+
+/// `items` with those alone kept whose places `kept` says.
+fn kept_of<T>(items: &mut Vec<T>, kept: &[bool]) {
+    let mut at = kept.iter();
+    items.retain(|_| at.next().copied().unwrap_or(false));
+}
+
+/// The media of id `media` of `project`: the first of its id.
+fn media_named<'p>(project: &'p Project, media: &str) -> Option<&'p columbina_model::Media> {
+    project
+        .media
+        .iter()
+        .find(|item| item.id == media)
+        .map(|item| &**item)
+}
+
+/// The clip of id `clip` of the tracks of picture of `timeline`: the first in their order.
+pub(crate) fn clip_in<'t>(
+    timeline: &'t columbina_model::Timeline,
+    clip: &str,
+) -> Option<&'t columbina_model::Clip> {
+    timeline
+        .tracks
+        .iter()
+        .filter(|track| track.kind == TrackKind::Video)
+        .flat_map(|track| &track.clips)
+        .find(|each| each.id == clip)
+        .map(|each| &**each)
+}
+
+/// The media and the source frame that `layer` shows, of the nearer picture where it shows two
+/// (the second from halfway on), as its places in its media say: of a layer drawn from the
+/// render cache, whose pictures are not read.
+pub(crate) fn shown_by(
+    project: &Project,
+    layer: &resolve::Layer,
+) -> Option<(columbina_model::Id, i64)> {
+    let resolve::Content::Media { media, tick } = &layer.content else {
+        return None;
     };
-    let mut clips = Vec::new();
+    let found = media_named(project, media)?;
+    let video = found.facts.video.as_ref()?;
+    let tick = match layer.blend {
+        Some(blend) if blend.weight >= 0.5 => blend.tick,
+        _ => *tick,
+    };
+    let frame = columbina_model::span::media_frame(tick, video.rate, found.facts.duration);
+    Some((media.clone(), frame))
+}
+
+/// The scene of `layers`, as [`scene_of_with`] makes it, and what is told of it ([`Told`]):
+/// each layer of media drawn through the seam of the pictures that models make
+/// ([`draw::source`]), by the hooks and for whom the readers of `sources` were given them; a
+/// layer of a Smooth Cut with the other side's picture read by its own clip.
+pub(crate) fn scene_of_told(
+    project: &Project,
+    timeline: &columbina_model::Timeline,
+    layers: Vec<resolve::Layer>,
+    sources: &Sources,
+    cached: &Cached<'_>,
+) -> Result<Told, String> {
+    let (hooks, wanted) = sources.video();
+    let mut told = Told {
+        scene: Scene {
+            width: timeline.width,
+            height: timeline.height,
+            ..Scene::default()
+        },
+        clips: Vec::new(),
+        sources: Vec::new(),
+        stabilize: Vec::new(),
+        provisional: false,
+    };
     for layer in layers {
-        clips.push(layer.clip.clone());
+        told.clips.push(layer.clip.clone());
+        told.stabilize.push(layer.stabilize);
         if let Some(made) = cached(&layer) {
-            scene.layers.push(SceneLayer {
+            told.sources.push(shown_by(project, &layer));
+            told.scene.layers.push(SceneLayer {
                 source: Source::Ready(made),
                 transform: layer.transform.into(),
                 opacity: layer.opacity,
@@ -2380,46 +2643,25 @@ pub(crate) fn scene_of_with(
             });
             continue;
         }
-        let (source, color) = match layer.content {
-            resolve::Content::Color { rgba } => (Source::color(rgba), LayerColor::default()),
-            resolve::Content::Title { text, style } => {
-                (Source::Title(Text { text, style }), LayerColor::default())
-            }
+        let (source, color, shown) = match layer.content {
+            resolve::Content::Color { rgba } => (Source::color(rgba), LayerColor::default(), None),
+            resolve::Content::Title { text, style } => (
+                Source::Title(Text { text, style }),
+                LayerColor::default(),
+                None,
+            ),
             resolve::Content::Media { media, tick } => {
-                let media = project
-                    .media
-                    .iter()
-                    .find(|item| item.id == media)
-                    .ok_or("export media is missing")?;
-                let busy = "the export decoder pool is busy";
-                let read = sources
-                    .picture_of(Some(project), media, &layer.clip, tick, false, false, None)
-                    .map_err(|error| crate::raw_state::named(&layer.clip, media, &error))?
-                    .ok_or(busy)?;
-                // The second picture of a clip that shows two (Frame Blend, Optical Flow),
-                // read after the first by the same decoder, which goes on from it. One that
-                // cannot be read, as where the media says that it lasts longer than its picture
-                // does, is not mixed in: the first is shown alone, as Nearest shows it.
-                let second = match layer.blend {
-                    Some(blend) => {
-                        match sources.picture_of(
-                            Some(project),
-                            media,
-                            &layer.clip,
-                            blend.tick,
-                            false,
-                            false,
-                            None,
-                        ) {
-                            Ok(Some(second)) => Some(Second::of(&read, second, blend)),
-                            Ok(None) => return Err(busy.into()),
-                            Err(_) => None,
-                        }
-                    }
-                    None => None,
-                };
-                let color = layer_color(&read.picture);
-                (picture_source(read.picture, second, read.rotation), color)
+                let media = media_named(project, &media).ok_or("export media is missing")?;
+                let asked = (&*layer.clip, layer.blend, layer.morph.as_ref());
+                let (drawn, shown) = media_layer(
+                    project,
+                    timeline,
+                    (media, tick),
+                    asked,
+                    (sources, hooks, wanted),
+                )?;
+                told.provisional |= drawn.stand_in;
+                (drawn.source, drawn.color, shown)
             }
             resolve::Content::Nested(nested) => {
                 let resolve::Nested {
@@ -2433,21 +2675,23 @@ pub(crate) fn scene_of_with(
                     .iter()
                     .find(|each| each.id == other)
                     .ok_or("export timeline is missing")?;
-                let (scene, clips) = scene_of(project, inside, layers, sources)?;
+                let within = scene_of_told(project, inside, layers, sources, &|_| None)?;
+                told.provisional |= within.provisional;
                 let inner = Inner {
-                    scene,
-                    clips,
+                    scene: within.scene,
+                    clips: within.clips,
                     frame,
                 };
-                (Source::Scene(Box::new(inner)), LayerColor::default())
+                (Source::Scene(Box::new(inner)), LayerColor::default(), None)
             }
         };
+        told.sources.push(shown);
         // A clip that has a composition shows what comes out of it, made of its source.
         let source = match layer.fusion {
             Some(composition) => composed(project, timeline, &layer.clip, source, composition),
             None => source,
         };
-        scene.layers.push(SceneLayer {
+        told.scene.layers.push(SceneLayer {
             source,
             transform: layer.transform.into(),
             opacity: layer.opacity,
@@ -2456,7 +2700,83 @@ pub(crate) fn scene_of_with(
             composite: layer.composite,
         });
     }
-    Ok((scene, clips))
+    Ok(told)
+}
+
+/// The picture of a layer of `media`, at its place `tick`, of the clip `clip` of `timeline`,
+/// read by `sources` and drawn through the seam of the pictures that models make by `hooks`
+/// for `wanted` ([`draw::source`]): with the second picture of a clip that shows two (Frame
+/// Blend, Optical Flow, Speed Warp), at `blend`, read after the first by the same decoder,
+/// which goes on from it; or, of a layer of a Smooth Cut, the other side's picture that `morph`
+/// names, read by its own clip. A picture after the first that cannot be read, as where the
+/// media says that it lasts longer than its picture does, is not mixed in: the first is shown
+/// alone, as Nearest shows it. With it, the media and the source frame that the layer shows.
+///
+/// # Errors
+/// A picture cannot be read, or the pool of decoders is busy.
+fn media_layer(
+    project: &Project,
+    timeline: &columbina_model::Timeline,
+    (media, tick): (&columbina_model::Media, i64),
+    (clip, blend, morph): (&str, Option<resolve::Blend>, Option<&resolve::Morph>),
+    (sources, hooks, wanted): (&Sources, &Hooks, Wanted),
+) -> Result<(draw::Drawn, Option<(columbina_model::Id, i64)>), String> {
+    let busy = "the export decoder pool is busy";
+    let read = sources
+        .picture_of(Some(project), media, clip, tick, false, false, None)
+        .map_err(|error| crate::raw_state::named(clip, media, &error))?
+        .ok_or(busy)?;
+    let second = match blend {
+        Some(blend) => {
+            match sources.picture_of(Some(project), media, clip, blend.tick, false, false, None) {
+                Ok(Some(second)) => Some((second, blend)),
+                Ok(None) => return Err(busy.into()),
+                Err(_) => None,
+            }
+        }
+        None => None,
+    };
+    let partner = match morph {
+        Some(morph) => {
+            let its = media_named(project, &morph.media).ok_or("export media is missing")?;
+            let read_by = &morph.clip;
+            match sources.picture_of(Some(project), its, read_by, morph.tick, false, false, None) {
+                Ok(Some(partner)) => Some((partner, morph)),
+                Ok(None) => return Err(busy.into()),
+                Err(_) => None,
+            }
+        }
+        None => None,
+    };
+    let shown = match &second {
+        Some((second, blend)) if blend.weight >= 0.5 => second.provenance.decoded_frame,
+        _ => read.provenance.decoded_frame,
+    };
+    let second = second.as_ref().map(|(second, blend)| (second, *blend));
+    let partner = partner.as_ref().map(|(partner, morph)| (partner, *morph));
+    let drawn = match clip_in(timeline, clip) {
+        Some(found) => draw::source(hooks, project, found, media, &read, second, partner, wanted),
+        // A layer of no clip of the timeline, drawn as it always was.
+        None => {
+            let second = second.map(|(second, blend)| Second::of(&read, second.clone(), blend));
+            draw::Drawn {
+                color: layer_color(&read.picture),
+                source: picture_source(Arc::clone(&read.picture), second, read.rotation),
+                stand_in: false,
+            }
+        }
+    };
+    Ok((drawn, Some((media.id.clone(), shown))))
+}
+
+/// What the picture of `read` is read from, as the flows between two pictures know it: its
+/// media, the identity of the file, and its original or which proxy.
+pub(crate) fn file_of(read: &Read) -> String {
+    let of = &read.provenance;
+    format!(
+        "{} {} {:?} {}",
+        of.media, of.identity.digest, of.source, of.proxy_version
+    )
 }
 
 /// Whether a node of a composition whose kind the compositor does not draw was told of: it is
@@ -2518,15 +2838,8 @@ impl Second {
     /// what the reads decoded, so that flows found of a picture that stood in for another are
     /// not taken for those of the other.
     pub(crate) fn of(first: &Read, second: Read, blend: resolve::Blend) -> Second {
-        let file = |read: &Read| {
-            let of = &read.provenance;
-            format!(
-                "{} {} {:?} {}",
-                of.media, of.identity.digest, of.source, of.proxy_version
-            )
-        };
         let flow = blend.flow.then(|| Pair {
-            media: format!("{} / {}", file(first), file(&second)),
+            media: format!("{} / {}", file_of(first), file_of(&second)),
             first: first.provenance.decoded_frame,
             second: second.provenance.decoded_frame,
         });
@@ -5233,5 +5546,182 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"keep existing movie");
         assert!(!dir.path().join("film.mp4.part").exists());
         assert!(!dir.path().join("film.mov.part").exists());
+    }
+
+    /// The parts of an engine of the tests in `dir`, their jobs never run, and hooks attached
+    /// to them; with the runtime that the parts hand work to, kept as long as they are.
+    fn attached(
+        dir: &Path,
+    ) -> (
+        Arc<crate::video_ai::VideoParts>,
+        Hooks,
+        tokio::runtime::Runtime,
+    ) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let playing = Arc::new(AtomicBool::new(false));
+        let jobs = Arc::new(crate::video_ai::jobs::VideoJobs::new());
+        let parts = crate::video_ai::VideoParts::for_tests(dir, jobs, &runtime, &playing);
+        let hooks = Hooks::default();
+        hooks.attach(&parts);
+        (parts, hooks, runtime)
+    }
+
+    /// A grade whose source node has `UltraNR` (video spec §10.5).
+    fn denoising() -> columbina_model::Grade {
+        use columbina_model::grade::ai::{MotionEffects, NrRadius, SpatialMode, SpatialNr};
+        corrector(|settings| {
+            settings.motion = Some(MotionEffects {
+                spatial: Some(SpatialNr {
+                    mode: SpatialMode::Ultra,
+                    radius: NrRadius::Medium,
+                    luma: 40.0,
+                    chroma: 40.0,
+                    linked: true,
+                    blend: 0.0,
+                    patch: None,
+                }),
+            });
+        })
+    }
+
+    /// A clip retimed by Optical Flow is exported to the bit as it always was, whatever motion
+    /// estimation of Standard or Enhanced it has, of its own or of the project (video spec
+    /// §0.10, D21): both are today's optical flow, the frame on a picture and the one between
+    /// two alike.
+    #[test]
+    fn an_export_of_standard_or_enhanced_estimation_is_that_of_optical_flow_to_the_bit() {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+
+        use columbina_model::motion::{FrameInterpolation, Motion, MotionEstimation, MotionRange};
+        use columbina_model::retime::RetimeProcess;
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        let Some(mut project) = slowed(RetimeProcess::OpticalFlow) else {
+            return;
+        };
+        project.cache.mode = columbina_model::render_cache::CacheMode::Off;
+        let (width, height) = (1920, 1080);
+        let hashes = |project: &Project| -> Vec<u64> {
+            exported(project, 2, width, height)
+                .iter()
+                .map(|frame| {
+                    let mut hasher = DefaultHasher::new();
+                    frame.hash(&mut hasher);
+                    hasher.finish()
+                })
+                .collect()
+        };
+        let today = hashes(&project);
+        for estimation in [
+            MotionEstimation::StandardFaster,
+            MotionEstimation::StandardBetter,
+            MotionEstimation::EnhancedFaster,
+            MotionEstimation::EnhancedBetter,
+        ] {
+            let mut own = project.clone();
+            own.timelines[0].tracks[0].clips[0].ai.motion = Some(Motion {
+                estimation: Some(estimation),
+                range: None,
+            });
+            assert_eq!(hashes(&own), today, "{estimation:?} of the clip");
+            let mut of_project = project.clone();
+            of_project.ai.frame_interpolation = FrameInterpolation {
+                motion: estimation,
+                range: MotionRange::Large,
+            };
+            assert_eq!(hashes(&of_project), today, "{estimation:?} of the project");
+        }
+    }
+
+    /// An export draws what Speed Warp shows of a frame between two pictures by making it there
+    /// and then (here by a fake run of RIFE, no file of a model) and keeps it in the derived
+    /// cache, so that a preview of the frame draws it from there, with no stand-in; and the
+    /// source frame that the layer is told to show is the nearer of the two.
+    #[test]
+    fn an_export_makes_the_in_between_of_speed_warp_there_and_then_and_keeps_it() {
+        use columbina_model::motion::{Motion, MotionEstimation};
+        use columbina_model::retime::RetimeProcess;
+
+        use crate::video_ai::made::speed_warp;
+        use crate::video_ai::store::Series;
+        let Some(mut project) = slowed(RetimeProcess::OpticalFlow) else {
+            return;
+        };
+        project.cache.mode = columbina_model::render_cache::CacheMode::Off;
+        project.timelines[0].tracks[0].clips[0].ai.motion = Some(Motion {
+            estimation: Some(MotionEstimation::SpeedWarpBetter),
+            range: None,
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let (parts, hooks, _runtime) = attached(dir.path());
+        let _faked = speed_warp::fakes::set(&parts.ai, speed_warp::fakes::flat(0.25));
+        let mut sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
+        sources.set_video(hooks.clone(), Wanted::Export);
+        // Frame 1 shows the place 4.5: halfway from picture 4 to picture 5.
+        let told = scene_told(&project, &project.timelines[0], 1, &sources).unwrap();
+        assert!(!told.provisional);
+        assert_eq!(told.sources, [Some(("m1".to_owned(), 5))]);
+        let Source::Picture(made, _) = &told.scene.layers[0].source else {
+            panic!("the in-between, made");
+        };
+        assert_eq!(made.format, columbina_media::PictureFormat::RgbaF16);
+        let clip = &project.timelines[0].tracks[0].clips[0];
+        let device = parts.ai.device_of(speed_warp::MODEL);
+        let id = speed_warp::warp_id(&project, clip, &project.media[0], device);
+        let series =
+            Series::open(&parts.stores, &id, speed_warp::CHUNK, speed_warp::ENCODING).unwrap();
+        assert!(series.has(speed_warp::warp_item(4, 0.5)));
+        // A preview of the frame finds it there.
+        sources.set_video(hooks, Wanted::Preview);
+        let again = scene_told(&project, &project.timelines[0], 1, &sources).unwrap();
+        assert!(!again.provisional);
+        assert!(matches!(again.scene.layers[0].source, Source::Picture(..)));
+    }
+
+    /// A clip cut from a track of another timeline draws the clips of that track through the
+    /// seam of what models make: of one with `UltraNR` in force, drawn while the hooks are off,
+    /// the picture inside is its stand-in, and the frame is provisional; of one without, it is
+    /// drawn as it always was.
+    #[test]
+    fn a_clip_cut_from_another_timeline_draws_the_clips_inside_through_the_seam_of_models() {
+        use columbina_model::{Clip, Time, Timeline, Track};
+        let Some(mut project) = slowed(columbina_model::retime::RetimeProcess::Nearest) else {
+            return;
+        };
+        let mut inner =
+            columbina_model::Shared::into_inner(project.timelines[0].tracks[0].clips.remove(0));
+        inner.grade = denoising();
+        let rate = project.timelines[0].rate;
+        let mut other = Timeline::new("t9", "Angles", rate);
+        (other.width, other.height) = (1280, 720);
+        other.tracks = columbina_model::shared::shared(vec![
+            Track::new("V9", TrackKind::Video).with_clips(vec![inner])
+        ]);
+        project.timelines.push(other.into());
+        let begins = Time {
+            ticks: 2 * i64::from(rate.den) * 1024,
+            scale: rate.num * 1024,
+        };
+        let nested = Clip::of_nested("c4", "t9", "V9", begins, 0, 10);
+        project.timelines[0].tracks[0].clips = columbina_model::shared::shared(vec![nested]);
+        let sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
+        let told = scene_told(&project, &project.timelines[0], 1, &sources).unwrap();
+        assert_eq!(told.clips, ["c4"]);
+        // Of a picture made of another timeline, no media and frame is told: its inside is
+        // graded by its own clips.
+        assert_eq!(told.sources, [None]);
+        assert!(
+            told.provisional,
+            "the denoised picture inside is a stand-in"
+        );
+        // Without UltraNR inside: as it always was.
+        let mut plain = project.clone();
+        plain.timelines[1].tracks[0].clips[0].grade = columbina_model::Grade::default();
+        let told = scene_told(&plain, &plain.timelines[0], 1, &sources).unwrap();
+        assert!(!told.provisional);
     }
 }

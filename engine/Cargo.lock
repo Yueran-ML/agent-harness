@@ -283,6 +283,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "columbina-ai"
+version = "0.1.0"
+dependencies = [
+ "columbina-model",
+ "realfft",
+ "rustfft",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "columbina-audio"
 version = "0.1.0"
 dependencies = [
@@ -335,6 +346,8 @@ dependencies = [
  "columbina-pixels",
  "num_cpus",
  "ort",
+ "realfft",
+ "rustfft",
  "serde",
  "serde_json",
  "sha2",
@@ -460,6 +473,7 @@ name = "columbina-server"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "columbina-ai",
  "columbina-audio",
  "columbina-cache",
  "columbina-compose",
@@ -476,6 +490,8 @@ dependencies = [
  "columbina-view",
  "columbina-warp",
  "cpal",
+ "crc32fast",
+ "flate2",
  "image",
  "interprocess",
  "jpeg-encoder",

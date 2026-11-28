@@ -270,11 +270,11 @@ fn until(done: impl Fn() -> bool) {
 #[test]
 fn clients_jobs_run_before_the_engines_own_each_in_the_order_asked() {
     let gate = Arc::new(Gate::default());
-    let ran = Arc::new(Mutex::new(Vec::new()));
+    let taken = Arc::new(Mutex::new(Vec::new()));
     let run = runner({
-        let (gate, ran) = (Arc::clone(&gate), Arc::clone(&ran));
+        let (gate, taken) = (Arc::clone(&gate), Arc::clone(&taken));
         move |context: &mut VideoJobContext<'_>, params: &Value| {
-            ran.lock().unwrap().push(params["media"].clone());
+            taken.lock().unwrap().push(params["media"].clone());
             if params["media"] == "first" {
                 gate.wait(context);
             }
@@ -284,7 +284,7 @@ fn clients_jobs_run_before_the_engines_own_each_in_the_order_asked() {
     let bench = bench(run, cpu(), no_trim(), no_wants());
     bench.allow();
     bench.ask(scene("first"));
-    until(|| ran.lock().unwrap().len() == 1);
+    until(|| taken.lock().unwrap().len() == 1);
     bench.jobs.ask_own(scene("own1"));
     bench.jobs.ask_own(scene("own2"));
     bench.ask(scene("c2"));
@@ -292,7 +292,7 @@ fn clients_jobs_run_before_the_engines_own_each_in_the_order_asked() {
     gate.open();
     bench.told.finished(5);
     assert_eq!(
-        *ran.lock().unwrap(),
+        *taken.lock().unwrap(),
         [
             json!("first"),
             json!("c2"),
@@ -389,11 +389,11 @@ fn the_same_job_asked_again_while_it_waits_or_runs_is_answered_with_its_id() {
 #[test]
 fn cancel_ends_a_job_that_waits_at_once_and_sets_the_cancel_that_a_running_job_reads() {
     let started = Arc::new(AtomicBool::new(false));
-    let ran = Arc::new(Mutex::new(Vec::new()));
+    let taken = Arc::new(Mutex::new(Vec::new()));
     let run = runner({
-        let (started, ran) = (Arc::clone(&started), Arc::clone(&ran));
+        let (started, taken) = (Arc::clone(&started), Arc::clone(&taken));
         move |context: &mut VideoJobContext<'_>, params: &Value| {
-            ran.lock().unwrap().push(params["media"].clone());
+            taken.lock().unwrap().push(params["media"].clone());
             started.store(true, Ordering::SeqCst);
             let deadline = Instant::now() + WAIT;
             while !context.cancelled() && Instant::now() < deadline {
@@ -419,7 +419,7 @@ fn cancel_ends_a_job_that_waits_at_once_and_sets_the_cancel_that_a_running_job_r
     assert_eq!(ended[1]["job"], json!(running));
     assert_eq!(ended[1]["outcome"], "cancelled");
     assert_eq!(bench.revision(), before);
-    assert_eq!(*ran.lock().unwrap(), [json!("m1")]);
+    assert_eq!(*taken.lock().unwrap(), [json!("m1")]);
     // Cancelled again once it has ended, it is left as it ended; one never asked is refused.
     assert_eq!(bench.jobs.cancel(&running), Ok(()));
     let refused = bench.jobs.cancel("vj99").unwrap_err();

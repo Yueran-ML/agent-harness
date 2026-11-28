@@ -8,7 +8,8 @@
  */
 import { createContext, useContext } from 'react';
 import type { EngineBridge } from '../../bridge';
-import { callEngine, type Clip, type Op, type Project, type Timeline } from '../engine';
+import type { NodeEdit } from '../color/useNodeEdit';
+import { callEngine, type Clip, type Media, type Op, type Project, type Rate, type Timeline } from '../engine';
 import type { VideoJobsHandle } from './useVideoJobs';
 
 /** What the AI parts reach the engine by, and the text files and the downloads of the shell where it has them. */
@@ -58,6 +59,39 @@ export interface AiClipProps {
   clip: Clip;
   onApply(ops: Op[]): Promise<boolean>;
   onProblem(problem: string): void;
+}
+
+/**
+ * What the Project Settings give a panel of the AI features (Subtitles and Transcription, Master Settings): the engine, the session,
+ * the revision and the project, and what says a problem at the top of the window.
+ */
+export interface AiSettingsPanelProps {
+  bridge: AiBridge;
+  session: number;
+  revision: number;
+  project: Project;
+  onProblem(problem: string): void;
+}
+
+/**
+ * What a clip on the timeline gives what the AI features draw in it (the beat lines of a clip of sound, the bands of what models made
+ * of a clip of picture): the clip, its media, the pixels of a frame (0 for a clip of picture, which is not drawn again at a zoom), the
+ * rate of its timeline, and the engine of the session, which changes with the session alone.
+ */
+export interface AiClipDrawingProps {
+  clip: Clip;
+  media: Media;
+  pixelsPerFrame: number;
+  rate: Rate;
+  bridge: AiBridge;
+  session: number;
+}
+
+/** What the palettes of the Color page give a palette of the AI features: the current node's editing, and the engine of the session. */
+export interface AiPaletteProps {
+  edit: NodeEdit;
+  bridge: AiBridge;
+  session: number;
 }
 
 /** The part of the AI context that changes with the session alone: the engine, the session, and the context of the moment, read when it is used. */

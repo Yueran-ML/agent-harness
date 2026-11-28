@@ -345,7 +345,7 @@ export interface FaceDetectParams { timeline: string; clip: string; frame: numbe
 /** What `face.detect` answers: each face's box in shares of the upright picture, and its score. */
 export interface FacesDetected { faces: { rect: ShareRect; score: number }[] }
 /** The profile of a dialogue that the Dialogue Matcher captures: its loudness, its third-octave spectrum (31 bands, dB) and its RT60. */
-export interface DialogueProfile { loudness: number | null; spectrum: number[]; rt60: number | null; model: string }
+export interface DialogueProfile { loudness: number; spectrum: number[]; rt60: number | null; model: string }
 /** What `sound.dialogue_profile` is asked: the profile of a clip. */
 export interface DialogueProfileParams { timeline: string; clip: string }
 /** What `sound.dialogue_profile` answers. */

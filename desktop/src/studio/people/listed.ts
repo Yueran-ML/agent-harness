@@ -28,8 +28,8 @@ export interface ListedPerson {
 export interface Listed { people: ListedPerson[]; others: ListedFace[]; unassigned: number }
 
 /** What `people.list` answers, as the engine tells it: a person may have no `sample`, and the faces are told beside the spec's fields. */
-export type PeopleAnswered = Omit<PeopleListed, 'people'> & {
-  people: (Omit<PersonListed, 'sample'> & { sample?: PersonListed['sample']; faces?: unknown })[];
+export type PeopleAnswered = Omit<PeopleListed, 'people' | 'others'> & {
+  people: (Omit<PersonListed, 'sample' | 'faces'> & { sample?: PersonListed['sample']; faces?: unknown })[];
   others?: unknown;
 };
 

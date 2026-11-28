@@ -425,6 +425,7 @@ describe('the analysis of an effect (video spec §6.2, §7.2, §14.3, §14.4)', 
     expect(edit.asked('video.series')).toHaveLength(2);
     // A job of another node changes nothing here.
     edit.finish({ job: 'vj4', kind: 'depth', subject: { timeline: 't1', clip: 'c2', node: 'n1' }, outcome: 'done' });
+    edit.finish({ job: 'vj5', kind: 'depth', subject: { node: 'n1' }, outcome: 'done' });
     await waitForSeries();
     expect(edit.asked('video.series')).toHaveLength(2);
   });

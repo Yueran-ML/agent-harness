@@ -333,6 +333,7 @@ describe('the Dialogue Matcher worked out without the page', () => {
     expect(reverbText(untimed as DialogueProfile)).toBe('—');
     expect(isProfile({ ...PROFILE, spectrum: [] })).toBe(false);
     expect(isProfile({ ...PROFILE, rt60: Number.NaN })).toBe(false);
+    expect(isProfile({ ...PROFILE, loudness: null })).toBe(false);
     expect(isProfile({ ...PROFILE, spectrum: [1, 'loud'] })).toBe(false);
     expect(isProfile({ loudness: -20, spectrum: [1], rt60: 0.3 })).toBe(false);
     expect(isProfile(null)).toBe(false);

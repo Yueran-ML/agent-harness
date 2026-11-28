@@ -63,6 +63,10 @@ export function unfilledOf(said: unknown): number | null {
 
 /** The operation that raises the generation of the node's Object Removal (Scene Analysis), so that its fill is made again. */
 export function regenerated(place: EffectPlace, removal: ObjectRemoval): Record<string, unknown> {
+  if ('fusion' in place.target) {
+    const { timeline, clip, node } = place.target.fusion;
+    return { op: 'set_fusion_node', timeline, clip, id: node, params: { generation: removal.generation + 1 } };
+  }
   return { op: 'set_node', grade: place.target.grade, id: place.node, params: { effect: { generation: removal.generation + 1 } } };
 }
 

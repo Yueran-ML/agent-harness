@@ -100,18 +100,18 @@ describe('the mask of a corrector as the palette reads it', () => {
     const first = withClick(null, null, click(1, 0.1, 0.1), 'better');
     expect(first).toEqual({ mask: newMask('o1', click(1, 0.1, 0.1), 'better'), object: 'o1' });
     const mask = (first as { mask: Mask }).mask;
-    expect(withClick(mask, 'o1', click(1, 0.2, 0.2, false))).toMatchObject({ object: 'o1', mask: { objects: [{ clicks: [click(1, 0.1, 0.1), click(1, 0.2, 0.2, false)] }] } });
-    expect(withClick(mask, null, click(2, 0.3, 0.3))).toMatchObject({ object: 'o2', mask: { objects: [{ id: 'o1' }, { id: 'o2', clicks: [click(2, 0.3, 0.3)] }] } });
+    expect(withClick(mask, 'o1', click(1, 0.2, 0.2, false), mask.quality)).toMatchObject({ object: 'o1', mask: { objects: [{ clicks: [click(1, 0.1, 0.1), click(1, 0.2, 0.2, false)] }] } });
+    expect(withClick(mask, null, click(2, 0.3, 0.3), mask.quality)).toMatchObject({ object: 'o2', mask: { objects: [{ id: 'o1' }, { id: 'o2', clicks: [click(2, 0.3, 0.3)] }] } });
     // Eight objects, sixty-four clicks to an object, and clicks on sixty-four frames at most.
     const eight: Mask = { ...mask, objects: Array.from({ length: MOST_OBJECTS }, (_, at) => ({ id: `o${at + 1}`, clicks: [click(1, 0.5, 0.5)], strokes: [] })) };
-    expect(withClick(eight, null, click(1, 0.4, 0.4))).toEqual({ refused: 'objects' });
+    expect(withClick(eight, null, click(1, 0.4, 0.4), eight.quality)).toEqual({ refused: 'objects' });
     const full: Mask = { ...mask, objects: [{ id: 'o1', clicks: Array.from({ length: MOST_CLICKS }, () => click(1, 0.5, 0.5)), strokes: [] }] };
-    expect(withClick(full, 'o1', click(1, 0.4, 0.4))).toEqual({ refused: 'clicks' });
+    expect(withClick(full, 'o1', click(1, 0.4, 0.4), full.quality)).toEqual({ refused: 'clicks' });
     const spread: Mask = { ...mask, objects: Array.from({ length: 4 }, (_, object) => ({ id: `o${object + 1}`,
       clicks: Array.from({ length: 16 }, (_, at) => click(object * 16 + at, 0.5, 0.5)), strokes: [] })) };
     expect(clickFrames(spread)).toHaveLength(64);
-    expect(withClick(spread, 'o1', click(1000, 0.4, 0.4))).toEqual({ refused: 'frames' });
-    expect(withClick(spread, 'o1', click(3, 0.4, 0.4))).not.toHaveProperty('refused');
+    expect(withClick(spread, 'o1', click(1000, 0.4, 0.4), spread.quality)).toEqual({ refused: 'frames' });
+    expect(withClick(spread, 'o1', click(3, 0.4, 0.4), spread.quality)).not.toHaveProperty('refused');
     // Paint needs an object to fix.
     expect(withStroke(null, null, { frame: 0, add: true, size: 0.03, points: [[0, 0]] })).toEqual({ refused: 'no_object' });
   });
@@ -134,7 +134,7 @@ describe('the mask of a corrector as the palette reads it', () => {
     expect(seriesKey(painted.mask)).toBe(seriesKey(mask));
     expect(seriesKey({ ...mask, quality: 'better' })).not.toBe(seriesKey(mask));
     expect(seriesKey({ ...mask, generation: 1 })).not.toBe(seriesKey(mask));
-    expect(seriesKey((withClick(mask, 'o1', click(1, 0.3, 0.3)) as { mask: Mask }).mask)).not.toBe(seriesKey(mask));
+    expect(seriesKey((withClick(mask, 'o1', click(1, 0.3, 0.3), mask.quality) as { mask: Mask }).mask)).not.toBe(seriesKey(mask));
   });
 
   it('keeps the points of a stroke apart, its last always, within the shares of the engine and at most as many as it takes', () => {

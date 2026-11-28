@@ -13,6 +13,7 @@ import { Download, Sparkles } from 'lucide-react';
 import { useWords } from '../../../../app/locale';
 import type { AiBridge, AiContext } from '../../../ai/context';
 import { jobStageLabel, reasonHint } from '../../../ai/reasons';
+import { subjectMatches } from '../../../ai/useVideoJobs';
 import { callEngine } from '../../../engine';
 import type { AiModels } from '../../../photoEngine';
 import type { ItemRuns, VideoJobAsk } from '../../../videoAiEngine';
@@ -259,14 +260,13 @@ function AnalysisRow({ kind, place, bridge, session, ctx, settled, again, primar
   const job = analysisJob(kind, place.target);
   const [series, refresh] = useSeriesRuns(bridge, session, job, place.media, again, settled);
   const handle = ctx === null ? null : ctx.jobs;
-  const node = `${place.timeline}/${place.clip}/${place.node}`;
+  const { timeline, clip, node } = place;
   useEffect(() => {
     if (handle === null) return undefined;
     return handle.onFinished((finished) => {
-      const of = finished.subject;
-      if (finished.kind === kind && 'node' in of && `${of.timeline}/${of.clip}/${of.node}` === node) refresh();
+      if (finished.kind === kind && subjectMatches(finished.subject, { timeline, clip, node })) refresh();
     });
-  }, [handle, kind, node, refresh]);
+  }, [handle, kind, timeline, clip, node, refresh]);
   const jobs = handle === null ? [] : handle.of({ timeline: place.timeline, clip: place.clip, node: place.node }).filter(each => each.kind === kind);
   const running = jobs.find(each => each.outcome === null) ?? null;
   const ended = [...jobs].reverse().find(each => each.outcome !== null) ?? null;

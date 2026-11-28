@@ -28,7 +28,7 @@ import {
   FACE_POINTS, LANDMARKS, MOST_CORRECTIONS, boxesOverlay, chosenAmong, faceAt, faceSeenOf, heldShare, keysAt, keysOverlay, nextKeyFrame, pickOf,
   withKey, withoutKeysAt, type Detected,
 } from '../src/studio/color/ai/effects/faceTools';
-import { ObjectRemovalPanel, fillSettings, plateEdits, unfilledOf } from '../src/studio/color/ai/effects/ObjectRemovalPanel';
+import { ObjectRemovalPanel, fillSettings, plateEdits, regenerated, unfilledOf } from '../src/studio/color/ai/effects/ObjectRemovalPanel';
 import { SERIES_DELAY_MS } from '../src/studio/color/ai/effects/parts';
 import {
   effectOf, newFaceRefinement, newObjectRemoval, newSkinIsolation, placeOf, type EffectPlace,
@@ -484,6 +484,16 @@ describe('the Object Removal panel (pp. 3567–3569)', () => {
     await settle();
     expect(panel.sent()).toEqual([{ revision: 10, ops: [{ op: 'set_node', grade: TARGET, id: 'n1', params: { effect: { generation: 5 } } }] }]);
     expect(panel.asked).toEqual([{ kind: 'object_removal', target: NODE }]);
+  });
+
+  it('raises the generation of a composition node with its Fusion operation and settings', () => {
+    const place: EffectPlace = {
+      target: { fusion: { timeline: 't1', clip: 'c1', node: 'n1' } }, timeline: 't1', clip: 'c1', node: 'n1',
+      found: true, media: 'm1', span: [0, 99], frame: 10, composed: true,
+    };
+    expect(regenerated(place, { ...newObjectRemoval(), generation: 4 })).toEqual({
+      op: 'set_fusion_node', timeline: 't1', clip: 'c1', id: 'n1', params: { generation: 5 },
+    });
   });
 
   it('asks it of the page\'s clip where the palette does not say where the node is, and nothing outside the page', async () => {

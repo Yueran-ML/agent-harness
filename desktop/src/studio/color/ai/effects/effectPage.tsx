@@ -24,7 +24,7 @@ import { useWords } from '../../../../app/locale';
 import type { ColorAiLabel, ColorAiSentence } from '../../../../messages/colorAi';
 import type { AiBridge, AiContext } from '../../../ai/context';
 import { jobStageLabel, reasonHint } from '../../../ai/reasons';
-import type { VideoJob, VideoJobsHandle } from '../../../ai/useVideoJobs';
+import { subjectMatches, type VideoJob, type VideoJobsHandle } from '../../../ai/useVideoJobs';
 import type { Clip, Media, Rate, Timeline, Transform, VideoFacts } from '../../../engine';
 import { valueAt } from '../../../keyframes/value';
 import type { AiModels } from '../../../photoEngine';
@@ -323,14 +323,13 @@ export function JobRow({ kind, job, place, bridge, session, ctx, again, settled,
   const jobHints = words.hint.studio.videoAi;
   const [series, refresh] = useSeriesRuns(bridge, session, job, place.media, again, settled);
   const handle = ctx === null ? null : ctx.jobs;
-  const node = `${place.timeline}/${place.clip}/${place.node}`;
+  const { timeline, clip, node } = place;
   useEffect(() => {
     if (handle === null) return undefined;
     return handle.onFinished((finished) => {
-      const of = finished.subject;
-      if (finished.kind === kind && 'node' in of && `${of.timeline}/${of.clip}/${of.node}` === node) refresh();
+      if (finished.kind === kind && subjectMatches(finished.subject, { timeline, clip, node })) refresh();
     });
-  }, [handle, kind, node, refresh]);
+  }, [handle, kind, timeline, clip, node, refresh]);
   const jobs = jobsOfNode(handle, place, kind);
   const running = jobs.find(each => each.outcome === null) ?? null;
   const ended = running === null ? jobs.find(each => each.outcome !== null) ?? null : null;

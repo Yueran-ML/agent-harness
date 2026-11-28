@@ -2764,16 +2764,15 @@ fn media_layer(
     };
     let second = second.as_ref().map(|(second, blend)| (second, *blend));
     let partner = partner.as_ref().map(|(partner, morph)| (partner, *morph));
-    let drawn = match clip_in(timeline, clip) {
-        Some(found) => draw::source(hooks, project, found, media, &read, second, partner, wanted),
+    let drawn = if let Some(found) = clip_in(timeline, clip) {
+        draw::source(hooks, project, found, media, &read, second, partner, wanted)
+    } else {
         // A layer of no clip of the timeline, drawn as it always was.
-        None => {
-            let second = second.map(|(second, blend)| Second::of(&read, second.clone(), blend));
-            draw::Drawn {
-                color: layer_color(&read.picture),
-                source: picture_source(Arc::clone(&read.picture), second, read.rotation),
-                stand_in: false,
-            }
+        let second = second.map(|(second, blend)| Second::of(&read, second.clone(), blend));
+        draw::Drawn {
+            color: layer_color(&read.picture),
+            source: picture_source(Arc::clone(&read.picture), second, read.rotation),
+            stand_in: false,
         }
     };
     Ok((drawn, Some((media.id.clone(), shown))))

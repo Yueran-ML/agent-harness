@@ -725,6 +725,7 @@ impl Maker {
     /// # Errors
     /// [`Halt::Stopped`] where `stop` said so; [`Halt::Failed`] where the frame could not be
     /// drawn; [`Halt::Provisional`] where it was drawn with a stand-in for what a model makes.
+    #[cfg(test)]
     pub(crate) fn make(
         &mut self,
         made: &Made,
@@ -734,12 +735,12 @@ impl Maker {
         self.make_as(made, due, stop, Wanted::Preview)
     }
 
-    /// As [`Maker::make`], what models make drawn for `wanted` (video spec §10.6): the work
+    /// Draw the planned frames for `wanted` (video spec §10.6): the work
     /// done unasked draws a stand-in where a result is not made, and the frame is then dropped
     /// before it is read back; a job asked for makes it there and then, as an export does.
     ///
     /// # Errors
-    /// As [`Maker::make`].
+    /// Stopped, failed, or provisional where the frame cannot be kept as planned.
     pub(crate) fn make_as(
         &mut self,
         made: &Made,

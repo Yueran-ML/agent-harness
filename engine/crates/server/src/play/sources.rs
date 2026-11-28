@@ -16,7 +16,7 @@ struct Input {
     media: String,
     path: PathBuf,
     identity: Identity,
-    proxy: bool,
+    source: Source,
     /// Whether it is the file that Super Scale made of the media, read in place of its own
     /// (video spec §10.4).
     scaled: bool,
@@ -41,7 +41,11 @@ impl Input {
             media: media.id.clone(),
             path: PathBuf::from(path),
             identity: media.identity.clone(),
-            proxy,
+            source: if proxy {
+                Source::Proxy
+            } else {
+                Source::Original
+            },
             scaled: false,
             rate: video.rate,
             still: video.still,
@@ -63,7 +67,7 @@ impl Input {
     }
 
     fn same_key(&self, other: &Self) -> bool {
-        self.media == other.media && self.proxy == other.proxy
+        self.media == other.media && self.source == other.source
     }
 
     fn frame(&self, tick: i64) -> i64 {
@@ -270,7 +274,7 @@ impl Lease {
             };
             // A proxy and a file of Super Scale are read at the rate of their media, so that
             // their frames are its frames.
-            let mut decoder = if input.proxy || input.scaled {
+            let mut decoder = if input.source == Source::Proxy || input.scaled {
                 VideoDecoder::open_at_rate(&input.path, hardware, input.rate)?
             } else {
                 VideoDecoder::open(&input.path, hardware)?
@@ -312,21 +316,13 @@ impl Lease {
         Ok(Read {
             picture: Arc::clone(&reader.picture),
             exact: frame == requested,
-            source: if input.proxy {
-                Source::Proxy
-            } else {
-                Source::Original
-            },
+            source: input.source,
             rotation: input.rotation,
             provenance: Provenance {
                 clip: clip.into(),
                 media: input.media.clone(),
                 identity: input.identity.clone(),
-                source: if input.proxy {
-                    Source::Proxy
-                } else {
-                    Source::Original
-                },
+                source: input.source,
                 proxy_version: input.proxy_version,
                 requested_tick: Time {
                     ticks: tick,
@@ -621,7 +617,7 @@ impl Sources {
         }
         pool.failed.retain(|input| input.media != media);
         for slot in &mut pool.slots {
-            if slot.input.media == media && slot.input.proxy {
+            if slot.input.media == media && slot.input.source == Source::Proxy {
                 slot.retired = true;
             }
         }

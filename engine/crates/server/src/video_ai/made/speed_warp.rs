@@ -226,7 +226,6 @@ pub struct Cut<'p> {
     pub timeline: &'p Timeline,
     /// The place of its track among those of the timeline.
     pub track_at: usize,
-    pub track: &'p Track,
     pub transition: &'p Transition,
     /// The clip that ends at its cut: the first of its id on the track.
     pub left: &'p Clip,
@@ -255,7 +254,6 @@ fn cut_on<'p>(
     Some(Cut {
         timeline,
         track_at,
-        track,
         transition,
         left: clip(&transition.left)?,
         right: clip(&transition.right)?,
@@ -764,7 +762,7 @@ fn outcome(done: Value) -> JobOutcome {
     JobOutcome {
         changes: Vec::new(),
         check: Box::new(|_| true),
-        result: json!({ "done": done }),
+        result: Value::Object(serde_json::Map::from_iter([("done".to_owned(), done)])),
         unrecorded: false,
     }
 }

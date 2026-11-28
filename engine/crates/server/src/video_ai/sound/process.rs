@@ -237,7 +237,7 @@ pub fn remix(
     strong: bool,
     cancel: &Cancel,
     progress: &mut dyn FnMut(f64),
-) -> Result<[(Vec<f32>, Vec<f32>); 3], JobFailure> {
+) -> Result<[Stereo; 3], JobFailure> {
     remix_by(&Installed(&parts.ai), left, right, strong, cancel, progress)
 }
 
@@ -722,7 +722,7 @@ mod tests {
 
     impl Models for Fake {
         fn installed(&self, id: &str) -> bool {
-            self.installed.iter().any(|installed| *installed == id)
+            self.installed.contains(&id)
         }
 
         fn enhance(

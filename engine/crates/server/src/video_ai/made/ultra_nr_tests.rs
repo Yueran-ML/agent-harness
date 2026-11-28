@@ -67,7 +67,7 @@ fn rgb(width: u32, height: u32, at: impl Fn(u32, u32) -> [f32; 3]) -> Plane<[f32
 fn read_picture() -> Plane<[f32; 4]> {
     rgba(37, 23, |x, y| {
         let (x, y) = (x as f32 / 36.0, y as f32 / 22.0);
-        [x, 0.5 * (x + y), y, 1.0]
+        [x, f32::midpoint(x, y), y, 1.0]
     })
 }
 

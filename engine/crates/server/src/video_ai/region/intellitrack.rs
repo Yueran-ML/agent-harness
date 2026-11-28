@@ -53,7 +53,7 @@ const VITTRACK_FILE: &str = "object_tracking_vittrack_2023sep.onnx";
 /// The side of the box about each point that `VitTrack` follows, in pixels of the frames.
 pub const BOX: f64 = 64.0;
 
-/// The least score of the box that `VitTrack` finds for the point in it to be seen: OpenCV's
+/// The least score of the box that `VitTrack` finds for the point in it to be seen: `OpenCV`'s
 /// `TrackerVit` takes a target whose score is lower as lost.
 pub const LEAST_SCORE: f32 = 0.2;
 
@@ -537,7 +537,7 @@ mod tests {
         let Input::F32 { data, .. } = frame else {
             panic!("a frame of floats")
         };
-        ((data[0] + 1.0) / 2.0 * 100.0).round() as i64
+        (f32::midpoint(data[0], 1.0) * 100.0).round() as i64
     }
 
     /// The floats and the second dimension (the points) of an input.

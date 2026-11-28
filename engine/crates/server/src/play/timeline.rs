@@ -678,12 +678,18 @@ struct Worker {
 struct Within {
     /// Whether each is the very picture asked for.
     exact: bool,
+    sources: SourcesRead,
+    /// Whether any is a stand-in for what a model makes ([`crate::video_ai::draw::Drawn`]).
+    stand_in: bool,
+}
+
+/// The kinds of files read for the pictures inside a nested timeline.
+#[derive(Default)]
+struct SourcesRead {
     /// Whether any is of the original.
     original: bool,
     /// Whether any is of a proxy.
     proxy: bool,
-    /// Whether any is a stand-in for what a model makes ([`crate::video_ai::draw::Drawn`]).
-    stand_in: bool,
 }
 
 /// How often, at most, the monitor looks whether the derived cache was written while the frame
@@ -2658,8 +2664,8 @@ impl Worker {
                         self.nested_scene(&project, *nested, &layer.track, asked);
                     exact &= within.exact;
                     late |= !within.exact;
-                    original |= within.original;
-                    proxy |= within.proxy;
+                    original |= within.sources.original;
+                    proxy |= within.sources.proxy;
                     editable &= within.exact;
                     provisional |= within.stand_in;
                     let inner = SceneInner {
@@ -2883,8 +2889,7 @@ impl Worker {
         let mut clips = Vec::new();
         let mut within = Within {
             exact: true,
-            original: false,
-            proxy: false,
+            sources: SourcesRead::default(),
             stand_in: false,
         };
         let timeline = project.timelines.iter().find(|t| t.id == nested.timeline);
@@ -2958,11 +2963,11 @@ impl Worker {
                         None => None,
                     };
                     within.exact &= read.exact;
-                    within.original |= read.source == Source::Original;
-                    within.proxy |= read.source == Source::Proxy;
+                    within.sources.original |= read.source == Source::Original;
+                    within.sources.proxy |= read.source == Source::Proxy;
                     if let Some((second, _)) = &second {
-                        within.original |= second.source == Source::Original;
-                        within.proxy |= second.source == Source::Proxy;
+                        within.sources.original |= second.source == Source::Original;
+                        within.sources.proxy |= second.source == Source::Proxy;
                     }
                     let found =
                         timeline.and_then(|timeline| crate::render::clip_in(timeline, &layer.clip));
@@ -2998,8 +3003,8 @@ impl Worker {
                     let (inner, inner_clips, below) =
                         self.nested_scene(project, *deeper, track, asked);
                     within.exact &= below.exact;
-                    within.original |= below.original;
-                    within.proxy |= below.proxy;
+                    within.sources.original |= below.sources.original;
+                    within.sources.proxy |= below.sources.proxy;
                     within.stand_in |= below.stand_in;
                     let inner = SceneInner {
                         scene: inner,

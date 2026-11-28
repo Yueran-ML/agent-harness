@@ -396,7 +396,7 @@ impl Block {
     /// whole number of frames of that.
     fn of(bytes: Arc<Vec<u8>>, stems: usize, channels: usize) -> Option<Block> {
         let size = stems.checked_mul(channels)?.checked_mul(4)?;
-        if size == 0 || bytes.len() % size != 0 {
+        if size == 0 || !bytes.len().is_multiple_of(size) {
             return None;
         }
         let frames = bytes.len() / size;

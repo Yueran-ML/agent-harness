@@ -1346,6 +1346,58 @@ fn analyze(
     })))
 }
 
+/// The integrated loudness, in LUFS, of the bus `bus` of the timeline at `timeline` of `project`
+/// over `range` (samples of the timeline; the whole of it where none), gated as BS.1770-2 and
+/// later gate it: what the AI Audio Assistant sets the main bus by (video spec §15.6). It is
+/// measured after the bus's fader by the pass that `audio.analyze` runs, the sound of the clips
+/// read through `hooks`, so that the stems of their sound by models are heard as the mix plays
+/// them (§15.1); −∞ where the bus is silent over the range.
+///
+/// # Errors
+/// There is no such timeline, the bus is not in its mix, the sound of a clip cannot be read, or
+/// `stop` was set before the whole range was measured.
+pub(crate) fn bus_loudness(
+    project: &Arc<Project>,
+    timeline: usize,
+    bus: &str,
+    range: Option<Range<i64>>,
+    hooks: &crate::video_ai::Hooks,
+    stop: &AtomicBool,
+) -> Result<f64, String> {
+    let of = project
+        .timelines
+        .get(timeline)
+        .ok_or_else(|| format!("there is no timeline at {timeline}"))?;
+    let range = range.unwrap_or_else(|| 0..crate::play::mix::end_of(of));
+    let owners = [Owner::Bus(bus.to_owned())];
+    let mut pass = Pass::strips(project, timeline, &owners, range)?;
+    let mut analyzers = pass.analyzers(false);
+    let mut feed = Feed::new(
+        Arc::clone(&pass.project),
+        timeline,
+        pass.graph.clips(),
+        false,
+    )
+    .with_video(hooks.clone());
+    let ran = run_strips(
+        &mut pass.graph,
+        &mut feed,
+        &pass.points,
+        pass.range.clone(),
+        &mut |at, sound| {
+            analyzers[at].take(sound);
+            !stop.load(Ordering::Acquire)
+        },
+    );
+    match ran {
+        Ok(true) => Ok(analyzers.pop().map_or(f64::NEG_INFINITY, |analyzer| {
+            analyzer.finish().integrated.unwrap_or(f64::NEG_INFINITY)
+        })),
+        Ok(false) => Err("the measure of the loudness was stopped".to_owned()),
+        Err(_) => Err(feed.take_error()),
+    }
+}
+
 /// Measures each clip of `clips` in a pass of its own, in the order of the timeline, each pass
 /// built as it is to run (`stop` read before it is built) and dropped after; and, where
 /// `together` is given, all of them one after another into it. What each was found, `None` where

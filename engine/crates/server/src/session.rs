@@ -83,6 +83,10 @@ mod tests;
 mod tracker;
 mod window;
 
+// The loudness of a bus by the offline analysis of the sound, which the AI Audio Assistant sets
+// the main bus by (video spec §15.6).
+pub(crate) use sound::bus_loudness;
+
 /// The version of the engine that `hello` answers with.
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -2899,10 +2903,9 @@ async fn photo_lens(
 ) -> Result<Reply, Reply> {
     let asked = crate::photo::lens::Asked::read(params)?;
     let project = engine.state.lock().await.history.snapshot();
-    let result =
-        tokio::task::spawn_blocking(move || crate::photo::lens::info(&project, &asked))
-            .await
-            .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
+    let result = tokio::task::spawn_blocking(move || crate::photo::lens::info(&project, &asked))
+        .await
+        .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
     Ok(match connection.queue(rpc::result_line(id, &result)) {
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),

@@ -20,8 +20,8 @@
 //! - [`path`]: per shot, a window that stays still, pans one way, or follows, held within the
 //!   picture, after `AutoFlip`'s three kinds of camera (Apache-2.0: its idea read, none of its
 //!   code).
-//! - [`keys`]: the keys of `transform.x` and `transform.y` of the whole clip, one at each
-//!   sample, the last of each shot held to the cut.
+//! - [`keys`]: the keys of `transform.x` and `transform.y` of the whole clip, at the samples
+//!   that each shot's path needs, the last of each shot held to the cut.
 //! - [`extent`] and [`salient`]: the box of what a mask holds, for the predictor's masks and
 //!   the saliency of `BiRefNet_lite`.
 
@@ -670,16 +670,21 @@ pub struct Place {
     pub hold: bool,
 }
 
-/// The keys of the place of a clip whose shots are `shots`, in order: one at each sample
-/// ([`Window::place`] of the window's middle there), the last of each shot held; a frame that
-/// is not after the key before it is left out, so that the keys are in the order of their
-/// frames, one at a frame.
+/// The keys of the place of a clip whose shots are `shots`, in order: of each shot, at as few
+/// of its samples as its path needs ([`Window::place`] of the window's middle there): its first
+/// where it is still, its first and its last where it pans (the keys go on a line between
+/// them), every one where it follows; the last of each shot held, so that the window moves at
+/// the cut and not before. A frame that is not after the key before it is left out, so that the
+/// keys are in the order of their frames, one at a frame.
 #[must_use]
 pub fn keys(window: &Window, shots: &[Planned]) -> Vec<Place> {
     let mut keys: Vec<Place> = Vec::new();
     for shot in shots {
-        let count = shot.frames.len().min(shot.middles.len());
-        for (index, (&frame, &middle)) in shot.frames.iter().zip(&shot.middles).enumerate() {
+        let kept = kept_samples(shot);
+        for (index, &at) in kept.iter().enumerate() {
+            let (Some(&frame), Some(&middle)) = (shot.frames.get(at), shot.middles.get(at)) else {
+                continue;
+            };
             if keys.last().is_some_and(|key| key.frame >= frame) {
                 continue;
             }
@@ -688,11 +693,24 @@ pub fn keys(window: &Window, shots: &[Planned]) -> Vec<Place> {
                 frame,
                 x,
                 y,
-                hold: index + 1 == count,
+                hold: index + 1 == kept.len(),
             });
         }
     }
     keys
+}
+
+/// The samples of `shot`, by their places, that [`keys`] puts its keys at: its first where it is
+/// still (each of its middles is the same), its first and its last where it pans, all where it
+/// follows; none of a shot of no sample.
+fn kept_samples(shot: &Planned) -> Vec<usize> {
+    let count = shot.frames.len().min(shot.middles.len());
+    match (shot.path, count) {
+        (_, 0) => Vec::new(),
+        (Path::Still, _) | (Path::Pan, 1) => vec![0],
+        (Path::Pan, _) => vec![0, count - 1],
+        (Path::Follow, _) => (0..count).collect(),
+    }
 }
 
 /// The box (x, y, width and height, in shares) of the cells of a mask of `width` × `height`
@@ -953,7 +971,7 @@ mod tests {
     }
 
     #[test]
-    fn the_keys_of_a_clip_are_one_a_sample_the_last_of_each_shot_held_to_the_cut() {
+    fn the_keys_of_a_clip_are_as_few_as_each_path_needs_the_last_of_each_shot_held_to_the_cut() {
         let window = upright_window();
         let shots = [
             Planned {
@@ -962,16 +980,47 @@ mod tests {
                 middles: vec![[0.5, 0.5]; 3],
             },
             Planned {
+                frames: vec![13, 19, 25],
+                path: Path::Pan,
+                middles: vec![[0.3, 0.5], [0.35, 0.5], [0.4, 0.5]],
+            },
+            Planned {
+                frames: vec![26, 32, 38],
+                path: Path::Follow,
+                middles: vec![[0.4, 0.5], [0.45, 0.5], [0.42, 0.5]],
+            },
+        ];
+        let made = keys(&window, &shots);
+        let frames: Vec<(i64, bool)> = made.iter().map(|key| (key.frame, key.hold)).collect();
+        // One key of the still shot, the two ends of the pan, every sample of the follow.
+        assert_eq!(
+            frames,
+            [
+                (0, true),
+                (13, false),
+                (25, true),
+                (26, false),
+                (32, false),
+                (38, true)
+            ]
+        );
+        assert_eq!(made[0].x, 0.0);
+        assert!(near(made[2].x, 0.1 / window.width, 1e-12));
+        // A frame that is not after the key before it is left out.
+        let late = [
+            Planned {
+                frames: vec![0, 12],
+                path: Path::Pan,
+                middles: vec![[0.5, 0.5], [0.6, 0.5]],
+            },
+            Planned {
                 frames: vec![12, 20],
                 path: Path::Pan,
                 middles: vec![[0.3, 0.5], [0.4, 0.5]],
             },
         ];
-        let made = keys(&window, &shots);
-        let frames: Vec<(i64, bool)> = made.iter().map(|key| (key.frame, key.hold)).collect();
-        // Frame 12 of the second shot comes at a frame that has a key: left out.
-        assert_eq!(frames, [(0, false), (6, false), (12, true), (20, true)]);
-        assert!(near(made[3].x, 0.1 / window.width, 1e-12));
+        let kept: Vec<i64> = keys(&window, &late).iter().map(|key| key.frame).collect();
+        assert_eq!(kept, [0, 12, 20]);
     }
 
     #[test]

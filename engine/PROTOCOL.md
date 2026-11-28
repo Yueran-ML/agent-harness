@@ -4461,8 +4461,6 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
 | `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
 
-## Video AI
-
 ### Speakers
 
 Speaker Detection (p. 852): the job `speakers {media?, count?, reset?}`, or `transcribe` with

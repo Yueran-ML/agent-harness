@@ -78,6 +78,19 @@ it is done with a result of its kind, or that it failed as a test says; a select
 the middle of the photo as ``photo.select`` would, and the other kinds change nothing.
 ``photo.analysis`` answers what a test put in ``analyses``, and ``ai.models`` what ``ai`` holds.
 
+Video AI is kept as simply. A video job (``video.job``) of a kind and fields that the protocol
+names is told to every connection that said hello, that it is queued and that it runs its model,
+then that it is done with a result of its kind, or that it failed as a test says; the same job
+asked again while it runs is that one. What a job commits it makes simply, as one step:
+``transcribe`` a transcript of the words that ``spoken`` says media holds, ``speakers`` a speaker,
+``subtitles`` a subtitle of the words of the range, ``people`` a face and a person of each media,
+``classify_sound`` dialogue, ``beats`` four beats at 120 bpm, ``intelliscript`` a timeline and
+``checkerboard`` a track; the jobs that edit a timeline change nothing of it, and those that make
+a series keep its runs in the cache of AI (``scene_cuts`` a cut in the middle). The transcripts,
+the words of timelines, the subtitles, the scene cuts, the people, the smart bins and the beats
+are answered from what the fake keeps, the measures of noise, faces and dialogue are made up,
+and the operations of video AI and of cues put in what they give.
+
 In a test, :func:`served` serves a project in the loop of the test. As a program, run it the way
 the engine is run, ``python fake_engine.py --project DIR --headless [--idle-seconds N]``, and with
 ``--mode`` it ends as an engine that cannot start ends instead:
@@ -567,6 +580,31 @@ class Fake:
             (``faces``, ``people``, ``reshape``), by photo; none unless a test says.
         ai: What ``ai.models`` answers: no runtime that can run, and two models whose files
             are not pinned, unless a test says.
+        video_calls: What each method of video AI was asked, in order, each with the name of
+            its method.
+        video_job_plans: Each video job, by its id: its ``job`` (its kind and its fields), its
+            ``kind``, ``subject``, the client that asked it (``asker``), and how far it was told
+            to be (``stage``, ``share``); its state is in ``jobs``.
+        video_job_hold: Whether a video job holds on once it has told that it runs its model,
+            until it is cancelled.
+        video_job_failure: What a video job that fails tells besides its job, kind, subject and
+            outcome (``reason``, ``message``, ``result``); none, and the jobs are done.
+        video_job_results: The result that a video job of a kind tells where it is done, by its
+            kind, in place of the fake's own.
+        spoken: The words that ``transcribe`` hears in media, by its id, each as a transcript
+            holds it (``start_us``, ``end_us``, ``text``, and ``joined`` or ``silence`` where
+            they hold); "Hello world." in two words of a second where a test says nothing.
+        transcripts: The transcripts that the fake keeps, by their digests, as the pixel store
+            keeps them: those that its jobs and methods made, and those that a test put in.
+        beats: The beats that the fake keeps, by their digests (``beats_us``, ``downbeats``).
+        scenes: The probabilities of a cut of each source frame of media from its first, by its
+            id, as ``scene_cuts`` made them or a test put them in.
+        faces: The tracks of faces of the media of the project (``media``, ``track``, ``frame``,
+            ``rect``, ``person``, ``manual``), as ``people`` found them or a test put them in.
+        frame_faces: What ``face.detect`` finds at any frame of any clip: one face, unless a test
+            says.
+        ai_cache: The series of the cache of AI (``kind``, ``media``, ``bytes``, ``done``), as
+            the video jobs made them or a test put them in.
     """
 
     def __init__(self, directory: Path, address: str) -> None:
@@ -656,6 +694,18 @@ class Fake:
         self.photo_job_results: dict[str, dict[str, Any]] = {}
         self.analyses: dict[str, dict[str, Any]] = {}
         self.ai: dict[str, Any] = _ai_models(directory / "ai")
+        self.video_calls: list[tuple[str, dict[str, Any]]] = []
+        self.video_job_plans: dict[str, dict[str, Any]] = {}
+        self.video_job_hold = False
+        self.video_job_failure: dict[str, Any] | None = None
+        self.video_job_results: dict[str, dict[str, Any]] = {}
+        self.spoken: dict[str, list[dict[str, Any]]] = {}
+        self.transcripts: dict[str, dict[str, Any]] = {}
+        self.beats: dict[str, dict[str, Any]] = {}
+        self.scenes: dict[str, list[float]] = {}
+        self.faces: list[dict[str, Any]] = []
+        self.frame_faces: list[dict[str, Any]] = [{"rect": list(_FACE_RECT), "score": 0.9}]
+        self.ai_cache: list[dict[str, Any]] = []
         self.last_left = time.monotonic()
         self.log: Callable[[dict[str, Any]], None] = lambda line: None
 
@@ -2137,6 +2187,1015 @@ class Fake:
             return {"transform": dict(_UNMOVED)}
         return {"layer": f"y{made}"}
 
+    # Video AI (``PROTOCOL.md``, Video AI): its jobs, the cache of AI, transcripts, subtitles,
+    # the words of timelines, scene cuts, people, smart bins, beats, and the measures of noise,
+    # of faces and of dialogue
+
+    def video_job(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """A video job, named ``vj`` and a number; the same kind asked again with the same fields
+        while one runs is that one. What it tells comes after the answer, to every connection, a
+        moment apart."""
+        self.video_calls.append(("video.job", copy.deepcopy(params)))
+        self._revision_held(params)
+        job = _video_job_checked(params.get("job"))
+        for other, plan in self.video_job_plans.items():
+            if self.jobs.get(other) == "running" and plan["job"] == job:
+                return {"job": other}
+        made = f"vj{len(self.video_job_plans) + 1}"
+        self.jobs[made] = "running"
+        self.video_job_plans[made] = {
+            "job": job,
+            "kind": job["kind"],
+            "subject": _video_subject(job),
+            "asker": str(asking.client),
+            "stage": "queued",
+            "share": 0.0,
+        }
+        asyncio.get_running_loop().call_later(0.01, self._video_job_went, made, 0)
+        return {"job": made}
+
+    def video_job_cancel(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """Cancel a video job: one that waits or runs ends ``cancelled`` right after the answer,
+        one that ended is left as it ended, and one that the fake never ran is refused."""
+        self.video_calls.append(("video.job.cancel", copy.deepcopy(params)))
+        job = str(params.get("job"))
+        if job not in self.video_job_plans:
+            raise RefusedError(-32602, f"there is no job {job}", {"reason": "missing", "job": job})
+        if self.jobs.get(job) == "running":
+            self.jobs[job] = "cancelled"
+            told: dict[str, Any] = {"outcome": "cancelled", "reason": "cancelled"}
+            asyncio.get_running_loop().call_soon(self._video_tell, "video.job.finished", job, told)
+        return {}
+
+    def video_jobs(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The video jobs that wait or run, in the order asked, each with its lane and how far
+        it was told to be last."""
+        self.video_calls.append(("video.jobs", copy.deepcopy(params)))
+        jobs: list[dict[str, Any]] = []
+        for job, plan in self.video_job_plans.items():
+            if self.jobs.get(job) != "running":
+                continue
+            listed: dict[str, Any] = {
+                "job": job,
+                "kind": plan["kind"],
+                "subject": copy.deepcopy(plan["subject"]),
+                "lane": "gpu" if plan["kind"] in _ON_THE_CARD else "cpu",
+                "state": "queued" if plan["stage"] == "queued" else "running",
+                "stage": plan["stage"],
+                "share": plan["share"],
+                "own": False,
+                "asker": plan["asker"],
+            }
+            jobs.append(listed)
+        return {"jobs": jobs}
+
+    def video_cache(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """What the cache of AI holds, by the kind of its series in the order that they were
+        first made, and its room, the engine's 64 GiB."""
+        self.video_calls.append(("video.cache", copy.deepcopy(params)))
+        kinds: dict[str, dict[str, Any]] = {}
+        for one in self.ai_cache:
+            held = kinds.setdefault(one["kind"], {"kind": one["kind"], "bytes": 0, "series": 0})
+            held["bytes"] += one["bytes"]
+            held["series"] += 1
+        total = sum(int(one["bytes"]) for one in self.ai_cache)
+        return {"bytes": total, "room": _AI_ROOM, "kinds": list(kinds.values())}
+
+    def video_cache_clear(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """Delete the series of the cache of AI of a kind, of media, or all of them, and say how
+        many bytes they took."""
+        self.video_calls.append(("video.cache.clear", copy.deepcopy(params)))
+        kind, media = params.get("kind"), params.get("media")
+        gone = [
+            one
+            for one in self.ai_cache
+            if kind in (None, one["kind"]) and media in (None, one["media"])
+        ]
+        self.ai_cache = [one for one in self.ai_cache if one not in gone]
+        return {"bytes": sum(int(one["bytes"]) for one in gone)}
+
+    def video_series(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """What the cache holds of the series that a job would make, without running it: of each
+        media that it is of, the runs of its kind of series; none of a kind that makes none."""
+        self.video_calls.append(("video.series", copy.deepcopy(params)))
+        job = _video_job_checked(params.get("job"))
+        series = _VIDEO_SERIES.get(str(job["kind"]))
+        told: list[dict[str, Any]] = []
+        if series is None:
+            return {"series": told}
+        for media in self._job_media(job):
+            held = self._cached_or_none(series, media)
+            done: list[list[int]] = [] if held is None else held["done"]
+            told.append({"media": media, "done": done})
+        return {"series": copy.deepcopy(told)}
+
+    def media_transcript(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The transcript of media as the fake keeps it, stale where it was made of another file
+        than the media's; none of media that has none."""
+        self.video_calls.append(("media.transcript", copy.deepcopy(params)))
+        media = self._media_named(params.get("media"))
+        ref = cast("dict[str, Any] | None", _ai_of(media).get("transcript"))
+        if ref is None:
+            return {"media": media["id"], "transcript": None}
+        told: dict[str, Any] = {
+            "media": media["id"],
+            "transcript": copy.deepcopy(self.transcripts.get(str(ref["digest"]))),
+            "digest": ref["digest"],
+        }
+        if ref.get("of") != _identity_of(media):
+            told["stale"] = True
+        return told
+
+    def transcript_edit(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """Changes of the transcript of media made simply (a word's text, words struck out or
+        back, given a speaker or none, a text replaced in the words not struck out), kept as a
+        transcript of a new digest that the media names, as one step."""
+        self.video_calls.append(("transcript.edit", copy.deepcopy(params)))
+        self._revision_held(params)
+        media = self._media_named(params.get("media"))
+        transcript = copy.deepcopy(self._held_transcript(media))
+        for change in cast("list[dict[str, Any]]", params.get("changes") or []):
+            _transcript_changed(transcript["words"], change)
+        named = cast("dict[str, Any]", _ai_of(media)["transcript"])
+        ref = {**named, "digest": self._transcript_kept(transcript)}
+        op: dict[str, Any] = {"op": "set_media_ai", "id": media["id"], "transcript": ref}
+        self._video_step(str(asking.client), [op])
+        return {"revision": self.revision, "digest": ref["digest"]}
+
+    def transcript_export(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The transcript of media, or the words that a timeline plays, as the text of a file: a
+        line a sentence, ``[timecode] Speaker: text``, or a subtitle a sentence of SRT or WebVTT
+        (of a timeline, a line or a subtitle a run of words of one clip); the breaking into
+        subtitles of Create Subtitles from Audio is not copied here."""
+        self.video_calls.append(("transcript.export", copy.deepcopy(params)))
+        format = str(params.get("format", "text"))
+        if format not in ("text", "srt", "vtt"):
+            raise RefusedError(-32602, f"there is no format {format}", {"reason": "format"})
+        deleted = format == "text" and params.get("deleted") is True
+        if "timeline" in params:
+            timeline = self._timeline(str(params["timeline"]), 0, code=-32602)
+            rate = cast("dict[str, int]", timeline["rate"])
+            words, _ = self._timeline_words(timeline, params.get("tracks"), None, None)
+            lines = _lines_of_words(words, rate, deleted)
+        else:
+            media = self._media_named(params.get("media"))
+            rate = _rate_of(media)
+            lines = _sentences_of(self._held_transcript(media), deleted)
+        text = _written(
+            format,
+            lines,
+            rate["num"] / rate["den"],
+            self._speaker_names(),
+            timecodes=params.get("timecodes") is not False,
+            speakers=params.get("speakers") is not False,
+        )
+        return {"text": text}
+
+    def transcript_import(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The subtitles of an SRT or a WebVTT text made the transcript of media, as one step:
+        their words by spaces (Chinese and Japanese by the character), the time of each subtitle
+        spread over them by their characters, a silence between two that are half a second
+        apart or more, a sentence of each; refused where none is read, or where their times run
+        past the media (``out_of_range``, ``srt``)."""
+        self.video_calls.append(("transcript.import", copy.deepcopy(params)))
+        self._revision_held(params)
+        media = self._media_named(params.get("media"))
+        read = _subtitles_read(str(params.get("text", "")))
+        if not read or read[-1][1] > _media_seconds(media):
+            message = "the text holds no subtitle, or subtitles that run past the media"
+            raise RefusedError(-32602, message, {"reason": "out_of_range", "what": "srt"})
+        words, sentences = _words_of_subtitles(read)
+        language = _language_of(params.get("name"))
+        transcript = {**_transcript_of(media, words, language, "srt"), "sentences": sentences}
+        ref = {
+            "digest": self._transcript_kept(transcript),
+            "language": language,
+            "engine": "srt",
+            "of": _identity_of(media),
+        }
+        op: dict[str, Any] = {"op": "set_media_ai", "id": media["id"], "transcript": ref}
+        self._video_step(str(asking.client), [op])
+        return {"revision": self.revision, "digest": ref["digest"]}
+
+    def timeline_transcript(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The words that a timeline plays, and the clips whose media has no transcript."""
+        self.video_calls.append(("timeline.transcript", copy.deepcopy(params)))
+        timeline = self._timeline(str(params.get("timeline")), 0, code=-32602)
+        words, pending = self._timeline_words(
+            timeline, params.get("tracks"), params.get("from"), params.get("to")
+        )
+        return {"revision": self.revision, "words": words, "pending": pending}
+
+    def timeline_text_edit(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """Words cut out of a timeline: the frames of each run of them given, joined where they
+        meet, rippled out of the tracks that are not locked (or of those given), last first, as
+        one step; the lead kept beside the words that stay is not copied here."""
+        self.video_calls.append(("timeline.text_edit", copy.deepcopy(params)))
+        self._revision_held(params)
+        timeline = self._timeline(str(params.get("timeline")), 0, code=-32602)
+        if params.get("action") != "delete":
+            message = f"there is no action {params.get('action')} of words"
+            raise RefusedError(-32602, message, {"reason": "action"})
+        played, _ = self._timeline_words(timeline, None, None, None)
+        cut: list[list[int]] = []
+        for chosen in cast("list[dict[str, Any]]", params.get("words") or []):
+            said = [
+                one
+                for one in played
+                if one["clip"] == chosen.get("clip")
+                and int(chosen["first"]) <= one["word"] <= int(chosen["last"])
+            ]
+            if not said:
+                message = f"clip {chosen.get('clip')} plays none of the words given"
+                raise RefusedError(-32602, message, {"reason": "words"})
+            cut.append([min(one["from"] for one in said), max(one["to"] for one in said)])
+        ranges = _runs_joined([[first, end - 1] for first, end in cut])
+        edits: list[dict[str, Any]] = []
+        for first, last in reversed(ranges):
+            edit: dict[str, Any] = {"edit": "ripple_delete_range", "timeline": timeline["id"]}
+            edit.update({"from": first, "to": last + 1})
+            if params.get("tracks") is not None:
+                edit["tracks"] = params["tracks"]
+            edits.append(edit)
+        self._video_step(str(asking.client), edits)
+        removed = sum(last + 1 - first for first, last in ranges)
+        return {"revision": self.revision, "removed": removed}
+
+    def subtitles_import(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The subtitles of an SRT or a WebVTT text, their tags taken away, read into a new
+        subtitle track of the language that the name of the file says (or in place of the
+        subtitles of ``track``), their times made frames of the timeline and an overlap cut
+        where the next begins, as one step."""
+        self.video_calls.append(("subtitles.import", copy.deepcopy(params)))
+        self._revision_held(params)
+        timeline = self._timeline(str(params.get("timeline")), 0, code=-32602)
+        read = _subtitles_read(str(params.get("text", "")))
+        if not read:
+            raise RefusedError(-32602, "the text holds no subtitle", {"reason": "srt"})
+        rate = cast("dict[str, int]", timeline["rate"])
+        fps = rate["num"] / rate["den"]
+        cues: list[dict[str, Any]] = []
+        for start, end, text in read:
+            first = round(start * fps)
+            cue: dict[str, Any] = {"id": "", "start": first, "text": text}
+            cue["length"] = max(1, round(end * fps) - first)
+            cues.append(cue)
+        for at in range(len(cues) - 1):
+            later = cues[at + 1]["start"] - cues[at]["start"]
+            cues[at]["length"] = max(1, min(cues[at]["length"], later))
+        language = _language_of(params.get("name"))
+        put = self._cues_put(str(asking.client), timeline, cues, params.get("track"), language)
+        return {"revision": self.revision, **put}
+
+    def subtitles_export(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The subtitles of a track as the text of an SRT or a WebVTT file."""
+        self.video_calls.append(("subtitles.export", copy.deepcopy(params)))
+        timeline = self._timeline(str(params.get("timeline")), 0, code=-32602)
+        format = str(params.get("format"))
+        if format not in ("srt", "vtt"):
+            raise RefusedError(-32602, f"there is no format {format}", {"reason": "format"})
+        wanted = params.get("track")
+        track = next((one for one in timeline["tracks"] if one["id"] == wanted), None)
+        if track is None or track["kind"] != "subtitle":
+            message = f"{wanted} is no subtitle track of timeline {timeline['id']}"
+            raise RefusedError(-32602, message, {"reason": "subtitle_track", "track": wanted})
+        rate = cast("dict[str, int]", timeline["rate"])
+        fps = rate["num"] / rate["den"]
+        lines: list[tuple[float, float, str, object]] = [
+            (cue["start"] / fps, (cue["start"] + cue["length"]) / fps, str(cue["text"]), None)
+            for cue in track.get("cues", [])
+        ]
+        return {"text": _written(format, lines, fps, {}, timecodes=False, speakers=False)}
+
+    def scene_probabilities(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The probabilities of a cut that ``scene_cuts`` made of media (or that a test put in
+        ``scenes``), of its source frames ``[from, to)``, as 32-bit floats in base64; by the
+        classic method, as an engine without TransNetV2 finds them."""
+        self.video_calls.append(("scene.probabilities", copy.deepcopy(params)))
+        media = self._media_named(params.get("media"))
+        values = self.scenes.get(media["id"], [])
+        first = int(params.get("from", 0))
+        shown = values[first : int(params.get("to", len(values)))]
+        return {
+            "media": media["id"],
+            "method": "classic",
+            "from": first,
+            "values": base64.b64encode(struct.pack(f"<{len(shown)}f", *shown)).decode(),
+            "done": [[0, len(values) - 1]] if values else [],
+        }
+
+    def scene_add_to_pool(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """A media of each shot of media between the cuts given, of its file, identity and facts,
+        named after it and numbered, its marks In and Out the shot's, added as one step."""
+        self.video_calls.append(("scene.add_to_pool", copy.deepcopy(params)))
+        self._revision_held(params)
+        media = self._media_named(params.get("media"))
+        frames = _media_frames(media)
+        cuts = sorted({int(one) for one in cast("list[object]", params.get("cuts") or [])})
+        if any(not 0 < one < frames for one in cuts):
+            message = "a cut lies outside the media"
+            raise RefusedError(-32602, message, {"reason": "out_of_range", "what": "cuts"})
+        bounds = [0, *cuts, frames]
+        ops: list[dict[str, Any]] = []
+        for number in range(1, len(bounds)):
+            shot = copy.deepcopy(media)
+            shot.pop("ai", None)
+            shot.update(id="", name=f"{media.get('name', '')} {number}")
+            shot.update(
+                mark_in=_mark_of(media, bounds[number - 1]),
+                mark_out=_mark_of(media, bounds[number]),
+            )
+            if "bin" in params:
+                shot["bin"] = params["bin"]
+            ops.append({"op": "add_media", "media": shot})
+        done, _ = self._video_step(str(asking.client), ops)
+        return {"revision": self.revision, "added": [one["media"]["id"] for one in done]}
+
+    def people_list(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The people of the project, each with the media and the tracks of its faces and where
+        the first was seen, and how many tracks of faces are of no one."""
+        self.video_calls.append(("people.list", copy.deepcopy(params)))
+        people: list[dict[str, Any]] = []
+        for person in self._project_ai_list("people"):
+            faces = [one for one in self.faces if one.get("person") == person["id"]]
+            listed: dict[str, Any] = {
+                "id": person["id"],
+                "name": person.get("name", ""),
+                "role": person.get("role", ""),
+                "media": sorted({str(one["media"]) for one in faces}),
+                "tracks": len(faces),
+            }
+            if faces:
+                sample = {key: copy.deepcopy(faces[0][key]) for key in ("media", "frame", "rect")}
+                listed["sample"] = sample
+            people.append(listed)
+        unassigned = sum(1 for one in self.faces if one.get("person") is None)
+        return {"people": people, "unassigned": unassigned}
+
+    def people_assign(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """Tracks of faces of media given by hand to a person, to a new one (``pe-`` and 8
+        hexadecimal digits), or to none, so that clustering moves them no more; the people kept
+        in the project and the named people of each media written to it, as one step."""
+        self.video_calls.append(("people.assign", copy.deepcopy(params)))
+        self._revision_held(params)
+        media = self._media_named(params.get("media"))
+        tracks = cast("list[object]", params.get("tracks") or [])
+        faces = [
+            one for one in self.faces if one["media"] == media["id"] and one["track"] in tracks
+        ]
+        if not faces:
+            message = f"media {media['id']} has none of the tracks of faces given"
+            raise RefusedError(-32602, message, {"reason": "missing", "tracks": tracks})
+        people = self._project_ai_list("people")
+        person = params.get("person")
+        if isinstance(person, dict):
+            new = cast("dict[str, Any]", cast("dict[str, Any]", person).get("new") or {})
+            made: dict[str, Any] = {"id": "pe-" + _hash_of("person", media["id"], tracks)[:8]}
+            _put(made, "name", str(new.get("name", "")))
+            people.append(made)
+            person = made["id"]
+        elif person is not None and not any(one["id"] == person for one in people):
+            message = f"there is no person {person}"
+            raise RefusedError(-32602, message, {"reason": "missing", "person": person})
+        before = copy.deepcopy(self.faces)
+        for face in faces:
+            face.update(person=person, manual=True)
+        ops: list[dict[str, Any]] = [{"op": "set_project_ai", "people": people}]
+        ops += self._people_named(people)
+        try:
+            self._video_step(str(asking.client), ops)
+        except RefusedError:
+            self.faces = before
+            raise
+        return {"revision": self.revision, "person": person}
+
+    def people_reset(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """Reset Face Database: every face forgotten, and the people of the project and of each
+        media taken away, as one step."""
+        self.video_calls.append(("people.reset", copy.deepcopy(params)))
+        self._revision_held(params)
+        ops: list[dict[str, Any]] = [
+            {"op": "set_media_ai", "id": one["id"], "people": []}
+            for one in self.project["media"]
+            if _ai_of(one).get("people")
+        ]
+        ops.append({"op": "set_project_ai", "people": [], "faces": None})
+        self._video_step(str(asking.client), ops)
+        self.faces = []
+        return {"revision": self.revision}
+
+    def smart_bins_members(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The media of each smart bin of the project by its rules, as simply as the fake tests
+        them, and the automatic collections that the project's Automatic Smart Bins turn on: one
+        of each named person, of each category of sound held and of each label held."""
+        self.video_calls.append(("smart_bins.members", copy.deepcopy(params)))
+        media = cast("list[dict[str, Any]]", self.project["media"])
+        names = {
+            str(one["id"]): str(one.get("name", "")) for one in self._project_ai_list("people")
+        }
+        bins = [
+            {"id": one["id"], "media": [m["id"] for m in media if _bin_holds(one, m, names)]}
+            for one in self._project_ai_list("smart_bins")
+        ]
+        turned = cast("dict[str, Any]", _ai_of(self.project).get("auto_bins") or {})
+        auto: list[dict[str, Any]] = []
+        if turned.get("people"):
+            for person, name in names.items():
+                held = [m["id"] for m in media if person in _ai_of(m).get("people", [])]
+                if name:
+                    auto.append({"id": f"people:{person}", "name": name, "media": held})
+        if turned.get("sound"):
+            classes = [cast("dict[str, Any]", _ai_of(m).get("sound") or {}) for m in media]
+            for category in dict.fromkeys(str(one["category"]) for one in classes if one):
+                held = [
+                    m["id"]
+                    for m, one in zip(media, classes, strict=True)
+                    if one.get("category") == category
+                ]
+                auto.append({"id": f"sound:{category}", "name": category.title(), "media": held})
+            labels = [str(label) for one in classes for label in one.get("labels", [])]
+            for label in dict.fromkeys(labels):
+                held = [
+                    m["id"]
+                    for m, one in zip(media, classes, strict=True)
+                    if label in one.get("labels", [])
+                ]
+                auto.append({"id": f"sound_label:{label}", "name": label, "media": held})
+        return {"bins": bins, "auto": auto}
+
+    def media_beats(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The beats of media as the job ``beats`` found them (or a test put them in ``beats``),
+        refused of media that has none (``no_beats``)."""
+        self.video_calls.append(("media.beats", copy.deepcopy(params)))
+        media = self._media_named(params.get("media"))
+        ref = cast("dict[str, Any] | None", _ai_of(media).get("beats"))
+        if ref is None:
+            message = f"media {media['id']} has no beats"
+            raise RefusedError(-32602, message, {"reason": "no_beats", "media": media["id"]})
+        held = self.beats.get(str(ref["digest"]), {})
+        return {
+            "beats_us": list(held.get("beats_us", [])),
+            "downbeats": list(held.get("downbeats", [])),
+            "bpm": ref["bpm"],
+            "meter": ref["meter"],
+        }
+
+    def video_nr_analyze(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The noise of a frame of a clip, made up: thresholds of 12 and 6, of the patch given, or
+        of a block of 64 by 64 pixels at the corner of the picture."""
+        self.video_calls.append(("video.nr_analyze", copy.deepcopy(params)))
+        self._clip_named(params)
+        patch = cast("list[float]", params.get("patch") or [0.0, 0.0, 64.0, 64.0])
+        return {"luma": 12.0, "chroma": 6.0, "patch": list(patch)}
+
+    def face_detect(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The faces at a frame of a clip: those of ``frame_faces``, whatever the frame."""
+        self.video_calls.append(("face.detect", copy.deepcopy(params)))
+        self._clip_named(params)
+        return {"faces": copy.deepcopy(self.frame_faces)}
+
+    def sound_dialogue_profile(
+        self, _asking: "Connection", params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """What the dialogue of a clip sounds like, made up: of -23 LUFS, of a spectrum level at
+        -40 dB in each band, and of a reverberation of 0.4 s, by the DSP."""
+        self.video_calls.append(("sound.dialogue_profile", copy.deepcopy(params)))
+        self._clip_named(params)
+        profile = {"loudness": -23.0, "spectrum": [-40.0] * 31, "rt60": 0.4, "model": "dsp/1"}
+        return {"profile": profile}
+
+    def sound_match_dialogue(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The dialogue of clips matched to a profile, as one step answered as a transaction is:
+        here the gain of each clip set to 0 dB, and nothing else."""
+        self.video_calls.append(("sound.match_dialogue", copy.deepcopy(params)))
+        self._revision_held(params)
+        clips = cast("list[object]", params.get("clips") or [])
+        if not clips or not isinstance(params.get("profile"), dict):
+            message = "a match takes clips and the profile that they are matched to"
+            raise RefusedError(-32602, message, {"reason": "clips"})
+        on = str(params.get("timeline"))
+        ops: list[dict[str, Any]] = [
+            {"op": "set_clip", "timeline": on, "id": str(one), "gain_db": 0.0} for one in clips
+        ]
+        done, names = self._video_step(str(asking.client), ops)
+        return {
+            "revision": self.revision,
+            "done": done,
+            "next_id": self.project["next_id"],
+            "names": names,
+        }
+
+    def _video_job_went(self, job: str, step: int) -> None:
+        """Tell that a video job is queued, then that it runs its model (with the first item that
+        it made of a series), then end it, a moment apart; one that holds stops once it runs,
+        until it is cancelled."""
+        if self.jobs.get(job) != "running":
+            return
+        if step == 0:
+            self._video_tell("video.job.progress", job, {"stage": "queued", "share": 0.0})
+        elif step == 1:
+            plan = self.video_job_plans[job]
+            news: dict[str, Any] = {"stage": "model", "share": 0.5}
+            if plan["kind"] in _VIDEO_SERIES:
+                first = _runs_of(plan["job"])[0][0]
+                news["done"] = [[first, first]]
+            self._video_tell("video.job.progress", job, news)
+            if self.video_job_hold:
+                return
+        else:
+            self._video_job_ended(job)
+            return
+        asyncio.get_running_loop().call_later(0.01, self._video_job_went, job, step + 1)
+
+    def _video_tell(self, method: str, job: str, params: dict[str, Any]) -> None:
+        """Tell every connection what a video job does, as the engine tells it, with the job, its
+        kind and its subject; how far it is is kept for ``video.jobs``."""
+        plan = self.video_job_plans[job]
+        if "stage" in params:
+            plan["stage"], plan["share"] = params["stage"], params["share"]
+        told = {"job": job, "kind": plan["kind"], "subject": copy.deepcopy(plan["subject"])}
+        self.tell(method, {**told, **params})
+
+    def _video_job_ended(self, job: str) -> None:
+        """End a video job: failed as a test says, or as the project refuses what it makes; else
+        done with a result of its kind, what it commits made one step whose revision it tells."""
+        plan = self.video_job_plans[job]
+        if self.video_job_failure is not None:
+            self.jobs[job] = "failed"
+            failed = {"outcome": "failed", **self.video_job_failure}
+            self._video_tell("video.job.finished", job, failed)
+            return
+        revision = self.revision
+        try:
+            result = self._video_made(plan)
+        except RefusedError as refused:
+            self.jobs[job] = "failed"
+            data = cast("dict[str, Any]", refused.error.get("data") or {})
+            failed = {
+                "outcome": "failed",
+                "reason": str(data.get("reason", "refused")),
+                "message": str(refused.error["message"]),
+            }
+            self._video_tell("video.job.finished", job, failed)
+            return
+        self.jobs[job] = "done"
+        told: dict[str, Any] = {"outcome": "done"}
+        if self.revision != revision:
+            told["revision"] = self.revision
+        made = self.video_job_results.get(str(plan["kind"]), result)
+        told["result"] = copy.deepcopy(made)
+        self._video_tell("video.job.finished", job, told)
+
+    def _video_made(self, plan: dict[str, Any]) -> dict[str, Any]:
+        """What a video job makes, as simply as the fake makes it, and its result; the steps of
+        those that change the project are made here."""
+        job = cast("dict[str, Any]", plan["job"])
+        kind, by = str(plan["kind"]), str(plan["asker"])
+        if kind == "transcribe":
+            return self._transcribed(by, job)
+        if kind in _VIDEO_SERIES:
+            return self._series_made(kind, job)
+        if kind == "speakers":
+            speakers: list[dict[str, Any]] = [] if job.get("reset") else self._speakers_or_one()
+            self._video_step(by, [{"op": "set_project_ai", "speakers": speakers}])
+            return {"speakers": copy.deepcopy(speakers)}
+        if kind == "subtitles":
+            return self._subtitled(by, job)
+        if kind in ("people", "classify_sound", "beats"):
+            return self._media_analysed(by, kind, job)
+        if kind == "intelliscript":
+            return self._scripted(by, job)
+        if kind == "super_scale":
+            media = self._media_named(job["media"])
+            scale = cast("dict[str, Any]", _ai_of(media).get("super_scale") or {})
+            settings = _hash_of("super_scale", media["id"], scale)[:12]
+            name = f"{media['id']}-ss{int(scale.get('factor', 2))}-{settings}.mov"
+            return {"path": str(self.directory / "generated" / name)}
+        if kind == "music_edit":
+            return {"options": [{"length": job["length"], "changes": []}]}
+        timeline = self._timeline(str(job["timeline"]), 0, code=-32602)
+        if kind == "checkerboard":
+            track: dict[str, Any] = {"id": "", "kind": "audio", "name": "Speaker 1"}
+            track.update(enabled=True, locked=False, clips=[], transitions=[])
+            done, _ = self._video_step(
+                by, [{"op": "add_track", "timeline": timeline["id"], "track": track}]
+            )
+            return {"tracks": [done[0]["track"]["id"]]}
+        # The jobs that edit a timeline are worked out into a change of nothing, as the fake
+        # works an edit out.
+        unchanged = {"op": "set_timeline", "id": timeline["id"], "name": timeline["name"]}
+        self._video_step(by, [unchanged])
+        if kind == "reframe":
+            return {"clips": copy.deepcopy(job["clips"])}
+        if kind == "audio_assistant":
+            return {"tracks": [one["id"] for one in timeline["tracks"] if one["kind"] == "audio"]}
+        return copy.deepcopy(_EDITED.get(kind, {}))
+
+    def _transcribed(self, by: str, job: dict[str, Any]) -> dict[str, Any]:
+        """Transcribe media: the words that ``spoken`` says it holds, in the language asked (else
+        English), their speaker the project's first (or one found) where speakers are asked,
+        kept as a transcript that the media names, as one step; its chunk a series."""
+        media = self._media_named(job["media"])
+        words = copy.deepcopy(self.spoken.get(media["id"], _SPOKEN))
+        language = str(job.get("language") or "en")
+        ops: list[dict[str, Any]] = []
+        if job.get("speakers"):
+            speakers = self._speakers_or_one()
+            for word in words:
+                if not word.get("silence"):
+                    word["speaker"] = speakers[0]["id"]
+            ops.append({"op": "set_project_ai", "speakers": speakers})
+        transcript = _transcript_of(media, words, language, _QWEN3)
+        ref: dict[str, Any] = {
+            "digest": self._transcript_kept(transcript),
+            "language": language,
+            "engine": _QWEN3,
+            "of": _identity_of(media),
+        }
+        if job.get("speakers"):
+            ref["speakers"] = True
+        self._video_step(by, [{"op": "set_media_ai", "id": media["id"], "transcript": ref}, *ops])
+        self._cached("transcribe", media["id"], [[0, 0]])
+        told = {"transcript": ref["digest"], "language": language, "words": len(words)}
+        return {**told, "engine": _QWEN3}
+
+    def _series_made(self, kind: str, job: dict[str, Any]) -> dict[str, Any]:
+        """A job that makes a series: what it makes is kept in the cache of AI, and nothing of
+        the project changes; scene cuts make probabilities of a cut in the middle."""
+        runs = _runs_of(job)
+        for media in self._job_media(job):
+            self._cached(_VIDEO_SERIES[kind], media, runs)
+            if kind == "scene_cuts":
+                self.scenes.setdefault(media, _cut_in_the_middle(runs[0][1] + 1))
+        if kind == "object_removal":
+            return {"done": runs, "unfilled": 0}
+        return {"done": runs}
+
+    def _subtitled(self, by: str, job: dict[str, Any]) -> dict[str, Any]:
+        """Create Subtitles from Audio: one subtitle of the words that the timeline plays in the
+        range, into a new subtitle track (or into the one named, in place of its subtitles), as
+        one step; none where no word is said."""
+        timeline = self._timeline(str(job["timeline"]), 0, code=-32602)
+        played, _ = self._timeline_words(timeline, None, job.get("from"), job.get("to"))
+        said = [one for one in played if not one.get("silence") and not one.get("deleted")]
+        cues: list[dict[str, Any]] = []
+        if said:
+            first = int(said[0]["from"])
+            length = max(1, int(said[-1]["to"]) - first)
+            cues.append({"id": "", "start": first, "length": length, "text": _joined(said)})
+        return self._cues_put(by, timeline, cues, job.get("track"), str(job.get("language", "")))
+
+    def _media_analysed(self, by: str, kind: str, job: dict[str, Any]) -> dict[str, Any]:
+        """Analyse media for its people, the class of its sound or its beats, as simply as the
+        fake does, and name what was found in the project as one step."""
+        media = [self._media_named(one) for one in self._job_media(job)]
+        if not media:
+            raise RefusedError(-32602, "the job names no media", {"reason": "no_media"})
+        if kind == "people":
+            people = self._project_ai_list("people")
+            found: list[dict[str, Any]] = []
+            for one in media:
+                person = {"id": "pe-" + _hash_of("person", one["id"], len(people))[:8]}
+                people.append(person)
+                track = sum(1 for face in self.faces if face["media"] == one["id"])
+                seen: dict[str, Any] = {"media": one["id"], "track": track, "frame": 0}
+                found.append({**seen, "rect": list(_FACE_RECT), "person": person["id"]})
+            self._video_step(by, [{"op": "set_project_ai", "people": people}])
+            self.faces += found
+            return {"people": len(found), "tracks": len(found)}
+        if kind == "classify_sound":
+            sound = {"category": "dialogue", "labels": ["Speech"], "model": "yamnet/1"}
+            ops: list[dict[str, Any]] = [
+                {"op": "set_media_ai", "id": one["id"], "sound": copy.deepcopy(sound)}
+                for one in media
+            ]
+            self._video_step(by, ops)
+            return {"classes": {one["id"]: "dialogue" for one in media}}
+        beats: dict[str, Any] = {"version": 1, "kind": "beats", "media": _identity_of(media[0])}
+        beats.update(beats_us=[0, 500_000, 1_000_000, 1_500_000], downbeats=[0])
+        digest = _hash_of("beats", beats)
+        self.beats[digest] = beats
+        ref = {"digest": digest, "bpm": 120.0, "meter": 4, "model": "dsp/1"}
+        self._video_step(by, [{"op": "set_media_ai", "id": media[0]["id"], "beats": ref}])
+        return {"bpm": 120.0, "meter": 4, "beats": 4}
+
+    def _scripted(self, by: str, job: dict[str, Any]) -> dict[str, Any]:
+        """IntelliScript: a new timeline of the rate and the size of the first media, named as
+        asked, as one step; no take is laid on it here."""
+        media = [self._media_named(one) for one in self._job_media(job)]
+        facts: dict[str, Any] = {}
+        if media:
+            facts = cast("dict[str, Any]", media[0].get("facts") or {})
+        video = cast("dict[str, Any]", facts.get("video") or {})
+        timeline: dict[str, Any] = {
+            "id": "",
+            "name": str(job.get("name") or "IntelliScript"),
+            "rate": copy.deepcopy(video.get("rate") or {"num": 25, "den": 1}),
+            "width": int(video.get("width", 1920)),
+            "height": int(video.get("height", 1080)),
+            "sample_rate": 48000,
+            "tracks": [],
+        }
+        done, _ = self._video_step(by, [{"op": "add_timeline", "timeline": timeline}])
+        return {"timeline": done[0]["timeline"]["id"]}
+
+    def _cues_put(
+        self,
+        by: str,
+        timeline: dict[str, Any],
+        cues: list[dict[str, Any]],
+        track: object,
+        language: str,
+    ) -> dict[str, Any]:
+        """Put subtitles into a new subtitle track of a timeline, shown unless another is, or in
+        place of those of ``track``, as one step; the track that holds them, and how many."""
+        on = timeline["id"]
+        ops: list[dict[str, Any]] = []
+        if track is None:
+            into = "$subtitles"
+            made: dict[str, Any] = {"id": into, "kind": "subtitle", "name": "", "locked": False}
+            made.update(enabled=_shown(timeline) is None, language=language, cues=[])
+            ops.append({"op": "add_track", "timeline": on, "track": made})
+        else:
+            into = str(track)
+            held = self._track(on, into, 0)
+            if held["kind"] != "subtitle":
+                message = f"{into} is no subtitle track of timeline {on}"
+                raise RefusedError(-32602, message, {"reason": "subtitle_track", "track": into})
+            old: list[dict[str, Any]] = held.get("cues", [])
+            ops += [{"op": "remove_cue", "timeline": on, "id": one["id"]} for one in old]
+        ops += [{"op": "add_cue", "timeline": on, "track": into, "cue": cue} for cue in cues]
+        _, names = self._video_step(by, ops)
+        return {"track": names.get(into, into), "cues": len(cues)}
+
+    def _timeline_words(
+        self, timeline: dict[str, Any], tracks: object, first: object, end: object
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        """The words that a timeline plays, as ``timeline.transcript`` tells them, and the clips
+        whose media has no transcript: of each clip of media of its tracks of sound that are on
+        (or of ``tracks``), the words of its media's transcript whose middle it shows, at the
+        frames that it plays them at (forward), by their first frame, then their track's place;
+        of those that begin within ``[first, end)`` where it is given."""
+        rate = cast("dict[str, int]", timeline["rate"])
+        found: list[tuple[int, int, dict[str, Any]]] = []
+        pending: list[str] = []
+        for place, track in enumerate(cast("list[dict[str, Any]]", timeline["tracks"])):
+            if tracks is None:
+                chosen = track.get("enabled", True) is not False
+            else:
+                chosen = track["id"] in cast("list[str]", tracks)
+            if track["kind"] != "audio" or not chosen:
+                continue
+            for clip in cast("list[dict[str, Any]]", track.get("clips", [])):
+                source = cast("dict[str, Any]", clip.get("source") or {})
+                if source.get("kind") != "media":
+                    continue
+                transcript = self._transcript_or_none(str(source["media"]))
+                if transcript is None:
+                    pending.append(str(clip["id"]))
+                    continue
+                for index, word in enumerate(cast("list[dict[str, Any]]", transcript["words"])):
+                    told = _word_played(clip, rate, index, word)
+                    if told is None or not _begins_within(int(told["from"]), first, end):
+                        continue
+                    found.append((int(told["from"]), place, {**told, "track": track["id"]}))
+        found.sort(key=lambda one: (one[0], one[1]))
+        return [one[2] for one in found], pending
+
+    def _transcript_or_none(self, media: str) -> dict[str, Any] | None:
+        """The transcript that media of the project names, as the fake keeps it, if it has one."""
+        found = next((one for one in self.project["media"] if one["id"] == media), None)
+        if found is None:
+            return None
+        ref = cast("dict[str, Any]", _ai_of(found).get("transcript") or {})
+        return self.transcripts.get(str(ref.get("digest")))
+
+    def _held_transcript(self, media: dict[str, Any]) -> dict[str, Any]:
+        """The transcript that media names, refused as the engine refuses media without one."""
+        found = self._transcript_or_none(str(media["id"]))
+        if found is None:
+            message = f"media {media['id']} has no transcript"
+            raise RefusedError(-32602, message, {"reason": "no_transcript", "media": media["id"]})
+        return found
+
+    def _transcript_kept(self, transcript: dict[str, Any]) -> str:
+        """Keep a transcript as the pixel store keeps it, named by its digest; the digest."""
+        digest = _hash_of("transcript", transcript)
+        self.transcripts[digest] = copy.deepcopy(transcript)
+        return digest
+
+    def _speakers_or_one(self) -> list[dict[str, Any]]:
+        """The speakers of the project, or one found, who is not named, where it has none."""
+        speakers = self._project_ai_list("speakers")
+        return speakers or [{"id": "sp-" + _hash_of("speaker", self.revision)[:8]}]
+
+    def _speaker_names(self) -> dict[str, str]:
+        """The names of the speakers of the project by their ids: "Speaker 1" … by their places
+        where they have none."""
+        speakers = self._project_ai_list("speakers")
+        return {
+            str(one["id"]): str(one.get("name") or f"Speaker {at}")
+            for at, one in enumerate(speakers, 1)
+        }
+
+    def _project_ai_list(self, key: str) -> list[dict[str, Any]]:
+        """A copy of a list that the project holds of video AI (``speakers``, ``people``,
+        ``smart_bins``): empty where it holds none."""
+        listed = cast("list[dict[str, Any]]", _ai_of(self.project).get(key, []))
+        return copy.deepcopy(listed)
+
+    def _people_named(self, people: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The operations that write to each media the named people whose faces it holds, where
+        they are not what it holds."""
+        named = [one["id"] for one in people if one.get("name")]
+        ops: list[dict[str, Any]] = []
+        for media in cast("list[dict[str, Any]]", self.project["media"]):
+            seen = {face.get("person") for face in self.faces if face["media"] == media["id"]}
+            held = [one for one in named if one in seen]
+            if held != _ai_of(media).get("people", []):
+                ops.append({"op": "set_media_ai", "id": media["id"], "people": held})
+        return ops
+
+    def _job_media(self, job: dict[str, Any]) -> list[str]:
+        """The media that a video job is of: those that it names, else that of the clip that it,
+        or its target, names."""
+        named = job.get("media")
+        if isinstance(named, str):
+            return [named]
+        if isinstance(named, list):
+            return [str(one) for one in cast("list[object]", named)]
+        subject = _video_subject(job)
+        clip = self._clip_or_none(subject.get("timeline"), subject.get("clip"))
+        if clip is None:
+            return []
+        source = cast("dict[str, Any]", clip.get("source") or {})
+        return [str(source["media"])] if source.get("kind") == "media" else []
+
+    def _cached(self, series: str, media: str, runs: list[list[int]]) -> None:
+        """Keep what a job made of a series in the cache of AI: the runs that it holds, joined to
+        those held, and a kilobyte an item."""
+        held: dict[str, Any] | None = self._cached_or_none(series, media)
+        if held is None:
+            held = {"kind": series, "media": media, "bytes": 0, "done": []}
+            self.ai_cache.append(held)
+        held["done"] = _runs_joined([*held["done"], *runs])
+        held["bytes"] = sum(last + 1 - first for first, last in held["done"]) * 1024
+
+    def _cached_or_none(self, series: str, media: str) -> dict[str, Any] | None:
+        """The series of the cache of AI of a kind and of media, if the cache holds it."""
+        for one in self.ai_cache:
+            if one["kind"] == series and one["media"] == media:
+                return one
+        return None
+
+    def _media_named(self, id: object) -> dict[str, Any]:
+        """The media of the project that a request names, refused as the engine refuses media
+        that is not there."""
+        for one in self.project["media"]:
+            if one["id"] == id:
+                return cast("dict[str, Any]", one)
+        message = f"there is no media {id} in the project"
+        raise RefusedError(-32602, message, {"reason": "missing", "media": id})
+
+    def _clip_named(self, params: dict[str, Any]) -> dict[str, Any]:
+        """The clip that a request names with its timeline, refused as the engine refuses a clip
+        that is not there."""
+        clip = self._clip_or_none(params.get("timeline"), params.get("clip"))
+        if clip is None:
+            message = f"there is no clip {params.get('clip')} of timeline {params.get('timeline')}"
+            raise RefusedError(-32602, message, {"reason": "missing", "clip": params.get("clip")})
+        return clip
+
+    def _clip_or_none(self, timeline: object, clip: object) -> dict[str, Any] | None:
+        """The clip ``clip`` of the timeline ``timeline`` of the project, if it is there."""
+        for one in cast("list[dict[str, Any]]", self.project["timelines"]):
+            if one["id"] != timeline:
+                continue
+            for track in cast("list[dict[str, Any]]", one["tracks"]):
+                for found in cast("list[dict[str, Any]]", track.get("clips", [])):
+                    if found["id"] == clip:
+                        return found
+        return None
+
+    def _video_step(
+        self, by: str, ops: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], dict[str, str]]:
+        """Apply what a video job or method commits as one step of the history, told as every
+        change is, and say the ids that its names were given; the project is left as it was
+        where it is refused."""
+        before = copy.deepcopy(self.project)
+        try:
+            done, names, _ = self._applied(copy.deepcopy(ops))
+        except RefusedError:
+            self.project = before
+            raise
+        self.changed(by, done, before)
+        return done, names
+
+    def _video_ai_done(self, op: dict[str, Any], names: dict[str, str], index: int) -> None:
+        """Apply an operation of video AI or of a cue, simply: what it gives is put in, a field
+        given ``null``, ``false``, nothing or an empty list is taken away, and an ``ai`` that
+        holds nothing is not written; the engine's checks of what is given are not copied here,
+        but for a thing named that is not there and a change that gives nothing (``empty``)."""
+        for key in ("id", "timeline", "track", "clip"):
+            if isinstance(op.get(key), str):
+                op[key] = self._named(op[key], names, index)
+        name = op["op"]
+        if name in ("add_cue", "remove_cue"):
+            self._cue_done(op, names, index)
+            return
+        if name in ("add_smart_bin", "remove_smart_bin", "set_speaker", "set_person"):
+            self._ai_listed_done(op, names, index)
+            return
+        given = [key for key in op if key not in ("op", "id", "timeline", "track", "clip")]
+        if not given:
+            raise self._refused(index, "empty", f"{name} gives nothing to change")
+        if name == "set_smart_bin":
+            self._ai_listed_done(op, names, index)
+        elif name == "set_media_ai":
+            _ai_put(self._found_media(op["id"], index), op, given)
+        elif name == "set_clip_ai":
+            _ai_put(self._found_clip(op["timeline"], op["clip"], index), op, given)
+        elif name == "set_track_ai":
+            track = self._track(str(op["timeline"]), str(op["track"]), index)
+            for key in given:
+                _put(track, key, copy.deepcopy(op[key]))
+        else:
+            _ai_put(self.project, op, given)
+
+    def _ai_listed_done(self, op: dict[str, Any], names: dict[str, str], index: int) -> None:
+        """Apply an operation on a speaker, a person or a smart bin of the project, simply: a
+        smart bin of no id is given ``f`` and the next number."""
+        kind = op["op"]
+        key = {"set_speaker": "speakers", "set_person": "people"}.get(kind, "smart_bins")
+        what = {"speakers": "speaker", "people": "person"}.get(key, "smart_bin")
+        listed = self._project_ai_list(key)
+        if kind == "add_smart_bin":
+            made = copy.deepcopy(cast("dict[str, Any]", op["bin"]))
+            given = str(made.get("id", ""))
+            if not given or given.startswith("$"):
+                made["id"] = f"f{self.project['next_id']}"
+                self.project["next_id"] += 1
+                if given:
+                    names[given] = made["id"]
+            if any(one["id"] == made["id"] for one in listed):
+                raise self._refused(index, "taken", "a smart bin holds the id", what=what)
+            at = op.get("index")
+            listed.insert(len(listed) if at is None else int(at), made)
+            op["bin"] = made
+        else:
+            found = next((one for one in listed if one["id"] == op["id"]), None)
+            if found is None:
+                message = f"there is no {what} {op['id']}"
+                raise self._refused(index, "missing", message, what=what, id=op["id"])
+            if kind == "remove_smart_bin":
+                listed.remove(found)
+            for field in ("name", "role", "rules"):
+                if field in op:
+                    _put(found, field, copy.deepcopy(op[field]))
+            # Match All is written only where it is not, as the engine writes a smart bin.
+            if op.get("all") is True:
+                found.pop("all", None)
+            elif op.get("all") is False:
+                found["all"] = False
+        holder = dict(_ai_of(self.project))
+        _put(holder, key, listed)
+        _put(self.project, "ai", holder)
+
+    def _cue_done(self, op: dict[str, Any], names: dict[str, str], index: int) -> None:
+        """Add a cue to a subtitle track, or take one away, simply: a cue of no id is given ``q``
+        and the next number, and the cues of a track are kept in the order of their starts."""
+        if op["op"] == "add_cue":
+            track = self._track(str(op["timeline"]), str(op["track"]), index)
+            cue = copy.deepcopy(cast("dict[str, Any]", op["cue"]))
+            given = str(cue.get("id", ""))
+            if not given or given.startswith("$"):
+                cue["id"] = f"q{self.project['next_id']}"
+                self.project["next_id"] += 1
+                if given:
+                    names[given] = cue["id"]
+            cues: list[dict[str, Any]] = track.setdefault("cues", [])
+            cues.append(cue)
+            cues.sort(key=_start)
+            op["cue"] = cue
+            return
+        timeline = self._timeline(str(op["timeline"]), index)
+        for track in cast("list[dict[str, Any]]", timeline["tracks"]):
+            held: list[dict[str, Any]] = track.get("cues", [])
+            kept = [one for one in held if one["id"] != op["id"]]
+            if len(kept) != len(held):
+                track["cues"] = kept
+                return
+        message = f"there is no cue {op['id']}"
+        raise self._refused(index, "missing", message, what="cue", id=op["id"])
+
+    def _found_media(self, id: object, index: int) -> dict[str, Any]:
+        """The media that an operation names, refused as the engine refuses media not there."""
+        for one in self.project["media"]:
+            if one["id"] == id:
+                return cast("dict[str, Any]", one)
+        raise self._refused(index, "missing", f"there is no media {id}", what="media", id=id)
+
     def render_cancel(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         job = str(params.get("job"))
         if job not in self.jobs:
@@ -3447,6 +4506,9 @@ class Fake:
             return
         if op["op"] in _MARKER_OPS:
             self._marked(op, names, index)
+            return
+        if op["op"] in _VIDEO_AI_OPS:
+            self._video_ai_done(op, names, index)
             return
         kind = _KINDS.get(op["op"], "clip" if op["op"] == "insert_clip" else None)
         for key in ("timeline", "track", "id"):
@@ -4851,6 +5913,558 @@ def _ai_models(home: Path) -> dict[str, Any]:
             model("migan", "MI-GAN", "remove", 512 << 20),
         ],
     }
+
+
+# Video AI (``PROTOCOL.md``, Video AI)
+
+_VIDEO_JOBS: dict[str, str] = {
+    "transcribe": "media language? speakers? again?",
+    "speakers": "media? count? reset?",
+    "subtitles": "timeline from? to? track? language? max_line? lines? gap_frames?",
+    "intelliscript": "media script name?",
+    "remove_silence": (
+        "timeline clips? tracks? from? to? by threshold_db? pre_head_ms? post_tail_ms? "
+        "minimum_ms? fades? ripple?"
+    ),
+    "checkerboard": "timeline clips? track? from? to?",
+    "scene_cuts": "media frames? method?",
+    "detect_cuts": "timeline tracks? from? to? threshold? method?",
+    "people": "media",
+    "classify_sound": "media",
+    "beats": "media",
+    "reframe": "timeline clips object",
+    "smart_switch": "timeline clip settings",
+    "speed_warp": "timeline clip frames?",
+    "smooth_cut": "timeline transition",
+    "super_scale": "media",
+    "ultra_nr": "timeline clip frames?",
+    "magic_mask": "target direction frame",
+    "parts": "target frames?",
+    "depth": "target frames?",
+    "normals": "target frames?",
+    "object_removal": "target",
+    "face_track": "target direction frame",
+    "stems": "media process strong? rate layout",
+    "leveler": "media settings rate",
+    "audio_assistant": "timeline standard",
+    "music_edit": "timeline clip length",
+    "audio_pan": "timeline track from to axis point",
+}
+"""The 28 kinds of the video jobs and their fields (``PROTOCOL.md``, Video jobs), those that may be
+left out marked ``?``."""
+
+_VIDEO_SERIES: dict[str, str] = {
+    "transcribe": "transcribe",
+    "scene_cuts": "scene",
+    "speed_warp": "warp",
+    "smooth_cut": "smooth",
+    "ultra_nr": "ultra_nr",
+    "magic_mask": "mask",
+    "parts": "parts",
+    "depth": "depth",
+    "normals": "normals",
+    "object_removal": "fill",
+    "face_track": "face",
+    "stems": "stems",
+    "leveler": "leveler",
+}
+"""The kind of the series of the cache of AI that a video job of each kind makes; the others make
+none."""
+
+_ON_THE_CARD = frozenset(
+    {"speed_warp", "smooth_cut", "super_scale", "ultra_nr", "magic_mask", "depth", "normals"}
+    | {"object_removal"}
+)
+"""The kinds of the video jobs that the engine runs in the lane of the graphics card: the others
+run in the processor's, as the fake has no model to run on the card."""
+
+_EDITED: dict[str, dict[str, Any]] = {
+    "remove_silence": {"removed": 0},
+    "detect_cuts": {"cuts": 0},
+    "smart_switch": {"cuts": 0},
+    "audio_pan": {"points": 0},
+}
+"""What a video job that edits a timeline tells that it did, where it changes nothing of it."""
+
+_VIDEO_AI_OPS = frozenset(
+    {"set_media_ai", "set_clip_ai", "set_project_ai", "set_speaker", "set_person"}
+    | {"add_smart_bin", "remove_smart_bin", "set_smart_bin", "set_track_ai", "add_cue"}
+    | {"remove_cue"}
+)
+"""The operations of video AI, and those of cues, which the fake applies simply."""
+
+_SPOKEN: list[dict[str, Any]] = [
+    {"start_us": 0, "end_us": 400_000, "text": "Hello"},
+    {"start_us": 500_000, "end_us": 1_000_000, "text": "world."},
+]
+"""The words that ``transcribe`` hears in media of which a test says nothing."""
+
+_QWEN3 = "qwen3_asr_06b/1+qwen3_aligner_06b/1"
+"""What makes the transcripts of the fake: Qwen3-ASR with its aligner, as the engine names them."""
+
+_AI_ROOM = 64 << 30
+"""How many bytes the cache of AI may take, as the engine's ``ROOM``."""
+
+_FACE_RECT = [0.4, 0.2, 0.2, 0.3]
+"""Where the fake finds a face: in shares of the upright picture."""
+
+_CUE_TIME = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{3})")
+"""A time of a subtitle of SRT (``00:00:01,500``) or of WebVTT (``00:01.500``)."""
+
+_Line = tuple[float, float, str, object]
+"""A line of a file of a transcript: when it begins and ends, in seconds, its text and the id of
+its speaker, or ``None``."""
+
+
+def _video_job_checked(job: object) -> dict[str, Any]:
+    """A video job as ``video.job`` and ``video.series`` take it: of a kind of the protocol, with
+    the fields that its kind takes and those that it needs, refused as the engine refuses it
+    (``job_kind``, ``job_fields``)."""
+    asked: dict[str, Any] = {}
+    if isinstance(job, dict):
+        asked = copy.deepcopy(cast("dict[str, Any]", job))
+    kind = asked.get("kind")
+    fields = _VIDEO_JOBS.get(str(kind))
+    if fields is None:
+        message = f"there is no video job of kind {kind}"
+        raise RefusedError(-32602, message, {"reason": "job_kind", "kind": kind})
+    taken = {one.rstrip("?") for one in fields.split()}
+    needed = {one for one in fields.split() if not one.endswith("?")}
+    wrong = sorted((set(asked) - taken - {"kind"}) | (needed - set(asked)))
+    if wrong:
+        message = f"a job of {kind} takes {fields}, not {', '.join(wrong)}"
+        raise RefusedError(-32602, message, {"reason": "job_fields", "fields": wrong})
+    return asked
+
+
+def _video_subject(job: dict[str, Any]) -> dict[str, Any]:
+    """What a video job is of, as the engine tells it: the node of its target, with its timeline
+    and its clip; its media; or its timeline, and its clip where it names one."""
+    target = job.get("target")
+    if isinstance(target, dict):
+        aim = cast("dict[str, Any]", target)
+        place = cast("dict[str, Any]", aim.get("fusion") or aim.get("grade") or {})
+        node = place.get("node", aim.get("node"))
+        return {"timeline": place.get("timeline"), "clip": place.get("clip"), "node": node}
+    if "media" in job:
+        return {"media": copy.deepcopy(job["media"])}
+    if "timeline" not in job:
+        return {"media": []}
+    subject: dict[str, Any] = {"timeline": job["timeline"]}
+    if isinstance(job.get("clip"), str):
+        subject["clip"] = job["clip"]
+    return subject
+
+
+def _runs_of(job: dict[str, Any]) -> list[list[int]]:
+    """The items that a video job makes of its series, as one run: the frames that it names,
+    else 25 from the frame that it starts at, or from 0."""
+    frames = job.get("frames")
+    if isinstance(frames, list) and len(cast("list[object]", frames)) == 2:
+        first, last = cast("list[int]", frames)
+        return [[int(first), int(last)]]
+    start = job.get("frame")
+    begins = start if isinstance(start, int) else 0
+    return [[begins, begins + 24]]
+
+
+def _runs_joined(runs: list[list[int]]) -> list[list[int]]:
+    """Runs of items in order, those that overlap or touch joined."""
+    joined: list[list[int]] = []
+    for first, last in sorted(runs):
+        if joined and first <= joined[-1][1] + 1:
+            joined[-1][1] = max(joined[-1][1], last)
+        else:
+            joined.append([first, last])
+    return joined
+
+
+def _cut_in_the_middle(frames: int) -> list[float]:
+    """The probabilities of a cut of ``frames`` source frames: none, but 0.9 in the middle."""
+    values = [0.0] * frames
+    values[frames // 2] = 0.9
+    return values
+
+
+def _ai_of(thing: dict[str, Any]) -> dict[str, Any]:
+    """What media, a clip, a track or the project holds of video AI: its ``ai``, or nothing."""
+    return cast("dict[str, Any]", thing.get("ai") or {})
+
+
+def _put(holder: dict[str, Any], key: str, value: object) -> None:
+    """Set a field, or take it away where it is ``null``, ``false``, empty, or an empty list or
+    object, as the engine leaves such a field out."""
+    if value is None or value is False or value == "" or _empty(value):
+        holder.pop(key, None)
+    else:
+        holder[key] = value
+
+
+def _empty(value: object) -> bool:
+    """Whether ``value`` is an empty list or an empty object."""
+    if isinstance(value, list):
+        return not cast("list[object]", value)
+    if isinstance(value, dict):
+        return not cast("dict[str, object]", value)
+    return False
+
+
+def _ai_put(holder: dict[str, Any], op: dict[str, Any], keys: list[str]) -> None:
+    """Put what an operation gives into the ``ai`` of a thing, none written where it holds
+    nothing."""
+    ai = dict(_ai_of(holder))
+    for key in keys:
+        _put(ai, key, copy.deepcopy(op[key]))
+    _put(holder, "ai", ai)
+
+
+def _identity_of(media: dict[str, Any]) -> str:
+    """The identity digest of media: zeros, as the media of the fake has, where it says none."""
+    identity = cast("dict[str, Any]", media.get("identity") or {})
+    return str(identity.get("digest", "0" * 64))
+
+
+def _rate_of(media: dict[str, Any]) -> dict[str, int]:
+    """The rate of the picture of media: 25 frames a second where its facts say none."""
+    facts = cast("dict[str, Any]", media.get("facts") or {})
+    video = cast("dict[str, Any]", facts.get("video") or {})
+    return cast("dict[str, int]", video.get("rate") or {"num": 25, "den": 1})
+
+
+def _media_seconds(media: dict[str, Any]) -> float:
+    """How long media lasts, in seconds; for ever where its facts say nothing."""
+    facts = cast("dict[str, Any]", media.get("facts") or {})
+    duration = cast("dict[str, Any] | None", facts.get("duration"))
+    if duration is None:
+        return float("inf")
+    return int(duration["ticks"]) / int(duration["scale"])
+
+
+def _media_frames(media: dict[str, Any]) -> int:
+    """How many source frames media has: 25 where its facts say nothing of how long it is."""
+    seconds = _media_seconds(media)
+    if seconds == float("inf"):
+        return 25
+    rate = _rate_of(media)
+    return max(1, round(seconds * rate["num"] / rate["den"]))
+
+
+def _mark_of(media: dict[str, Any], frame: int) -> dict[str, int]:
+    """The start of a source frame of media as a mark of it, in the time scale of its duration."""
+    rate = _rate_of(media)
+    facts = cast("dict[str, Any]", media.get("facts") or {})
+    duration = cast("dict[str, Any]", facts.get("duration") or {})
+    scale = int(duration.get("scale", rate["num"]))
+    return {"ticks": frame * rate["den"] * scale // rate["num"], "scale": scale}
+
+
+def _transcript_of(
+    media: dict[str, Any], words: list[dict[str, Any]], language: str, engine: str
+) -> dict[str, Any]:
+    """A transcript of media as the pixel store keeps it: its words, and one sentence of them."""
+    sentences: list[list[int]] = [[0, len(words)]] if words else []
+    return {
+        "version": 1,
+        "kind": "transcript",
+        "media": _identity_of(media),
+        "language": language,
+        "engine": engine,
+        "words": words,
+        "sentences": sentences,
+    }
+
+
+def _transcript_changed(words: list[dict[str, Any]], change: dict[str, Any]) -> None:
+    """Make a change of a transcript to its words, as simply as the fake makes it: refused, as
+    the engine refuses one out of the words (``out_of_range``, ``transcript``)."""
+    kind = change.get("kind")
+    try:
+        if kind == "text":
+            words[int(change["word"])]["text"] = str(change["text"])
+        elif kind in ("delete", "undelete", "speaker"):
+            first, end = int(change["from"]), int(change["to"])
+            if not 0 <= first < end <= len(words):
+                raise IndexError(first)
+            for word in words[first:end]:
+                if kind == "speaker":
+                    _put(word, "speaker", change.get("speaker"))
+                else:
+                    _put(word, "deleted", kind == "delete")
+        elif kind == "replace":
+            find, made = str(change["find"]), str(change["with"])
+            for word in words:
+                if find and not word.get("deleted") and find in str(word["text"]):
+                    word["text"] = str(word["text"]).replace(find, made)
+        else:
+            raise KeyError(kind)
+    except (KeyError, IndexError, TypeError, ValueError) as error:
+        message = f"the change {change!r} is out of the words of the transcript"
+        data = {"reason": "out_of_range", "what": "transcript"}
+        raise RefusedError(-32602, message, data) from error
+
+
+def _word_played(
+    clip: dict[str, Any], rate: dict[str, int], index: int, word: dict[str, Any]
+) -> dict[str, Any] | None:
+    """A word of the media of a clip as the clip plays it: at frames of the timeline, by the
+    clip's place, its In and its speed (forward); none where the clip does not show its middle."""
+    source = cast("dict[str, Any]", clip["source"])
+    begins = cast("dict[str, int]", source.get("in") or {"ticks": 0, "scale": 1})
+    speed = cast("dict[str, int]", clip.get("speed") or {"num": 1, "den": 1})
+    start, length = int(clip["start"]), int(clip["length"])
+    shown = begins["ticks"] / begins["scale"]
+    frames_a_second = rate["num"] / rate["den"] * speed["den"] / speed["num"]
+
+    def frame(us: float) -> int:
+        return start + int((us / 1e6 - shown) * frames_a_second // 1)
+
+    middle = frame((word["start_us"] + word["end_us"]) / 2)
+    if not start <= middle < start + length:
+        return None
+    first = max(start, frame(word["start_us"]))
+    told: dict[str, Any] = {"clip": clip["id"], "media": source["media"], "word": index}
+    told.update({"from": first, "to": min(start + length, max(first + 1, frame(word["end_us"])))})
+    told["text"] = word["text"]
+    for flag in ("joined", "silence", "deleted"):
+        if word.get(flag):
+            told[flag] = True
+    if word.get("speaker"):
+        told["speaker"] = word["speaker"]
+    return told
+
+
+def _begins_within(frame: int, first: object, end: object) -> bool:
+    """Whether a frame lies within ``[first, end)``, each bound where it is given."""
+    after = not isinstance(first, int) or frame >= first
+    return after and (not isinstance(end, int) or frame < end)
+
+
+def _joined(words: list[dict[str, Any]]) -> str:
+    """The text of words as it is shown: a space between two, unless the second is joined."""
+    return "".join(
+        ("" if at == 0 or one.get("joined") else " ") + str(one["text"])
+        for at, one in enumerate(words)
+    )
+
+
+def _written_word(word: dict[str, Any], deleted: bool) -> bool:
+    """Whether a word is written into a file: no silence, and not struck out unless ``deleted``."""
+    return not word.get("silence") and (deleted or not word.get("deleted"))
+
+
+def _sentences_of(transcript: dict[str, Any], deleted: bool) -> list[_Line]:
+    """The sentences of a transcript as lines of a file: when each begins and ends, in seconds
+    of media time, its text and the speaker of its first word; silences, and the words struck
+    out unless ``deleted``, left out."""
+    words = cast("list[dict[str, Any]]", transcript["words"])
+    sentences = cast("list[list[int]]", transcript.get("sentences") or [[0, len(words)]])
+    lines: list[_Line] = []
+    for first, end in sentences:
+        said = [one for one in words[first:end] if _written_word(one, deleted)]
+        if said:
+            begins, ends = said[0]["start_us"] / 1e6, said[-1]["end_us"] / 1e6
+            lines.append((begins, ends, _joined(said), said[0].get("speaker")))
+    return lines
+
+
+def _lines_of_words(
+    words: list[dict[str, Any]], rate: dict[str, int], deleted: bool
+) -> list[_Line]:
+    """The words that a timeline plays as lines of a file: a line of each run of words of one
+    clip, in seconds of the timeline."""
+    fps = rate["num"] / rate["den"]
+    runs: list[list[dict[str, Any]]] = []
+    for word in words:
+        if not _written_word(word, deleted):
+            continue
+        if runs and runs[-1][-1]["clip"] == word["clip"]:
+            runs[-1].append(word)
+        else:
+            runs.append([word])
+    return [
+        (run[0]["from"] / fps, run[-1]["to"] / fps, _joined(run), run[0].get("speaker"))
+        for run in runs
+    ]
+
+
+def _written(
+    format: str,
+    lines: list[_Line],
+    fps: float,
+    names: dict[str, str],
+    *,
+    timecodes: bool,
+    speakers: bool,
+) -> str:
+    """Lines as the text of a file: a subtitle of SRT or of WebVTT each, or a line of text each,
+    its timecode and its speaker's name before it where they are asked."""
+    if format == "srt":
+        blocks = [
+            f"{number}\n{_clock(start, ',')} --> {_clock(end, ',')}\n{text}\n"
+            for number, (start, end, text, _) in enumerate(lines, 1)
+        ]
+        return "\n".join(blocks)
+    if format == "vtt":
+        blocks = [
+            f"{_clock(start, '.')} --> {_clock(end, '.')}\n{text}\n"
+            for start, end, text, _ in lines
+        ]
+        return "\n".join(["WEBVTT\n", *blocks])
+    written: list[str] = []
+    for start, _, text, speaker in lines:
+        head = f"[{_timecode(start, fps)}] " if timecodes else ""
+        if speakers and isinstance(speaker, str):
+            head += f"{names.get(speaker, speaker)}: "
+        written.append(f"{head}{text}\n")
+    return "".join(written)
+
+
+def _clock(seconds: float, mark: str) -> str:
+    """A time of a subtitle, ``HH:MM:SS,mmm`` of SRT (``mark`` a comma) or of WebVTT (a stop)."""
+    ms = max(0, round(seconds * 1000))
+    clock = f"{ms // 3_600_000:02}:{ms // 60_000 % 60:02}:{ms // 1000 % 60:02}"
+    return f"{clock}{mark}{ms % 1000:03}"
+
+
+def _timecode(seconds: float, fps: float) -> str:
+    """A time as the timecode of its frame, ``HH:MM:SS:FF``, at the whole rate nearest ``fps``."""
+    base = max(1, round(fps))
+    frame = max(0, round(seconds * fps))
+    hours, minutes, whole = frame // (3600 * base), frame // (60 * base) % 60, frame // base % 60
+    return f"{hours:02}:{minutes:02}:{whole:02}:{frame % base:02}"
+
+
+def _subtitles_read(text: str) -> list[tuple[float, float, str]]:
+    """The subtitles of the text of an SRT or a WebVTT file: of each block that has a line of
+    times (``-->``), the times, and the lines after it with their tags taken away."""
+    read: list[tuple[float, float, str]] = []
+    unified = text.replace("\r\n", "\n").lstrip("﻿")
+    for block in re.split(r"\n\s*\n", unified):
+        lines = block.strip("\n").split("\n")
+        at = next((place for place, line in enumerate(lines) if "-->" in line), None)
+        if at is None:
+            continue
+        times = cast("list[tuple[str, str, str, str]]", _CUE_TIME.findall(lines[at]))
+        if len(times) < 2:
+            continue
+        said = re.sub(r"<[^>]*>", "", "\n".join(lines[at + 1 :])).strip()
+        read.append((_seconds_of(times[0]), _seconds_of(times[1]), said))
+    return read
+
+
+def _seconds_of(parts: tuple[str, str, str, str]) -> float:
+    """A time of a subtitle in seconds, from its hours (which WebVTT may leave out), minutes,
+    seconds and milliseconds."""
+    hours, minutes, seconds, millis = parts
+    return int(hours or 0) * 3600 + int(minutes) * 60 + int(seconds) + int(millis) / 1000
+
+
+def _language_of(name: object) -> str:
+    """The language that the name of a file of subtitles says, as ``talk.zh.srt`` says ``zh``;
+    none where it says none."""
+    parts = Path(str(name or "")).name.split(".")
+    tag = parts[-2] if len(parts) >= 3 else ""
+    return tag.lower() if tag.isalpha() and 2 <= len(tag) <= 3 else ""
+
+
+def _units_of(text: str) -> list[tuple[str, bool]]:
+    """The units of a text that a transcript holds as words: a word a piece between spaces, but
+    a character a unit of Chinese and Japanese, each joined to the one before it in its piece."""
+    units: list[tuple[str, bool]] = []
+    for piece in text.split():
+        if any(_is_cjk(char) for char in piece):
+            units += [(char, at > 0) for at, char in enumerate(piece)]
+        else:
+            units.append((piece, False))
+    return units
+
+
+def _is_cjk(char: str) -> bool:
+    """Whether a character is of the kana or of the unified ideographs."""
+    return "぀" <= char <= "ヿ" or "一" <= char <= "鿿"
+
+
+def _words_of_subtitles(
+    read: list[tuple[float, float, str]],
+) -> tuple[list[dict[str, Any]], list[list[int]]]:
+    """The words of a transcript made of subtitles, and its sentences: the time of each subtitle
+    spread over its units by their characters, a silence between two that are half a second
+    apart or more, and a sentence of the words of each."""
+    words: list[dict[str, Any]] = []
+    sentences: list[list[int]] = []
+    ended: float | None = None
+    for start, end, text in read:
+        if ended is not None and start - ended >= 0.5:
+            gap = {"start_us": round(ended * 1e6), "end_us": round(start * 1e6), "text": ""}
+            words.append({**gap, "silence": True})
+        units = _units_of(text)
+        count = sum(len(unit) for unit, _ in units) or 1
+        first, at = len(words), start
+        for unit, joined in units:
+            later = at + (end - start) * len(unit) / count
+            word: dict[str, Any] = {"start_us": round(at * 1e6), "text": unit}
+            word["end_us"] = max(word["start_us"] + 1, round(later * 1e6))
+            if joined:
+                word["joined"] = True
+            words.append(word)
+            at = later
+        if len(words) > first:
+            sentences.append([first, len(words)])
+        ended = end
+    return words, sentences
+
+
+def _bin_holds(smart: dict[str, Any], media: dict[str, Any], names: dict[str, str]) -> bool:
+    """Whether media falls in a smart bin, as simply as the fake tells it: by its rules of the
+    name, the people (by their names), the class and the labels of its sound and its kind; a
+    rule of anything else holds of no media."""
+    rules = cast("list[dict[str, Any]]", smart.get("rules", []))
+    held = [_rule_holds(rule, media, names) for rule in rules]
+    return all(held) if smart.get("all", True) else any(held)
+
+
+def _rule_holds(rule: dict[str, Any], media: dict[str, Any], names: dict[str, str]) -> bool:
+    """Whether a rule of a smart bin holds of media, its text compared in lower case."""
+    values = _rule_values(str(rule.get("field")), media, names)
+    wanted = str(rule.get("value", "")).lower()
+    test = rule.get("test")
+    if test == "is":
+        return wanted in values
+    if test == "is_not":
+        return wanted not in values
+    if test == "contains":
+        return any(wanted in one for one in values)
+    if test == "excludes":
+        return not any(wanted in one for one in values)
+    if test == "starts_with":
+        return any(one.startswith(wanted) for one in values)
+    return False
+
+
+def _rule_values(field: str, media: dict[str, Any], names: dict[str, str]) -> list[str]:
+    """What a rule of a smart bin tests of media, in lower case."""
+    ai = _ai_of(media)
+    sound = cast("dict[str, Any]", ai.get("sound") or {})
+    if field == "name":
+        return [str(media.get("name", "")).lower()]
+    if field == "people":
+        return [names.get(str(one), "").lower() for one in ai.get("people", [])]
+    if field == "sound_category":
+        return [str(sound["category"])] if sound else []
+    if field == "sound_label":
+        return [str(one).lower() for one in sound.get("labels", [])]
+    if field == "kind":
+        return [_media_kind(media)]
+    return []
+
+
+def _media_kind(media: dict[str, Any]) -> str:
+    """The kind of media that a rule of a smart bin tests: ``still``, ``video`` or ``audio``."""
+    facts = cast("dict[str, Any]", media.get("facts") or {})
+    video = cast("dict[str, Any] | None", facts.get("video"))
+    if video is None:
+        return "audio"
+    return "still" if video.get("still") else "video"
 
 
 def _same_project(one: dict[str, Any], other: dict[str, Any]) -> bool:

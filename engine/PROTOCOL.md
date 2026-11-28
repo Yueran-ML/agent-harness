@@ -4461,6 +4461,92 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
 | `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
 
+### Scene cuts
+
+The cuts between the shots of media (Detect Scene Cuts, Reference Manual 20, pp. 458, 816; the
+Scene Detect window, pp. 459–464) are found by TransNetV2 (`transnetv2`) where it is installed and
+the model is asked, as it is where no `method` is given, and otherwise by the classic detection of
+content, which needs no model: a job never fails for want of the model. What is found is kept as
+the media's `scene` series in the cache of AI: item `f`, a source frame of the original, holds the
+probability (`f32`, little endian) that a shot begins at frame `f`, that is, that a cut lies
+between frames `f − 1` and `f`; item 0 holds 0. TransNetV2 marks the last frame of the shot that
+ends, so its probability of frame `f − 1` is kept as item `f`. The classic method takes the mean
+absolute difference `d` of hue, saturation and value between frame `f − 1` and frame `f` at
+64 × 36 (two hues told apart the shorter way round the circle of colours, counted twice, so that
+opposite hues differ as black and white do), and makes it the probability `min(1, d / (4 × m))`,
+where `m` is the median of the differences from two seconds before `f` to two seconds after it,
+and never less than 27/510: so the noise of a picture that holds still is no cut, and a difference
+of 27 of 255 is one half. A slow fade is no cut by either method, as in Resolve (p. 462).
+
+The frames are read from the proxy where there is one, upright, not colour managed, at most 128
+pixels long, and stretched to 48 × 27 for the model or 64 × 36 for the classic method, whatever
+their shape. A series is made 1024 frames at a time, each chunk read with the frames about it (25
+more on each side for the model, two seconds and one more for the classic method), so that what a
+chunk holds does not depend on how far a job went: a job that was cancelled, failed or gave way
+goes on, asked again, from the chunks that are missing. The key of a series holds its method, the
+model's id, version, file and device class or the version of the classic method, the sizes
+compared and the long side read; `video.series` of a `scene_cuts` or `detect_cuts` job names the
+series that the job makes, chosen as the job chooses it.
+
+```
+video.job {"job": {"kind": "scene_cuts", "media": "m1", "frames"?: [0, 999], "method"?: "model" | "classic"}}
+    finished with "result": {"done": [[first, last], …], "method": "model" | "classic"}
+video.job {"job": {"kind": "detect_cuts", "timeline": "t1", "tracks"?: ["V1"], "from"?: 0, "to"?: 250, "threshold"?: 0.5, "method"?: …}}
+    finished with "result": {"cuts": [frames], "unread"?: [media ids]}
+scene.probabilities {"media": "m1", "from"?: 0, "to"?: 1000} → {"media", "method", "from", "values": "<base64>", "done": [[first, last], …]}
+scene.add_to_pool {"media": "m1", "cuts": [120, 348], "bin"?: "b1", "revision"?: n} → {"revision", "added": [ids]}
+```
+
+**`scene_cuts`** makes the series of `media` where it is missing, over `frames` (inclusive source
+frames) or all of them, and changes nothing of the project: `done` are the runs that the series
+holds, `method` the method that made it. Its progress (stage `reading_frames` for the classic
+method, `running_model` for the model) tells the runs held as `done`. It fails with `no_media` for
+media without a moving picture, `failed` where the file of the media cannot be opened or none of
+its pictures read, and `model` (`"result": {"model": "transnetv2"}`) where the model is installed
+but cannot run.
+
+**`detect_cuts`** takes each clip of media with a moving picture (not a still, a title, a colour
+or a clip of another timeline) on the tracks of picture among `tracks` (every track of picture
+where none is given), those locked left out; makes its media's series where it is missing over
+what the clip shows; takes as cuts the source frames whose probability is `threshold` (0 to 1, 0.5
+where none is given) or more and the greatest within one frame (Prune: of two equal side by side,
+the first); and blades the clip, on its own track and with the clips linked to it (but those on
+locked tracks), at each frame of the timeline within `from..to` (`to` not among them; from the
+start and to the end where they are not given) where it shows a frame of another shot than the
+frame before it does: forward the first frame of the shot, backward (`reverse`) the last of the
+shot before, at any speed or along speed points. A cut is made only between two frames of the
+range, and a blade that the blade of a linked clip made already is left out. All the blades are
+one step. `cuts` are the frames of the timeline cut, in order; `unread` the media whose files could
+not be read, whose clips are left as they are. The commit fails as `stale` where the timeline, or
+the file of a media read, changed while the job ran (the series are kept: asked again, it cuts at
+once).
+
+**`scene.probabilities`** answers the frames `from..to` of the media (`to` not among them; from 0
+and to the end where they are not given; at most 2^21 at once, and none past the end) as the
+base64 of their `f32`, little endian, 0 of a frame that the series does not hold; `done` are the
+runs held among them. It reads the series of the method that a job uses where none is asked (the
+model's where it is installed), or, where that holds nothing and the other method's does, the
+other's: `method` says which.
+
+**`scene.add_to_pool`** adds a media of each shot, as one step of the client (Add Cuts to Media
+Pool, p. 463; Columbina has no subclips): the shots run from frame 0 to the frame before the first
+cut, from each cut to the frame before the next, and from the last to the end, a cut given twice
+being one. Each is of the file, identity and facts of the media, with its proxy and its settings,
+what its analyses of AI found of the file (transcript, people, sound class, beats) and its Super
+Scale, but not the file that Super Scale made, which belongs to the media; it is named `<name> 1`,
+`<name> 2`, … in the order of the shots, marked In at the shot's first frame and Out at the start
+of the frame after its last, kept in `bin` or else in the media's bin, and placed after the media
+in the list of media. `added` are their ids, in the order of their shots.
+
+| refused | when |
+|---|---|
+| `-32602` `missing` (`media`) | `scene.probabilities` or `scene.add_to_pool` of media that the project has not |
+| `-32602` `no_media` (`media`) | of media without a moving picture |
+| `-32602` `out_of_range` (`"what": "cuts"`, `frames`) | `scene.add_to_pool` of a cut at frame 0, or at or past the end of the media (`frames` long) |
+| `-32602` `out_of_range` (`"what": "shots"`, `most`) | `scene.add_to_pool` of more than 4096 shots at once |
+| `-32001` `stale_revision` | `scene.add_to_pool` given a `revision` that the project is not at |
+| `-32002` | a series of the cache of AI cannot be read |
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the

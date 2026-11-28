@@ -6502,15 +6502,36 @@ Operations).
 
 Fairlight's Audio Panning to Video (pp. 3900–3903): a person or an object followed in the viewer
 writes the pan of a track. Automatic is the job `audio_pan`
-(`{timeline, track, from, to, axis, point}`): the frames of the timeline from `from` to `to`, drawn
-small as the viewer shows them, the point followed from `from` by IntelliTrack where its models are
-installed, else by the point tracker; the point's place across the picture made the pan (`x` 0 to
-1 made `2x − 1`), its points thinned, and written as the track's lane `pan.x` over `from`..`to`
-(`splice_lane`, or `set_lane` where the track has no lane of it), one step. `axis` is `x` alone:
-the panner has no height, and Front–Back is set by hand only; a frame where the point is lost keeps
-the last value; without a range nothing is tracked. Manual is the page's: each move of the Tracker
-Object while the transport is stopped writes a point of `pan.x` and `pan.y` at the playhead by the
-same operations, one step a move.
+(`{timeline, track, from, to, axis, point}`): the frames of the timeline from `from` to `to` (`to`
+not among them, as the Out of the timeline's marks), drawn as the viewer shows them without the
+Color Viewer LUT, small (their long side 640 pixels) by the engine's off-screen probe; the point
+(`point`, shares of the timeline's picture at `from`, x right and y down) followed from `from` by
+IntelliTrack where one of its models is installed (BootsTAPIR, else VitTrack), else by the point
+tracker; the point's place across the picture made the pan (`x` 0 to 1 made `2x − 1`), a frame
+where the point is lost (hidden, or no longer found) keeping the last value. The pans, at the
+samples where their frames start, are thinned as a drawing is (no point within 0.01 of the line
+through those kept about it) and written as the track's lane `pan.x` over `from`..`to` as a Paste
+of the range writes a lane: joined over 10 ms at each end, within the range, to the lane as it was
+there, or to the strip's pan where the track has no lane of it, so that nothing outside the range
+changes; `set_lane` where the track has no lane of `pan.x`, else one `splice_lane` of the points
+that change; one step. `axis` is `x` alone, and may be left out: the panner has no height, and
+Front–Back is set by hand only. Without a range nothing is tracked. Its lane is the card where
+IntelliTrack's model runs there, else the processor; it makes no series, so a track asked again is
+made again. Its `result` is `{points, lost, model}`: the points of the range that the thinning
+kept, the frames where the point was lost, and IntelliTrack's model (`null` for the point
+tracker). It fails, and writes nothing, with `no_range` (no `from` or no `to`, or `to` not after
+`from`), `job_fields` (an `axis` other than `x`, a point off the picture, a range from before the
+timeline, a track that is not of sound), `stale` (no such timeline or track; or, as it is
+committed, the track's lane of `pan.x`, its pan or its lock, or the timeline's rates, changed while
+it ran), `locked`, `draw` (a frame could not be drawn: `message` says why), `model`
+(IntelliTrack's model failed as it went) or `cancelled`.
+
+Manual is the page's: each move of the Tracker Object (dragged, or put where the viewer is
+Alt-clicked) while the transport is stopped writes a point at the playhead, at the sample where its
+frame starts, of `pan.x` (L–R on: `2x − 1` of its place across) and of `pan.y` (F–B on: `1 − 2y` of
+its place down, the top of the picture the front) by the same operations, one step a move: the
+lane set where the track has none, else a `splice_lane` that puts the point among the others, in
+place of the last one at its time.
 
 ## The transport
 

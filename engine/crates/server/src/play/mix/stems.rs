@@ -12,9 +12,10 @@
 //! What is not made yet is heard as the original: a block of the stems that the series does not
 //! hold, or that holds what is not of the plan's stems and channels, leaves its part of a read as
 //! the media's sound, and a block of the envelope that is not held is 0 dB. An export never meets
-//! one: it waited for them (`sound::plan::ensure_for_export`). Where a read missed something, the
-//! series are looked at again once the store wrote (at most every [`LOOK_AGAIN`]), so that what
-//! a job makes while the timeline plays is heard from then on.
+//! one: it waited for them (`sound::plan::ensure_for_export`). The series are looked at again at
+//! each read (the store finds a chunk written since by its length), so that what a job makes
+//! while the timeline plays is heard from then on; the block that playback reads next, and the
+//! envelope of the two seconds ahead, are read into the store's memory on its own thread.
 //!
 //! Nothing here runs on the thread of the mix: the readers ahead of playback
 //! (`columbina_audio::play::fetcher`), the thread that builds a graph, an export's worker and an
@@ -22,10 +23,8 @@
 
 use std::ops::Range;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use columbina_ai::sound::mix::{apply_gain_envelope, Along, Mix, BLOCKS_A_SECOND};
-use tokio::sync::watch;
 
 use super::reader::Reader;
 use crate::video_ai::media_io;
@@ -39,9 +38,9 @@ use crate::video_ai::store::{Series, SeriesId, Stores};
 /// reaches (16 to 18 samples at the rates of sound, `columbina_audio::graph::clip::radius`).
 const MARGIN: i64 = 64;
 
-/// How long after a series was looked at it is looked at again where a read missed something
-/// and the store wrote since, at the least.
-const LOOK_AGAIN: Duration = Duration::from_secs(1);
+/// How many blocks of the envelope of the Leveler (of 100 ms) are read into the store's memory
+/// ahead of the last one read: two seconds.
+const LEVELER_AHEAD: i64 = 20;
 
 /// What a feed reads a clip through: its media's reader as it is, or with the stems of its sound
 /// by models mixed in.
@@ -69,7 +68,8 @@ impl ClipReader {
     /// It as `plan` says, its stems read from `stores`, at `rate`: the stems mixed in where there
     /// is a plan and a store (the hooks are attached), else the media's reader alone. A reader
     /// of stems is given the plan anew, so that a reader taken from a pool is heard by the plan
-    /// of the feed that takes it, whatever the one that let it go had.
+    /// of the feed that takes it, whatever the one that let it go had, and a change of the
+    /// settings of a clip opens no decoder.
     pub(crate) fn planned(
         self,
         plan: Option<Plan>,
@@ -99,28 +99,10 @@ impl ClipReader {
     }
 }
 
-/// A series as a reader holds it: not opened yet, opened, or refused by the store (looked at
-/// again with the others).
-enum Opened {
-    Unopened,
-    Open(Series),
-    Refused,
-}
-
-impl Opened {
-    /// The series of `id` in `stores`, of chunks of `chunk`, opened where it was not.
-    fn of(&mut self, id: Option<&SeriesId>, stores: &Stores, chunk: u32) -> Option<&Series> {
-        if matches!(self, Opened::Unopened) {
-            *self = match id.map(|id| Series::open(stores, id, chunk, ENCODING)) {
-                Some(Ok(series)) => Opened::Open(series),
-                _ => Opened::Refused,
-            };
-        }
-        match &*self {
-            Opened::Open(series) => Some(series),
-            Opened::Unopened | Opened::Refused => None,
-        }
-    }
+/// The series of `id` in `stores`, of chunks of `chunk`: none where there is no id, or where the
+/// store refuses it (then the original is heard).
+fn opened(stores: &Stores, id: Option<&SeriesId>, chunk: u32) -> Option<Series> {
+    Series::open(stores, id?, chunk, ENCODING).ok()
 }
 
 /// The reader of a clip whose sound by models is in force (see the module).
@@ -132,47 +114,43 @@ pub(crate) struct StemsReader {
     /// The rate of the timeline: what a read counts its samples at.
     rate: u32,
     /// The series of the stems of the plan.
-    stems: Opened,
+    stems: Option<Series>,
     /// The series of the envelope of its Leveler.
-    leveler: Opened,
-    /// What the store has written since the series were last looked at.
-    written: watch::Receiver<u64>,
-    /// When they were last looked at.
-    looked: Instant,
-    /// Whether a read missed a block that the series did not hold.
-    missing: bool,
+    leveler: Option<Series>,
     /// The block of the stems mixed last: the one after it (before it, read backward) is read
     /// ahead into the store's memory.
     last: Option<i64>,
+    /// The last block of the envelope asked to be read ahead.
+    ahead: Option<i64>,
 }
 
 impl StemsReader {
     /// The reader of `original`, a reader at `rate` (the timeline's) of the media of a clip whose
     /// plan is `plan`, its stems and envelope read from `stores`.
     pub(crate) fn new(original: Reader, plan: Plan, stores: Arc<Stores>, rate: u32) -> Self {
-        let written = stores.written();
+        let stems = opened(&stores, plan.stems.as_ref(), STEMS_CHUNK);
+        let leveler = opened(&stores, plan.leveler.as_ref(), LEVELER_CHUNK);
         StemsReader {
             original,
             plan,
             stores,
             rate,
-            stems: Opened::Unopened,
-            leveler: Opened::Unopened,
-            written,
-            looked: Instant::now(),
-            missing: false,
+            stems,
+            leveler,
             last: None,
+            ahead: None,
         }
     }
 
     /// Reads by `plan` from now on: the series of another plan are opened anew.
     pub(crate) fn set_plan(&mut self, plan: Plan) {
         if plan.stems != self.plan.stems {
-            self.stems = Opened::Unopened;
+            self.stems = opened(&self.stores, plan.stems.as_ref(), STEMS_CHUNK);
             self.last = None;
         }
         if plan.leveler != self.plan.leveler {
-            self.leveler = Opened::Unopened;
+            self.leveler = opened(&self.stores, plan.leveler.as_ref(), LEVELER_CHUNK);
+            self.ahead = None;
         }
         self.plan = plan;
     }
@@ -190,65 +168,47 @@ impl StemsReader {
             return Ok(original);
         }
         let channels = self.original.channels().max(1);
-        self.look_again();
         let mut out = original.clone();
         self.mix_stems(&range, channels, &original, &mut out);
         self.level(&range, channels, &mut out);
         Ok(out)
     }
 
-    /// Where a read missed something and the store wrote since: the series opened again, so that
-    /// what was made meanwhile is found.
-    fn look_again(&mut self) {
-        if !self.missing || self.looked.elapsed() < LOOK_AGAIN {
-            return;
-        }
-        if self.written.has_changed().unwrap_or(false) {
-            self.written.mark_unchanged();
-            self.stems = Opened::Unopened;
-            self.leveler = Opened::Unopened;
-            self.missing = false;
-            self.looked = Instant::now();
-        }
-    }
-
     /// The stems of `range` mixed into `out` from `original` (both `channels` channels
     /// interleaved), block by block, where their blocks are made.
-    fn mix_stems(&mut self, range: &Range<i64>, channels: usize, original: &[f32], out: &mut [f32]) {
+    fn mix_stems(
+        &mut self,
+        range: &Range<i64>,
+        channels: usize,
+        original: &[f32],
+        out: &mut [f32],
+    ) {
         let Some(stems) = self.plan.process.as_ref().map(Process::stems) else {
             return;
         };
-        if matches!(self.plan.mix, Mix::None) {
-            return;
-        }
         let (mix, rate) = (self.plan.mix, self.rate);
-        let Some(series) = self
-            .stems
-            .of(self.plan.stems.as_ref(), &self.stores, STEMS_CHUNK)
-        else {
-            self.missing = true;
+        let Some(series) = &self.stems else {
             return;
         };
         // The samples of the timeline that a block lasts: as long as `BLOCK` at 48 kHz.
         let per_block = BLOCK * i64::from(rate) / i64::from(RATE);
-        let (mut at, mut mixed, mut missing) = (range.start, None, false);
+        if matches!(mix, Mix::None) || per_block <= 0 {
+            return;
+        }
+        // Before the media there is nothing of it to mix: the original is silence there.
+        let (mut at, mut mixed) = (range.start.max(0), None);
         while at < range.end {
             let block = at.div_euclid(per_block);
             let end = ((block + 1) * per_block).min(range.end);
-            match run_of(series, block, (at, end), (stems, channels), rate) {
-                Some(run) => {
-                    let from = offset(at - range.start, channels);
-                    let to = offset(end - range.start, channels).min(out.len());
-                    let parts: Vec<&[f32]> = run.iter().map(Vec::as_slice).collect();
-                    mix.mix(&original[from..to], &parts, &mut out[from..to]);
-                    mixed = Some(block);
-                }
-                None => missing = true,
+            if let Some(run) = run_of(series, block, (at, end), (stems, channels), rate) {
+                let from = offset(at - range.start, channels);
+                let to = offset(end - range.start, channels).min(out.len());
+                let parts: Vec<&[f32]> = run.iter().map(Vec::as_slice).collect();
+                mix.mix(&original[from..to], &parts, &mut out[from..to]);
+                mixed = Some(block);
             }
             at = end;
         }
-        let id = series.id().clone();
-        self.missing |= missing;
         if let Some(block) = mixed.filter(|block| self.last != Some(*block)) {
             // The next block that playback reads, read ahead on the store's own thread.
             let next = match self.last {
@@ -256,7 +216,8 @@ impl StemsReader {
                 _ => block + 1,
             };
             if next >= 0 {
-                self.stores.prefetch(&id, STEMS_CHUNK, ENCODING, vec![next]);
+                self.stores
+                    .prefetch(series.id(), STEMS_CHUNK, ENCODING, vec![next]);
             }
             self.last = Some(block);
         }
@@ -266,31 +227,33 @@ impl StemsReader {
     /// `range`, where it has one.
     fn level(&mut self, range: &Range<i64>, channels: usize, out: &mut [f32]) {
         let rate = i64::from(self.rate);
-        if self.plan.leveler.is_none() || rate == 0 {
-            return;
-        }
-        let Some(series) = self
-            .leveler
-            .of(self.plan.leveler.as_ref(), &self.stores, LEVELER_CHUNK)
-        else {
-            self.missing = true;
+        let Some(series) = &self.leveler else {
             return;
         };
+        if rate == 0 {
+            return;
+        }
         // The blocks of 100 ms that the run lies in, and one more on either side, toward whose
         // centres its first and last frames go.
         let first = (range.start * BLOCKS_A_SECOND).div_euclid(rate) - 1;
         let last = ((range.end - 1) * BLOCKS_A_SECOND).div_euclid(rate) + 1;
         let mut found = false;
-        let mut missing = false;
         let gains: Vec<f32> = (first..=last)
             .map(|block| {
                 let gain = gain_at(series, block);
                 found |= gain.is_some();
-                missing |= gain.is_none() && block >= 0;
                 gain.unwrap_or(0.0)
             })
             .collect();
-        self.missing |= missing;
+        // The envelope ahead of playback, read into the store's memory: again where the run has
+        // come near the end of what was asked, or lies elsewhere (a jump).
+        let asked = self.ahead.unwrap_or(i64::MIN);
+        if last >= 0 && (last + LEVELER_AHEAD / 2 > asked || last + 2 * LEVELER_AHEAD < asked) {
+            let items: Vec<i64> = (last + 1..=last + LEVELER_AHEAD).collect();
+            self.stores
+                .prefetch(series.id(), LEVELER_CHUNK, ENCODING, items);
+            self.ahead = Some(last + LEVELER_AHEAD);
+        }
         if found {
             let along = Along {
                 channels,
@@ -354,7 +317,12 @@ fn run_of(
     let margin = MARGIN / step + 1;
     let first = from.div_euclid(beat) - margin;
     let last = (to - 1).div_euclid(beat) + 1 + margin;
-    let run = gather(series, block, (first * step, last * step), (stems, channels))?;
+    let run = gather(
+        series,
+        block,
+        (first * step, last * step),
+        (stems, channels),
+    )?;
     let start = first * beat;
     let (cut_from, cut_to) = (offset(from - start, channels), offset(to - start, channels));
     let count = u16::try_from(channels).ok()?;

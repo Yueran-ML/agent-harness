@@ -291,8 +291,9 @@ fn a_reader_of_stems_takes_a_new_plan_and_gives_back_the_media_s_reader_alone() 
     );
 }
 
-/// The parts of video AI of an engine of the sample project in `dir`, attached to the hooks
-/// given; and the runtime whose handle they hold.
+/// The parts of video AI of an engine of the sample project in `dir` (those of the tests of the
+/// video jobs, their derived cache in memory), attached to hooks; and the runtime whose handle
+/// they hold.
 fn attached(
     dir: &Path,
 ) -> (
@@ -304,23 +305,9 @@ fn attached(
         .enable_all()
         .build()
         .unwrap();
-    let graphics = crate::gpu::Graphics::new();
-    let luts = crate::grading::LutPlaces::with_library(dir, vec![]);
-    let parts = Arc::new(crate::video_ai::VideoParts {
-        state: Arc::new(tokio::sync::Mutex::new(crate::session::State::for_tests())),
-        pixels: Arc::new(columbina_pixels::Store::in_memory()),
-        ai: Arc::new(columbina_infer::Runtime::new(
-            columbina_infer::Paths::from_env(),
-        )),
-        stores: Arc::new(Stores::in_memory()),
-        jobs: Arc::new(crate::video_ai::jobs::VideoJobs::new()),
-        project: dir.to_path_buf(),
-        runtime: runtime.handle().clone(),
-        permit: crate::background::Permit::new(),
-        playing: Arc::new(|| false),
-        graphics: Arc::clone(&graphics),
-        probe: Arc::new(crate::probe::Probe::new(graphics, luts)),
-    });
+    let jobs = Arc::new(crate::video_ai::jobs::VideoJobs::new());
+    let playing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let parts = crate::video_ai::VideoParts::for_tests(dir, jobs, &runtime, &playing);
     let hooks = crate::video_ai::Hooks::default();
     hooks.attach(&parts);
     (hooks, parts, runtime)

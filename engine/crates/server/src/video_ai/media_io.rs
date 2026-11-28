@@ -658,9 +658,9 @@ impl Codes<'_> {
 }
 
 /// The sound of media for a model: its channels mixed to `channels` and made `rate` as the media
-/// crate decodes it (`columbina_media::AudioDecoder::open(path, Some(AudioFormat { rate,
-/// channels }))`, whose resampler is libav's), counted in media time as the mixer counts it
-/// (`play/mix/reader.rs`, whose reader it is).
+/// crate decodes it (`AudioDecoder::open` of its path with that `AudioFormat`, whose resampler
+/// is libav's), counted in media time as the mixer counts it (`play/mix/reader.rs`, whose reader
+/// it is).
 pub struct Sound {
     reader: SoundReader,
     rate: u32,

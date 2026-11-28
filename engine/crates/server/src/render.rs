@@ -2205,22 +2205,34 @@ impl Drawing {
 
 /// What an export shows at `frame` of the timeline, not yet graded, and the clip of each of its
 /// layers (or the transition, for the colour of a dip), for [`Grading::grade`].
+#[allow(
+    dead_code,
+    reason = "kept with its signature (video spec §10.1) for whoever grades without planes; the \
+              tests call it, and the paths of this engine call `scene_told`"
+)]
 pub(crate) fn scene(
     project: &Project,
     timeline: &columbina_model::Timeline,
     frame: i64,
     sources: &Sources,
 ) -> Result<(Scene, Vec<String>), String> {
-    scene_of(
-        project,
-        timeline,
-        resolve::video_at(timeline, project, frame),
-        sources,
-    )
+    scene_told(project, timeline, frame, sources).map(|told| (told.scene, told.clips))
+}
+
+/// What [`scene`] makes of `frame` of the timeline, told as [`scene_of_told`] tells it: what
+/// each layer shows of media, and whether a picture of it was a stand-in.
+pub(crate) fn scene_told(
+    project: &Project,
+    timeline: &columbina_model::Timeline,
+    frame: i64,
+    sources: &Sources,
+) -> Result<Told, String> {
+    let layers = resolve::video_at(timeline, project, frame);
+    scene_of_told(project, timeline, layers, sources, &|_| None)
 }
 
 /// What a frame of a film shows ([`Shown`]): the scene of its frame of the timeline, as
-/// [`scene`] makes it; and, of a film of another rate whose frame lies between two of the
+/// [`scene_told`] makes it; and, of a film of another rate whose frame lies between two of the
 /// timeline, each layer of media of it shown between the picture that its clip shows at that
 /// frame and the one that it shows at the next, as a clip that is retimed by Frame Blend or by
 /// Optical Flow shows two pictures of its media ([`towards`]): the one path that mixes two
@@ -2231,12 +2243,12 @@ pub(crate) fn scene_shown(
     indexed: &resolve::Indexed<'_>,
     shown: Shown,
     sources: &Sources,
-) -> Result<(Scene, Vec<String>), String> {
+) -> Result<Told, String> {
     let mut layers = indexed.video_at(project, shown.frame);
     if let Some(next) = shown.next {
         towards(&mut layers, &indexed.video_at(project, next.frame), next);
     }
-    scene_of(project, indexed.timeline(), layers, sources)
+    scene_of_told(project, indexed.timeline(), layers, sources, &|_| None)
 }
 
 /// Give each layer of media of `layers`, what a timeline shows at a frame, the picture that

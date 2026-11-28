@@ -192,6 +192,11 @@ fn rife_pads_its_pictures_to_the_multiple_of_its_scale_and_cuts_the_in_between_b
             "rife425_flow_s025.onnx"
         ]
     );
+    // The names that the settings of the series of in-betweens write (§10.2).
+    assert_eq!(
+        [Scale::Full, Scale::Half, Scale::Quarter].map(Scale::name),
+        ["full", "half", "quarter"]
+    );
 }
 
 #[test]

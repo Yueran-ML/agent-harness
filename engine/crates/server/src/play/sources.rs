@@ -15,6 +15,9 @@ struct Input {
     path: PathBuf,
     identity: Identity,
     proxy: bool,
+    /// Whether it is the file that Super Scale made of the media, read in place of its own
+    /// (video spec §10.4).
+    scaled: bool,
     rate: Rate,
     still: bool,
     duration: Time,
@@ -37,6 +40,7 @@ impl Input {
             path: PathBuf::from(path),
             identity: media.identity.clone(),
             proxy,
+            scaled: false,
             rate: video.rate,
             still: video.still,
             duration: media.facts.duration,
@@ -44,6 +48,16 @@ impl Input {
             mirror: video.mirror,
             proxy_version: 0,
         })
+    }
+
+    /// This input of the media's own file, read from the file that Super Scale made of it at
+    /// `path` in its place: the same frames, at the media's rate.
+    fn scaled_from(self, path: &std::path::Path) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            scaled: true,
+            ..self
+        }
     }
 
     fn same_key(&self, other: &Self) -> bool {
@@ -186,6 +200,10 @@ pub struct Read {
     pub provenance: Provenance,
     /// The tier that it was developed at, of a picture of camera raw; none of any other.
     pub raw: Option<RawRead>,
+    /// Whether Super Scale is in force for its media and this is the picture of the media's own
+    /// file, read in place of the file of Super Scale that is not made (video spec §10.4): a
+    /// stand-in, which the seam of models' pictures flags (`video_ai::draw::source`).
+    pub scaled_pending: bool,
 }
 
 /// The input and actual decoded frame of this picture, independent of any later request.
@@ -242,7 +260,9 @@ impl Lease {
             } else {
                 Hardware::Off
             };
-            let mut decoder = if input.proxy {
+            // A proxy and a file of Super Scale are read at the rate of their media, so that
+            // their frames are its frames.
+            let mut decoder = if input.proxy || input.scaled {
                 VideoDecoder::open_at_rate(&input.path, hardware, input.rate)?
             } else {
                 VideoDecoder::open(&input.path, hardware)?
@@ -314,6 +334,7 @@ impl Lease {
                 },
             },
             raw: None,
+            scaled_pending: false,
         })
     }
 }
@@ -455,6 +476,7 @@ impl Sources {
         scrubbing: bool,
         shown: Option<(u32, u32)>,
     ) -> Result<Option<Read>, MediaError> {
+        use crate::video_ai::made::super_scale::{self, Reading};
         let mut short_proxy = None;
         // A proxy of camera raw developed with settings that are no longer in force is not read.
         let proxies = proxies && crate::proxy::current(project, media);
@@ -482,12 +504,36 @@ impl Sources {
         if let Some(read) = self.raw.picture(project, media, clip, tick, shown) {
             return read.map(Some);
         }
+        // Super Scale (video spec §10.4): the file that it made, in place of the media's own,
+        // where it is in force, current and there; with no project, none is in force.
+        let reading = project.map_or(Reading::Original, |project| {
+            super_scale::reading(project, media)
+        });
+        if let Reading::Scaled(path) = &reading {
+            let scaled = Input::of(media, false).map(|input| input.scaled_from(path));
+            if let Some(input) = scaled.filter(|input| !self.lock().failed.contains(input)) {
+                let Some(mut lease) = self.borrow(&input, clip) else {
+                    return Ok(None);
+                };
+                match lease.read(&input, clip, tick, scrubbing) {
+                    Ok(read) => return Ok(Some(read)),
+                    // A frame past the end of the scaled file: the media's own stands in.
+                    Err(MediaError::OutOfRange { .. }) => {}
+                    Err(_) => {
+                        drop(lease);
+                        self.failed_scaled(&input);
+                    }
+                }
+            }
+        }
         let input = Input::of(media, false).ok_or(MediaError::NoVideo)?;
         let Some(mut lease) = self.borrow(&input, clip) else {
             return Ok(None);
         };
-        let read = lease.read(&input, clip, tick, scrubbing)?;
+        let mut read = lease.read(&input, clip, tick, scrubbing)?;
         drop(lease);
+        // Where Super Scale is in force and its file is not read, the media's own stands in.
+        read.scaled_pending = reading != Reading::Original;
         // An ordinary end of video must not mark a proxy broken (audio may be longer).
         // It is truncated only if the original can actually supply the missing frame.
         if let Some(input) = short_proxy {
@@ -520,6 +566,22 @@ impl Sources {
         if repair {
             (self.again)(&input.media, None);
         }
+    }
+
+    /// A file of Super Scale that could not be read: not tried again, its readers closed, until
+    /// another is recorded (another path or identity is another input). Nothing is asked to make
+    /// it again, as of a proxy: the media's own is read in its place, a stand-in.
+    fn failed_scaled(&self, input: &Input) {
+        let mut pool = self.lock();
+        if !pool.failed.contains(input) {
+            pool.failed.push(input.clone());
+        }
+        for slot in &mut pool.slots {
+            if slot.input == *input {
+                slot.retired = true;
+            }
+        }
+        pool.slots.retain(|slot| !slot.retired || slot.busy);
     }
 
     /// A freshly written proxy at the same path is a new input, not a cached failure or an
@@ -924,5 +986,101 @@ pub(super) mod tests {
             .unwrap();
         assert_eq!(read.source, Source::Proxy);
         assert_eq!(sources.lock().failed, []);
+    }
+
+    /// m1 of `Sample::Fhd10` with a Super Scale of 2 of its own, and its file of Super Scale in
+    /// `dir`: a copy of `Sample::Fhd`, of 8 bits, so that what is read of it is told apart from
+    /// the media's own, of 10, recorded as made of it where `current`, else of another source.
+    fn scaled_media(dir: &std::path::Path, current: bool) -> Option<Media> {
+        use crate::video_ai::made::super_scale::{file_name, settings_digest, MODEL, VERSION};
+        use columbina_model::super_scale::{Scaled, SuperScale};
+        let other = crate::test_media::media(Sample::Fhd)?;
+        let mut media = sample_of(Sample::Fhd10)?;
+        let scale = SuperScale::new(2);
+        let settings = settings_digest(&scale, MODEL, VERSION);
+        let path = dir.join(file_name(&media.id, 2, &settings)?);
+        std::fs::copy(&other.path, &path).unwrap();
+        let digest_of_source = if current {
+            media.identity.digest.clone()
+        } else {
+            "f".repeat(64)
+        };
+        media.ai.super_scale = Some(scale);
+        media.ai.scaled = Some(Scaled {
+            path: path.to_string_lossy().into_owned(),
+            width: 3840,
+            height: 2160,
+            codec: "prores".into(),
+            digest_of_source,
+            settings,
+        });
+        Some(media)
+    }
+
+    /// What the sources read of frame `frame` of `media` for c1, of `project` where one is given.
+    fn read_of(sources: &Sources, project: Option<&Project>, media: &Media, frame: i64) -> Read {
+        sources
+            .picture_of(
+                project,
+                media,
+                "c1",
+                ticks(media, frame),
+                false,
+                false,
+                None,
+            )
+            .unwrap()
+            .unwrap()
+    }
+
+    #[test]
+    fn the_file_of_super_scale_is_read_in_place_of_the_media_s_where_it_is_current_and_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(media) = scaled_media(dir.path(), true) else {
+            return;
+        };
+        let project = Project::sample();
+        let sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
+        for frame in [0, 7, 3, 20] {
+            let read = read_of(&sources, Some(&project), &media, frame);
+            // The copy of 8 bits, at the frames and the rate of the media.
+            assert_eq!(read.picture.bits, 8);
+            assert_frame(&read, frame);
+            assert!(!read.scaled_pending);
+            assert_eq!(read.source, Source::Original);
+        }
+        // With no project, none is in force: the media's own, of 10 bits.
+        let own = read_of(&sources, None, &media, 5);
+        assert_eq!(own.picture.bits, 10);
+        assert_frame(&own, 5);
+        assert!(!own.scaled_pending);
+    }
+
+    #[test]
+    fn the_media_s_own_file_stands_in_where_its_super_scale_is_not_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(stale) = scaled_media(dir.path(), false) else {
+            return;
+        };
+        let project = Project::sample();
+        let sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
+        // A file of another source: the media's own, flagged as a stand-in.
+        let read = read_of(&sources, Some(&project), &stale, 4);
+        assert_eq!(read.picture.bits, 10);
+        assert_frame(&read, 4);
+        assert!(read.scaled_pending);
+        // Current, and its file gone: a stand-in too.
+        let current = scaled_media(dir.path(), true).unwrap();
+        let path = current.ai.scaled.as_ref().unwrap().path.clone();
+        std::fs::remove_file(path).unwrap();
+        let gone = read_of(&sources, Some(&project), &current, 6);
+        assert_eq!(gone.picture.bits, 10);
+        assert!(gone.scaled_pending);
+        // No Super Scale in force: the media's own, as it always was.
+        let mut plain = stale.clone();
+        plain.ai.super_scale = None;
+        let read = read_of(&sources, Some(&project), &plain, 6);
+        assert_eq!(read.picture.bits, 10);
+        assert!(!read.scaled_pending);
     }
 }

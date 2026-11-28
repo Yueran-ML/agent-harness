@@ -498,6 +498,8 @@ impl Raws {
                 tier,
                 sizes: Arc::new(facts.sizes.clone()),
             }),
+            // Camera raw has no Super Scale (video spec §3.6).
+            scaled_pending: false,
             picture,
         })
     }

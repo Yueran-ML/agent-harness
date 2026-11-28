@@ -950,14 +950,56 @@ def _picture_clip(timeline: Mapping[str, Any], id: str) -> tuple[dict[str, Any],
     )
 
 
+def _photo_of(project: Mapping[str, Any], id: object) -> dict[str, Any]:
+    """A photo of the project.
+
+    Raises:
+        GradeError: There is no such photo.
+    """
+    for photo in map(_object, _items(project.get("photos"))):
+        if photo.get("id") == id:
+            return photo
+    raise GradeError(f"there is no photo {id}; photo_list lists the photos")
+
+
+def _adjustment_layer(project: Mapping[str, Any], photo: object, layer: object) -> dict[str, Any]:
+    """An adjustment layer of the current version of a photo, whose grade a ``layer`` target is.
+
+    Raises:
+        GradeError: There is no such photo, its current version has no such layer, or the layer
+            is not an adjustment layer.
+    """
+    found = _photo_of(project, photo)
+    versions = _items(found.get("versions"))
+    version = found.get("version", 0)
+    look = (
+        _object(versions[version]) if type(version) is int and 0 <= version < len(versions) else {}
+    )
+    for one in map(_object, _items(look.get("layers"))):
+        if one.get("id") == layer:
+            kind = _object(one.get("content")).get("kind")
+            if kind != "adjust":
+                raise GradeError(
+                    f"layer {layer} of photo {photo} is a {kind} layer, which has no grade: an "
+                    "adjustment layer is graded; photo_layers adds one"
+                )
+            return one
+    raise GradeError(
+        f"photo {photo} has no layer {layer}; photo_layers lists its layers and adds an "
+        "adjustment layer"
+    )
+
+
 def target_of(
     given: str | Mapping[str, Any], project: Mapping[str, Any], timeline: str | None
 ) -> dict[str, Any]:
     """The ``grade`` target of the engine that a tool was given, checked against the project.
 
-    ``given`` is a clip id, or ``{"level", "clip"?, "group"?, "timeline"?}``: ``clip`` (the
-    default level) names its clip, ``pre_clip`` and ``post_clip`` their group, ``timeline`` the
-    grade over the whole timeline. A timeline that is not given is ``timeline``, or the only one.
+    ``given`` is a clip id, or ``{"level", "clip"?, "group"?, "timeline"?, "photo"?,
+    "layer"?}``: ``clip`` (the default level) names its clip, ``pre_clip`` and ``post_clip``
+    their group, ``timeline`` the grade over the whole timeline, ``photo`` the grade of the
+    current version of a photo, and ``layer`` that of an adjustment layer of that version. A
+    timeline that is not given is ``timeline``, or the only one.
 
     Raises:
         GradeError: What it names is not there, or not all of it is given.
@@ -992,15 +1034,40 @@ def target_of(
             raise GradeError("the timeline level names only its timeline")
         on = timeline_of(project, said.get("timeline", timeline))
         return {"level": "timeline", "timeline": on["id"]}
-    raise GradeError(f"level is clip, pre_clip, post_clip or timeline, not {level!r}")
+    if level in ("photo", "layer"):
+        photo, layer = said.get("photo"), said.get("layer")
+        wrong = [key for key in ("clip", "group", "timeline") if key in said]
+        if wrong:
+            raise GradeError(f"the {level} level names no {', '.join(wrong)}: a photo has none")
+        if not isinstance(photo, str):
+            raise GradeError(
+                f'a {level} grade needs its photo: {{"level": "{level}", "photo": "p1"'
+                + (', "layer": "y3"}' if level == "layer" else "}")
+            )
+        if level == "photo":
+            if layer is not None:
+                raise GradeError('layer is for the layer level: {"level": "layer", ...}')
+            return {"level": "photo", "photo": _photo_of(project, photo)["id"]}
+        if not isinstance(layer, str):
+            raise GradeError(
+                'a layer grade needs its layer, an adjustment layer: {"level": "layer", '
+                '"photo": "p1", "layer": "y3"}; photo_layers lists them'
+            )
+        _adjustment_layer(project, photo, layer)
+        return {"level": "layer", "photo": photo, "layer": layer}
+    raise GradeError(f"level is clip, pre_clip, post_clip, timeline, photo or layer, not {level!r}")
 
 
 def grade_at(project: Mapping[str, Any], target: Mapping[str, Any]) -> dict[str, Any]:
     """The grade that a checked target names; the empty grade where none is written.
 
-    That of a photo (schema 6) is the grade of its current version.
+    That of a photo (schema 6) is the grade of its current version, and that of a layer the
+    grade of that adjustment layer of it (``content.grade``).
     """
     level = target["level"]
+    if level == "layer":
+        layer = _adjustment_layer(project, target["photo"], target["layer"])
+        return _object(_object(layer.get("content")).get("grade")) or EMPTY_GRADE
     if level == "photo":
         photos = cast("list[dict[str, Any]]", project.get("photos", []))
         photo = next((one for one in photos if one.get("id") == target["photo"]), None)
@@ -1025,6 +1092,8 @@ def grade_at(project: Mapping[str, Any], target: Mapping[str, Any]) -> dict[str,
 
 def _named(target: Mapping[str, Any]) -> str:
     level = target["level"]
+    if level == "layer":
+        return f"the grade of layer {target['layer']} of photo {target['photo']}"
     if level == "photo":
         return f"the grade of photo {target['photo']}"
     if level == "clip":

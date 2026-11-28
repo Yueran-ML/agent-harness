@@ -143,6 +143,27 @@ const entries = {
   'It is being downloaded already.': ['它已经在下载了。', 'すでにダウンロード中です。'],
   'The engine does not know this model.': ['引擎不认识这个模型。', 'エンジンはこのモデルを認識していません。'],
   'There is no folder for AI on this computer.': ['这台电脑上没有 AI 文件夹。', 'このコンピューターには AI フォルダーがありません。'],
+  // The parts of a person that Select People selects (spec §11 `people`).
+  'Person': ['整个人物', '人物全体'],
+  'Face skin': ['面部皮肤', '顔の肌'],
+  'Body skin': ['身体皮肤', '体の肌'],
+  'Hair': ['头发', '髪'],
+  'Clothes': ['衣服', '衣服'],
+  'Others': ['其他', 'その他'],
+  'Background': ['背景', '背景'],
+  // The AI selections that bind the AI select tool, and AI remove of the selection.
+  'Object by a click': ['点选对象', 'クリックでオブジェクトを選択'],
+  'Sky by a click': ['点选天空', 'クリックで空を選択'],
+  'Remove (AI)': ['移除（AI）', '削除（AI）'],
+  // Super Resolution in the photo menu, and what it says where the result would be too large or the photo is camera raw.
+  'Super Resolution ×2': ['超分辨率 ×2', 'スーパー解像度 ×2'],
+  'Super Resolution ×4': ['超分辨率 ×4', 'スーパー解像度 ×4'],
+  'At most ×2 fits this photo.': ['这张照片最多只能放大到 2 倍。', 'この写真は 2 倍までしか拡大できません。'],
+  'Neither ×2 nor ×4 fits this photo.': ['这张照片放大 2 倍或 4 倍都会超出尺寸上限。', 'この写真は 2 倍にも 4 倍にも拡大できません。'],
+  'Highlights brighter than white are clipped in the enlarged photo.': [
+    '放大后的照片会截去比白色更亮的高光。',
+    '拡大した写真では、白より明るいハイライトがクリップされます。',
+  ],
 } as const;
 
 export type PhotoAiText = keyof typeof entries;

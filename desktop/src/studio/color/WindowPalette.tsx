@@ -39,11 +39,25 @@ export function topologyText(messages: Messages, notice: WindowNotice): string {
   return fill(text[topology.why], { axis: topology.axis.toUpperCase(), points, frames });
 }
 
+/**
+ * What `window.bind` is given (PROTOCOL.md, Circular and Gradient Window controls): the selection of the grade of a timeline, a clip
+ * or a group names its timeline; that of the grade of a photo, of its current version or of an adjustment layer of it, names the
+ * photo and no timeline, and its windows are drawn and edited on the photo while the timeline monitor shows it (`viewer.photo`).
+ */
+export type BoundSelection = Omit<WindowSelection, 'timeline'> & { timeline?: string; photo?: string };
+
+/** The photo whose grade a target is, of its current version or of an adjustment layer of it; null of any other grade. */
+export const photoOf = (target: Target | null): string | null => (target !== null && 'photo' in target ? target.photo : null);
+
 interface Creation { identity: string; object: string; session: number; generation: number; id: string; revision: number | null }
 /** Keeps creation acknowledgment separate from the real ProjectCopy and from the user's current intent. */
-export function useWindows({ bridge = null, session, revision, timeline, target, clip, node, realNode, complete, editing, tool, frame, clock }: {
+export function useWindows({ bridge = null, session, revision, timeline, photo = null, target, clip, node, realNode, complete, editing, tool, frame,
+  clock }: {
   /** The engine, for the window presets of the option menu; none hides them. */
-  bridge?: PresetBridge | null; session: number; revision: number; timeline: string | null; target: Target | null; clip: string | null;
+  bridge?: PresetBridge | null; session: number; revision: number; timeline: string | null;
+  /** The photo that the viewer shows, where the page grades photos: the windows of its grade are bound on it. */
+  photo?: string | null;
+  target: Target | null; clip: string | null;
   node: GradeNode | null; realNode: GradeNode | null; complete: boolean; editing: GradeEditing; tool: ViewerTool;
   frame: number; clock: WindowKeys['clock'];
 }) {
@@ -65,10 +79,10 @@ export function useWindows({ bridge = null, session, revision, timeline, target,
     ? windows.find(each => each.id === choice.id && supported(each) && each.id !== unconfirmed)
     : windows.find(each => each.shape.kind === 'circular' && each.id !== unconfirmed)
       ?? windows.find(each => supported(each) && each.id !== unconfirmed)) ?? null;
-  // A photo's grade has no timeline: its windows are changed by the numbers of the palette alone, as the engine draws no
-  // on-screen controls of them (`photo_not_drawn`), so nothing is bound to the viewer. So too of the grade of an adjustment layer.
-  const photo = target?.level === 'photo' || target?.level === 'layer';
-  const enabled = !!target && (!!timeline || photo) && node?.kind === 'corrector' && node.enabled && !node.locked;
+  // A photo's grade, of its current version or of an adjustment layer of it, has no timeline: its windows are bound on the photo
+  // that the viewer shows, by the photo.
+  const graded = photoOf(target);
+  const enabled = !!target && (!!timeline || graded !== null) && node?.kind === 'corrector' && node.enabled && !node.locked;
   const now = useRef({ identity, object, revision, session, timeline, target, clip, node, realNode, editing, enabled, windows, selected });
   now.current = { identity, object, revision, session, timeline, target, clip, node, realNode, editing, enabled, windows, selected };
 
@@ -130,9 +144,11 @@ export function useWindows({ bridge = null, session, revision, timeline, target,
     setChoice({ identity: now.current.identity, id: answer.selected }); setReported(null);
   }, []);
   const deselected = choice?.identity === identity && choice.deselected === true && unconfirmed === null && windows.some(each => each.enabled);
-  const selection: WindowSelection | null = enabled && !photo && complete && realNode?.id === node?.id && realNode?.kind === 'corrector'
+  // Where the controls are drawn: on the frame of the timeline, or on the photo of the grade where the viewer shows that photo.
+  const shownOn = graded !== null ? (graded === photo ? { photo: graded } : null) : timeline !== null ? { timeline } : null;
+  const selection: BoundSelection | null = enabled && shownOn !== null && complete && realNode?.id === node?.id && realNode?.kind === 'corrector'
     && (deselected || (selected?.enabled && realNode.params.windows?.some(each => each.id === selected.id)))
-    ? { monitor: 'timeline', revision, timeline: timeline!, target: target!, ...(clip ? { clip } : {}), node: node!.id,
+    ? { monitor: 'timeline', revision, ...shownOn, target: target!, ...(clip ? { clip } : {}), node: node!.id,
       selected: selected?.id ?? null, visible: true, outline: true, tool: 'window' } : null;
   const keyFrame = (name: 'size' | 'aspect' | 'pan' | 'tilt' | 'rotate' | 'softness') => {
     // Linear and Polygon softness are per-side or inside/outside numbers, each with its own key title.
@@ -172,10 +188,7 @@ export function WindowPalette({ controls, capturing, busy, status, edit, notice 
   notice?: WindowNotice | null;
   /** How many of the selected Curve's points are Shift-selected in the viewer (RM20 p. 3195). */
   points?: number;
-  /**
-   * Of a photo's grade, what is said in place of the keys and clock of the window: a photo has no frames, and its windows are
-   * changed by these numbers alone, with no on-screen controls.
-   */
+  /** Of a photo's grade, what is said in place of the keys and clock of the window: a photo has no frames, and its grade no keys. */
   photo?: string | null;
 }) {
   const messages = useWords(); const words = messages.label.studio.colorPage.windowControls;

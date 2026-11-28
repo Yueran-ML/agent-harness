@@ -410,11 +410,13 @@ def test_the_tools_of_grades_cost_few_characters_on_every_request() -> None:
     # The six tools of T14 were 15,745 characters, a reference table of the settings within;
     # it is now told by video_grade_info with reference true.
     six = ("info", "set", "node", "copy", "lut", "group")
-    assert sum(sizes[f"video_grade_{name}"] for name in six) < 9000
+    # The targets of a photo and of an adjustment layer (the photo tiers) add 117 characters to
+    # each of the seven tools that tell a target: the bounds below were 9000, 14300 and 1800.
+    assert sum(sizes[f"video_grade_{name}"] for name in six) < 9750
     # Ten tools were under 13,000; the eleventh, video_grade_keys of phase 4, is under 1,300.
     assert sizes["video_grade_keys"] < 1300
-    assert sum(sizes.values()) < 14300
-    assert max(sizes.values()) < 1800
+    assert sum(sizes.values()) < 15150
+    assert max(sizes.values()) < 1950
 
 
 def test_preserving_nodes_is_told_to_leave_out_the_first_nodes_of_the_copied_grade() -> None:

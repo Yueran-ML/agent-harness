@@ -133,7 +133,7 @@ pub struct JobOutcome {
 }
 
 /// Why a job could not be done: the reason of `photo.job.finished` (`model`, `too_large`,
-/// `not_yet`, `cancelled`, …), what to say of it, and what it found (`{"model": id}`).
+/// `cancelled`, …), what to say of it, and what it found (`{"model": id}`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct JobFailure {
     pub reason: &'static str,
@@ -150,12 +150,6 @@ impl JobFailure {
             message: message.into(),
             result: None,
         }
-    }
-
-    /// The failure of a kind of job that is not built yet (`not_yet`).
-    #[must_use]
-    pub fn not_yet(kind: &str) -> JobFailure {
-        JobFailure::new("not_yet", format!("the job {kind} is not built yet"))
     }
 }
 

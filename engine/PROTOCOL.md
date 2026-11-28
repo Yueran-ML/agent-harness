@@ -363,7 +363,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `photo.layer_thumbnails` | `{"photo": "p1", "height"?: 64, "layers"?: ["y20", ...]}` | `{"photo", "version", "layers": [{"layer", "width", "height", "png": "<base64>", "mask"?: "<base64>"}, ...]}`: small pictures of the layers of the current version, and of their masks (see Layers of photos) |
 | `photo.look` | `{"photo": "p1", "area"?: {"x", "y", "width", "height"}, "scale"?: 1, "bits"?: 16 \| 8, "version"?: n}` | `{"photo", "version", "width", "height", "area", "scale", "bits", "png": "<base64>", "stats": {"min", "mean", "max", "clipped": {"shadows", "highlights"}}}`: a part of the photo as it is shown, for the agent (see The agent's look at photos) |
 | `photos.list` | none, or `{"album"?: "l1" \| null, "offset"?: 0, "limit"?: 100}` | `{"albums": [{"id", "name", "parent"?, "photos"}, ...], "photos": [{"id", "media", "file", "width", "height", "rating", "flag", "label", "version", "versions", "layers", "edited", "selection"}, ...], "total", "offset"}`: the photos of the project in pages, for the agent (see The agent's look at photos) |
-| `ai.models` | none, or `{}` | `{"runtime": {"available", "device", "wanted", "loaded", "cpu", "gpu", "problem"?, "memory"}, "runtimes": [...], "models": [...]}`: the runtime of inference and the models, each with its state (see Inference) |
+| `ai.models` | none, or `{}` | `{"runtime": {"available", "device", "wanted", "loaded", "cpu", "gpu", "adapter"?, "problem"?, "memory"}, "runtimes": [...], "models": [...]}`: the runtime of inference and the models, each with its state, and by device where its files name devices (see Inference) |
 | `ai.configure` | `{"device": "cpu" \| "gpu"}` | `{"device", "restart": true \| false}`: the device wanted, which takes the next start where another is loaded |
 | `ai.import` | `{"model": "migan", "path": "<file>"}` (the main process only) | `{"state"}`: a model's files taken in by hand from where the system's dialog chose |
 | `ai.remove` | `{"model": "migan"}` | `{"state"}`: a model's files deleted, its sessions let go |
@@ -1182,11 +1182,67 @@ of schema 5 that has one is refused, as one with `photos` is.
   Gain is −96…24 dB; pan is −1…1.
   Fades count timeline frames from the respective ends. A fade and transition at the same end
   are refused; clear the fade explicitly to replace it with a transition.
-- A transition is `{id,kind,left,right,length,align}`. Kind is `dissolve|dip_black|dip_white`
+- A transition is `{id,kind,left,right,length,align}`. Kind is `dissolve|dip_black|dip_white|smooth_cut`
   on video or `crossfade` on audio; alignment is `start|center|end`. Its clips must be adjacent
   on one track, have enough source handles and enough length beside their other transitions.
+  A Smooth Cut (`smooth_cut`, see Speed Warp and Smooth Cut) may have `smooth: {mode, speed_warp}`
+  as well, its settings (`mode` `faster` or `better`): written only where it is set, and read as
+  Better by Speed Warp where it is not; a transition of another kind has none (`out_of_range`
+  `smooth`).
 - A subtitle cue is `{id,start,length,text}`, with a nonnegative start and positive length;
   its text is not empty and at most 1000 characters. Cues cannot overlap on the same track. `language` is a short BCP 47 tag or an empty string.
+  A cue made from a transcript has `words: [{from, to, at, length}, ...]` as well, written only
+  where it has some: of each word the characters `from` to `to` of its text (Unicode scalar
+  values, `to` not in it), said from frame `at` after the cue's first for `length` frames; in
+  order, none over another, `at` 0 or more and `at + length` within the cue (`out_of_range`
+  `words`). A change of its start, its length or its text that does not give its words takes them
+  away (`set_cue`, and the edits that cut, split or move subtitles).
+
+The AI features of video (see Video AI) add fields to media, clips, tracks, correctors, strips and
+the project, each written only where it is set, so that a project that uses none of them is
+written as it was before them, to the byte:
+
+- Media may have `ai`, what it holds of them, the object left out where it holds nothing:
+  `transcript: {digest, language, engine, of, speakers?}` (its transcript, an analysis of the
+  pixel store; `of` the identity digest of the media it was made of, a transcript of another file
+  being stale), `people: [ids]` (the named people of the project seen in it, in the order of the
+  project's list, each once), `sound: {category, labels?, model}` (its class: `dialogue`,
+  `effect`, `music`, `silence` or `uncategorized`, up to 5 labels, `model` `yamnet/1`, `level/1` or
+  `manual`), `beats: {digest, bpm, meter, model}` (an analysis of its beats; `bpm` 20 to 300,
+  `meter` 3, 4 or 0), `super_scale: {factor, enhanced?, sharpness, noise}` (see Super Scale and
+  UltraNR) and `scaled: {path, width, height, codec, digest_of_source, settings}`, the file that
+  Super Scale made of it, which the engine records as it records a proxy. A digest is 64
+  lowercase hexadecimal digits (`out_of_range` `transcript`, `beats`); a person that the project
+  has not is `missing` `person`, one not named or named twice `out_of_range` `people`; a class out
+  of its bounds `sound_class`; Super Scale is refused for a still, for media of sound alone and for
+  camera raw (`out_of_range` `super_scale`), and a `scaled` whose path is not a file that Super
+  Scale makes (`out_of_range` `scaled`).
+- A clip may have `ai`: `motion: {estimation?, range?}` (its Motion Estimation and Motion Range,
+  each left out to follow the project; of a clip of a track of picture only, `out_of_range`
+  `motion`) and `sound` (its sound by models, see Stems).
+- The project may have `ai`: `speakers: [{id, name?}]`, `voices` (the digest of their voice
+  prints), `people: [{id, name?, role?}]`, `faces` (the digest of the face library),
+  `smart_bins: [{id, name, all?, rules}]`, `subtitles` (Subtitles and Transcription, written only
+  where they are not the defaults), `speaker_detection: true`, `auto_bins: {people?, sound?}`,
+  `frame_interpolation: {motion?, range?}` (left out where Standard Faster and Medium) and
+  `output_super_scale` (Output Scaling's Super Scale). The ids of speakers, people and smart bins
+  are unique among their kind (`taken` `speaker`, `person`, `smart_bin`), of 1 to 64 characters,
+  and none starts with `$` (`dollar`); a person whom media names is not taken away, and keeps a
+  name (`in_use` `person`); smart bins out of their bounds are `out_of_range` `smart_bin`.
+- A track of subtitles may have `caption_style`, the style that its subtitles are drawn and burned
+  in with (see Animated subtitles), written after `cues`; a track of sound may have `category`, its
+  Track Category (`dialogue`, `music`, `effects` or `other`, see Audio Assistant and Music Editor),
+  written after `lanes`. Each is written only where it is set, and is refused on a track of another
+  kind as a field of another kind is.
+- A corrector of a clip's grade may have `motion` (Motion Effects: UltraNR, see Super Scale and
+  UltraNR), `magic_mask` (see Magic Mask) and `effect` (its one effect, see Planes of grades), each
+  written only where it is set, after `windows`; those of the grade of a timeline or of a group
+  hold none (`out_of_range` `clip_only`), nor those of photos (`out_of_range` `photo`).
+- The strip of a track of sound may have `sound_ai`, its sound by models (Track FX, see Stems),
+  written only where it is set, after `track_fx`; the strip of a bus has none (`out_of_range`
+  `sound_ai`).
+- A composition may hold nodes of the kinds `magic_mask`, `depth_map`, `relight` and
+  `object_removal`, with the inputs `normals`, `clean_plate` and `matte` (see Fusion's AI nodes).
 
 Integers written into the project and edit frame/tick inputs stay within ±(2^53−1), so clients
 using JavaScript preserve them exactly. See `crates/model/src/project.rs` for the complete
@@ -4378,7 +4434,8 @@ whether it has a selection. Neither changes the project.
 
 ## Inference
 
-The selections, the removal and Super Resolution by AI, and the analysis of faces and people run
+The selections, the removal and Super Resolution by AI, the analysis of faces and people, and the
+AI features of video (see Video AI) run
 models with ONNX Runtime in the engine (`crates/infer`), loaded as a library when it is first
 wanted: the runtime of the processor that the app ships (`onnxruntime/onnxruntime.dll` beside
 the engine), or that of DirectML for the graphics card, which is downloaded when it is asked for.
@@ -4394,9 +4451,9 @@ downloaded (its state is `unpinned`), only imported.
 
 ```
 ai.models {} → {"runtime": {"available", "device", "wanted", "loaded": {"version", "device"} | null, "cpu": {"path", "version"} | null,
-                "gpu": {"installed", "version"}, "problem"?, "memory": {"models", "card"?: {"used", "budget"}}},
+                "gpu": {"installed", "version"}, "adapter"?, "problem"?, "memory": {"models", "gpu_models", "card"?: {"used", "budget"}}},
                 "runtimes": [entry + {"state", "files": [{..., "path", "part", "state"}]}],
-                "models": [entry + {"state": "missing" | "installed" | "imported" | "corrupt" | "unpinned" | "partial", "loaded", "files": [...]}]}
+                "models": [entry + {"state": "missing" | "installed" | "imported" | "corrupt" | "unpinned" | "partial", "by_device"?: {"cpu", "gpu"}, "loaded", "files": [...]}]}
 ai.configure {"device": "cpu" | "gpu"} → {"device", "restart"}
 ai.import {"model", "path"} → {"state"}        (the main process only: the path chosen in the system's dialog)
 ai.remove {"model"} → {"state"}                 (its files deleted, its sessions let go)
@@ -4410,6 +4467,51 @@ folder of AI, the only place where the main process writes. An entry of the regi
 `source`, `memory` (what it takes when it is loaded) and `files` (each with its `name`, `size`,
 `sha256`, `urls` and `role`, the licence files `"role": "licence"`); a model imported without its
 licence files is told `licence_missing`, and not refused.
+
+An entry may also say `vram`, what its sessions take of the memory of the graphics card where they
+are made there (bytes, an estimate; `memory` stays the estimate in the computer's memory), and
+`devices`, where its sessions may run: `cpu` or `gpu` alone, or either where it is left out
+(`any`). A file may say the `device` that it is for, `cpu` or `gpu`, where a graph has a file for
+each (an int8 one for the processor, an fp16 one for the card, every fp16 one with inputs and
+outputs of 32-bit floats); its `graph`, the graph that it is (`encoder`, `decoder`), which the files
+of one graph share; `with`, the names of the files of the entry that go with it (the external data
+of a graph, `model.onnx_data`), kept in its folder, checked before it loads and fetched with it;
+and the `cache` of a decoder that is run step by step,
+`{layers, entries: [{past, present, shape, axis, fixed?}]}` (the inputs and outputs of its
+key-value cache, `{layer}` in their names running over the layers, `fixed` for one given at the
+first step and kept). Beside `licence`, the roles `data`, `vocabulary` and `config` are of files that
+are read and never run, each required. The inputs and outputs of a graph may be `i32` and `bool`
+beside `f32`, `u8` and `i64`, and name, in `dims`, each dimension that a session may fix (`batch`,
+`frames`; `""` for a fixed one). A `with` names a file of its entry, two files of one graph are not
+for one device, and only a file that runs has a `cache`. The `purpose` of an entry of the video
+features names the kinds of video jobs that run it, each written `video:` and the kind
+(`video:transcribe`), or `video:intellitrack` of the tracker of IntelliTrack, so that none meets
+a purpose of the jobs on photos.
+
+**The device of a model.** The sessions of a model run on the graphics card where the library
+loaded is DirectML's (before one is loaded, the one wanted), the entry lets them (`devices`), its
+files for the card are there, and the card's memory let its last session on; else on the
+processor. DirectML runs on the adapter that the system prefers for high performance, and the
+memory read is that adapter's, so that the models of photos and of video and what is told of the
+card are of one card: `runtime.adapter` is its description. Before a session is made on the card,
+its `vram` (512 MiB where none is said) and 512 MiB more must be free of what the system lets this
+engine use; else the sessions of other models on the card that are not running are let go, those
+used least lately first, until it fits; where it still does not, the session is made on the
+processor, and `problem` is `vram` ("the graphics card's memory is full: <model> runs on the
+processor"). Sessions not used for 5 minutes are let go. `memory.gpu_models` is the `vram` of the
+sessions on the card.
+
+**The state of an entry by device.** An entry whose files name devices is judged for one device:
+by its files that run of that device and of none, and by every `data`, `vocabulary` and `config`
+file, never by the files of the other device, which may never be fetched. Its `state` is that of
+the device in force (the library loaded, else the one wanted), and `by_device` tells the state of
+each, `{"cpu", "gpu"}`, of such an entry only; a download of one device needs only its files to
+be pinned.
+
+**The memo of hashes.** The SHA-256 of each file checked is remembered across starts in
+`hashes.json` of the folder of AI (`{"<path>": {"size", "modified_us", "sha256"}}`, written whole,
+atomically), so that a start does not hash gigabytes again: a file whose size or time of change is
+not what it was is hashed again.
 
 **What `ai.models` tells.** It loads nothing: of the processor's library it reads the version
 alone, without keeping it loaded, and it checks each file that is there by its SHA-256, again only
@@ -4432,7 +4534,8 @@ DirectML runtime are there and checked. `problem` says why models do not run as 
 `no_runtime` (there is no library of the processor), `old_runtime` (it is older than 1.24),
 `runtime_failed` (it did not load), `gpu_missing` and `gpu_failed` (the graphics card is wanted,
 but its runtime is not installed, or it or DirectML failed: models run on the processor),
-`restart` (another device than the one wanted is loaded); `detail` says it in words, with the
+`restart` (another device than the one wanted is loaded), `vram` (the card's memory is full, and a
+model runs on the processor; see The device of a model above); `detail` says it in words, with the
 paths and versions concerned. `memory.models` is what the models loaded are estimated to take,
 `memory.card` what this engine uses of the memory of the graphics card and what the system lets
 it use, where the system tells it.
@@ -4444,7 +4547,9 @@ of its name, the case of its letters aside, or, where the entry has one file tha
 file; it is copied into the entry's folder through its part and checked against the SHA-256 that
 the registry pins, or, where none is pinned, its SHA-256 is recorded in `imported.json` of the
 entry's folder. A file taken in without the entry's licence files is taken in all the same, and its
-answer says `"licence_missing": true`. `ai.remove` lets go of the sessions of a model and deletes
+answer says `"licence_missing": true`. The files that the file chosen names in `with` are taken in
+with it, from beside it (the same folder, the same names), or it is refused (`with_missing`).
+`ai.remove` lets go of the sessions of a model and deletes
 its files, their parts and its `imported.json`, and its folder where that is then empty.
 `ai.verify` checks the files of an entry again as they are now; a file that is not right is left as
 it is, told `corrupt`, for the desktop to show and remove. Each change is told to every client as
@@ -4456,6 +4561,7 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32602` `relative` (`path`) | `ai.import` of a path that is not absolute |
 | `-32602` `not_a_file` (`path`) | `ai.import` of what is not a file |
 | `-32602` `file_name` (`model`, `path`) | `ai.import` of a file named as none of the entry's, where the entry has more than one file that runs |
+| `-32602` `with_missing` (`model`, `path`) | `ai.import` of a file whose `with` names a file that is not beside it |
 | `-32001` `desktop` | `ai.import` of a client that is not the desktop, whose main process calls it with the file chosen in the dialog of the system |
 | `-32001` `sha256` (`model`) | `ai.import` of a file of another SHA-256 than the one pinned: it is deleted, and nothing is kept |
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
@@ -5793,10 +5899,10 @@ An operation is an object that names itself in `op` (unknown fields are refused,
 | `set_media` | `id`, `name?`, `bin?`, `mark_in?`, `mark_out?`, `still?`, `width?`, `height?`, `rotation?`, `mirror?` |
 | `add_transition` | `timeline`, `track`, `transition` |
 | `remove_transition` | `timeline`, `id` |
-| `set_transition` | `timeline`, `id`, `kind?`, `length?`, `align?`, `fade_in_level_db?`, `fade_out_level_db?` |
-| `add_cue` | `timeline`, `track`, `cue` |
+| `set_transition` | `timeline`, `id`, `kind?`, `length?`, `align?`, `fade_in_level_db?`, `fade_out_level_db?`, `smooth?` (the settings of a Smooth Cut, `{"mode": "faster" \| "better", "speed_warp": bool}`, of a transition of the kind `smooth_cut` only; or `null` to take them away, as Better by Speed Warp; see Speed Warp and Smooth Cut) |
+| `add_cue` | `timeline`, `track`, `cue` (with its `words` where it has some: see Animated subtitles) |
 | `remove_cue` | `timeline`, `id` |
-| `set_cue` | `timeline`, `id`, `start?`, `length?`, `text?` |
+| `set_cue` | `timeline`, `id`, `start?`, `length?`, `text?`, `words?` (its words whole, `[]` for none). A `start`, `length` or `text` given without `words` takes the cue's words away, and its inverse gives them back; so the edits that cut, shorten or move subtitles leave no word outside its subtitle |
 
 A timeline shows at most one subtitle track. `set_track` with `enabled: true` on a subtitle
 track while another subtitle track of its timeline is enabled is refused as `subtitle_shown`
@@ -5840,7 +5946,7 @@ changes nothing.
 Basic operations can change locked tracks, as undo/redo must. Interactive clients should send
 edits for clip manipulation; those implement locks, links, clamping and ripple rules.
 
-A thing added with an empty `id` is given one by the engine (`m`/`t`/`c`/`b`/`x`/`q`/`g`, and `n` for a node, `k` for a group, `p` for a photo and `l` for an album, + a number from
+A thing added with an empty `id` is given one by the engine (`m`/`t`/`c`/`b`/`x`/`q`/`g`, and `n` for a node, `k` for a group, `p` for a photo, `l` for an album and `f` for a smart bin, + a number from
 `next_id`, never reused; tracks `V<n>`/`A<n>`/`S<n>` within their timeline). An id that starts with `$` is never
 kept (see names below). The rules are in `crates/model/src/ops.rs`.
 
@@ -6005,7 +6111,7 @@ id targets that track. Both picture and sound placed together get a new link gro
 | `slide` | `clip`, `delta`, `linked?` | Move the clip while adjusting neighbors, keeping its source and length. A final clip may slide and change total duration. |
 | `add_transition` | `left`, `right`, `length`, `kind?`, `align?`, `linked?` | Default dissolve on video or crossfade on audio, centered; with `linked`, a transition of picture brings the crossfade of its linked sound (see Edits of sound). |
 | `remove_transition` | `id` | Remove the transition. |
-| `set_transition` | `id`, `kind?`, `length?`, `align?`, `fade_in_level_db?`, `fade_out_level_db?` | Change given transition settings; the levels of a crossfade as the operation sets them. |
+| `set_transition` | `id`, `kind?`, `length?`, `align?`, `fade_in_level_db?`, `fade_out_level_db?`, `smooth?` | Change given transition settings; the levels of a crossfade and the settings of a Smooth Cut (or `null`) as the operation sets them. |
 | `set_speed` | `clip`, `speed`, `reverse?`, `ripple?`, `linked?` | Preserve source span; optional ripple uses the linked group's change in maximum end, including J/L cuts. |
 | `add_speed_point` | `clip`, `at`, `linked?` | Add Speed Point of the Retime Controls: a speed point at frame `at` of the clip. The segment there becomes two of its speed, and no picture moves; no operation is done where a speed point is there already (see below). |
 | `set_segment_speed` | `clip`, `at`, `speed`, `ripple?`, `linked?` | Change Speed of one segment: the segment that frame `at` is in plays at `speed` (`{num, den}`, from 1/100 to 100, taken as it is given) the way that it went and shows what it showed, so it and the clip last more frames or fewer (rounded down, one at least). `ripple` as for `set_speed`, false by default (see below). |
@@ -6015,9 +6121,9 @@ id targets that track. Both picture and sound placed together get a new link gro
 | `reset_speed` | `clip`, `ripple?`, `linked?` | Reset to 100%: the clip plays at the speed of its source, forward, with no speed points, and lasts as many frames as show once what it showed. `ripple` as for `set_speed`, false by default (see below). |
 | `set_speed_points` | `clip`, `retime`, `keep?: start\|end`, `linked?` | The speed points of the clip set whole (`retime` as `set_retime` takes it), the clip lasting as long as it did: a drag of a speed point, or of a control point of the Retime Frame curve, sends it at each move. The end `keep` of the path, where it begins by default, stays at the tick of the media that it is at (see below). |
 | `add_cue` | `track`, `start`, `length`, `text` | Add one subtitle. |
-| `set_cue` | `id`, `start?`, `length?`, `text?` | Change given subtitle settings. |
+| `set_cue` | `id`, `start?`, `length?`, `text?`, `words?` | Change given subtitle settings, and its words whole; a start, length or text given without words takes them away, as the operation does. |
 | `remove_cue` | `id` | Remove one subtitle. |
-| `cues_from` | `track`, `items:[{start,length,text},...]` | Replace all subtitles on that track. |
+| `cues_from` | `track`, `items:[{start,length,text,words?},...]` | Replace all subtitles on that track, each with its words where it has some. |
 | `add_track` | `kind`, `index?`, `name?`, `language?` | Add an empty track; index is among tracks of its kind; name is its display label. A subtitle track is added disabled (hidden) while another subtitle track of the timeline is enabled, and enabled otherwise. |
 | `remove_track` | `track` | Remove the track and its contents, all restored by undo; a track of sound leaves the groups of tracks that it is in, in the same transaction (a sidechain or a Ducker that it drives still refuses it as `in_use`). |
 

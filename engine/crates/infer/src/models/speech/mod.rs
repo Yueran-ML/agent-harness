@@ -55,38 +55,60 @@ pub(crate) struct Piece {
     pub(crate) cjk: bool,
 }
 
+/// What the last piece of [`pieces`] is to the next character that is neither white space nor
+/// CJK.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Open {
+    /// Nothing goes on it: it is a CJK character, white space came after it, or there is none.
+    Closed,
+    /// A run of other characters: every such character goes on it.
+    Run,
+    /// Marks written right after a CJK character (`。`, `」`): marks go on it, and a letter or a
+    /// digit begins a run of its own.
+    Marks,
+}
+
 /// The pieces of `text`, in order: each CJK character alone, each run of other characters that
-/// are not white space together (a run ends at white space and at a CJK character).
+/// are not white space together (a run ends at white space and at a CJK character); marks written
+/// right after a CJK character (neither letters nor digits) are a piece of their own, so that
+/// `好吧。Rock` is `好`, `吧`, `。` and `Rock`.
 pub(crate) fn pieces(text: &str) -> Vec<Piece> {
     let mut found: Vec<Piece> = Vec::new();
     let mut spaced = false;
-    // Whether the last piece is a run that the next character that is not CJK goes on.
-    let mut open = false;
+    let mut open = Open::Closed;
     for character in text.chars() {
         if character.is_whitespace() {
             spaced = true;
-            open = false;
-        } else if is_cjk(character) {
-            found.push(Piece {
-                text: character.to_string(),
-                spaced,
-                cjk: true,
-            });
-            spaced = false;
-            open = false;
-        } else if open {
+            open = Open::Closed;
+            continue;
+        }
+        let cjk = is_cjk(character);
+        let mark = !cjk && !character.is_alphanumeric();
+        let goes_on = match open {
+            Open::Run => !cjk,
+            Open::Marks => mark,
+            Open::Closed => false,
+        };
+        if goes_on {
             if let Some(last) = found.last_mut() {
                 last.text.push(character);
             }
-        } else {
-            found.push(Piece {
-                text: character.to_string(),
-                spaced,
-                cjk: false,
-            });
-            spaced = false;
-            open = true;
+            continue;
         }
+        let after_cjk = !spaced && found.last().is_some_and(|last| last.cjk);
+        open = if cjk {
+            Open::Closed
+        } else if mark && after_cjk {
+            Open::Marks
+        } else {
+            Open::Run
+        };
+        found.push(Piece {
+            text: character.to_string(),
+            spaced,
+            cjk,
+        });
+        spaced = false;
     }
     found
 }
@@ -164,6 +186,18 @@ pub(crate) fn mel_columns(mel: &[f32], frames: usize, what: &str) -> Result<usiz
         )));
     }
     Ok(columns)
+}
+
+/// The first `frames` columns of each of the [`MELS`] rows of a mel laid out `[MELS][columns]`
+/// (`columns` at least `frames`, as [`mel_columns`] finds them): `[MELS][frames]`.
+pub(crate) fn mel_cut(mel: &[f32], columns: usize, frames: usize) -> Vec<f32> {
+    if columns == frames {
+        return mel.to_vec();
+    }
+    mel.chunks(columns.max(1))
+        .take(MELS)
+        .flat_map(|row| row[..frames.min(row.len())].iter().copied())
+        .collect()
 }
 
 #[cfg(test)]

@@ -553,7 +553,9 @@ fn chosen(scores: &[f32], temperature: f32, random: &mut Random) -> usize {
 fn log_probability(scores: &[f32], index: usize) -> f32 {
     let top = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let total: f32 = scores.iter().map(|&score| (score - top).exp()).sum();
-    scores.get(index).map_or(f32::NEG_INFINITY, |&score| score - top - total.ln())
+    scores
+        .get(index)
+        .map_or(f32::NEG_INFINITY, |&score| score - top - total.ln())
 }
 
 /// The probability of the text token `token` in the softmax of a row's logits of text (below the
@@ -677,13 +679,10 @@ fn head_weights(attention: &[f32], head: usize, rows: usize, positions: usize) -
     for row in &all[head * rows..(head + 1) * rows] {
         let kept = &row[..positions];
         let total: f32 = kept.iter().sum();
-        weights.extend(kept.iter().map(|&weight| {
-            if total > 0.0 {
-                weight / total
-            } else {
-                0.0
-            }
-        }));
+        weights.extend(
+            kept.iter()
+                .map(|&weight| if total > 0.0 { weight / total } else { 0.0 }),
+        );
     }
     weights
 }
@@ -868,7 +867,12 @@ impl Word {
 
 /// The words of the tokens of `text`, timed by `jumps` (one more than the tokens) and weighed by
 /// the tokens' `probabilities`.
-fn words(text: &[u32], jumps: &[f32], probabilities: &[f32], vocabulary: &Vocabulary) -> Vec<Timed> {
+fn words(
+    text: &[u32],
+    jumps: &[f32],
+    probabilities: &[f32],
+    vocabulary: &Vocabulary,
+) -> Vec<Timed> {
     let mut made: Vec<Word> = Vec::new();
     for (written, tokens) in subwords(text, vocabulary) {
         let (start, end) = (jumps[tokens.start], jumps[tokens.end]);

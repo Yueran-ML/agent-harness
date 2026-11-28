@@ -9529,7 +9529,8 @@ real ids. For example:
   Grades), the nodes of a composition (see Compositions), photos (each of `add_photos`),
   albums (`add_album`, see Photos) and the layers of a photo (`add_layer`, named by the `layer`
   of `remove_layer`, `set_layer`, `move_layer`, a `layer` target of a grade and
-  `set_photo_basic`; see Layers of photos), including those
+  `set_photo_basic`; see Layers of photos) and smart bins (`add_smart_bin`, named by
+  `set_smart_bin` and `remove_smart_bin`; see Operations of video AI), including those
   inside an added timeline or track. A name can be referenced only by a **later input entry**,
   not elsewhere inside the same added object.
 - A clip's `link` (including `set_clip.link`) may declare a new `$group` on its first use. Later

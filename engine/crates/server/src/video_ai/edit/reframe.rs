@@ -1565,11 +1565,15 @@ fn runs_of(places: &[Option<(usize, i64)>]) -> Vec<(usize, usize, usize)> {
         let Some((clip, _)) = place else {
             continue;
         };
-        match runs.last_mut() {
-            Some((last, first, count)) if *last == *clip && *first + *count == block => {
-                *count += 1;
+        let goes_on = runs
+            .last()
+            .is_some_and(|&(last, first, count)| last == *clip && first + count == block);
+        if goes_on {
+            if let Some(run) = runs.last_mut() {
+                run.2 += 1;
             }
-            _ => runs.push((*clip, block, 1)),
+        } else {
+            runs.push((*clip, block, 1));
         }
     }
     runs
@@ -1989,16 +1993,17 @@ fn pieces_of(segments: &[Segment], table: &[usize], clip: &Clip, rate: Rate) -> 
         let frame = clip
             .start
             .saturating_add(frames_of_blocks(segment.from, rate));
-        let Some(last) = pieces.last_mut() else {
+        if pieces.is_empty() {
             pieces.push((clip.start, angle));
             continue;
-        };
+        }
         if frame >= clip.end() {
             continue;
         }
-        if last.0 == frame {
-            last.1 = angle;
-        } else if last.1 != angle {
+        let last = pieces.len() - 1;
+        if pieces[last].0 == frame {
+            pieces[last].1 = angle;
+        } else if pieces[last].1 != angle {
             pieces.push((frame, angle));
         }
     }
@@ -2139,11 +2144,8 @@ pub fn run_smart_switch(
     let cancel = context.cancel.clone();
     let faces = run_of(&ai, FACES, &cancel);
     let mesh = run_of(&ai, MESH, &cancel);
-    let looks: Option<(Run<'_>, Run<'_>)> = if settings.fast {
-        None
-    } else {
-        Some((&faces, &mesh))
-    };
+    let (faces_run, mesh_run): (Run<'_>, Run<'_>) = (&faces, &mesh);
+    let looks = (!settings.fast).then_some((faces_run, mesh_run));
     let mut job = Job { context };
     let measured = measured_of(&mut job, &project, &tracks, &blocks, looks)?;
     let speakers = speakers_of(&pixels, &project, &tracks, &blocks);
@@ -2415,15 +2417,16 @@ mod tests {
 
     #[test]
     fn auto_finds_things_by_dfine_else_by_the_pose_else_the_salient_part_and_faces_beside() {
-        let all = detectors_of(&|_| true, runs()).expect("detectors");
+        let all = detectors_of(&|_: &str| true, runs()).expect("detectors");
         assert!(matches!(all.things, Things::Objects(_)));
         assert!(all.faces.is_some());
-        let pose = detectors_of(&|model| model == "pose_full", runs()).expect("detectors");
+        let pose = detectors_of(&|model: &str| model == "pose_full", runs()).expect("detectors");
         assert!(matches!(pose.things, Things::People { .. }));
         assert!(pose.faces.is_none());
-        let salient = detectors_of(&|model| model == "birefnet_lite", runs()).expect("detectors");
+        let salient =
+            detectors_of(&|model: &str| model == "birefnet_lite", runs()).expect("detectors");
         assert!(matches!(salient.things, Things::Salient(_)));
-        let none = detectors_of(&|model| model == "blazeface_full", runs()).map(|_| ());
+        let none = detectors_of(&|model: &str| model == "blazeface_full", runs()).map(|_| ());
         assert_eq!(
             none,
             Err(JobFailure {

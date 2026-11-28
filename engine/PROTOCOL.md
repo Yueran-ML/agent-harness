@@ -6061,25 +6061,110 @@ its job asked as the engine's own); an export waits for its job.
 
 ### Dialogue Leveler and Dialogue Matcher
 
-The Dialogue Leveler (`dialogue_leveler`, see Stems): the job `leveler` (`{media, settings, rate}`)
-makes the envelope of its gain (the series `leveler`, a block of 100 ms): the momentary loudness of
-the speech (found by Silero VAD) brought toward its median, smoothed (attack 100 ms, release
-600 ms) and held to ±12 dB, by the share of its preset (Allow Wider Dynamics a half, More Lift
-three quarters upward, Lift Soft Whispery all of it upward and 3 dB more, Optimize Moderate three
-fifths); Reduce Loud lets it cut and Lift Soft lets it raise; Background Reduction lowers what is
-not speech by 6 dB; the Output Gain is added.
+The Dialogue Leveler (`dialogue_leveler` of a clip's or a track's sound by models, see Stems) is an
+envelope of gains that the job `leveler` makes of a clip's media, applied after the mix of its
+stems. `leveler {media, settings?, rate?}` (`settings` a Dialogue Leveler, a new one's where it is
+left out; `rate` 48000 where it is left out, from 8000 to 384000) finds the speech of the media (its
+series `vad`, which Silero makes where blocks of it are missing, see Transcripts), reads its sound
+at `rate` mixed to one channel, measures it as BS.1770 does (the K filter, in cells of 10 ms), and
+gives each block of 100 ms of the media (block `n` from `n × 100` ms) its gain:
+
+- its loudness is the momentary loudness of the 400 ms about the block's centre, of the sound that
+  there is there;
+- the target is the median loudness of the blocks of speech (half of a block or more within
+  Silero's segments of the series) that are louder than −70 LUFS;
+- such a block is corrected by the share of its difference to the target that the preset takes:
+  Allow Wider Dynamics a half either way, More Lift three quarters upward and a half downward, Lift
+  Soft Whispery all of it upward and 3 dB more (reached once the block is 3 dB under the target)
+  and a half downward, Optimize Moderate three fifths either way; Reduce Loud lets it cut and Lift
+  Soft lets it raise, a switch that is off leaving that way at 0 dB;
+- a block that is not, within half a second of one that is, keeps the correction of the nearer
+  (the earlier of two as near); further from speech it is 0 dB;
+- the corrections are smoothed with an attack of 100 ms and a release of 600 ms: a cut comes in
+  quickly and is looked ahead for by the same attack run backward (the lower of the two), and a
+  lift comes in slowly after it; then they are held to ±12 dB;
+- Background Reduction lowers what is not speech by 6 dB, opening within 100 ms ahead of speech
+  and closing over 600 ms after it;
+- the Output Gain is added.
+
+Each gain is kept in the series `leveler` (keyed by the media's identity, the settings and the
+rate) as an `f32` little-endian, in dB. The envelope is of the whole media, so a job measures all
+of it and puts the blocks that the series lacks; one that is cancelled or gives way keeps nothing
+of what it measured. A job whose series holds every block, and whose media's `vad` series does
+too, reads nothing; one whose series alone does makes the `vad` series whole, and ends `done`
+whether or not that can be done. It runs on the processor; its `result` is
+`{"done": [[first, last], …]}`, the blocks held. It fails `job_fields` (fields that it does not
+take, media that is not there or has no sound), `model` (`silero_vad`, where speech is to be found
+and Silero is not installed), `cancelled`, `yielded` or `failed`. The engine asks one as its own of
+each media and settings of the Leveler in force on a clip of a track of sound; an export asks those
+of its range and waits for them (see Stems).
 
 | method | params | result |
 |---|---|---|
 | `sound.dialogue_profile` | `{"timeline": "t1", "clip": "c2"}` | `{"profile": {"loudness", "spectrum": [31 bands in dB], "rt60", "model": "dsp/1"}}`: what the dialogue of the clip sounds like (Capture) |
 | `sound.match_dialogue` | `{"timeline": "t1", "clips": ["c3", ...], "profile": {...}, "revision"?: n}` | as `transaction.apply`: each clip matched to the profile (Apply), one step |
 
-A profile is the loudness of the clip's speech, its long-term spectrum in 31 bands of a third of an
-octave (20 Hz to 20 kHz) and how long its room rings (RT60). Applying it sets each clip's gain by
-the difference of loudness and fits its equaliser of 4 bands (a low shelf, two peaks, a high shelf)
-to the difference of spectrum, and, where the profile is drier by a tenth of a second or more,
-lowers the ambience of the clip's Dialogue Separator by the difference (`set_clip_ai {sound}`).
-Adding reverb is not made.
+A clip is measured over the part of its media that it plays (from the lowest place of its path to
+where it reaches, its speed points and all), as its media is read (its effects and its sound by
+models not heard), in the channels of its track at 48 kHz, over its blocks of 100 ms of speech
+(half of a block or more within Silero's segments of its media's `vad` series). Its profile
+(Capture) holds:
+
+- `loudness`: the power mean of the momentary loudness of its blocks of speech louder than
+  −70 LUFS, each moved by the clip's Volume there, with what the clip's own equaliser adds to it, in
+  LUFS to a hundredth;
+- `spectrum`: the mean power of each of 31 bands of a third of an octave (centres
+  `1000 × 10^(k/10)` Hz for `k` from −17 to 13, 20 Hz to 20 kHz) of its frames of speech (8192
+  samples, one every 4096, a Hann window; its channels averaged), with the response of its own
+  equaliser and its Volume, in dB of a full scale's mean square (a sine of amplitude 1 is −3 dB in
+  its band) to a hundredth; −150 where a band holds nothing;
+- `rt60`: how long its room rings, found blind, in seconds to a thousandth. Each fall of its energy
+  (in cells of 10 ms) from a peak of its speech within 10 dB of the median level of its speech,
+  followed while no cell rises more than 1 dB over the lowest before it and each stays 6 dB over
+  the floor (the tenth of its levels), that falls 15 dB or more, is timed by the slope of its part
+  from 5 dB under its peak on (4 cells or more), made the time of 60 dB. The RT60 is the lower third
+  of three or more such times, held to 0.05–5 s; `null` where there are fewer, or where its levels
+  span less than 20 dB from the floor to its speech;
+- `model`: `dsp/1`.
+
+Applying a profile (Apply), each clip is measured likewise, of its media alone (its equaliser is the
+one replaced). Its spectrum and the profile's, each made of the same K-weighted level, are
+differenced; the difference is smoothed over each band and its neighbours (1, 2, 1), each weighted
+by how much both hold of it (bands under 50 Hz and over 16 kHz not at all, under 100 Hz and over
+10 kHz by a half, and by the quieter of the two, from nothing 45 dB under its whole to fully 30 dB
+under it), and held to ±12 dB. To it are fitted a low shelf (40–500 Hz), two peaks (80 Hz–8 kHz,
+Q 0.5–4) and a high shelf (1.5–12 kHz), each of ±12 dB, as the engine's equaliser designs them at
+48 kHz: each alone on a grid, then the four together a setting at a time. Then, of each clip:
+
+- `set_clip {eq}`: the four as its equaliser, on, each band on (frequencies to the hertz, gains to a
+  tenth of a dB, a peak's Q to a hundredth);
+- `nudge_clip_gain` (`linked: false`): its Volume, keys and all, moved by the difference of
+  loudness less what that equaliser adds, to a hundredth of a dB (none under 0.001 dB);
+- where the profile's RT60 is 0.1 s or more shorter than the clip's: `set_clip_ai {sound}`, the
+  clip's own sound by models with the Dialogue Separator in force on it (a new one where none is),
+  on, its ambience lowered by 20·log10 of the ratio of the two RT60s (6 dB for half), to a tenth of
+  a dB, within −60 to 12 dB.
+
+All of it is one transaction of the client, one step, bound to the revision that the clips were
+measured at: a change of the project meanwhile is `stale_revision`. A clip in which no speech is
+heard is left as it is; where none is heard in any, nothing is applied (`no_speech`). Adding reverb,
+where the profile is wetter, is not made.
+
+Where the `vad` series of a clip's media lacks blocks of the part measured, both methods ask a
+`leveler` job of the media (as their client; of the Leveler in force on the clip, else a new one)
+and wait for it: it finds the speech (see Video jobs and Transcripts).
+
+| refused | when |
+|---|---|
+| `-32602` `missing` (`timeline` or `clip`) | the timeline, or the clip on it, is not there |
+| `-32602` `not_sound` (`clip`) | the clip is not on a track of sound |
+| `-32602` `no_media` (`clip`) | the clip is not cut from media that has sound |
+| `-32602` `clips` | `clips` is empty, holds more than 256, or names one twice |
+| `-32602` `profile` | the profile is not of `dsp/1`, or not of finite numbers (its RT60 above 0 where it has one) |
+| `-32001` `no_speech` (`clip`, of a capture) | no speech is heard in the clip captured, or in any of the clips matched |
+| `-32001` the job's reason (`model` with `"model": "silero_vad"`, `cancelled`, `failed`) | the `leveler` job that finds the speech failed |
+| `-32001` `stale_revision` | the project is not at `revision`, or changed while the clips were measured |
+| `-32002` `failed`, `unreadable` or `read` | the cache of AI, or the sound of the media, cannot be read |
 
 ### Audio Assistant and Music Editor
 

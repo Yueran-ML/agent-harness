@@ -1283,7 +1283,7 @@ def _clip_node(
     """The grade target of a clip of picture, and the node of its grade that UltraNR is on."""
     on = _timeline_in(project, timeline)
     found = _picture_clip(on, clip)
-    target = {"level": "clip", "timeline": on.get("id"), "clip": clip}
+    target: dict[str, Any] = {"level": "clip", "timeline": on.get("id"), "clip": clip}
     return target, _source_node(_object(found.get("grade")))
 
 

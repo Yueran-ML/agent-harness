@@ -188,7 +188,7 @@ fn chained() -> Project {
                 links: Some(vec![Link::new(from.as_str(), MEDIA_OUT, Input::Input)]),
             }
         );
-        from = id.to_owned();
+        id.clone_into(&mut from);
     }
     assert_eq!(project.next_id, 7);
     project

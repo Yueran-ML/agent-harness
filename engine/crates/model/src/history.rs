@@ -1919,6 +1919,7 @@ mod tests {
                 start: 0,
                 length: 5,
                 text: "one".into(),
+                words: Vec::new(),
             };
             let edits = vec![
                 Edit::CuesFrom {
@@ -1954,6 +1955,7 @@ mod tests {
                 start: Some(60),
                 length: None,
                 text: None,
+                words: None,
             };
             history.edit(vec![add_cue(50), set], "agent").unwrap();
             assert_eq!(cues(history.project(), "S1")[1], ("q10".into(), 60, 10));

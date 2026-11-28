@@ -725,12 +725,14 @@ impl<'a> Work<'a> {
                     let kept_before = (from - cue.start).max(0);
                     let kept_after = (end - to).max(0);
                     let start = if cue.start < from { cue.start } else { to };
+                    // Its words go, as a subtitle cut so keeps none (see `Op::SetCue`).
                     Op::SetCue {
                         timeline,
                         id: cue.id,
                         start: Some(start),
                         length: Some(kept_before + kept_after),
                         text: None,
+                        words: None,
                     }
                 };
                 self.op(op)?;
@@ -750,6 +752,7 @@ impl<'a> Work<'a> {
                 .filter(|cue| cue.start < at && at < cue.start + cue.length)
                 .cloned()
                 .collect();
+            // Neither part keeps the words of the subtitle (see `Op::SetCue`).
             for cue in cues {
                 self.op(Op::SetCue {
                     timeline: self.timeline_id(),
@@ -757,6 +760,7 @@ impl<'a> Work<'a> {
                     start: None,
                     length: Some(at - cue.start),
                     text: None,
+                    words: None,
                 })?;
                 self.op(Op::AddCue {
                     timeline: self.timeline_id(),
@@ -766,6 +770,7 @@ impl<'a> Work<'a> {
                         start: at,
                         length: cue.start + cue.length - at,
                         text: cue.text,
+                        words: Vec::new(),
                     },
                 })?;
             }

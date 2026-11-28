@@ -74,6 +74,7 @@ fn media(id: &str, frames: i64, video: bool) -> Media {
         slate: crate::Slate::default(),
         raw: None,
         read_by: None,
+        ai: crate::ai::MediaAi::default(),
     }
 }
 
@@ -89,6 +90,7 @@ fn cue(id: &str, start: i64, length: i64, text: &str) -> Cue {
         start,
         length,
         text: text.into(),
+        words: Vec::new(),
     }
 }
 
@@ -146,6 +148,7 @@ pub fn transition(track: &str, left: &str, right: &str, length: i64, align: Alig
             align,
             fade_in_level_db: crate::audio::CrossfadeLevel::Zero,
             fade_out_level_db: crate::audio::CrossfadeLevel::Zero,
+            smooth: None,
         },
     }
 }

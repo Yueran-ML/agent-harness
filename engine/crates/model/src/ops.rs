@@ -22,7 +22,8 @@
 //!   in a new group of linked clips, whose id is made so with `g`. A marker is given `r` and
 //!   the number so too, and is told apart among the markers of its timeline or of its clip
 //!   only (see [`crate::marker`]); and so is a layer of a photo, given `y`, among the layers of
-//!   its version (see [`crate::layers`]).
+//!   its version (see [`crate::layers`]). A smart bin is given `f` and the number, among the
+//!   smart bins of the project (see [`crate::smart_bin`]).
 //! - A track is given `V` if it holds picture, `A` if it holds sound and `S` if it holds
 //!   subtitles, and a number one above the highest number of the ids of that letter among the
 //!   tracks of its timeline, whatever they hold: beside `V1` and `V3`, a new track of picture is
@@ -37,10 +38,10 @@
 //!   The things of each track are then put in order.
 //!
 //! A thing that is added with an id keeps it, unless a thing of its kind holds it already: bins,
-//! media, timelines, photos and albums among those of the project, a track among those of its timeline, and a
+//! smart bins, media, timelines, photos and albums among those of the project, a track among those of its timeline, and a
 //! clip, a transition or a subtitle among all those of the project. Then the operation is
 //! refused. An id of the shape of those that the engine makes, one of the letters `b`, `m`, `t`,
-//! `c`, `x`, `q`, `g`, `n`, `k`, `p`, `l`, `r` and `y` and a number below [`LARGEST`] written
+//! `c`, `x`, `q`, `g`, `n`, `k`, `p`, `l`, `r`, `y` and `f` and a number below [`LARGEST`] written
 //! without a leading 0, is refused
 //! too if its number is `next_id` or above: the engine may make it later. One with a lower number
 //! is kept if no thing of its kind holds it: the engine never makes that number again, so the id
@@ -213,6 +214,7 @@ mod photo;
 mod retiming;
 mod sound;
 mod stabilizing;
+mod video_ai;
 
 pub(crate) use automation::owner_of;
 pub use automation::LanesOf;
@@ -228,8 +230,8 @@ pub const LARGEST: i64 = (1 << 53) - 1;
 const LARGEST_COUNT: u64 = LARGEST.unsigned_abs();
 
 /// The letters of the ids that the engine makes with `next_id`.
-const NUMBERED: [char; 13] = [
-    'b', 'm', 't', 'c', 'x', 'q', 'g', 'n', 'k', 'p', 'l', 'r', 'y',
+const NUMBERED: [char; 14] = [
+    'b', 'm', 't', 'c', 'x', 'q', 'g', 'n', 'k', 'p', 'l', 'r', 'y', 'f',
 ];
 
 /// The most characters of the text of a title or a subtitle.
@@ -701,8 +703,17 @@ pub enum Op {
         /// How the clip that ends at the cut falls across a crossfade: -3, 0 or 3.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fade_out_level_db: Option<CrossfadeLevel>,
+        /// The settings of a Smooth Cut (see [`crate::motion::SmoothCut`]), of a transition of
+        /// that kind only, or `null` for none, which reads as the settings of a new one.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        smooth: Option<Option<crate::motion::SmoothCut>>,
     },
-    /// Put a subtitle on a track of subtitles, in the order of the starts of those there.
+    /// Put a subtitle on a track of subtitles, in the order of the starts of those there, with its
+    /// words, where it has some (see [`crate::captions::CueWord`]).
     AddCue {
         /// The timeline.
         timeline: Id,
@@ -718,7 +729,9 @@ pub enum Op {
         /// The subtitle.
         id: Id,
     },
-    /// Set the settings of a subtitle that are given.
+    /// Set the settings of a subtitle that are given. One whose start, length or text is given
+    /// and not its words loses its words, so that no word is left outside it; its inverse gives
+    /// them back.
     SetCue {
         /// The timeline of the subtitle.
         timeline: Id,
@@ -733,6 +746,10 @@ pub enum Op {
         /// What it says.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
+        /// Its words, whole (see [`crate::captions::CueWord`]): which characters of its text each
+        /// is, and when each is said.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<Vec<crate::captions::CueWord>>,
     },
     /// Add a node to a grade, at `index` in its list of nodes or at the end, with links that
     /// each come from it or go into it. A link into an input that has one already takes its
@@ -1714,6 +1731,201 @@ pub enum Op {
         /// Where the first goes in the list of the album without them.
         at: usize,
     },
+    /// Set what media holds of the AI features (see [`crate::ai::MediaAi`]), each part that is
+    /// given: its transcript, the people seen in it, the class of its sound, its beats, its Super
+    /// Scale and the file that Super Scale made of it. What it then holds is checked as media of
+    /// a project is: the people that it names are named people of the project, each once, and a
+    /// still, sound alone or camera raw has no Super Scale. The engine sets the scaled file as a
+    /// change of its own, as it sets a proxy, and checks where that file lies. Its inverse sets
+    /// those that are given back.
+    SetMediaAi {
+        /// The media.
+        id: Id,
+        /// Its transcript, or `null` for none.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        transcript: Option<Option<crate::transcript::TranscriptRef>>,
+        /// The people of the project seen in it, whole: named ones, in the order of the people of
+        /// the project, each once.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        people: Option<Vec<Id>>,
+        /// The class of its sound, or `null` for none.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        sound: Option<Option<crate::sound_class::SoundClass>>,
+        /// Its beats, or `null` for none.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        beats: Option<Option<crate::beats::BeatsRef>>,
+        /// Its own Super Scale, or `null` for that of the output of the project.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        super_scale: Option<Option<crate::super_scale::SuperScale>>,
+        /// The file that Super Scale made of it, or `null` for none.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        scaled: Option<Option<crate::super_scale::Scaled>>,
+    },
+    /// Set what a clip sets of the AI features (see [`crate::ai::ClipAi`]), each part that is
+    /// given: the motion estimation of a clip of a track of picture, and the sound by models of
+    /// any clip. A clip of sound has no motion estimation (`out_of_range`, `motion`). Its inverse
+    /// sets those that are given back.
+    SetClipAi {
+        /// The timeline of the clip.
+        timeline: Id,
+        /// The clip.
+        clip: Id,
+        /// Its motion estimation and range, or `null` for those of the project.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        motion: Option<Option<crate::motion::Motion>>,
+        /// Its sound by models, or `null` for none of its own.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        sound: Option<Option<crate::audio::sound_ai::SoundAi>>,
+    },
+    /// Set what the project holds of the AI features (see [`crate::ai::ProjectAi`]), each part
+    /// that is given: its speakers and its people, each whole; the digests of its voice prints
+    /// and of its face library; its settings of subtitles and transcription, Speaker Detection,
+    /// its automatic smart bins, its frame interpolation and the Super Scale of its output. A
+    /// person that media names is neither taken away nor left unnamed (`in_use`). Its inverse
+    /// sets those that are given back.
+    SetProjectAi {
+        /// The speakers, whole, in the order found.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        speakers: Option<Vec<crate::transcript::Speaker>>,
+        /// The digest of the voice prints of the speakers, or `null` for none.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        voices: Option<Option<String>>,
+        /// The people, whole, named or not, in the order found.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        people: Option<Vec<crate::people::Person>>,
+        /// The digest of the face library, or `null` for none.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        faces: Option<Option<String>>,
+        /// The settings of subtitles and transcription, whole.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitles: Option<crate::captions::SubtitleSettings>,
+        /// Whether the transcripts made from now on give their words speakers.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        speaker_detection: Option<bool>,
+        /// Which collections are made by themselves.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auto_bins: Option<crate::smart_bin::AutoBins>,
+        /// The motion estimation and range of the clips that set none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        frame_interpolation: Option<crate::motion::FrameInterpolation>,
+        /// The Super Scale of the output, of every media that has none of its own, or `null` for
+        /// none.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        output_super_scale: Option<Option<crate::super_scale::OutputSuperScale>>,
+    },
+    /// Name a speaker of the project: an empty name for none, which shows it by its place. Its
+    /// inverse gives it its old name back.
+    SetSpeaker {
+        /// The speaker.
+        id: Id,
+        /// Its name.
+        name: String,
+    },
+    /// Set the name or the role of a person of the project, each that is given: an empty name for
+    /// none, which a person that media names is not given (`in_use`). Its inverse sets those back.
+    SetPerson {
+        /// The person.
+        id: Id,
+        /// Its name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// Its role.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<String>,
+    },
+    /// Add a smart bin to the project (see [`crate::smart_bin`]), at `index` among its smart bins
+    /// or after them. Its inverse takes it away.
+    AddSmartBin {
+        /// The smart bin, with an empty id for the engine to give it one.
+        bin: crate::smart_bin::SmartBin,
+        /// Where it goes among the smart bins.
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// Take a smart bin away. Its inverse adds it back whole where it was.
+    RemoveSmartBin {
+        /// The smart bin.
+        id: Id,
+    },
+    /// Set what is given of a smart bin: its name, whether every one of its rules must hold or
+    /// any, and its rules, whole. Its inverse sets those back.
+    SetSmartBin {
+        /// The smart bin.
+        id: Id,
+        /// Its name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// Whether every rule must hold (Match All), or any (Match Any).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        all: Option<bool>,
+        /// Its rules, whole.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rules: Option<Vec<crate::smart_bin::Rule>>,
+    },
+    /// Set the caption style of a track of subtitles (see [`crate::captions::CaptionStyle`]), or
+    /// the Track Category of a track of sound (p. 3890), each that is given, or `null` to take it
+    /// away. Either, given for a track of another kind, is refused (`out_of_range`, `track_ai`).
+    /// Its inverse sets those that are given back.
+    SetTrackAi {
+        /// The timeline.
+        timeline: Id,
+        /// The track.
+        track: Id,
+        /// The style that its subtitles are drawn in, or `null` for plain subtitles.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        caption_style: Option<Option<crate::captions::CaptionStyle>>,
+        /// What its sound is, for the AI Audio Assistant, or `null` for what its clips tell.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        category: Option<Option<crate::audio::sound_ai::TrackCategory>>,
+    },
 }
 
 /// A photo that [`Op::AddPhotos`] adds, and where it goes.
@@ -1841,8 +2053,9 @@ pub enum OpError {
     /// A thing that the operation names is not there. `what` is `bin`, `media`, `timeline`,
     /// `track`, `clip`, `transition`, `cue`, `group`, `node`, `link`, `setting` for a path
     /// that is of no setting of the node that takes keys, `fusion` for the composition of a
-    /// clip that has none, `photo`, `album`, `marker`, or `layer` (of the current version of a
-    /// photo).
+    /// clip that has none, `photo`, `album`, `marker`, `layer` (of the current version of a
+    /// photo), or of the AI features `speaker`, `person` (also one that media names and the
+    /// project has not) or `smart_bin`.
     #[error("there is no {what} {id}")]
     Missing {
         /// The kind of the thing.
@@ -1947,7 +2160,8 @@ pub enum OpError {
     /// timeline or a track that a clip of another timeline is cut from (`what` is `timeline`
     /// or `track`, `by` the clip), or a
     /// Tracker of a composition that the centre of another node follows (`what` is `node`,
-    /// `by` the node that follows it).
+    /// `by` the node that follows it); or a person that media names is to be taken away from the
+    /// people of the project, or left unnamed (`what` is `person`, `by` the media).
     #[error("{what} {id} is used by {by}")]
     InUse {
         /// The kind of the thing.
@@ -2033,6 +2247,20 @@ pub enum OpError {
     /// adjustment layer changed), `layer_grade` (the grade of a layer that is not an adjustment
     /// layer), `layer_media` (a version with layers or a selection set to start from another
     /// still), `smooth`, `beauty`, `reshape` (their settings out of their bounds) and `effects`.
+    /// Of the AI features of video (see [`crate::ai`]): of media, `transcript`, `people` (a
+    /// person twice, or one not named), `sound_class`, `beats`, `super_scale` (also of a still,
+    /// of sound alone or of camera raw) and `scaled` (a scaled file that is not where the engine
+    /// keeps them); of a clip, `motion` (a motion estimation of a clip of sound, or Motion Effects
+    /// out of their bounds) and `sound_ai`; of the project, `speaker`, `person`, `voices`,
+    /// `faces`, `smart_bin`, `subtitle_settings` and `super_scale` (of its output); of a
+    /// subtitle, `words` (not within its text and its length, in order and apart); of a track,
+    /// `track_ai` (a caption style of a track that is not of subtitles, or a Track Category of
+    /// one that is not of sound) and `caption_style`; of a transition,
+    /// `smooth` (the settings of a Smooth Cut on another kind); of a node of a grade,
+    /// `magic_mask`, `depth_map`, `relight`, `object_removal` and `face_refinement`, and
+    /// `clip_only` (Motion Effects, a Magic Mask or an effect in the grade of a timeline or of a
+    /// group, which are of the picture of a clip) and `photo` (any of them in the grade of a
+    /// photo or of an adjustment layer of one).
     #[error("{}", range_message(.what))]
     OutOfRange {
         /// The setting.
@@ -2895,10 +3123,32 @@ fn range_message(what: &str) -> String {
             .into(),
         "smooth" => format!(
             "the smoothing of a layer is not of a strength and a texture from 0 to 1 and a radius \
-             from {} to {} pixels",
+             from {} to {} pixels, or a transition that is not a Smooth Cut has the settings of \
+             one",
             crate::layers::Smooth::RADIUS.0,
             crate::layers::Smooth::RADIUS.1
         ),
+        "clip_only" => "Motion Effects, a Magic Mask and the effect of a node are of the picture \
+                        of a clip: the grade of a timeline and the grades of a group hold none"
+            .into(),
+        "photo" => "Motion Effects, a Magic Mask and the effect of a node are of the picture of a \
+                    clip: the grade of a photo and those of its adjustment layers hold none"
+            .into(),
+        "track_ai" => "a caption style is of a track of subtitles, and a Track Category of a track \
+                       of sound"
+            .into(),
+        "people" => "the people that media names are not named people of the project, each once"
+            .into(),
+        "words" => "the words of a subtitle are not within its text and the frames that it is \
+                    shown for, in order and apart"
+            .into(),
+        "super_scale" => "Super Scale is not of a factor of 2, 3 or 4 with a sharpness and a noise \
+                          reduction from 0 to 1, each 0, 0.5 or 1 where it is not Enhanced, or is \
+                          of a still, of sound alone or of camera raw"
+            .into(),
+        "scaled" => "the file that Super Scale made is not one of those that the engine makes in \
+                     the project"
+            .into(),
         "beauty" => "the settings of the beauty layer are not within their bounds, each item set \
                      by hand and each face once"
             .into(),
@@ -3201,6 +3451,7 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
             align,
             fade_in_level_db,
             fade_out_level_db,
+            smooth,
         } => set_transition(
             project,
             &timeline,
@@ -3211,6 +3462,7 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
                 align,
                 fade_in_level_db,
                 fade_out_level_db,
+                smooth,
             },
         ),
         Op::AddCue {
@@ -3225,7 +3477,8 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
             start,
             length,
             text,
-        } => set_cue(project, &timeline, &id, start, length, text),
+            words,
+        } => set_cue(project, &timeline, &id, (start, length, text), words),
         Op::AddNode {
             grade,
             node,
@@ -3577,6 +3830,72 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
         Op::PutPhotos { album, photos, at } => photo::put_photos(project, &album, photos, at),
         Op::TakePhotos { album, photos } => photo::take_photos(project, &album, &photos),
         Op::MovePhotos { album, photos, at } => photo::move_photos(project, &album, photos, at),
+        Op::SetMediaAi {
+            id,
+            transcript,
+            people,
+            sound,
+            beats,
+            super_scale,
+            scaled,
+        } => video_ai::set_media_ai(
+            project,
+            &id,
+            video_ai::MediaAiChange {
+                transcript,
+                people,
+                sound,
+                beats,
+                super_scale,
+                scaled,
+            },
+        ),
+        Op::SetClipAi {
+            timeline,
+            clip,
+            motion,
+            sound,
+        } => video_ai::set_clip_ai(project, &timeline, &clip, motion, sound),
+        Op::SetProjectAi {
+            speakers,
+            voices,
+            people,
+            faces,
+            subtitles,
+            speaker_detection,
+            auto_bins,
+            frame_interpolation,
+            output_super_scale,
+        } => video_ai::set_project_ai(
+            project,
+            video_ai::ProjectAiChange {
+                speakers,
+                voices,
+                people,
+                faces,
+                subtitles,
+                speaker_detection,
+                auto_bins,
+                frame_interpolation,
+                output_super_scale,
+            },
+        ),
+        Op::SetSpeaker { id, name } => video_ai::set_speaker(project, &id, name),
+        Op::SetPerson { id, name, role } => video_ai::set_person(project, &id, name, role),
+        Op::AddSmartBin { bin, index } => video_ai::add_smart_bin(project, bin, index),
+        Op::RemoveSmartBin { id } => video_ai::remove_smart_bin(project, &id),
+        Op::SetSmartBin {
+            id,
+            name,
+            all,
+            rules,
+        } => video_ai::set_smart_bin(project, &id, name, all, rules),
+        Op::SetTrackAi {
+            timeline,
+            track,
+            caption_style,
+            category,
+        } => video_ai::set_track_ai(project, &timeline, &track, caption_style, category),
     }
 }
 
@@ -3619,7 +3938,8 @@ pub fn apply_done(project: &mut Project, op: Op) -> Result<(Op, Op), OpError> {
         | Op::AddPhotos { .. }
         | Op::AddVersion { .. }
         | Op::AddLayer { .. }
-        | Op::AddAlbum { .. } => None,
+        | Op::AddAlbum { .. }
+        | Op::AddSmartBin { .. } => None,
         _ => Some(op.clone()),
     };
     let inverse = apply(project, op)?;
@@ -3660,6 +3980,9 @@ pub fn apply_done(project: &mut Project, op: Op) -> Result<(Op, Op), OpError> {
         Some(op @ (Op::SetLayer { .. } | Op::SetPhotoEffects { .. })) => layers::done(project, op),
         // Markers that are set whole are given back with the ids that they were given.
         Some(op @ Op::SetMarkers { .. }) => marking::done(project, op),
+        // A subtitle whose words are taken away by its place or its text is given back without
+        // the empty words that say the same.
+        Some(op @ Op::SetCue { .. }) => video_ai::cue_done(op),
         // A group that the engine made is named as it was made.
         Some(Op::SetClip {
             timeline,
@@ -3795,6 +4118,7 @@ fn added(project: &Project, inverse: &Op) -> Option<Op> {
         }
         Op::RemoveLayer { .. } => layers::added(project, inverse),
         Op::RemoveMarker { .. } => marking::added(project, inverse),
+        Op::RemoveSmartBin { .. } => video_ai::added(project, inverse),
         _ => sound::added(project, inverse),
     }
 }
@@ -3936,6 +4260,7 @@ fn add_timeline(
     grade::check_ids(&counter, &timeline.grade)?;
     timeline.grade.check()?;
     crate::grade::check_off_photos(&timeline.grade)?;
+    crate::grade::ai::check_none(&timeline.grade, "clip_only")?;
     if timeline.id.is_empty() {
         timeline.id = counter.make('t', held)?;
     }
@@ -4926,12 +5251,14 @@ fn remove_transition(project: &mut Project, timeline_id: &str, id: &str) -> Resu
 
 /// The settings of a transition that a [`Op::SetTransition`] sets.
 #[derive(Clone, Copy)]
+#[allow(clippy::option_option, reason = "left out and null are told apart")]
 struct TransitionSettings {
     kind: Option<TransitionKind>,
     length: Option<i64>,
     align: Option<Alignment>,
     fade_in_level_db: Option<CrossfadeLevel>,
     fade_out_level_db: Option<CrossfadeLevel>,
+    smooth: Option<Option<crate::motion::SmoothCut>>,
 }
 
 fn set_transition(
@@ -4951,6 +5278,7 @@ fn set_transition(
     swap(&mut new.align, set.align);
     swap(&mut new.fade_in_level_db, set.fade_in_level_db);
     swap(&mut new.fade_out_level_db, set.fade_out_level_db);
+    swap(&mut new.smooth, set.smooth);
     check_transitions(project, timeline.rate, &beside)?;
     let inverse = Op::SetTransition {
         timeline: timeline_id.into(),
@@ -4960,6 +5288,7 @@ fn set_transition(
         align: set.align.map(|_| old.align),
         fade_in_level_db: set.fade_in_level_db.map(|_| old.fade_in_level_db),
         fade_out_level_db: set.fade_out_level_db.map(|_| old.fade_out_level_db),
+        smooth: set.smooth.map(|_| old.smooth),
     };
     project.timelines[t].tracks[r].transitions = beside.transitions;
     Ok(inverse)
@@ -5017,9 +5346,8 @@ fn set_cue(
     project: &mut Project,
     timeline_id: &str,
     id: &str,
-    start: Option<i64>,
-    length: Option<i64>,
-    text: Option<String>,
+    (start, length, text): (Option<i64>, Option<i64>, Option<String>),
+    words: Option<Vec<crate::captions::CueWord>>,
 ) -> Result<Op, OpError> {
     let t = timeline_at(project, timeline_id)?;
     let (r, at) = cue_at(&project.timelines[t], id)?;
@@ -5029,6 +5357,10 @@ fn set_cue(
     swap(&mut new.start, start);
     swap(&mut new.length, length);
     swap(&mut new.text, text.clone());
+    // Its place or its text given without its words takes them away.
+    let touches = start.is_some() || length.is_some() || text.is_some();
+    let (words, words_back) = video_ai::cue_words(&old.words, words, touches);
+    new.words = words;
     check_cue(&new)?;
     cue_room(cues, &new)?;
     let inverse = Op::SetCue {
@@ -5037,6 +5369,7 @@ fn set_cue(
         start: start.map(|_| old.start),
         length: length.map(|_| old.length),
         text: text.map(|_| old.text.clone()),
+        words: words_back,
     };
     let cues = &mut project.timelines[t].tracks[r].cues;
     cues.remove(at);
@@ -6299,11 +6632,12 @@ impl Project {
     /// [`Op::InsertClip`] checks it, each media as [`Op::AddMedia`] does, the settings of each
     /// timeline, each track with its transitions and subtitles, that a timeline shows at most one
     /// track of subtitles, the bins, the groups, every grade, the colour management, each photo
-    /// as [`Op::AddPhotos`] checks it, each album as [`Op::AddAlbum`] does, and every
-    /// integer against [`LARGEST`]. Every thing has an id, and no two things of a kind share one: bins, media,
-    /// timelines, groups, photos and albums in the project, tracks in their timeline, clips,
-    /// transitions and subtitles in the project, nodes in their grade, and markers among those
-    /// of their timeline or of their clip.
+    /// as [`Op::AddPhotos`] checks it, each album as [`Op::AddAlbum`] does, what the project
+    /// holds of the AI features as [`Op::SetProjectAi`] checks it, and every
+    /// integer against [`LARGEST`]. Every thing has an id, and no two things of a kind share one:
+    /// bins, media, timelines, groups, photos, albums and smart bins in the project, tracks in
+    /// their timeline, clips, transitions and subtitles in the project, nodes in their grade, and
+    /// markers among those of their timeline or of their clip.
     ///
     /// Three things are put right rather than refused. The output of a track that names no bus
     /// goes to the first bus of its timeline, or to none where it has none (see
@@ -6420,6 +6754,7 @@ impl Project {
                     .flat_map(|p| &p.versions)
                     .flat_map(crate::layers::engine_ids),
             )
+            .chain(self.ai.smart_bins.iter().map(|bin| &bin.id))
             .filter_map(|id| engine_number(id))
             .max();
         if let Some(highest) = highest {
@@ -6448,6 +6783,10 @@ impl Project {
             named("bin", &bin.id, &mut bin_ids)?;
         }
         check_bins(&self.bins)?;
+        let mut smart_bin_ids = HashSet::new();
+        for bin in &self.ai.smart_bins {
+            named("smart_bin", &bin.id, &mut smart_bin_ids)?;
+        }
         let mut media_ids = HashSet::new();
         for media in &self.media {
             named("media", &media.id, &mut media_ids)?;
@@ -6474,6 +6813,7 @@ impl Project {
                 .grade
                 .check()
                 .and_then(|()| crate::grade::check_off_photos(&timeline.grade))
+                .and_then(|()| crate::grade::ai::check_none(&timeline.grade, "clip_only"))
                 .map_err(wrong("timeline", &timeline.id))?;
             let mut track_ids = HashSet::new();
             for track in &timeline.tracks {
@@ -6567,6 +6907,8 @@ fn routing_of_track(track: &Track) -> Track {
         language: String::new(),
         cues: vec![],
         audio: track.audio.clone(),
+        caption_style: None,
+        category: None,
     }
 }
 
@@ -7575,7 +7917,9 @@ mod tests {
             ticks: 0,
             scale: SCALE,
         };
-        let ops = [
+        // On the heap: eleven operations, each as large as the largest kind, which grows as a
+        // clip holds more, come near the most that clippy lets a table on the stack hold.
+        let ops = vec![
             (
                 Op::AddMedia {
                     media: media("m1", true, false),
@@ -8377,6 +8721,7 @@ mod tests {
             align,
             fade_in_level_db: crate::audio::CrossfadeLevel::Zero,
             fade_out_level_db: crate::audio::CrossfadeLevel::Zero,
+            smooth: None,
         }
     }
 
@@ -8386,6 +8731,7 @@ mod tests {
             start,
             length,
             text: text.into(),
+            words: Vec::new(),
         }
     }
 
@@ -9984,6 +10330,7 @@ mod tests {
             align,
             fade_in_level_db: None,
             fade_out_level_db: None,
+            smooth: None,
         };
         let done = round_trip(
             &project,
@@ -10058,6 +10405,7 @@ mod tests {
             start,
             length,
             text: text.map(Into::into),
+            words: None,
         };
         let done = round_trip(&project, set(Some(40), Some(5), Some("后来")));
         let cues: Vec<(&str, i64)> = done.timelines[0].tracks[2]
@@ -10304,6 +10652,7 @@ mod tests {
                     align: Some(Alignment::Start),
                     fade_in_level_db: None,
                     fade_out_level_db: None,
+                    smooth: None,
                 },
                 serde_json::json!({
                     "op": "set_transition", "timeline": "t1", "id": "x4",
@@ -10335,6 +10684,7 @@ mod tests {
                     start: None,
                     length: None,
                     text: Some("再见".into()),
+                    words: None,
                 },
                 serde_json::json!({ "op": "set_cue", "timeline": "t1", "id": "q3", "text": "再见" }),
             ),

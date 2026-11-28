@@ -781,7 +781,7 @@ pub fn check_grade(grade: &Grade) -> Result<(), OpError> {
             what: "photo_tracking",
         });
     }
-    Ok(())
+    crate::grade::ai::check_none(grade, "photo")
 }
 
 #[cfg(test)]

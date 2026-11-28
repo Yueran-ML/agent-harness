@@ -631,6 +631,13 @@ pub enum Edit {
         /// How the clip that ends at the cut falls across a crossfade.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fade_out_level_db: Option<crate::audio::CrossfadeLevel>,
+        /// The settings of a Smooth Cut, of a transition of that kind, or `null` for none.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        smooth: Option<Option<crate::motion::SmoothCut>>,
     },
     /// Play a clip at another speed, showing the same stretch of its source: so it lasts more or
     /// fewer frames. With `ripple`, what is after it moves with its end.
@@ -806,7 +813,8 @@ pub enum Edit {
         /// What it says.
         text: String,
     },
-    /// Set what is given of a subtitle.
+    /// Set what is given of a subtitle. Its start, its length or its text given without its words
+    /// takes its words away, as [`Op::SetCue`] does.
     SetCue {
         /// The timeline.
         timeline: Id,
@@ -821,6 +829,9 @@ pub enum Edit {
         /// What it says.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
+        /// Its words, whole (see [`crate::captions::CueWord`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<Vec<crate::captions::CueWord>>,
     },
     /// Take a subtitle away.
     RemoveCue {
@@ -1581,6 +1592,10 @@ pub struct CueItem {
     pub length: i64,
     /// What it says.
     pub text: String,
+    /// Its words, where it was made from a transcript (see [`crate::captions::CueWord`]). It is
+    /// written only where there are some, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<crate::captions::CueWord>,
 }
 
 fn yes() -> bool {
@@ -2073,12 +2088,14 @@ pub(crate) fn run(project: &mut Project, edit: Edit) -> Result<Expansion, EditEr
             align,
             fade_in_level_db,
             fade_out_level_db,
+            smooth,
             ..
         } => misc::set_transition(
             &mut work,
             &id,
             (kind, length, align),
             (fade_in_level_db, fade_out_level_db),
+            smooth,
         ),
         Edit::SetSpeed {
             clip,
@@ -2144,8 +2161,9 @@ pub(crate) fn run(project: &mut Project, edit: Edit) -> Result<Expansion, EditEr
             start,
             length,
             text,
+            words,
             ..
-        } => misc::set_cue(&mut work, &id, start, length, text),
+        } => misc::set_cue(&mut work, &id, (start, length, text), words),
         Edit::RemoveCue { id, .. } => misc::remove_cue(&mut work, &id),
         Edit::CuesFrom { track, items, .. } => misc::cues_from(&mut work, &track, items),
         Edit::AddTrack {
@@ -2458,8 +2476,10 @@ pub(crate) fn run_change(project: &mut Project, change: Change) -> Result<Expans
             // (none among them), the ratings, flags or labels of photos, the frame of one, its
             // current version or the name of one, how one develops its camera raw, a layer of one,
             // where it lies, what is selected of its picture, its effects, or an album or its
-            // photos, a marker or all the markers of a timeline or of a clip, or the timecode and
-            // the reel of media, to what they are already changes nothing, and makes no step.
+            // photos, a marker or all the markers of a timeline or of a clip, the timecode and
+            // the reel of media, or what media, a clip, the project, a speaker, a person, a smart
+            // bin or a track holds of the AI features, to what they are already changes nothing,
+            // and makes no step.
             if matches!(
                 done,
                 Op::SetMedia { .. }
@@ -2488,6 +2508,13 @@ pub(crate) fn run_change(project: &mut Project, change: Change) -> Result<Expans
                     | Op::SetPhotoSelection { .. }
                     | Op::SetPhotoEffects { .. }
                     | Op::SetAlbum { .. }
+                    | Op::SetMediaAi { .. }
+                    | Op::SetClipAi { .. }
+                    | Op::SetProjectAi { .. }
+                    | Op::SetSpeaker { .. }
+                    | Op::SetPerson { .. }
+                    | Op::SetSmartBin { .. }
+                    | Op::SetTrackAi { .. }
             ) && done == inverse
             {
                 return Ok(Expansion {

@@ -1108,6 +1108,7 @@ mod tests {
                     start: Some(90),
                     length: Some(30),
                     text: None,
+                    words: None,
                 },
             ],
         );
@@ -1151,6 +1152,7 @@ mod tests {
                 start: n * 25 + 5,
                 length: if text == "c" { 25 } else { 10 },
                 text: text.into(),
+                words: Vec::new(),
             })
             .collect();
         before.validate().unwrap();

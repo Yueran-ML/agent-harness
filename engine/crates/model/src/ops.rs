@@ -7915,7 +7915,9 @@ mod tests {
             ticks: 0,
             scale: SCALE,
         };
-        let ops = [
+        // On the heap: eleven operations, each as large as the largest kind, which grows as a
+        // clip holds more, come near the most that clippy lets a table on the stack hold.
+        let ops = vec![
             (
                 Op::AddMedia {
                     media: media("m1", true, false),

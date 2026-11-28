@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { EngineBridge } from '../../bridge';
-import { callEngine, EngineError, viewPointerOf, type ViewerTool, type WindowSelection, type WindowState, type WindowUnbound,
+import { callEngine, EngineError, viewPointerOf, type ViewerTool, type WindowState, type WindowUnbound,
   type Viewport, type PreparedViewport, type ViewNavigation, type WindowDeleted, type WindowTopology,
-  type WindowPointsCleared, type WindowPointsDeleted, type WindowPointsDropped } from '../engine';
+  type WindowPointsCleared, type WindowPointsDeleted, type WindowPointsDropped, type ViewPointer } from '../engine';
 import type { Comparison } from './useComparison';
 import type { ViewerPicker } from './pickers';
-import type { WindowNotice } from './WindowPalette';
+import type { BoundSelection, WindowNotice } from './WindowPalette';
+
+/** The frame that a pointer was on: of the timeline, which it names; or of the photo shown in its place, which it names instead. */
+type ShownFrame = Omit<NonNullable<ViewPointer['snapshot']>, 'timeline'> & { timeline?: string; photo?: string };
 
 interface Capture {
   event: number; instance: number; id: number | null; terminal: 'up' | 'cancel' | null;
@@ -35,10 +38,12 @@ export type WindowInputStatus = 'idle' | 'arming' | 'armed' | 'refused';
  * A palette's picker of colour (`pickers.ts`), where one is in force, takes the left button before
  * a window or a wipe line does; a split screen keeps the pointer for its tiles.
  */
-export function useViewerInput({ bridge, session, native, loaded, timeline, tool, selection, intention, creating = false, comparison, viewer,
-  onMenu, onWindowState, onDeleted, onIdleEscape, picker = null }: {
+export function useViewerInput({ bridge, session, native, loaded, timeline, photo = null, tool, selection, intention, creating = false, comparison,
+  viewer, onMenu, onWindowState, onDeleted, onIdleEscape, picker = null }: {
   bridge: Pick<EngineBridge, 'call' | 'onEvent'>; session: number; native: boolean; loaded: boolean; timeline: string | null;
-  tool: ViewerTool; selection: WindowSelection | null; intention: number; creating?: boolean; comparison: Comparison;
+  /** The photo that the timeline monitor shows in place of its timeline, where the page grades photos: its frames are the viewer's. */
+  photo?: string | null;
+  tool: ViewerTool; selection: BoundSelection | null; intention: number; creating?: boolean; comparison: Comparison;
   viewer: RefObject<HTMLElement | null>; onMenu: (point: { x: number; y: number }) => void;
   onWindowState: (state: WindowState) => void; onDeleted?: (answer: WindowDeleted | WindowPointsDeleted) => void;
   /** Esc in the viewer with no capture; true when it was used (an unfinished Curve is left, keeping its draft). */
@@ -61,9 +66,9 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, tool
   const cursor = native && loaded ? (picking ? picker.cursor
     : comparison.splitting || tool === 'image_wipe' ? comparison.pointerCursor ?? 'arrow' : 'arrow') : null;
   // Revision, server selection, edited object and palette interaction are deliberately absent.
-  const key = JSON.stringify([session, timeline, tool, windowOn ? [selection!.target, selection!.node, selection!.clip, intention] : null, cursor]);
-  const now = useRef({ key, session, timeline, selection, windowOn, creating, comparison, tool, onMenu, onWindowState, onDeleted, onIdleEscape, picker: picking ? picker : null });
-  now.current = { key, session, timeline, selection, windowOn, creating, comparison, tool, onMenu, onWindowState, onDeleted, onIdleEscape, picker: picking ? picker : null };
+  const key = JSON.stringify([session, timeline, photo, tool, windowOn ? [selection!.target, selection!.node, selection!.clip, intention] : null, cursor]);
+  const now = useRef({ key, session, timeline, photo, selection, windowOn, creating, comparison, tool, onMenu, onWindowState, onDeleted, onIdleEscape, picker: picking ? picker : null });
+  now.current = { key, session, timeline, photo, selection, windowOn, creating, comparison, tool, onMenu, onWindowState, onDeleted, onIdleEscape, picker: picking ? picker : null };
   const owner = useRef<Owner | null>(null);
   const switching = useRef<Promise<void>>(Promise.resolve());
   const nativeSeen = useRef({ session, instance: -1, event: -1, buttons: 0 });
@@ -308,7 +313,10 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, tool
       return;
     }
     const pointer = viewPointerOf(event);
-    if (!pointer || pointer.monitor !== 'timeline' || (pointer.snapshot && pointer.snapshot.timeline !== now.current.timeline)) return;
+    // A frame of the photo shown in place of the timeline names that photo; one of the timeline, its timeline.
+    const frame: ShownFrame | null | undefined = pointer?.snapshot;
+    if (!pointer || pointer.monitor !== 'timeline' || (frame && (frame.photo !== undefined ? frame.photo !== now.current.photo
+      : frame.timeline !== now.current.timeline))) return;
     const seen = nativeSeen.current;
     if (pointer.instance !== undefined) {
       if (pointer.instance < seen.instance) return;

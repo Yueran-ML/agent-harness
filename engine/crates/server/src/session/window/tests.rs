@@ -704,6 +704,58 @@ mod ownership {
             Some(7)
         );
     }
+
+    #[tokio::test]
+    async fn binding_the_windows_of_a_photo_lets_a_tool_that_had_the_pointer_go() {
+        let (_parent, viewer, state, _) = attached().await;
+        let selection = {
+            let mut state = state.lock().await;
+            state.history = History::new(photo_project());
+            state.window.shown_photo = Some("p1".into());
+            photo_selection(photo_target())
+        };
+        let (a, _a_notes) = connection(7);
+        // A tool of the Photo page bound on the photo took the pointer, a tap on its sink.
+        let params = serde_json::value::to_raw_value(
+            &json!({"monitor":"timeline","on":true,"cursor":"crosshair"}),
+        )
+        .unwrap();
+        let change = viewer
+            .prepare_pointer(Kind::Desktop, a.id, a.sender(), Some(&params))
+            .await
+            .unwrap();
+        change.apply().await.unwrap();
+        change.commit();
+        drop(change);
+        let lost = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let tap = crate::view::Tap {
+            pointer: Arc::new(|_: u64, _: &columbina_view::Pointer| {}),
+            lost: {
+                let lost = Arc::clone(&lost);
+                Arc::new(move || {
+                    lost.fetch_add(1, Ordering::SeqCst);
+                })
+            },
+        };
+        assert!(viewer.tap(Monitor::Timeline, a.id, Some(tap)));
+        let bound = bind(&state, &viewer, &a, Kind::Desktop, selection)
+            .await
+            .unwrap();
+        // Window takes the pointer: the tool's sink is replaced, and the tool told once.
+        assert_eq!(lost.load(Ordering::SeqCst), 1);
+        assert_eq!(native_pointer(&viewer), Some(columbina_view::Cursor::Move));
+        assert_eq!(
+            state
+                .lock()
+                .await
+                .window
+                .selection
+                .as_ref()
+                .unwrap()
+                .binding,
+            bound["binding"].as_u64().unwrap()
+        );
+    }
 }
 
 #[allow(
@@ -749,6 +801,7 @@ fn fixture() -> (State, Registry, Arc<Pin>, Arc<FrameSnapshot>) {
         monitor: Monitor::Timeline,
         revision: 0,
         timeline: "t1".into(),
+        photo: None,
         target: Target::Clip {
             timeline: "t1".into(),
             clip: "c1".into(),
@@ -789,6 +842,7 @@ fn fixture() -> (State, Registry, Arc<Pin>, Arc<FrameSnapshot>) {
         frozen: 0,
         highlight: None,
         fusion: false,
+        photo: None,
     };
     frame.overlay = selection.overlay(&frame, None);
     let frame = Arc::new(frame);
@@ -2461,7 +2515,14 @@ async fn a_valid_external_seek_before_the_orders_turn_cannot_be_rewound_by_late_
             let state = state.lock().await;
             // Exercise the actual token gate used by Task::arm, without a missing-view check
             // masking an accidental late enqueue. The worker and orders queue are real.
-            let (timeline, revision, frame) = state.window_freeze_request(1)?;
+            let Freeze::Timeline {
+                timeline,
+                revision,
+                frame,
+            } = state.window_freeze_request(1)?
+            else {
+                unreachable!("a capture on a clip freezes its timeline")
+            };
             transport
                 .freeze_at(timeline, revision, frame, 1)
                 .map(|_| ())
@@ -3675,4 +3736,362 @@ fn frame_mode_keys_a_move_of_a_window_never_tracked() {
         data.key_at(10)
     );
     assert!(data.key_at(10).tilt.abs() < 1e-9);
+}
+
+// The Window controls on photos (spec §7.10): the photo monitor presents the photo in place of
+// the timeline's frame, a frame that names the photo; the selection names the photo and no
+// timeline, and is bound while the monitor shows that photo (taken to show it here:
+// `shown_photo`, as these tests have no monitor).
+
+/// The grade that the photo tests edit: the corrector `n1` with the Circular window `w1`, fixed
+/// (a photo's grade has no keys), between the source and the output.
+fn photo_grade() -> columbina_model::grade::Grade {
+    let mut node = Node::corrector("n1");
+    let NodeKind::Corrector(c) = &mut node.kind else {
+        unreachable!()
+    };
+    c.windows = vec![Window::new("w1", WindowShape::circular())];
+    columbina_model::grade::Grade {
+        nodes: vec![node],
+        links: vec![
+            columbina_model::grade::Link::rgb("source", "n1"),
+            columbina_model::grade::Link::rgb("n1", "output"),
+        ],
+    }
+}
+
+/// The fixture's project with a still `m9` of 128 × 72 and a photo `p1` of it, whose current
+/// version is graded by `photo_grade` and has an adjustment layer `y1` below its grade layer,
+/// graded alike.
+fn photo_project() -> columbina_model::Project {
+    let mut project = crate::session::tests::state().history.project().clone();
+    let mut media = columbina_model::Media::clone(&project.media[0]);
+    media.id = "m9".into();
+    media.path = "C:/photos/lake.png".into();
+    let video = media.facts.video.as_mut().unwrap();
+    video.still = true;
+    video.width = 128;
+    video.height = 72;
+    project.media.push(media.into());
+    let mut photo = columbina_model::Photo::new("p1", "m9");
+    let look = photo.current_mut().unwrap();
+    look.grade = photo_grade();
+    look.layers = serde_json::from_value(json!([
+        {"id": "y1", "content": {"kind": "adjust", "grade": photo_grade()}},
+        {"id": "grade", "content": {"kind": "grade"}},
+    ]))
+    .unwrap();
+    project.photos.push(photo.into());
+    project
+}
+
+fn photo_target() -> Target {
+    Target::Photo { photo: "p1".into() }
+}
+
+fn layer_target() -> Target {
+    Target::Layer {
+        photo: "p1".into(),
+        layer: "y1".into(),
+    }
+}
+
+/// A selection of the windows of `target`, a grade of photo `p1`: the photo, and no timeline.
+fn photo_selection(target: Target) -> Selection {
+    Selection {
+        monitor: Monitor::Timeline,
+        revision: 0,
+        timeline: String::new(),
+        photo: Some("p1".into()),
+        target,
+        clip: None,
+        node: "n1".into(),
+        selected: Some("w1".into()),
+        visible: true,
+        outline: true,
+        tool: Tool::Window,
+        binding: 1,
+        chosen: None,
+        band: None,
+    }
+}
+
+/// A frame of photo `p1` of `project` as the photo monitor presents it: its upright picture of
+/// 128 × 72 is its whole grid, which fills the fixture's view as a timeline's canvas does.
+fn photo_frame_of(project: Arc<columbina_model::Project>, revision: u64) -> FrameSnapshot {
+    FrameSnapshot {
+        revision,
+        project,
+        timeline: 0,
+        timeline_frame: 0,
+        canvas: (128, 72),
+        layers: vec![],
+        comparison: json!({"mode":"off"}),
+        ready: true,
+        selection: None,
+        overlay: None,
+        frozen: 0,
+        highlight: None,
+        fusion: false,
+        photo: Some(PhotoShown {
+            photo: "p1".into(),
+            version: 0,
+            grid: (128, 72),
+            upright: (128, 72),
+            upright_to_grid: [128.0, 0.0, 0.0, 72.0, 0.0, 0.0],
+            area: [0.0, 0.0, 128.0, 72.0],
+        }),
+    }
+}
+
+/// A down at `at` by owner 7 of the binding 1 of the windows of `target` on the frame of photo
+/// `p1` that the monitor shows, its controls drawn over it, begun.
+#[allow(clippy::type_complexity, reason = "one fixture tuple")]
+fn try_photo(
+    target: Target,
+    at: (i32, i32),
+) -> (
+    State,
+    Registry,
+    Arc<Pin>,
+    Arc<FrameSnapshot>,
+    Result<Value, Fault>,
+) {
+    // The native down of the timeline fixture, moved to `at`, on a frame of the photo.
+    let (mut state, registry, old_pin, _) = fixture();
+    state.window_end("fixture");
+    state.history = History::new(photo_project());
+    state.window.shown_photo = Some("p1".into());
+    let selection = Arc::new(photo_selection(target));
+    let mut frame = photo_frame_of(Arc::new(state.history.project().clone()), 0);
+    frame.overlay = selection.overlay(&frame, None);
+    frame.selection = frame.overlay.as_ref().map(|_| Arc::clone(&selection));
+    let frame = Arc::new(frame);
+    state.window.selection = Some(selection);
+    let tag = registry
+        .register(Monitor::Timeline, 1, frame.clone())
+        .unwrap();
+    let mut pointer = old_pin.down.pointer;
+    pointer.window = at;
+    pointer.presentation.as_mut().unwrap().tag = Some(tag);
+    pointer.presentation.as_mut().unwrap().serial += 1;
+    registry.observe(Monitor::Timeline, 1, pointer.presentation);
+    let event = registry.input(Monitor::Timeline, 7, 1, pointer, Some(frame.clone()));
+    let pin = registry.claim(7, event).unwrap();
+    let begun = state.window_begin(7, 1, pin.clone(), registry.clone());
+    (state, registry, pin, frame, begun)
+}
+
+#[test]
+fn the_windows_of_a_photo_and_of_its_adjustment_layer_are_bound_while_the_monitor_shows_it() {
+    for target in [photo_target(), layer_target()] {
+        let (state, _, _, frame, begun) = try_photo(target.clone(), (64, 36));
+        assert_eq!(begun.unwrap()["phase"], "arming", "{target:?}");
+        assert!(
+            frame.overlay.is_some(),
+            "the controls are drawn over the photo"
+        );
+        let capture = state.window.active.as_ref().unwrap();
+        assert_eq!(capture.movement.control, Control::Move);
+        // A photo has no frames: its grade is read as a clip's at its first.
+        let keys = capture.movement.keys();
+        assert_eq!(keys["clock"], "clip");
+        assert_eq!(keys["frame"], 0);
+        let selection = state.window.selection.as_ref().unwrap();
+        let project = state.history.project();
+        assert_eq!(selection.validate(project, 0, Some("p1")), Ok(()));
+        // Not while the monitor shows another photo, or the frame of its timeline.
+        for shown in [Some("p2"), None] {
+            assert_eq!(
+                selection.validate(project, 0, shown).unwrap_err().data,
+                Some(json!({"reason":"monitor"})),
+                "{target:?} {shown:?}"
+            );
+        }
+        // It names the photo of its grade, and no timeline.
+        let mut timed = selection.as_ref().clone();
+        timed.timeline = "t1".into();
+        let mut other = selection.as_ref().clone();
+        other.photo = Some("p2".into());
+        for wrong in [timed, other] {
+            assert_eq!(
+                wrong.validate(project, 0, Some("p2")).unwrap_err().data,
+                Some(json!({"reason":"target"}))
+            );
+        }
+    }
+    // A selection of a clip's grade names no photo.
+    let (state, _, _, _) = fixture();
+    let mut clip = state.window.selection.as_ref().unwrap().as_ref().clone();
+    clip.photo = Some("p1".into());
+    assert_eq!(
+        clip.validate(state.history.project(), 0, Some("p1"))
+            .unwrap_err()
+            .data,
+        Some(json!({"reason":"target"}))
+    );
+}
+
+#[test]
+fn a_drag_on_a_photo_moves_its_window_in_one_owned_step_of_the_grade_it_names() {
+    for target in [photo_target(), layer_target()] {
+        let (mut state, registry, pin, frame, begun) = try_photo(target.clone(), (64, 36));
+        begun.unwrap();
+        arm(&mut state);
+        drag(&mut state, &registry, &pin, &frame, (72, 36));
+        drag(&mut state, &registry, &pin, &frame, (80, 36));
+        assert!(
+            state.window.active.is_some(),
+            "{target:?}: the drag goes on"
+        );
+        // 16 of the grid's 128 pixels: an eighth of the upright picture.
+        assert_eq!(first_window(&state).transform.pan, Param::Fixed(62.5));
+        assert_eq!(state.history.revision(), 2);
+        // The other grade of the photo is not touched.
+        let project = state.history.project();
+        let look = project.photos[0].current().unwrap();
+        let untouched = match &target {
+            Target::Layer { .. } => &look.grade,
+            _ => columbina_model::layers::adjust_grade(project, "p1", "y1").unwrap(),
+        };
+        assert_eq!(untouched, &photo_grade(), "{target:?}");
+        state.window_end("up");
+        state.history.undo("desktop").unwrap().unwrap();
+        assert!(!state.history.can_undo(), "{target:?}: one undo step");
+        assert_eq!(first_window(&state).transform.pan, Param::Fixed(50.0));
+    }
+}
+
+#[test]
+fn a_photo_shown_by_another_map_or_framed_anew_ends_a_drag_without_writing() {
+    for change in ["map", "framing"] {
+        let (mut state, registry, pin, frame, begun) = try_photo(photo_target(), (64, 36));
+        begun.unwrap();
+        arm(&mut state);
+        let mut pointer = pin.down.pointer;
+        pointer.kind = PointerKind::Move;
+        pointer.button = None;
+        pointer.window = (80, 36);
+        if change == "map" {
+            // The view was zoomed: the move is shown by a map other than the down's.
+            pointer.presentation.as_mut().unwrap().map =
+                columbina_view::Viewport::Fit.map((256, 144), (128, 72), 0);
+            registry.input(Monitor::Timeline, 7, 1, pointer, Some(frame.clone()));
+        } else {
+            // Another client cropped the photo: its next frame puts its picture elsewhere.
+            let mut cropped = (*frame).clone();
+            cropped.photo.as_mut().unwrap().upright_to_grid[4] -= 16.0;
+            let cropped = Arc::new(cropped);
+            let tag = registry
+                .register(Monitor::Timeline, 1, cropped.clone())
+                .unwrap();
+            let shown = pointer.presentation.as_mut().unwrap();
+            shown.tag = Some(tag);
+            shown.serial += 1;
+            registry.observe(Monitor::Timeline, 1, pointer.presentation);
+            registry.input(Monitor::Timeline, 7, 1, pointer, Some(cropped));
+        }
+        let id = state.window.active.as_ref().unwrap().id;
+        state.window_events(
+            id,
+            registry.events(&pin),
+            registry.current(Monitor::Timeline, 1),
+        );
+        assert!(state.window.active.is_none(), "{change}: the drag ended");
+        assert_eq!(state.history.revision(), 0, "{change}: nothing is written");
+        assert_eq!(first_window(&state).transform.pan, Param::Fixed(50.0));
+    }
+}
+
+#[test]
+fn the_controls_of_a_photos_windows_are_drawn_over_a_frame_of_that_photo_alone() {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    let (state, _, _, frame, begun) = try_photo(photo_target(), (64, 36));
+    begun.unwrap();
+    let selection = state.window.selection.as_ref().unwrap();
+    // Placed by the frame's upright picture on its grid, at the photo's first frame.
+    let (placement, size, at) = selection.placement(&frame).unwrap();
+    assert!(near(placement.xx, 128.0) && near(placement.yy, 72.0));
+    assert!(near(placement.xy, 0.0) && near(placement.yx, 0.0));
+    assert!(near(placement.tx, 0.0) && near(placement.ty, 0.0));
+    assert_eq!((size, at), ((128, 72), 0));
+    assert!(selection.overlay(&frame, None).is_some());
+    // Not over a frame of another photo, of another revision, or of the timeline.
+    let mut other = (*frame).clone();
+    other.photo.as_mut().unwrap().photo = "p2".into();
+    let later = FrameSnapshot {
+        revision: 1,
+        ..(*frame).clone()
+    };
+    let timeline = FrameSnapshot {
+        photo: None,
+        ..(*frame).clone()
+    };
+    for shown in [other, later, timeline] {
+        assert!(selection.overlay(&shown, None).is_none());
+    }
+    // A selection of a clip's grade draws nothing over a frame of a photo.
+    let (clip, _, _, _) = fixture();
+    assert!(clip
+        .window
+        .selection
+        .as_ref()
+        .unwrap()
+        .overlay(&frame, None)
+        .is_none());
+}
+
+#[test]
+fn arming_a_capture_on_a_photo_presents_the_photo_again_where_one_on_a_clip_freezes_its_frame() {
+    let (mut state, _, _, _, begun) = try_photo(photo_target(), (64, 36));
+    begun.unwrap();
+    let id = state.window.active.as_ref().unwrap().id;
+    assert!(matches!(state.window_freeze_request(id), Ok(Freeze::Photo)));
+    // Not once the monitor shows another photo.
+    state.window.shown_photo = Some("p2".into());
+    assert_eq!(
+        state.window_freeze_request(id).err().and_then(|f| f.data),
+        Some(json!({"reason":"monitor"}))
+    );
+    // A clip's freezes the timeline at the frame clicked.
+    let (clip, _, _, _) = fixture();
+    let id = clip.window.active.as_ref().unwrap().id;
+    assert!(matches!(
+        clip.window_freeze_request(id),
+        Ok(Freeze::Timeline { frame: 10, .. })
+    ));
+}
+
+#[test]
+fn a_binding_of_a_photos_windows_lasts_while_the_monitor_shows_the_photo_and_retires_once_it_shows_another(
+) {
+    let (mut state, _, _, _, begun) = try_photo(photo_target(), (64, 36));
+    begun.unwrap();
+    state.window_end("up");
+    let binding = state.window.selection.as_ref().unwrap().binding;
+    let (mut owner, _) = binding_peer(&mut state, 7);
+    let rename = |name: &str| json!({"op":"set_track","timeline":"t1","id":"V1","name":name});
+    // A change while the photo is shown keeps the binding, of the new revision.
+    state
+        .apply_worked_out_locked(Kind::Agent, None, None, Instant::now(), |_| {
+            Ok(vec![rename("still shown")])
+        })
+        .unwrap();
+    assert_eq!(
+        state.window.selection.as_ref().unwrap().revision,
+        state.history.revision()
+    );
+    assert_eq!(window_notifications(&mut owner), Vec::<Value>::new());
+    // Once the monitor shows another photo, the next change retires it and tells its owner.
+    state.window.shown_photo = Some("p2".into());
+    state
+        .apply_worked_out_locked(Kind::Agent, None, None, Instant::now(), |_| {
+            Ok(vec![rename("another photo shown")])
+        })
+        .unwrap();
+    assert!(state.window.selection.is_none());
+    let notes = window_notifications(&mut owner);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0]["method"], "window.unbound");
+    assert_eq!(notes[0]["params"]["binding"], binding);
 }

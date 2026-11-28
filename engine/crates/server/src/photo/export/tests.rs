@@ -17,15 +17,18 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use columbina_media::photo::{Converter, Space};
+use columbina_model::beauty::{Beauty, Reshape, Style};
+use columbina_model::grade::{Composite, Grade};
+use columbina_model::layers::{Affine, Hash, Layer, LayerContent};
 use columbina_model::photo::{Location, Photo, Taken};
-use columbina_model::Project;
+use columbina_model::{Look, Project};
 use exif::{Context, In, Tag, Value as ExifValue};
 use serde_json::{json, Value};
 
 use super::super::tests::{drawer, framed, graded, grey_window_blurred, png, project};
 use super::super::{Drawer, Library};
 use super::ifd::{self, Entry, Order, Tree};
-use super::metadata::{self, Details, Written};
+use super::metadata::{self, Details, DigitalSource, Written};
 use super::names::{self, Facts, Names, Pattern, Piece};
 use super::pixels::{taps, Resampler, Tiling};
 use super::size::{shape, Shape, Size};
@@ -342,7 +345,7 @@ fn the_clock_of_a_time_is_its_day_and_hour_where_it_was_taken() {
 
 #[test]
 fn xmp_says_the_title_caption_keywords_and_time_escaped() {
-    assert_eq!(metadata::xmp(&Details::default()), None);
+    assert_eq!(metadata::xmp(&Details::default(), None), None);
     let details = Details {
         title: "Fish & <chips>".into(),
         caption: "\"Quoted\"\u{1}".into(),
@@ -353,7 +356,7 @@ fn xmp_says_the_title_caption_keywords_and_time_escaped() {
         }),
         place: None,
     };
-    let xmp = metadata::xmp(&details).unwrap();
+    let xmp = metadata::xmp(&details, None).unwrap();
     assert!(xmp.starts_with("<?xpacket begin=\"\u{feff}\""));
     assert!(xmp.ends_with("<?xpacket end=\"w\"?>"));
     assert!(xmp.contains(
@@ -365,6 +368,169 @@ fn xmp_says_the_title_caption_keywords_and_time_escaped() {
         xmp.contains("<photoshop:DateCreated>1970-01-01T01:00:00+01:00</photoshop:DateCreated>")
     );
     assert!(xmp.contains("<xmp:CreatorTool>Columbina</xmp:CreatorTool>"));
+}
+
+// How a version was made, as the XMP of a photo marked as retouched says it.
+
+/// A layer `id` of `content`, opaque and Normal, shown where `visible`, with no mask.
+fn layer(id: &str, content: LayerContent, visible: bool) -> Layer {
+    Layer {
+        id: id.into(),
+        name: String::new(),
+        content,
+        opacity: 1.0,
+        blend: Composite::Normal,
+        visible,
+        locked: false,
+        mask: None,
+    }
+}
+
+/// The Retouch layer `id`, painted by a generative model where `generated`.
+fn painted(id: &str, generated: bool, visible: bool) -> Layer {
+    layer(
+        id,
+        LayerContent::Pixel {
+            pixels: Hash("a".repeat(64)),
+            transform: Affine::IDENTITY,
+            retouch: true,
+            generated,
+        },
+        visible,
+    )
+}
+
+/// A version with `layers` above its picture, a picture that a generative model made where
+/// `generated`.
+fn version(layers: Vec<Layer>, generated: bool) -> Look {
+    Look {
+        layers,
+        generated,
+        ..Look::new("Version 1")
+    }
+}
+
+#[test]
+fn a_version_is_made_by_a_generative_model_by_hand_or_neither_as_what_it_shows_says() {
+    let grade = |visible| layer("grade", LayerContent::Grade, visible);
+    let adjust = |visible| {
+        layer(
+            "y2",
+            LayerContent::Adjust {
+                grade: Grade::default(),
+            },
+            visible,
+        )
+    };
+    let of = |layers, generated| DigitalSource::of(&version(layers, generated));
+    // No layers, or the grade layer alone, shown or hidden: graded and framed, not retouched.
+    assert_eq!(of(vec![], false), None);
+    assert_eq!(of(vec![grade(true)], false), None);
+    assert_eq!(of(vec![grade(false)], false), None);
+    // Any other layer shown is an edit by hand, a hidden one none.
+    assert_eq!(
+        of(vec![adjust(true), grade(true)], false),
+        Some(DigitalSource::Human)
+    );
+    assert_eq!(of(vec![adjust(false), grade(true)], false), None);
+    assert_eq!(
+        of(vec![painted("y3", false, true), grade(true)], false),
+        Some(DigitalSource::Human)
+    );
+    let beauty = layer(
+        "y4",
+        LayerContent::Beauty(Box::new(Beauty::styled(Style::Natural, 1.0))),
+        true,
+    );
+    let reshape = layer(
+        "y5",
+        LayerContent::Reshape(Box::new(Reshape::styled(Style::Refined, 0.5))),
+        true,
+    );
+    assert_eq!(
+        of(vec![beauty, reshape, grade(true)], false),
+        Some(DigitalSource::Human)
+    );
+    // Pixels that a generative model painted, shown, or a picture that one made, are edited with
+    // generative AI, whatever else the version shows.
+    assert_eq!(
+        of(vec![painted("y3", true, true), grade(true)], false),
+        Some(DigitalSource::Generative)
+    );
+    assert_eq!(
+        of(
+            vec![adjust(true), grade(true), painted("y6", true, true)],
+            false
+        ),
+        Some(DigitalSource::Generative)
+    );
+    assert_eq!(
+        of(
+            vec![painted("y3", true, false), adjust(true), grade(true)],
+            false
+        ),
+        Some(DigitalSource::Human)
+    );
+    assert_eq!(of(vec![], true), Some(DigitalSource::Generative));
+    assert_eq!(
+        of(vec![adjust(false), grade(false)], true),
+        Some(DigitalSource::Generative)
+    );
+}
+
+#[test]
+fn xmp_says_how_the_version_was_made_only_where_it_is_given_and_is_as_before_otherwise() {
+    let none = Details::default();
+    let titled = Details {
+        title: "Tower".into(),
+        ..Details::default()
+    };
+    let plain = metadata::xmp(&titled, None).unwrap();
+    assert!(!plain.contains("Iptc4xmpExt"), "{plain}");
+    let namespace = "\n xmlns:Iptc4xmpExt=\"http://iptc.org/std/Iptc4xmpExt/2008-02-29/\"";
+    for (source, code) in [
+        (
+            DigitalSource::Human,
+            "http://cv.iptc.org/newscodes/digitalsourcetype/humanEdits",
+        ),
+        (
+            DigitalSource::Generative,
+            "http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia",
+        ),
+    ] {
+        assert_eq!(source.uri(), code);
+        let element =
+            format!(" <Iptc4xmpExt:DigitalSourceType>{code}</Iptc4xmpExt:DigitalSourceType>\n");
+        // A photo given nothing by hand has a packet that says this alone.
+        for given in [&none, &titled] {
+            let xmp = metadata::xmp(given, Some(source)).unwrap();
+            assert!(xmp.contains(&format!("{namespace}>\n")), "{xmp}");
+            assert!(xmp.contains(&element), "{xmp}");
+            assert!(xmp.ends_with("<?xpacket end=\"w\"?>"), "{xmp}");
+        }
+        // The rest of the packet is what it is without it.
+        let marked = metadata::xmp(&titled, Some(source)).unwrap();
+        assert_eq!(marked.replace(namespace, "").replace(&element, ""), plain);
+    }
+}
+
+#[test]
+fn an_export_says_how_a_photo_was_made_only_where_it_is_asked_to() {
+    let folder = Path::new("/");
+    assert!(
+        !Settings::of(&asked(folder, &json!({})))
+            .unwrap()
+            .retouched_flag
+    );
+    assert!(
+        Settings::of(&asked(folder, &json!({"retouched_flag": true})))
+            .unwrap()
+            .retouched_flag
+    );
+    assert!(serde_json::from_value::<Request>(json!({
+        "photos": ["p1"], "folder": folder, "format": "png", "retouched_flag": "yes"
+    }))
+    .is_err());
 }
 
 /// The EXIF of `bytes`, a TIFF of EXIF, as `kamadak-exif` reads it.
@@ -1277,6 +1443,50 @@ fn the_exif_of_the_original_is_kept_and_its_gps_left_out_when_asked_on_the_card(
         "p1",
     );
     assert!(!has_gps(&exif_of(&stripped.path)));
+}
+
+#[test]
+fn a_photo_marked_as_retouched_says_in_its_xmp_how_it_was_made_on_the_card() {
+    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("still.png");
+    png(&path, 32, 24, |_, _| [120, 80, 40]);
+    let mut project = project(&path, (32, 24), 0, false);
+    let mut drawer = drawer(gpu, dir.path());
+    let out = tempfile::tempdir().unwrap();
+    let mut names = names_in(out.path(), false);
+    let mut written = |project: &Project, format: &str, flag: bool| {
+        let more = json!({"format": format, "retouched_flag": flag});
+        let exported = export(
+            &mut drawer,
+            project,
+            &settings(&more, Tiling::default()),
+            &mut names,
+            "p1",
+        );
+        std::fs::read(&exported.path).unwrap()
+    };
+    // A version of no layers is graded and framed, not retouched: nothing is said of it, asked
+    // or not.
+    for format in ["jpeg", "png", "tiff"] {
+        for flag in [false, true] {
+            let bytes = written(&project, format, flag);
+            assert!(!holds(&bytes, b"DigitalSourceType"), "{format}, {flag}");
+        }
+    }
+    // A picture that a generative model made is said to be one where it is asked to be, in
+    // every format, and nothing is said where it is not asked.
+    project.photos[0].current_mut().unwrap().generated = true;
+    let code = DigitalSource::Generative.uri().as_bytes();
+    for format in ["jpeg", "png", "tiff"] {
+        let marked = written(&project, format, true);
+        assert!(holds(&marked, code), "{format}");
+        assert!(holds(&marked, b"Iptc4xmpExt"), "{format}");
+        let plain = written(&project, format, false);
+        assert!(!holds(&plain, b"DigitalSourceType"), "{format}");
+    }
 }
 
 #[test]

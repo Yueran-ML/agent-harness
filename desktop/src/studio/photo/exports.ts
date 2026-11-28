@@ -42,13 +42,15 @@ export interface ExportChoices {
   name: string;
   suffix: string;
   overwrite: boolean;
+  /** Whether each file says in its XMP how its version was retouched (Mark as retouched). */
+  retouched_flag: boolean;
 }
 
-/** What the dialog chooses at first: JPEG of 90 in sRGB at its own size, named as its file, nothing replaced. */
+/** What the dialog chooses at first: JPEG of 90 in sRGB at its own size, named as its file, nothing replaced, not marked as retouched. */
 export function defaultChoices(): ExportChoices {
   return {
     format: 'jpeg', quality: 90, bits: 8, space: 'srgb', mode: 'original', pixels: 2048, width: 1920, height: 1080, percent: 50,
-    enlarge: false, strip_gps: false, name: '{name}', suffix: '', overwrite: false,
+    enlarge: false, strip_gps: false, name: '{name}', suffix: '', overwrite: false, retouched_flag: false,
   };
 }
 
@@ -70,7 +72,7 @@ export function keptChoices(): ExportChoices {
     if (PHOTO_SPACES.includes(kept.space as PhotoSpace)) choices.space = kept.space as PhotoSpace;
     if (SIZE_MODES.includes(kept.mode as SizeMode)) choices.mode = kept.mode as SizeMode;
     if (kept.bits === 8 || kept.bits === 16) choices.bits = kept.bits;
-    for (const key of ['enlarge', 'strip_gps', 'overwrite'] as const) if (typeof kept[key] === 'boolean') choices[key] = kept[key] as boolean;
+    for (const key of ['enlarge', 'strip_gps', 'overwrite', 'retouched_flag'] as const) if (typeof kept[key] === 'boolean') choices[key] = kept[key] as boolean;
     for (const key of ['name', 'suffix'] as const) if (typeof kept[key] === 'string') choices[key] = kept[key] as string;
     return choices;
   } catch {
@@ -122,13 +124,17 @@ export function sizeOf(choices: ExportChoices): PhotoExportSize {
   }
 }
 
-/** What the shell is asked for the photos `photos`: what `photo.export` takes of the choices, the quality of a JPEG only, 16 bits of a PNG or a TIFF only. */
+/**
+ * What the shell is asked for the photos `photos`: what `photo.export` takes of the choices, the quality of a JPEG only, 16 bits of a
+ * PNG or a TIFF only, and `retouched_flag` only where Mark as retouched is ticked.
+ */
 export function exportAsked(photos: readonly string[], choices: ExportChoices, language: string): PhotoExportAsked {
   return {
     language, photos: [...photos], format: choices.format,
     ...(choices.format === 'jpeg' ? { quality: choices.quality } : {}),
     bits: choices.format === 'jpeg' ? 8 : choices.bits, space: choices.space, size: sizeOf(choices), enlarge: choices.enlarge,
     strip_gps: choices.strip_gps, name: choices.name, suffix: choices.suffix, overwrite: choices.overwrite,
+    ...(choices.retouched_flag ? { retouched_flag: true } : {}),
   };
 }
 

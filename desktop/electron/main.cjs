@@ -1547,7 +1547,7 @@ const MOST_PHOTOS_EXPORTED = 100000;
 /** The fields of an export of photos that the page gives, each of its type; the folder is the shell's, never the page's. */
 const PHOTO_EXPORT_FIELDS = {
   format: 'string', quality: 'number', bits: 'number', space: 'string', enlarge: 'boolean', strip_gps: 'boolean', name: 'string', suffix: 'string',
-  overwrite: 'boolean',
+  overwrite: 'boolean', retouched_flag: 'boolean',
 };
 /**
  * What `photo.export` is asked of what the page gave: the photos, by their ids, each a string; the fields that it takes, each of its

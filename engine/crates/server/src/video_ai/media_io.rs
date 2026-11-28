@@ -906,6 +906,40 @@ mod tests {
     }
 
     #[test]
+    fn pixels_are_put_upright_mirrored_first_and_then_turned() {
+        // As stored, 3 × 2: 0 1 2 above 3 4 5.
+        let stored: Vec<u8> = (0..6).collect();
+        let shown = |degrees, mirror| {
+            let plane = upright(stored.clone(), (3, 2), Orientation::turned(degrees, mirror));
+            (plane.width, plane.height, plane.data)
+        };
+        assert_eq!(shown(0, false), (3, 2, vec![0, 1, 2, 3, 4, 5]));
+        assert_eq!(shown(0, true), (3, 2, vec![2, 1, 0, 5, 4, 3]));
+        assert_eq!(shown(90, false), (2, 3, vec![3, 0, 4, 1, 5, 2]));
+        assert_eq!(shown(90, true), (2, 3, vec![5, 2, 4, 1, 3, 0]));
+        assert_eq!(shown(270, false), (2, 3, vec![2, 5, 1, 4, 0, 3]));
+    }
+
+    #[test]
+    fn pictures_of_no_size_or_of_media_without_a_picture_are_refused() {
+        let mut project = Project::sample();
+        let want = FramesWant {
+            long_side: 0,
+            original: false,
+            managed: false,
+        };
+        let refused = Frames::open(&project, &project.media[0], want).unwrap_err();
+        assert_eq!(refused.code, crate::rpc::INVALID_PARAMS);
+        project.media[0].facts.video = None;
+        let want = FramesWant {
+            long_side: 64,
+            ..want
+        };
+        let refused = Frames::open(&project, &project.media[0], want).unwrap_err();
+        assert_eq!(refused.data.unwrap()["reason"], "no_video");
+    }
+
+    #[test]
     fn pictures_of_a_turned_video_are_upright_and_of_the_size_asked() {
         let Some(project) = project_of(Sample::Portrait) else {
             return;

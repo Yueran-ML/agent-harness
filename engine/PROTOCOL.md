@@ -5928,16 +5928,69 @@ written only where it is not as at first: `shape` (`none`, `shrink`, `grow`, `op
 of the people that the objects are which are kept (`face`, `hair`, `torso`, `clothing_top`,
 `clothing_bottom`, `arms`, `shoes`, `legs`, `hat`); none keeps the objects whole. `generation`,
 raised by Regenerate and by Clear All, is in the key of its tracks. Clicks and strokes lie within
-−0.1 to 1.1 (`out_of_range` `magic_mask`).
+−0.1 to 1.1 (`out_of_range` `magic_mask`). Fusion's Magic Mask holds the same mask (its strokes
+made clicks by the page), served by the same jobs and planes.
 
-The job `magic_mask` (`{target, direction, frame}`) tracks the objects over the source frames that
-the clip shows, from `frame`, by EdgeTAM (Faster) or SAM 2.1 (Better), primed with every frame that
-has clicks (the series `mask`); `direction` is `forward`, `reverse`, `both`, `one_forward`,
-`one_reverse`, or `frame`, that frame alone, which the page asks as a click changes so that the
-matte under the pointer is shown. The job `parts` (`{target, frames?}`) finds the parts of the
-people of each frame (the series `parts`). The matte of a frame is the objects' union, refined,
-painted, made the picture's size (Better: guided by the frame's luma), finessed and smoothed along
-the frames about it; a frame that no tracking reached has no matte.
+The job `magic_mask` (`{target, direction, frame}`; `target` is
+`{"grade": {"level": "clip", "timeline", "clip"}, "node"}` or `{"fusion": {"timeline", "clip",
+"node"}}`) tracks the objects by EdgeTAM (Faster, `edgetam_video`) or SAM 2.1 Hiera-T (Better,
+`sam21_tiny_video`) over the frames of the clip's media, read at a long side of 1024, colour
+managed, of the proxy where there is one. The tracks are primed first with every frame that has
+clicks of an object, the nearest to `frame` first, each a conditioning frame of the objects clicked
+there; then the source frames that the clip shows (both pictures of a frame between two, and
+those its transitions show past its ends) are tracked from `frame`: `forward` to the last, `reverse`
+to the first, `both` forward and then back from `frame`, `one_forward` and `one_reverse` one frame
+on, and `frame` that frame alone, which the page asks as a click changes so that the matte under
+the pointer is shown (only the objects without a click there are primed). A frame held already is
+not made again; where a frame that is not held follows held ones, the tracks are first warmed up on
+up to six of those (the predictor's memory) without writing them, so that a job cancelled, given
+way or asked again goes on from its gaps. Its lane is the card where either predictor runs there;
+without the predictor of its quality it fails with `model` (`{"model": "edgetam_video"}` or
+`"sam21_tiny_video"`); a node that is not there is `missing`, and one that holds no Magic Mask, or
+one of no object, `params`.
+
+What it keeps is the series `mask` of the media: an item a frame of all the objects, each in the
+mask's order as a `u8` length of its id, its id, a `u16` width and a `u16` height (little-endian),
+then its matte, a share of each pixel times 255, row after row over the whole upright picture. Of
+Faster the matte is the 256² of the predictor (of the picture stretched to a square); of Better it
+is the size of the picture read, made to follow its edges by the guided filter of the frame's luma
+(radius 8, ε 0.001) as it is tracked. An object that is not in the frame has a matte of nothing; a
+frame whose picture cannot be read has an empty item. The series' key is of the model, its
+version, the device class, the frames' size and colour space, the objects' ids and clicks,
+`quality`, `generation` and Better's guided filter: a change of any is another series, tracked
+anew, while strokes, Smart Refine, Matte Finesse, `parts` and `invert` are done as the frame is
+drawn.
+
+The job `parts` (`{target, frames?}`: the clip's frames, or those from `frames[0]` to `frames[1]`
+within the media) finds the parts of the people of each frame: the six classes of Selfie Multiclass
+(`selfie_multiclass`), the people of the pose (`pose_full`), at most eight, the surest first, and
+the mesh of each face whose eyes and nose the pose sees (`face_mesh`, the face's box made of the
+pose's). Its series `parts` holds an item a frame: the six classes, each 256² shares times 255 in
+the model's order (background, hair, body skin, face skin, clothes, others), a `u8` count of the
+people, and of each the 33 points of its body (x and y in shares, visibility; `f32` LE) and a `u8`
+1 followed by the 478 points of its face (x and y in shares) where it has one, else 0. Its lane is
+that of Selfie Multiclass; without one of the three models it fails with `model`. `video.series`
+of either job may be asked with its `target` alone.
+
+The matte of a frame (the node's plane) is made of the item of its frame: the objects' union,
+Smart Refine (the matte's logits shifted so that where it was `0.5 − 0.25 × refine` it is a half),
+the picture's aspect at a long side of 1024; Smoothing and Consistency mix it with the mattes of the
+two frames held each side of it (each weighed its share to the power of its distance; Consistency
+only where the matte is unsure, the more the nearer it is to a half); where `parts` is set, times
+the union of the parts asked of the frame's parts (face: the skin of the face and the oval of each
+face; hair; torso: the skin of the body within the shoulders and hips; clothing top and bottom:
+clothes above or below each person's hips, clothes that no one reaches being the top's; arms and
+legs: the skin of the body along their bones; shoes: the rest below the ankles; hat: the rest above
+the brows); then the frame's strokes, discs along their points; then Matte Finesse, each control
+done as the qualifier's Matte Finesse does it where the qualifier has it (Clean Black and Clean
+White, once and again for each iteration; Denoise, a median; Black and White Clip; Blur with In/Out
+Ratio; the shape of Radius), Post Filter last (the matte filtered by itself). Invert is applied as
+the node keys. A frame that no tracking reached has no matte: a preview draws the node correcting
+nowhere and the frame is provisional (never written to the render cache, drawn again when the
+cache of AI is written, as tracking goes on), and an export draws the node so. Where `parts` is set
+and the frame's parts are not made, a preview is provisional and asks the job `parts` as the
+engine's own, and an export makes them there and then; without their models, the node corrects
+nowhere at such a frame.
 
 ### Depth Map and Relight
 

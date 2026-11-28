@@ -5,7 +5,8 @@ import type { SoundAiLabel } from '../../../messages/soundAi';
 import { VIDEO_AI_TRACK_CATEGORIES } from '../../../messages/videoAi';
 import type { AiWindowProps } from '../../ai/context';
 import type { ClipTrack, Timeline } from '../../engine';
-import type { DeliveryStandard } from '../../videoAiEngine';
+import type { DeliveryStandard, VideoJobResult } from '../../videoAiEngine';
+import { useFairlightText } from '../words';
 import { JobState, MissingModels, missingFor, undoLast, useModelsListed, useSoundJob } from './soundJobs';
 import '../../settings/settings.css';
 
@@ -39,6 +40,28 @@ export function standardOf(timeline: Timeline | undefined): DeliveryStandard {
   return loudness.target > STREAMING_ABOVE ? 'streaming' : 'ebu_r128';
 }
 
+/** What the mix turned on for a track of sound: its Dialogue Leveler, Voice Isolation, a De-Esser, or the Ducker of a track of music. */
+export type MixItem = 'leveler' | 'voice_isolation' | 'de_esser' | 'ducker';
+
+/**
+ * The items that the mix turned on for a track of sound, in that order, as the result of the job `audio_assistant` tells them
+ * (`tracks: [{track, category, leveler?, voice_isolation?, de_esser?, ducker?: [tracks]}]`, PROTOCOL.md, "Audio Assistant and Music
+ * Editor"); none of a track that it does not name, or of a result that tells no tracks.
+ */
+export function mixedItems(result: VideoJobResult | undefined, track: string): MixItem[] {
+  const tracks: unknown = result?.tracks;
+  if (!Array.isArray(tracks)) return [];
+  const told: unknown = tracks.find(each => each !== null && typeof each === 'object' && (each as { track?: unknown }).track === track);
+  if (told === undefined || told === null || typeof told !== 'object') return [];
+  const { leveler, voice_isolation: voice, de_esser: deEsser, ducker } = told as Record<string, unknown>;
+  return [
+    ...(leveler === true ? ['leveler' as const] : []),
+    ...(voice === true ? ['voice_isolation' as const] : []),
+    ...(deEsser === true ? ['de_esser' as const] : []),
+    ...(Array.isArray(ducker) && ducker.length > 0 ? ['ducker' as const] : []),
+  ];
+}
+
 /** A standard chosen in the menu, as one of the three; none for a value that is not one. */
 function standardIn(value: string): DeliveryStandard | undefined {
   return DELIVERY_STANDARDS.find(each => each === value);
@@ -62,6 +85,7 @@ export function AudioAssistantDialog({ ctx, onClose, timeline }: AudioAssistantD
   const labels = words.label.studio.soundAi;
   const hints = words.hint.studio.soundAi;
   const ai = words.label.studio.videoAi;
+  const t = useFairlightText();
   const id = useId();
   const shown = ctx.project.timelines.find(each => each.id === timeline);
   const tracks = shown === undefined ? [] : soundTracksOf(shown);
@@ -88,6 +112,16 @@ export function AudioAssistantDialog({ ctx, onClose, timeline }: AudioAssistantD
     const revision = await undoLast(ctx.bridge, ctx.session, words.hint.studio.videoAi, problem => ctx.onProblem(problem));
     if (revision !== null) setUndone(true);
   };
+  /** The name of what the mix turned on: the items of the sound by models in their words, the De-Esser and the Ducker in Fairlight's. */
+  const itemName = (item: MixItem): string => {
+    if (item === 'leveler') return labels['Dialogue Leveler'];
+    if (item === 'voice_isolation') return labels['Voice Isolation'];
+    return t(item === 'de_esser' ? 'De-Esser' : 'Ducker');
+  };
+  /** A track of sound as the end of the mix lists it: its name, the category that it now has, and what the mix turned on for it. */
+  const trackLine = (track: ClipTrack): string => [
+    track.name, ai[VIDEO_AI_TRACK_CATEGORIES[track.category ?? 'none']], ...mixedItems(last?.result, track.id).map(itemName),
+  ].join(' · ');
 
   const foot = <>
     <button type="button" className="btn" onClick={onClose} data-first data-test="audio-assistant-close">{words.label.close}</button>
@@ -124,9 +158,7 @@ export function AudioAssistantDialog({ ctx, onClose, timeline }: AudioAssistantD
         {done && <div className="project-setting-hint" role="status" data-test="audio-assistant-done">
           <p>{hints['The mix is done. Play it back and change what you like, or undo it in one step.']}</p>
           <ul className="caption" data-test="audio-assistant-tracks">
-            {tracks.map(track => <li key={track.id} data-track={track.id} data-category={track.category ?? 'none'}>
-              {`${track.name} · ${ai[VIDEO_AI_TRACK_CATEGORIES[track.category ?? 'none']]}`}
-            </li>)}
+            {tracks.map(track => <li key={track.id} data-track={track.id} data-category={track.category ?? 'none'}>{trackLine(track)}</li>)}
           </ul>
           <p className="caption">{hints['If a track is in the wrong category, set its Track Category in the menu of its header and mix again.']}</p>
         </div>}

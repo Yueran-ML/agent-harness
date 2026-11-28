@@ -469,6 +469,11 @@ pub(super) fn read_table(path: &Path) -> io::Result<Option<Table>> {
     let Some(count) = count_of(&head) else {
         return Ok(None);
     };
+    // A file too short for its table is no chunk, whatever its table would say.
+    let least = u64::try_from(HEAD + ENTRY * count as usize).unwrap_or(u64::MAX);
+    if least.saturating_add(4) > len {
+        return Ok(None);
+    }
     let mut listed = vec![0u8; ENTRY * count as usize];
     if !filled(&mut file, &mut listed)? {
         return Ok(None);
@@ -546,10 +551,11 @@ pub(super) fn read_entry(path: &Path, table: &Table, entry: Entry) -> Result<Rea
                 return Ok(Read::Corrupt("it does not hold what its check says"));
             }
             table.set_checked();
-            return Ok(entry.of(&bytes).map_or(
-                Read::Corrupt("an item lies outside it"),
-                |item| Read::Item(item.to_vec()),
-            ));
+            return Ok(entry
+                .of(&bytes)
+                .map_or(Read::Corrupt("an item lies outside it"), |item| {
+                    Read::Item(item.to_vec())
+                }));
         }
         match checked_file(path, table.len) {
             Ok(true) => table.set_checked(),
@@ -683,7 +689,8 @@ impl Series {
     }
 
     /// The item `item`, decoded; kept in the memory cache of the store (least used first). None
-    /// where it is not held, or where its chunk file failed its check (the file is then deleted).
+    /// where it is not held, or where its chunk file failed its check or holds it in a form that
+    /// does not unpack (the file is then deleted).
     ///
     /// # Errors
     /// Its chunk file is there and cannot be read; or an item put and not yet written does not
@@ -712,7 +719,7 @@ impl Series {
             return Ok(None);
         };
         let Some(bytes) = self.encoding.decode(kept) else {
-            self.inner.drop_corrupt(&path, "an item of it does not unpack");
+            self.inner.drop_unpacking(&path, item, self.encoding);
             return Ok(None);
         };
         let bytes = Arc::new(bytes);
@@ -733,8 +740,8 @@ impl Series {
     }
 
     /// Put an item; its chunk is written (atomically, a temporary file renamed) once all of the
-    /// chunk's items are put or held, or at [`Series::flush`]. An item put again replaces the one
-    /// before.
+    /// chunk's items are put or held, at [`Series::flush`], or as the series is let go. An item
+    /// put again replaces the one before.
     ///
     /// # Errors
     /// The item cannot be packed; or its chunk was whole and could not be written: the cache
@@ -844,6 +851,10 @@ impl Series {
 
 impl Drop for Series {
     fn drop(&mut self) {
+        // What was put and not written yet is written as the series is let go, so that a job
+        // that stops between chunks (cancelled, yielded or failed) keeps what it made; a chunk
+        // that cannot be written now is made again by the job asked again.
+        let _ = self.flush();
         let writing = self
             .pending
             .get_mut()

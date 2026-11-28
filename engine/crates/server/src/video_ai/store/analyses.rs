@@ -105,15 +105,12 @@ fn unlike(digest: &str, message: &str) -> Fault {
 /// What the pixel store could not do, as the protocol refuses it.
 fn fault_of(error: &PixelsError) -> Fault {
     match error {
-        PixelsError::Missing(digest) => Fault::params(format!(
-            "the pixel store has no analysis {}",
-            digest.hex()
-        ))
-        .with_data(json!({ "reason": "missing_analysis", "digest": digest.hex() })),
-        PixelsError::Format(message) => {
-            Fault::new(rpc::CANNOT_READ, message.clone())
-                .with_data(json!({ "reason": "analysis_format" }))
+        PixelsError::Missing(digest) => {
+            Fault::params(format!("the pixel store has no analysis {}", digest.hex()))
+                .with_data(json!({ "reason": "missing_analysis", "digest": digest.hex() }))
         }
+        PixelsError::Format(message) => Fault::new(rpc::CANNOT_READ, message.clone())
+            .with_data(json!({ "reason": "analysis_format" })),
         PixelsError::Io(_) | PixelsError::Corrupt(_) | PixelsError::Outside => {
             Fault::new(rpc::CANNOT_READ, error.to_string())
         }

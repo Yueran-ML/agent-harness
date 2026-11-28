@@ -152,11 +152,7 @@ fn digest_of(project: &Project, media: &str) -> Result<String, Fault> {
 /// `video.series {job}`: `{series: [{media, done: [[first, last], …]}]}`, the runs held of each
 /// series that a job of those fields makes; none of a kind that makes no series.
 fn held(parts: &VideoParts, project: &Project, params: Option<&RawValue>) -> Result<Value, Fault> {
-    let asked: Asked = rpc::params(
-        "video.series",
-        r#"{"job": {"kind": "depth", ...}}"#,
-        params,
-    )?;
+    let asked: Asked = rpc::params("video.series", r#"{"job": {"kind": "depth", ...}}"#, params)?;
     if !asked.job.is_object() {
         return Err(Fault::params(
             "the job of video.series is an object of the fields of video.job, its kind among them",
@@ -174,6 +170,7 @@ fn held(parts: &VideoParts, project: &Project, params: Option<&RawValue>) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::video_ai::store::{Encoding, Series, SeriesId};
 
     #[test]
     fn a_kind_of_series_is_taken_and_one_that_is_none_refused() {
@@ -201,20 +198,52 @@ mod tests {
         assert_eq!(told["kinds"], json!([]));
     }
 
+    /// Params of a method, as a request carries them.
+    fn params(text: &str) -> Box<RawValue> {
+        RawValue::from_string(text.to_owned()).unwrap()
+    }
+
     #[test]
-    fn clearing_takes_no_params_and_refuses_what_it_does_not_know() {
+    fn clearing_without_params_clears_everything_and_refuses_what_it_does_not_know() {
         let stores = Stores::in_memory();
         let project = Project::sample();
         assert_eq!(
             clear(&stores, &project, None).unwrap(),
             json!({ "bytes": 0 })
         );
-        let unknown = RawValue::from_string(r#"{"what": "all"}"#.to_owned()).unwrap();
-        assert_eq!(
-            clear(&stores, &project, Some(&*unknown))
-                .map_err(|fault| fault.code)
-                .unwrap_err(),
-            rpc::INVALID_PARAMS
-        );
+        for refused in [
+            r#"{"what": "all"}"#,
+            r#"{"kind": "render"}"#,
+            r#"{"media": "m9"}"#,
+        ] {
+            let asked = params(refused);
+            assert_eq!(
+                clear(&stores, &project, Some(&*asked))
+                    .map_err(|fault| fault.code)
+                    .unwrap_err(),
+                rpc::INVALID_PARAMS,
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn clearing_a_kind_of_a_media_deletes_its_series_by_the_identity_of_the_media() {
+        let stores = Stores::in_memory();
+        let project = Project::sample();
+        let of_m1 = SeriesId::new("depth", &"0".repeat(64), json!({"quality": "faster"}));
+        let of_other = SeriesId::new("depth", &"1".repeat(64), json!({"quality": "faster"}));
+        for id in [&of_m1, &of_other] {
+            let series = Series::open(&stores, id, 1, Encoding::Raw).unwrap();
+            series.put(0, &[7; 100]).unwrap();
+        }
+        let asked = params(r#"{"kind": "depth", "media": "m1"}"#);
+        let cleared = clear(&stores, &project, Some(&*asked)).unwrap();
+        assert_ne!(cleared["bytes"], 0);
+        assert_eq!(stores.done_of(&of_m1).runs(), [] as [[i64; 2]; 0]);
+        assert_eq!(stores.done_of(&of_other).runs(), [[0, 0]]);
+        let told = usage(&stores);
+        assert_eq!(told["kinds"][0]["kind"], "depth");
+        assert_eq!(told["kinds"][0]["series"], 1);
     }
 }

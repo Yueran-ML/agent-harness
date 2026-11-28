@@ -14,9 +14,7 @@ pub mod room;
 pub mod series;
 
 pub use room::{KindUse, Stores, MEMORY, ROOM};
-pub use series::{
-    Encoding, Series, SeriesId, SeriesKey, StoreError, SERIES_KINDS, SERIES_VERSION,
-};
+pub use series::{Encoding, Series, SeriesId, SeriesKey, StoreError, SERIES_KINDS, SERIES_VERSION};
 
 #[cfg(test)]
 mod tests;

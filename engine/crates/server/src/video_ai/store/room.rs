@@ -42,8 +42,8 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{
-    Arc, Condvar, Mutex, MutexGuard, Once, PoisonError, RwLock, RwLockReadGuard,
-    RwLockWriteGuard, Weak,
+    Arc, Condvar, Mutex, MutexGuard, Once, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
+    Weak,
 };
 use std::time::{Duration, Instant, SystemTime};
 
@@ -53,8 +53,8 @@ use serde_json::{json, Value};
 use tokio::sync::watch;
 
 use super::series::{
-    self, chunk_index, chunk_name, io_error, is_name, read_entry, runs_of, Encoding, Read,
-    Series, SeriesId, SeriesKey, StoreError, Table, MANIFEST,
+    self, chunk_index, chunk_name, io_error, is_name, read_entry, runs_of, Encoding, Read, Series,
+    SeriesId, SeriesKey, StoreError, Table, MANIFEST,
 };
 use crate::cache_room::bytes_under;
 use crate::log::log;
@@ -731,7 +731,10 @@ impl Inner {
             }
             Err(error) => return Err(io_error(path, &error)),
         };
-        if let Some(table) = lock(&self.tables).get(path).filter(|table| table.len == len) {
+        if let Some(table) = lock(&self.tables)
+            .get(path)
+            .filter(|table| table.len == len)
+        {
             return Ok(Found::Table(Arc::clone(table)));
         }
         match series::read_table(path) {
@@ -854,10 +857,35 @@ impl Inner {
             Ok(bytes) => series::items_of(&bytes).is_none(),
             Err(_) => false,
         };
-        if !still {
+        if still {
+            self.delete_corrupt(path, why);
+        } else {
             lock(&self.tables).remove(path);
-            return;
         }
+    }
+
+    /// The chunk file at `path` deleted and told of, where once the writers are held its item
+    /// `item` still does not unpack as `encoding` keeps items, or the file no longer holds what
+    /// it says: a file whose check holds but whose item is not what its series keeps.
+    pub(super) fn drop_unpacking(&self, path: &Path, item: i64, encoding: Encoding) {
+        let _one = lock(&self.writes);
+        let still = match fs::read(path) {
+            Ok(bytes) => series::items_of(&bytes).is_none_or(|items| {
+                items
+                    .get(&item)
+                    .is_some_and(|kept| encoding.decode(kept.clone()).is_none())
+            }),
+            Err(_) => false,
+        };
+        if still {
+            self.delete_corrupt(path, "an item of it does not unpack");
+        } else {
+            lock(&self.tables).remove(path);
+        }
+    }
+
+    /// The chunk file at `path` deleted and told of; with the writers held.
+    fn delete_corrupt(&self, path: &Path, why: &str) {
         let _files = write_lock(&self.files);
         let len = fs::symlink_metadata(path).map_or(0, |meta| meta.len());
         if fs::remove_file(path).is_ok() {
@@ -893,7 +921,6 @@ impl Inner {
                 self.project.display()
             ))
         })?;
-        write_manifest(&dir, id, chunk, encoding)?;
         let path = dir.join(chunk_name(index));
         let put: Vec<i64> = fresh.keys().copied().collect();
         let one = lock(&self.writes);
@@ -903,6 +930,8 @@ impl Inner {
         let before = fs::symlink_metadata(&path).map_or(0, |meta| meta.len());
         let len = bytes.len() as u64;
         self.make_room(len.saturating_sub(before))?;
+        // Once, by one writer at a time, and only for a chunk that there is room for.
+        write_manifest(&dir, id, chunk, encoding)?;
         let part = part_of(&path);
         if let Err(error) = fs::write(&part, &bytes) {
             let _ = fs::remove_file(&part);

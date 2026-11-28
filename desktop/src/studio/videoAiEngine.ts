@@ -296,10 +296,12 @@ export interface PersonListed {
   role: string;
   media: string[];
   tracks: number;
-  sample: { media: string; frame: number; rect: ShareRect };
+  sample?: { media: string; frame: number; rect: ShareRect };
+  faces: FaceListed[];
 }
 /** What `people.list` answers: the people, and the tracks of faces given to nobody (Other People). */
-export interface PeopleListed { people: PersonListed[]; unassigned: number }
+export interface FaceListed { media: string; track: number; frame: number; rect: ShareRect; manual: boolean }
+export interface PeopleListed { people: PersonListed[]; unassigned: number; others: FaceListed[] }
 /** What `people.face` is asked: a square crop of a face of media at a source frame, `size` pixels (96, at most 256). */
 export interface PeopleFaceParams { media: string; frame: number; rect: ShareRect; size?: number }
 /** What `people.face` answers: the crop as a PNG (base64), and its size. */

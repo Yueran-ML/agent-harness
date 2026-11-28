@@ -99,7 +99,7 @@ RESULTS: dict[str, set[str]] = {
     "intelliscript": {"timeline"},
     "remove_silence": {"removed"},
     "checkerboard": {"tracks"},
-    "scene_cuts": {"done"},
+    "scene_cuts": {"done", "method"},
     "detect_cuts": {"cuts"},
     "people": {"people", "tracks"},
     "classify_sound": {"classes"},
@@ -883,6 +883,7 @@ async def test_the_probabilities_of_cuts_are_read_and_the_shots_added_to_the_poo
     part = await engine.scene_probabilities("m1", frames=(4, 7))
     assert fake.video_calls[-1] == ("scene.probabilities", {"media": "m1", "from": 4, "to": 7})
     assert part["from"] == 4
+    assert part["done"] == [[4, 6]]
     assert probabilities_of(part) == pytest.approx([0.0, 0.9, 0.0])
 
     steps = len(fake.steps)

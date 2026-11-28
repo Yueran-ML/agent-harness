@@ -3755,6 +3755,7 @@ class Engine:
         *,
         bin: str | None = None,
         search: str | None = None,
+        smart_bin: str | None = None,
         offset: int = 0,
         limit: int | None = None,
     ) -> Paged:
@@ -3763,6 +3764,7 @@ class Engine:
         Args:
             bin: Only the media directly in this bin; ``root``, those in no bin.
             search: Only those whose name or path holds it, whatever its case.
+            smart_bin: Only members of this smart bin or automatic collection.
             offset: How many are skipped.
             limit: How many a page holds at most; the engine's 200 where left out, and never
                 more.
@@ -3777,6 +3779,8 @@ class Engine:
             params["bin"] = bin
         if search is not None:
             params["search"] = search
+        if smart_bin is not None:
+            params["smart_bin"] = smart_bin
         if offset:
             params["offset"] = offset
         if limit is not None:

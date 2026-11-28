@@ -933,17 +933,30 @@ class Fake:
         """A page of the media of the project, as the engine answers it: ``bin`` the media
         directly in it, ``root`` those in none; ``search`` by name or path."""
         self.paged.append(("media.list", copy.deepcopy(params)))
-        _paging_checked(params, {"bin", "search", "offset", "limit"})
+        _paging_checked(params, {"bin", "search", "smart_bin", "offset", "limit"})
         held = params.get("bin")
         bins: list[dict[str, Any]] = self.project["bins"]
         if held not in (None, "root") and not any(one["id"] == held for one in bins):
             message = f"there is no bin {held} in the project; root is the media in no bin"
             raise RefusedError(-32602, message, {"reason": "missing", "bin": held})
+        members: set[str] | None = None
+        if "smart_bin" in params:
+            listed = self.smart_bins_members(_asking, {})
+            collections = cast("list[dict[str, Any]]", [*listed["bins"], *listed["auto"]])
+            chosen = next((one for one in collections if one["id"] == params["smart_bin"]), None)
+            if chosen is None:
+                raise RefusedError(
+                    -32602,
+                    "no such smart bin",
+                    {"reason": "missing", "smart_bin": params["smart_bin"]},
+                )
+            members = set(cast("list[str]", chosen["media"]))
         needle = _needle(params)
         found = [
             copy.deepcopy(item)
             for item in self.project["media"]
             if (held is None or (item.get("bin") or "root") == held)
+            and (members is None or item["id"] in members)
             and (
                 needle is None
                 or any(needle in str(item.get(key, "")).lower() for key in ("name", "path"))
@@ -2364,8 +2377,10 @@ class Fake:
         self._revision_held(params)
         media = self._media_named(params.get("media"))
         read = _subtitles_read(str(params.get("text", "")))
-        if not read or read[-1][1] > _media_seconds(media):
-            message = "the text holds no subtitle, or subtitles that run past the media"
+        if not read:
+            raise RefusedError(-32602, "the text holds no subtitle", {"reason": "srt"})
+        if read[-1][1] > _media_seconds(media):
+            message = "subtitles run past the media"
             raise RefusedError(-32602, message, {"reason": "out_of_range", "what": "srt"})
         words, sentences = _words_of_subtitles(read)
         language = _language_of(params.get("name"))
@@ -2484,7 +2499,7 @@ class Fake:
             "method": "classic",
             "from": first,
             "values": base64.b64encode(struct.pack(f"<{len(shown)}f", *shown)).decode(),
-            "done": [[0, len(values) - 1]] if values else [],
+            "done": [[first, first + len(shown) - 1]] if shown else [],
         }
 
     def scene_add_to_pool(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
@@ -2498,11 +2513,15 @@ class Fake:
         if any(not 0 < one < frames for one in cuts):
             message = "a cut lies outside the media"
             raise RefusedError(-32602, message, {"reason": "out_of_range", "what": "cuts"})
+        if len(cuts) + 1 > 4096:
+            raise RefusedError(
+                -32602, "too many shots", {"reason": "out_of_range", "what": "shots", "most": 4096}
+            )
         bounds = [0, *cuts, frames]
         ops: list[dict[str, Any]] = []
         for number in range(1, len(bounds)):
             shot = copy.deepcopy(media)
-            shot.pop("ai", None)
+            _ai_of(shot).pop("scaled", None)
             shot.update(id="", name=f"{media.get('name', '')} {number}")
             shot.update(
                 mark_in=_mark_of(media, bounds[number - 1]),
@@ -2527,13 +2546,14 @@ class Fake:
                 "role": person.get("role", ""),
                 "media": sorted({str(one["media"]) for one in faces}),
                 "tracks": len(faces),
+                "faces": [_listed_face(one) for one in faces],
             }
             if faces:
                 sample = {key: copy.deepcopy(faces[0][key]) for key in ("media", "frame", "rect")}
                 listed["sample"] = sample
             people.append(listed)
-        unassigned = sum(1 for one in self.faces if one.get("person") is None)
-        return {"people": people, "unassigned": unassigned}
+        others = [_listed_face(one) for one in self.faces if one.get("person") is None]
+        return {"people": people, "unassigned": len(others), "others": others}
 
     def people_assign(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         """Tracks of faces of media given by hand to a person, to a new one (``pe-`` and 8
@@ -2829,7 +2849,11 @@ class Fake:
             ref["speakers"] = True
         self._video_step(by, [{"op": "set_media_ai", "id": media["id"], "transcript": ref}, *ops])
         self._cached("transcribe", media["id"], [[0, 0]])
-        told = {"transcript": ref["digest"], "language": language, "words": len(words)}
+        told = {
+            "transcript": ref["digest"],
+            "language": language,
+            "words": sum(1 for word in words if not word.get("silence")),
+        }
         return {**told, "engine": _QWEN3}
 
     def _series_made(self, kind: str, job: dict[str, Any]) -> dict[str, Any]:
@@ -2842,6 +2866,8 @@ class Fake:
                 self.scenes.setdefault(media, _cut_in_the_middle(runs[0][1] + 1))
         if kind == "object_removal":
             return {"done": runs, "unfilled": 0}
+        if kind == "scene_cuts":
+            return {"done": runs, "method": "classic"}
         return {"done": runs}
 
     def _subtitled(self, by: str, job: dict[str, Any]) -> dict[str, Any]:
@@ -6022,7 +6048,7 @@ run in the processor's, as the fake has no model to run on the card."""
 
 _EDITED: dict[str, dict[str, Any]] = {
     "remove_silence": {"removed": 0},
-    "detect_cuts": {"cuts": 0},
+    "detect_cuts": {"cuts": []},
     "smart_switch": {"cuts": 0},
     "audio_pan": {"points": 0},
 }
@@ -6126,6 +6152,13 @@ def _cut_in_the_middle(frames: int) -> list[float]:
     values = [0.0] * frames
     values[frames // 2] = 0.9
     return values
+
+
+def _listed_face(face: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **{key: copy.deepcopy(face[key]) for key in ("media", "track", "frame", "rect")},
+        "manual": bool(face.get("manual", False)),
+    }
 
 
 def _ai_of(thing: dict[str, Any]) -> dict[str, Any]:

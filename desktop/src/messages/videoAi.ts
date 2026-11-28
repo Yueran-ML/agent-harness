@@ -53,6 +53,11 @@ const entries = {
     'IntelliTrack のモデルが失敗したため、トラッキングを停止しました。トラッキング済みのフレームは保持されます。',
   ],
   // The stages that the progress of a job tells; the export's own are Super Scale (above) and Stems.
+  'Detecting music': ['正在检测音乐', '音楽を検出中'],
+  'Creating subtitles': ['正在创建字幕', '字幕を作成中'],
+  'Warping frames': ['正在生成中间画面', '中間フレームを生成中'],
+  'Morphing frames': ['正在生成变形画面', 'モーフィングを生成中'],
+  'Processing sound': ['正在处理声音', '音声を処理中'],
   'Queued': ['排队中', '待機中'],
   'Reading the sound': ['正在读取声音', 'サウンドを読み込み中'],
   'Finding speech': ['正在查找语音', '音声を検出中'],
@@ -152,6 +157,7 @@ export type VideoAiKind = keyof typeof VIDEO_AI_KINDS;
  * an export that waits for Super Scale and for the stems (`render.progress`). A stage that is not here is shown as Running the model.
  */
 export const VIDEO_AI_STAGES = {
+  music: 'Detecting music', subtitles: 'Creating subtitles', warping: 'Warping frames', morphing: 'Morphing frames', processing: 'Processing sound',
   queued: 'Queued', reading_sound: 'Reading the sound', finding_speech: 'Finding speech', recognising_speech: 'Recognising speech',
   aligning_words: 'Aligning words', speakers: 'Speakers', reading_frames: 'Reading frames', running_model: 'Running the model',
   tracking: 'Tracking', writing: 'Writing', encoding: 'Encoding', committing: 'Committing', super_scale: 'Super Scale', stems: 'Stems',

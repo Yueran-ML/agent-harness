@@ -38,12 +38,16 @@ pub mod blazeface;
 pub mod efficientsam;
 pub mod esrgan;
 pub mod face_mesh;
+pub mod frames;
 pub mod letterbox;
 pub mod migan;
 pub mod modnet;
 pub mod nms;
 pub mod pose;
+pub mod region;
 pub mod selfie;
+pub mod sound;
+pub mod speech;
 
 use columbina_pixels::Plane;
 

@@ -642,11 +642,7 @@ mod tests {
 
     /// The dimensions of the first input of a run.
     fn shape(inputs: &[Input]) -> Vec<usize> {
-        match &inputs[0] {
-            Input::F32 { shape, .. } | Input::U8 { shape, .. } | Input::I64 { shape, .. } => {
-                shape.clone()
-            }
-        }
+        inputs[0].shape().to_vec()
     }
 
     fn floats(name: &str, shape: Vec<i64>, data: Vec<f32>) -> Output {

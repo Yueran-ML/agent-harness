@@ -22,7 +22,7 @@
       "id": "blazeface_full",
       "version": "1",
       "title": "BlazeFace (full range)",
-      "purpose": ["analyze", "beauty", "skin", "blemishes"],
+      "purpose": ["analyze", "beauty", "skin", "blemishes", "video:smart_switch", "video:reframe", "video:face_track"],
       "licence": "Apache-2.0",
       "notice": "Converted to ONNX from MediaPipe's BlazeFace full range (blaze_face_full_range.tflite, float16, version 1) by the Columbina project.",
       "source": "https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Full%20Range).pdf",
@@ -48,7 +48,7 @@
       "id": "face_mesh",
       "version": "1",
       "title": "Face Mesh V2",
-      "purpose": ["analyze", "beauty", "skin", "blemishes"],
+      "purpose": ["analyze", "beauty", "skin", "blemishes", "video:smart_switch", "video:parts", "video:face_track"],
       "licence": "Apache-2.0",
       "notice": "Converted to ONNX from the face landmarks model of MediaPipe's Face Landmarker (face_landmarker.task, float16, version 1) by the Columbina project.",
       "source": "https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf",
@@ -74,7 +74,7 @@
       "id": "pose_full",
       "version": "1",
       "title": "BlazePose GHUM 3D (full)",
-      "purpose": ["analyze", "beauty", "skin", "blemishes"],
+      "purpose": ["analyze", "beauty", "skin", "blemishes", "video:reframe", "video:parts"],
       "licence": "Apache-2.0",
       "notice": "Converted to ONNX from the pose detector and the full pose landmarks model of MediaPipe's Pose Landmarker (pose_landmarker_full.task, float16, version 1) by the Columbina project.",
       "source": "https://storage.googleapis.com/mediapipe-assets/Model%20Card%20BlazePose%20GHUM%203D.pdf",
@@ -114,7 +114,7 @@
       "id": "selfie_multiclass",
       "version": "1",
       "title": "Selfie Multiclass 256",
-      "purpose": ["people", "analyze", "beauty", "skin", "blemishes"],
+      "purpose": ["people", "analyze", "beauty", "skin", "blemishes", "video:parts"],
       "licence": "Apache-2.0",
       "notice": "Converted to ONNX from MediaPipe's Selfie Multiclass (selfie_multiclass_256x256.tflite, float32, version 1) by the Columbina project.",
       "source": "https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Multiclass%20Segmentation.pdf",
@@ -139,7 +139,7 @@
       "id": "migan",
       "version": "1",
       "title": "MI-GAN",
-      "purpose": ["remove"],
+      "purpose": ["remove", "video:object_removal"],
       "licence": "MIT (code and weights)",
       "notice": "Its weights were trained on Places2, whose images may be used for non-commercial research and education only.",
       "source": "https://github.com/Picsart-AI-Research/MI-GAN",
@@ -209,7 +209,7 @@
       "id": "birefnet_lite",
       "version": "1",
       "title": "BiRefNet_lite",
-      "purpose": ["subject"],
+      "purpose": ["subject", "video:reframe"],
       "licence": "MIT",
       "source": "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX",
       "memory": 2147483648,
@@ -296,6 +296,1155 @@
           ]
         },
         {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>realesrgan_x2plus-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "silero_vad",
+      "version": "1",
+      "title": "Silero VAD v5",
+      "purpose": ["video:transcribe", "video:speakers", "video:subtitles", "video:remove_silence", "video:checkerboard", "video:smart_switch", "video:leveler"],
+      "licence": "MIT",
+      "notice": "Silero VAD v5 by the Silero Team.",
+      "source": "https://github.com/snakers4/silero-vad",
+      "memory": 33554432,
+      "devices": "cpu",
+      "files": [
+        {
+          "name": "silero_vad.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>silero_vad-1-silero_vad.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 576], "range": [-1, 1]},
+            {"name": "state", "type": "f32", "shape": [2, 1, 128]},
+            {"name": "sr", "type": "i64", "shape": []}
+          ],
+          "outputs": [
+            {"name": "output", "type": "f32", "shape": [1, 1], "range": [0, 1]},
+            {"name": "stateN", "type": "f32", "shape": [2, 1, 128]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>silero_vad-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "qwen3_asr_06b",
+      "version": "1",
+      "title": "Qwen3-ASR 0.6B",
+      "purpose": ["video:transcribe", "video:subtitles", "video:checkerboard"],
+      "licence": "Apache-2.0",
+      "notice": "ONNX export by OpenVoiceOS of Qwen3-ASR-0.6B (int8); the fp16 graphs converted from Qwen3-ASR-0.6B by the Columbina project.",
+      "source": "https://huggingface.co/Qwen/Qwen3-ASR-0.6B",
+      "memory": 1468006400,
+      "vram": 2411724800,
+      "files": [
+        {
+          "name": "encoder_int8.onnx", "size": null, "sha256": null,
+          "graph": "encoder", "device": "cpu",
+          "urls": [
+            "<mirror>qwen3_asr_06b-1-encoder_int8.onnx",
+            "https://huggingface.co/OpenVoiceOS/qwen3-asr-0.6b-onnx/resolve/main/encoder_int8.onnx"
+          ],
+          "inputs": [
+            {"name": "input_features", "type": "f32", "shape": [1, 128, -1], "dims": ["", "", "frames"]}
+          ],
+          "outputs": [
+            {"name": "audio_embeds", "type": "f32", "shape": [1, -1, 1024], "dims": ["", "tokens", ""]}
+          ]
+        },
+        {
+          "name": "embed_tokens_int8.onnx", "size": null, "sha256": null,
+          "graph": "embed", "device": "cpu",
+          "urls": [
+            "<mirror>qwen3_asr_06b-1-embed_tokens_int8.onnx",
+            "https://huggingface.co/OpenVoiceOS/qwen3-asr-0.6b-onnx/resolve/main/embed_tokens_int8.onnx"
+          ],
+          "inputs": [
+            {"name": "input_ids", "type": "i64", "shape": [1, -1]}
+          ],
+          "outputs": [
+            {"name": "inputs_embeds", "type": "f32", "shape": [1, -1, 1024]}
+          ]
+        },
+        {
+          "name": "decoder_int8.onnx", "size": null, "sha256": null,
+          "graph": "decoder", "device": "cpu",
+          "urls": [
+            "<mirror>qwen3_asr_06b-1-decoder_int8.onnx",
+            "https://huggingface.co/OpenVoiceOS/qwen3-asr-0.6b-onnx/resolve/main/decoder_int8.onnx"
+          ],
+          "inputs": [
+            {"name": "inputs_embeds", "type": "f32", "shape": [1, -1, 1024]},
+            {"name": "attention_mask", "type": "i64", "shape": [1, -1]},
+            {"name": "position_ids", "type": "i64", "shape": [1, -1]}
+          ],
+          "outputs": [
+            {"name": "logits", "type": "f32", "shape": [1, -1, 151936]}
+          ],
+          "cache": {
+            "layers": 28,
+            "entries": [
+              {"past": "past_key_values.{layer}.key", "present": "present.{layer}.key", "shape": [1, 8, -1, 128], "axis": 2},
+              {"past": "past_key_values.{layer}.value", "present": "present.{layer}.value", "shape": [1, 8, -1, 128], "axis": 2}
+            ]
+          }
+        },
+        {
+          "name": "encoder_fp16.onnx", "size": null, "sha256": null,
+          "graph": "encoder", "device": "gpu",
+          "urls": ["<mirror>qwen3_asr_06b-1-encoder_fp16.onnx"],
+          "inputs": [
+            {"name": "input_features", "type": "f32", "shape": [1, 128, -1], "dims": ["", "", "frames"]}
+          ],
+          "outputs": [
+            {"name": "audio_embeds", "type": "f32", "shape": [1, -1, 1024], "dims": ["", "tokens", ""]}
+          ]
+        },
+        {
+          "name": "embed_tokens_fp16.onnx", "size": null, "sha256": null,
+          "graph": "embed", "device": "gpu",
+          "urls": ["<mirror>qwen3_asr_06b-1-embed_tokens_fp16.onnx"],
+          "inputs": [
+            {"name": "input_ids", "type": "i64", "shape": [1, -1]}
+          ],
+          "outputs": [
+            {"name": "inputs_embeds", "type": "f32", "shape": [1, -1, 1024]}
+          ]
+        },
+        {
+          "name": "decoder_fp16.onnx", "size": null, "sha256": null,
+          "graph": "decoder", "device": "gpu",
+          "urls": ["<mirror>qwen3_asr_06b-1-decoder_fp16.onnx"],
+          "inputs": [
+            {"name": "inputs_embeds", "type": "f32", "shape": [1, -1, 1024]},
+            {"name": "attention_mask", "type": "i64", "shape": [1, -1]},
+            {"name": "position_ids", "type": "i64", "shape": [1, -1]}
+          ],
+          "outputs": [
+            {"name": "logits", "type": "f32", "shape": [1, -1, 151936]}
+          ],
+          "cache": {
+            "layers": 28,
+            "entries": [
+              {"past": "past_key_values.{layer}.key", "present": "present.{layer}.key", "shape": [1, 8, -1, 128], "axis": 2},
+              {"past": "past_key_values.{layer}.value", "present": "present.{layer}.value", "shape": [1, 8, -1, 128], "axis": 2}
+            ]
+          }
+        },
+        {"name": "config.json", "size": null, "sha256": null, "urls": ["<mirror>qwen3_asr_06b-1-config.json", "https://huggingface.co/OpenVoiceOS/qwen3-asr-0.6b-onnx/resolve/main/config.json"], "role": "config"},
+        {"name": "vocab.json", "size": null, "sha256": null, "urls": ["<mirror>qwen3_asr_06b-1-vocab.json", "https://huggingface.co/OpenVoiceOS/qwen3-asr-0.6b-onnx/resolve/main/vocab.json"], "role": "vocabulary"},
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>qwen3_asr_06b-1-LICENSE"], "role": "licence"},
+        {"name": "NOTICE", "size": null, "sha256": null, "urls": ["<mirror>qwen3_asr_06b-1-NOTICE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "qwen3_aligner_06b",
+      "version": "1",
+      "title": "Qwen3-ForcedAligner 0.6B",
+      "purpose": ["video:transcribe", "video:subtitles", "video:checkerboard"],
+      "licence": "Apache-2.0",
+      "notice": "Converted to ONNX (int8) from Qwen3-ForcedAligner-0.6B by the Columbina project.",
+      "source": "https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B",
+      "memory": 1887436800,
+      "devices": "cpu",
+      "files": [
+        {
+          "name": "model_int8.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>qwen3_aligner_06b-1-model_int8.onnx"],
+          "inputs": [
+            {"name": "input_ids", "type": "i64", "shape": [1, -1]},
+            {"name": "attention_mask", "type": "i64", "shape": [1, -1]},
+            {"name": "input_features", "type": "f32", "shape": [1, 128, -1], "dims": ["", "", "frames"]},
+            {"name": "feature_attention_mask", "type": "i64", "shape": [1, -1]}
+          ],
+          "outputs": [
+            {"name": "logits", "type": "f32", "shape": [1, -1, -1]}
+          ]
+        },
+        {"name": "vocab.json", "size": null, "sha256": null, "urls": ["<mirror>qwen3_aligner_06b-1-vocab.json", "https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/resolve/main/vocab.json"], "role": "vocabulary"},
+        {"name": "merges.txt", "size": null, "sha256": null, "urls": ["<mirror>qwen3_aligner_06b-1-merges.txt", "https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/resolve/main/merges.txt"], "role": "vocabulary"},
+        {"name": "config.json", "size": null, "sha256": null, "urls": ["<mirror>qwen3_aligner_06b-1-config.json", "https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/resolve/main/config.json"], "role": "config"},
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>qwen3_aligner_06b-1-LICENSE"], "role": "licence"},
+        {"name": "NOTICE", "size": null, "sha256": null, "urls": ["<mirror>qwen3_aligner_06b-1-NOTICE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "whisper_large_v3_turbo",
+      "version": "1",
+      "title": "Whisper large-v3-turbo",
+      "purpose": ["video:transcribe", "video:subtitles", "video:checkerboard"],
+      "licence": "MIT (the upstream model's)",
+      "notice": "ONNX export by onnx-community of openai/whisper-large-v3-turbo (with cross-attentions for timestamps).",
+      "source": "https://huggingface.co/openai/whisper-large-v3-turbo",
+      "memory": 1572864000,
+      "vram": 2097152000,
+      "files": [
+        {
+          "name": "encoder_model_int8.onnx", "size": null, "sha256": null,
+          "graph": "encoder", "device": "cpu",
+          "urls": [
+            "<mirror>whisper_large_v3_turbo-1-encoder_model_int8.onnx",
+            "https://huggingface.co/onnx-community/whisper-large-v3-turbo_timestamped/resolve/b3f77bf9a8c4d5ea3415827033d1ffea7955fd9a/onnx/encoder_model_int8.onnx"
+          ],
+          "inputs": [
+            {"name": "input_features", "type": "f32", "shape": [1, 128, 3000]}
+          ],
+          "outputs": [
+            {"name": "last_hidden_state", "type": "f32", "shape": [1, 1500, 1280]}
+          ]
+        },
+        {
+          "name": "decoder_model_merged_int8.onnx", "size": null, "sha256": null,
+          "graph": "decoder", "device": "cpu",
+          "urls": [
+            "<mirror>whisper_large_v3_turbo-1-decoder_model_merged_int8.onnx",
+            "https://huggingface.co/onnx-community/whisper-large-v3-turbo_timestamped/resolve/b3f77bf9a8c4d5ea3415827033d1ffea7955fd9a/onnx/decoder_model_merged_int8.onnx"
+          ],
+          "inputs": [
+            {"name": "input_ids", "type": "i64", "shape": [1, -1]},
+            {"name": "encoder_hidden_states", "type": "f32", "shape": [1, 1500, 1280]},
+            {"name": "use_cache_branch", "type": "bool", "shape": [1]}
+          ],
+          "outputs": [
+            {"name": "logits", "type": "f32", "shape": [1, -1, 51866]},
+            {"name": "cross_attentions.0", "type": "f32", "shape": [1, 20, -1, 1500]},
+            {"name": "cross_attentions.1", "type": "f32", "shape": [1, 20, -1, 1500]},
+            {"name": "cross_attentions.2", "type": "f32", "shape": [1, 20, -1, 1500]},
+            {"name": "cross_attentions.3", "type": "f32", "shape": [1, 20, -1, 1500]}
+          ],
+          "cache": {
+            "layers": 4,
+            "entries": [
+              {"past": "past_key_values.{layer}.decoder.key", "present": "present.{layer}.decoder.key", "shape": [1, 20, -1, 64], "axis": 2},
+              {"past": "past_key_values.{layer}.decoder.value", "present": "present.{layer}.decoder.value", "shape": [1, 20, -1, 64], "axis": 2},
+              {"past": "past_key_values.{layer}.encoder.key", "present": "present.{layer}.encoder.key", "shape": [1, 20, 1500, 64], "axis": 2, "fixed": true},
+              {"past": "past_key_values.{layer}.encoder.value", "present": "present.{layer}.encoder.value", "shape": [1, 20, 1500, 64], "axis": 2, "fixed": true}
+            ]
+          }
+        },
+        {
+          "name": "encoder_model_fp16.onnx", "size": null, "sha256": null,
+          "graph": "encoder", "device": "gpu",
+          "urls": [
+            "<mirror>whisper_large_v3_turbo-1-encoder_model_fp16.onnx",
+            "https://huggingface.co/onnx-community/whisper-large-v3-turbo_timestamped/resolve/b3f77bf9a8c4d5ea3415827033d1ffea7955fd9a/onnx/encoder_model_fp16.onnx"
+          ],
+          "inputs": [
+            {"name": "input_features", "type": "f32", "shape": [1, 128, 3000]}
+          ],
+          "outputs": [
+            {"name": "last_hidden_state", "type": "f32", "shape": [1, 1500, 1280]}
+          ]
+        },
+        {
+          "name": "decoder_model_merged_fp16.onnx", "size": null, "sha256": null,
+          "graph": "decoder", "device": "gpu",
+          "urls": [
+            "<mirror>whisper_large_v3_turbo-1-decoder_model_merged_fp16.onnx",
+            "https://huggingface.co/onnx-community/whisper-large-v3-turbo_timestamped/resolve/b3f77bf9a8c4d5ea3415827033d1ffea7955fd9a/onnx/decoder_model_merged_fp16.onnx"
+          ],
+          "inputs": [
+            {"name": "input_ids", "type": "i64", "shape": [1, -1]},
+            {"name": "encoder_hidden_states", "type": "f32", "shape": [1, 1500, 1280]},
+            {"name": "use_cache_branch", "type": "bool", "shape": [1]}
+          ],
+          "outputs": [
+            {"name": "logits", "type": "f32", "shape": [1, -1, 51866]},
+            {"name": "cross_attentions.0", "type": "f32", "shape": [1, 20, -1, 1500]},
+            {"name": "cross_attentions.1", "type": "f32", "shape": [1, 20, -1, 1500]},
+            {"name": "cross_attentions.2", "type": "f32", "shape": [1, 20, -1, 1500]},
+            {"name": "cross_attentions.3", "type": "f32", "shape": [1, 20, -1, 1500]}
+          ],
+          "cache": {
+            "layers": 4,
+            "entries": [
+              {"past": "past_key_values.{layer}.decoder.key", "present": "present.{layer}.decoder.key", "shape": [1, 20, -1, 64], "axis": 2},
+              {"past": "past_key_values.{layer}.decoder.value", "present": "present.{layer}.decoder.value", "shape": [1, 20, -1, 64], "axis": 2},
+              {"past": "past_key_values.{layer}.encoder.key", "present": "present.{layer}.encoder.key", "shape": [1, 20, 1500, 64], "axis": 2, "fixed": true},
+              {"past": "past_key_values.{layer}.encoder.value", "present": "present.{layer}.encoder.value", "shape": [1, 20, 1500, 64], "axis": 2, "fixed": true}
+            ]
+          }
+        },
+        {"name": "vocab.json", "size": null, "sha256": null, "urls": ["<mirror>whisper_large_v3_turbo-1-vocab.json", "https://huggingface.co/onnx-community/whisper-large-v3-turbo_timestamped/resolve/b3f77bf9a8c4d5ea3415827033d1ffea7955fd9a/vocab.json"], "role": "vocabulary"},
+        {"name": "added_tokens.json", "size": null, "sha256": null, "urls": ["<mirror>whisper_large_v3_turbo-1-added_tokens.json", "https://huggingface.co/onnx-community/whisper-large-v3-turbo_timestamped/resolve/b3f77bf9a8c4d5ea3415827033d1ffea7955fd9a/added_tokens.json"], "role": "vocabulary"},
+        {"name": "generation_config.json", "size": null, "sha256": null, "urls": ["<mirror>whisper_large_v3_turbo-1-generation_config.json", "https://huggingface.co/onnx-community/whisper-large-v3-turbo_timestamped/resolve/b3f77bf9a8c4d5ea3415827033d1ffea7955fd9a/generation_config.json"], "role": "config"},
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>whisper_large_v3_turbo-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "campplus_zh_en",
+      "version": "1",
+      "title": "CAM++ (3D-Speaker, zh-en, 16 kHz)",
+      "purpose": ["video:speakers", "video:transcribe", "video:checkerboard"],
+      "licence": "Apache-2.0",
+      "notice": "ONNX export by k2-fsa/sherpa-onnx of CAM++ (3D-Speaker, zh_en_16k-common_advanced).",
+      "source": "https://www.modelscope.cn/models/iic/speech_campplus_sv_zh_en_16k-common_advanced",
+      "memory": 67108864,
+      "devices": "cpu",
+      "files": [
+        {
+          "name": "campplus_zh_en_16k.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>campplus_zh_en-1-campplus_zh_en_16k.onnx",
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
+          ],
+          "inputs": [
+            {"name": "x", "type": "f32", "shape": [1, -1, 80], "dims": ["", "frames", ""]}
+          ],
+          "outputs": [
+            {"name": "embedding", "type": "f32", "shape": [1, 192]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>campplus_zh_en-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "yamnet",
+      "version": "1",
+      "title": "YAMNet",
+      "purpose": ["video:classify_sound", "video:subtitles", "video:audio_assistant"],
+      "licence": "Apache-2.0",
+      "notice": "Converted to ONNX from YAMNet by the Columbina project. Trained on AudioSet, whose clips are from YouTube videos.",
+      "source": "https://huggingface.co/litert-community/MediaPipe-AudioClassifier-YAMNet",
+      "memory": 33554432,
+      "devices": "cpu",
+      "files": [
+        {
+          "name": "yamnet.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>yamnet-1-yamnet.onnx"],
+          "inputs": [
+            {"name": "waveform", "type": "f32", "shape": [15600], "range": [-1, 1]}
+          ],
+          "outputs": [
+            {"name": "scores", "type": "f32", "shape": [1, 521]}
+          ]
+        },
+        {"name": "yamnet_class_map.csv", "size": null, "sha256": null, "urls": ["<mirror>yamnet-1-yamnet_class_map.csv"], "role": "data"},
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>yamnet-1-LICENSE"], "role": "licence"},
+        {"name": "NOTICE", "size": null, "sha256": null, "urls": ["<mirror>yamnet-1-NOTICE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "beat_this",
+      "version": "1",
+      "title": "Beat This! (final0)",
+      "purpose": ["video:beats", "video:music_edit"],
+      "licence": "MIT",
+      "notice": "ONNX export by musetric of Beat This! (final0) by CPJKU. Some of its training recordings are under copyright (its README).",
+      "source": "https://github.com/CPJKU/beat_this",
+      "memory": 419430400,
+      "devices": "cpu",
+      "files": [
+        {
+          "name": "beat_this.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>beat_this-1-beat_this.onnx",
+            "https://huggingface.co/musetric/beat-this-onnx/resolve/main/beat_this.onnx"
+          ],
+          "inputs": [
+            {"name": "spect", "type": "f32", "shape": [1, 1500, 128]}
+          ],
+          "outputs": [
+            {"name": "beat", "type": "f32", "shape": [1, 1500]},
+            {"name": "downbeat", "type": "f32", "shape": [1, 1500]}
+          ]
+        },
+        {"name": "mel-filterbank.bin", "size": null, "sha256": null, "urls": ["<mirror>beat_this-1-mel-filterbank.bin", "https://huggingface.co/musetric/beat-this-onnx/resolve/main/mel-filterbank.bin"], "role": "data"},
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>beat_this-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "transnetv2",
+      "version": "1",
+      "title": "TransNetV2",
+      "purpose": ["video:scene_cuts", "video:detect_cuts", "video:reframe"],
+      "licence": "MIT",
+      "notice": "ONNX export by elya5 of TransNetV2.",
+      "source": "https://github.com/soCzech/TransNetV2",
+      "memory": 134217728,
+      "devices": "cpu",
+      "files": [
+        {
+          "name": "transnetv2.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>transnetv2-1-transnetv2.onnx",
+            "https://huggingface.co/elya5/transnetv2/resolve/main/transnetv2.onnx"
+          ],
+          "inputs": [
+            {"name": "frames", "type": "u8", "shape": [1, 100, 27, 48, 3], "range": [0, 255]}
+          ],
+          "outputs": [
+            {"name": "single", "type": "f32", "shape": [1, 100, 1]},
+            {"name": "many", "type": "f32", "shape": [1, 100, 1]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>transnetv2-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "yunet",
+      "version": "1",
+      "title": "YuNet (2023mar)",
+      "purpose": ["video:people"],
+      "licence": "MIT",
+      "notice": "YuNet of OpenCV Zoo. Trained on WIDER FACE, whose data card says CC BY-NC-ND 4.0.",
+      "source": "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet",
+      "memory": 16777216,
+      "devices": "cpu",
+      "files": [
+        {
+          "name": "face_detection_yunet_2023mar.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>yunet-1-face_detection_yunet_2023mar.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 3, 640, 640], "layout": "nchw", "range": [0, 255]}
+          ],
+          "outputs": [
+            {"name": "cls_8", "type": "f32", "shape": [1, 6400, 1]},
+            {"name": "cls_16", "type": "f32", "shape": [1, 1600, 1]},
+            {"name": "cls_32", "type": "f32", "shape": [1, 400, 1]},
+            {"name": "obj_8", "type": "f32", "shape": [1, 6400, 1]},
+            {"name": "obj_16", "type": "f32", "shape": [1, 1600, 1]},
+            {"name": "obj_32", "type": "f32", "shape": [1, 400, 1]},
+            {"name": "bbox_8", "type": "f32", "shape": [1, 6400, 4]},
+            {"name": "bbox_16", "type": "f32", "shape": [1, 1600, 4]},
+            {"name": "bbox_32", "type": "f32", "shape": [1, 400, 4]},
+            {"name": "kps_8", "type": "f32", "shape": [1, 6400, 10]},
+            {"name": "kps_16", "type": "f32", "shape": [1, 1600, 10]},
+            {"name": "kps_32", "type": "f32", "shape": [1, 400, 10]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>yunet-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "sface",
+      "version": "1",
+      "title": "SFace (2021dec)",
+      "purpose": ["video:people"],
+      "licence": "Apache-2.0",
+      "notice": "SFace of OpenCV Zoo; its training data are not stated.",
+      "source": "https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface",
+      "memory": 100663296,
+      "devices": "cpu",
+      "files": [
+        {
+          "name": "face_recognition_sface_2021dec.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>sface-1-face_recognition_sface_2021dec.onnx"],
+          "inputs": [
+            {"name": "data", "type": "f32", "shape": [1, 3, 112, 112], "layout": "nchw", "range": [0, 255]}
+          ],
+          "outputs": [
+            {"name": "fc1", "type": "f32", "shape": [1, 128]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>sface-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "dfine_n",
+      "version": "1",
+      "title": "D-FINE-N (COCO)",
+      "purpose": ["video:reframe"],
+      "licence": "Apache-2.0",
+      "notice": "Converted to ONNX from D-FINE-N (COCO) by the Columbina project.",
+      "source": "https://huggingface.co/ustc-community/dfine_n_coco",
+      "memory": 67108864,
+      "vram": 268435456,
+      "files": [
+        {
+          "name": "dfine_n_coco.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>dfine_n-1-dfine_n_coco.onnx"],
+          "inputs": [
+            {"name": "images", "type": "f32", "shape": [1, 3, 640, 640], "layout": "nchw", "range": [0, 1]},
+            {"name": "orig_target_sizes", "type": "i64", "shape": [1, 2]}
+          ],
+          "outputs": [
+            {"name": "labels", "type": "i64", "shape": [1, 300]},
+            {"name": "boxes", "type": "f32", "shape": [1, 300, 4]},
+            {"name": "scores", "type": "f32", "shape": [1, 300], "range": [0, 1]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>dfine_n-1-LICENSE"], "role": "licence"},
+        {"name": "NOTICE", "size": null, "sha256": null, "urls": ["<mirror>dfine_n-1-NOTICE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "vittrack",
+      "version": "1",
+      "title": "VitTrack (2023sep)",
+      "purpose": ["video:reframe", "video:intellitrack", "video:audio_pan"],
+      "licence": "Apache-2.0",
+      "notice": "VitTrack of OpenCV Zoo.",
+      "source": "https://github.com/opencv/opencv_zoo/tree/main/models/object_tracking_vittrack",
+      "memory": 16777216,
+      "devices": "cpu",
+      "files": [
+        {
+          "name": "object_tracking_vittrack_2023sep.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>vittrack-1-object_tracking_vittrack_2023sep.onnx"],
+          "inputs": [
+            {"name": "template", "type": "f32", "shape": [1, 3, 128, 128], "layout": "nchw", "range": [0, 255]},
+            {"name": "search", "type": "f32", "shape": [1, 3, 256, 256], "layout": "nchw", "range": [0, 255]}
+          ],
+          "outputs": [
+            {"name": "score_map", "type": "f32", "shape": [1, 1, 16, 16], "layout": "nchw"},
+            {"name": "size_map", "type": "f32", "shape": [1, 2, 16, 16], "layout": "nchw"},
+            {"name": "offset_map", "type": "f32", "shape": [1, 2, 16, 16], "layout": "nchw"}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>vittrack-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "rife_425",
+      "version": "1",
+      "title": "RIFE 4.25",
+      "purpose": ["video:speed_warp", "video:smooth_cut"],
+      "licence": "MIT",
+      "notice": "Converted to ONNX from Practical-RIFE 4.25 by the Columbina project.",
+      "source": "https://github.com/hzwer/Practical-RIFE",
+      "memory": 268435456,
+      "vram": 1572864000,
+      "files": [
+        {
+          "name": "rife425_head.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>rife_425-1-rife425_head.onnx"],
+          "inputs": [
+            {"name": "image", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]}
+          ],
+          "outputs": [
+            {"name": "feature", "type": "f32", "shape": [1, 4, -1, -1], "layout": "nchw", "dims": ["", "", "height", "width"]}
+          ]
+        },
+        {
+          "name": "rife425_flow_s100.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>rife_425-1-rife425_flow_s100.onnx"],
+          "inputs": [
+            {"name": "image0", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]},
+            {"name": "image1", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]},
+            {"name": "feature0", "type": "f32", "shape": [1, 4, -1, -1], "layout": "nchw", "dims": ["", "", "height", "width"]},
+            {"name": "feature1", "type": "f32", "shape": [1, 4, -1, -1], "layout": "nchw", "dims": ["", "", "height", "width"]},
+            {"name": "time", "type": "f32", "shape": [1, 1, 1, 1], "range": [0, 1]}
+          ],
+          "outputs": [
+            {"name": "image", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]}
+          ]
+        },
+        {
+          "name": "rife425_flow_s050.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>rife_425-1-rife425_flow_s050.onnx"],
+          "inputs": [
+            {"name": "image0", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]},
+            {"name": "image1", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]},
+            {"name": "feature0", "type": "f32", "shape": [1, 4, -1, -1], "layout": "nchw", "dims": ["", "", "height", "width"]},
+            {"name": "feature1", "type": "f32", "shape": [1, 4, -1, -1], "layout": "nchw", "dims": ["", "", "height", "width"]},
+            {"name": "time", "type": "f32", "shape": [1, 1, 1, 1], "range": [0, 1]}
+          ],
+          "outputs": [
+            {"name": "image", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]}
+          ]
+        },
+        {
+          "name": "rife425_flow_s025.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>rife_425-1-rife425_flow_s025.onnx"],
+          "inputs": [
+            {"name": "image0", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]},
+            {"name": "image1", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]},
+            {"name": "feature0", "type": "f32", "shape": [1, 4, -1, -1], "layout": "nchw", "dims": ["", "", "height", "width"]},
+            {"name": "feature1", "type": "f32", "shape": [1, 4, -1, -1], "layout": "nchw", "dims": ["", "", "height", "width"]},
+            {"name": "time", "type": "f32", "shape": [1, 1, 1, 1], "range": [0, 1]}
+          ],
+          "outputs": [
+            {"name": "image", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>rife_425-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "realesr_general_x4v3",
+      "version": "1",
+      "title": "Real-ESRGAN general x4v3",
+      "purpose": ["video:super_scale"],
+      "licence": "BSD-3-Clause",
+      "notice": "Converted to ONNX from realesr-general-x4v3 and its wdn variant (Real-ESRGAN v0.2.5.0) by the Columbina project. Real-ESRGAN's models were trained on DF2K and OST (its paper).",
+      "source": "https://github.com/xinntao/Real-ESRGAN",
+      "memory": 134217728,
+      "vram": 1258291200,
+      "files": [
+        {
+          "name": "realesr_general_x4v3_dn000.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>realesr_general_x4v3-1-realesr_general_x4v3_dn000.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]}
+          ],
+          "outputs": [
+            {"name": "output", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1]}
+          ]
+        },
+        {
+          "name": "realesr_general_x4v3_dn025.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>realesr_general_x4v3-1-realesr_general_x4v3_dn025.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]}
+          ],
+          "outputs": [
+            {"name": "output", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1]}
+          ]
+        },
+        {
+          "name": "realesr_general_x4v3_dn050.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>realesr_general_x4v3-1-realesr_general_x4v3_dn050.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]}
+          ],
+          "outputs": [
+            {"name": "output", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1]}
+          ]
+        },
+        {
+          "name": "realesr_general_x4v3_dn075.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>realesr_general_x4v3-1-realesr_general_x4v3_dn075.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]}
+          ],
+          "outputs": [
+            {"name": "output", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1]}
+          ]
+        },
+        {
+          "name": "realesr_general_x4v3_dn100.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>realesr_general_x4v3-1-realesr_general_x4v3_dn100.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]}
+          ],
+          "outputs": [
+            {"name": "output", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>realesr_general_x4v3-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "scunet_real_psnr",
+      "version": "1",
+      "title": "SCUNet (real, PSNR)",
+      "purpose": ["video:ultra_nr"],
+      "licence": "Apache-2.0 (code), MIT (KAIR weights)",
+      "notice": "Converted to ONNX from scunet_color_real_psnr.pth (KAIR release v1.0) by the Columbina project.",
+      "source": "https://github.com/cszn/SCUNet",
+      "memory": 536870912,
+      "vram": 1572864000,
+      "files": [
+        {
+          "name": "scunet_color_real_psnr_512.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>scunet_real_psnr-1-scunet_color_real_psnr_512.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 3, 512, 512], "layout": "nchw", "range": [0, 1]}
+          ],
+          "outputs": [
+            {"name": "output", "type": "f32", "shape": [1, 3, 512, 512], "layout": "nchw", "range": [0, 1]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>scunet_real_psnr-1-LICENSE"], "role": "licence"},
+        {"name": "LICENSE-KAIR", "size": null, "sha256": null, "urls": ["<mirror>scunet_real_psnr-1-LICENSE-KAIR"], "role": "licence"},
+        {"name": "NOTICE", "size": null, "sha256": null, "urls": ["<mirror>scunet_real_psnr-1-NOTICE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "edgetam_video",
+      "version": "1",
+      "title": "EdgeTAM",
+      "purpose": ["video:magic_mask", "video:reframe"],
+      "licence": "Apache-2.0",
+      "notice": "ONNX export by jax-image-tools of EdgeTAM. Trained on SA-1B and SA-V; SA-1B's data licence limits it to research.",
+      "source": "https://github.com/facebookresearch/EdgeTAM",
+      "memory": 314572800,
+      "vram": 838860800,
+      "files": [
+        {
+          "name": "vision_encoder.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>edgetam_video-1-vision_encoder.onnx",
+            "https://huggingface.co/jax-image-tools/edgetam-video-onnx/resolve/main/vision_encoder.onnx"
+          ],
+          "inputs": [
+            {"name": "pixel_values", "type": "f32", "shape": [1, 3, 1024, 1024], "layout": "nchw"}
+          ],
+          "outputs": [
+            {"name": "high_res_0", "type": "f32", "shape": [1, 32, 256, 256], "layout": "nchw"},
+            {"name": "high_res_1", "type": "f32", "shape": [1, 64, 128, 128], "layout": "nchw"},
+            {"name": "image_embeddings", "type": "f32", "shape": [1, 256, 64, 64], "layout": "nchw"},
+            {"name": "image_pe", "type": "f32", "shape": [1, 256, 64, 64], "layout": "nchw"}
+          ]
+        },
+        {
+          "name": "mask_decoder.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>edgetam_video-1-mask_decoder.onnx",
+            "https://huggingface.co/jax-image-tools/edgetam-video-onnx/resolve/main/mask_decoder.onnx"
+          ],
+          "inputs": [
+            {"name": "image_embeddings", "type": "f32", "shape": [1, 256, 64, 64], "layout": "nchw"},
+            {"name": "high_res_0", "type": "f32", "shape": [1, 32, 256, 256], "layout": "nchw"},
+            {"name": "high_res_1", "type": "f32", "shape": [1, 64, 128, 128], "layout": "nchw"},
+            {"name": "point_coords", "type": "f32", "shape": [1, 1, -1, 2], "range": [0, 1024], "dims": ["", "", "points", ""]},
+            {"name": "point_labels", "type": "f32", "shape": [1, 1, -1], "dims": ["", "", "points"]}
+          ],
+          "outputs": [
+            {"name": "pred_masks", "type": "f32", "shape": [1, 1, 3, 256, 256]},
+            {"name": "high_res_masks", "type": "f32", "shape": [1, 1, 3, 1024, 1024]},
+            {"name": "iou_scores", "type": "f32", "shape": [1, 1, 3]},
+            {"name": "object_pointer", "type": "f32", "shape": [1, 1, 256]},
+            {"name": "object_score_logits", "type": "f32", "shape": [1, 1, 1]}
+          ]
+        },
+        {
+          "name": "memory_attention.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>edgetam_video-1-memory_attention.onnx",
+            "https://huggingface.co/jax-image-tools/edgetam-video-onnx/resolve/main/memory_attention.onnx"
+          ],
+          "inputs": [
+            {"name": "current", "type": "f32", "shape": [4096, 1, 256]},
+            {"name": "current_pe", "type": "f32", "shape": [4096, 1, 256]},
+            {"name": "memory", "type": "f32", "shape": [-1, 1, 64], "dims": ["tokens", "", ""]},
+            {"name": "memory_pe", "type": "f32", "shape": [-1, 1, 64], "dims": ["tokens", "", ""]},
+            {"name": "pointers", "type": "f32", "shape": [-1, 1, 64], "dims": ["pointers", "", ""]},
+            {"name": "pointers_pe", "type": "f32", "shape": [-1, 1, 64], "dims": ["pointers", "", ""]}
+          ],
+          "outputs": [
+            {"name": "conditioned", "type": "f32", "shape": [1, 256, 64, 64], "layout": "nchw"}
+          ]
+        },
+        {
+          "name": "memory_encoder.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>edgetam_video-1-memory_encoder.onnx",
+            "https://huggingface.co/jax-image-tools/edgetam-video-onnx/resolve/main/memory_encoder.onnx"
+          ],
+          "inputs": [
+            {"name": "vision_features", "type": "f32", "shape": [1, 256, 64, 64], "layout": "nchw"},
+            {"name": "mask", "type": "f32", "shape": [1, 1, 1024, 1024], "layout": "nchw"}
+          ],
+          "outputs": [
+            {"name": "memory", "type": "f32", "shape": [1, 64, -1]},
+            {"name": "memory_pe", "type": "f32", "shape": [1, 64, -1]}
+          ]
+        },
+        {"name": "constants.json", "size": null, "sha256": null, "urls": ["<mirror>edgetam_video-1-constants.json", "https://huggingface.co/jax-image-tools/edgetam-video-onnx/resolve/main/constants.json"], "role": "config"},
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>edgetam_video-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "sam21_tiny_video",
+      "version": "1",
+      "title": "SAM 2.1 Hiera-T",
+      "purpose": ["video:magic_mask"],
+      "licence": "Apache-2.0",
+      "notice": "ONNX export by jax-image-tools of SAM 2.1 Hiera-T. Trained on SA-1B and SA-V; SA-1B's data licence limits it to research.",
+      "source": "https://github.com/facebookresearch/sam2",
+      "memory": 629145600,
+      "vram": 1572864000,
+      "files": [
+        {
+          "name": "vision_encoder.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>sam21_tiny_video-1-vision_encoder.onnx",
+            "https://huggingface.co/jax-image-tools/sam21-tiny-video-onnx/resolve/main/vision_encoder.onnx"
+          ],
+          "inputs": [
+            {"name": "pixel_values", "type": "f32", "shape": [1, 3, 1024, 1024], "layout": "nchw"}
+          ],
+          "outputs": [
+            {"name": "high_res_0", "type": "f32", "shape": [1, 32, 256, 256], "layout": "nchw"},
+            {"name": "high_res_1", "type": "f32", "shape": [1, 64, 128, 128], "layout": "nchw"},
+            {"name": "image_embeddings", "type": "f32", "shape": [1, 256, 64, 64], "layout": "nchw"},
+            {"name": "image_pe", "type": "f32", "shape": [1, 256, 64, 64], "layout": "nchw"}
+          ]
+        },
+        {
+          "name": "mask_decoder.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>sam21_tiny_video-1-mask_decoder.onnx",
+            "https://huggingface.co/jax-image-tools/sam21-tiny-video-onnx/resolve/main/mask_decoder.onnx"
+          ],
+          "inputs": [
+            {"name": "image_embeddings", "type": "f32", "shape": [1, 256, 64, 64], "layout": "nchw"},
+            {"name": "high_res_0", "type": "f32", "shape": [1, 32, 256, 256], "layout": "nchw"},
+            {"name": "high_res_1", "type": "f32", "shape": [1, 64, 128, 128], "layout": "nchw"},
+            {"name": "point_coords", "type": "f32", "shape": [1, 1, -1, 2], "range": [0, 1024], "dims": ["", "", "points", ""]},
+            {"name": "point_labels", "type": "f32", "shape": [1, 1, -1], "dims": ["", "", "points"]}
+          ],
+          "outputs": [
+            {"name": "pred_masks", "type": "f32", "shape": [1, 1, 3, 256, 256]},
+            {"name": "high_res_masks", "type": "f32", "shape": [1, 1, 3, 1024, 1024]},
+            {"name": "iou_scores", "type": "f32", "shape": [1, 1, 3]},
+            {"name": "object_pointer", "type": "f32", "shape": [1, 1, 256]},
+            {"name": "object_score_logits", "type": "f32", "shape": [1, 1, 1]}
+          ]
+        },
+        {
+          "name": "memory_attention.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>sam21_tiny_video-1-memory_attention.onnx",
+            "https://huggingface.co/jax-image-tools/sam21-tiny-video-onnx/resolve/main/memory_attention.onnx"
+          ],
+          "inputs": [
+            {"name": "current", "type": "f32", "shape": [4096, 1, 256]},
+            {"name": "current_pe", "type": "f32", "shape": [4096, 1, 256]},
+            {"name": "memory", "type": "f32", "shape": [-1, 1, 64], "dims": ["tokens", "", ""]},
+            {"name": "memory_pe", "type": "f32", "shape": [-1, 1, 64], "dims": ["tokens", "", ""]},
+            {"name": "pointers", "type": "f32", "shape": [-1, 1, 64], "dims": ["pointers", "", ""]},
+            {"name": "pointers_pe", "type": "f32", "shape": [-1, 1, 64], "dims": ["pointers", "", ""]}
+          ],
+          "outputs": [
+            {"name": "conditioned", "type": "f32", "shape": [1, 256, 64, 64], "layout": "nchw"}
+          ]
+        },
+        {
+          "name": "memory_encoder.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>sam21_tiny_video-1-memory_encoder.onnx",
+            "https://huggingface.co/jax-image-tools/sam21-tiny-video-onnx/resolve/main/memory_encoder.onnx"
+          ],
+          "inputs": [
+            {"name": "vision_features", "type": "f32", "shape": [1, 256, 64, 64], "layout": "nchw"},
+            {"name": "mask", "type": "f32", "shape": [1, 1, 1024, 1024], "layout": "nchw"}
+          ],
+          "outputs": [
+            {"name": "memory", "type": "f32", "shape": [1, 64, -1]},
+            {"name": "memory_pe", "type": "f32", "shape": [1, 64, -1]}
+          ]
+        },
+        {"name": "constants.json", "size": null, "sha256": null, "urls": ["<mirror>sam21_tiny_video-1-constants.json", "https://huggingface.co/jax-image-tools/sam21-tiny-video-onnx/resolve/main/constants.json"], "role": "config"},
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>sam21_tiny_video-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "vda_small",
+      "version": "1",
+      "title": "Video Depth Anything Small",
+      "purpose": ["video:depth", "video:normals"],
+      "licence": "Apache-2.0 (Small only)",
+      "notice": "ONNX export by TheoreticallyTim of Video-Depth-Anything Small (fp16); the fp32 graphs converted by the Columbina project. Depth Anything's students learn from pseudo-labelled real images, SA-1B among them.",
+      "source": "https://github.com/DepthAnything/Video-Depth-Anything",
+      "memory": 629145600,
+      "vram": 6291456000,
+      "files": [
+        {
+          "name": "vda_vits_encoder_518x910_fp16.onnx", "size": null, "sha256": null,
+          "graph": "encoder", "device": "gpu",
+          "urls": [
+            "<mirror>vda_small-1-vda_vits_encoder_518x910_fp16.onnx",
+            "https://huggingface.co/TheoreticallyTim/theoreticallypose-vda/resolve/main/vda_vits_encoder_518x910_fp16.onnx"
+          ],
+          "inputs": [
+            {"name": "image", "type": "f32", "shape": [1, 3, 518, 910], "layout": "nchw"}
+          ],
+          "outputs": [
+            {"name": "f0", "type": "f32", "shape": [1, 2405, 384]},
+            {"name": "f1", "type": "f32", "shape": [1, 2405, 384]},
+            {"name": "f2", "type": "f32", "shape": [1, 2405, 384]},
+            {"name": "f3", "type": "f32", "shape": [1, 2405, 384]}
+          ]
+        },
+        {
+          "name": "vda_vits_head_T32_37x65_fp16.onnx", "size": null, "sha256": null,
+          "graph": "head", "device": "gpu",
+          "urls": [
+            "<mirror>vda_small-1-vda_vits_head_T32_37x65_fp16.onnx",
+            "https://huggingface.co/TheoreticallyTim/theoreticallypose-vda/resolve/main/vda_vits_head_T32_37x65_fp16.onnx"
+          ],
+          "inputs": [
+            {"name": "f0", "type": "f32", "shape": [32, 2405, 384]},
+            {"name": "f1", "type": "f32", "shape": [32, 2405, 384]},
+            {"name": "f2", "type": "f32", "shape": [32, 2405, 384]},
+            {"name": "f3", "type": "f32", "shape": [32, 2405, 384]}
+          ],
+          "outputs": [
+            {"name": "depth", "type": "f32", "shape": [32, 1, 518, 910], "layout": "nchw"}
+          ]
+        },
+        {
+          "name": "vda_vits_encoder_518x910.onnx", "size": null, "sha256": null,
+          "graph": "encoder", "device": "cpu",
+          "urls": ["<mirror>vda_small-1-vda_vits_encoder_518x910.onnx"],
+          "inputs": [
+            {"name": "image", "type": "f32", "shape": [1, 3, 518, 910], "layout": "nchw"}
+          ],
+          "outputs": [
+            {"name": "f0", "type": "f32", "shape": [1, 2405, 384]},
+            {"name": "f1", "type": "f32", "shape": [1, 2405, 384]},
+            {"name": "f2", "type": "f32", "shape": [1, 2405, 384]},
+            {"name": "f3", "type": "f32", "shape": [1, 2405, 384]}
+          ]
+        },
+        {
+          "name": "vda_vits_head_T32_37x65.onnx", "size": null, "sha256": null,
+          "graph": "head", "device": "cpu",
+          "urls": ["<mirror>vda_small-1-vda_vits_head_T32_37x65.onnx"],
+          "inputs": [
+            {"name": "f0", "type": "f32", "shape": [32, 2405, 384]},
+            {"name": "f1", "type": "f32", "shape": [32, 2405, 384]},
+            {"name": "f2", "type": "f32", "shape": [32, 2405, 384]},
+            {"name": "f3", "type": "f32", "shape": [32, 2405, 384]}
+          ],
+          "outputs": [
+            {"name": "depth", "type": "f32", "shape": [32, 1, 518, 910], "layout": "nchw"}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>vda_small-1-LICENSE", "https://huggingface.co/TheoreticallyTim/theoreticallypose-vda/resolve/main/LICENSE"], "role": "licence"},
+        {"name": "NOTICE", "size": null, "sha256": null, "urls": ["<mirror>vda_small-1-NOTICE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "da2_small",
+      "version": "1",
+      "title": "Depth Anything V2 Small",
+      "purpose": ["video:depth", "video:normals"],
+      "licence": "Apache-2.0 (Small only)",
+      "notice": "ONNX export by onnx-community of Depth Anything V2 Small. Trained on synthetic images and on pseudo-labelled real images, SA-1B and Places365 among them.",
+      "source": "https://huggingface.co/depth-anything/Depth-Anything-V2-Small",
+      "memory": 268435456,
+      "vram": 838860800,
+      "files": [
+        {
+          "name": "model.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>da2_small-1-model.onnx",
+            "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx"
+          ],
+          "inputs": [
+            {"name": "pixel_values", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "dims": ["", "", "height", "width"]}
+          ],
+          "outputs": [
+            {"name": "predicted_depth", "type": "f32", "shape": [1, -1, -1], "dims": ["", "height", "width"]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>da2_small-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "moge2_vits_normal",
+      "version": "1",
+      "title": "MoGe-2 ViT-S (normal)",
+      "purpose": ["video:normals"],
+      "licence": "MIT (the upstream weights')",
+      "notice": "ONNX export by Ruicheng of MoGe-2 ViT-S (normal). Trained on academic datasets (its paper).",
+      "source": "https://huggingface.co/Ruicheng/moge-2-vits-normal",
+      "memory": 419430400,
+      "vram": 1258291200,
+      "files": [
+        {
+          "name": "model.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>moge2_vits_normal-1-model.onnx",
+            "https://huggingface.co/Ruicheng/moge-2-vits-normal-onnx/resolve/main/model.onnx"
+          ],
+          "inputs": [
+            {"name": "image", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1], "dims": ["", "", "height", "width"]},
+            {"name": "num_tokens", "type": "i64", "shape": []}
+          ],
+          "outputs": [
+            {"name": "points", "type": "f32", "shape": [1, -1, -1, 3], "layout": "nhwc", "dims": ["", "height", "width", ""]},
+            {"name": "normal", "type": "f32", "shape": [1, -1, -1, 3], "layout": "nhwc", "range": [-1, 1], "dims": ["", "height", "width", ""]},
+            {"name": "mask", "type": "f32", "shape": [1, -1, -1], "dims": ["", "height", "width"]},
+            {"name": "metric_scale", "type": "f32", "shape": [1]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>moge2_vits_normal-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "bootstapir_causal",
+      "version": "1",
+      "title": "BootsTAPIR (causal)",
+      "purpose": ["video:intellitrack", "video:audio_pan"],
+      "licence": "Apache-2.0",
+      "notice": "Converted to ONNX from causal BootsTAPIR (tapnet) by the Columbina project.",
+      "source": "https://github.com/google-deepmind/tapnet",
+      "memory": 734003200,
+      "vram": 1572864000,
+      "files": [
+        {
+          "name": "bootstapir_query.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>bootstapir_causal-1-bootstapir_query.onnx"],
+          "inputs": [
+            {"name": "frame", "type": "f32", "shape": [1, 256, 256, 3], "layout": "nhwc", "range": [-1, 1]},
+            {"name": "points", "type": "f32", "shape": [1, -1, 2], "range": [0, 256], "dims": ["", "points", ""]}
+          ],
+          "outputs": [
+            {"name": "features", "type": "f32", "shape": [1, -1, 256], "dims": ["", "points", ""]}
+          ]
+        },
+        {
+          "name": "bootstapir_step.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>bootstapir_causal-1-bootstapir_step.onnx"],
+          "inputs": [
+            {"name": "frame", "type": "f32", "shape": [1, 256, 256, 3], "layout": "nhwc", "range": [-1, 1]},
+            {"name": "features", "type": "f32", "shape": [1, -1, 256], "dims": ["", "points", ""]},
+            {"name": "state", "type": "f32", "shape": [1, -1, 512], "dims": ["", "points", ""]}
+          ],
+          "outputs": [
+            {"name": "tracks", "type": "f32", "shape": [1, -1, 2], "dims": ["", "points", ""]},
+            {"name": "occlusion", "type": "f32", "shape": [1, -1], "dims": ["", "points"]},
+            {"name": "uncertainty", "type": "f32", "shape": [1, -1], "dims": ["", "points"]},
+            {"name": "state", "type": "f32", "shape": [1, -1, 512], "dims": ["", "points", ""]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>bootstapir_causal-1-LICENSE"], "role": "licence"},
+        {"name": "NOTICE", "size": null, "sha256": null, "urls": ["<mirror>bootstapir_causal-1-NOTICE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "deepfilternet3",
+      "version": "1",
+      "title": "DeepFilterNet3",
+      "purpose": ["video:stems", "video:audio_assistant"],
+      "licence": "MIT or Apache-2.0",
+      "notice": "DeepFilterNet3 by Hendrik Schröter, its ONNX graphs from the project's models/DeepFilterNet3_onnx.tar.gz.",
+      "source": "https://github.com/Rikorose/DeepFilterNet",
+      "memory": 67108864,
+      "devices": "cpu",
+      "files": [
+        {
+          "name": "enc.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>deepfilternet3-1-enc.onnx"],
+          "inputs": [
+            {"name": "feat_erb", "type": "f32", "shape": [1, 1, -1, 32], "dims": ["", "", "frames", ""]},
+            {"name": "feat_spec", "type": "f32", "shape": [1, 2, -1, 96], "dims": ["", "", "frames", ""]}
+          ],
+          "outputs": [
+            {"name": "e0", "type": "f32", "shape": [1, 64, -1, 32], "dims": ["", "", "frames", ""]},
+            {"name": "e1", "type": "f32", "shape": [1, 64, -1, 16], "dims": ["", "", "frames", ""]},
+            {"name": "e2", "type": "f32", "shape": [1, 64, -1, 8], "dims": ["", "", "frames", ""]},
+            {"name": "e3", "type": "f32", "shape": [1, 64, -1, 8], "dims": ["", "", "frames", ""]},
+            {"name": "emb", "type": "f32", "shape": [1, -1, 512], "dims": ["", "frames", ""]},
+            {"name": "c0", "type": "f32", "shape": [1, 64, -1, 96], "dims": ["", "", "frames", ""]},
+            {"name": "lsnr", "type": "f32", "shape": [1, -1, 1], "dims": ["", "frames", ""]}
+          ]
+        },
+        {
+          "name": "erb_dec.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>deepfilternet3-1-erb_dec.onnx"],
+          "inputs": [
+            {"name": "emb", "type": "f32", "shape": [1, -1, 512], "dims": ["", "frames", ""]},
+            {"name": "e3", "type": "f32", "shape": [1, 64, -1, 8], "dims": ["", "", "frames", ""]},
+            {"name": "e2", "type": "f32", "shape": [1, 64, -1, 8], "dims": ["", "", "frames", ""]},
+            {"name": "e1", "type": "f32", "shape": [1, 64, -1, 16], "dims": ["", "", "frames", ""]},
+            {"name": "e0", "type": "f32", "shape": [1, 64, -1, 32], "dims": ["", "", "frames", ""]}
+          ],
+          "outputs": [
+            {"name": "m", "type": "f32", "shape": [1, 1, -1, 32], "dims": ["", "", "frames", ""]}
+          ]
+        },
+        {
+          "name": "df_dec.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>deepfilternet3-1-df_dec.onnx"],
+          "inputs": [
+            {"name": "emb", "type": "f32", "shape": [1, -1, 512], "dims": ["", "frames", ""]},
+            {"name": "c0", "type": "f32", "shape": [1, 64, -1, 96], "dims": ["", "", "frames", ""]}
+          ],
+          "outputs": [
+            {"name": "coefs", "type": "f32", "shape": [1, -1, 96, 10], "dims": ["", "frames", "", ""]}
+          ]
+        },
+        {"name": "config.ini", "size": null, "sha256": null, "urls": ["<mirror>deepfilternet3-1-config.ini"], "role": "config"},
+        {"name": "LICENSE-MIT", "size": null, "sha256": null, "urls": ["<mirror>deepfilternet3-1-LICENSE-MIT"], "role": "licence"},
+        {"name": "LICENSE-APACHE", "size": null, "sha256": null, "urls": ["<mirror>deepfilternet3-1-LICENSE-APACHE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "uvr_mdx_voc_ft",
+      "version": "1",
+      "title": "UVR MDX-NET Voc_FT",
+      "purpose": ["video:stems"],
+      "licence": "MIT (UVR's terms)",
+      "notice": "MDX-NET Voc_FT by the UVR team: \"please honor the MIT license by providing credit to UVR and its developers\". Its training data are not published.",
+      "source": "https://github.com/Anjok07/ultimatevocalremovergui",
+      "memory": 268435456,
+      "vram": 838860800,
+      "files": [
+        {
+          "name": "UVR-MDX-NET-Voc_FT.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>uvr_mdx_voc_ft-1-UVR-MDX-NET-Voc_FT.onnx",
+            "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx"
+          ],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 4, 3072, 256]}
+          ],
+          "outputs": [
+            {"name": "output", "type": "f32", "shape": [1, 4, 3072, 256]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>uvr_mdx_voc_ft-1-LICENSE"], "role": "licence"},
+        {"name": "NOTICE", "size": null, "sha256": null, "urls": ["<mirror>uvr_mdx_voc_ft-1-NOTICE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "spleeter_4stems",
+      "version": "1",
+      "title": "Spleeter 4 stems",
+      "purpose": ["video:stems"],
+      "licence": "MIT",
+      "notice": "ONNX export by Best-Practice of Spleeter 4stems. Its authors' JOSS paper says that the \"source code and pre-trained models\" are distributed under a MIT license.",
+      "source": "https://github.com/deezer/spleeter",
+      "memory": 671088640,
+      "vram": 1258291200,
+      "files": [
+        {
+          "name": "vocals.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>spleeter_4stems-1-vocals.onnx",
+            "https://huggingface.co/Best-Practice/spleeter-4stems-onnx/resolve/main/vocals.onnx"
+          ],
+          "inputs": [
+            {"name": "x", "type": "f32", "shape": [2, -1, 512, 1024], "dims": ["", "segments", "", ""]}
+          ],
+          "outputs": [
+            {"name": "y", "type": "f32", "shape": [2, -1, 512, 1024], "dims": ["", "segments", "", ""]}
+          ]
+        },
+        {
+          "name": "drums.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>spleeter_4stems-1-drums.onnx",
+            "https://huggingface.co/Best-Practice/spleeter-4stems-onnx/resolve/main/drums.onnx"
+          ],
+          "inputs": [
+            {"name": "x", "type": "f32", "shape": [2, -1, 512, 1024], "dims": ["", "segments", "", ""]}
+          ],
+          "outputs": [
+            {"name": "y", "type": "f32", "shape": [2, -1, 512, 1024], "dims": ["", "segments", "", ""]}
+          ]
+        },
+        {
+          "name": "bass.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>spleeter_4stems-1-bass.onnx",
+            "https://huggingface.co/Best-Practice/spleeter-4stems-onnx/resolve/main/bass.onnx"
+          ],
+          "inputs": [
+            {"name": "x", "type": "f32", "shape": [2, -1, 512, 1024], "dims": ["", "segments", "", ""]}
+          ],
+          "outputs": [
+            {"name": "y", "type": "f32", "shape": [2, -1, 512, 1024], "dims": ["", "segments", "", ""]}
+          ]
+        },
+        {
+          "name": "other.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>spleeter_4stems-1-other.onnx",
+            "https://huggingface.co/Best-Practice/spleeter-4stems-onnx/resolve/main/other.onnx"
+          ],
+          "inputs": [
+            {"name": "x", "type": "f32", "shape": [2, -1, 512, 1024], "dims": ["", "segments", "", ""]}
+          ],
+          "outputs": [
+            {"name": "y", "type": "f32", "shape": [2, -1, 512, 1024], "dims": ["", "segments", "", ""]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>spleeter_4stems-1-LICENSE"], "role": "licence"}
       ]
     }
   ]

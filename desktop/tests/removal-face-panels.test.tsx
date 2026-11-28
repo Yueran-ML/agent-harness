@@ -3,12 +3,14 @@
  * The panels of Object Removal and Face Refinement of the Effects palette of the Color page (video spec §3.9, §16.1, §16.2, §17.6):
  * where a point of the viewer lies on the upright picture of a clip and the other way (`effectPage`), the source frames that a clip
  * shows, the faces found and chosen, the points of a face moved by hand and what is drawn over the picture (`faceTools`), and the two
- * panels on a bridge of the test's: each setting sent by `set_node` at its path under `effect`, Scene Analysis and the tracking
- * buttons asking their jobs, Detect Faces in Frame, a face chosen and a point moved on the viewer through the tool that the panel gives
- * the page, the frames that a series holds and the models that are missing.
+ * panels with the props that the Effects palette gives them (`EffectPanelProps` of `./parts`), on a bridge of the test's: each setting
+ * sent by `set_node` at its path under `effect`, Scene Analysis and the tracking buttons asking their jobs, Detect Faces in Frame, a
+ * face chosen and a point moved on the viewer through the tool that the panel gives the page, the frames that a series holds and the
+ * models that are missing.
  *
  * Bounds that are guesses: none. Every number checked is worked out from the fixture (a picture of 1920 × 1080 on a timeline of the
  * same size, both at 25 frames a second, a clip from frame 0 of its media), and those of floating point are compared to 9 decimals.
+ * The series are asked `SERIES_DELAY_MS` after a panel is drawn (`useSeriesRuns` of `./parts`): the tests that read them wait so long.
  */
 import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,19 +19,19 @@ import { videoAiHintsEn } from '../src/messages/videoAi';
 import { AiContextOf, type AiContext } from '../src/studio/ai/context';
 import { subjectMatches, type VideoJob, type VideoJobsHandle } from '../src/studio/ai/useVideoJobs';
 import {
-  EffectPageContext, canvasOf, fittedSize, framesIn, holds, missingOf, placedAt, sharesOf, sourceFrameOf, sourceRangeOf, timelineFrameOf, uprightSize,
-  useEffectPageOf, viewerTaker, whereOf, type EffectPage, type EffectWhere,
+  EffectPageContext, canvasOf, fittedSize, framesIn, missingOf, placeOfPage, placedAt, sharesOf, sourceFrameOf, sourceRangeOf, timelineFrameOf,
+  uprightSize, useEffectPageOf, viewerTaker, whereOf, type EffectPage, type EffectWhere,
 } from '../src/studio/color/ai/effects/effectPage';
-import {
-  DEFAULT_FACE_REFINEMENT, DEFAULT_SKIN, FACE_GROUPS, FACE_TRACK_BUTTONS, FaceRefinementPanel, faceOf, itemEdits, pickEdits, rangeEdits,
-} from '../src/studio/color/ai/effects/FaceRefinementPanel';
+import { FACE_GROUPS, FACE_TRACK_BUTTONS, FaceRefinementPanel, pickEdits, rangeEdits } from '../src/studio/color/ai/effects/FaceRefinementPanel';
 import {
   FACE_POINTS, LANDMARKS, MOST_CORRECTIONS, boxesOverlay, chosenAmong, faceAt, faceSeenOf, heldShare, keysAt, keysOverlay, nextKeyFrame, pickOf,
   withKey, withoutKeysAt, type Detected,
 } from '../src/studio/color/ai/effects/faceTools';
+import { ObjectRemovalPanel, fillSettings, plateEdits, unfilledOf } from '../src/studio/color/ai/effects/ObjectRemovalPanel';
+import { SERIES_DELAY_MS } from '../src/studio/color/ai/effects/parts';
 import {
-  DEFAULT_OBJECT_REMOVAL, ObjectRemovalPanel, plateEdits, removalOf, unfilledOf,
-} from '../src/studio/color/ai/effects/ObjectRemovalPanel';
+  effectOf, newFaceRefinement, newObjectRemoval, newSkinIsolation, placeOf, type EffectPlace,
+} from '../src/studio/color/ai/effects/settings';
 import { fullCorrector } from '../src/studio/color/corrector';
 import type { ViewerPicker } from '../src/studio/color/pickers';
 import { useNodeEdit, type EditedNode } from '../src/studio/color/useNodeEdit';
@@ -47,10 +49,16 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const settle = () => act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); });
+/** Wait until the panels have asked what the series hold, and the answers have come. */
+const seriesAsked = () => act(async () => {
+  await new Promise(resolve => setTimeout(resolve, SERIES_DELAY_MS + 30));
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+});
 const byTest = (id: string) => document.querySelector<HTMLElement>(`[data-test="${id}"]`);
 const nameOf = (path: string) => document.querySelector<HTMLElement>(`[data-field="${path}"] .color-number-name`)!;
 const boxOf = (path: string) => document.querySelector<HTMLInputElement>(`[data-field="${path}"] input`)!;
-const choiceOf = (path: string, value: string) => document.querySelector<HTMLElement>(`[data-field="${path}"] [data-value="${value}"]`)!;
+const switchOf = (test: string) => document.querySelector<HTMLInputElement>(`[data-test="${test}"] input`)!;
+const choiceOf = (test: string, value: string) => document.querySelector<HTMLElement>(`[data-test="${test}"] [data-value="${value}"]`)!;
 const drag = (element: Element, dx: number) => {
   fireEvent.pointerDown(element, { pointerId: 1, button: 0, clientX: 0, clientY: 0 });
   fireEvent.pointerMove(element, { pointerId: 1, button: 0, clientX: dx, clientY: 0 });
@@ -64,8 +72,9 @@ const near = (got: readonly number[], wanted: readonly number[]) => {
 // --- The fixture: a clip c1 of media m1 on a timeline t1, its grade's node n1 a corrector with an effect.
 
 const TARGET = { level: 'clip', timeline: 't1', clip: 'c1' } as const;
-const removalParams = (settings: Record<string, unknown> = {}) => ({ effect: { kind: 'object_removal', ...DEFAULT_OBJECT_REMOVAL, ...settings } });
-const faceParams = (settings: Record<string, unknown> = {}) => ({ effect: { kind: 'face_refinement', ...DEFAULT_FACE_REFINEMENT, ...settings } });
+const NODE = { grade: TARGET, node: 'n1' };
+const removalParams = (settings: Record<string, unknown> = {}) => ({ effect: { kind: 'object_removal', ...newObjectRemoval(), ...settings } });
+const faceParams = (settings: Record<string, unknown> = {}) => ({ effect: { kind: 'face_refinement', ...newFaceRefinement(), ...settings } });
 const pickedFace = { face: { frame: 10, point: [0.5, 0.5] } };
 
 type Sent = { revision: number; ops: { op: string; grade?: unknown; id?: string; params: Record<string, unknown> }[]; gesture?: { id: string; end?: boolean } };
@@ -125,20 +134,27 @@ function editedOf(call: EditedNode['bridge']['call'], params: unknown, frame: nu
   };
 }
 
-function Harness({ edited, ctx, page, panel, bridge }: {
-  edited: EditedNode; ctx: AiContext | null; page: EffectPage | null; panel: 'removal' | 'face'; bridge: AiContext['bridge'];
+/** The Effects palette as it gives a panel its props (`EffectsPalette` of V3-10): the node's effect, and where it is or none. */
+function Harness({ edited, ctx, page, place, bridge, disabled }: {
+  edited: EditedNode; ctx: AiContext | null; page: EffectPage | null; place: EffectPlace | null; bridge: AiContext['bridge']; disabled: boolean;
 }) {
   const edit = useNodeEdit(edited);
+  const effect = effectOf(edit.corrector);
+  const given = { edit, place, bridge, session: 1, ctx, disabled };
   return <AiContextOf.Provider value={ctx}>
     <EffectPageContext.Provider value={page}>
-      {panel === 'removal' ? <ObjectRemovalPanel edit={edit} bridge={bridge} session={1} /> : <FaceRefinementPanel edit={edit} bridge={bridge} session={1} />}
+      {effect?.kind === 'object_removal' && <ObjectRemovalPanel {...given} effect={effect} />}
+      {effect?.kind === 'face_refinement' && <FaceRefinementPanel {...given} effect={effect} />}
     </EffectPageContext.Provider>
   </AiContextOf.Provider>;
 }
 
-/** A panel mounted on the node n1 of the clip c1, the playhead at `frame`, with the page, the AI context and the jobs of the test's. */
-function mount(panel: 'removal' | 'face', { params = {}, frame = 10, jobs = [], answers = {}, page = true }: {
-  params?: unknown; frame?: number; jobs?: VideoJob[]; answers?: Answers; page?: boolean;
+/**
+ * A panel mounted on the node n1 of the clip c1, the playhead at `frame`, with the AI context and the jobs of the test's; the place
+ * that the palette gives (`placeOf`, or none), and the Color page's context (or none).
+ */
+function mount({ params = {}, frame = 10, jobs = [], answers = {}, page = true, place = true, disabled = false }: {
+  params?: unknown; frame?: number; jobs?: VideoJob[]; answers?: Answers; page?: boolean; place?: boolean; disabled?: boolean;
 } = {}) {
   const fake = bridgeOf(answers);
   const studio = jobsOf(jobs);
@@ -149,12 +165,13 @@ function mount(panel: 'removal' | 'face', { params = {}, frame = 10, jobs = [], 
   const shown = clip('c1', 0, 100);
   const shownTimeline = timeline([shown]);
   let edited = editedOf(fake.call, params, frame);
+  const project = { schema: 6, next_id: 20, bins: [], groups: [], media: [media], timelines: [shownTimeline] } as Project;
   const ctx: AiContext = {
-    bridge: fake.bridge, session: 1, revision: 10, project: { schema: 6, next_id: 20, bins: [], groups: [], media: [media], timelines: [shownTimeline] } as Project,
-    onProblem: vi.fn(), openWindow: vi.fn(), openSettings: vi.fn(), jobs: studio.handle,
+    bridge: fake.bridge, session: 1, revision: 10, project, onProblem: vi.fn(), openWindow: vi.fn(), openSettings: vi.fn(), jobs: studio.handle,
   };
   const pageOf = (at: EditedNode): EffectPage => ({ edited: at, timeline: shownTimeline, clip: shown, media, frame: at.timelineFrame ?? 0, onSeek: seek, take, leave });
-  const tree = () => <Harness edited={edited} ctx={ctx} page={page ? pageOf(edited) : null} panel={panel} bridge={fake.bridge} />;
+  const tree = () => <Harness edited={edited} ctx={ctx} page={page ? pageOf(edited) : null} place={place ? placeOf(edited, project) : null}
+    bridge={fake.bridge} disabled={disabled} />;
   const view = render(tree());
   return {
     call: fake.call, ctx, seek, take, leave, asked: studio.asked, handle: studio.handle, finish: studio.finish,
@@ -226,12 +243,14 @@ describe('a point of the viewer on the upright picture of a clip', () => {
     expect(timelineFrameOf(later, still, { num: 25, den: 1 }, 0)).toBeNull();
   });
 
-  it('is of a node of the clip\'s own grade only, of media with a picture', () => {
+  it('is of a node of the clip\'s own grade only, of media with a picture, whose place for its jobs is the page\'s', () => {
     const where = whereOfFixture();
     const page = (change: Partial<EffectPage>): EffectPage => ({
       edited: where.edited, timeline: where.timeline, clip: where.clip, media, frame: 10, onSeek: () => {}, take: () => {}, leave: () => {}, ...change,
     });
-    expect(whereOf(page({}))?.clip.id).toBe('c1');
+    expect(placeOfPage(whereOf(page({}))!)).toEqual({
+      target: NODE, timeline: 't1', clip: 'c1', node: 'n1', found: true, media: 'm1', span: [0, 99], frame: 10, composed: false,
+    });
     expect(whereOf(page({ edited: { ...where.edited, target: { level: 'timeline', timeline: 't1' } } }))).toBeNull();
     expect(whereOf(page({ edited: { ...where.edited, target: { level: 'pre_clip', group: 'g1' } } }))).toBeNull();
     expect(whereOf(page({ media: { ...media, id: 'm2' } }))).toBeNull();
@@ -311,12 +330,12 @@ describe('the faces found in a frame', () => {
 
   it('take away the points moved by hand of another face as one is chosen, and choosing the same one again changes nothing', () => {
     const detected: Detected = { frame: 10, source: 10, faces };
-    const keyed = { ...DEFAULT_FACE_REFINEMENT, generation: 2, corrections: [{ frame: 10, landmark: 1, at: [0.5, 0.5] as [number, number] }] };
+    const keyed = { ...newFaceRefinement(), generation: 2, corrections: [{ frame: 10, landmark: 1, at: [0.5, 0.5] as [number, number] }] };
     expect(pickEdits(keyed, detected, 1)).toEqual([
-      ['effect.face', { whole: { frame: 10, point: [0.25, 0.25] } }], ['effect.generation', 3], ['effect.corrections', { whole: [] }],
+      ['effect.face', { whole: { frame: 10, point: [0.25, 0.25] } }], ['effect.generation', { whole: 3 }], ['effect.corrections', { whole: [] }],
     ]);
     expect(pickEdits({ ...keyed, face: { frame: 10, point: [0.25, 0.25] } }, detected, 1)).toBeNull();
-    expect(pickEdits(DEFAULT_FACE_REFINEMENT, detected, 5)).toBeNull();
+    expect(pickEdits(newFaceRefinement(), detected, 5)).toBeNull();
   });
 });
 
@@ -369,11 +388,9 @@ describe('the points of a face moved by hand', () => {
 });
 
 describe('what the panels share', () => {
-  it('count the frames of runs, and tell whether runs hold a frame', () => {
+  it('count the frames of runs', () => {
     expect(framesIn([[0, 9], [20, 20]])).toBe(11);
-    expect(holds([[0, 9]], 9)).toBe(true);
-    expect(holds([[0, 9]], 10)).toBe(false);
-    expect(holds(null, 0)).toBe(false);
+    expect(framesIn([])).toBe(0);
   });
 
   it('say missing the models that the list says are not installed, and none that it does not name', () => {
@@ -393,29 +410,27 @@ describe('what the panels share', () => {
 // --- The Object Removal panel.
 
 describe('the Object Removal panel (pp. 3567–3569)', () => {
-  it('shows the settings of its effect, an older node that leaves them out as at first', async () => {
-    expect(removalOf(fullCorrector({ effect: { kind: 'object_removal' } }))).toEqual(DEFAULT_OBJECT_REMOVAL);
-    expect(removalOf(fullCorrector(faceParams()))).toBeNull();
-    mount('removal', { params: { effect: { kind: 'object_removal', search: 20 } } });
+  it('shows the settings of its effect, those that an older node leaves out as a new one has them', async () => {
+    mount({ params: { effect: { kind: 'object_removal', search: 20 } } });
     await settle();
     expect(boxOf('effect.grow').value).toBe('4.0');
     expect(boxOf('effect.search').value).toBe('20');
-    expect(choiceOf('effect.scene', 'background').getAttribute('aria-checked')).toBe('true');
-    expect(choiceOf('effect.blend', 'linear').getAttribute('aria-checked')).toBe('true');
-    expect(choiceOf('effect.clean_plate', 'internal').getAttribute('aria-checked')).toBe('true');
+    expect(choiceOf('removal-scene', 'background').getAttribute('aria-checked')).toBe('true');
+    expect(choiceOf('removal-blend', 'linear').getAttribute('aria-checked')).toBe('true');
+    expect(choiceOf('removal-plate', 'internal').getAttribute('aria-checked')).toBe('true');
     expect(byTest('removal-hint')!.textContent).toBe(colorAiHintsEn['The hole is the key of this node: isolate the object with a window, the qualifier or Magic Mask, then press Scene Analysis.']);
   });
 
   it('sets each switch and choice as one step at its path under the effect', async () => {
-    const panel = mount('removal', { params: removalParams() });
+    const panel = mount({ params: removalParams() });
     await settle();
-    fireEvent.click(document.querySelector('[data-field="effect.assume_no_motion"] input')!);
+    fireEvent.click(switchOf('removal-no-motion'));
     await settle();
-    fireEvent.click(choiceOf('effect.scene', 'boundary'));
+    fireEvent.click(choiceOf('removal-scene', 'boundary'));
     await settle();
-    fireEvent.click(choiceOf('effect.blend', 'adaptive'));
+    fireEvent.click(choiceOf('removal-blend', 'adaptive'));
     await settle();
-    fireEvent.click(document.querySelector('[data-field="effect.show_mask"] input')!);
+    fireEvent.click(switchOf('removal-show-mask'));
     await settle();
     expect(panel.sent().map(each => each.ops.map(op => [op.op, op.id, op.params]))).toEqual([
       [['set_node', 'n1', { effect: { assume_no_motion: true } }]],
@@ -427,7 +442,7 @@ describe('the Object Removal panel (pp. 3567–3569)', () => {
   });
 
   it('drags the Search Range as one gesture and sends it in whole frames', async () => {
-    const panel = mount('removal', { params: removalParams() });
+    const panel = mount({ params: removalParams() });
     await settle();
     drag(nameOf('effect.search'), 11);
     await settle();
@@ -439,31 +454,44 @@ describe('the Object Removal panel (pp. 3567–3569)', () => {
   });
 
   it('raises the generation as one step at Scene Analysis, then asks the job of the node', async () => {
-    const panel = mount('removal', { params: removalParams({ generation: 4 }) });
+    const panel = mount({ params: removalParams({ generation: 4 }) });
     await settle();
     fireEvent.click(byTest('removal-analyse')!);
     await settle();
     expect(panel.sent()).toEqual([{ revision: 10, ops: [{ op: 'set_node', grade: TARGET, id: 'n1', params: { effect: { generation: 5 } } }] }]);
-    expect(panel.asked).toEqual([{ kind: 'object_removal', target: { grade: TARGET, node: 'n1' } }]);
+    expect(panel.asked).toEqual([{ kind: 'object_removal', target: NODE }]);
   });
 
-  it('asks nothing while a job of the node runs, and stops it', async () => {
-    const panel = mount('removal', { params: removalParams(), jobs: [running('object_removal', [[0, 4]])] });
+  it('asks it of the page\'s clip where the palette does not say where the node is, and nothing outside the page', async () => {
+    const panel = mount({ params: removalParams(), place: false });
+    await settle();
+    fireEvent.click(byTest('removal-analyse')!);
+    await settle();
+    expect(panel.asked).toEqual([{ kind: 'object_removal', target: NODE }]);
+    panel.unmount();
+    mount({ params: removalParams(), place: false, page: false });
     await settle();
     expect((byTest('removal-analyse') as HTMLButtonElement).disabled).toBe(true);
-    expect(byTest('removal-job-share')!.textContent).toBe('50%');
+    expect(byTest('removal-no-clip')!.textContent).toBe(colorAiHintsEn['Choose a clip of the timeline to work on its picture.']);
+  });
+
+  it('asks nothing while a job of the node runs, shows how far it has come, and stops it', async () => {
+    const panel = mount({ params: removalParams(), jobs: [running('object_removal', [[0, 4]])] });
+    await settle();
+    expect((byTest('removal-analyse') as HTMLButtonElement).disabled).toBe(true);
+    expect(byTest('removal-filled-job-share')!.textContent).toBe('50%');
     expect(byTest('removal-filled')!.dataset.frames).toBe('5');
-    fireEvent.click(byTest('removal-job-cancel')!);
+    fireEvent.click(byTest('removal-filled-cancel')!);
     expect(panel.handle.cancel).toHaveBeenCalledWith('vj9');
   });
 
   it('takes the frame shown for an external clean plate where none is chosen, and the frame shown again at Use Current Frame', async () => {
-    const panel = mount('removal', { params: removalParams(), frame: 30 });
+    const panel = mount({ params: removalParams(), frame: 30 });
     await settle();
-    fireEvent.click(choiceOf('effect.clean_plate', 'external'));
+    fireEvent.click(choiceOf('removal-plate', 'external'));
     await settle();
     expect(panel.sent()[0].ops[0].params).toEqual({ effect: { clean_plate: 'external', plate_frame: 30 } });
-    expect(plateEdits({ ...DEFAULT_OBJECT_REMOVAL, plate_frame: 12 }, 'external', 30)).toEqual([['effect.clean_plate', { whole: 'external' }]]);
+    expect(plateEdits({ ...newObjectRemoval(), plate_frame: 12 }, 'external', 30)).toEqual([['effect.clean_plate', { whole: 'external' }]]);
     // The engine's copy comes back at the next revision, with the plate as another client set it.
     panel.sync(11, { effect: { clean_plate: 'external', plate_frame: 12 } });
     await settle();
@@ -476,12 +504,11 @@ describe('the Object Removal panel (pp. 3567–3569)', () => {
   });
 
   it('shows the frames filled of the series, and what the last analysis could not fill', async () => {
-    const panel = mount('removal', {
-      params: removalParams(), answers: { 'video.series': () => ({ series: [{ media: 'm1', done: [[0, 49]] }] }) },
-    });
-    await settle();
-    expect(panel.calls('video.series')[0]).toEqual({ job: { kind: 'object_removal', target: { grade: TARGET, node: 'n1' } } });
+    const panel = mount({ params: removalParams(), answers: { 'video.series': () => ({ series: [{ media: 'm1', done: [[0, 49]] }] }) } });
+    await seriesAsked();
+    expect(panel.calls('video.series')[0]).toEqual({ job: { kind: 'object_removal', target: NODE } });
     expect(byTest('removal-filled')!.dataset.frames).toBe('50');
+    expect(byTest('removal-filled-share')!.textContent).toBe(`${colorAiLabelsEn.Analysed} 50%`);
     await act(async () => panel.finish({
       job: 'vj1', kind: 'object_removal', subject: { timeline: 't1', clip: 'c1', node: 'n1' }, outcome: 'done', result: { done: [[0, 49]], unfilled: [[3, 5]] },
     }));
@@ -491,27 +518,33 @@ describe('the Object Removal panel (pp. 3567–3569)', () => {
     expect(unfilledOf('none')).toBeNull();
   });
 
-  it('says that these settings are not analysed yet where the series holds nothing', async () => {
-    mount('removal', { params: removalParams() });
-    await settle();
-    expect(byTest('removal-not-analysed')!.textContent).toBe(colorAiHintsEn['These settings have not been analysed yet.']);
+  it('says that the settings are not analysed yet where the series holds nothing, and asks of other settings anew', async () => {
+    const panel = mount({ params: removalParams() });
+    await seriesAsked();
+    expect(byTest('removal-filled-empty')!.textContent).toBe(colorAiHintsEn['These settings have not been analysed yet.']);
+    expect(fillSettings({ ...newObjectRemoval(), show_mask: true })).toBe(fillSettings(newObjectRemoval()));
+    expect(fillSettings({ ...newObjectRemoval(), search: 20 })).not.toBe(fillSettings(newObjectRemoval()));
+    const asked = panel.calls('video.series').length;
+    panel.sync(11, { effect: { search: 30 } });
+    await seriesAsked();
+    expect(panel.calls('video.series').length).toBe(asked + 1);
   });
 
   it('says the models that it lacks, and Download opens the AI models panel', async () => {
-    const panel = mount('removal', {
+    const panel = mount({
       params: removalParams(), answers: { 'ai.models': () => ({ runtimes: [], models: [{ id: 'migan', title: 'MI-GAN', state: 'missing' }] }) },
     });
     await settle();
-    expect(byTest('effect-models-names')!.textContent).toBe('MI-GAN');
-    fireEvent.click(byTest('effect-models-download')!);
+    expect(byTest('effects-models-names')!.textContent).toBe('MI-GAN');
+    fireEvent.click(byTest('effects-models-download')!);
     expect(panel.ctx.openSettings).toHaveBeenCalledWith('ai');
   });
 
-  it('says so on a node whose effect is of another kind', async () => {
-    mount('removal', { params: faceParams() });
+  it('takes no change on a node of a grade that is not a clip\'s', async () => {
+    mount({ params: removalParams(), disabled: true });
     await settle();
-    expect(byTest('object-removal-other')!.textContent).toBe(colorAiHintsEn['The effect of this node is of another kind.']);
-    expect(byTest('object-removal-panel')).toBeNull();
+    expect(switchOf('removal-no-motion').disabled).toBe(true);
+    expect((byTest('removal-analyse') as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -521,7 +554,7 @@ describe('the Face Refinement panel (pp. 3535–3542)', () => {
   const found = { faces: [{ rect: [0.1, 0.1, 0.3, 0.4], score: 0.9 }, { rect: [0.6, 0.2, 0.2, 0.3], score: 0.8 }] };
 
   it('asks the faces of the clip at the playhead and draws their boxes over the picture', async () => {
-    const panel = mount('face', { params: faceParams(), answers: { 'face.detect': () => found } });
+    const panel = mount({ params: faceParams(), answers: { 'face.detect': () => found } });
     await settle();
     fireEvent.click(byTest('face-detect')!);
     await settle();
@@ -535,7 +568,7 @@ describe('the Face Refinement panel (pp. 3535–3542)', () => {
   });
 
   it('chooses the face whose box is clicked on the viewer at the source frame shown, and tracks it anew', async () => {
-    const panel = mount('face', { params: faceParams({ generation: 1 }), answers: { 'face.detect': () => found } });
+    const panel = mount({ params: faceParams({ generation: 1 }), answers: { 'face.detect': () => found } });
     await settle();
     fireEvent.click(byTest('face-detect')!);
     await settle();
@@ -549,7 +582,7 @@ describe('the Face Refinement panel (pp. 3535–3542)', () => {
   });
 
   it('chooses a face by its button too, and a click outside every box chooses none and says where to click', async () => {
-    const panel = mount('face', { params: faceParams(), answers: { 'face.detect': () => found } });
+    const panel = mount({ params: faceParams(), answers: { 'face.detect': () => found } });
     await settle();
     fireEvent.click(byTest('face-detect')!);
     await settle();
@@ -564,13 +597,13 @@ describe('the Face Refinement panel (pp. 3535–3542)', () => {
   });
 
   it('says that no face was found, and why the engine did not look', async () => {
-    const empty = mount('face', { params: faceParams(), answers: { 'face.detect': () => ({ faces: [] }) } });
+    const empty = mount({ params: faceParams(), answers: { 'face.detect': () => ({ faces: [] }) } });
     await settle();
     fireEvent.click(byTest('face-detect')!);
     await settle();
     expect(byTest('face-said')!.textContent).toBe(colorAiHintsEn['No face was found in this frame.']);
     empty.unmount();
-    mount('face', { params: faceParams(), answers: { 'face.detect': () => new Error('face.detect is not built yet') } });
+    mount({ params: faceParams(), answers: { 'face.detect': () => new Error('face.detect is not built yet') } });
     await settle();
     fireEvent.click(byTest('face-detect')!);
     await settle();
@@ -578,13 +611,13 @@ describe('the Face Refinement panel (pp. 3535–3542)', () => {
   });
 
   it('asks face_track from the source frame shown in each direction of its buttons, and Stop cancels the job', async () => {
-    const panel = mount('face', { params: faceParams(pickedFace), frame: 30 });
+    const panel = mount({ params: faceParams(pickedFace), frame: 30 });
     await settle();
     for (const each of FACE_TRACK_BUTTONS) fireEvent.click(byTest(`face-track-${each.direction}`)!);
-    expect(panel.asked).toEqual(FACE_TRACK_BUTTONS.map(each => ({ kind: 'face_track', target: { grade: TARGET, node: 'n1' }, direction: each.direction, frame: 30 })));
+    expect(panel.asked).toEqual(FACE_TRACK_BUTTONS.map(each => ({ kind: 'face_track', target: NODE, direction: each.direction, frame: 30 })));
     expect(FACE_TRACK_BUTTONS.map(each => each.direction)).toEqual(['reverse', 'one_reverse', 'frame', 'both', 'one_forward', 'forward']);
     panel.unmount();
-    const busy = mount('face', { params: faceParams(pickedFace), jobs: [running('face_track', [[0, 30]])] });
+    const busy = mount({ params: faceParams(pickedFace), jobs: [running('face_track', [[0, 30]])] });
     await settle();
     expect((byTest('face-track-forward') as HTMLButtonElement).disabled).toBe(true);
     expect(byTest('face-tracked')!.dataset.frames).toBe('31');
@@ -592,8 +625,23 @@ describe('the Face Refinement panel (pp. 3535–3542)', () => {
     expect(busy.handle.cancel).toHaveBeenCalledWith('vj9');
   });
 
+  it('asks the series of the track of the face from the frame it was chosen at', async () => {
+    const panel = mount({ params: faceParams(pickedFace), frame: 40 });
+    await seriesAsked();
+    expect(panel.calls('video.series')[0]).toEqual({ job: { kind: 'face_track', target: NODE, direction: 'forward', frame: 10 } });
+  });
+
+  it('tracks from the frame that the palette says where the page is not there, and finds no face without it', async () => {
+    const panel = mount({ params: faceParams(pickedFace), page: false });
+    await settle();
+    fireEvent.click(byTest('face-track-forward')!);
+    expect(panel.asked).toEqual([{ kind: 'face_track', target: NODE, direction: 'forward', frame: 10 }]);
+    expect((byTest('face-detect') as HTMLButtonElement).disabled).toBe(true);
+    expect(byTest('face-no-clip')).not.toBeNull();
+  });
+
   it('tracks nothing before a face is chosen', async () => {
-    const panel = mount('face', { params: faceParams() });
+    const panel = mount({ params: faceParams() });
     await settle();
     expect((byTest('face-track-forward') as HTMLButtonElement).disabled).toBe(true);
     expect(byTest('face-hint')!.textContent).toBe(colorAiHintsEn['Detect the faces in the frame, then click the box of the face to refine.']);
@@ -601,7 +649,7 @@ describe('the Face Refinement panel (pp. 3535–3542)', () => {
   });
 
   it('puts the point chosen where a press and a drag on the viewer leave it, at the source frame shown, as one step', async () => {
-    const panel = mount('face', { params: faceParams({ ...pickedFace, interpolate: true }) });
+    const panel = mount({ params: faceParams({ ...pickedFace, interpolate: true }) });
     await settle();
     fireEvent.change(byTest('face-point')!, { target: { value: '33' } });
     await panel.point(pointerAt('down', 960, 540));
@@ -617,7 +665,7 @@ describe('the Face Refinement panel (pp. 3535–3542)', () => {
   });
 
   it('drags a point moved at the frame from where it is, and Escape takes a press back', async () => {
-    const panel = mount('face', { params: faceParams({ ...pickedFace, interpolate: true, corrections: [{ frame: 10, landmark: 1, at: [0.5, 0.5] }] }) });
+    const panel = mount({ params: faceParams({ ...pickedFace, interpolate: true, corrections: [{ frame: 10, landmark: 1, at: [0.5, 0.5] }] }) });
     await settle();
     await panel.point(pointerAt('down', 965, 540));
     await panel.point(pointerAt('move', 1061, 594));
@@ -633,9 +681,9 @@ describe('the Face Refinement panel (pp. 3535–3542)', () => {
     expect(panel.sent()).toHaveLength(1);
   });
 
-  it('deletes the points moved at the frame, or all of them, and goes to the frames before and after with points', async () => {
+  it('goes to the frames before and after with points, and deletes those of the frame or all of them', async () => {
     const corrections = [{ frame: 5, landmark: 1, at: [0.5, 0.5] }, { frame: 10, landmark: 1, at: [0.5, 0.5] }, { frame: 20, landmark: 33, at: [0.4, 0.4] }];
-    const panel = mount('face', { params: faceParams({ ...pickedFace, interpolate: true, corrections }) });
+    const panel = mount({ params: faceParams({ ...pickedFace, interpolate: true, corrections }) });
     await settle();
     expect(byTest('face-keys-here')!.textContent).toBe(colorAiLabelsEn['Keys at this frame: {n}'].replace('{n}', '1'));
     fireEvent.click(byTest('face-key-next')!);
@@ -650,7 +698,7 @@ describe('the Face Refinement panel (pp. 3535–3542)', () => {
   });
 
   it('gives the viewer back once Interpolate is off, and when it is gone', async () => {
-    const panel = mount('face', { params: faceParams({ ...pickedFace, interpolate: true }) });
+    const panel = mount({ params: faceParams({ ...pickedFace, interpolate: true }) });
     await settle();
     expect(panel.taken()).not.toBeNull();
     panel.sync(11, { effect: { interpolate: false } });
@@ -664,11 +712,9 @@ describe('the Face Refinement panel (pp. 3535–3542)', () => {
   });
 
   it('sends a number of a group with its group\'s list whole, dragged as one gesture', async () => {
-    expect(itemEdits(DEFAULT_FACE_REFINEMENT, 'texture', 2, 0.4)).toEqual([['effect.texture', { whole: [0, 0, 0.4, 0, 0] }]]);
-    const panel = mount('face', { params: faceParams({ eyes: [0, 0.3, 0, 0] }) });
+    const panel = mount({ params: faceParams({ eyes: [0, 0.3, 0, 0] }) });
     await settle();
-    fireEvent.click(document.querySelector('[data-test="face-eyes"] summary')!);
-    drag(nameOf('effect.eyes.0'), 50);
+    drag(nameOf('effect.eyes.0'), 100);
     await settle();
     const sent = panel.sent();
     expect(sent[0].ops[0].params).toEqual({ effect: { eyes: [0.2, 0.3, 0, 0] } });
@@ -676,46 +722,46 @@ describe('the Face Refinement panel (pp. 3535–3542)', () => {
   });
 
   it('keeps the low end of a range of Skin Isolation below its high end', () => {
-    const skin = { ...DEFAULT_SKIN, shadow: [0, 0.6] as [number, number] };
+    const skin = { ...newSkinIsolation(), shadow: [0, 0.6] as [number, number] };
     expect(rangeEdits(skin, 'shadow', 0, 0.8)).toEqual([['effect.skin.shadow', { whole: [0.6, 0.6] }]]);
     expect(rangeEdits(skin, 'shadow', 1, 0.2)).toEqual([['effect.skin.shadow', { whole: [0, 0.2] }]]);
     expect(rangeEdits(skin, 'tint', 1, 0.9)).toEqual([['effect.skin.tint', { whole: [0, 0.9] }]]);
   });
 
-  it('has a control for every number of every group of the effect, and reads an older node as at first', async () => {
-    for (const group of FACE_GROUPS) expect(group.items).toHaveLength(DEFAULT_FACE_REFINEMENT[group.field].length);
-    expect(faceOf(fullCorrector({ effect: { kind: 'face_refinement', strength: 0.5 } }))).toEqual({ ...DEFAULT_FACE_REFINEMENT, strength: 0.5 });
-    mount('face', { params: faceParams() });
+  it('has a control for every number of every group of the effect, and reads an older node as a new one', async () => {
+    const made = newFaceRefinement();
+    for (const group of FACE_GROUPS) expect(group.items).toHaveLength(made[group.field].length);
+    mount({ params: { effect: { kind: 'face_refinement', strength: 0.5 } } });
     await settle();
     for (const group of FACE_GROUPS) {
       expect(document.querySelectorAll(`[data-test="face-${group.field}"] [data-field^="effect.${group.field}."]`)).toHaveLength(group.items.length);
     }
-    expect(boxOf('effect.strength').value).toBe('1.000');
-    expect(choiceOf('effect.skin.source', 'internal').getAttribute('aria-checked')).toBe('true');
+    expect(boxOf('effect.strength').value).toBe('0.500');
+    expect(boxOf('effect.skin.region_size').value).toBe('0.500');
+    expect(choiceOf('face-skin-source', 'internal').getAttribute('aria-checked')).toBe('true');
+    expect(switchOf('face-limit').checked).toBe(true);
   });
 
   it('sets the source of the skin mask and its switches as one step each', async () => {
-    const panel = mount('face', { params: faceParams() });
+    const panel = mount({ params: faceParams() });
     await settle();
-    fireEvent.click(choiceOf('effect.skin.source', 'input_alpha'));
+    fireEvent.click(choiceOf('face-skin-source', 'input_alpha'));
     await settle();
-    fireEvent.click(document.querySelector('[data-field="effect.skin.exclude_mouth"] input')!);
+    fireEvent.click(switchOf('face-exclude-mouth'));
     await settle();
-    fireEvent.click(document.querySelector('[data-field="effect.show_overlay"] input')!);
+    fireEvent.click(switchOf('face-show-overlay'));
     await settle();
     expect(panel.sent().map(each => each.ops[0].params)).toEqual([
       { effect: { skin: { source: 'input_alpha' } } }, { effect: { skin: { exclude_mouth: true } } }, { effect: { show_overlay: true } },
     ]);
   });
 
-  it('says so on a node whose effect is of another kind, and works on no clip outside the page', async () => {
-    mount('face', { params: removalParams() });
+  it('takes no change and finds no face on a node of a grade that is not a clip\'s', async () => {
+    const panel = mount({ params: faceParams({ ...pickedFace, interpolate: true }), disabled: true });
     await settle();
-    expect(byTest('face-refinement-other')!.textContent).toBe(colorAiHintsEn['The effect of this node is of another kind.']);
-    cleanup();
-    mount('face', { params: faceParams(), page: false });
-    await settle();
-    expect(byTest('face-no-clip')).not.toBeNull();
     expect((byTest('face-detect') as HTMLButtonElement).disabled).toBe(true);
+    expect((byTest('face-track-forward') as HTMLButtonElement).disabled).toBe(true);
+    expect(switchOf('face-interpolate').disabled).toBe(true);
+    expect(panel.taken()).toBeNull();
   });
 });

@@ -1,13 +1,14 @@
 //! T24: a window tracked through the engine on a clip of known motion, one step to undo, and
 //! stopped, resumed, or ended by an undo; the Tracker palette's edits.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use columbina_track::{Mat3, TrackData};
 use serde_json::{json, Value};
 
-use super::{clip, engine, project, project_dir, support, Client, WAIT};
+use super::{clip, engine, project, project_dir, start_in, support, Client, Started, Stderr, WAIT};
 
 #[path = "../../../track/tests/support/mod.rs"]
 pub(super) mod scene;
@@ -79,9 +80,22 @@ struct Fixture {
 /// A timeline of the clip, its grade a corrector with a Linear window over the middle of the
 /// frame (x 80–176, y 48–144) and a second, untracked, Circular window.
 async fn fixture(frames: i32, pace: f64) -> Option<Fixture> {
+    fixture_in(frames, pace, &[]).await
+}
+
+/// As [`fixture`], the engine started with the variables of `env` set.
+async fn fixture_in(frames: i32, pace: f64, env: &[(&str, &OsStr)]) -> Option<Fixture> {
     let dir = project_dir();
     let path = synthetic(dir.path(), &truths(frames, pace))?;
-    let engine = engine(dir.path(), &["--no-proxies", "--sound", "null"]).await;
+    let args = ["--no-proxies", "--sound", "null"];
+    let engine = if env.is_empty() {
+        engine(dir.path(), &args).await
+    } else {
+        match start_in(dir.path(), &args, Stderr::Read, env).await {
+            Started::Listening(engine) => *engine,
+            Started::Ended { code, stderr } => panic!("the engine ended with {code}: {stderr}"),
+        }
+    };
     let mut client = engine.client("desktop").await;
     let media = client
         .result("media.import", Some(json!({"paths": [path]})))
@@ -427,4 +441,58 @@ async fn the_point_tracker_follows_its_crosshairs_through_the_engine() {
     assert_eq!(data.points().len(), 4);
     let err = worst(&data, &truths(16, 0.4), 0, 0, 15);
     assert!(err < 0.3, "{err}");
+}
+
+/// `IntelliTrack` (the video spec §14.6) on an engine whose folder of AI holds no model: the track
+/// is answered as any is, and ends at once `failed` with the reason `model` and the models that it
+/// needs, having written nothing; the engine is free for the next track at once.
+#[tokio::test]
+async fn intellitrack_without_its_models_ends_at_once_with_the_models_that_it_needs() {
+    let models = tempfile::tempdir().unwrap();
+    let env = [("COLUMBINA_AI_HOME", models.path().as_os_str())];
+    let Some(mut f) = fixture_in(16, 0.4, &env).await else {
+        return;
+    };
+    f.edit("w1", json!({"kind":"crosshairs","points":[[0.5, 0.5]]}))
+        .await;
+    let before = revision(&mut f.client).await;
+    let started = f
+        .client
+        .result(
+            "track.start",
+            Some(
+                json!({"grade":f.target,"node":f.node,"window":"w1","revision":before,
+                "frame":0,"direction":"forward","tracker":"intelli"}),
+            ),
+        )
+        .await;
+    assert_eq!(
+        (&started["first"], &started["last"]),
+        (&json!(0), &json!(15))
+    );
+    let (seen, end) = until_ended(&mut f.client, &started["job"]).await;
+    assert_eq!(end["phase"], "failed", "{end}");
+    assert_eq!(end["reason"], "model", "{end}");
+    assert_eq!(
+        end["result"],
+        json!({"model": "bootstapir_causal", "or": ["vittrack"]})
+    );
+    assert_eq!((&end["frames"], &end["tracked"]), (&json!(0), &Value::Null));
+    // Nothing was written: no step to undo, and no track in the window.
+    assert!(!seen.iter().any(|m| m["method"] == "track.progress"));
+    assert_eq!(revision(&mut f.client).await, before);
+    assert!(data_of(&window(&mut f.client, "w1").await).is_empty());
+    // The point tracker tracks the same crosshair at once.
+    let point = f
+        .client
+        .result(
+            "track.start",
+            Some(
+                json!({"grade":f.target,"node":f.node,"window":"w1","revision":before,
+                "frame":0,"direction":"forward","tracker":"point"}),
+            ),
+        )
+        .await;
+    let (_, end) = until_ended(&mut f.client, &point["job"]).await;
+    assert_eq!(end["phase"], "done", "{end}");
 }

@@ -21,8 +21,13 @@
 //!   ([`Model::for_points`]).
 //! - [`PatternTracker`] (the patterns of a Tracker of the Fusion page, Reference Manual 20,
 //!   pp. 1724–1759): each pattern followed on its own with a window of the size of its box, the
-//!   checks of the crosshairs, and its search area ([`pattern`]). It fits no motion: what the
-//!   paths of the patterns tell of one is [`matchmove`].
+//!   checks of the crosshairs, and its search area ([`pattern`]), which `IntelliTrack`'s model may
+//!   place ([`PatternTracker::step_near`]). It fits no motion: what the paths of the patterns
+//!   tell of one is [`matchmove`].
+//! - `IntelliTrack` (Studio, p. 3234; [`intelli`]): the crosshairs of the point tracker, each
+//!   placed at each frame where a model of points puts it and found there by the point tracker's
+//!   Lucas–Kanade, a crosshair hidden left out until the model sees it again ([`run_intelli`]).
+//!   The model is the caller's ([`Coarse`]): none is in this crate.
 //! - The motion is fitted as a homography with Perspective 3D and as a similarity without; the
 //!   boxes that are off then put their components back to no motion ([`Motion::masked`]).
 //! - [`run`] makes the commands of the palette (forward, reverse, forward and back, one frame
@@ -32,10 +37,10 @@
 //!   interpolation over a range, keyframes of Frame mode, Copy and Paste Track Data
 //!   ([`TrackData::paste`], p. 3233), and the change of scale from a proxy to the original.
 //!
-//! `IntelliTrack` (Studio, an AI) is not made. Of the stabilizer, which shares this core, the
-//! mathematics is here ([`stabilize`]): the path of the camera from the motion between frames,
-//! its smoothing, and where each frame is put. The motion is found in the frames of a clip by
-//! the engine, with a [`CloudTracker`] over the whole picture.
+//! Of the stabilizer, which shares this core, the mathematics is here ([`stabilize`]): the path
+//! of the camera from the motion between frames, its smoothing, and where each frame is put. The
+//! motion is found in the frames of a clip by the engine, with a [`CloudTracker`] over the whole
+//! picture.
 //!
 //! # Determinism
 //!
@@ -58,6 +63,7 @@ mod data;
 mod features;
 mod fit;
 mod image;
+pub mod intelli;
 mod linalg;
 mod lk;
 pub mod matchmove;
@@ -72,12 +78,13 @@ pub use cloud::{CloudOptions, CloudTracker};
 pub use data::{Adjusted, Mode, TrackData};
 pub use fit::{fitted, Model};
 pub use image::{Luma, Pyramid};
+pub use intelli::Coarse;
 pub use linalg::{Mat3, Point};
 pub use motion::{Component, Components, Motion};
 pub use pattern::{Pattern, PatternOptions, PatternTracker};
 pub use point::{PointOptions, PointStep, PointTracker};
 pub use region::Region;
-pub use run::{run, run_watching, Direction, Job, Report, Tracker};
+pub use run::{run, run_intelli, run_watching, Direction, Job, Report, Tracker};
 
 /// What a tracker found in a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]

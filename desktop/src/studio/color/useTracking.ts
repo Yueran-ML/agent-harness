@@ -5,16 +5,20 @@ import type { EngineBridge } from '../../bridge';
 import { EngineError, type TrackComponents, type TrackDirection } from '../engine';
 import { editingAllowed, inStudio } from '../keys';
 import { useTrackJob, type RunningTrack } from '../useTrackJob';
+import { modelEnded } from './intelliTrack';
 import { DEFAULT_COMPONENTS, trackerKey } from './tracker';
 import type { EditedNode } from './useNodeEdit';
+
+/** The tracker of a window (p. 3234): the cloud tracker, the point tracker, or IntelliTrack, whose model places its crosshairs. */
+export type WindowTracker = 'cloud' | 'point' | 'intelli';
 
 /** What the Color page keeps of tracking while the Tracker palette comes and goes (see {@link useTracking}). */
 export interface Tracking {
   /** The five boxes of the transforms to track (p. 3235). */
   components: TrackComponents;
   setComponents: (change: (old: TrackComponents) => TrackComponents) => void;
-  tracker: 'cloud' | 'point';
-  setTracker: (kind: 'cloud' | 'point') => void;
+  tracker: WindowTracker;
+  setTracker: (kind: WindowTracker) => void;
   running: RunningTrack | null;
   /** What the palette says: the frame reached, how the track ended, or why something was refused. */
   status: string | null;
@@ -47,12 +51,15 @@ export function useTracking({ edited, bridge, window, onSeek }: {
   /** Take the viewer to a frame of the timeline, as the track reaches it. */
   onSeek?: (frame: number) => void;
 }): Tracking {
-  const hints = useWords().hint.studio.colorPage.tracker;
+  const words = useWords();
+  const hints = words.hint.studio.colorPage.tracker;
+  // What is said where IntelliTrack's model ended a track.
+  const aiSaid = words.hint.studio.videoAi;
   const [components, setComponents] = useState<TrackComponents>(DEFAULT_COMPONENTS);
-  const [tracker, setTracker] = useState<'cloud' | 'point'>('cloud');
+  const [tracker, setTracker] = useState<WindowTracker>('cloud');
   const [status, setStatus] = useState<string | null>(null);
-  const now = useRef({ edited, window, components, tracker, hints });
-  now.current = { edited, window, components, tracker, hints };
+  const now = useRef({ edited, window, components, tracker, hints, aiSaid });
+  now.current = { edited, window, components, tracker, hints, aiSaid };
 
   const { running, current, start: startJob, stop: stopJob } = useTrackJob({
     bridge, session: edited?.session, onSeek,
@@ -63,7 +70,7 @@ export function useTracking({ edited, bridge, window, onSeek }: {
       const said = now.current.hints;
       if (told.phase === 'done') setStatus(said.done(told.frames));
       else if (told.phase === 'stopped') setStatus(told.reason === 'stop' ? said.stopped : said.changed);
-      else setStatus(said.failed[(told.reason ?? 'other') as keyof typeof said.failed] ?? said.failed.other);
+      else setStatus(modelEnded(told, now.current.aiSaid) ?? said.failed[(told.reason ?? 'other') as keyof typeof said.failed] ?? said.failed.other);
     },
   });
 

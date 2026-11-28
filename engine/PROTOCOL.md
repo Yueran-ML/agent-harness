@@ -2592,7 +2592,8 @@ centre pivot and the anchor radius of a band are project choices.
 ## Window tracking
 
 T24: the window tracker of the Color page (Resolve 20, chapter 140, pp. 3229–3255), the cloud
-tracker and the point tracker of `columbina-track` (Q7). IntelliTrack is not offered; the
+tracker and the point tracker of `columbina-track` (Q7), and IntelliTrack (V4.7, p. 3234), the
+point tracker's crosshairs placed at each frame where a model of points puts them (below); the
 stabilizer of the Edit and Cut pages is The stabilizer, below.
 
 **What a window keeps.** A tracked window has
@@ -2668,10 +2669,34 @@ homography.
   goes in which the picture of `frame` is first shown; a freeze goes as the next segment that
   plays, or, where none does, as the last before it. A track ends at the first or last frame
   the clip shows, which a clip with speed points may show anywhere between its ends.
-- `tracker`: `cloud` (the default) or `point`; the point tracker needs at least one crosshair
-  (`reason: "no_points"`). `components` are the boxes (p. 3235), default Pan, Tilt, Zoom and
-  Rotate on and Perspective 3D off; a track writes all eight curves, those off at no motion.
+- `tracker`: `cloud` (the default), `point` or `intelli`; the point tracker and IntelliTrack
+  need at least one crosshair (`reason: "no_points"`). `components` are the boxes (p. 3235),
+  default Pan, Tilt, Zoom and Rotate on and Perspective 3D off; a track writes all eight
+  curves, those off at no motion.
 - One track goes on in an engine at a time (`reason: "busy"`).
+
+**IntelliTrack** (`tracker: "intelli"`) follows the point tracker's crosshairs, each placed at
+each frame where a model of points puts it and found there by the point tracker's Lucas–Kanade:
+causal BootsTAPIR (`bootstapir_causal`, its points queried at the frame that each way of the
+track starts from and stepped through each frame after), else, where it is not installed,
+VitTrack (`vittrack`), which follows a box of 64 pixels about each crosshair. Each frame's
+picture is read for the model as the frames of every model are (the proxy where usable,
+upright, display RGB, log and wide-gamut media made Rec.709 first), and the places go to it and
+back as shares of the picture. A crosshair is found where it lies within 8 pixels of the
+model's place, across and down, its window taken from the frame at which it was last found and
+checked as the point tracker's are (a correlation of 0.7, a pixel back); one that the model says
+is hidden, or that is not found, has no place at the frame and is left out of the motion there,
+and is found again where the model sees it again. At a frame that the model says nothing of,
+each crosshair found at the frame before is followed by Lucas–Kanade alone. A frame at which no
+crosshair is found is lost, as the point tracker's is. The motion is fitted to the crosshairs
+found as the point tracker fits it. The model and the reader of its pictures are made on the
+track's thread before its first frame: where neither model is installed (or the media cannot be
+read for it), the track, answered as any is, ends at once `failed` with `reason: "model"`, a
+`message` and `result: {"model": "bootstapir_causal", "or": ["vittrack"]}` (or `cannot_read`),
+having written nothing. A model that fails as the track goes ends it `failed` with `reason:
+"model"` and why, what was tracked before staying written. The `track.state` of a track of
+IntelliTrack adds `model`, the id of the model that ran. The models run on the processor or the
+card as the AI models panel sets them (`ai.models`), never on a thread that draws.
 
 The answer comes at once: `{job, first, last, frame_size, direction}`. The track then runs on a
 thread of its own: the clip's media (its proxy where usable) decoded on the processor, upright,
@@ -2687,7 +2712,8 @@ times as long as the last write held the engine, but never more than 1 s apart (
 10 000 frames writes about 1.75 MB, so about every 0.88 s).
 
 `track.state` ends it: `done`; `stopped` with a `reason`; `failed` with `no_features`,
-`no_points`, `missing_frame` or `cannot_read`, and a `message`. The reasons of `stopped`:
+`no_points`, `missing_frame`, `cannot_read` or (IntelliTrack's) `model`, and a `message`. The
+reasons of `stopped`:
 
 | `reason` | why |
 |---|---|
@@ -2721,8 +2747,8 @@ Perspective 3D homography, tracking across a transition's handles, timeline and 
 and the move of tracking frames when a grade is copied to another clip with its keyframes.
 
 **The patterns of a Tracker** (T17b). `track.start` `{fusion: {timeline, clip, node,
-trackers?}, revision, frame, direction}` follows the patterns of the `tracker` node `node` of
-the composition of the clip through the frames of the clip, and writes their paths (see
+trackers?, intelli?}, revision, frame, direction}` follows the patterns of the `tracker` node
+`node` of the composition of the clip through the frames of the clip, and writes their paths (see
 Compositions, The Tracker). A request gives a window (`grade`, `node` and `window`) or `fusion`,
 one of the two, and `tracker` and `components` with a window alone; anything else is `-32602`
 with `reason: "fusion"`. The track goes as a track of a window does: one at a time in an engine
@@ -2761,6 +2787,15 @@ own, written as the next change of one native gesture of the connection that ask
   where its window is too flat, where it leaves the frame, where tracked back it lands more than
   a pixel from where it was, where its windows in the two frames correlate below 0.7, and where
   it is found beyond its search area.
+- **With IntelliTrack** (`intelli: true`, Fusion's IntelliTrack mode, p. 2770): at each frame
+  the model of a window's IntelliTrack (above) says where each pattern is, given where each was
+  found at the frame before (where it was not, where the model last put it); a pattern that it
+  sees is looked for first there, its search area centred on that place instead of on where the
+  pattern was, so that it is followed however far it moved. A pattern that the model says is
+  hidden, or every pattern at a frame that the model says nothing of, is looked for as without
+  it; a pattern lost is followed no further that way, as without it. The model, its pictures,
+  its refusals (`failed` with `model`, or `cannot_read`, at once, having written nothing; `failed`
+  with `model` where it fails as it goes) and the `model` of `track.state` are a window's.
 - **What is written**: each frame at which a pattern was found, and the frame that it started
   from, become places of its path, the pixel `(i, j)` of the frames read being the place
   `[(i + 0.5) / W, 1 − (j + 0.5) / H]` (the half pixel of the paths, The Tracker), written to
@@ -2779,8 +2814,11 @@ own, written as the next change of one native gesture of the connection that ask
   one each way). Its `tracked` is the first and the last frame written into a path, or `null`;
   `frames` the frames stepped through, and `lost` the patterns lost.
 
-Not yet: tracking the picture that comes into the Tracker through the nodes before it, and a
-pattern kept from its first frame (Fusion's Adaptive Mode None) or by its best match.
+Not yet: tracking the picture that comes into the Tracker through the nodes before it, a
+pattern kept from its first frame (Fusion's Adaptive Mode None) or by its best match, and a
+pattern that IntelliTrack's model says is hidden kept for the frames after it (it is lost as
+without the model). IntelliTrack is not offered for the stabilizer, which measures the whole
+picture.
 
 **The region of a Planar Tracker** (T19). `track.start` `{planar: {timeline, clip, node},
 revision, frame, direction}` follows the region of the `planar_tracker` node `node` of the

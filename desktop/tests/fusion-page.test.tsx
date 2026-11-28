@@ -13,6 +13,7 @@ import type { EngineBridge } from '../src/bridge';
 import { en } from '../src/messages/en';
 import { zhCN } from '../src/messages/zh-CN';
 import { numberedClips, shownClips } from '../src/studio/color/clips';
+import { INTELLITRACK_SAID } from '../src/studio/color/intelliTrack';
 import { Studio } from '../src/studio/Studio';
 import {
   applyOp, emptyGrade, firstComposition, ProjectCopy, type Composition, type EngineEvent, type FusionFollow, type FusionLink, type FusionNode, type FusionPoint,
@@ -2128,6 +2129,25 @@ describe('tracking the patterns of a Tracker on the Fusion page', () => {
     expect(button('stop').disabled).toBe(false);
     await news('track.state', { ...ended('track-2', 'failed', 'cannot_read'), message: 'no decoder', tracked: null });
     expect([status(), button('forward').disabled, button('stop').disabled]).toEqual([track.failed.cannot_read, false, true]);
+  });
+
+  it('follows the patterns by IntelliTrack where it is chosen, and by the Point tracker of old until then (p. 2770)', async () => {
+    const { bridge, news } = await tracking();
+    const pressed = () => [marked('fusion-intellitrack'), marked('fusion-point-tracker')].map(each => each!.getAttribute('aria-pressed'));
+    expect(pressed()).toEqual(['false', 'true']);
+    fireEvent.click(marked('fusion-intellitrack')!); await settle();
+    expect(pressed()).toEqual(['true', 'false']);
+    fireEvent.click(button('forward')); await settle();
+    expect(calls(bridge, 'track.start')).toEqual([{ ...target, fusion: { ...target.fusion, intelli: true }, frame: 50, direction: 'forward' }]);
+    // The choice is kept while the track goes; a track that its model ended says why.
+    expect((marked('fusion-point-tracker') as HTMLButtonElement).disabled).toBe(true);
+    await news('track.state', { ...ended('track-1', 'failed', 'model'), tracked: null, message: 'neither is installed',
+      result: { model: 'bootstapir_causal', or: ['vittrack'] } });
+    expect(status()).toBe(en.hint.studio.videoAi[INTELLITRACK_SAID.needed]);
+    // The Point tracker again: the track asks for no model.
+    fireEvent.click(marked('fusion-point-tracker')!); await settle();
+    fireEvent.click(button('forward')); await settle();
+    expect(calls(bridge, 'track.start').at(-1)).toEqual({ ...target, frame: 50, direction: 'forward' });
   });
 
   it('takes the keys of the Tracker menu of the Color page while a Tracker is chosen', async () => {

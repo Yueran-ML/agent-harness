@@ -165,34 +165,7 @@ impl PointTracker {
             self.options.radius,
         );
         self.prev = next;
-        let (src, dst): (Vec<Point>, Vec<Point>) = self
-            .start
-            .iter()
-            .zip(&self.now)
-            .filter_map(|(&s, &n)| n.map(|n| (s, n)))
-            .unzip();
-        let n = src.len();
-        let fitted = Model::for_points(self.options.perspective, n).and_then(|model| {
-            if n >= model.min_points() + 3 {
-                let settings = Robust {
-                    threshold: self.options.threshold,
-                    iterations: 200,
-                    seed: self.options.seed,
-                };
-                robust(model, &src, &dst, settings).map(|fit| (fit.matrix, fit.count, fit.rms))
-            } else {
-                least_squares(model, &src, &dst, &vec![1.0; n]).map(|h| {
-                    let sum: f64 = src
-                        .iter()
-                        .zip(&dst)
-                        .map(|(&p, &q)| crate::fit::residual(&h, p, q).powi(2))
-                        .sum();
-                    #[allow(clippy::cast_precision_loss, reason = "a small count")]
-                    let rms = (sum / n as f64).sqrt();
-                    (h, n, rms)
-                })
-            }
-        });
+        let fitted = fit_crosshairs(&self.options, &self.start, &self.now);
         let Some((matrix, count, rms)) = fitted else {
             self.before = self.motion;
             return Ok(PointStep {
@@ -221,4 +194,43 @@ impl PointTracker {
             points: self.now.clone(),
         })
     }
+}
+
+/// The motion of crosshairs that were at `start` in the first frame and are at `now` (those lost
+/// left out), as the point tracker fits it with `options`: of the kind that their count allows
+/// ([`Model::for_points`]), by RANSAC and Huber's least squares where there are 3 more than it
+/// needs, else by least squares; with how many agree with it and the root mean square of their
+/// distances from it. None where too few are found to fix it.
+pub(crate) fn fit_crosshairs(
+    options: &PointOptions,
+    start: &[Point],
+    now: &[Option<Point>],
+) -> Option<(Mat3, usize, f64)> {
+    let (src, dst): (Vec<Point>, Vec<Point>) = start
+        .iter()
+        .zip(now)
+        .filter_map(|(&s, &n)| n.map(|n| (s, n)))
+        .unzip();
+    let n = src.len();
+    Model::for_points(options.perspective, n).and_then(|model| {
+        if n >= model.min_points() + 3 {
+            let settings = Robust {
+                threshold: options.threshold,
+                iterations: 200,
+                seed: options.seed,
+            };
+            robust(model, &src, &dst, settings).map(|fit| (fit.matrix, fit.count, fit.rms))
+        } else {
+            least_squares(model, &src, &dst, &vec![1.0; n]).map(|h| {
+                let sum: f64 = src
+                    .iter()
+                    .zip(&dst)
+                    .map(|(&p, &q)| crate::fit::residual(&h, p, q).powi(2))
+                    .sum();
+                #[allow(clippy::cast_precision_loss, reason = "a small count")]
+                let rms = (sum / n as f64).sqrt();
+                (h, n, rms)
+            })
+        }
+    })
 }

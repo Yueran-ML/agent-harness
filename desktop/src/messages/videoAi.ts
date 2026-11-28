@@ -40,6 +40,18 @@ const entries = {
   'AI Music Editor': ['AI 音乐编辑器', 'AI ミュージックエディター'],
   'Audio Panning to Video': ['按画面声像定位', 'ビデオに合わせたオーディオパン'],
   'IntelliTrack': ['IntelliTrack 智能跟踪', 'IntelliTrack トラッキング'],
+  // IntelliTrack's (V2-14): the choice of the Fusion Tracker's IntelliTrack and Point, and what is said where its models are
+  // not installed or fail.
+  'Point': ['点跟踪', 'ポイント'],
+  'Tracking mode': ['跟踪方式', 'トラッキング方式'],
+  'IntelliTrack needs BootsTAPIR or VitTrack, and neither is installed. Download one in the AI models of the Project Settings.': [
+    'IntelliTrack 需要 BootsTAPIR 或 VitTrack，但两者都没有安装。请在项目设置的 AI 模型中下载其中一个。',
+    'IntelliTrack には BootsTAPIR または VitTrack が必要ですが、どちらもインストールされていません。プロジェクト設定の AI モデルでどちらかをダウンロードしてください。',
+  ],
+  'The model of IntelliTrack failed, so the track stopped. The frames already tracked are kept.': [
+    'IntelliTrack 的模型运行失败，跟踪已停止。已经跟踪的帧会保留。',
+    'IntelliTrack のモデルが失敗したため、トラッキングを停止しました。トラッキング済みのフレームは保持されます。',
+  ],
   // The stages that the progress of a job tells; the export's own are Super Scale (above) and Stems.
   'Queued': ['排队中', '待機中'],
   'Reading the sound': ['正在读取声音', 'サウンドを読み込み中'],

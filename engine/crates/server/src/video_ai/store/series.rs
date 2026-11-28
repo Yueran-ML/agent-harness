@@ -50,7 +50,14 @@ use columbina_ai::ranges::Ranges;
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 
-use super::room::{Inner, Stores};
+use super::room::Inner;
+// The cache that series are kept in, its room and its memory, are named with the series too, as
+// the API of series names them (video spec §6.2); they are made in `room`.
+#[allow(
+    unused_imports,
+    reason = "named from here by the kinds of video AI of the next waves"
+)]
+pub use super::room::{Stores, MEMORY, ROOM};
 
 /// The version of what a series key is made of (§6.1).
 pub const SERIES_VERSION: u32 = 1;

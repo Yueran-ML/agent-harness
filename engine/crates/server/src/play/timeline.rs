@@ -2226,14 +2226,19 @@ impl Worker {
         };
         let frame = self.drawn_frame();
         self.request(frame, scrubbing);
+        // The subtitles of the tracks without a style, as they always were, and the captions of
+        // those with one, at the frame (AI Animated Subtitles): of the very timeline indexed.
+        let (subtitles, captions) = columbina_compose::captions::shown(
+            indexed.timeline(),
+            &indexed.cues_at(frame),
+            frame,
+            (timeline.width, timeline.height),
+        );
         let mut scene = Scene {
             width: timeline.width,
             height: timeline.height,
-            subtitles: indexed
-                .cues_at(frame)
-                .iter()
-                .map(|cue| cue.text.clone())
-                .collect(),
+            subtitles,
+            captions,
             ..Scene::default()
         };
         let until = Instant::now() + SEEK_WAIT;
@@ -2254,6 +2259,7 @@ impl Worker {
                 let layer = view.layer(&project, timeline, frame, layers);
                 self.status.fusion = Some(view.told(&project, timeline, layer.is_some()));
                 scene.subtitles.clear();
+                scene.captions.clear();
                 layer.into_iter().collect()
             }
             None => layers,
@@ -2564,6 +2570,14 @@ impl Worker {
                     )
             })
             .cloned();
+        // Highlight BW shows the key as it is, without the subtitles that it takes away, and
+        // without captions.
+        if highlight
+            .as_ref()
+            .is_some_and(|on| on.mode == crate::highlight::Mode::Bw)
+        {
+            scene.captions.clear();
+        }
         // Nothing is compared with the Fusion view: the references are not made for it.
         if fused {
             self.status.compared = None;
@@ -3467,6 +3481,8 @@ fn drawing(message: &str) -> Fault {
 
 #[cfg(test)]
 mod cached;
+#[cfg(test)]
+mod captioned;
 #[cfg(test)]
 mod colour;
 #[cfg(test)]

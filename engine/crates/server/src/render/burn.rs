@@ -9,7 +9,11 @@
 //! the data are layers of that scene, a picture and titles, drawn as those of a timeline are;
 //! the subtitles are its subtitles, drawn as a preview draws them. Their colours are those of
 //! titles: white is the Graphics White Level of the project, not the peak of an output of HDR
-//! (`Colour::apply_over`).
+//! (`Colour::apply_over`). The subtitles of a track chosen that has a style are its captions
+//! (AI Animated Subtitles), made at the frame by the functions that the preview makes them by
+//! (`columbina_compose::captions`), on a canvas of the size of the pictures of the file, and
+//! drawn as the preview draws them, their words as they are said; those of a track without one
+//! are burned in as they always were.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -402,10 +406,46 @@ impl Burn {
             }
         }
         if !self.subtitles.is_empty() {
-            scene.subtitles = crate::srt::burned(frame.timeline, &self.subtitles, frame.shown);
+            let (plain, captions) =
+                styled_apart(frame.timeline, &self.subtitles, frame.shown, size);
+            scene.subtitles = crate::srt::burned(frame.timeline, &plain, frame.shown);
+            scene.captions = captions;
         }
         scene
     }
+}
+
+/// Of the tracks of subtitles `chosen` (by their ids) of `timeline`: the ids of those without a
+/// style, whose subtitles are burned in as subtitles always were; and the captions at frame
+/// `frame` of those with one, on a picture of `size`, in the order of the tracks, as the
+/// preview makes them ([`columbina_compose::captions::of_track`]). Where none has a style, all
+/// that are chosen, as they always were.
+fn styled_apart(
+    timeline: &Timeline,
+    chosen: &[String],
+    frame: i64,
+    size: (u32, u32),
+) -> (Vec<String>, Vec<columbina_compose::captions::Caption>) {
+    let styled: Vec<&columbina_model::Track> = timeline
+        .tracks
+        .iter()
+        .map(|track| &**track)
+        .filter(|track| {
+            track.kind == columbina_model::TrackKind::Subtitle
+                && track.caption_style.is_some()
+                && chosen.contains(&track.id)
+        })
+        .collect();
+    let plain = chosen
+        .iter()
+        .filter(|id| !styled.iter().any(|track| track.id == **id))
+        .cloned()
+        .collect();
+    let captions = styled
+        .iter()
+        .flat_map(|track| columbina_compose::captions::of_track(track, frame, timeline.rate, size))
+        .collect();
+    (plain, captions)
 }
 
 impl Data {
@@ -842,5 +882,161 @@ mod tests {
             burn.scene((1280, 720), &later).subtitles,
             [] as [std::string::String; 0]
         );
+    }
+
+    /// White letters a tenth of the height of the picture high, the word being said red, in the
+    /// middle of the picture, its words highlighted as they are said.
+    fn highlighted() -> columbina_model::captions::CaptionStyle {
+        columbina_model::captions::CaptionStyle {
+            font: String::new(),
+            size: 0.1,
+            color: Rgba([255, 255, 255, 255]),
+            highlight: Rgba([255, 0, 0, 255]),
+            outline: None,
+            background: None,
+            x: 0.5,
+            y: 0.5,
+            align: TextAlign::Center,
+            animation: columbina_model::captions::CaptionAnimation::WordHighlight,
+        }
+    }
+
+    /// [`Project::sample`] with its timeline of 320 × 180 and two tracks of subtitles after its
+    /// own, each with a subtitle from frame 100 for 20 frames: S1 drawn plainly, saying "Plain",
+    /// and S2 of the style `style`, saying "HHHH HHHH", its two words said from frames 0 and 10
+    /// of it for 10 frames each.
+    fn captioned(style: columbina_model::captions::CaptionStyle) -> Project {
+        let word = |from, to, at| columbina_model::captions::CueWord {
+            from,
+            to,
+            at,
+            length: 10,
+        };
+        let mut project = Project::sample();
+        let timeline = &mut project.timelines[0];
+        (timeline.width, timeline.height) = (320, 180);
+        let mut plain = Track::new("S1", TrackKind::Subtitle);
+        plain.cues = vec![Cue {
+            id: "q1".into(),
+            start: 100,
+            length: 20,
+            text: "Plain".into(),
+            words: Vec::new(),
+        }];
+        let mut styled = Track::new("S2", TrackKind::Subtitle);
+        styled.caption_style = Some(style);
+        styled.cues = vec![Cue {
+            id: "q2".into(),
+            start: 100,
+            length: 20,
+            text: "HHHH HHHH".into(),
+            words: vec![word(0, 4, 0), word(5, 9, 10)],
+        }];
+        timeline.tracks.push(plain.into());
+        timeline.tracks.push(styled.into());
+        project
+    }
+
+    /// The frame of a film of 25 frames a second that shows frame `shown` of the first timeline
+    /// of `project`, numbered so too, of no clip.
+    fn frame_at(project: &Project, shown: i64) -> Frame<'_> {
+        Frame {
+            project,
+            timeline: &project.timelines[0],
+            clips: &[],
+            shown,
+            number: shown,
+            rate: Rate { num: 25, den: 1 },
+            start: None,
+        }
+    }
+
+    #[test]
+    fn a_track_with_a_style_is_burned_in_as_its_captions_and_one_without_as_its_subtitles() {
+        let project = captioned(highlighted());
+        let timeline = &project.timelines[0];
+        let burn = Burn::new(None, vec!["S1".into(), "S2".into()])
+            .unwrap()
+            .unwrap();
+        let scene = burn.scene((640, 360), &frame_at(&project, 105));
+        assert_eq!(scene.subtitles, ["Plain"]);
+        // The captions of the frame, on a picture of the size of the file, are those that the
+        // preview makes of it.
+        let cues = columbina_model::resolve::cues_at(timeline, 105);
+        let (texts, preview) = columbina_compose::captions::shown(timeline, &cues, 105, (640, 360));
+        assert_eq!(texts, ["Plain"]);
+        assert_eq!(scene.captions, preview);
+        assert_eq!(scene.captions.len(), 1);
+        assert_eq!(scene.captions[0].text, "HHHH HHHH");
+        // Chosen alone, the track with a style burns in no subtitle.
+        let alone = Burn::new(None, vec!["S2".into()]).unwrap().unwrap();
+        let scene = alone.scene((640, 360), &frame_at(&project, 105));
+        assert_eq!(scene.subtitles, [] as [std::string::String; 0]);
+        assert_eq!(scene.captions, preview);
+        // Without its style it is burned in as subtitles always were, after the first.
+        let mut plain = project.clone();
+        plain.timelines[0].tracks[3].caption_style = None;
+        let scene = burn.scene((640, 360), &frame_at(&plain, 105));
+        assert_eq!(scene.subtitles, ["Plain", "HHHH HHHH"]);
+        assert_eq!(
+            scene.captions,
+            [] as [columbina_compose::captions::Caption; 0]
+        );
+        // A frame that no subtitle covers has neither.
+        let scene = burn.scene((640, 360), &frame_at(&project, 125));
+        assert_eq!(scene.subtitles, [] as [std::string::String; 0]);
+        assert_eq!(
+            scene.captions,
+            [] as [columbina_compose::captions::Caption; 0]
+        );
+    }
+
+    /// A caption burned into a picture of an export is the one that the preview draws: drawn
+    /// over a black picture of the export and read back as Y'CbCr, its luma is that of the
+    /// preview's R'G'B' within the rounding of the codes, pixel by pixel. On the card, one test
+    /// at a time.
+    #[test]
+    fn a_caption_burned_in_is_drawn_as_the_preview_draws_it() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let project = captioned(highlighted());
+        let burn = Burn::new(None, vec!["S2".into()]).unwrap().unwrap();
+        let size: (u32, u32) = (320, 180);
+        let scene = burn.scene(size, &frame_at(&project, 105));
+        assert_eq!(scene.captions.len(), 1);
+        let mut compositor = columbina_compose::Compositor::new(Arc::clone(&gpu));
+        // The preview: the caption over black, read back as it is drawn.
+        let preview = columbina_compose::Target::preview(&gpu, size.0, size.1).unwrap();
+        compositor.render(&scene, &preview).unwrap();
+        let drawn = preview.read_floats().unwrap();
+        // The export: a picture of black, the caption burned in over it.
+        let base = columbina_compose::Target::export(&gpu, size.0, size.1, 8).unwrap();
+        let black = Scene {
+            width: size.0,
+            height: size.1,
+            ..Scene::default()
+        };
+        compositor.render(&black, &base).unwrap();
+        let over = columbina_compose::Target::export_over(&base).unwrap();
+        compositor.render(&scene, &over).unwrap();
+        let mut picture = columbina_media::Picture::default();
+        over.read_picture(&mut picture).unwrap();
+        // Luma of BT.709 of limited range, of 8 bits.
+        let mut lit = 0;
+        for y in 0..size.1 as usize {
+            for x in 0..size.0 as usize {
+                let place = (y * size.0 as usize + x) * 4;
+                let [red, green, blue] = [drawn[place], drawn[place + 1], drawn[place + 2]];
+                let wanted = 16.0 + 219.0 * (0.2126 * red + 0.7152 * green + 0.0722 * blue);
+                let got = f32::from(picture.luma[y * picture.luma_stride + x]);
+                assert!(
+                    (got - wanted).abs() <= 1.0,
+                    "({x}, {y}): {got}, and {wanted} was wanted"
+                );
+                lit += usize::from(got > 100.0);
+            }
+        }
+        assert!(lit > 20, "{lit} pixels of letters");
     }
 }

@@ -397,7 +397,7 @@ pub fn vad_of(context: &mut VideoJobContext<'_>, media: &Media) -> Result<Series
     let mut sound = media_io::Sound::open(media, RATE, 1).map_err(|fault| faulted(&fault))?;
     let cancel = context.cancel.clone();
     let run = |inputs: Vec<Input>| parts.ai.run(SILERO, SILERO_FILE, inputs, &cancel);
-    vad_with(&series, &mut sound, &run, context)?;
+    vad_with(&series, &mut sound, &run, context, false)?;
     Ok(series)
 }
 
@@ -827,7 +827,7 @@ fn transcript_with(
     work: &mut dyn Running,
 ) -> Result<Transcript, JobFailure> {
     let speech = vad_series(stores, media)?;
-    let probabilities = vad_with(&speech, sound, vad, work)?;
+    let probabilities = vad_with(&speech, sound, vad, work, true)?;
     let chunks = chunks_of(&probabilities, samples_of(sound.length_us()));
     let first = pass_over(stores, media, &choice.first, &chunks, sound, ears, work)?;
     let found = choice
@@ -886,30 +886,34 @@ fn vad_series(stores: &Stores, media: &Media) -> Result<Series, JobFailure> {
         .map_err(|error| stored(&error))
 }
 
-/// The probability of speech of each block of `sound`, as `series` keeps it: Silero's (`run`) of
-/// the blocks that `series` does not hold, put into it a chunk of the series at a time and
-/// flushed as each is done, each chunk whole, read with the blocks of about a second before it to
-/// bring Silero's state to the sound (their probabilities let go), so that what a chunk holds is
-/// a function of the sound alone, wherever a job begins; those it holds read back. Each is the
-/// byte kept made a share again, so that a job that made them and one that read them see the
-/// same.
+/// The blocks of `sound` that `series` does not hold made by Silero (`run`), put into it a chunk of
+/// the series at a time and flushed as each is done, each chunk whole, read with the blocks of
+/// about a second before it to bring Silero's state to the sound (their probabilities let go), so
+/// that what a chunk holds is a function of the sound alone, wherever a job begins. Where
+/// `read_held`, the probability of speech of every block as `series` keeps it, those that it held
+/// read back: each the byte kept made a share again, so that a job that made them and one that
+/// read them see the same; else none (what `vad_of` makes for others to read).
 fn vad_with(
     series: &Series,
     sound: &mut dyn Sounding,
     run: Run<'_>,
     work: &mut dyn Running,
+    read_held: bool,
 ) -> Result<Vec<f32>, JobFailure> {
     let blocks = blocks_of(sound.length_us());
     let held = series.done();
     let chunk = i64::from(VAD_CHUNK);
     let chunks = ceil_div(blocks, chunk);
-    let mut probabilities = Vec::with_capacity(usize::try_from(blocks).unwrap_or(0));
+    let mut probabilities =
+        read_held.then(|| Vec::with_capacity(usize::try_from(blocks).unwrap_or(0)));
     for number in 0..chunks {
         let first = number * chunk;
         let last = (first + chunk).min(blocks) - 1;
         if held.gaps(first, last).is_empty() {
-            for block in first..=last {
-                probabilities.push(held_probability(series, block)?);
+            if let Some(probabilities) = probabilities.as_mut() {
+                for block in first..=last {
+                    probabilities.push(held_probability(series, block)?);
+                }
             }
             continue;
         }
@@ -927,7 +931,9 @@ fn vad_with(
         for (index, block) in (warm..).zip(first..=last) {
             let byte = byte_of(found.get(index).copied().unwrap_or(0.0));
             series.put(block, &[byte]).map_err(|error| stored(&error))?;
-            probabilities.push(probability_of(byte));
+            if let Some(probabilities) = probabilities.as_mut() {
+                probabilities.push(probability_of(byte));
+            }
         }
         series.flush().map_err(|error| stored(&error))?;
         let made = usize::try_from(number + 1).unwrap_or(0);
@@ -939,7 +945,7 @@ fn vad_with(
             eta: None,
         });
     }
-    Ok(probabilities)
+    Ok(probabilities.unwrap_or_default())
 }
 
 /// The probability of speech of `block` that `series` holds (one not held: none).
@@ -2353,6 +2359,7 @@ mod tests {
             &mut Tones::of_speech(),
             &silero_of(&runs),
             &mut work(&never),
+            true,
         )
         .expect("read");
         chunks_of(&probabilities, samples_of(Tones::of_speech().length_us))
@@ -2511,7 +2518,7 @@ mod tests {
         let runs = Cell::new(0);
         let run = silero_of(&runs);
         let first_chunk = || runs.get() >= 4096;
-        let stopped = vad_with(&series, &mut sound, &run, &mut work(&first_chunk));
+        let stopped = vad_with(&series, &mut sound, &run, &mut work(&first_chunk), true);
         assert_eq!(stopped.map_err(|failure| failure.reason), Err("cancelled"));
         assert_eq!(runs.get(), 4096);
         assert_eq!(series.done().runs(), [[0, 4095]]);
@@ -2519,7 +2526,7 @@ mod tests {
         // that bring Silero's state to the sound.
         runs.set(0);
         let never = || false;
-        let made = vad_with(&series, &mut sound, &run, &mut work(&never)).expect("made");
+        let made = vad_with(&series, &mut sound, &run, &mut work(&never), true).expect("made");
         assert_eq!(runs.get(), 279 + 32);
         assert_eq!(series.done().runs(), [[0, 4374]]);
         assert_eq!(made.len(), 4375);
@@ -2531,8 +2538,11 @@ mod tests {
         assert_eq!(speech, 750);
         // Once more, nothing is made, and what is read back is what was made.
         runs.set(0);
-        let read = vad_with(&series, &mut sound, &run, &mut work(&never)).expect("read");
+        let read = vad_with(&series, &mut sound, &run, &mut work(&never), true).expect("read");
         assert_eq!((runs.get(), read == made), (0, true));
+        // Made for others to read (`vad_of`), what is held is not read back.
+        let left = vad_with(&series, &mut sound, &run, &mut work(&never), false).expect("made");
+        assert_eq!((runs.get(), left), (0, Vec::new()));
     }
 
     #[test]

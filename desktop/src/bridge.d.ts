@@ -466,8 +466,8 @@ export interface EngineBridge {
    * entry then checked again by the engine (`ai.verify`). With a `device`, only the files of that device and those of none (spec of
    * the video AI round, §8.5). How far it has come and how it ended is told among the events of the engine (`ModelDownloadEvent`).
    * An entry that holds a file of no SHA-256 is refused before anything is fetched (reason `unpinned`), and so is one that names
-   * another host (`host`) or a place outside the folder of AI (`path`). The answer is how the entry stands, as `ai.verify` says it
-   * (null where no engine could say).
+   * another host (`host`) or a place outside the folder of AI (`path`), and one whose files left to fetch do not fit on the volume
+   * with 1 GiB to spare (`disk_space`). The answer is how the entry stands, as `ai.verify` says it (null where no engine could say).
    */
   downloadModel?(model: string, options?: { device?: 'cpu' | 'gpu' }): Promise<EngineAnswer<AiModelStood | null>>;
   /** Cancel the download of a model or a runtime that runs: its part is deleted. False where none runs. */

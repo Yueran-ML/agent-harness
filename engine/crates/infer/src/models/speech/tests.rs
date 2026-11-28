@@ -717,7 +717,7 @@ fn qwen_vocabulary() -> Vocabulary {
 /// A fake embedding graph of Qwen3-ASR: each id's embedding is its id, all along; the ids of
 /// each call kept in `calls`.
 fn embedding_ids(calls: &RefCell<Vec<Vec<i64>>>) -> impl Fn(Vec<Input>) -> Ran + '_ {
-    move |inputs: Vec<Input>| {
+    move |inputs: Vec<Input>| -> Ran {
         let (shape, ids) = integers_of(&inputs[0]);
         assert_eq!(shape, [1, ids.len()]);
         calls.borrow_mut().push(ids.to_vec());

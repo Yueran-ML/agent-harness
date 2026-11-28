@@ -4461,6 +4461,67 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
 | `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
 
+### Audio Assistant and Music Editor
+
+The **AI Audio Assistant** (p. 3889; `audio_assistant {timeline, standard}`, `standard` one of
+`ebu_r128`, `atsc_a85` and `streaming`) mixes each track of sound that is on and has clips. A track
+is taken for what its Track Category says where it is set (`category`, by hand, from the menu of
+the header of the track: `set_track_ai {category}`), else for the category of most of the length of
+its clips by the classes of their media's sound (dialogue, music, effect; silence and what is not
+told count for none), else for other; a track so taken is given its category, so that a rerun keeps
+it. Classes that its clips' media lack are found in the job as `classify_sound` finds them and
+committed with the rest (`set_media_ai {sound}`); where some are lacking and YAMNet is not
+installed, the job fails `model` (`{"model": "yamnet"}`). Each track is given the colour of its
+category, of the palette of the tracks (`set_track {color}`: dialogue `#5aa0e0ff`, music
+`#66ad74ff`, effects `#dc8a54ff`, other `#8f70c4ff`). A track of dialogue gets its Dialogue Leveler
+on and, where its speech is less than 15 dB above the floor of what is not speech, Voice Isolation
+on (`set_track_audio`, the strip's `sound_ai`: an item already there keeps its settings); where the
+power of its speech from 5 to 10 kHz is above −12 dB of the whole and its strip has none, a De-Esser
+at the end of its inserts (`add_insert`). Speech is told by the `vad` series of the clips' media
+(Silero; where it cannot be made, the louder half of the sound is taken for speech and its tenth
+percentile for the floor), its level by its K-weighted power, the floor by the median of what is
+not speech, all heard of the clips' media at 48 kHz. A track of music gets its Ducker on, the
+tracks of dialogue its sources. The main bus (the bus monitored, else the first) gets a Limiter at
+−1 dBTP (the one it has, set on with its id kept, else one added at the end of its inserts where
+there is room) and the gain that brings the integrated loudness of the timeline to the standard's
+(−23, −24 and −14 LUFS), as the analysis of the session's sound measures it, gated and stems and
+all, with every change above made and the bus's fader at 0 dB: a cut is the bus's fader (`set_bus
+{patch: {strip: {fader_db}}}`), a boost the Limiter's `input_db` (at most 18 dB), which comes
+before the fader, so that the ceiling holds, measured once more with it. A bus that is silent is
+left as it is. One transaction of the client that asked, one step. Its `result` is `{"standard",
+"target", "tracks": [{"track", "category", "set", "leveler"?, "voice_isolation"?, "de_esser"?,
+"noise_db"?, "sibilance_db"?, "ducker"?: [tracks]}], "bus": {"bus", "measured", "target",
+"fader_db"?, "input_db"?, "ceiling_db"?}}`. Voice Isolation and the Leveler are heard once their
+stems and envelopes are made, which the engine asks for by itself: the loudness is measured with
+what is made by then.
+
+The **AI Music Editor** (p. 977; `music_edit {timeline, clip, length}`, `length` in frames) cuts a
+clip of a track of sound that is cut from media, played at its own speed and forward, and ends in
+no transition (else `job_fields`). Its media's beats (`media.ai.beats`, of its file as it is now)
+are found in the job where it has none, as `beats` finds them, and committed as `beats` commits
+them (`set_media_ai {beats}`, one step); of beats that tell no downbeats, one is taken every bar of
+the meter (of 4 where it is not told). A clip of fewer than two beats fails `no_beats`. Each beat of
+the clip has a vector of its chroma and its cepstrum; a jump goes from a downbeat to another where
+the two, and the beats before them, are alike (a likeness of 0.9 or more). The plans are the four
+of fewest jumps whose length is within half a beat of `length`, the closest first, then those of
+the likest jumps. A plan keeps the music from the downbeat of its last bar to its end as it is, and
+jumps only before it; only where fewer than four do are plans that cut the ending (at a beat, a
+downbeat where one is close enough) given after them. A plan's `changes` are operations as
+`transaction.apply` takes them, worked out on the snapshot that the job read: the clip trimmed to
+the plan's first piece (`trim_clip`; its fade out moved to the last piece by `set_clip`), each
+other piece a copy of it (`insert_clip`, named `$music1`, `$music2`, …, in no group, without its
+markers), and at each seam whose next piece has as much media before it a crossfade of the frames
+nearest to 20 ms, at least one, that ends at the seam (`add_transition`, `crossfade`, `align:
+"end"`). Each piece starts where the music has played to by then, to the nearest frame, and from
+its beat in the media; the last ends where the plan ends in the media (where the clip ends, where
+the plan keeps the ending), so that the ending is played to its last tick. A plan that its
+transaction would refuse (no room after the clip on its track) is left out. Its `result` is
+`{"options": [{"length", "jumps", "ending", "changes"}], "revision", "bpm", "meter", "made"}`:
+`length` the frames that the clip's pieces then last, `revision` that of the snapshot, `made`
+whether the job found and committed the beats. The page applies the option chosen by
+`transaction.apply` at the revision of `video.job.finished` where the job committed the beats (it
+changes no clip and no id), else at `revision`, one step, and asks again as Live Trim is dragged.
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the

@@ -55,6 +55,7 @@ import { QualifierPalette } from '../color/Qualifier';
 import { KeyPalette } from '../color/KeyPalette';
 import { TrackerPalette } from '../color/TrackerPalette';
 import { useTracking } from '../color/useTracking';
+import { EffectPageContext, useEffectPageOf, viewerTaker } from '../color/ai/effects/effectPage';
 import { useViewerModes, type HighlightMode } from '../color/useViewerModes';
 import { BypassButton } from '../BypassColor';
 import { useGenerateLut } from '../color/generateLut';
@@ -370,6 +371,10 @@ export function ColorPage({
   // The pickers of colour of the palettes on the viewer (T17, T21), and its Highlight modes and Bypass Color (T21, T13d). Of the grade
   // of an adjustment layer, nothing is sampled at a node nor highlighted.
   const pickers = usePickerHub(viewerTool, setViewerTool, onLayer ? null : edited, paletteFailed);
+  // What the panels of the effects of a node see of the page (Object Removal, Face Refinement: video spec §16, §17.6), and the tool of a
+  // panel that takes the viewer's pointer (choosing a face, moving a point of it, in shares of the clip's upright picture). Of photos, none.
+  const effectPage = useEffectPageOf({ edited: photoMode ? null : edited, timeline: photoMode ? null : selected,
+    clip: photoMode ? null : current?.clip ?? null, media: photoMode ? null : clockMedia ?? null, frame: frame ?? 0, onSeek: seekTo });
   // What the monitor shows: the timeline loaded, or the photo graded once the engine has drawn it.
   const shownLoaded = photoMode ? photoMonitor.ready : timelineState !== null && timelineMonitor.loaded;
   const modes = useViewerModes({ bridge, session, loaded: shownLoaded, state: timelineState,
@@ -503,7 +508,8 @@ export function ColorPage({
     timeline: photoMode ? null : selected?.id ?? null, photo: shownPhoto, tool: photoMode && viewerTool === 'image_wipe' ? 'none' : viewerTool,
     selection: windows.selection,
     intention: windows.intention, creating: windows.pending, comparison: shownComparison, viewer: viewerElement, onMenu: onPointerMenu,
-    onWindowState: windows.onState, onDeleted: windows.onDeleted, onIdleEscape: windows.leaveDraft, picker: pickers.active ?? magicMask.tool });
+    onWindowState: windows.onState, onDeleted: windows.onDeleted, onIdleEscape: windows.leaveDraft,
+    picker: viewerTaker(pickers.active, magicMask.tool, effectPage.tool) });
   // The Color › Tracker menu and the track going on are the page's, as in DaVinci (p. 3231): Stop works whichever palette is open.
   // A photo has no frames to track a window through: its windows are not offered to the keys of the menu.
   const tracking = useTracking({ edited, bridge, window: photoMode ? null : windows.selected?.id ?? null, onSeek: frame => timelineMonitor.seek(frame, false) });
@@ -809,6 +815,7 @@ export function ColorPage({
     <div className="color-palettes-area" {...focusOf('palettes')}>
       <PickerContext.Provider value={pickers.hub}>
       <MagicMaskContext.Provider value={magicMask.page}>
+      <EffectPageContext.Provider value={effectPage.page}>
       <Palettes merged={merged} left={left} center={center} last={last} right={right} edited={edited} scopes={scopes.docked}
         windows={edit => <WindowPalette edit={edit} controls={windows} capturing={viewerInput.capturing} busy={viewerInput.busy} status={viewerInput.status} notice={viewerInput.notice} points={viewerInput.points}
           photo={photoMode ? said.photos.noKeyframes : null} />}
@@ -826,6 +833,7 @@ export function ColorPage({
             onCurrent={onCurrentNode} span={keySpan} frame={frame} keys={keyframes} editing={grades.editing} onSeek={timelineMonitor.seek}
             onFailure={paletteFailed} hint={noTimeline} />) }}
         onLeft={(each) => { setLeft(each); setLast('left'); }} onCenter={(each) => { setCenter(each); setLast('center'); if (each === 'window' || each === 'tracker') setViewerTool('window'); if (each === 'qualifier') setViewerTool('qualifier'); }} onRight={setRight} />
+      </EffectPageContext.Provider>
       </MagicMaskContext.Provider>
       </PickerContext.Provider>
     </div>

@@ -1,0 +1,52 @@
+/*
+ * What the panels of Object Removal and Face Refinement draw beside the rows of the Effects palette (`effects.css`, video spec
+ * §17.6): their sentences, the faces found, the tracking buttons, the face chosen and a range of two numbers. Every colour is a token
+ * of the themes.
+ */
+.effect-hint {
+  margin: 0;
+  padding: 0 var(--s2);
+  color: var(--moon-2);
+}
+
+.effect-tracking {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.effect-faces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 var(--s2);
+}
+
+.effect-face[aria-pressed='true'] {
+  border-color: var(--ok);
+  background: var(--ok-wash);
+  color: var(--ok);
+}
+
+.effect-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  padding: 0 var(--s2);
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+}
+
+.effect-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.effect-pair-name {
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+  white-space: nowrap;
+}

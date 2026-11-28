@@ -84,6 +84,7 @@ fn worker(dir: &Path, page: Option<Arc<Marks>>) -> (Worker, mpsc::Sender<Order>)
         library: Library::default(),
         places: LutPlaces::with_library(dir, vec![]),
         view: Arc::default(),
+        frames: crate::presentation::Registry::default(),
         held: Arc::new(AtomicBool::new(false)),
         scopes: Scopes::new(false, graphics),
         release: Arc::new(|| {}),

@@ -45,7 +45,7 @@ from columbina.video.transcribe import models_transcribe
 if TYPE_CHECKING:
     from columbina.video import Videos
 
-__all__ = ["AiError", "told_of", "tools_of"]
+__all__ = ["AiError", "failure_of", "told_of", "tools_of"]
 
 _DEFAULT_PROJECT = ".columbina/studio"
 _LONG_SECONDS = 6 * 60 * 60.0
@@ -127,7 +127,7 @@ def _model_hint(data: Mapping[str, Any]) -> str:
     )
 
 
-def _failing(error: Exception) -> ToolFailure:
+def failure_of(error: Exception) -> ToolFailure:
     """The failure that a tool tells of ``error``, with what to do about it where there is more.
 
     A refusal of the engine, or a job that failed, is told by its reason (``model``, ``stale``,
@@ -1457,7 +1457,7 @@ def tools_of(videos: "Videos") -> list[Tool[Any, str]]:
             async with editor.lock:
                 return receipt(await _done(args, editor.engine, path, told))
         except _FAILURES as error:
-            raise _failing(error) from None
+            raise failure_of(error) from None
 
     def tool(
         name: str,

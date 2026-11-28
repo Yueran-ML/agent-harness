@@ -6,8 +6,8 @@ import { ChoiceField, FieldsLocked, NumberField } from './fields';
 import { useFairlightText } from '../fairlight/words';
 import type { Commit } from './useCommit';
 
-/** The kinds of transition that a track takes: three of picture, one of sound. */
-export const KINDS: Record<'video' | 'audio', readonly TransitionKind[]> = { video: ['dissolve', 'dip_black', 'dip_white'], audio: ['crossfade'] };
+/** The kinds of transition that a track takes: four of picture (a Smooth Cut among them), one of sound. */
+export const KINDS: Record<'video' | 'audio', readonly TransitionKind[]> = { video: ['dissolve', 'dip_black', 'dip_white', 'smooth_cut'], audio: ['crossfade'] };
 
 /**
  * A transition, as DaVinci Resolve's Transition inspector: its kind, its duration in frames and
@@ -27,7 +27,11 @@ export function TransitionPanel({ transition, track, timeline, commit }: {
     each.kind !== 'subtitle' && !each.locked && each.transitions.some(item => item.id === transition.id)) ? [change] : [];
   const set = (change: { kind?: TransitionKind; length?: number; align?: Alignment; fade_in_level_db?: CrossfadeLevel; fade_out_level_db?: CrossfadeLevel }) => {
     if (track.locked) return;
-    void commit(build({ edit: 'set_transition', timeline: timeline.id, id: transition.id, ...change }), {
+    // A Smooth Cut made another kind gives up its settings first, in the same step: the engine keeps them on a Smooth Cut alone.
+    const leaving: Change[] = change.kind !== undefined && change.kind !== 'smooth_cut' && transition.smooth !== undefined
+      ? [{ op: 'set_transition', timeline: timeline.id, id: transition.id, smooth: null }] : [];
+    const setting = build({ edit: 'set_transition', timeline: timeline.id, id: transition.id, ...change });
+    void commit(current => { const made = setting(current); return made.length === 0 ? made : [...leaving, ...made]; }, {
       onLongest: length => void commit(build({ edit: 'set_transition', timeline: timeline.id, id: transition.id, length })),
     });
   };

@@ -4,7 +4,7 @@ use super::{
     json, rpc, Arc, Connection, Deserialize, Duration, Engine, Fault, Instant, Kind, Monitor,
     Mutex, Ordering, OwnedGesture, RawValue, Reply, State, Transport, Value, WorkedOutError,
 };
-use crate::presentation::{FrameSnapshot, Input, Pin, Registry, Tap};
+use crate::presentation::{FrameSnapshot, Input, PhotoShown, Pin, Registry, Tap};
 use crate::window::{
     refused, topology_refused, Chosen, Modifiers, Movement, Refusal, Selection, Tool, Update,
 };
@@ -25,6 +25,42 @@ pub(super) struct WindowState {
     pointer_binding: Option<(u64, u64)>,
     active: Option<Capture>,
     ended: Option<(u64, Value)>,
+    /// In the tests, which have no monitor: the photo that the timeline monitor is taken to
+    /// show in place of its timeline.
+    #[cfg(test)]
+    shown_photo: Option<String>,
+}
+
+/// What arming a capture freezes before it writes: the timeline at the frame that was clicked,
+/// or the photo that the timeline monitor shows in its place, which has no playhead and is
+/// presented again.
+enum Freeze {
+    Timeline {
+        timeline: String,
+        revision: u64,
+        frame: i64,
+    },
+    Photo,
+}
+
+/// Whether two frames show the same photo alike, for a capture that began on one of them to go
+/// on on the other: the photo, its version, its upright picture and where that lies on the grid
+/// (both none: frames of the timeline).
+#[allow(
+    clippy::float_cmp,
+    reason = "capture requires exactly the same native placement, not a tolerance"
+)]
+fn same_photo(a: Option<&PhotoShown>, b: Option<&PhotoShown>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            a.photo == b.photo
+                && a.version == b.version
+                && a.upright == b.upright
+                && a.upright_to_grid == b.upright_to_grid
+        }
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 struct Capture {
@@ -62,9 +98,21 @@ impl State {
         self.window_end("pointer_owner");
     }
 
+    /// The photo that the timeline monitor shows in place of its timeline, if it shows one: what
+    /// a selection of the windows of a photo's grade is checked against (`Selection::validate`).
+    fn window_photo(&self) -> Option<String> {
+        #[cfg(test)]
+        {
+            if self.window.shown_photo.is_some() {
+                return self.window.shown_photo.clone();
+            }
+        }
+        self.transport.as_ref().and_then(Transport::photo_shown)
+    }
+
     /// Rechecked after the orders turn is acquired. Cancellation of validated external
     /// intent must make this fail before any `FreezeAt` can be enqueued.
-    fn window_freeze_request(&self, id: u64) -> Result<(String, u64, i64), Fault> {
+    fn window_freeze_request(&self, id: u64) -> Result<Freeze, Fault> {
         let capture = self
             .window
             .active
@@ -76,18 +124,26 @@ impl State {
             .selection
             .as_ref()
             .ok_or_else(|| refused("binding"))?;
-        selection.validate(self.history.project(), self.history.revision())?;
+        selection.validate(
+            self.history.project(),
+            self.history.revision(),
+            self.window_photo().as_deref(),
+        )?;
         let frame = capture
             .pin
             .down
             .frame
             .as_ref()
             .ok_or_else(|| refused("frame"))?;
-        Ok((
-            selection.timeline.clone(),
-            selection.revision,
-            frame.timeline_frame,
-        ))
+        // A photo has no playhead: the one shown is presented again, frozen.
+        if selection.photo.is_some() {
+            return Ok(Freeze::Photo);
+        }
+        Ok(Freeze::Timeline {
+            timeline: selection.timeline.clone(),
+            revision: selection.revision,
+            frame: frame.timeline_frame,
+        })
     }
     fn window_update(&mut self) {
         self.window.sequence += 1;
@@ -237,11 +293,12 @@ impl State {
         self.window_end("project_changed");
         let mut retired = None;
         let mut dropped = None;
+        let shown = self.window_photo();
         if let Some(selection) = &mut self.window.selection {
             let selection = Arc::make_mut(selection);
             selection.revision = self.history.revision();
             if selection
-                .validate(self.history.project(), selection.revision)
+                .validate(self.history.project(), selection.revision, shown.as_deref())
                 .is_err()
             {
                 retired = self.window.owner.map(|owner| (owner, selection.binding));
@@ -304,7 +361,11 @@ impl State {
             .as_ref()
             .filter(|s| s.binding == binding && self.window.owner == Some(owner))
             .ok_or_else(|| refused("binding"))?;
-        selection.validate(self.history.project(), self.history.revision())?;
+        selection.validate(
+            self.history.project(),
+            self.history.revision(),
+            self.window_photo().as_deref(),
+        )?;
         let down = &pin.down;
         let shown = down
             .pointer
@@ -464,6 +525,7 @@ impl State {
         if !inserts {
             return self.finish_capture(capture, reason);
         }
+        let shown = self.window_photo();
         let op = match (
             Self::window_released(&capture),
             capture.movement.edited(),
@@ -472,7 +534,11 @@ impl State {
         ) {
             (true, Some(windows), Some(selection), Some(frame))
                 if selection
-                    .validate(self.history.project(), self.history.revision())
+                    .validate(
+                        self.history.project(),
+                        self.history.revision(),
+                        shown.as_deref(),
+                    )
                     .is_ok() =>
             {
                 Some((frame.revision, Movement::op(&selection, windows)))
@@ -508,7 +574,11 @@ impl State {
             .clone()
             .filter(|s| s.binding == binding && self.window.owner == Some(owner))
             .ok_or_else(|| refused("binding"))?;
-        selection.validate(self.history.project(), self.history.revision())?;
+        selection.validate(
+            self.history.project(),
+            self.history.revision(),
+            self.window_photo().as_deref(),
+        )?;
         if self.window.active.is_some() {
             return Err(refused("capture"));
         }
@@ -602,7 +672,11 @@ impl State {
             .clone()
             .filter(|s| s.binding == binding && self.window.owner == Some(owner))
             .ok_or_else(|| refused("binding"))?;
-        selection.validate(self.history.project(), self.history.revision())?;
+        selection.validate(
+            self.history.project(),
+            self.history.revision(),
+            self.window_photo().as_deref(),
+        )?;
         if self.window.active.is_some() {
             return Err(refused("capture"));
         }
@@ -677,9 +751,12 @@ impl State {
             .map_or(selection.revision, |g| g.last_own.unwrap_or(g.base));
         let mut displayed = selection.as_ref().clone();
         displayed.revision = frame.revision;
+        // Of a photo, the same photo and version, its upright picture placed on the grid alike;
+        // the revision drawn is the frame's, as the photo monitor knows it.
         shown.map == capture.pin.down.pointer.presentation.and_then(|p| p.map)
             && frame.revision >= original.revision
             && frame.revision <= latest
+            && same_photo(frame.photo.as_ref(), original.photo.as_ref())
             && frame.timeline_frame == original.timeline_frame
             && frame
                 .selection
@@ -894,8 +971,14 @@ async fn bind(
 ) -> Result<Value, Fault> {
     {
         let state = state.lock().await;
-        selection.validate(state.history.project(), state.history.revision())?;
+        selection.validate(
+            state.history.project(),
+            state.history.revision(),
+            state.window_photo().as_deref(),
+        )?;
     }
+    // Taking the pointer replaces its sink: a tool of the photo shown that had it (a tap on the
+    // sink, `view::Tap`) is told that it lost it, and is let go (spec §7.3).
     let on = selection.visible && selection.outline && selection.tool == Tool::Window;
     let pointer =
         serde_json::value::to_raw_value(&json!({"monitor":"timeline","on":on,"cursor":"move"}))
@@ -905,7 +988,11 @@ async fn bind(
         .await?;
     {
         let state = state.lock().await;
-        selection.validate(state.history.project(), state.history.revision())?;
+        selection.validate(
+            state.history.project(),
+            state.history.revision(),
+            state.window_photo().as_deref(),
+        )?;
     }
     change.apply().await?;
     finish_bind(state, &change, connection.id, selection).await
@@ -918,7 +1005,12 @@ async fn finish_bind(
     mut selection: Selection,
 ) -> Result<Value, Fault> {
     let mut state = state.lock().await;
-    if let Err(error) = selection.validate(state.history.project(), state.history.revision()) {
+    let shown = state.window_photo();
+    if let Err(error) = selection.validate(
+        state.history.project(),
+        state.history.revision(),
+        shown.as_deref(),
+    ) {
         drop(state);
         change.rollback().await;
         return Err(error);
@@ -1258,13 +1350,21 @@ impl Task {
             .map_err(|_| refused("arming_timeout"))?;
         let ack = {
             let state = self.state.lock().await;
-            let (timeline, revision, frame) = state.window_freeze_request(self.capture)?;
+            let freeze = state.window_freeze_request(self.capture)?;
             let current = self.current().ok_or_else(|| refused("presentation"))?;
             if current.0.map != self.pin.down.pointer.presentation.and_then(|p| p.map) {
                 return Err(refused("map"));
             }
-            self.transport
-                .freeze_at(timeline, revision, frame, self.capture)?
+            match freeze {
+                Freeze::Timeline {
+                    timeline,
+                    revision,
+                    frame,
+                } => self
+                    .transport
+                    .freeze_at(timeline, revision, frame, self.capture)?,
+                Freeze::Photo => self.transport.freeze_photo(self.capture)?,
+            }
         };
         drop(turn);
         tokio::pin!(ack);

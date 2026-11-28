@@ -42,6 +42,14 @@
 //! photo shown as it is has a selection, the monitor draws the marks of the view itself, the
 //! tool's rings and previews and the marching ants of the selection, and gives the view back the
 //! page's own marks once it no longer does.
+//!
+//! Each picture of the photo shown as it is is handed to the view tagged with the frame that it
+//! is (`crate::presentation`), as the timeline's worker hands its frames, and with the controls
+//! of the windows of the photo's grade that are bound on the view (`window.bind`) drawn over it
+//! ([`frames`]): the Window controls of the Color page are drawn and edited on photos as on
+//! clips.
+
+mod frames;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
@@ -182,6 +190,16 @@ enum Order {
     /// The pixel store of the project, which the layers drawn and the ants of a selection are
     /// read from.
     Store(Arc<Store>),
+    /// The selection of the windows bound on the view (`window.bind`), or none: the controls
+    /// drawn over the photo follow it, handed to the view again without a new picture of the
+    /// photo where the selection alone changed.
+    Window(crate::window::Update),
+    /// Hand the view the picture shown again, frozen for capture `capture` of a window control
+    /// (a photo has no playhead to freeze), and say so once it is handed.
+    Freeze {
+        capture: u64,
+        reply: oneshot::Sender<Result<(), Fault>>,
+    },
     Stop,
 }
 
@@ -260,6 +278,9 @@ pub struct Parts {
     pub places: LutPlaces,
     /// The view of the timeline monitor.
     pub view: ViewSlot,
+    /// Where the frames handed to that view are registered, shared with the timeline's worker
+    /// (`viewer.frames`).
+    pub frames: crate::presentation::Registry,
     /// Shared with the timeline's worker: set while a photo is shown, when it hands its view
     /// nothing and tells its scopes nothing.
     pub held: Arc<AtomicBool>,
@@ -424,6 +445,24 @@ impl Monitor {
         receiver.await.map_err(|_| stopped())?
     }
 
+    /// The selection of the windows bound on the view changed (`window.bind`, a drag, a project
+    /// change, `window.unbind`): the controls drawn over the photo follow it. It never blocks.
+    pub fn window(&self, update: crate::window::Update) {
+        let _ = self.send(Order::Window(update));
+    }
+
+    /// Hand the view the picture of the photo shown again, frozen for capture `capture` of a
+    /// window control (`window.input` down on a photo arms so); the receiver is told once it is
+    /// handed to the view, or why it is not. It never blocks.
+    ///
+    /// # Errors
+    /// The monitor has stopped.
+    pub fn freeze(&self, capture: u64) -> Result<oneshot::Receiver<Result<(), Fault>>, Fault> {
+        let (reply, receiver) = oneshot::channel();
+        self.send(Order::Freeze { capture, reply })?;
+        Ok(receiver)
+    }
+
     /// End its thread.
     pub fn stop(&self) {
         let _ = self.send(Order::Stop);
@@ -437,6 +476,8 @@ struct Worker {
     library: Library,
     places: LutPlaces,
     view: ViewSlot,
+    /// The frames handed to the view and the controls of the windows drawn over them.
+    windows: frames::Windows,
     held: Arc<AtomicBool>,
     scopes: Scopes,
     release: Arc<dyn Fn() + Send + Sync>,
@@ -617,7 +658,7 @@ impl Framed {
 }
 
 /// What a turn of the worker draws once its orders are taken.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Debug, Default)]
 struct Turn {
     /// The whole of what the view is shown, at the quality asked: sharp where any asked so.
     whole: Option<Quality>,
@@ -625,6 +666,10 @@ struct Turn {
     parts: bool,
     /// The marks of the view made again: the ring moved, a preview changed, the ants marched.
     marks: bool,
+    /// The controls of the windows bound to be handed to the view again, and the freezes asked
+    /// for captures of window controls, answered once the turn has drawn ([`frames`]).
+    overlaid: bool,
+    frozen: Vec<oneshot::Sender<Result<(), Fault>>>,
 }
 
 impl Turn {
@@ -648,6 +693,7 @@ impl Worker {
             library: parts.library,
             places: parts.places,
             view: parts.view,
+            windows: frames::Windows::new(parts.frames),
             held: parts.held,
             scopes: parts.scopes,
             release: parts.release,
@@ -807,6 +853,11 @@ impl Worker {
             Order::Tool(order) => self.tool(order, turn),
             Order::Pointer(instance, pointer) => self.pointer(instance, pointer, turn),
             Order::Store(store) => self.use_store(&store, turn),
+            Order::Window(update) => turn.overlaid |= self.take_window(update),
+            Order::Freeze { capture, reply } => {
+                self.windows.freeze(capture);
+                turn.frozen.push(reply);
+            }
         }
         true
     }
@@ -829,8 +880,11 @@ impl Worker {
         }
     }
 
-    /// Draw what `turn` asks for, then the marks of the view and the cursor of the tool bound.
+    /// Draw what `turn` asks for, then the marks of the view and the cursor of the tool bound;
+    /// and where it handed the view no picture tagged, the controls of the windows taken and the
+    /// freezes asked with the one handed last ([`Worker::answer_window`]).
     fn finish(&mut self, turn: Turn) {
+        let presents = self.windows.presents();
         if self.photo.is_none() {
             self.sharp_at = None;
             self.stroke_at = None;
@@ -849,6 +903,7 @@ impl Worker {
             self.mark();
         }
         self.show_cursor();
+        self.answer_window(presents, turn.overlaid, turn.frozen);
     }
 
     /// Draw the changes of a stroke, at most every [`STROKE_EVERY`] (those that come sooner are
@@ -969,6 +1024,7 @@ impl Worker {
         self.sharp_at = None;
         self.current = None;
         self.shown_photo = None;
+        self.windows.forget();
         self.viewed.clear();
         self.shows = Shows::default();
         self.compared.clear();
@@ -1031,6 +1087,8 @@ impl Worker {
         self.ensure_drawer_on(&gpu);
         // The pending look of a stroke applied goes as a project of its revision is drawn.
         self.settle_pending();
+        // The project as the session holds it, which the frame presented is of, before a Live
+        // Preview, the crop tool or a preset tried changes what is drawn.
         let base = Arc::clone(&project);
         // The project as a Live Preview of a node of the photo's grade shows it.
         let project = match &self.preview {
@@ -1156,18 +1214,19 @@ impl Worker {
             let slot = lock(&self.view);
             if let Some(view) = slot.as_ref() {
                 view.set_content(crate::managed::content(&output_colour));
-                if let Err(error) = view.present_texture_region(
-                    Arc::clone(viewed.texture()),
-                    Arc::clone(&gpu),
-                    None,
-                    region,
-                ) {
-                    log(
-                        "transport_error",
-                        &json!({"monitor": "photo", "message": error.to_string()}),
-                    );
-                }
             }
+        }
+        // Tagged with the frame that it is, where the photo is shown as it is, and with the
+        // controls of the windows bound drawn over it.
+        let frame = self.photo_frame(&base, &photo, picture, scale, region.rect);
+        if let Err(error) = self
+            .windows
+            .present(&self.view, &gpu, &viewed, region, frame)
+        {
+            log(
+                "transport_error",
+                &json!({"monitor": "photo", "message": error.message}),
+            );
         }
         if let Some(measured) = measured {
             self.scopes.signal(ViewMonitor::Timeline, drawn.signal);
@@ -1318,6 +1377,9 @@ impl Worker {
             out
         };
         let output_colour = colour.output();
+        // A comparison is no frame of the photo: it is handed to the view untagged, and no window
+        // is drawn or edited on it.
+        self.windows.forget();
         {
             let slot = lock(&self.view);
             if let Some(view) = slot.as_ref() {
@@ -2138,21 +2200,14 @@ impl Worker {
             );
             overlay::copy_part(&gpu, &seen, (0, 0), &into, at, seen.size()).map_err(copied)?;
         }
-        {
-            let slot = lock(&self.view);
-            if let Some(view) = slot.as_ref() {
-                if let Err(error) = view.present_texture_region(
-                    Arc::clone(into.texture()),
-                    Arc::clone(&gpu),
-                    None,
-                    region,
-                ) {
-                    log(
-                        "transport_error",
-                        &json!({"monitor": "photo", "message": error.to_string()}),
-                    );
-                }
-            }
+        // The frame that the picture copied was, of the same project, revision and placement:
+        // tagged with it, and with the controls of the windows bound drawn over it.
+        let frame = self.windows.last_frame();
+        if let Err(error) = self.windows.present(&self.view, &gpu, &into, region, frame) {
+            log(
+                "transport_error",
+                &json!({"monitor": "photo", "message": error.message}),
+            );
         }
         if let Some(shown) = &mut self.presented {
             shown.target = into;

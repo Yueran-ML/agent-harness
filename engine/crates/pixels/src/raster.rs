@@ -92,21 +92,20 @@ fn add_span(from: f64, to: f64, width: u32, whole: &mut [i32], part: &mut [i32])
     part[first_pixel] += small(SUB - first % SUB);
     whole[first_pixel + 1] += small(SUB);
     whole[end_pixel] -= small(SUB);
-    if end % SUB > 0 {
+    if !end.is_multiple_of(SUB) {
         part[end_pixel] += small(end % SUB);
     }
 }
+
+/// What tells, for the row of samples at a `y`, the spans `[from, to)` of x that lie in a shape
+/// (see [`cover`]).
+type SpansOf<'a> = &'a mut dyn FnMut(f64, &mut Vec<(f64, f64)>);
 
 /// A mask of `width × height` covered as `spans_of` tells: for each row of samples (`SUB` a
 /// pixel, at `y + (k + ½) / SUB`) the spans `[from, to)` of x that lie in the shape; a sample at
 /// `x + (k + ½) / SUB` is in where it lies in one. Only the rows of pixels `rows` are looked at,
 /// in their order.
-fn cover(
-    width: u32,
-    height: u32,
-    rows: (u32, u32),
-    spans_of: &mut dyn FnMut(f64, &mut Vec<(f64, f64)>),
-) -> Plane<u8> {
+fn cover(width: u32, height: u32, rows: (u32, u32), spans_of: SpansOf<'_>) -> Plane<u8> {
     let mut mask = Plane::new(width, height, 0_u8);
     let wide = width as usize;
     let mut whole = vec![0_i32; wide + 1];

@@ -4502,12 +4502,13 @@ most two frames filled between their neighbours) and written as the job goes, ea
 holds with a face and go on from the last of them; `one_forward`, `one_reverse` and `frame` make
 their frames again. A job cancelled keeps what it made. It commits nothing; its result is
 `{"done": [[first, last], ...], "lost": [[first, last], ...]}`: the runs that the series holds, and
-the frames of this job where no face was found. It fails with `job_fields` (a target that is not a
-node of a clip's grade), `stale` (its timeline, clip or node is not there, or the node has no Face
-Refinement), `no_media` (the clip shows no picture of media, or has a composition of its own, whose
-grade's effects have no planes), `out_of_range` (a `frame` that the clip does not show), `no_face`
-(no face is chosen yet, or none is found where it starts: `result: {"frame"}`) and `model`
-(`face_mesh` or `blazeface_full` not installed).
+the frames of this job where no face was found. It fails, as the jobs of Magic Mask and Object
+Removal do, with `job_fields` (fields, or a target, of another shape), `missing` (its timeline,
+clip or node is not there), `params` (a node that is not of a clip's grade or holds no Face
+Refinement, a clip that shows no picture of media or has a composition of its own, whose grade's
+effects have no planes, or a `frame` that the clip does not show), `no_face` (no face is chosen
+yet, or none is found where it starts: `result: {"frame"}`), `model` (`face_mesh` or
+`blazeface_full` not installed) and `failed` (its pictures cannot be read).
 
 The series `face` holds of each source frame `u8` presence × 255 (0 where the face was not found),
 then x, y (shares of the upright picture) and z (shares of its height) of each point as `f32` LE;

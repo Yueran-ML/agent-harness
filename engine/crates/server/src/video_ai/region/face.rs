@@ -233,14 +233,21 @@ fn yielded() -> JobFailure {
     JobFailure::new("yielded", "the job gives way, and goes on later")
 }
 
-/// The failure of a job that names what the project has not.
+/// The failure of a job that names what the project has not (`missing`, as the jobs of Magic
+/// Mask and Object Removal fail).
 fn gone(what: &str, id: &str) -> JobFailure {
-    JobFailure::new("stale", format!("there is no {what} {id} in the project"))
+    JobFailure::new("missing", format!("there is no {what} {id}"))
 }
 
-/// The failure of a job of a clip whose pictures it cannot follow a face in.
+/// The failure of a job of a node or a frame that it does not work on (`params`, as the jobs of
+/// Magic Mask and Object Removal fail).
 fn unusable(message: String) -> JobFailure {
-    JobFailure::new("no_media", message)
+    JobFailure::new("params", message)
+}
+
+/// The failure of a job whose pictures cannot be read (`failed`).
+fn unread(message: String) -> JobFailure {
+    JobFailure::new("failed", message)
 }
 
 /// The failure of a job of fields that it does not take.
@@ -389,9 +396,9 @@ fn media_in<'p>(project: &'p Project, id: &str) -> Option<&'p Media> {
 /// The node of Face Refinement of `project` that `target` names.
 ///
 /// # Errors
-/// `target` is not a node of a clip's grade (`job_fields`); its timeline, clip or node is not
-/// there, or the node has no Face Refinement (`stale`); its clip is not of media with a picture
-/// (`no_media`).
+/// `target` is not of the shape of a node of a grade (`job_fields`); its timeline, clip or node
+/// is not there (`missing`); it is not of a clip's grade, the node has no Face Refinement, or its
+/// clip is not of media with a picture (`params`).
 fn effect_of<'p>(project: &'p Project, target: &Value) -> Result<Effect<'p>, JobFailure> {
     let asked: GradeNode = serde_json::from_value(target.clone()).map_err(|error| {
         refused_fields(format!(
@@ -400,26 +407,26 @@ fn effect_of<'p>(project: &'p Project, target: &Value) -> Result<Effect<'p>, Job
         ))
     })?;
     let Target::Clip { timeline, clip } = &asked.grade else {
-        return Err(refused_fields(
+        return Err(unusable(
             "Face Refinement is of a node of a clip's grade".to_owned(),
         ));
     };
     let timeline = timeline_in(project, timeline).ok_or_else(|| gone("timeline", timeline))?;
     let clip = clip_in(timeline, clip).ok_or_else(|| gone("clip", clip))?;
-    let face = clip
+    let corrector = clip
         .grade
         .nodes
         .iter()
         .find(|node| node.id == asked.node)
         .and_then(Node::as_corrector)
-        .and_then(|corrector| {
-            if let Some(NodeEffect::FaceRefinement(face)) = &corrector.effect {
-                Some(&**face)
-            } else {
-                None
-            }
-        })
-        .ok_or_else(|| gone("node with Face Refinement", &asked.node))?;
+        .ok_or_else(|| gone("corrector", &asked.node))?;
+    let Some(NodeEffect::FaceRefinement(face)) = &corrector.effect else {
+        return Err(unusable(format!(
+            "the node {} holds no Face Refinement",
+            asked.node
+        )));
+    };
+    let face: &FaceRefinement = face;
     let media = clip
         .media()
         .and_then(|id| media_in(project, id))
@@ -1197,7 +1204,7 @@ impl Track<'_> {
         let picture = self
             .pictures
             .picture(pass.from, pass.step)
-            .ok_or_else(|| unusable(format!("frame {} of the media cannot be read", pass.from)))?;
+            .ok_or_else(|| unread(format!("frame {} of the media cannot be read", pass.from)))?;
         let found = follow
             .find(&mut *self.finder, &picture, pass.from)
             .map_err(|error| inferred(&error))?;
@@ -1321,12 +1328,12 @@ impl Track<'_> {
 /// the series holds (`done`) and the frames of this job where no face was found (`lost`).
 ///
 /// # Errors
-/// Fields that it does not take, or a node that is not of a clip's grade (`job_fields`); a frame
-/// that the clip does not show (`out_of_range`); a timeline, clip or node that is not there, or a
-/// node without Face Refinement (`stale`); a clip not of media with a picture, or with a
-/// composition of its own, whose grade's effects have no planes (`no_media`); no face chosen, or
-/// none found where it starts (`no_face`); a model that is not installed (`model`); a cancel
-/// (`cancelled`); and those of the series and the models.
+/// Fields that it does not take (`job_fields`); a timeline, clip or node that is not there
+/// (`missing`); a node that is not of a clip's grade or holds no Face Refinement, a clip not of
+/// media with a picture or with a composition of its own (whose grade's effects have no planes),
+/// or a frame that the clip does not show (`params`); no face chosen, or none found where it
+/// starts (`no_face`); a model that is not installed (`model`); pictures that cannot be read
+/// (`failed`); a cancel (`cancelled`); and those of the series and the models.
 pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutcome, JobFailure> {
     let asked: Fields = fields_of(params)?;
     let parts = Arc::clone(&context.parts);
@@ -1347,13 +1354,10 @@ pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutco
         ))
     })?;
     if !(span[0]..=span[1]).contains(&asked.frame) {
-        return Err(JobFailure::new(
-            "out_of_range",
-            format!(
-                "clip {} shows source frames {} to {}, not {}",
-                effect.clip.id, span[0], span[1], asked.frame
-            ),
-        ));
+        return Err(unusable(format!(
+            "clip {} shows source frames {} to {}, not {}",
+            effect.clip.id, span[0], span[1], asked.frame
+        )));
     }
     for model in [MESH, DETECTOR] {
         if !parts.ai.ready(model.id) {
@@ -1364,7 +1368,7 @@ pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutco
     let series =
         Series::open(&parts.stores, &id, CHUNK, ENCODING).map_err(|error| stored(&error))?;
     let mut frames =
-        Frames::open(&project, effect.media, wanted()).map_err(|fault| unusable(fault.message))?;
+        Frames::open(&project, effect.media, wanted()).map_err(|fault| unread(fault.message))?;
     let rate = per_second(frames.rate());
     let cancel = context.cancel.clone();
     let detector = run_of(&parts.ai, DETECTOR, &cancel);

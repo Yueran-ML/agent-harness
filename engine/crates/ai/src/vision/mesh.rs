@@ -453,9 +453,10 @@ impl Shapes {
         let of = |list: &[usize]| -> Vec<[f64; 2]> { list.iter().map(|&at| points[at]).collect() };
         let brows = [&landmark::RIGHT_BROW, &landmark::LEFT_BROW];
         let eyes = [&landmark::RIGHT_EYE, &landmark::LEFT_EYE];
-        let mouth_level = 0.5
-            * (frame.place(frame.bridge, points[MOUTH_CORNERS[0]])[1]
-                + frame.place(frame.bridge, points[MOUTH_CORNERS[1]])[1]);
+        let mouth_level = f64::midpoint(
+            frame.place(frame.bridge, points[MOUTH_CORNERS[0]])[1],
+            frame.place(frame.bridge, points[MOUTH_CORNERS[1]])[1],
+        );
         Shapes {
             oval: scaled_about(&of(&landmark::OVAL), limit.scale()),
             eyes: eyes.map(|eye| of(&eye_loop(eye))),
@@ -1274,10 +1275,7 @@ mod tests {
             .map(|y| negative_of(made.detail[y * 400 + column][0]))
             .collect();
         let edge = at(0.0, -0.47)[1] as usize;
-        let whole = (edge - 20..edge + 10)
-            .filter(|&y| shares[y] > 0.9)
-            .last()
-            .unwrap();
+        let whole = (edge - 20..edge + 10).rfind(|&y| shares[y] > 0.9).unwrap();
         let nothing = (whole..edge + 20).find(|&y| shares[y] < 0.1).unwrap();
         let wanted = FEATHER * 3.0 * EYES;
         let width = (nothing - whole) as f64;

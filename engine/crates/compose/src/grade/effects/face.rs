@@ -73,7 +73,7 @@ pub fn code(settings: &FaceRefinement, _frame: f64) -> EffectCode {
         body: BODY,
         library: LIBRARY,
         planes: vec![PlaneKind::FaceRegions, PlaneKind::FaceDetail],
-        params: params(settings),
+        params: params(settings).to_vec(),
         neighbourhoods: vec![("", smoothed(settings)), ("", fine(settings))],
     }
 }
@@ -143,7 +143,7 @@ fn fine(settings: &FaceRefinement) -> Filter {
     clippy::cast_possible_truncation,
     reason = "settings of a few digits made the floats that the card reads"
 )]
-fn params(settings: &FaceRefinement) -> Vec<[f32; 4]> {
+fn params(settings: &FaceRefinement) -> [[f32; 4]; PARAMS] {
     let skin = &settings.skin;
     let flag = |on: bool| f32::from(u8::from(on));
     let of = |values: &[f64]| -> [f32; 4] {
@@ -158,7 +158,7 @@ fn params(settings: &FaceRefinement) -> Vec<[f32; 4]> {
         SkinSource::InputAlpha => 1.0,
         SkinSource::None => 2.0,
     };
-    vec![
+    [
         [
             settings.strength as f32,
             flag(settings.show_overlay),

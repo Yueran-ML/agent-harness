@@ -863,7 +863,9 @@ mod tests {
     /// The flows between frames `t` and `t + 1` as a measure finds them: the pan everywhere but
     /// where the square is, which moves its own way; forward (from `t`) and backward (from
     /// `t + 1`).
-    fn measured(t: u32) -> (Vec<[f32; 2]>, Vec<[f32; 2]>) {
+    type FlowPair = (Vec<[f32; 2]>, Vec<[f32; 2]>);
+
+    fn measured(t: u32) -> FlowPair {
         let mut forward = Vec::with_capacity(GRID.len());
         let mut backward = Vec::with_capacity(GRID.len());
         let object = SQUARE_MOVE as f32;
@@ -895,7 +897,7 @@ mod tests {
             .collect();
         // The flows of each pair, completed: forward within the first's hole, backward within
         // the second's.
-        let pairs: Vec<(Vec<[f32; 2]>, Vec<[f32; 2]>)> = (0..count.saturating_sub(1))
+        let pairs: Vec<FlowPair> = (0..count.saturating_sub(1))
             .map(|t| {
                 let (forward, backward) = measured(t);
                 let at = t as usize;

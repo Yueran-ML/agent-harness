@@ -150,7 +150,7 @@ __all__ = [
     "StillKeyframes",
     "StillLevel",
     "StillMode",
-    "SubtitleFormat",
+    "SubtitleFile",
     "SubtitlesImported",
     "SyncMethod",
     "TextCut",
@@ -2456,8 +2456,9 @@ TranscriptFormat = Literal["text", "srt", "vtt"]
 """What a transcript is exported as: a line of text a sentence, with its timecode and its speaker,
 or subtitles of SRT or of WebVTT broken from its words."""
 
-SubtitleFormat = Literal["srt", "vtt"]
-"""What a track of subtitles is exported as: SRT or WebVTT."""
+SubtitleFile = Literal["srt", "vtt"]
+"""What a track of subtitles is exported as: the text of a file of SRT or of WebVTT. Not
+:data:`SubtitleFormat`, which says how an export writes its subtitle tracks."""
 
 _VIDEO_JOB_STATES: tuple[VideoJobState, ...] = ("queued", "running")
 _VIDEO_LANES: tuple[VideoLane, ...] = ("gpu", "cpu")
@@ -2802,7 +2803,8 @@ class NoiseAnalysis(TypedDict):
     Attributes:
         luma: The Luma Threshold that the noise asks for, from 0 to 100.
         chroma: The Chroma Threshold that it asks for, from 0 to 100.
-        patch: The patch of the picture that was measured: the one given, or the flattest found.
+        patch: The patch of the picture that was measured: the one given, or the flattest found;
+            ``[x, y, width, height]`` in shares of the upright picture.
     """
 
     luma: float
@@ -6075,7 +6077,7 @@ class Engine:
         return _subtitles_imported(await self._video_call(method, params, session))
 
     async def subtitles_export(
-        self, timeline: str, track: str, format: SubtitleFormat = "srt"
+        self, timeline: str, track: str, format: SubtitleFile = "srt"
     ) -> str:
         """Return the subtitles of a track as the text of an SRT or a WebVTT file.
 
@@ -6248,8 +6250,8 @@ class Engine:
             timeline: The timeline.
             clip: The clip.
             frame: The frame of the timeline.
-            patch: Where the noise is measured; the flattest patch that is found where none is
-                given.
+            patch: Where the noise is measured, ``[x, y, width, height]`` in shares of the
+                upright picture; the flattest patch that is found where none is given.
 
         Raises:
             EngineError: The timeline, the clip or the frame is not there (``-32602``), or the

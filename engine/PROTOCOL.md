@@ -4461,6 +4461,73 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
 | `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
 
+### Depth Map and Relight
+
+The effects of a node (`effect`, see Planes of grades) of the kinds `depth_map` (pp. 3531–3534) and
+`relight` (pp. 3542–3549):
+
+```
+{"kind": "depth_map", "quality": "faster" | "better", "preview", "invert", "far", "near", "gamma", "isolate": {"target", "tolerance", "softness"} | null,
+ "post_filter", "contract", "blur", "blanking": "entire" | "automatic" | "automatic_crop" | "manual", "crop": [left, right, top, bottom]}
+{"kind": "relight", "quality", "surface": "internal" | "depth", "output_surface_map", "light": "directional" | "point" | "spot", "preview",
+ "diffuse_brightness", "diffuse_softness", "falloff", "brightness", "reach", "contrast", "glossiness", "specularity", "shadow_softness",
+ "beam_angle", "edge_softness", "azimuth", "elevation", "position": [x, y, z], "target": [x, y], "follows_tracker"}
+```
+
+Settings out of their ranges are refused (`out_of_range` `depth_map`, `relight`).
+
+**The map of a Depth Map** is made of the depth of the pixel `d` (1 nearest, 0 farthest over the
+range of its frame): `(d − far) / (near − far)` held to 0..1 and raised to `1 / gamma`; then, with
+Isolate Specific Depth, 1 within `tolerance` of `target`, falling to 0 over `softness` beyond it by a
+smooth step; then inverted where `invert`. It is the node's key, so that the node's corrections are
+done through it; Depth Map Preview shows it in grey in place of the node's picture. Before that, Map
+Finesse is done to the depth (Post Filter smooths it within its surfaces and keeps its edges;
+`contract` below 0 erodes and above 0 dilates; Blur softens; each reaches 2 % of the short side of
+the picture at 100), and its Blanking Regions are made 0: Handle Automatically, the bars of black
+(luma below 0.02) found at the edges of the frame; Auto + Extra Crop, those and `crop` of what lies
+within them; Manual Cropping, `crop` alone; Process Entire Frame, none.
+
+**The light of a Relight** is made of the surfaces' normals (x right, y up, z towards the viewer)
+and, of a point source or a spotlight, of the depth: Lambert's `n · l`, wrapped by
+`shadow_softness` (`(n · l + s) / (1 + s)`) and raised to `2^(1 − 2 × diffuse_softness)`, times
+`diffuse_brightness`, with Blinn-Phong's highlight of `glossiness` (its power 4 to 128 by
+`specularity`); of a point and a spot, dimmed by distance, `1 / (1 + 4 × falloff × (r / R)²)` where
+`R` is 0.25 to 2 widths of the picture by `reach`, and of a spot held to its cone of `beam_angle`
+about the line to `target`, softened over `edge_softness`; then times `brightness`, `contrast`
+about a half, held to 0..1, and 0 in the frame's bars. A directional light comes from `azimuth`
+(degrees about the vertical: 0 from the camera's side, 90 from the right) and `elevation` (degrees
+above the horizontal, 90 from straight above); `position` is across and down in shares of the
+picture and before it in shares of its width, the farthest surface lying a width behind the
+nearest. The light is the node's key (its corrections are done through it, p. 3544); Relighting
+Map Preview shows it in grey, and Output Surface Map the map of the normals (`n × 0.5 + 0.5`).
+`follows_tracker` moves `position` and `target` as the tracking of the node's first window moves a
+window placed by hand. It casts no shadows.
+
+**The jobs.** `depth` (`{target, frames?}`) makes the depth of the frames that the clip shows (or
+of `frames`), of the pictures of the original, colour managed, at a short side of 518 (the series
+`depth`): by Depth Anything V2 Small with Faster, each frame made to agree with the one before by
+the scale and the shift of least squares (each pixel weighed by how little its picture changed
+there, the tenth of each border left out) and smoothed, 0.3 of its own and the rest of the frame
+before (all of its own where its picture changed); by Video Depth Anything Small with Better, in
+windows of 32 frames, each sharing 10 with the window before and made to agree with it. Where Video
+Depth Anything does not run on the graphics card, Better is made by the model of Faster (and is its
+series), and the job's `result` says `"reason": "vda_cpu"` beside `done`. `normals`
+(`{target, frames?}`) makes the surfaces that Relight lights (the series `normals`): by MoGe-2 of
+each frame, smoothed along time, where `surface` is `internal`, the quality Better and MoGe-2
+installed; else of the depth of the Relight's quality, which it makes first where it is missing
+(so that `video.series` of a `normals` job names the series `depth` too). Each is in the lane of the
+card where a model that it may run runs there. A model that is not installed fails it with `model`
+and `{"model": id}`. A frame whose picture cannot be read is kept empty, and the node does nothing
+there. The engine asks itself, for each node of a clip that is on, on a track of picture that is on:
+`depth` of a Depth Map; `normals` of a Relight (but of a Relight of a composition whose `normals`
+input is linked), and `depth` too of a point source or a spotlight.
+
+**The planes** (see Planes of grades) are `Depth` (one half float a pixel, 1 near and 0 far, Map
+Finesse and Blanking Regions done) and `Normals` (8 bits a channel, `n × 0.5 + 0.5`, its alpha 0 in
+the frame's bars). A point source and a spotlight read both, a directional light and Output Surface
+Map the normals alone. A frame not made yet is drawn without the effect in a preview (provisional,
+its job asked as the engine's own); an export waits for its job.
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the

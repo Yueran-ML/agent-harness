@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import { callEngine, type Clip, type Project } from '../engine';
@@ -77,9 +77,9 @@ function useModelTitles(ctx: AiContext, jobs: readonly VideoJob[]): Readonly<Rec
  * each that waits or runs with its kind, what it is of, its stage, how far it has come, the time it has left by its estimate, and
  * Cancel; each that ended, for six seconds (`ENDED_SHOWN_MS`) or until it is put away, with how it ended and, where it failed, why.
  * One that failed for a model that is not installed names the model and has Download, which opens the AI models panel of the Project
- * Settings. Nothing where there is no job.
+ * Settings. Nothing where there is no job. Drawn again only as the AI context changes (the jobs, the project), not with the studio.
  */
-export function VideoJobBar({ ctx }: { ctx: AiContext }) {
+export const VideoJobBar = memo(function VideoJobBar({ ctx }: { ctx: AiContext }) {
   const words = useWords();
   const labels = words.label.studio.videoAi;
   const hints = words.hint.studio.videoAi;
@@ -122,4 +122,4 @@ export function VideoJobBar({ ctx }: { ctx: AiContext }) {
       </div>;
     })}
   </div>;
-}
+});

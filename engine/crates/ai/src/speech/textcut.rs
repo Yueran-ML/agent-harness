@@ -441,12 +441,12 @@ pub fn cut_ranges(words: &[TimedWord], chosen: &[(Id, u32, u32)], rate: Rate) ->
     let mut ranges = Vec::new();
     for said in of_clip.values_mut() {
         said.sort_by_key(|word| (word.from, word.to, word.word));
-        let marks: Vec<bool> = said.iter().map(|word| picked(*word)).collect();
+        let marks: Vec<bool> = said.iter().map(|word| picked(word)).collect();
         ranges.extend(runs_of(said, &marks, lead));
     }
     let kept: Vec<(i64, i64)> = words
         .iter()
-        .filter(|word| !picked(*word) && !word.silence && !word.deleted)
+        .filter(|word| !picked(word) && !word.silence && !word.deleted)
         .map(|word| (word.from, word.to.max(word.from.saturating_add(1))))
         .collect();
     joined(&merged(ranges), &kept, rate)

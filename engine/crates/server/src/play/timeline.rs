@@ -3765,6 +3765,8 @@ mod fused;
 #[cfg(test)]
 mod grades;
 #[cfg(test)]
+mod made;
+#[cfg(test)]
 mod rendered;
 #[cfg(test)]
 mod spanned;

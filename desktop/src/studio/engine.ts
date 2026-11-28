@@ -4563,6 +4563,14 @@ function keptSmartBin(bin: SmartBin): SmartBin {
   return rest;
 }
 
+/** A track of sound as the engine writes it once a patch of its strip is merged in: a sound by models taken away (`null`) is none. */
+function keptSoundAi(track: ClipTrack): ClipTrack {
+  const strip = track.strip as (Omit<Strip, 'sound_ai'> & { sound_ai?: SoundAi | null }) | undefined;
+  if (strip === undefined || strip.sound_ai !== null) return track;
+  const { sound_ai: _none, ...rest } = strip;
+  return { ...track, strip: rest };
+}
+
 /** A track with what `set_track_ai` gives it: the style of the captions of a track of subtitles, the category of a track of sound. */
 function trackWithAi(track: Track, op: Extract<Op, { op: 'set_track_ai' }>): Track {
   if (track.kind === 'subtitle') {
@@ -4864,7 +4872,7 @@ export function applyOp(project: Project, op: Op): Project {
     }
     case 'set_track_audio': return inTimeline(project, op.timeline, timeline => inTrack(timeline, placeOf(timeline.tracks, op.track, 'track'), track => {
       if (track.kind !== 'audio') throw new CopyMismatch(`track ${track.id} holds no sound`);
-      return mergePatch(track, op.patch) as Track;
+      return keptSoundAi(mergePatch(track, op.patch) as ClipTrack);
     }));
     case 'add_bus': return inTimeline(project, op.timeline, timeline => ({ ...timeline, buses: inserted(timeline.buses ?? [], op.bus, op.index) }));
     case 'remove_bus': return inTimeline(project, op.timeline, timeline => ({ ...timeline, buses: without(timeline.buses ?? [], placeOf(timeline.buses ?? [], op.id, 'bus')) }));

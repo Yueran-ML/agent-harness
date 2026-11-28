@@ -156,6 +156,14 @@ describe('the operations of the AI features of video in the copy of the project'
     expect(applyOp(before, { op: 'set_track_ai', timeline: 't1', track: 'S1', category: null })).toStrictEqual(before);
   });
 
+  it('gives the strip of a track its sound by models, and writes none where a patch takes it away by null', () => {
+    const isolation = { voice_isolation: { on: true, amount: 75, strong: false } };
+    const set = applyOp(project(), { op: 'set_track_audio', timeline: 't1', track: 'A1', patch: { strip: { sound_ai: isolation } } });
+    expect((trackOf(set, 'A1') as ClipTrack).strip?.sound_ai).toStrictEqual(isolation);
+    const taken = applyOp(set, { op: 'set_track_audio', timeline: 't1', track: 'A1', patch: { strip: { sound_ai: null } } });
+    expect('sound_ai' in ((trackOf(taken, 'A1') as ClipTrack).strip ?? {})).toBe(false);
+  });
+
   it('takes the words of a cue away where its start, length or text is given without them, and puts them where they are given', () => {
     const before = project();
     const retyped = undone(before, { op: 'set_cue', timeline: 't1', id: 'q1', text: 'Hello there' }, { op: 'set_cue', timeline: 't1', id: 'q1', text: 'Hello world', words });

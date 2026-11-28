@@ -17,9 +17,11 @@
 //! route moves their pixels from the same drawn directly is measured and printed, for the
 //! author (studio6 plan §9 Q35).
 //!
-//! Bounds that are guesses until run, in one place: how long an export through [`Renders`] is
-//! waited for ([`WAITED`]); how far apart a clip drawn through an intermediate picture may be
-//! from the same drawn directly, in any channel of any pixel ([`MOST_APART`]).
+//! Bounds, in one place: how long an export through [`Renders`] is waited for ([`WAITED`], a
+//! guess until run); how far apart a clip drawn through an intermediate picture may be from the
+//! same drawn directly, in any channel of any pixel, where the clip is shown at the size it is
+//! fitted to ([`MOST_APART`]), and where it is shown at half that size, in any pixel and in the
+//! mean ([`MOST_APART_SMALLER`], [`MEAN_APART_SMALLER`]), the three measured at the first run.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -59,9 +61,21 @@ use crate::test_media::{self, Sample};
 const WAITED: Duration = Duration::from_mins(1);
 
 /// How far apart, in any channel of any pixel of its canvas, a clip drawn through an
-/// intermediate picture of its source may be from the same clip drawn directly (a guess until
-/// run: the test prints what it measures).
+/// intermediate picture of its source may be from the same clip drawn directly, where it is
+/// shown at the size it is fitted to. Measured at the first run (the test prints it): a step of
+/// a half float below 1, 1/2048, of camera raw and of Optical Flow alike.
 const MOST_APART: f32 = 2.0 / 1024.0;
+
+/// The same of a clip shown at half the size it is fitted to. Its composition is drawn at the
+/// size it is fitted to and laid smaller by one point to a pixel, where the clip drawn directly
+/// is read at as many points as it covers (`columbina_compose::geometry::samples`): the edges of
+/// what it shows move. Measured at the first run, of the sample of 1920 × 1080 on a canvas of
+/// 64 × 36: 0.142 at most.
+const MOST_APART_SMALLER: f32 = 0.2;
+
+/// The most that the mean of a channel of such a clip may move. Measured at the first run:
+/// 0.0052, of red.
+const MEAN_APART_SMALLER: f64 = 0.01;
 
 /// The value of a half float of 1: a picture of halves all of it is white and opaque.
 const ONE: u16 = 0x3C00;
@@ -1165,18 +1179,61 @@ fn apart_of(one: &[Vec<u16>], other: &[Vec<u16>]) -> Apart {
     }
 }
 
+/// A clip drawn both ways for the measure of the route, and how far apart the two may be: in
+/// any channel of any pixel, and in the mean of a channel where that is held to anything.
+struct Measured {
+    what: &'static str,
+    project: Project,
+    frames: std::ops::Range<i64>,
+    most: f32,
+    mean: Option<f64>,
+}
+
 #[test]
 fn the_route_through_an_intermediate_picture_moves_the_pixels_of_a_clip_little_as_measured() {
     // What the author asked to be measured (studio6 plan §9 Q35): a clip of Optical Flow and one
     // of camera raw, each drawn through an intermediate picture of its source and directly (the
     // cache off), their canvases compared channel by channel. The numbers are printed for the
-    // report of the verification; the bound is a guess ([`MOST_APART`]).
+    // report of the verification. The clip of Optical Flow is drawn at the size it is fitted to,
+    // and at half of it as `routed` has it, where its composition is made smaller once more.
     if !card() {
         return;
     }
     let exports = Exports::new();
     let folder = tempfile::tempdir().unwrap();
-    for (what, routed, frames) in routed(folder.path()) {
+    let mut cases = vec![Measured {
+        what: "camera raw",
+        project: camera_raw(folder.path()),
+        frames: 0..3,
+        most: MOST_APART,
+        mean: None,
+    }];
+    if let Some(flow) = flowing() {
+        let mut fitted = flow.clone();
+        clip_mut(&mut fitted, "c1").transform.scale = 1.0.into();
+        cases.push(Measured {
+            what: "Optical Flow at the size it is fitted to",
+            project: fitted,
+            frames: 0..6,
+            most: MOST_APART,
+            mean: None,
+        });
+        cases.push(Measured {
+            what: "Optical Flow at half that size",
+            project: flow,
+            frames: 0..6,
+            most: MOST_APART_SMALLER,
+            mean: Some(MEAN_APART_SMALLER),
+        });
+    }
+    for case in cases {
+        let Measured {
+            what,
+            project: routed,
+            frames,
+            most,
+            mean: most_mean,
+        } = case;
         let mut direct = routed.clone();
         direct.cache.mode = CacheMode::Off;
         assert!(layer_at(&routed, frames.start).fusion.is_some(), "{what}");
@@ -1191,9 +1248,15 @@ fn the_route_through_an_intermediate_picture_moves_the_pixels_of_a_clip_little_a
              of R, G, B and A is {largest:?}, the mean {mean:?}"
         );
         assert!(
-            largest.iter().all(|channel| *channel <= MOST_APART),
-            "{what}: {measured:?}, beyond {MOST_APART}"
+            largest.iter().all(|channel| *channel <= most),
+            "{what}: {measured:?}, beyond {most}"
         );
+        if let Some(most_mean) = most_mean {
+            assert!(
+                mean.iter().all(|channel| *channel <= most_mean),
+                "{what}: {measured:?}, a mean beyond {most_mean}"
+            );
+        }
     }
 }
 

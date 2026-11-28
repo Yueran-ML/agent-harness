@@ -875,13 +875,25 @@ fn the_parts_asked_are_kept_within_the_matte_and_parts_not_made_without_models_a
         panic!("frame 3 is tracked and parted");
     };
     assert!(nothing.bytes.iter().all(|&byte| byte == 0));
-    // Frame 5 is tracked and not parted, and the models of the parts are not installed here.
-    for wanted in [Wanted::Preview, Wanted::Export] {
-        assert!(matches!(
-            super::plane(&engine.hooks, &ask_of(&project, 5, wanted), &mask),
-            Found::Off
-        ));
+    // Frame 5 is tracked and not parted. Where the models of the parts are installed (the
+    // computer's folder of AI), a preview asks their job as the engine's own and is pending;
+    // without them it is off. An export cannot read the sample's media to make them: off.
+    let ready = parts_ready(&engine.parts.ai);
+    let preview = super::plane(&engine.hooks, &ask_of(&project, 5, Wanted::Preview), &mask);
+    if ready {
+        assert!(matches!(preview, Found::Pending));
+        let listed = engine.parts.jobs.list();
+        assert!(
+            listed.iter().any(|job| job["kind"] == "parts"),
+            "{listed:?}"
+        );
+    } else {
+        assert!(matches!(preview, Found::Off));
     }
+    assert!(matches!(
+        super::plane(&engine.hooks, &ask_of(&project, 5, Wanted::Export), &mask),
+        Found::Off
+    ));
 }
 
 #[test]

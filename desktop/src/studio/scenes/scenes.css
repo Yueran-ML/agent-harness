@@ -1,0 +1,452 @@
+/*
+ * The Scene Detect window of the Media page and the dialog of Detect Scene Cuts (Reference Manual 20, pp. 458–464). Every colour is
+ * a token of the themes: the cuts of the list are drawn in the colour of what is well (Resolve's green), those below the threshold
+ * or deleted in the faintest of the text (its gray), the threshold in the colour of what is wrong (its magenta), the cuts added by
+ * hand in the accent, and the In to Out of Prune in the accent's wash.
+ */
+
+/* --- The window: wider than a sheet is, as its graph and its list sit side by side. */
+dialog.sheet:has(.scene-detect) {
+  width: min(1040px, calc(100vw - 48px));
+}
+
+.scene-detect {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+  outline: none;
+}
+
+.scene-detect-head,
+.scene-transport,
+.scene-tools,
+.scene-detect-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.scene-detect-media {
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--moon-0);
+}
+
+.scene-detect-gap {
+  flex: 1;
+}
+
+.scene-detect-foot {
+  justify-content: flex-end;
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+
+.scene-note {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r1);
+  background: var(--warn-wash);
+  color: var(--moon-0);
+}
+
+.scene-note p {
+  flex: 1;
+  margin: 0;
+}
+
+.scene-note-problem {
+  background: var(--bad-wash);
+}
+
+/* --- The three viewers: the frame before the cut and the second after it small, the first after it large between them. */
+.scene-viewers {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: var(--s3);
+}
+
+.scene-viewer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s1);
+  margin: 0;
+}
+
+.scene-viewer-picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 160px;
+  height: 90px;
+  overflow: hidden;
+  border-radius: var(--r1);
+  background: var(--ink-0);
+  color: var(--moon-3);
+}
+
+.scene-viewer-main .scene-viewer-picture {
+  width: 320px;
+  height: 180px;
+}
+
+.scene-viewer-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.scene-viewer figcaption {
+  max-width: 320px;
+  text-align: center;
+  color: var(--moon-2);
+}
+
+/* --- The transport. */
+.scene-transport {
+  padding: var(--s1) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.scene-transport .icon-btn[aria-pressed='true'],
+.scene-transport .btn[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-wash);
+}
+
+.scene-flipped {
+  transform: scaleX(-1);
+}
+
+.scene-transport-at {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.scene-transport-timecode {
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+/* --- The graph and its list side by side. */
+.scene-detect-body {
+  display: flex;
+  gap: var(--s3);
+  min-height: 0;
+}
+
+.scene-detect-graph {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+}
+
+.scene-graph-side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.scene-graph {
+  position: relative;
+  height: 160px;
+  overflow: hidden;
+  border-radius: var(--r1);
+  background: var(--ink-0);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.scene-graph-plot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.scene-graph-below,
+.scene-graph-cuts,
+.scene-graph-added {
+  fill: none;
+  stroke-width: 1px;
+}
+
+.scene-graph-below {
+  stroke: var(--moon-3);
+}
+
+.scene-graph-cuts {
+  stroke: var(--ok);
+  stroke-width: 2px;
+}
+
+.scene-graph-added {
+  stroke: var(--accent);
+  stroke-width: 2px;
+}
+
+.scene-graph-marked {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--accent-wash);
+  pointer-events: none;
+}
+
+.scene-graph-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--moon-0);
+  pointer-events: none;
+}
+
+/* The threshold is a line across the graph that is easy to take hold of: a band of nine pixels with the line in its middle. */
+.scene-graph-threshold {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 9px;
+  transform: translateY(-50%);
+  cursor: ns-resize;
+}
+
+.scene-graph-threshold::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 3px;
+  height: 2px;
+  background: var(--bad);
+}
+
+.scene-graph-threshold:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.scene-graph-held {
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.scene-graph-held rect {
+  fill: var(--ok);
+}
+
+.scene-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  color: var(--moon-1);
+}
+
+.scene-zoom input {
+  width: 140px;
+  accent-color: var(--accent);
+}
+
+.scene-threshold-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- A job that runs: its stage, how far it has come and the time left. */
+.scene-job {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.scene-job-share {
+  width: 140px;
+  accent-color: var(--accent);
+}
+
+.scene-job-percent {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- The cut list. */
+.scene-cut-list {
+  flex: none;
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--ink-1);
+}
+
+.scene-cut-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s1) var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+
+.scene-cut-list-title {
+  font-weight: 600;
+}
+
+.scene-cuts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.scene-cuts:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.scene-cut-row {
+  display: grid;
+  grid-template-columns: 40px 64px minmax(0, 1fr);
+  gap: var(--s2);
+  padding: 2px var(--s2);
+  font-variant-numeric: tabular-nums;
+}
+
+.scene-cut-columns {
+  color: var(--moon-2);
+}
+
+.scene-cuts .scene-cut-row {
+  cursor: pointer;
+}
+
+.scene-cuts .scene-cut-row:hover {
+  background: var(--hover);
+}
+
+.scene-cuts .scene-cut-row[aria-selected='true'] {
+  background: var(--accent-wash);
+  color: var(--accent-strong);
+}
+
+.scene-cut-timecode {
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+}
+
+/* --- The Options menu, inside the window. */
+.scene-options {
+  position: relative;
+}
+
+.scene-options-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--s1));
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  padding: var(--s1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r2);
+  background: var(--ink-3);
+  box-shadow: var(--shadow);
+}
+
+.scene-options-menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) var(--s2);
+  border: none;
+  border-radius: var(--r1);
+  background: none;
+  color: var(--moon-0);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.scene-options-menu button:hover:not(:disabled),
+.scene-options-menu button:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.scene-options-menu button:disabled {
+  color: var(--moon-3);
+  cursor: default;
+}
+
+.scene-options-check {
+  display: inline-flex;
+  width: 14px;
+}
+
+/* --- The dialog of Detect Scene Cuts. */
+.detect-cuts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.detect-cuts-row {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: var(--s2) var(--s3);
+  align-items: center;
+}
+
+.detect-cuts-threshold {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.detect-cuts-threshold input[type='range'] {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.detect-cuts-threshold input[type='number'] {
+  width: 72px;
+}
+
+.detect-cuts-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.detect-cuts-track,
+.detect-cuts-track-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.detect-cuts-track-item .caption {
+  color: var(--moon-2);
+}

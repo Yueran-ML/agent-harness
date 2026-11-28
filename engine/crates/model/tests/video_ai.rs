@@ -4,8 +4,8 @@
 //! it back; what it refuses, by the name of what is wrong; that setting a thing to what it is
 //! already makes no step; that the edits that cut subtitles take their words away; that the
 //! grades of timelines, of groups and of photos hold nothing of the picture of a clip, while the
-//! grade of a clip may; and that a project whose fields were all set and taken away again is
-//! written as it was.
+//! grade of a clip may; and that a project whose fields were all set and taken away again, or
+//! that never had them, is written as it was.
 //!
 //! Numbers of this file that were worked out but never run (none was run before it was written):
 //!
@@ -1771,4 +1771,15 @@ fn a_project_with_every_field_that_the_operations_set_is_read_and_written_back_t
     let read = Project::from_value(written.clone()).unwrap();
     assert_eq!(read, project);
     assert_eq!(serde_json::to_value(&read).unwrap(), written);
+}
+
+#[test]
+fn a_project_that_uses_none_of_the_features_is_written_without_them_and_read_back_to_the_byte() {
+    let written = serde_json::to_string(&plain()).unwrap();
+    for field in ["ai", "words", "smooth", "caption_style", "category"] {
+        let key = format!("\"{field}\":");
+        assert!(!written.contains(key.as_str()), "{key} in {written}");
+    }
+    let read = Project::from_value(serde_json::from_str(&written).unwrap()).unwrap();
+    assert_eq!(serde_json::to_string(&read).unwrap(), written);
 }

@@ -201,8 +201,10 @@ mod tests {
                 json!({"edit": "add_cue", "track": "S1", "start": 50, "length": far, "text": "hi"}),
                 json!({"edit": "set_cue", "id": "q6", "start": far}),
                 json!({"edit": "set_cue", "id": "q6", "length": far}),
+                json!({"edit": "set_cue", "id": "q6", "words": [{"from": 0, "to": 1, "at": far, "length": 1}]}),
                 json!({"edit": "cues_from", "track": "S1", "items": [{"start": far, "length": 10, "text": "hi"}]}),
                 json!({"edit": "cues_from", "track": "S1", "items": [{"start": 50, "length": far, "text": "hi"}]}),
+                json!({"edit": "cues_from", "track": "S1", "items": [{"start": 50, "length": 10, "text": "hi", "words": [{"from": 0, "to": 1, "at": 0, "length": far}]}]}),
                 json!({"edit": "add_transition", "left": "c1", "right": "c3", "length": far}),
                 json!({"edit": "set_transition", "id": "x99", "length": far}),
             ];

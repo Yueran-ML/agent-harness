@@ -884,7 +884,7 @@ fn an_object_not_in_the_frame_gives_logits_of_minus_ten_and_a_memory_of_an_empty
 }
 
 #[test]
-fn a_track_turned_backward_forgets_its_forward_frames_and_has_the_clicked_frame_after_behind() {
+fn a_track_turned_backward_has_the_clicked_frame_and_the_frames_after_it_behind_it() {
     let given = Given::seen();
     let (vision, attention, decoder, memory) = (
         vision(),
@@ -910,22 +910,27 @@ fn a_track_turned_backward_forgets_its_forward_frames_and_has_the_clicked_frame_
         video_seg::step(&encoded, &mut track, tracked, &[], &graphs, &geometry).unwrap();
     }
     let attended = given.attended.borrow();
-    let repeated = |position: Vec<f32>| position.repeat(4);
+    // The positions of pointers at these distances, each given to its four tokens.
+    let positions = |distances: &[f32]| -> Vec<f32> {
+        distances
+            .iter()
+            .flat_map(|distance| video_seg::sine(distance / 15.0, 64).repeat(4))
+            .collect()
+    };
     // Frame 25: the conditioning frame and frames 21 to 24.
     assert_eq!((attended[4].0, attended[4].1), (5 * 512, 5 * 4));
-    // Frame 19, the first tracked backward: frames 21 to 25 forgotten; the conditioning frame
-    // 20, after it, behind it, one frame away.
-    assert_eq!((attended[5].0, attended[5].1), (512, 4));
-    assert_eq!(attended[5].2, repeated(video_seg::sine(1.0 / 15.0, 64)));
-    // Frame 18: the conditioning frame (two away) first, then frame 19 (one away).
-    assert_eq!((attended[6].0, attended[6].1), (2 * 512, 2 * 4));
-    let both = [
-        repeated(video_seg::sine(2.0 / 15.0, 64)),
-        repeated(video_seg::sine(1.0 / 15.0, 64)),
-    ]
-    .concat();
-    assert_eq!(attended[6].2, both);
-    assert_eq!(track.recent(), [19, 18]);
+    // Frame 19, the first tracked backward: frames 21 to 25 lie after it, behind it now, all
+    // within reach; the pointers of the conditioning frame 20 (one away), then of 25 to 21.
+    assert_eq!((attended[5].0, attended[5].1), (6 * 512, 6 * 4));
+    assert_eq!(attended[5].2, positions(&[1.0, 6.0, 5.0, 4.0, 3.0, 2.0]));
+    // Frame 18: the conditioning frame (two away), then 19 (one away) and 25 to 21.
+    assert_eq!((attended[6].0, attended[6].1), (7 * 512, 7 * 4));
+    assert_eq!(
+        attended[6].2,
+        positions(&[2.0, 1.0, 7.0, 6.0, 5.0, 4.0, 3.0])
+    );
+    // Six others kept, the oldest gone.
+    assert_eq!(track.recent(), [22, 23, 24, 25, 19, 18]);
     assert_eq!(track.conditioning(), [20]);
 }
 

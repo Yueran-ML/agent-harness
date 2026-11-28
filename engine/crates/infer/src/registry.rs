@@ -6,12 +6,20 @@
 //! be downloaded, only imported by hand; every entry holds its licence texts as files of its own
 //! (role `licence`), mirrored and downloaded with it, so that every model on a user's computer
 //! carries its licence.
+//!
+//! The video models (§8.1–8.2 of the video AI spec) add to an entry where its sessions may run
+//! (`devices`) and what it takes of the graphics card (`vram`); to a file the device it is for
+//! (int8 for the processor, fp16 for the card), the graph it is (files of one graph share it),
+//! the files that go with it (external data), and the key-value cache of a decoder; files that do
+//! not run (`data`, `vocabulary`, `config`); tensors of `i32` and `bool`; and the names of the
+//! dimensions that a session may fix.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
+use crate::runtime::Device;
 use crate::InferError;
 
 /// The registry that the engine is built with.
@@ -81,6 +89,48 @@ pub struct Entry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<u64>,
     pub files: Vec<File>,
+    /// Bytes on the graphics card while its sessions are made there (estimate); `memory` stays
+    /// the estimate in the computer's memory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vram: Option<u64>,
+    /// Where its sessions may run: any (default), or the processor only, or the card only.
+    #[serde(default, skip_serializing_if = "Devices::is_any")]
+    pub devices: Devices,
+}
+
+/// Where the sessions of an entry may run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Devices {
+    /// The processor or the graphics card, whichever the runtime loaded.
+    #[default]
+    Any,
+    /// The processor only, under either library (the `DirectML` one holds the processor's
+    /// provider too).
+    Cpu,
+    /// The graphics card only.
+    Gpu,
+}
+
+impl Devices {
+    /// Whether it is [`Devices::Any`], which the registry does not write.
+    #[allow(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's skip_serializing_if passes the field by reference"
+    )]
+    #[must_use]
+    pub fn is_any(&self) -> bool {
+        *self == Devices::Any
+    }
+
+    /// Whether a session may run on `device`.
+    #[must_use]
+    pub fn allows(self, device: Device) -> bool {
+        matches!(
+            (self, device),
+            (Devices::Any, _) | (Devices::Cpu, Device::Cpu) | (Devices::Gpu, Device::Gpu)
+        )
+    }
 }
 
 /// A file of an entry.
@@ -105,6 +155,21 @@ pub struct File {
     /// The outputs of a model's file, in the order they are given back.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outputs: Vec<TensorSpec>,
+    /// The device this file is for, where a graph has a file per device (int8 for the processor,
+    /// fp16 for the card): none for both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<Device>,
+    /// The graph that this file is (`encoder`, `decoder`): files of one graph share it; none: the
+    /// file is a graph of its own name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph: Option<String>,
+    /// Names of files of the entry that go with this one (external data, `model.onnx_data`): kept
+    /// in the same folder, checked before it loads, downloaded with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub with: Vec<String>,
+    /// The key-value cache of a decoder graph run by a [`crate::decode::Stepper`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<CacheSpec>,
 }
 
 /// What a file of an entry is for, beside what runs.
@@ -113,6 +178,48 @@ pub struct File {
 pub enum Role {
     /// A licence text, a notice, or a model card that goes with the entry.
     Licence,
+    /// A table that the code of the model reads (a map of classes, a bank of filters).
+    Data,
+    /// The tokens of a text model (`vocab.json`, `merges.txt`, `added_tokens.json`).
+    Vocabulary,
+    /// What the code of the model reads of how it was made (`config.json`, `constants.json`).
+    Config,
+}
+
+/// The key-value cache of a decoder graph: the inputs that take the cache of the step before and
+/// the outputs that give it anew, of each layer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CacheSpec {
+    /// How many layers: `{layer}` in the names of its entries runs `0..layers`.
+    pub layers: u32,
+    pub entries: Vec<CacheEntry>,
+}
+
+/// One tensor of the cache of a layer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CacheEntry {
+    /// The input that takes it, `past_key_values.{layer}.key`.
+    pub past: String,
+    /// The output that gives it anew, `present.{layer}.key`.
+    pub present: String,
+    /// Its shape, -1 for its length (`axis`).
+    pub shape: Vec<i64>,
+    /// The dimension that its length runs along.
+    pub axis: u32,
+    /// A cross-attention's cache: given at the first step, then kept as it is (`present` read
+    /// once).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fixed: bool,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// An input or an output of a model's file, as the registry assumes it until the file is
@@ -131,6 +238,10 @@ pub struct TensorSpec {
     /// The values it holds, low and high, where they are bounded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<[f64; 2]>,
+    /// The name of each dimension that a session may fix (`batch`, `frames`, `height`): "" for a
+    /// fixed one; empty where none is named.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dims: Vec<String>,
 }
 
 /// The type of a tensor's samples.
@@ -140,6 +251,8 @@ pub enum Element {
     F32,
     U8,
     I64,
+    I32,
+    Bool,
 }
 
 /// How a picture's samples are laid out in a tensor: channels first (`nchw`), or each pixel's
@@ -178,8 +291,9 @@ impl Registry {
     /// [`InferError::Corrupt`] where the JSON is not a registry of [`FORMAT`], an id is given
     /// twice, an id, a version or a file's name is not a plain name of a file (it becomes a
     /// folder or a file under the data root), a file's name is given twice in an entry or is
-    /// one that the engine writes itself (`imported.json`, a part), or a SHA-256 is not 64
-    /// lowercase hexadecimal digits.
+    /// one that the engine writes itself (`imported.json`, a part), a SHA-256 is not 64
+    /// lowercase hexadecimal digits, a `with` names no file of its entry, a graph has two files
+    /// of one device, or a cache is on a file that does not run.
     pub fn parse(json: &str) -> Result<Registry, InferError> {
         let mut registry: Registry = serde_json::from_str(json)
             .map_err(|error| InferError::Corrupt(format!("the registry ({error})")))?;
@@ -233,6 +347,9 @@ impl Registry {
                 {
                     return refused(format!("the SHA-256 of {} of {}", file.name, entry.id));
                 }
+            }
+            if let Err(why) = check_graphs(entry) {
+                return refused(why);
             }
         }
         Ok(())
@@ -300,9 +417,40 @@ impl Entry {
         self.files.iter().all(|file| file.sha256.is_some())
     }
 
-    /// Its files that run: those that are not licence texts.
+    /// Whether every file of it for `device` (those of that device and those of none) has its
+    /// SHA-256 pinned: what a download of one device checks, never minding the files of the
+    /// other device, which it does not fetch.
+    #[must_use]
+    pub fn pinned_for(&self, device: Device) -> bool {
+        self.files
+            .iter()
+            .filter(|file| file.is_for(device))
+            .all(|file| file.sha256.is_some())
+    }
+
+    /// Whether one of its files names the device it is for: an entry judged for one device.
+    #[must_use]
+    pub fn names_devices(&self) -> bool {
+        self.files.iter().any(|file| file.device.is_some())
+    }
+
+    /// Its file of graph `graph` for `device`: the one of that device, else the one of none.
+    #[must_use]
+    pub fn graph_file(&self, graph: &str, device: Device) -> Option<&File> {
+        let of_graph = || {
+            self.files
+                .iter()
+                .filter(move |file| file.is_running() && file.graph.as_deref() == Some(graph))
+        };
+        of_graph()
+            .find(|file| file.device == Some(device))
+            .or_else(|| of_graph().find(|file| file.device.is_none()))
+    }
+
+    /// Its files that run: those of no role (not licence texts, data, vocabularies or
+    /// configurations).
     pub fn running_files(&self) -> impl Iterator<Item = &File> {
-        self.files.iter().filter(|file| !file.is_licence())
+        self.files.iter().filter(|file| file.is_running())
     }
 
     /// Its licence texts, notices and model cards.
@@ -317,6 +465,60 @@ impl File {
     pub fn is_licence(&self) -> bool {
         self.role == Some(Role::Licence)
     }
+
+    /// Whether it runs: no role (not a licence text, data, a vocabulary or a configuration).
+    #[must_use]
+    pub fn is_running(&self) -> bool {
+        self.role.is_none()
+    }
+
+    /// Whether it is read by the code of its model and never run: data, a vocabulary or a
+    /// configuration.
+    #[must_use]
+    pub fn is_read(&self) -> bool {
+        matches!(
+            self.role,
+            Some(Role::Data | Role::Vocabulary | Role::Config)
+        )
+    }
+
+    /// Whether it is a file of `device`: one of that device, or one of none (for both).
+    #[must_use]
+    pub fn is_for(&self, device: Device) -> bool {
+        self.device.is_none_or(|own| own == device)
+    }
+}
+
+/// The checks of the video AI spec (§8.1) on the files of `entry`: every `with` names a file of
+/// it, no graph has two files of one device (or two of none), and a cache is only on a file that
+/// runs. Why not, where not.
+fn check_graphs(entry: &Entry) -> Result<(), String> {
+    let mut graphs: Vec<(&str, Option<Device>)> = Vec::new();
+    for file in &entry.files {
+        if let Some(with) = file.with.iter().find(|with| entry.file(with).is_none()) {
+            return Err(format!(
+                "{with}, which {} of {} goes with, is not a file of it",
+                file.name, entry.id
+            ));
+        }
+        if file.cache.is_some() && !file.is_running() {
+            return Err(format!(
+                "{} of {} has a cache but does not run",
+                file.name, entry.id
+            ));
+        }
+        if let Some(graph) = file.graph.as_deref() {
+            let key = (graph, file.device);
+            if graphs.contains(&key) {
+                return Err(format!(
+                    "the graph {graph} of {} has two files of one device",
+                    entry.id
+                ));
+            }
+            graphs.push(key);
+        }
+    }
+    Ok(())
 }
 
 /// Whether `name` may be a folder or a file of its own under the data root: not empty, no

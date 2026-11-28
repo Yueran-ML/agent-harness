@@ -11,7 +11,10 @@
 //!   ONNX Runtime with `DirectML`);
 //! - the models: `<ai>/models/<id>/<version>/<file>`, each with its part `<file>.part` while it is
 //!   downloaded, and `imported.json` beside them where files were imported by hand;
-//! - the settings: `<ai>/ai.json`, the device wanted.
+//! - the settings: `<ai>/ai.json`, the device wanted;
+//! - the memo of the files hashed: `<ai>/hashes.json`, the SHA-256 of each file checked at its
+//!   size and time of change, so that a start does not hash gigabytes again (§8.1 of the video
+//!   AI spec).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -32,6 +35,10 @@ pub const IMPORTED: &str = "imported.json";
 
 /// The name of the settings' file in the data root.
 pub const SETTINGS: &str = "ai.json";
+
+/// The name of the memo of the files hashed in the data root
+/// (`{"<path>": {"size", "modified_us", "sha256"}}`).
+pub const HASHES: &str = "hashes.json";
 
 /// The folder beside the engine's executable that the CPU runtime is shipped in.
 const SHIPPED_FOLDER: &str = "onnxruntime";
@@ -111,6 +118,12 @@ impl Paths {
     #[must_use]
     pub fn settings(&self) -> PathBuf {
         self.root.join(SETTINGS)
+    }
+
+    /// `<ai>/hashes.json`, the memo of the files hashed.
+    #[must_use]
+    pub fn hashes(&self) -> PathBuf {
+        self.root.join(HASHES)
     }
 
     /// The folder of an entry of the registry and version: `<ai>/runtime/<id>/<version>` for a

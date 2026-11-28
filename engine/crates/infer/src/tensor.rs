@@ -26,6 +26,8 @@ pub enum Input {
     F32 { shape: Vec<usize>, data: Vec<f32> },
     U8 { shape: Vec<usize>, data: Vec<u8> },
     I64 { shape: Vec<usize>, data: Vec<i64> },
+    I32 { shape: Vec<usize>, data: Vec<i32> },
+    Bool { shape: Vec<usize>, data: Vec<bool> },
 }
 
 /// An output of a model's file, copied out of the runtime: its name as the file gives it, its
@@ -43,6 +45,8 @@ pub enum OutputData {
     F32(Vec<f32>),
     U8(Vec<u8>),
     I64(Vec<i64>),
+    I32(Vec<i32>),
+    Bool(Vec<bool>),
 }
 
 impl Input {
@@ -50,7 +54,11 @@ impl Input {
     #[must_use]
     pub fn shape(&self) -> &[usize] {
         match self {
-            Input::F32 { shape, .. } | Input::U8 { shape, .. } | Input::I64 { shape, .. } => shape,
+            Input::F32 { shape, .. }
+            | Input::U8 { shape, .. }
+            | Input::I64 { shape, .. }
+            | Input::I32 { shape, .. }
+            | Input::Bool { shape, .. } => shape,
         }
     }
 
@@ -61,6 +69,8 @@ impl Input {
             Input::F32 { .. } => Element::F32,
             Input::U8 { .. } => Element::U8,
             Input::I64 { .. } => Element::I64,
+            Input::I32 { .. } => Element::I32,
+            Input::Bool { .. } => Element::Bool,
         }
     }
 
@@ -71,6 +81,8 @@ impl Input {
             Input::F32 { data, .. } => data.len(),
             Input::U8 { data, .. } => data.len(),
             Input::I64 { data, .. } => data.len(),
+            Input::I32 { data, .. } => data.len(),
+            Input::Bool { data, .. } => data.len(),
         }
     }
 }
@@ -109,6 +121,28 @@ impl Output {
         }
     }
 
+    /// Its samples, where they are integers of 32 bits.
+    ///
+    /// # Errors
+    /// [`InferError::Run`] where they are of another type.
+    pub fn i32(&self) -> Result<&[i32], InferError> {
+        match &self.data {
+            OutputData::I32(data) => Ok(data),
+            _ => Err(self.not_of("i32")),
+        }
+    }
+
+    /// Its samples, where they are booleans.
+    ///
+    /// # Errors
+    /// [`InferError::Run`] where they are of another type.
+    pub fn bool(&self) -> Result<&[bool], InferError> {
+        match &self.data {
+            OutputData::Bool(data) => Ok(data),
+            _ => Err(self.not_of("bool")),
+        }
+    }
+
     /// Its dimensions as sizes.
     ///
     /// # Errors
@@ -127,6 +161,63 @@ impl Output {
     fn not_of(&self, element: &str) -> InferError {
         InferError::Run(format!("the output {} is not of {element}", self.name))
     }
+}
+
+/// Items of floats of one `shape` stacked along a new dimension 0: one input of
+/// `[items, ...shape]`. An item of more samples than `shape` holds is cut and one of fewer is
+/// padded with zeros, so that the input holds what its dimensions say.
+#[must_use]
+pub fn batched(items: &[Vec<f32>], shape: &[usize]) -> Input {
+    let each: usize = shape.iter().product();
+    let mut data = Vec::with_capacity(items.len() * each);
+    for item in items {
+        let taken = item.len().min(each);
+        data.extend_from_slice(&item[..taken]);
+        data.resize(data.len() + (each - taken), 0.0);
+    }
+    let mut dims = Vec::with_capacity(shape.len() + 1);
+    dims.push(items.len());
+    dims.extend_from_slice(shape);
+    Input::F32 { shape: dims, data }
+}
+
+/// An output split along its dimension 0: one output for each of its items, of its name, of the
+/// dimensions after the first and of that item's samples (as [`batched`] stacked them). An output
+/// of no dimension, or of a dimension that is not a size, gives none, and an item whose samples
+/// are not all there is left out.
+#[must_use]
+pub fn unbatched(output: &Output) -> Vec<Output> {
+    let Some((&first, rest)) = output.shape.split_first() else {
+        return Vec::new();
+    };
+    let each = rest
+        .iter()
+        .map(|&dimension| usize::try_from(dimension))
+        .product::<Result<usize, _>>();
+    let (Ok(count), Ok(each)) = (usize::try_from(first), each) else {
+        return Vec::new();
+    };
+    (0..count)
+        .filter_map(|at| {
+            let data = part_of(&output.data, at * each..(at + 1) * each)?;
+            Some(Output {
+                name: output.name.clone(),
+                shape: rest.to_vec(),
+                data,
+            })
+        })
+        .collect()
+}
+
+/// The samples of `data` in `range`, where they are all there.
+fn part_of(data: &OutputData, range: std::ops::Range<usize>) -> Option<OutputData> {
+    Some(match data {
+        OutputData::F32(values) => OutputData::F32(values.get(range)?.to_vec()),
+        OutputData::U8(values) => OutputData::U8(values.get(range)?.to_vec()),
+        OutputData::I64(values) => OutputData::I64(values.get(range)?.to_vec()),
+        OutputData::I32(values) => OutputData::I32(values.get(range)?.to_vec()),
+        OutputData::Bool(values) => OutputData::Bool(values.get(range)?.to_vec()),
+    })
 }
 
 /// Where a picture sits in the square input of a model that it is letterboxed into: scaled to

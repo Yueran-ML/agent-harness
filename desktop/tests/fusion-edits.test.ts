@@ -605,7 +605,8 @@ describe('a Blur and a Mosaic', () => {
   });
 
   it('are added in a group of their own: loose where no node is chosen, and after the node chosen on their picture, in the one operation', () => {
-    expect(ADDABLE_EFFECTS).toEqual(['blur', 'mosaic', 'delta_keyer', 'tracker', 'planar_tracker']);
+    // The nodes whose planes models make come after them (PROTOCOL.md, "Fusion's AI nodes").
+    expect(ADDABLE_EFFECTS).toEqual(['blur', 'mosaic', 'delta_keyer', 'tracker', 'planar_tracker', 'magic_mask', 'depth_map', 'relight', 'object_removal']);
     expect([...ADDABLE, ...ADDABLE_MASKS].some(kind => kind === 'blur' || kind === 'mosaic' || kind === 'delta_keyer' || kind === 'tracker')).toBe(false);
     // A Tracker begins with a pattern of its own, which the engine's new one has not: it is held below, with the Tracker.
     for (const kind of ['blur', 'mosaic', 'delta_keyer'] as const) {

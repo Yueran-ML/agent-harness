@@ -119,7 +119,8 @@ describe('a Planar Tracker in the node editor', () => {
   });
 
   it('is added among the effects after the node chosen on its picture, and is joined across by its input alone where it is deleted', () => {
-    expect(ADDABLE_EFFECTS.at(-1)).toBe('planar_tracker');
+    // The last of the effects but the nodes whose planes models make, which come after it.
+    expect(ADDABLE_EFFECTS[4]).toBe('planar_tracker');
     expect(addNode(AT, comp(), 'planar_tracker', null, { x: 10.4, y: 20.6 })).toEqual([{ op: 'add_fusion_node', ...AT, node: newNode('planar_tracker', { x: 10, y: 21 }) }]);
     expect(addNode(AT, comp(), 'planar_tracker', 'n3', null)).toEqual([{
       op: 'add_fusion_node', ...AT, node: newNode('planar_tracker'), links: [link('n3', '', 'input'), link('', 'n4', 'background')],

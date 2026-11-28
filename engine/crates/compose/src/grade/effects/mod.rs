@@ -57,6 +57,7 @@ pub mod relight;
 pub mod removal;
 
 use columbina_model::grade::ai::{MagicMask, NodeEffect};
+use columbina_model::grade::window::WindowTracking;
 
 use crate::color::Filter;
 
@@ -114,9 +115,19 @@ pub struct EffectCode {
 /// keys count it), by its kind.
 #[must_use]
 pub fn code(effect: &NodeEffect, frame: f64) -> EffectCode {
+    code_tracked(effect, frame, None)
+}
+
+/// The effect at `frame`, following the corrector's first tracked window where requested.
+#[must_use]
+pub fn code_tracked(
+    effect: &NodeEffect,
+    frame: f64,
+    tracking: Option<&WindowTracking>,
+) -> EffectCode {
     match effect {
         NodeEffect::DepthMap(settings) => depth::code(settings, frame),
-        NodeEffect::Relight(settings) => relight::code(settings, frame),
+        NodeEffect::Relight(settings) => relight::code_tracked(settings, frame, tracking),
         NodeEffect::ObjectRemoval(settings) => removal::code(settings, frame),
         NodeEffect::FaceRefinement(settings) => face::code(settings, frame),
     }
@@ -134,12 +145,15 @@ pub fn mask(settings: &MagicMask, frame: f64) -> EffectCode {
 #[derive(Clone, Copy)]
 pub struct Codes {
     pub mask: fn(&MagicMask, f64) -> EffectCode,
-    pub effect: fn(&NodeEffect, f64) -> EffectCode,
+    pub effect: fn(&NodeEffect, f64, Option<&WindowTracking>) -> EffectCode,
 }
 
 impl Default for Codes {
     fn default() -> Self {
-        Codes { mask, effect: code }
+        Codes {
+            mask,
+            effect: code_tracked,
+        }
     }
 }
 
@@ -179,9 +193,6 @@ mod tests {
     #[test]
     fn until_their_waves_the_codes_change_nothing_and_read_no_plane() {
         let codes = [
-            mask(&one_object(), 3.0),
-            code(&NodeEffect::DepthMap(DepthMap::default()), 3.0),
-            code(&NodeEffect::Relight(Box::default()), 3.0),
             code(&NodeEffect::ObjectRemoval(ObjectRemoval::default()), 3.0),
             code(&NodeEffect::FaceRefinement(Box::default()), 3.0),
         ];
@@ -194,12 +205,34 @@ mod tests {
     }
 
     #[test]
+    fn implemented_codes_read_their_planes_and_supply_their_parameters() {
+        for (made, planes, params) in [
+            (mask(&one_object(), 3.0), vec![PlaneKind::Mask], 1),
+            (
+                code(&NodeEffect::DepthMap(DepthMap::default()), 3.0),
+                vec![PlaneKind::Depth],
+                depth::PARAMS,
+            ),
+            (
+                code(&NodeEffect::Relight(Box::default()), 3.0),
+                vec![PlaneKind::Normals],
+                relight::PARAMS,
+            ),
+        ] {
+            assert_ne!(made.body, "");
+            assert_eq!(made.planes, planes);
+            assert_eq!(made.params.len(), params);
+            assert_eq!(made.neighbourhoods, [] as [(&str, Filter); 0]);
+        }
+    }
+
+    #[test]
     fn the_codes_by_default_are_those_of_the_kinds() {
         let codes = Codes::default();
         let settings = one_object();
         assert_eq!((codes.mask)(&settings, 0.0), mask(&settings, 0.0));
         let effect = NodeEffect::DepthMap(DepthMap::default());
-        assert_eq!((codes.effect)(&effect, 0.0), code(&effect, 0.0));
+        assert_eq!((codes.effect)(&effect, 0.0, None), code(&effect, 0.0));
     }
 
     #[test]

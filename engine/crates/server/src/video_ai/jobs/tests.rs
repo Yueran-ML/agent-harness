@@ -570,6 +570,25 @@ fn what_a_job_changes_is_committed_as_one_step_of_the_client_that_asked() {
 }
 
 #[test]
+fn a_completed_job_preserves_its_fallback_reason_in_the_notification() {
+    let run = runner(|_: &mut VideoJobContext<'_>, _: &Value| {
+        Ok(JobOutcome {
+            result: json!({"reason": "vda_cpu", "done": [[0, 4]]}),
+            ..nothing()
+        })
+    });
+    let bench = bench(run, cpu(), no_trim(), no_wants());
+    bench.ask(scene("m1"));
+    let ended = bench.told.finished(1);
+    assert_eq!(ended[0]["outcome"], "done");
+    assert_eq!(ended[0]["reason"], "vda_cpu");
+    assert_eq!(
+        ended[0]["result"],
+        json!({"reason": "vda_cpu", "done": [[0, 4]]})
+    );
+}
+
+#[test]
 fn what_an_engines_own_job_changes_is_committed_as_a_step_of_the_desktop() {
     let run = runner(|_: &mut VideoJobContext<'_>, _: &Value| {
         Ok(JobOutcome {

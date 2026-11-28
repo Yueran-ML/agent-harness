@@ -433,7 +433,21 @@ impl Plan {
                     // Its effect first, as it is first in the node: its neighbourhoods come
                     // before the node's own, which read the picture that it makes.
                     let effect = corrector.effect.as_ref().map(|effect| {
-                        Box::new(plan.ai_use(n, s, (codes.effect)(effect, 0.0), true))
+                        Box::new(
+                            plan.ai_use(
+                                n,
+                                s,
+                                (codes.effect)(
+                                    effect,
+                                    0.0,
+                                    corrector
+                                        .windows
+                                        .first()
+                                        .and_then(|window| window.tracking.as_ref()),
+                                ),
+                                true,
+                            ),
+                        )
                     });
                     let magic = corrector
                         .magic_mask
@@ -703,7 +717,17 @@ impl Plan {
                         ai.write(&mut params, &(self.codes.mask)(mask, frame));
                     }
                     if let (Some(ai), Some(made)) = (effect, &corrector.effect) {
-                        ai.write(&mut params, &(self.codes.effect)(made, frame));
+                        ai.write(
+                            &mut params,
+                            &(self.codes.effect)(
+                                made,
+                                frame,
+                                corrector
+                                    .windows
+                                    .first()
+                                    .and_then(|window| window.tracking.as_ref()),
+                            ),
+                        );
                     }
                     let at = *block as usize;
                     let values = layout::corrector(
@@ -859,7 +883,14 @@ impl Plan {
             .effect
             .as_ref()
             .and_then(|effect| {
-                let code = (self.codes.effect)(effect, frame);
+                let code = (self.codes.effect)(
+                    effect,
+                    frame,
+                    corrector
+                        .windows
+                        .first()
+                        .and_then(|window| window.tracking.as_ref()),
+                );
                 code.neighbourhoods.get(number).map(|(_, filter)| *filter)
             })
             .unwrap_or(ai.code.neighbourhoods[number].1)

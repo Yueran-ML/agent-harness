@@ -808,6 +808,9 @@ fn finished(job: &Queued, ended: &Ended) -> Value {
     match ended {
         Ended::Done { revision, result } => {
             told.insert("outcome".to_owned(), json!("done"));
+            if let Some(reason) = result.get("reason").and_then(Value::as_str) {
+                told.insert("reason".to_owned(), json!(reason));
+            }
             if let Some(revision) = revision {
                 told.insert("revision".to_owned(), json!(revision));
             }

@@ -38,7 +38,11 @@ fn mask_code(_: &MagicMask, _: f64) -> EffectCode {
 }
 
 /// An effect of two planes, a parameter and a neighbourhood, as Relight might be.
-fn light_code(_: &NodeEffect, _: f64) -> EffectCode {
+fn light_code(
+    _: &NodeEffect,
+    _: f64,
+    _: Option<&columbina_model::grade::window::WindowTracking>,
+) -> EffectCode {
     EffectCode {
         body: "effect_key = textureSampleLevel($U1, $S, pos, 0.0).r * param($P).x;\n\
                rgb = rgb + $N0 * textureSampleLevel($U0, $S, pos, 0.0).rgb;",
@@ -206,19 +210,20 @@ fn an_effects_neighbourhoods_come_before_the_nodes_own_which_read_its_picture() 
 }
 
 #[test]
-fn the_codes_of_this_wave_read_no_plane_and_their_magic_mask_keys_nothing() {
+fn implemented_codes_without_planes_are_off_and_the_magic_mask_keys_nothing() {
     let grade = with_both(|_| {});
     let prepared = Prepared::new(&grade, &options(), &NoLuts);
-    assert!(!prepared.reads_planes());
+    assert!(prepared.reads_planes());
     let op = prepared
         .ops_at(0.0)
         .last()
         .expect("the operation of the grade");
-    assert_eq!(op.planes.len(), 0);
+    assert_eq!(op.planes.len(), 2);
+    assert!(op.planes.iter().all(|plane| plane.id == NONE_ID));
     assert!(op.body.contains("var magic_key = 0.0;"));
-    // Done, as they read nothing, and doing nothing: the key of the Magic Mask stays 0.
+    // Both codes are off without their planes, and the Magic Mask keys nothing.
     for at in headers(&op.body) {
-        assert_eq!(op.params[at][0], 1.0);
+        assert_eq!(op.params[at][0], 0.0);
     }
 }
 

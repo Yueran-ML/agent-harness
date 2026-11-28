@@ -59,7 +59,11 @@ fn mask_code(_: &MagicMask, _: f64) -> EffectCode {
 }
 
 /// An effect that shows its map, a depth, in place of the node's picture.
-fn map_code(_: &NodeEffect, _: f64) -> EffectCode {
+fn map_code(
+    _: &NodeEffect,
+    _: f64,
+    _: Option<&columbina_model::grade::window::WindowTracking>,
+) -> EffectCode {
     EffectCode {
         body: "let map_value = textureSampleLevel($U0, $S, pos, 0.0).r;\n\
                rgb = vec3<f32>(map_value);\n\

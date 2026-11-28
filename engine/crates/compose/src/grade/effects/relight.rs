@@ -44,8 +44,8 @@
 //!
 //! Source and Spot Follows FX Tracker (`follows_tracker`) move Light Source XYZ and Spot Target
 //! XY by the tracking of the node's first window at the frame ([`followed`]), as the window is
-//! moved: [`code_tracked`] is given that tracking; [`code`], which the grade's compiler calls with
-//! the node's effect alone, makes the light where it was placed by hand.
+//! moved: the grade compiler gives [`code_tracked`] that tracking; [`code`] is the standalone
+//! entry point for a light placed by hand.
 
 use columbina_model::grade::ai::{LightKind, Relight};
 use columbina_model::grade::window::WindowTracking;

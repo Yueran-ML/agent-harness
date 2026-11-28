@@ -210,6 +210,56 @@ fn an_effects_neighbourhoods_come_before_the_nodes_own_which_read_its_picture() 
 }
 
 #[test]
+fn the_grade_passes_its_first_windows_tracking_to_relight_at_each_frame() {
+    use crate::grade::effects::relight;
+    use columbina_model::grade::ai::{LightKind, Relight};
+    use columbina_model::grade::window::tracking::{Motion, TrackData};
+    use columbina_model::grade::window::{Window, WindowShape, WindowTracking};
+
+    let mut data = TrackData::new([50.0, 50.0], [100, 100]);
+    data.set_sample(0, Motion::IDENTITY, 1.0);
+    data.set_sample(
+        10,
+        Motion {
+            pan: 10.0,
+            ..Motion::IDENTITY
+        },
+        1.0,
+    );
+    let tracking = WindowTracking {
+        data,
+        ..WindowTracking::default()
+    };
+    let settings = Relight {
+        light: LightKind::Point,
+        follows_tracker: true,
+        ..Relight::default()
+    };
+    let grade = one(|corrector| {
+        corrector.effect = Some(NodeEffect::Relight(Box::new(settings.clone())));
+        let mut window = Window::new("tracked", WindowShape::circular());
+        window.tracking = Some(tracking.clone());
+        corrector.windows.push(window);
+    });
+    let prepared = Prepared::new(&grade, &options(), &NoLuts);
+    for frame in [0.0, 5.0, 10.0] {
+        let ops = prepared.ops_with(frame, &|_, _| Some(plane(7)));
+        let op = ops.last().unwrap();
+        let blocks = headers(&op.body);
+        assert_eq!(blocks.len(), 1);
+        let at = blocks[0] + 1;
+        let expected = relight::code_tracked(&settings, frame, Some(&tracking));
+        assert_eq!(
+            &op.params[at..at + relight::PARAMS],
+            expected.params.as_slice()
+        );
+        if frame > 0.0 {
+            assert_ne!(expected.params, relight::code(&settings, frame).params);
+        }
+    }
+}
+
+#[test]
 fn implemented_codes_without_planes_are_off_and_the_magic_mask_keys_nothing() {
     let grade = with_both(|_| {});
     let prepared = Prepared::new(&grade, &options(), &NoLuts);

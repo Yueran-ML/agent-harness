@@ -172,21 +172,41 @@ pub fn scalable(media: &Media) -> bool {
 /// media is as wide and as high as that timeline, where the media is at most half its width and
 /// half its height; else none. A still, a title or media of sound alone has none.
 ///
-/// A stub of this signature until Super Scale is drawn: none is in force.
+/// A timeline holds a clip of the media where one of its tracks of picture has a clip cut from
+/// it, on or off; of timelines of the same area, the first in the project's order. The media is
+/// measured upright (turned by a quarter, its width is its height). Where even 4 does not make
+/// it as large as the timeline, 4 is taken: it is the most that Super Scale does. Media of
+/// camera raw has none either, as its own is refused ([`scalable`]). The pass over the clips is
+/// made only where Auto asks for it.
 #[must_use]
 pub fn in_force(project: &Project, media: &Media) -> Option<SuperScale> {
-    let _ = (project, media);
-    None
+    scale_with(project, media, || largest_holding(project, &media.id))
 }
 
 /// `in_force` of every media of the project that has one, by media id, in one pass over the
 /// clips of every timeline (what the cache's key and the fill read: never `in_force` per clip).
 ///
-/// A stub of this signature until Super Scale is drawn: none is in force.
+/// The pass over the clips is made only where the project's Output Scaling is Auto.
 #[must_use]
 pub fn in_force_all(project: &Project) -> BTreeMap<Id, SuperScale> {
-    let _ = project;
-    BTreeMap::new()
+    let auto = project
+        .ai
+        .output_super_scale
+        .as_ref()
+        .is_some_and(|output| output.mode == OutputScale::Auto);
+    let largest = if auto {
+        largest_of_each(project)
+    } else {
+        BTreeMap::new()
+    };
+    project
+        .media
+        .iter()
+        .filter_map(|media| {
+            let scale = scale_with(project, media, || largest.get(media.id.as_str()).copied())?;
+            Some((media.id.clone(), scale))
+        })
+        .collect()
 }
 
 /// Whether a Sharpness and a Noise Reduction may be those of a Super Scale that is `enhanced`
@@ -215,4 +235,121 @@ fn absolute(path: &str) -> bool {
         && matches!(bytes[2], b'\\' | b'/');
     let rooted = path.starts_with('/') || path.starts_with(r"\\");
     !path.contains('\0') && (drive || rooted)
+}
+
+/// The Super Scale in force for `media` ([`in_force`]), the width and the height of the largest
+/// timeline that holds a clip of it asked of `largest` only where Auto needs them.
+fn scale_with(
+    project: &Project,
+    media: &Media,
+    largest: impl FnOnce() -> Option<(u32, u32)>,
+) -> Option<SuperScale> {
+    let picture = upright_size(media)?;
+    if let Some(own) = &media.ai.super_scale {
+        return Some(own.clone());
+    }
+    let output = project.ai.output_super_scale.as_ref()?;
+    let factor = match output.mode {
+        OutputScale::X2 => 2,
+        OutputScale::X3 => 3,
+        OutputScale::X4 => 4,
+        OutputScale::Auto => auto_factor(picture, largest()?)?,
+    };
+    Some(SuperScale {
+        factor,
+        enhanced: output.enhanced,
+        sharpness: output.sharpness,
+        noise: output.noise,
+    })
+}
+
+/// The width and the height of the upright picture of media that Super Scale may make larger
+/// ([`scalable`]): none of a still, of sound alone, of camera raw, or of a picture of no pixels.
+fn upright_size(media: &Media) -> Option<(u32, u32)> {
+    if !scalable(media) {
+        return None;
+    }
+    let video = media.facts.video.as_ref()?;
+    if video.width == 0 || video.height == 0 {
+        return None;
+    }
+    Some(if video.rotation.rem_euclid(180) == 90 {
+        (video.height, video.width)
+    } else {
+        (video.width, video.height)
+    })
+}
+
+/// The factor that Auto takes for an upright picture of `media` (width and height) shown on a
+/// timeline of `timeline`: none where the picture is more than half as wide or half as high as
+/// the timeline; else the least of 2 and 3 at which it is as wide and as high as the timeline,
+/// and 4 where neither is.
+fn auto_factor(media: (u32, u32), timeline: (u32, u32)) -> Option<u8> {
+    let (width, height) = (u64::from(media.0), u64::from(media.1));
+    let (wide, high) = (u64::from(timeline.0), u64::from(timeline.1));
+    if 2 * width > wide || 2 * height > high {
+        return None;
+    }
+    let reaches =
+        |factor: u8| width * u64::from(factor) >= wide && height * u64::from(factor) >= high;
+    Some(
+        [2, 3]
+            .into_iter()
+            .find(|&factor| reaches(factor))
+            .unwrap_or(4),
+    )
+}
+
+/// Whether `track` is one of picture with a clip cut from the media `media`.
+fn holds(track: &crate::project::Track, media: &str) -> bool {
+    track.kind == crate::project::TrackKind::Video
+        && track
+            .clips
+            .iter()
+            .any(|clip| clip.media().is_some_and(|id| id == media))
+}
+
+/// The width and the height of the largest timeline (by area) of `project` that holds a clip of
+/// the media `media`, the first of the largest in the project's order; none where none does.
+fn largest_holding(project: &Project, media: &str) -> Option<(u32, u32)> {
+    let mut largest: Option<(u64, (u32, u32))> = None;
+    for timeline in &project.timelines {
+        if !timeline.tracks.iter().any(|track| holds(track, media)) {
+            continue;
+        }
+        let area = u64::from(timeline.width) * u64::from(timeline.height);
+        if largest.is_none_or(|(most, _)| area > most) {
+            largest = Some((area, (timeline.width, timeline.height)));
+        }
+    }
+    largest.map(|(_, size)| size)
+}
+
+/// For each media that a timeline of `project` holds a clip of, the width and the height of the
+/// largest such timeline, as [`largest_holding`] finds it: of one pass over the clips of every
+/// timeline.
+fn largest_of_each(project: &Project) -> BTreeMap<&str, (u32, u32)> {
+    let mut largest: BTreeMap<&str, (u64, (u32, u32))> = BTreeMap::new();
+    for timeline in &project.timelines {
+        let area = u64::from(timeline.width) * u64::from(timeline.height);
+        let size = (timeline.width, timeline.height);
+        let tracks = timeline
+            .tracks
+            .iter()
+            .filter(|track| track.kind == crate::project::TrackKind::Video);
+        for clip in tracks.flat_map(|track| &track.clips) {
+            let Some(media) = clip.media() else {
+                continue;
+            };
+            let entry = largest.entry(media.as_str()).or_insert((area, size));
+            // Only a larger timeline takes the place of the first of its area that was met.
+            if area > entry.0 {
+                *entry = (area, size);
+            }
+        }
+    }
+    largest
+        .into_iter()
+        .map(|(media, (_, size))| (media, size))
+        .collect()
 }

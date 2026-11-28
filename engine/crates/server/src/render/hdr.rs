@@ -692,7 +692,9 @@ impl Worker {
         drawing
             .grading
             .update(&drawing.gpu, project, self.plan.timeline);
-        let sources = Sources::new(Hardware::Auto, Arc::new(|_, _| {}));
+        let mut sources = Sources::new(Hardware::Auto, Arc::new(|_, _| {}));
+        // What models make of its clips is drawn as the film draws it (video spec §7.8).
+        sources.set_video(self.video.clone(), crate::video_ai::draw::Wanted::Export);
         let mut shot = Shot::default();
         let mut found = Found::default();
         // The index of the timeline, made once for all the frames of the pass.

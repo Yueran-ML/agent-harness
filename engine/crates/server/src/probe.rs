@@ -98,6 +98,9 @@ pub struct Probe {
     graphics: Arc<Graphics>,
     luts: LutPlaces,
     drawing: Mutex<Option<Drawing>>,
+    /// The hooks of what models make (video spec §7.8), which its readers draw with as a
+    /// preview: given once, as the engine is made ([`Probe::use_video`]).
+    video: std::sync::OnceLock<crate::video_ai::Hooks>,
 }
 
 struct Drawing {
@@ -132,7 +135,14 @@ impl Probe {
             graphics,
             luts,
             drawing: Mutex::new(None),
+            video: std::sync::OnceLock::new(),
         }
+    }
+
+    /// Draw what models make of the clips through `hooks` (video spec §7.8), as the monitor
+    /// would show it: a stand-in where a result is not made yet. Once; later it does nothing.
+    pub(crate) fn use_video(&self, hooks: crate::video_ai::Hooks) {
+        let _ = self.video.set(hooks);
     }
 
     /// Draw frame `frame` of the timeline `timeline` of `project`, as an export draws it, or the
@@ -362,11 +372,16 @@ impl Probe {
             .as_ref()
             .is_none_or(|drawing| !Arc::ptr_eq(&drawing.gpu, &gpu))
         {
+            let mut sources = Sources::new(Hardware::Auto, Arc::new(|_, _| {}));
+            sources.set_video(
+                self.video.get().cloned().unwrap_or_default(),
+                crate::video_ai::draw::Wanted::Preview,
+            );
             *locked = Some(Drawing {
                 gpu: Arc::clone(&gpu),
                 compositor: Compositor::new(Arc::clone(&gpu)),
                 grading: Grading::new(self.luts.clone()),
-                sources: Sources::new(Hardware::Auto, Arc::new(|_, _| {})),
+                sources,
             });
         }
         let drawn = locked.as_mut().expect("made above");

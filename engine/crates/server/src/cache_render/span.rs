@@ -876,6 +876,7 @@ mod tests {
             permit: permit.clone(),
             graphics: Graphics::new(),
             luts: LutPlaces::with_library(dir.path(), vec![]),
+            video: crate::video_ai::Hooks::default(),
             looks: Looks {
                 playhead: Box::new(|| Some(0)),
                 busy: Box::new(|| false),
@@ -1021,6 +1022,7 @@ mod tests {
             permit: permit.clone(),
             graphics: Graphics::new(),
             luts: LutPlaces::with_library(dir.path(), vec![]),
+            video: crate::video_ai::Hooks::default(),
             looks: Looks {
                 playhead: Box::new(|| Some(0)),
                 busy: Box::new(|| false),

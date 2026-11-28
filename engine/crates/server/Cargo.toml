@@ -30,6 +30,9 @@ tempfile.workspace = true
 # to be written again in the JPEG, the PNG or the TIFF that is exported.
 jpeg-encoder.workspace = true
 kamadak-exif.workspace = true
+# The algorithms of the AI features of video that are not models (video spec §3.12): runs of
+# items, clustering, smoothing, and those of speech, vision and sound.
+columbina-ai = { path = "../ai" }
 # The graph of the sound of a timeline (plan of phase 3, T4b), which the mixer of the transport
 # and the export is built on.
 columbina-audio = { path = "../audio" }
@@ -63,6 +66,10 @@ columbina-view = { path = "../view" }
 # the rows that long legs stretch.
 columbina-warp = { path = "../warp" }
 cpal.workspace = true
+# The chunks of the derived cache of video AI (video spec §6.2): items packed by zlib, and each
+# file checked by a CRC-32.
+crc32fast = "1"
+flate2 = "=1.1.10"
 interprocess.workspace = true
 memchr.workspace = true
 serde.workspace = true

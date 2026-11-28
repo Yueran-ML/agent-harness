@@ -524,6 +524,7 @@ fn renderer(hub: &Arc<Hub>, store: &Arc<Mutex<Store>>, permit: &Permit, luts: &P
         permit: permit.clone(),
         graphics: Graphics::new(),
         luts: LutPlaces::with_library(luts, vec![]),
+        video: crate::video_ai::Hooks::default(),
         looks: Looks {
             playhead: Box::new(|| Some(0)),
             busy: Box::new(|| false),

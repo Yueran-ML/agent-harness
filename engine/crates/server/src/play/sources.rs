@@ -8,6 +8,8 @@ use columbina_model::{Identity, Media, Project, Rate, Time};
 
 use super::camera_raw::{RawRead, Raws};
 use crate::transport::{Again, Source};
+use crate::video_ai::draw::Wanted;
+use crate::video_ai::Hooks;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Input {
@@ -175,6 +177,12 @@ pub struct Sources {
     sessions: Arc<Sessions>,
     /// The clips of camera raw that it reads, which libav never opens.
     raw: Raws,
+    /// The hooks of what models make of the pictures that it reads (video spec §7.8): off until
+    /// the path that draws with it is given them.
+    video: Hooks,
+    /// What that path wants of what models make: a stand-in where it is not made yet (a
+    /// preview), or what is made there and then (an export).
+    wanted: Wanted,
 }
 
 #[derive(Clone)]
@@ -333,7 +341,25 @@ impl Sources {
             again,
             sessions,
             raw: Raws::default(),
+            video: Hooks::default(),
+            wanted: Wanted::Preview,
         }
+    }
+
+    /// Draw what it reads with the hooks of what models make, as `wanted` wants it (video spec
+    /// §7.8): what the seam of models' pictures reads of it (`video_ai::draw::source`).
+    pub(crate) fn set_video(&mut self, hooks: Hooks, wanted: Wanted) {
+        self.video = hooks;
+        self.wanted = wanted;
+    }
+
+    /// The hooks of what models make of what it reads, and what its path wants of them.
+    #[allow(
+        dead_code,
+        reason = "read by the seam of models' pictures, which V2-09 writes in wave 2"
+    )]
+    pub(crate) fn video(&self) -> (&Hooks, Wanted) {
+        (&self.video, self.wanted)
     }
 
     /// This pool, reading camera raw by the sources of `raw` in place of those of the process.

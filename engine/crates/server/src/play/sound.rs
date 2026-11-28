@@ -822,6 +822,13 @@ pub(crate) struct Playback {
     last_start: Duration,
     /// The values held live, while automation is recorded (T16).
     held: Vec<Held>,
+    /// The hooks of what models make of sound (video spec §7.8, §15.1): the stems that the
+    /// clips whose sound by models is in force play, once the mixer reads them.
+    #[allow(
+        dead_code,
+        reason = "handed to the threads of the mix, which V2-12 writes in wave 2"
+    )]
+    video: crate::video_ai::Hooks,
 }
 
 impl Playback {
@@ -840,7 +847,13 @@ impl Playback {
             current: None,
             last_start: Duration::ZERO,
             held: Vec::new(),
+            video: crate::video_ai::Hooks::default(),
         }
+    }
+
+    /// Mix with the hooks of what models make of sound (video spec §7.8): kept for the mixer.
+    pub(crate) fn use_video(&mut self, hooks: crate::video_ai::Hooks) {
+        self.video = hooks;
     }
 
     fn threads(&mut self) -> Result<&Threads, String> {

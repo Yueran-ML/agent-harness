@@ -463,9 +463,12 @@ async def engine_heard(engine: Engine, timeline: str | None = None) -> AsyncIter
         try:
             said = await engine.media_transcript(media)
         except EngineError as error:
-            if error.code != _NO_METHOD:
-                raise
-            break
+            if error.code == _NO_METHOD:
+                break
+            # A clip of media that the project does not hold is told as silent, as before.
+            if (error.data or {}).get("reason") == "missing":
+                continue
+            raise
         transcript, digest = said["transcript"], said.get("digest")
         if transcript is not None and digest is not None and not said.get("stale"):
             heard[digest] = from_engine(transcript)

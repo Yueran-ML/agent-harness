@@ -3,7 +3,7 @@
  * pp. 1092–1096), in the part of its track that the inspector of a subtitle shows (`CuePanel.tsx`): the font, the size and the colour
  * of the letters, the colour of the word being said, the outline about the letters and the box behind the lines, where the block of
  * lines stands and how its lines are aligned, and the Animation of its words. Word Highlight colours the word being said, Karaoke fills
- * the words as they are said, Pop scales each word in as it is said, and Word by Word shows the words as they come. The presets of the
+ * the words as they are said, Pop grows each word in as it is said, and Word by Word shows the words as they come. The presets of the
  * same names give a style the look and the animation of each, keeping its font and where its lines are; and a preview draws a subtitle
  * of the track in the style, still at a moment or played word by word.
  *
@@ -182,8 +182,12 @@ export function withOpacity(color: string, percent: number): string {
 export const PREVIEW_WORDS = 12;
 /** The seconds that the preview says each word for while it plays. */
 export const WORD_SECONDS = 0.4;
-/** The seconds over which Pop scales a word in (spec §16.3). */
+/** The seconds over which Pop grows a word to its size (spec §16.3), as the engine draws it (compose's `captions::POP_SECONDS`). */
 export const POP_SECONDS = 0.15;
+/** The share of its size that Pop grows a word from, on the frame that it begins on (compose's `captions::POP_FROM`). */
+export const POP_FROM = 0.5;
+/** How far into its word the preview stands still under Pop: a word that has just begun to grow. */
+const POP_STILL_SECONDS = 0.05;
 /** The seconds that the preview holds its last frame for before it stops. */
 export const HOLD_SECONDS = 0.6;
 /** How often the preview draws itself again while it plays, in milliseconds. */
@@ -266,9 +270,18 @@ export function previewText(text: string, words: readonly CueWord[] = [], most =
 /** A moment of the preview: the word being said (as many as there are words, once all are said), and the seconds since it began. */
 export interface Moment { word: number; since: number }
 
-/** The moment that the preview shows while it does not play: a tenth of a second into its second word (its first, where it has one). */
-export function stillMoment(count: number): Moment {
-  return { word: Math.min(1, Math.max(0, count - 1)), since: 0.1 };
+/**
+ * The moment that the preview shows while it does not play: within its second word (its first, where it has one), as far as shows the
+ * animation best: the word half said, or, under Pop, just begun to grow.
+ */
+export function stillMoment(count: number, animation: CaptionAnimation): Moment {
+  return { word: Math.min(1, Math.max(0, count - 1)), since: animation === 'pop' ? POP_STILL_SECONDS : WORD_SECONDS / 2 };
+}
+
+/** How large Pop draws a word `since` seconds after it began to be said, as a share of its size: half at once, growing fast and then slowly to its size. */
+export function popScale(since: number): number {
+  const along = Math.min(1, Math.max(0, since / POP_SECONDS));
+  return POP_FROM + (1 - POP_FROM) * (1 - (1 - along) ** 3);
 }
 
 /** The moment `elapsed` seconds after the preview began to play, each word said for `WORD_SECONDS`. */
@@ -283,10 +296,10 @@ export interface WordLook { shown: boolean; fill: number; scale: number }
 const PLAIN_LOOK: WordLook = { shown: true, fill: 0, scale: 1 };
 
 /**
- * How each of `count` words is drawn at a moment, as the engine draws them (spec §16.3): Word Highlight colours the word being said;
- * Karaoke fills the words said and, from its left, as much of the word being said as is said; Pop shows the words said and being said,
- * each scaled in from nothing over `POP_SECONDS`; Word by Word shows the words said and being said; with no animation every word is
- * drawn as it is.
+ * How each of `count` words is drawn at a moment, as the engine draws them (spec §16.3, compose's `captions::look`): Word Highlight
+ * colours the word being said; Karaoke fills the words said and, from its left, as much of the word being said as is said; Pop draws no
+ * word before it is said, and grows each from half its size to its size over `POP_SECONDS` (`popScale`); Word by Word draws no word
+ * before it is said; with no animation every word is drawn as it is. A word that is not drawn keeps its place in the lines.
  */
 export function wordLooks(animation: CaptionAnimation, count: number, at: Moment): WordLook[] {
   return Array.from({ length: count }, (_, index): WordLook => {
@@ -295,10 +308,7 @@ export function wordLooks(animation: CaptionAnimation, count: number, at: Moment
     switch (animation) {
       case 'word_highlight': return { shown: true, fill: saying ? 1 : 0, scale: 1 };
       case 'karaoke': return { shown: true, fill: index < at.word ? 1 : saying ? Math.min(1, at.since / WORD_SECONDS) : 0, scale: 1 };
-      case 'pop': {
-        const age = (at.word - index) * WORD_SECONDS + at.since;
-        return { shown: begun, fill: 0, scale: begun ? Math.min(1, Math.max(0, age) / POP_SECONDS) : 0 };
-      }
+      case 'pop': return { shown: begun, fill: 0, scale: begun ? popScale((at.word - index) * WORD_SECONDS + at.since) : POP_FROM };
       case 'word_by_word': return { shown: begun, fill: 0, scale: 1 };
       default: return PLAIN_LOOK;
     }
@@ -351,8 +361,8 @@ const PRESETS_ROW: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 2 }
 
 /**
  * A preview of the style: a subtitle of the track (the sample sentence of a track without one) drawn over a frame of the timeline's
- * shape, its words as the animation draws them at a moment of their second word; Play says the words one after another and comes back
- * to that moment once all are said.
+ * shape, its words as the animation draws them at a moment of their second word (`stillMoment`); Play says the words one after another
+ * and comes back to that moment once all are said.
  */
 function CaptionPreview({ style, track, timeline }: { style: CaptionStyle; track: SubtitleTrack; timeline: Timeline }) {
   const labels = useWords().label.studio.subtitles;
@@ -372,7 +382,7 @@ function CaptionPreview({ style, track, timeline }: { style: CaptionStyle; track
     setPlaying(false);
     setTicks(0);
   }, [over]);
-  const moment = playing ? momentAt(elapsed, text.count) : stillMoment(text.count);
+  const moment = playing ? momentAt(elapsed, text.count) : stillMoment(text.count, style.animation);
   const looks = wordLooks(style.animation, text.count, moment);
   const name = playing ? labels.Stop : labels.Play;
   return <figure style={PREVIEW} aria-label={labels.Preview} data-test="caption-preview" data-playing={playing || undefined}>

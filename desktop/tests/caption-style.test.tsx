@@ -19,9 +19,9 @@ import { zhCN } from '../src/messages/zh-CN';
 import type { AiBridge } from '../src/studio/ai/context';
 import type { Cue, Op, SubtitleTrack, Timeline } from '../src/studio/engine';
 import {
-  ANIMATIONS, CAPTION_BOUNDS, CAPTION_PRESETS, CaptionStyleSection, NEW_BOX, NEW_CAPTION_STYLE, NEW_OUTLINE, PRESET_LOOKS, captionStyleOp,
-  momentAt, opacityOf, pixelsOf, presetOf, previewCue, previewText, sameStyle, shareOf, stillMoment, usesHighlight, withOpacity, withPreset,
-  wordLooks, wordsOfRun, writtenStyle, type Moment,
+  ANIMATIONS, ANIMATION_NAMES, CAPTION_BOUNDS, CAPTION_PRESETS, CaptionStyleSection, NEW_BOX, NEW_CAPTION_STYLE, NEW_OUTLINE, PRESET_LOOKS,
+  captionStyleOp, momentAt, opacityOf, pixelsOf, popScale, presetOf, previewCue, previewText, sameStyle, shareOf, stillMoment, usesHighlight,
+  withOpacity, withPreset, wordLooks, wordsOfRun, writtenStyle, type Moment,
 } from '../src/studio/inspector/ai/CaptionStyleSection';
 import { FieldsLocked } from '../src/studio/inspector/fields';
 import type { CaptionAnimation, CaptionStyle, CueWord } from '../src/studio/videoAiModel';
@@ -49,6 +49,8 @@ const slider = (name: string) => row(name).querySelector<HTMLInputElement>('inpu
 const box = (name: string) => row(name).querySelector<HTMLInputElement>('input.inspector-number')!;
 const select = (name: string) => row(name).querySelector<HTMLSelectElement>('select')!;
 const button = (name: string) => one(name) as HTMLButtonElement;
+/** The words that the preview draws, in their order. */
+const previewWords = () => [...document.querySelectorAll<HTMLElement>('[data-test="caption-preview"] [data-word]')];
 
 // --- A track of subtitles on the timeline of the fixture (1920 × 1080), and a style of it.
 
@@ -164,8 +166,12 @@ describe('the style of captions worked out without the page', () => {
     const pieces = (text: string, words?: CueWord[], most?: number) => previewText(text, words, most).pieces.map(piece => [piece.text, piece.word, piece.isWord]);
     expect(pieces('Hello big world', HELLO)).toEqual([['Hello', 0, true], [' ', 0, false], ['big', 1, true], [' ', 1, false], ['world', 2, true]]);
     expect(previewText('Hello big world', HELLO).count).toBe(3);
-    // What stands before the first word goes with it, and a word that runs past the text is cut to it.
+    // What stands before the first word goes with it, a word that runs past the text is cut to it, and what stands after the last goes
+    // with the last where no word was left out.
     expect(pieces('- Hi', [{ from: 2, to: 9, at: 0, length: 5 }])).toEqual([['- ', 0, false], ['Hi', 0, true]]);
+    const two: CueWord[] = [{ from: 0, to: 2, at: 0, length: 5 }, { from: 3, to: 8, at: 5, length: 5 }];
+    expect(pieces('Hi there.', two)).toEqual([['Hi', 0, true], [' ', 0, false], ['there', 1, true], ['.', 1, false]]);
+    expect(pieces('Hi there.', two, 1)).toEqual([['Hi', 0, true]]);
     expect(pieces(' one two ')).toEqual([[' ', 0, false], ['one', 0, true], [' ', 0, false], ['two', 1, true], [' ', 1, false]]);
     expect(pieces('Hello')).toEqual([['Hello', 0, true]]);
     expect(pieces('你好，world')).toEqual([['你', 0, true], ['好', 1, true], ['，world', 2, true]]);
@@ -180,15 +186,19 @@ describe('the style of captions worked out without the page', () => {
   });
 
   it('draws each word as its animation does at a moment: the word being said, those said and those to come', () => {
-    const at = stillMoment(3);
-    expect([at, stillMoment(1), stillMoment(0)]).toEqual([{ word: 1, since: 0.1 }, { word: 0, since: 0.1 }, { word: 0, since: 0.1 }]);
+    const at = stillMoment(3, 'karaoke');
+    expect([at, stillMoment(1, 'none'), stillMoment(0, 'word_by_word'), stillMoment(3, 'pop')]).toEqual([
+      { word: 1, since: 0.2 }, { word: 0, since: 0.2 }, { word: 0, since: 0.2 }, { word: 1, since: 0.05 },
+    ]);
     const looks = (animation: CaptionAnimation, moment: Moment = at) => wordLooks(animation, 3, moment);
     const fills = (animation: CaptionAnimation, moment?: Moment) => looks(animation, moment).map(look => Number(look.fill.toFixed(3)));
     expect(looks('none')).toEqual(Array(3).fill({ shown: true, fill: 0, scale: 1 }));
     expect(fills('word_highlight')).toEqual([0, 1, 0]);
-    expect(fills('karaoke')).toEqual([1, 0.25, 0]);
-    // Pop shows the words said and being said, each scaled in over 0.15 s: a tenth of a second into one, two thirds of it.
-    expect(looks('pop').map(look => [look.shown, Number(look.scale.toFixed(3))])).toEqual([[true, 1], [true, 0.667], [false, 0]]);
+    expect(fills('karaoke')).toEqual([1, 0.5, 0]);
+    // Pop draws the words said and being said, each grown from half its size over 0.15 s, fast and then slowly: a third of the way
+    // (0.05 s) is 1 − (2/3)³ of the growth.
+    expect([0, -1, 0.075, 0.15, 2].map(since => Number(popScale(since).toFixed(4)))).toEqual([0.5, 0.5, 0.9375, 1, 1]);
+    expect(looks('pop', stillMoment(3, 'pop')).map(look => [look.shown, Number(look.scale.toFixed(3))])).toEqual([[true, 1], [true, 0.852], [false, 0.5]]);
     expect(looks('word_by_word').map(look => [look.shown, look.fill, look.scale])).toEqual([[true, 0, 1], [true, 0, 1], [false, 0, 1]]);
     // Once every word is said, Karaoke has filled them all and Word Highlight colours none.
     const after = momentAt(1.3, 3);
@@ -218,8 +228,9 @@ describe('the style of captions worked out without the page', () => {
       expect(subtitlesHintsJa[sentence].endsWith('。'), sentence).toBe(true);
     }
     // Each preset is named as its animation, in every language.
-    expect(CAPTION_PRESETS.map(preset => subtitlesLabelsZh[({ word_highlight: 'Word Highlight', pop: 'Pop', karaoke: 'Karaoke', word_by_word: 'Word by Word' } as const)[preset]]))
-      .toEqual(['逐词高亮', '弹出', '卡拉 OK', '逐词显示']);
+    expect(ANIMATIONS.map(animation => ANIMATION_NAMES[animation])).toEqual(['None', 'Word Highlight', 'Pop', 'Karaoke', 'Word by Word']);
+    expect(CAPTION_PRESETS.map(preset => subtitlesLabelsZh[ANIMATION_NAMES[preset]])).toEqual(['逐词高亮', '弹出', '卡拉 OK', '逐词显示']);
+    expect(CAPTION_PRESETS.map(preset => subtitlesLabelsJa[ANIMATION_NAMES[preset]])).toEqual(['単語ハイライト', 'ポップ', 'カラオケ', '単語ごとに表示']);
   });
 });
 
@@ -235,7 +246,8 @@ describe('the Caption Style of a subtitle track', () => {
     fireEvent.click(one('caption-style-add'));
     expect(onApply).toHaveBeenLastCalledWith([styled(NEW_CAPTION_STYLE)]);
     // What was sent is shown at once, before the copy takes it in: the preview and the fields of the new style.
-    expect([one('caption-style-section').dataset.styled, none('caption-style-add'), none('caption-preview'), box('caption-size').value]).toEqual(['true', true, false, '54.0']);
+    expect([one('caption-style-section').dataset.styled, none('caption-style-add'), none('caption-preview'), box('caption-size').value])
+      .toEqual(['true', true, false, '54.0']);
     cleanup();
     const again = mount(subtitles());
     fireEvent.click(one('caption-preset-karaoke'));
@@ -338,7 +350,8 @@ describe('the Caption Style of a subtitle track', () => {
     expect([document.querySelector('[data-field="caption-highlight"]'), none('caption-words-note')]).toEqual([null, true]);
     expect([...select('caption-animation').options].map(option => option.textContent)).toEqual(['None', 'Word Highlight', 'Pop', 'Karaoke', 'Word by Word']);
     expect(one('caption-timed').textContent).toBe('1 / 2');
-    expect(one('caption-burn-note').textContent).toBe('The style is drawn in the viewer and burned into an export. Subtitle files written beside it carry the text alone.');
+    expect(one('caption-burn-note').textContent)
+      .toBe('The style is drawn in the viewer and burned into an export. Subtitle files written beside it carry the text alone.');
     cleanup();
     mount(subtitles({ caption_style: STYLED, cues }));
     expect(row('caption-highlight').querySelector('input[type="color"]')).not.toBeNull();
@@ -363,8 +376,8 @@ describe('the Caption Style of a subtitle track', () => {
   it('draws its preview at a moment of the second word, and plays it word by word before coming back to that moment', () => {
     vi.useFakeTimers();
     mount(subtitles({ caption_style: STYLED, cues: [cue('q1', 0, 'Hello big world', HELLO)] }));
-    const words = () => [...document.querySelectorAll<HTMLElement>('[data-test="caption-preview"] [data-word]')].map(word => [word.textContent, word.dataset.fill]);
-    expect(words()).toEqual([['Hello', '1.00'], ['big', '0.25'], ['world', '0.00']]);
+    const words = () => previewWords().map(word => [word.textContent, word.dataset.fill]);
+    expect(words()).toEqual([['Hello', '1.00'], ['big', '0.50'], ['world', '0.00']]);
     expect(one('caption-preview-block').style.textAlign).toBe('center');
     expect([one('caption-preview').dataset.playing, button('caption-preview-play').getAttribute('aria-label')]).toEqual([undefined, 'Play']);
     fireEvent.click(one('caption-preview-play'));
@@ -373,12 +386,12 @@ describe('the Caption Style of a subtitle track', () => {
     expect(words()).toEqual([['Hello', '1.00'], ['big', '1.00'], ['world', '0.25']]);
     // Three words of 0.4 s and the last frame held for 0.6 s: by 1.9 s it has stopped, at the moment it shows still.
     act(() => { vi.advanceTimersByTime(1000); });
-    expect([one('caption-preview').dataset.playing, words()[1][1]]).toEqual([undefined, '0.25']);
+    expect([one('caption-preview').dataset.playing, words()[1][1]]).toEqual([undefined, '0.50']);
   });
 
   it('shows the sample sentence on a track without subtitles, and hides the words to come where they are shown as they come', () => {
     mount(subtitles({ caption_style: { ...STYLED, animation: 'word_by_word' } }));
-    const shown = [...document.querySelectorAll<HTMLElement>('[data-test="caption-preview"] [data-word]')].map(word => [word.textContent, word.dataset.shown]);
+    const shown = previewWords().map(word => [word.textContent, word.dataset.shown]);
     expect(shown.map(([text]) => text).join(' ')).toBe('Every word lights up as it is said');
     expect(shown.map(([, on]) => on)).toEqual(['true', 'true', 'false', 'false', 'false', 'false', 'false', 'false']);
   });

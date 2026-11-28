@@ -17,7 +17,7 @@
 //!   the three things that User mode caches of itself (transitions, composites, Fusion effects).
 //!
 //! A mark decides no pixel but in one case ([`held`], RC16). A clip of Optical Flow, of camera
-//! raw or of UltraNR that has no composition, and that its stabilizer does not move, has no
+//! raw or of `UltraNR` that has no composition, and that its stabilizer does not move, has no
 //! picture of its source drawn by itself for the cache to keep: where its mark asks for it to
 //! be cached (On, or Auto in Smart mode) and the mode is not Off, it is drawn through an
 //! intermediate picture of its source, in preview and export alike, whether a picture of it is
@@ -210,7 +210,7 @@ impl CacheSettings {
 /// User mode it is On (Auto caches heavy clips in Smart mode only); the clip has no composition
 /// and its stabilizer does not move it; and either its retime process is Optical Flow, or its
 /// media is camera raw by what the project holds of it alone ([`is_camera_raw`]), never by the
-/// plugins installed, or it has UltraNR in force ([`crate::grade::ai::source_nr`]).
+/// plugins installed, or it has `UltraNR` in force ([`crate::grade::ai::source_nr`]).
 ///
 /// So the route is one function of the model, which `resolve` draws by and the keys of the
 /// render cache have in them, the same in every engine, and never whether a picture of the clip

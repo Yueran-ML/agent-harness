@@ -3,7 +3,7 @@
 //! a track of sound, the words of a subtitle and the settings of a Smooth Cut. Each is written
 //! only where it is there, so that a project without them is written to the byte as before; each
 //! is read back as it was written; each is refused where it does not belong; and a clip of
-//! UltraNR is routed by the render cache as a clip of Optical Flow is.
+//! `UltraNR` is routed by the render cache as a clip of Optical Flow is.
 //!
 //! Guessed bounds of this file (none was run before it was written):
 //!
@@ -576,7 +576,7 @@ fn graded(motion: Option<Value>, enabled: bool) -> Grade {
     .unwrap()
 }
 
-/// UltraNR as it is written: the Spatial NR of Motion Effects in its Ultra mode.
+/// `UltraNR` as it is written: the Spatial NR of Motion Effects in its Ultra mode.
 fn ultra_nr() -> Value {
     json!({ "spatial": { "mode": "ultra", "luma": 30.0, "chroma": 30.0 } })
 }

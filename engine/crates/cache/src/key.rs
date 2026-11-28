@@ -38,7 +38,7 @@
 //!
 //! Two things that the models of the Neural Engine do to the source of a clip are in the
 //! digest of its source side beside that bit, since nothing written of the source side holds
-//! them: UltraNR, which is set on its grade (taken out of that digest) and done to the source
+//! them: `UltraNR`, which is set on its grade (taken out of that digest) and done to the source
 //! before it ([`columbina_model::grade::ai::source_nr`]); and the Super Scale in force for its
 //! media, whose factor in Auto mode follows the other timelines of the project
 //! ([`columbina_model::super_scale::in_force_all`], made once for the keys of a timeline). What
@@ -69,9 +69,9 @@ use sha2::{Digest as _, Sha256};
 /// every key changes with it, and the entries of the old ones are deleted as room is wanted.
 /// 2: clips of Optical Flow and of camera raw drawn through an intermediate picture (RC16), and
 /// the RAW settings in force in the keys of the clips of camera raw.
-/// 3: the features of the Neural Engine: UltraNR and the Super Scale in force in the keys of
+/// 3: the features of the Neural Engine: `UltraNR` and the Super Scale in force in the keys of
 /// the clips, the frame interpolation and the Super Scale of the output of the project in the
-/// settings of every key, clips of UltraNR drawn through an intermediate picture, the Smooth
+/// settings of every key, clips of `UltraNR` drawn through an intermediate picture, the Smooth
 /// Cut, and the objects left empty by what is taken away taken away too.
 pub const CACHE_VERSION: u32 = 3;
 

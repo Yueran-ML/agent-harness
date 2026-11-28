@@ -931,7 +931,7 @@ fn a_smooth_cut_and_its_settings_change_the_span_about_its_cut_as_a_transition_o
 }
 
 /// The grade of a clip whose one corrector, `n1`, is fed by the source and gives the output, as
-/// it is written: with UltraNR of the thresholds `luma` and `chroma` in it where they are some.
+/// it is written: with `UltraNR` of the thresholds `luma` and `chroma` in it where they are some.
 fn graded(nr: Option<(f64, f64)>) -> Value {
     let mut node = serde_json::to_value(columbina_model::Node::corrector("n1")).unwrap();
     if let Some((luma, chroma)) = nr {

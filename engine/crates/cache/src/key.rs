@@ -12,13 +12,15 @@
 //! A key is made from the project **as it is written**: a clip, its media, its group and a
 //! transition are serialized as the project file has them, the fields that do not decide the
 //! pixels are taken away by name ([`CLIP_NEVER`], [`CLIP_AFTER_SOURCE`], [`MEDIA_NEVER`],
-//! [`GROUP_NEVER`], [`TRANSITION_NEVER`]), and what is left is hashed in one canonical form. So a
-//! field that the model gains is in the keys from the day it is written, and has to be taken
-//! out by name, with a reason, if it does not decide pixels: the mistake that is left to make
-//! is a cache that is asked for less often than it could be, never a stale picture. The
-//! timeline, its tracks and the project, which are too large to be written for a key, are
-//! taken apart field by field with no `..`, so that a new field of theirs does not compile
-//! here until it is given its place.
+//! [`GROUP_NEVER`], [`TRANSITION_NEVER`]), and what is left is hashed in one canonical form. An
+//! object that is left empty by what is taken away is taken away too, as the file writes no
+//! empty object of what it leaves out: media whose `ai` holds only its transcript is hashed as
+//! media with no `ai`. So a field that the model gains is in the keys from the day it is
+//! written, and has to be taken out by name, with a reason, if it does not decide pixels: the
+//! mistake that is left to make is a cache that is asked for less often than it could be, never
+//! a stale picture. The timeline, its tracks and the project, which are too large to be written
+//! for a key, are taken apart field by field with no `..`, so that a new field of theirs does
+//! not compile here until it is given its place.
 //!
 //! Where a clip lies on its timeline is not in a key, nor is any id but that of media, any
 //! name, any marker, or anything of the sound: a clip that is moved keeps its entries, and so
@@ -34,6 +36,15 @@
 //! change of the mode or of a mark that turns that route on or off changes the keys of the
 //! clip, and an entry of one route is never taken for the other.
 //!
+//! Two things that the models of the Neural Engine do to the source of a clip are in the
+//! digest of its source side beside that bit, since nothing written of the source side holds
+//! them: `UltraNR`, which is set on its grade (taken out of that digest) and done to the source
+//! before it ([`columbina_model::grade::ai::source_nr`]); and the Super Scale in force for its
+//! media, whose factor in Auto mode follows the other timelines of the project
+//! ([`columbina_model::super_scale::in_force_all`], made once for the keys of a timeline). What
+//! the models made is not in the project, and a frame drawn without it is never cached, so no
+//! key has it.
+//!
 //! What a key cannot see: the fonts of the system (a title is drawn with the font of that name
 //! that is installed), a file changed in its middle with its length, its time and its ends
 //! kept (as for proxies), and code that changes pixels without [`CACHE_VERSION`] raised.
@@ -41,11 +52,13 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
+use columbina_model::ai::ProjectAi;
 use columbina_model::grade::Group;
 use columbina_model::project::{
     Clip, Id, Media, Project, Source, Timeline, Track, TrackKind, Transition,
 };
 use columbina_model::render_cache::{self, CacheSettings};
+use columbina_model::super_scale::SuperScale;
 use columbina_model::Shared;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -56,11 +69,17 @@ use sha2::{Digest as _, Sha256};
 /// every key changes with it, and the entries of the old ones are deleted as room is wanted.
 /// 2: clips of Optical Flow and of camera raw drawn through an intermediate picture (RC16), and
 /// the RAW settings in force in the keys of the clips of camera raw.
-pub const CACHE_VERSION: u32 = 2;
+/// 3: the features of the Neural Engine: `UltraNR` and the Super Scale in force in the keys of
+/// the clips, the frame interpolation and the Super Scale of the output of the project in the
+/// settings of every key, clips of `UltraNR` drawn through an intermediate picture, the Smooth
+/// Cut, and the objects left empty by what is taken away taken away too.
+pub const CACHE_VERSION: u32 = 3;
 
 /// The fields of a clip, as it is written, that decide no pixel: what it is known by and
 /// called, where it lies on its timeline, what it is linked to, whether it is on (a clip that
-/// is off is not drawn at all: [`Keys::span_frame`] leaves it out), its markers, and its sound.
+/// is off is not drawn at all: [`Keys::span_frame`] leaves it out), its markers, and its sound,
+/// its sound by models among it. Its motion estimation (`ai.motion`) decides the pictures
+/// between two of its source, and stays.
 pub const CLIP_NEVER: &[&str] = &[
     "id",
     // The marks of the render cache say whether a picture is cached, not what it is, but for
@@ -82,6 +101,9 @@ pub const CLIP_NEVER: &[&str] = &[
     "pitch_correction",
     "pitch",
     "channels",
+    // Voice Isolation, the Dialogue Leveler, the Dialogue Separator and the Music Remixer of
+    // the clip: of its sound.
+    "ai.sound",
 ];
 
 /// The fields of a clip that decide pixels only after the picture that its own cache keeps:
@@ -109,7 +131,10 @@ pub const CLIP_AFTER_SOURCE: &[&str] = &[
 /// source; the source that reads the file is whichever claims it when it is read, and what
 /// that source develops comes in through [`Beside::raw`] and the version of the engine; that it
 /// makes a clip of the media one of camera raw, which may be drawn through an intermediate
-/// picture of its source, is in the one bit of RC16 that the digest of the clip has).
+/// picture of its source, is in the one bit of RC16 that the digest of the clip has), and what
+/// the features of the Neural Engine found in it or made of it (its transcript, its people, the
+/// class of its sound, its beats, and the file that Super Scale made of it). Its own Super
+/// Scale (`ai.super_scale`) decides its pictures, and stays.
 pub const MEDIA_NEVER: &[&str] = &[
     "id",
     "path",
@@ -125,6 +150,17 @@ pub const MEDIA_NEVER: &[&str] = &[
     "facts.timecode",
     "facts.reel",
     "facts.time_reference",
+    // What was said in it, and by whom: words, not pixels.
+    "ai.transcript",
+    // Who is seen in it: names for bins and searches, not pixels.
+    "ai.people",
+    // The class of its sound: of its sound.
+    "ai.sound",
+    // Its beats: times to snap to, of its sound.
+    "ai.beats",
+    // Where the file that Super Scale made of it is, as `proxy` is: the Super Scale that it
+    // is made by is `ai.super_scale`, or that of the output, which the digest of a clip has.
+    "ai.scaled",
 ];
 
 /// The fields of a group that decide no pixel: its id and its name. Its two grades do.
@@ -314,14 +350,22 @@ fn written<T: Serialize>(thing: &T) -> Value {
 }
 
 /// `value` without the field at `path`, whose parts are parted by full stops: `facts.audio` is
-/// the field `audio` of the field `facts`. A path that leads nowhere takes nothing away.
+/// the field `audio` of the field `facts`. A path that leads nowhere takes nothing away. An
+/// object on the way that is left empty is taken away too, up the path: the project writes no
+/// empty object of what it leaves out (media whose `ai` would be `{}` is written with no `ai`),
+/// so what is hashed of a thing that held only what is taken away is what is hashed of one that
+/// never held it.
 fn take(value: &mut Value, path: &str) {
     let Value::Object(fields) = value else {
         return;
     };
     if let Some((first, rest)) = path.split_once('.') {
-        if let Some(inner) = fields.get_mut(first) {
-            take(inner, rest);
+        let Some(inner) = fields.get_mut(first) else {
+            return;
+        };
+        take(inner, rest);
+        if inner.as_object().is_some_and(Map::is_empty) {
+            fields.remove(first);
         }
     } else {
         fields.remove(path);
@@ -521,6 +565,10 @@ impl Keys {
             // for one bit of each clip: whether, by the mode and its mark, it is drawn through
             // an intermediate picture (RC16), which its digest has ([`digest_of`]).
             cache,
+            // Its frame interpolation and the Super Scale of its output come in with the
+            // settings ([`settings_of`]), and the Super Scale in force for each media with the
+            // digests of its clips; the rest of it draws no pixel.
+            ai: _,
         } = project;
         let settings = settings_of(project, timeline, engine, outside);
         memo.begin(settings);
@@ -531,6 +579,7 @@ impl Keys {
             groups: groups.iter().map(|g| (g.id.as_str(), g)).collect(),
             timelines,
             outside,
+            scales: columbina_model::super_scale::in_force_all(project),
         };
         let mut inside = Inside::new();
         let mut rows = vec![];
@@ -549,6 +598,10 @@ impl Keys {
                 language: _,
                 cues: _,
                 audio: _,
+                // Subtitles, styled or not, are drawn after the picture that a span keeps.
+                caption_style: _,
+                // Of its sound.
+                category: _,
             } = &**track;
             if *kind != TrackKind::Video || !*enabled {
                 continue;
@@ -589,7 +642,8 @@ impl Keys {
     }
 
     /// The digest of everything that every key of the timeline has in it: the engine, the size
-    /// and the rate of the timeline, the colour settings of the project, the LUT files.
+    /// and the rate of the timeline, the colour settings of the project, its frame interpolation
+    /// and the Super Scale of its output, the LUT files.
     #[must_use]
     pub const fn settings(&self) -> Key {
         self.settings
@@ -708,7 +762,8 @@ pub struct Memo {
 /// shares them, so that a clip that no edit touched is found as it was by its pointer, without
 /// comparing the whole of it (see [`columbina_model::shared`]). Whether it was drawn through an
 /// intermediate picture is held too: that changes with the mode of the cache of the project,
-/// which neither the clip nor its media holds.
+/// which neither the clip nor its media holds. So is the Super Scale in force for its media,
+/// which the other timelines change in Auto mode.
 #[derive(Debug)]
 struct Remembered {
     clip: Shared<Clip>,
@@ -716,6 +771,7 @@ struct Remembered {
     group: Option<Group>,
     beside: Beside,
     held: bool,
+    scale: Option<SuperScale>,
     digest: ClipDigest,
 }
 
@@ -762,6 +818,7 @@ impl Memo {
             .copied();
         let beside = with.outside.beside(&clip.id);
         let held = media.is_some_and(|media| render_cache::held_with(with.cache, clip, media));
+        let scale = with.scale_of(clip);
         let nested = matches!(clip.source, Source::Nested { .. });
         self.met.insert(clip.id.clone());
         if let Some(known) = self.clips.get(&clip.id).filter(|known| {
@@ -771,6 +828,7 @@ impl Memo {
                 && known.group.as_ref() == group
                 && known.beside == beside
                 && known.held == held
+                && known.scale.as_ref() == scale
         }) {
             return known.digest;
         }
@@ -785,6 +843,7 @@ impl Memo {
                     group: group.cloned(),
                     beside,
                     held,
+                    scale: scale.cloned(),
                     digest,
                 },
             );
@@ -828,6 +887,24 @@ fn settings_of(project: &Project, timeline: &Timeline, engine: Engine, outside: 
     // The whole of the colour settings, the output among them: which of them the input of a
     // source reads is not asked here, so a change of the output makes the keys anew too.
     hashed.value(&written(&project.color));
+    // Every field of what the project holds of the features of the Neural Engine, by name. How
+    // a clip that sets none estimates motion, and the Super Scale of the output, are hashed as
+    // they are written, as the colour settings are, whichever clips they decide; the rest is
+    // of words, people, bins and sound, and draws no pixel.
+    let ProjectAi {
+        speakers: _,
+        voices: _,
+        people: _,
+        faces: _,
+        smart_bins: _,
+        subtitles: _,
+        speaker_detection: _,
+        auto_bins: _,
+        frame_interpolation,
+        output_super_scale,
+    } = &project.ai;
+    hashed.value(&written(frame_interpolation));
+    hashed.value(&written(output_super_scale));
     hashed.whole(outside.luts.len() as u64);
     for (path, digest) in &outside.luts {
         hashed.text(path);
@@ -838,7 +915,8 @@ fn settings_of(project: &Project, timeline: &Timeline, engine: Engine, outside: 
 
 /// What the digests of the clips of a project are made with: the digest of the settings of
 /// the timeline whose keys are made, the settings of the render cache of the project, the media
-/// and the groups of the project by their ids, its timelines, and what is outside it.
+/// and the groups of the project by their ids, its timelines, what is outside it, and the Super
+/// Scale in force for each media that has one, by its id, found once for them all.
 struct With<'a> {
     settings: Key,
     cache: CacheSettings,
@@ -846,6 +924,15 @@ struct With<'a> {
     groups: HashMap<&'a str, &'a Group>,
     timelines: &'a [Shared<Timeline>],
     outside: &'a Outside,
+    scales: BTreeMap<Id, SuperScale>,
+}
+
+impl With<'_> {
+    /// The Super Scale in force for the media that `clip` is cut from; none for a clip of no
+    /// media, and for media that has none.
+    fn scale_of(&self, clip: &Clip) -> Option<&SuperScale> {
+        clip.media().and_then(|id| self.scales.get(id))
+    }
 }
 
 /// How many timelines deep a clip that is cut from a track of another timeline is followed
@@ -948,6 +1035,8 @@ fn digest_of<'a>(with: &With<'a>, clip: &Clip, inside: &mut Inside<'a>, depth: u
         groups,
         timelines: _,
         outside,
+        // Read below for the media of the clip ([`With::scale_of`]).
+        scales: _,
     } = with;
     let mut source = without(written(clip), CLIP_NEVER);
     let mut after = Map::new();
@@ -996,6 +1085,23 @@ fn digest_of<'a>(with: &With<'a>, clip: &Clip, inside: &mut Inside<'a>, depth: u
     // Whether it is drawn through an intermediate picture of its source (RC16): of what its
     // marks and the settings of the render cache say, the one bit that decides its pixels.
     hashed.byte(if held { b'h' } else { b'0' });
+    // UltraNR, as it is written: it is set on the grade, which is not in this digest, and done
+    // to the source before everything else of the clip.
+    if let Some(nr) = columbina_model::grade::ai::source_nr(clip) {
+        hashed.byte(b'n');
+        hashed.value(&written(nr));
+    } else {
+        hashed.byte(b'0');
+    }
+    // The Super Scale in force for its media, as it is written: its own, or that of the
+    // output, whose factor in Auto mode follows the other timelines, which nothing written of
+    // the media holds.
+    if let Some(scale) = with.scale_of(clip) {
+        hashed.byte(b's');
+        hashed.value(&written(scale));
+    } else {
+        hashed.byte(b'0');
+    }
     // The tier of the source, its RAW settings, the size that it is drawn at.
     let Beside { tier, raw, drawn } = outside.beside(&clip.id);
     hashed.whole(u64::from(tier));

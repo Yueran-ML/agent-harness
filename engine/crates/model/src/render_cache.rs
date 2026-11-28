@@ -16,17 +16,17 @@
 //!   written in (lossless, as drawn to the bit; or lossy, in 10 bits, for the player only), and
 //!   the three things that User mode caches of itself (transitions, composites, Fusion effects).
 //!
-//! A mark decides no pixel but in one case ([`held`], RC16). A clip of Optical Flow or of camera
-//! raw that has no composition, and that its stabilizer does not move, has no picture of its
-//! source drawn by itself for the cache to keep: where its mark asks for it to be cached (On, or
-//! Auto in Smart mode) and the mode is not Off, it is drawn through an intermediate picture of
-//! its source, in preview and export alike, whether a picture of it is in the cache or not, and
-//! the key of each of its frames says so. That picture is a little apart from the clip drawn
-//! directly (studio6 plan §9 Q35 accepted it). Every other clip draws the same whether it is
-//! cached or not, and no key of the cache has its marks in it. They are kept in the project,
-//! and set by operations that are undone as any other, so that they go with a clip when it is
-//! cut, copied or moved, and the entries that they asked for are asked for again when the
-//! project is opened again.
+//! A mark decides no pixel but in one case ([`held`], RC16). A clip of Optical Flow, of camera
+//! raw or of `UltraNR` that has no composition, and that its stabilizer does not move, has no
+//! picture of its source drawn by itself for the cache to keep: where its mark asks for it to
+//! be cached (On, or Auto in Smart mode) and the mode is not Off, it is drawn through an
+//! intermediate picture of its source, in preview and export alike, whether a picture of it is
+//! in the cache or not, and the key of each of its frames says so. That picture is a little
+//! apart from the clip drawn directly (studio6 plan §9 Q35 accepted it). Every other clip draws
+//! the same whether it is cached or not, and no key of the cache has its marks in it. They are
+//! kept in the project, and set by operations that are undone as any other, so that they go
+//! with a clip when it is cut, copied or moved, and the entries that they asked for are asked
+//! for again when the project is opened again.
 //!
 //! Nothing is written where it is as it was before them: a clip that is not marked, and a
 //! project whose settings are the defaults, are written as they were, to the byte. What the
@@ -210,7 +210,7 @@ impl CacheSettings {
 /// User mode it is On (Auto caches heavy clips in Smart mode only); the clip has no composition
 /// and its stabilizer does not move it; and either its retime process is Optical Flow, or its
 /// media is camera raw by what the project holds of it alone ([`is_camera_raw`]), never by the
-/// plugins installed.
+/// plugins installed, or it has `UltraNR` in force ([`crate::grade::ai::source_nr`]).
 ///
 /// So the route is one function of the model, which `resolve` draws by and the keys of the
 /// render cache have in them, the same in every engine, and never whether a picture of the clip
@@ -239,7 +239,11 @@ pub fn held_with(settings: CacheSettings, clip: &Clip, media: &Media) -> bool {
         .stabilize
         .as_ref()
         .is_none_or(|stabilize| stabilize.analysis.is_none());
-    let heavy = clip.retime_process == RetimeProcess::OpticalFlow || is_camera_raw(media);
+    // UltraNR denoises the source before everything else of the clip, and is costly to mix:
+    // Smart mode keeps what the clip gives of it, as it keeps a clip of Optical Flow.
+    let heavy = clip.retime_process == RetimeProcess::OpticalFlow
+        || is_camera_raw(media)
+        || crate::grade::ai::source_nr(clip).is_some();
     asked && clip.fusion.is_none() && unmoved && heavy && clip.media() == Some(&media.id)
 }
 

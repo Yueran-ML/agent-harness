@@ -759,6 +759,7 @@ mod tests {
             start: 10,
             length: 5,
             text: "Hidden, and burned in".into(),
+            words: Vec::new(),
         }];
         project.timelines[0].tracks.push(track.into());
         let timeline = &project.timelines[0];

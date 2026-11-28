@@ -496,6 +496,7 @@ pub fn large(spec: &Spec, seed: u64) -> Project {
         albums,
         raw: std::collections::BTreeMap::new(),
         cache: crate::render_cache::CacheSettings::default(),
+        ai: crate::ai::ProjectAi::default(),
     };
     if let Err(invalid) = project.validate() {
         panic!("the large project of seed {seed} is not valid: {invalid}");
@@ -695,6 +696,7 @@ fn media(id: Id, path: String, name: String, bin: Option<Id>, parts: (Identity, 
         slate: crate::Slate::default(),
         raw: None,
         read_by: None,
+        ai: crate::ai::MediaAi::default(),
     }
 }
 
@@ -1139,6 +1141,7 @@ fn subtitles(spec: &Spec, numbers: &mut Numbers, ids: &mut Ids) -> Track {
             start,
             length: length.min(96),
             text: words(numbers, 4),
+            words: Vec::new(),
         });
     }
     track
@@ -1256,6 +1259,7 @@ fn transitions_on(
             ),
             fade_in_level_db: CrossfadeLevel::Zero,
             fade_out_level_db: CrossfadeLevel::Zero,
+            smooth: None,
         });
     }
 }

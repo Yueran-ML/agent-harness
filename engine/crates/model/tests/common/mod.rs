@@ -745,6 +745,7 @@ fn add_transition_of(
             align: [Alignment::Center, Alignment::Start, Alignment::End][spec.b % 3],
             fade_in_level_db: LEVELS[spec.c % 3],
             fade_out_level_db: LEVELS[spec.d % 3],
+            smooth: None,
         },
     }
 }
@@ -819,6 +820,7 @@ fn add_cue_of(project: &Project, spec: &Spec) -> Op {
             } else {
                 "字幕".into()
             },
+            words: Vec::new(),
         },
     }
 }
@@ -1089,6 +1091,7 @@ pub fn tidy() -> Project {
         start: 0,
         length: 50,
         text: "你好".into(),
+        words: Vec::new(),
     }];
     let c5 = Clip::of_media(
         "",
@@ -1131,6 +1134,7 @@ pub fn tidy() -> Project {
                 align: Alignment::Center,
                 fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
                 fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                smooth: None,
             },
         },
     ];

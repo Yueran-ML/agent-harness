@@ -150,6 +150,7 @@ fn two_tones_crossfade_sample_by_sample_at_equal_power() {
         align: Alignment::Center,
         fade_in_level_db: CrossfadeLevel::Plus3,
         fade_out_level_db: CrossfadeLevel::Plus3,
+        smooth: None,
     });
     timeline.tracks = columbina_model::shared::shared(vec![track]);
     let tone = |id: &str, sample: i64| {
@@ -1142,6 +1143,7 @@ fn the_output_of_the_whole_graph_does_not_depend_on_its_blocks() {
         align: Alignment::Center,
         fade_in_level_db: CrossfadeLevel::Zero,
         fade_out_level_db: CrossfadeLevel::Minus3,
+        smooth: None,
     });
     timeline.tracks[0].audio.strip.sends.push(Send {
         bus: "B2".into(),

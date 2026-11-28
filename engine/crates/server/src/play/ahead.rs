@@ -563,8 +563,11 @@ mod tests {
                         align: Alignment::Center,
                         fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
                         fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                        smooth: None,
                     }],
                     audio: columbina_model::TrackAudio::default(),
+                    caption_style: None,
+                    category: None,
                 }]),
                 grade: columbina_model::Grade::default(),
                 buses: columbina_model::audio::first_buses(),
@@ -581,6 +584,7 @@ mod tests {
             albums: Vec::new(),
             raw: std::collections::BTreeMap::new(),
             cache: columbina_model::render_cache::CacheSettings::default(),
+            ai: columbina_model::ai::ProjectAi::default(),
         }))
     }
 
@@ -1037,6 +1041,7 @@ mod tests {
                     align: [Alignment::Center, Alignment::Start, Alignment::End][k / 2 % 3],
                     fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
                     fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                    smooth: None,
                 });
             }
             start += length;

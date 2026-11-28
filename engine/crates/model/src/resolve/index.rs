@@ -622,6 +622,7 @@ mod tests {
                 align: Alignment::Center,
                 fade_in_level_db: CrossfadeLevel::Zero,
                 fade_out_level_db: CrossfadeLevel::Zero,
+                smooth: None,
             })
             .collect();
         let mut s1 = Track::new("S1", TrackKind::Subtitle);
@@ -633,6 +634,7 @@ mod tests {
                 start,
                 length,
                 text: "字幕".into(),
+                words: Vec::new(),
             })
             .collect();
         project.timelines[0].tracks = crate::shared::shared(vec![v1, s1]);

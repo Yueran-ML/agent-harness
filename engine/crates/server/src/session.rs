@@ -4197,5 +4197,6 @@ pub(crate) fn read_as(
         slate: columbina_model::Slate::default(),
         raw: None,
         read_by,
+        ai: columbina_model::ai::MediaAi::default(),
     })
 }

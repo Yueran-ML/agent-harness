@@ -985,6 +985,7 @@ fn a_new_crossfade_is_on_straight_lines_and_one_of_3_db_at_equal_power() {
         align: columbina_model::Alignment::Center,
         fade_in_level_db: CrossfadeLevel::default(),
         fade_out_level_db: CrossfadeLevel::default(),
+        smooth: None,
     }];
     project.next_id = 10;
     project.validate().unwrap();

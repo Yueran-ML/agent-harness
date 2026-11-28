@@ -42,6 +42,7 @@ fn sequence(folder: &Path, count: u64) -> Media {
         slate: Slate::default(),
         raw: None,
         read_by: Some(columbina_media::cinema_dng::ID.into()),
+        ai: columbina_model::ai::MediaAi::default(),
     }
 }
 

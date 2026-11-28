@@ -73,6 +73,7 @@ fn film() -> Project {
             start: i64::try_from(at).unwrap() * 100,
             length: 50,
             text: format!("Hello there {at}"),
+            words: Vec::new(),
         })
         .collect();
     film.timelines[0].tracks = shared(vec![

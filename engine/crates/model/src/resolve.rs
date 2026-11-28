@@ -370,7 +370,8 @@ fn across(
     let colour = match transition.kind {
         TransitionKind::DipBlack => Rgba([0, 0, 0, 255]),
         TransitionKind::DipWhite => Rgba([255, 255, 255, 255]),
-        TransitionKind::Dissolve | TransitionKind::Crossfade => {
+        // A Smooth Cut is drawn as a dissolve where no morph of its two pictures is drawn.
+        TransitionKind::Dissolve | TransitionKind::Crossfade | TransitionKind::SmoothCut => {
             layers.extend(layer(t, project, track, left, frame, (1.0, depth)));
             layers.extend(layer(t, project, track, right, frame, (through, depth)));
             return;
@@ -1506,6 +1507,7 @@ mod tests {
             align: Alignment::Center,
             fade_in_level_db: level,
             fade_out_level_db: level,
+            smooth: None,
         }
     }
 
@@ -1545,6 +1547,7 @@ mod tests {
             start: 10,
             length: 10,
             text: "你好".into(),
+            words: Vec::new(),
         }];
         let mut s2 = s1.clone();
         s2.id = "S2".into();
@@ -2633,6 +2636,7 @@ mod tests {
                             .one(&[CrossfadeLevel::Zero, CrossfadeLevel::Plus3]),
                         fade_out_level_db: numbers
                             .one(&[CrossfadeLevel::Zero, CrossfadeLevel::Plus3]),
+                        smooth: None,
                     });
                 }
                 start += length;

@@ -861,7 +861,12 @@ fn transition_of(transition: &ModelTransition) -> Result<Transition, FromModelEr
     Ok(Transition {
         id: transition.id.clone(),
         kind: match transition.kind {
-            ModelTransitionKind::Dissolve => TransitionKind::Dissolve,
+            // Other editors know no Smooth Cut: it goes to them as the dissolve that it is
+            // drawn as where it morphs nothing, and comes back whole where the file keeps its
+            // native value.
+            ModelTransitionKind::Dissolve | ModelTransitionKind::SmoothCut => {
+                TransitionKind::Dissolve
+            }
             ModelTransitionKind::DipBlack => TransitionKind::DipToBlack,
             ModelTransitionKind::DipWhite => TransitionKind::DipToWhite,
             ModelTransitionKind::Crossfade => TransitionKind::Crossfade,
@@ -1080,12 +1085,14 @@ pub(crate) mod tests {
                 start: 12,
                 length: 30,
                 text: "Good evening.".into(),
+                words: Vec::new(),
             },
             Cue {
                 id: "q2".into(),
                 start: 42,
                 length: 20,
                 text: "Thank you\nfor coming.".into(),
+                words: Vec::new(),
             },
         ];
         project_with(vec![video, audio, subtitles])

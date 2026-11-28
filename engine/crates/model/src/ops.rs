@@ -5413,6 +5413,7 @@ fn check_track_in(
         return wrong("cue");
     }
     check_language(kind, &track.language)?;
+    track.check_ai()?;
     if !clips_checked {
         for clip in &track.clips {
             check_clip_in(media, rate, kind, clip)?;
@@ -5612,6 +5613,7 @@ fn check_clip_in(
     fusion::check_of(kind, clip)?;
     stabilizing::check_of(kind, clip)?;
     marking::check_of(clip)?;
+    crate::ai::check_clip(&clip.ai, kind == TrackKind::Video)?;
     match &clip.group {
         Some(group) if !project.groups.iter().any(|k| k.id == *group) => {
             Err(missing("group", group))
@@ -5830,6 +5832,7 @@ fn check_transitions_in(found: MediaById<'_>, rate: Rate, track: &Track) -> Resu
                 kind: track.kind,
             });
         }
+        transition.check_smooth()?;
         let level = audio::CrossfadeLevel::Zero;
         if transition.kind != TransitionKind::Crossfade
             && (transition.fade_in_level_db, transition.fade_out_level_db) != (level, level)
@@ -5899,6 +5902,7 @@ fn kind_name(kind: TransitionKind) -> &'static str {
         TransitionKind::DipBlack => "dip_black",
         TransitionKind::DipWhite => "dip_white",
         TransitionKind::Crossfade => "crossfade",
+        TransitionKind::SmoothCut => "smooth_cut",
     }
 }
 
@@ -5933,7 +5937,7 @@ fn check_cue(cue: &Cue) -> Result<(), OpError> {
     if cue.text.is_empty() || cue.text.chars().count() > LONGEST_TEXT {
         return Err(range("text"));
     }
-    Ok(())
+    crate::captions::check_words(&cue.words, &cue.text, cue.length)
 }
 
 /// Check that a clip covers no frame that one of `clips`, other than itself, covers.
@@ -6023,6 +6027,7 @@ fn check_media(project: &Project, media: &Media) -> Result<(), OpError> {
     if read_by.is_some_and(|source| !crate::raw::valid_id(source)) {
         return Err(range("read_by"));
     }
+    crate::ai::check_media(&media.ai, media, &project.ai)?;
     crate::color_management::check_override(media)
 }
 
@@ -6437,6 +6442,7 @@ impl Project {
             return Err(wrong("project", "")(OpError::TooLarge { what: "next_id" }));
         }
         self.color.check().map_err(wrong("project", ""))?;
+        crate::ai::check_project(&self.ai).map_err(wrong("project", ""))?;
         let mut bin_ids = HashSet::new();
         for bin in &self.bins {
             named("bin", &bin.id, &mut bin_ids)?;

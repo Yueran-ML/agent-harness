@@ -79,6 +79,7 @@ fn spanned() -> Project {
         start: 0,
         length: 40,
         text: "Hi".into(),
+        words: Vec::new(),
     }];
     timeline.tracks.push(subtitles.into());
     project

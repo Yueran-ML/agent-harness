@@ -86,6 +86,7 @@ fn media() -> Vec<Media> {
         slate: columbina_model::Slate::default(),
         raw: None,
         read_by: None,
+        ai: columbina_model::ai::MediaAi::default(),
     };
     vec![
         make("m1", 20 * 15360, 15360, true, true),
@@ -390,6 +391,7 @@ pub fn project_of(recipe: &Recipe) -> Project {
             align: [Alignment::Center, Alignment::Start, Alignment::End][usize::from(align)],
             fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
             fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+            smooth: None,
         };
         // A fade at the cut is taken off first, as an editor would.
         for (id, edge) in [(&transition.left, 1), (&transition.right, 0)] {
@@ -426,6 +428,7 @@ pub fn project_of(recipe: &Recipe) -> Project {
                 start,
                 length,
                 text: format!("line {n}"),
+                words: Vec::new(),
             },
         };
         apply(&mut project, op).unwrap();

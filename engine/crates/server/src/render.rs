@@ -4394,12 +4394,14 @@ mod tests {
                 start: 0,
                 length: 2,
                 text: "First & <foremost>".into(),
+                words: Vec::new(),
             },
             Cue {
                 id: "q2".into(),
                 start: 3,
                 length: 10,
                 text: "Second\nline".into(),
+                words: Vec::new(),
             },
         ];
         project.timelines[0].tracks.push(track.into());

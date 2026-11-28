@@ -142,6 +142,7 @@ pub fn from_schema_1(value: serde_json::Value) -> Result<Project, ReadError> {
         albums: vec![],
         raw: std::collections::BTreeMap::new(),
         cache: crate::render_cache::CacheSettings::default(),
+        ai: crate::ai::ProjectAi::default(),
     };
     keep_the_sound(&mut project);
     project.validate()?;
@@ -472,6 +473,7 @@ fn media_of(old: Media1) -> Media {
         slate: crate::Slate::default(),
         raw: None,
         read_by: None,
+        ai: crate::ai::MediaAi::default(),
     }
 }
 

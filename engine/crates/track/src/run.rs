@@ -152,7 +152,7 @@ pub fn run_intelli(
     job: &Job,
     data: &mut TrackData,
     frames: &mut dyn FnMut(i64) -> Option<Luma>,
-    coarse: &mut dyn FnMut(i64, &[[f64; 2]]) -> Option<Vec<Coarse>>,
+    coarse: &mut CoarseOf<'_>,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(i64, &Step, &TrackData),
 ) -> Result<Report, TrackError> {

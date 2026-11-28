@@ -16,7 +16,7 @@
 //! - **Each frame** the window is taken from the frame before, where the pattern was found there
 //!   (Fusion's Adaptive Mode of Every Frame), and the pattern is looked for first where it would
 //!   be if it went on as it went from the frame before.
-//! - **Near a point given** ([`PatternTracker::step_near`], where IntelliTrack's model puts the
+//! - **Near a point given** ([`PatternTracker::step_near`], where `IntelliTrack`'s model puts the
 //!   pattern): the search area is centred on that point instead of where the pattern was, and the
 //!   pattern is looked for first there, so that it is followed however far it went.
 //! - **A pattern is lost**, and followed no more, where its window is too flat, where it leaves

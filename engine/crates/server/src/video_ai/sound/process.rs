@@ -7,6 +7,11 @@ use columbina_infer::Cancel;
 use crate::photo::jobs::JobFailure;
 use crate::video_ai::VideoParts;
 
+/// Sound of two channels, its left and its right: what the Music Remixer gives of each stem
+/// (named, as the tuple of the spec's `remix` is too complex a type for clippy where it is
+/// written out).
+pub type Stereo = (Vec<f32>, Vec<f32>);
+
 /// Voice Isolation of 48 kHz mono: not built yet.
 ///
 /// # Errors
@@ -64,7 +69,7 @@ pub fn remix(
     _strong: bool,
     _cancel: &Cancel,
     _progress: &mut dyn FnMut(f64),
-) -> Result<[(Vec<f32>, Vec<f32>); 3], JobFailure> {
+) -> Result<[Stereo; 3], JobFailure> {
     Err(JobFailure::new(
         "not_yet",
         "the Music Remixer is not built yet",

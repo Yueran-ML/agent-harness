@@ -298,6 +298,11 @@ impl VideoJobs {
     ///
     /// # Errors
     /// The job was refused (`job_kind`, `job_fields`, `stopping`), failed, or was cancelled.
+    #[allow(
+        dead_code,
+        reason = "what an export waits on (Super Scale, the stems), which V2-09 and V2-10 write in \
+                  wave 2"
+    )]
     pub fn ask_and_wait(
         &self,
         asker: Kind,

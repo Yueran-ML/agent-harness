@@ -1,0 +1,147 @@
+/*
+ * The pages of the pictures that models make (spec of the video AI round, §17.6): the sections of Retime and Scaling, Super Scale and
+ * a Smooth Cut in the inspector, the Master Settings, the Motion Effects palette, the bands of what models made on a clip, the cache of
+ * AI and the stage of an export. Every colour is a token of the themes.
+ */
+
+/* --- A section of the inspector, and what it says beneath its fields. */
+.picture-ai-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.picture-ai-hint {
+  margin: 0;
+}
+
+.picture-ai-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r1);
+  background: var(--warn-wash);
+}
+
+.picture-ai-model {
+  color: var(--moon-1);
+}
+
+.picture-ai-warning {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  margin: 0;
+  color: var(--warn);
+}
+
+/* --- The line of a job of what a section shows. */
+.picture-ai-jobs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.picture-ai-job {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 24px;
+}
+
+.picture-ai-progress {
+  flex: 1;
+  min-width: 48px;
+  accent-color: var(--accent);
+}
+
+.picture-ai-share {
+  font-variant-numeric: tabular-nums;
+}
+
+.picture-ai-job[data-outcome='failed'] .picture-ai-why {
+  color: var(--bad);
+}
+
+/* --- The Motion Effects palette of the Color page. */
+.picture-ai-palette {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding-bottom: var(--s2);
+}
+
+.picture-ai-palette .color-settings[data-disabled] {
+  opacity: 0.5;
+}
+
+.picture-ai-palette-says {
+  margin: 0;
+  padding: 0 var(--s2);
+}
+
+.picture-ai-gang[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* --- The bands of what models made of a clip, along its foot, one above the other. */
+.picture-ai-bands {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.picture-ai-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--line);
+}
+
+.picture-ai-band-run {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--accent);
+}
+
+.picture-ai-band[data-kind='ultra_nr'] .picture-ai-band-run {
+  background: var(--ok);
+}
+
+.picture-ai-band[data-kind='depth'] .picture-ai-band-run {
+  background: var(--warn);
+}
+
+.picture-ai-band[data-kind='magic_mask'] .picture-ai-band-run {
+  background: var(--fusion-mask);
+}
+
+/* --- The cache of AI in the Render Cache panel, and the question before it is deleted. */
+.picture-ai-cache-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2);
+  border-radius: var(--r1);
+  background: var(--bad-wash);
+}
+
+.picture-ai-cache-ask p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* --- The stage of an export that waits before its first frame. */
+.render-progress-stage strong {
+  margin-right: var(--s1);
+  font-weight: 600;
+}

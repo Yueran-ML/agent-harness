@@ -10,6 +10,16 @@
  * `About {n} min left` is said with the minutes in place of `{n}`.
  */
 const entries = {
+  'Mark In and Out on the timeline: Auto tracks the frames between them.': [
+    '请在时间线上标记入点和出点：自动跟踪其间的帧。',
+    'タイムラインにイン点とアウト点を付けてください。自動ではその間のフレームをトラッキングします。',
+  ],
+  'The track is locked.': ['该轨道已锁定。', 'このトラックはロックされています。'],
+  'A frame of the timeline could not be drawn for the tracker.': [
+    '无法为跟踪器绘制时间线的帧。',
+    'トラッカーのためにタイムラインのフレームを描画できませんでした。',
+  ],
+
   // The kinds of the jobs, and the purpose of the tracker of points.
   'Transcribe': ['转录', '文字起こし'],
   'Speaker Detection': ['说话人检测', '話者検出'],
@@ -165,6 +175,9 @@ export const VIDEO_AI_STAGES = {
 
 /** The sentence of each reason that a video job gives for what it did not do. `yielded` is never shown, and has none. */
 export const VIDEO_AI_REASONS = {
+  no_range: 'Mark In and Out on the timeline: Auto tracks the frames between them.',
+  locked: 'The track is locked.',
+  draw: 'A frame of the timeline could not be drawn for the tracker.',
   stale: 'The project changed while this ran, so nothing was applied.',
   model: 'A model that this needs is not installed.',
   cancelled: 'It was cancelled.',

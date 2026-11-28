@@ -191,7 +191,7 @@ export interface VideoJobResult {
   bus?: unknown;
   reason?: string;
   points?: unknown;
-  model?: string;
+  model?: string | null;
   or?: string[];
 }
 /** The notification `video.job.finished`, told to every connection: how it ended, the revision of its commit, why it failed, and what it made. */

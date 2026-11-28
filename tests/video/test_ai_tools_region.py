@@ -594,9 +594,9 @@ async def test_faces_are_found_in_output_pixels_and_one_picked_refined_and_track
     assert told["faces"] == [
         {"face": 0, "box": {"x": 768.0, "y": 216.0, "width": 384.0, "height": 324.0}, "score": 0.9}
     ]
-    # face.detect takes the source frame that the clip shows: c4 shows its 10th at frame 260.
+    # face.detect takes timeline frames, even when c4 shows source frame 10 at frame 260.
     result(await desk.call("video_face_refine", clip="c4", action="detect", frame=260))
-    assert asked_of(fake, "face.detect")[-1] == {"timeline": "t1", "clip": "c4", "frame": 10}
+    assert asked_of(fake, "face.detect")[-1] == {"timeline": "t1", "clip": "c4", "frame": 260}
     assert fake.transactions == []
     told = result(
         await desk.call(

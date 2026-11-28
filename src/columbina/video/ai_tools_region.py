@@ -754,7 +754,7 @@ def _merged(base: Mapping[str, Any], patch: Mapping[str, Any]) -> dict[str, Any]
         if isinstance(value, Mapping) and isinstance(there, Mapping):
             out[key] = _merged(cast("Mapping[str, Any]", there), cast("Mapping[str, Any]", value))
         else:
-            out[key] = copy.deepcopy(value)
+            out[key] = copy.deepcopy(cast("Any", value))
     return out
 
 
@@ -1736,7 +1736,9 @@ async def _remove_object(args: _Removal, engine: Engine, told: _Told) -> dict[st
         # The frames where nothing behind the object was seen, as runs (a count, of an engine
         # that tells one).
         made["unfilled"] = (
-            _runs_told(unfilled, changed.picture) if isinstance(unfilled, list) else unfilled
+            _runs_told(cast("list[Any]", unfilled), changed.picture)
+            if isinstance(unfilled, list)
+            else unfilled
         )
         if made["unfilled"]:
             made["note"] = "unfilled frames show grey: nothing behind the object was seen there"
@@ -1889,8 +1891,9 @@ async def _faces_found(args: _FaceRefine, engine: Engine) -> dict[str, Any]:
         raise RegionError("detect finds the faces at frame: give frame, a timeline frame")
     _, project = await engine.project()
     picture = _picture_of(project, args.timeline, args.clip)
-    # face.detect takes the source frame that the clip shows, as the Color page counts frames.
-    faces = await engine.face_detect(picture.timeline, picture.id, picture.source(args.frame))
+    # Validate visibility here; face.detect maps the timeline frame to the source itself.
+    picture.source(args.frame)
+    faces = await engine.face_detect(picture.timeline, picture.id, args.frame)
     found: list[dict[str, Any]] = []
     for number, face in enumerate(faces):
         x, y, width, height = (float(one) for one in face["rect"])
@@ -1932,7 +1935,7 @@ async def _picked(args: _FaceRefine, engine: Engine) -> dict[str, Any] | None:
     source = picture.source(args.frame)
     if args.point is not None:
         return {"frame": source, "point": picture.shares(args.point.x, args.point.y)}
-    faces = await engine.face_detect(picture.timeline, picture.id, source)
+    faces = await engine.face_detect(picture.timeline, picture.id, args.frame)
     if args.face is None or args.face >= len(faces):
         raise RegionError(
             f"{len(faces)} faces were found at frame {args.frame}: face is from 0 to "
@@ -2234,7 +2237,9 @@ async def _music_edit(args: _MusicEdit, engine: Engine, told: _Told) -> dict[str
     if args.option >= len(options):
         raise RegionError(f"there are {len(options)} options, from 0: option {args.option} is none")
     changes = [_object(one) for one in _items(options[args.option].get("changes"))]
-    done = await engine.apply(changes, revision=int(at), session=session)
+    if type(at) is not int or at < 0:
+        raise RegionError("the music plan gives no valid project revision")
+    done = await engine.apply(changes, revision=at, session=session)
     return {**told_now, **listed[args.option], "revision": done.revision}
 
 

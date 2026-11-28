@@ -6121,7 +6121,7 @@ _EDITED: dict[str, dict[str, Any]] = {
     "remove_silence": {"removed": 0},
     "detect_cuts": {"cuts": []},
     "smart_switch": {"cuts": 0},
-    "audio_pan": {"points": 0},
+    "audio_pan": {"points": 0, "lost": 0, "model": None},
 }
 """What a video job that edits a timeline tells that it did, where it changes nothing of it."""
 

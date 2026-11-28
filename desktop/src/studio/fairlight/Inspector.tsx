@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import type { EngineBridge } from '../../bridge';
 import type { Media, Timeline } from '../engine';
 import { ClipAudio } from '../inspector/ClipAudio';
+import { MusicEditorSection } from '../inspector/ai/MusicEditorSection';
+import { useAiContext } from '../ai/context';
 import { FieldsLocked, NumberField } from '../inspector/fields';
 import { useCommit } from '../inspector/useCommit';
 import { InsertSlots } from './InsertSlots';
@@ -26,6 +28,7 @@ export function Inspector({ bridge, session, revision, timeline, media, clips, t
   frame?: number; onSeek?: (frame: number, scrubbing: boolean) => void; onSpeed?: (clips: string[]) => void;
 }) {
   const t = useFairlightText();
+  const ai = useAiContext();
   const control = useAutomationTouch(), automation = control ?? adapter;
   const words = useWords();
   const { commit, refusal, setRefusal } = useCommit({ bridge, session, revision, timeline });
@@ -54,6 +57,10 @@ export function Inspector({ bridge, session, revision, timeline, media, clips, t
   const unlocked = locations.filter(each => !each.locked);
   const locked = locations.length > 0 && unlocked.length === 0;
   const chosen = (locked ? locations : unlocked).map(each => each.clip);
+  const one = chosen.length === 1 ? chosen[0] : undefined;
+  const mediaId = one?.source.kind === 'media' ? one.source.media : null;
+  const music = one && (byId.get(one.id)?.track.category === 'music'
+    || media.find(item => item.id === mediaId)?.ai?.sound?.category === 'music');
   const hasTransition = transition !== null && timeline.tracks.some(each => each.kind !== 'subtitle' && each.transitions.some(item => item.id === transition));
   if (hasTransition) return <aside className="fairlight-inspector" aria-label={t('Fairlight Inspector')}><h2>{t('Inspector')}</h2>
     <EditInspector bridge={bridge} session={session} revision={revision} timeline={timeline} media={media} clips={[]} transition={transition} onSpeed={() => {}} />
@@ -69,6 +76,9 @@ export function Inspector({ bridge, session, revision, timeline, media, clips, t
       <ClipAudio key={JSON.stringify([session, timeline.id, chosen.map(clip => clip.id)])} timeline={timeline} clips={chosen} commit={commit}
         bridge={bridge} session={session} revision={revision} media={media} frame={frame} onSeek={onSeek} fineModifiers
         onFailure={error => setRefusal(refusalOf(error, words.hint.studio))} />
+      {ai && one && music && <MusicEditorSection bridge={ai.bridge} session={session} revision={revision} project={ai.project}
+        timeline={timeline} clip={one} onApply={ops => commit(() => ops)}
+        onProblem={text => setRefusal({ reason: null, text, longest: null })} />}
     </FieldsLocked.Provider> : <p>{t('Select audio clips')}</p>)}
     {tab === 'audio' && mode === 'track' && track?.kind === 'audio' && <>
       <NumberField name="track-fader" label={t('Fader')} value={fader?.value ?? track.strip?.fader_db ?? 0} fallback={0} unit="dB"

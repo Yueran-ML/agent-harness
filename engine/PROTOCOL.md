@@ -363,7 +363,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `photo.layer_thumbnails` | `{"photo": "p1", "height"?: 64, "layers"?: ["y20", ...]}` | `{"photo", "version", "layers": [{"layer", "width", "height", "png": "<base64>", "mask"?: "<base64>"}, ...]}`: small pictures of the layers of the current version, and of their masks (see Layers of photos) |
 | `photo.look` | `{"photo": "p1", "area"?: {"x", "y", "width", "height"}, "scale"?: 1, "bits"?: 16 \| 8, "version"?: n}` | `{"photo", "version", "width", "height", "area", "scale", "bits", "png": "<base64>", "stats": {"min", "mean", "max", "clipped": {"shadows", "highlights"}}}`: a part of the photo as it is shown, for the agent (see The agent's look at photos) |
 | `photos.list` | none, or `{"album"?: "l1" \| null, "offset"?: 0, "limit"?: 100}` | `{"albums": [{"id", "name", "parent"?, "photos"}, ...], "photos": [{"id", "media", "file", "width", "height", "rating", "flag", "label", "version", "versions", "layers", "edited", "selection"}, ...], "total", "offset"}`: the photos of the project in pages, for the agent (see The agent's look at photos) |
-| `ai.models` | none, or `{}` | `{"runtime": {"available", "device", "wanted", "loaded", "cpu", "gpu", "problem"?, "memory"}, "runtimes": [...], "models": [...]}`: the runtime of inference and the models, each with its state (see Inference) |
+| `ai.models` | none, or `{}` | `{"runtime": {"available", "device", "wanted", "loaded", "cpu", "gpu", "adapter"?, "problem"?, "memory"}, "runtimes": [...], "models": [...]}`: the runtime of inference and the models, each with its state, and by device where its files name devices (see Inference) |
 | `ai.configure` | `{"device": "cpu" \| "gpu"}` | `{"device", "restart": true \| false}`: the device wanted, which takes the next start where another is loaded |
 | `ai.import` | `{"model": "migan", "path": "<file>"}` (the main process only) | `{"state"}`: a model's files taken in by hand from where the system's dialog chose |
 | `ai.remove` | `{"model": "migan"}` | `{"state"}`: a model's files deleted, its sessions let go |
@@ -1182,11 +1182,67 @@ of schema 5 that has one is refused, as one with `photos` is.
   Gain is −96…24 dB; pan is −1…1.
   Fades count timeline frames from the respective ends. A fade and transition at the same end
   are refused; clear the fade explicitly to replace it with a transition.
-- A transition is `{id,kind,left,right,length,align}`. Kind is `dissolve|dip_black|dip_white`
+- A transition is `{id,kind,left,right,length,align}`. Kind is `dissolve|dip_black|dip_white|smooth_cut`
   on video or `crossfade` on audio; alignment is `start|center|end`. Its clips must be adjacent
   on one track, have enough source handles and enough length beside their other transitions.
+  A Smooth Cut (`smooth_cut`, see Speed Warp and Smooth Cut) may have `smooth: {mode, speed_warp}`
+  as well, its settings (`mode` `faster` or `better`): written only where it is set, and read as
+  Better by Speed Warp where it is not; a transition of another kind has none (`out_of_range`
+  `smooth`).
 - A subtitle cue is `{id,start,length,text}`, with a nonnegative start and positive length;
   its text is not empty and at most 1000 characters. Cues cannot overlap on the same track. `language` is a short BCP 47 tag or an empty string.
+  A cue made from a transcript has `words: [{from, to, at, length}, ...]` as well, written only
+  where it has some: of each word the characters `from` to `to` of its text (Unicode scalar
+  values, `to` not in it), said from frame `at` after the cue's first for `length` frames; in
+  order, none over another, `at` 0 or more and `at + length` within the cue (`out_of_range`
+  `words`). A change of its start, its length or its text that does not give its words takes them
+  away (`set_cue`, and the edits that cut, split or move subtitles).
+
+The AI features of video (see Video AI) add fields to media, clips, tracks, correctors, strips and
+the project, each written only where it is set, so that a project that uses none of them is
+written as it was before them, to the byte:
+
+- Media may have `ai`, what it holds of them, the object left out where it holds nothing:
+  `transcript: {digest, language, engine, of, speakers?}` (its transcript, an analysis of the
+  pixel store; `of` the identity digest of the media it was made of, a transcript of another file
+  being stale), `people: [ids]` (the named people of the project seen in it, in the order of the
+  project's list, each once), `sound: {category, labels?, model}` (its class: `dialogue`,
+  `effect`, `music`, `silence` or `uncategorized`, up to 5 labels, `model` `yamnet/1`, `level/1` or
+  `manual`), `beats: {digest, bpm, meter, model}` (an analysis of its beats; `bpm` 20 to 300,
+  `meter` 3, 4 or 0), `super_scale: {factor, enhanced?, sharpness, noise}` (see Super Scale and
+  UltraNR) and `scaled: {path, width, height, codec, digest_of_source, settings}`, the file that
+  Super Scale made of it, which the engine records as it records a proxy. A digest is 64
+  lowercase hexadecimal digits (`out_of_range` `transcript`, `beats`); a person that the project
+  has not is `missing` `person`, one not named or named twice `out_of_range` `people`; a class out
+  of its bounds `sound_class`; Super Scale is refused for a still, for media of sound alone and for
+  camera raw (`out_of_range` `super_scale`), and a `scaled` whose path is not a file that Super
+  Scale makes (`out_of_range` `scaled`).
+- A clip may have `ai`: `motion: {estimation?, range?}` (its Motion Estimation and Motion Range,
+  each left out to follow the project; of a clip of a track of picture only, `out_of_range`
+  `motion`) and `sound` (its sound by models, see Stems).
+- The project may have `ai`: `speakers: [{id, name?}]`, `voices` (the digest of their voice
+  prints), `people: [{id, name?, role?}]`, `faces` (the digest of the face library),
+  `smart_bins: [{id, name, all?, rules}]`, `subtitles` (Subtitles and Transcription, written only
+  where they are not the defaults), `speaker_detection: true`, `auto_bins: {people?, sound?}`,
+  `frame_interpolation: {motion?, range?}` (left out where Standard Faster and Medium) and
+  `output_super_scale` (Output Scaling's Super Scale). The ids of speakers, people and smart bins
+  are unique among their kind (`taken` `speaker`, `person`, `smart_bin`), of 1 to 64 characters,
+  and none starts with `$` (`dollar`); a person whom media names is not taken away, and keeps a
+  name (`in_use` `person`); smart bins out of their bounds are `out_of_range` `smart_bin`.
+- A track of subtitles may have `caption_style`, the style that its subtitles are drawn and burned
+  in with (see Animated subtitles), written after `cues`; a track of sound may have `category`, its
+  Track Category (`dialogue`, `music`, `effects` or `other`, see Audio Assistant and Music Editor),
+  written after `lanes`. Each is written only where it is set, and is refused on a track of another
+  kind as a field of another kind is.
+- A corrector of a clip's grade may have `motion` (Motion Effects: UltraNR, see Super Scale and
+  UltraNR), `magic_mask` (see Magic Mask) and `effect` (its one effect, see Planes of grades), each
+  written only where it is set, after `windows`; those of the grade of a timeline or of a group
+  hold none (`out_of_range` `clip_only`), nor those of photos (`out_of_range` `photo`).
+- The strip of a track of sound may have `sound_ai`, its sound by models (Track FX, see Stems),
+  written only where it is set, after `track_fx`; the strip of a bus has none (`out_of_range`
+  `sound_ai`).
+- A composition may hold nodes of the kinds `magic_mask`, `depth_map`, `relight` and
+  `object_removal`, with the inputs `normals`, `clean_plate` and `matte` (see Fusion's AI nodes).
 
 Integers written into the project and edit frame/tick inputs stay within ±(2^53−1), so clients
 using JavaScript preserve them exactly. See `crates/model/src/project.rs` for the complete
@@ -4450,7 +4506,8 @@ PNG is larger than a model takes: at 8 bits, then at half the scale, six times a
 
 ## Inference
 
-The selections, the removal and Super Resolution by AI, and the analysis of faces and people run
+The selections, the removal and Super Resolution by AI, the analysis of faces and people, and the
+AI features of video (see Video AI) run
 models with ONNX Runtime in the engine (`crates/infer`), loaded as a library when it is first
 wanted: the runtime of the processor that the app ships (`onnxruntime/onnxruntime.dll` beside
 the engine), or that of DirectML for the graphics card, which is downloaded when it is asked for.
@@ -4466,9 +4523,9 @@ downloaded (its state is `unpinned`), only imported.
 
 ```
 ai.models {} → {"runtime": {"available", "device", "wanted", "loaded": {"version", "device"} | null, "cpu": {"path", "version"} | null,
-                "gpu": {"installed", "version"}, "problem"?, "memory": {"models", "card"?: {"used", "budget"}}},
+                "gpu": {"installed", "version"}, "adapter"?, "problem"?, "memory": {"models", "gpu_models", "card"?: {"used", "budget"}}},
                 "runtimes": [entry + {"state", "files": [{..., "path", "part", "state"}]}],
-                "models": [entry + {"state": "missing" | "installed" | "imported" | "corrupt" | "unpinned" | "partial", "loaded", "files": [...]}]}
+                "models": [entry + {"state": "missing" | "installed" | "imported" | "corrupt" | "unpinned" | "partial", "by_device"?: {"cpu", "gpu"}, "loaded", "files": [...]}]}
 ai.configure {"device": "cpu" | "gpu"} → {"device", "restart"}
 ai.import {"model", "path"} → {"state"}        (the main process only: the path chosen in the system's dialog)
 ai.remove {"model"} → {"state"}                 (its files deleted, its sessions let go)
@@ -4482,6 +4539,51 @@ folder of AI, the only place where the main process writes. An entry of the regi
 `source`, `memory` (what it takes when it is loaded) and `files` (each with its `name`, `size`,
 `sha256`, `urls` and `role`, the licence files `"role": "licence"`); a model imported without its
 licence files is told `licence_missing`, and not refused.
+
+An entry may also say `vram`, what its sessions take of the memory of the graphics card where they
+are made there (bytes, an estimate; `memory` stays the estimate in the computer's memory), and
+`devices`, where its sessions may run: `cpu` or `gpu` alone, or either where it is left out
+(`any`). A file may say the `device` that it is for, `cpu` or `gpu`, where a graph has a file for
+each (an int8 one for the processor, an fp16 one for the card, every fp16 one with inputs and
+outputs of 32-bit floats); its `graph`, the graph that it is (`encoder`, `decoder`), which the files
+of one graph share; `with`, the names of the files of the entry that go with it (the external data
+of a graph, `model.onnx_data`), kept in its folder, checked before it loads and fetched with it;
+and the `cache` of a decoder that is run step by step,
+`{layers, entries: [{past, present, shape, axis, fixed?}]}` (the inputs and outputs of its
+key-value cache, `{layer}` in their names running over the layers, `fixed` for one given at the
+first step and kept). Beside `licence`, the roles `data`, `vocabulary` and `config` are of files that
+are read and never run, each required. The inputs and outputs of a graph may be `i32` and `bool`
+beside `f32`, `u8` and `i64`, and name, in `dims`, each dimension that a session may fix (`batch`,
+`frames`; `""` for a fixed one). A `with` names a file of its entry, two files of one graph are not
+for one device, and only a file that runs has a `cache`. The `purpose` of an entry of the video
+features names the kinds of video jobs that run it, each written `video:` and the kind
+(`video:transcribe`), or `video:intellitrack` of the tracker of IntelliTrack, so that none meets
+a purpose of the jobs on photos.
+
+**The device of a model.** The sessions of a model run on the graphics card where the library
+loaded is DirectML's (before one is loaded, the one wanted), the entry lets them (`devices`), its
+files for the card are there, and the card's memory let its last session on; else on the
+processor. DirectML runs on the adapter that the system prefers for high performance, and the
+memory read is that adapter's, so that the models of photos and of video and what is told of the
+card are of one card: `runtime.adapter` is its description. Before a session is made on the card,
+its `vram` (512 MiB where none is said) and 512 MiB more must be free of what the system lets this
+engine use; else the sessions of other models on the card that are not running are let go, those
+used least lately first, until it fits; where it still does not, the session is made on the
+processor, and `problem` is `vram` ("the graphics card's memory is full: <model> runs on the
+processor"). Sessions not used for 5 minutes are let go. `memory.gpu_models` is the `vram` of the
+sessions on the card.
+
+**The state of an entry by device.** An entry whose files name devices is judged for one device:
+by its files that run of that device and of none, and by every `data`, `vocabulary` and `config`
+file, never by the files of the other device, which may never be fetched. Its `state` is that of
+the device in force (the library loaded, else the one wanted), and `by_device` tells the state of
+each, `{"cpu", "gpu"}`, of such an entry only; a download of one device needs only its files to
+be pinned.
+
+**The memo of hashes.** The SHA-256 of each file checked is remembered across starts in
+`hashes.json` of the folder of AI (`{"<path>": {"size", "modified_us", "sha256"}}`, written whole,
+atomically), so that a start does not hash gigabytes again: a file whose size or time of change is
+not what it was is hashed again.
 
 **What `ai.models` tells.** It loads nothing: of the processor's library it reads the version
 alone, without keeping it loaded, and it checks each file that is there by its SHA-256, again only
@@ -4504,7 +4606,8 @@ DirectML runtime are there and checked. `problem` says why models do not run as 
 `no_runtime` (there is no library of the processor), `old_runtime` (it is older than 1.24),
 `runtime_failed` (it did not load), `gpu_missing` and `gpu_failed` (the graphics card is wanted,
 but its runtime is not installed, or it or DirectML failed: models run on the processor),
-`restart` (another device than the one wanted is loaded); `detail` says it in words, with the
+`restart` (another device than the one wanted is loaded), `vram` (the card's memory is full, and a
+model runs on the processor; see The device of a model above); `detail` says it in words, with the
 paths and versions concerned. `memory.models` is what the models loaded are estimated to take,
 `memory.card` what this engine uses of the memory of the graphics card and what the system lets
 it use, where the system tells it.
@@ -4516,7 +4619,9 @@ of its name, the case of its letters aside, or, where the entry has one file tha
 file; it is copied into the entry's folder through its part and checked against the SHA-256 that
 the registry pins, or, where none is pinned, its SHA-256 is recorded in `imported.json` of the
 entry's folder. A file taken in without the entry's licence files is taken in all the same, and its
-answer says `"licence_missing": true`. `ai.remove` lets go of the sessions of a model and deletes
+answer says `"licence_missing": true`. The files that the file chosen names in `with` are taken in
+with it, from beside it (the same folder, the same names), or it is refused (`with_missing`).
+`ai.remove` lets go of the sessions of a model and deletes
 its files, their parts and its `imported.json`, and its folder where that is then empty.
 `ai.verify` checks the files of an entry again as they are now; a file that is not right is left as
 it is, told `corrupt`, for the desktop to show and remove. Each change is told to every client as
@@ -4528,10 +4633,953 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32602` `relative` (`path`) | `ai.import` of a path that is not absolute |
 | `-32602` `not_a_file` (`path`) | `ai.import` of what is not a file |
 | `-32602` `file_name` (`model`, `path`) | `ai.import` of a file named as none of the entry's, where the entry has more than one file that runs |
+| `-32602` `with_missing` (`model`, `path`, `missing`) | `ai.import` of a file whose `with` names files that are not beside it, `missing` their names |
 | `-32001` `desktop` | `ai.import` of a client that is not the desktop, whose main process calls it with the file chosen in the dialog of the system |
 | `-32001` `sha256` (`model`) | `ai.import` of a file of another SHA-256 than the one pinned: it is deleted, and nothing is kept |
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
 | `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
+
+## Video AI
+
+The Neural Engine features of DaVinci Resolve 20 on the video side (`crates/model/src/ai.rs` and
+its neighbours, `crates/ai`, and the server's `src/video_ai/`): transcripts and speakers, subtitles
+from the sound, text-based editing, scene cuts, people and smart bins, the classes and the beats
+of sound, Smart Reframe and SmartSwitch, Speed Warp and Smooth Cut, Super Scale and UltraNR, Magic
+Mask, Depth Map, Relight, Object Removal and Face Refinement, IntelliTrack and Audio Panning to
+Video, and the sound by models (Voice Isolation, the Dialogue Leveler, the Dialogue Separator, the
+Music Remixer, the Dialogue Matcher, the AI Audio Assistant and the AI Music Editor). They run the
+models of the registry (see Inference) in **video jobs**, and keep what they find in three places:
+
+- What the project holds and sets of them: one `ai` object of media, of a clip and of the project,
+  and a few fields of tracks, subtitles, transitions, correctors, strips and compositions (see
+  Schema 6, and Operations of video AI below). Each is written only where it is set, so that a
+  project that uses none of them is written, and drawn, as it was before, to the byte and to the
+  bit.
+- **Analyses**: compact JSON documents of the project's pixel store (see The pixel store of a
+  project), named in the project by their digest, 64 lowercase hexadecimal digits: the transcript
+  of media, the voice prints of the speakers, the faces of the people, the beats of media. Each
+  has its `version` (1) and its `kind`, and a reader refuses another version. An operation that
+  names another digest is a step, and the garbage of the store keeps every digest that the
+  project or its history names.
+- **The cache of AI** (`<project>/cache/ai/`): the per-frame and per-block results of one media
+  (mattes, depths, the pictures that Speed Warp and UltraNR make, stems), derived: it may be
+  deleted, and is made again (see The cache of AI).
+
+Times in media are microseconds from its origin (written `_us`): the start of its first picture,
+for media with a picture, else its first sample. A **source frame** is the number of a picture of
+media at its own rate, from 0 at its origin; every per-frame result is kept by the source frame of
+the media's original (a proxy's pictures have the same numbers). Points and boxes on a picture
+(clicks, faces, the box of a reframe, the patch of UltraNR) are in shares of the **upright**
+picture (mirrored left for right where its facts say `mirror`, then turned by its rotation), x to
+the right and y down, 0 to 1 over its width and its height.
+
+A preview never waits for a model. Where a result is not made yet it draws a **stand-in** (the
+picture as it is read, today's optical flow in place of Speed Warp's in-between, plain scaling in
+place of Super Scale, the node without its effect), and the frame is **provisional**: it is never
+written to the render cache, and is drawn again when the result arrives, while the job that makes
+it is asked as the engine's own. An export never draws a stand-in: it makes what is missing, or
+waits for it. A clip that uses a model and is drawn before the engine's video parts are ready is
+drawn by its stand-in too, provisional. The monitors, an export, the render cache's renderer, the
+off-screen probe and the comparisons in the viewer draw a clip through one path, so that a preview
+and an export of it agree.
+
+### Video jobs
+
+Heavy work of the AI features is a job: asked with `video.job`, run in one of two lanes (one of the
+graphics card, one of the processor), and told to every connection.
+
+```
+video.job {"job": {"kind", ...}, "revision"?} → {"job": "vj7"}
+video.job.cancel {"job"} → {}
+video.jobs {} → {"jobs": [{"job", "kind", "subject", "lane", "state": "queued" | "running", "stage", "share", "own": bool, "asker"?: "desktop" | "agent" | "cli"}]}
+notification video.job.progress {"job", "kind", "subject", "stage", "share", "done"?: [[first, last], ...], "eta"?: seconds, "own"?: true}
+notification video.job.finished {"job", "kind", "subject", "outcome": "done" | "cancelled" | "failed", "revision"?, "reason"?, "message"?, "result"?, "own"?: true}
+```
+
+| method | params | result |
+|---|---|---|
+| `video.job` | `{"job": {"kind": "transcribe", ...}, "revision"?: n}` | `{"job": "vj7"}` at once, then `video.job.progress` and `video.job.finished`, told to every connection |
+| `video.job.cancel` | `{"job": "vj7"}` | `{}`; the job ends `cancelled`, and keeps what it made of its series |
+| `video.jobs` | none, or `{}` | `{"jobs": [{"job", "kind", "subject", "lane": "gpu" \| "cpu", "state": "queued" \| "running", "stage", "share", "own", "asker"?}, ...]}`: the jobs that wait or run, of every client and the engine's own |
+
+| method | params |
+|---|---|
+| `video.job.progress` | `{"job", "kind", "subject", "stage", "share", "done"?: [[first, last], ...], "eta"?: seconds, "own"?: true}`: how a video job goes, from its stage `queued` and `share` 0 to 1, to every connection |
+| `video.job.finished` | `{"job", "kind", "subject", "outcome": "done" \| "cancelled" \| "failed", "revision"?, "reason"?, "message"?, "result"?, "own"?: true}`: how a video job ended, to every connection |
+
+**Jobs belong to the project**, not to a connection: a connection that ends cancels nothing, and
+the engine's end cancels them all. Their progress and their endings are told to every connection,
+so that the desktop shows the jobs that the agent asked and the other way round; `asker` says the
+kind of client that asked a job, and `own` marks the engine's own (below). A job is named `vj` and
+a number of the engine's session, never of the project. `subject` names what it is of:
+`{"media": "m1"}`, `{"media": ["m1", "m2"]}`, `{"timeline": "t1", "clip": "c3"}`,
+`{"timeline": "t1"}`, or `{"timeline", "clip", "node"}`. `progress` begins with the stage `queued`
+and `share` 0, and is told at most every 250 ms within a stage; `done` holds the runs of the items
+made (source frames, or blocks of sound) where the kind makes a series, so that a page can draw
+what is analysed, and `eta` the kind's estimate of the seconds left. The same kind asked again
+with the same fields while one waits or runs is answered that one's id.
+
+`video.job` answers at once, before anything is told of the job. It refuses a kind that is not one
+of the table (`-32602` `job_kind`), fields that the kind does not take or a job that is no object
+(`-32602` `job_fields`), a `revision` that the project is no longer at (`-32001`
+`stale_revision`), and any job while the engine is ending (`-32001` `stopping`).
+`video.job.cancel` of a job that is not there is `-32602` `missing`; of a job that ended already
+it answers `{}`.
+
+A job ends `done`, with the `result` of its kind and the `revision` of what it applied (none where
+it changed nothing); `cancelled`, with the reason `cancelled`; or `failed`, with a `reason` and a
+`message`: `model`, at once, where a model that it needs is not installed (with
+`"result": {"model": id, "or"?: [ids]}`: the page offers its download), `stale` where the project
+changed so that what it read is not as it was (nothing is applied), `refused` where the project
+refuses what it would apply (the refusal in `result`), `not_yet` for a kind that is not built yet,
+`failed` where it broke down, and the reasons of its kind (`no_media`, `no_speech`,
+`no_transcript`, `no_beats`, `language`; below). A kind that did its work in another way than
+asked says so in `reason` of an ending `done`: `vda_cpu`, the Better depth made by the model of
+Faster on the processor (see Depth Map and Relight).
+
+**Kinds.** `target`, of a kind that works on a node, is `{"grade": target, "node": id}` for a
+corrector of a clip's grade (a grade target as Grades names one), or
+`{"fusion": {"timeline", "clip", "node"}}` for a node of a composition. `frames` is
+`[first, last]`, inclusive, in source frames.
+
+| kind | fields | lane | commits | result |
+|---|---|---|---|---|
+| `transcribe` | `media`, `language?` (a short BCP 47 tag; `""` or none: the project's, else Auto), `speakers?` (the project's Speaker Detection where none), `again?` | where its model runs | `set_media_ai {transcript}` (and `set_project_ai {speakers, voices}`), one step | `{transcript, language, words, engine}` |
+| `speakers` | `media?: [ids]` (every media with a transcript where none), `count?` (the speakers wanted), `reset?` | cpu | `set_project_ai {speakers, voices}` and `set_media_ai {transcript}` of each, one step | `{speakers}` |
+| `subtitles` | `timeline`, `from?`, `to?` (frames), `track?` (a track of subtitles to replace; none: the highest, or a new one), `language?`, `max_line?`, `lines?`, `gap_frames?` | as `transcribe` | the transcripts of the media that lack them, then `add_track` where a track is made and `cues_from`, one step | `{track, cues}` |
+| `intelliscript` | `media: [ids]`, `script` (the text), `name?` | cpu | `add_timeline`, `insert_clip`s, `add_track`s, one step | `{timeline}` |
+| `remove_silence` | `timeline`, `clips?: [ids]` (else `tracks?`, `from?`, `to?`), `by: "level" or "speech"`, `threshold_db?` (-40), `pre_head_ms?` (100), `post_tail_ms?` (100), `minimum_ms?` (500), `fades?` (true), `ripple?` (false) | cpu | `blade`s and `remove_clip`s (`ripple_delete_range`s where `ripple`), fades, one step | `{removed: frames}` |
+| `checkerboard` | `timeline`, `clips: [ids]`, or `track`, `from`, `to`: clips of sound, or a range of them | as `transcribe` | `add_track`s, `insert_clip`s, `set_clip {enabled: false}` of the clips it was made of, one step | `{tracks}` |
+| `scene_cuts` | `media`, `frames?`, `method?: "model" or "classic"` (the model where it is installed) | cpu | none: a series | `{done}` |
+| `detect_cuts` | `timeline`, `tracks?`, `from?`, `to?`, `threshold?` (0.5), `method?` | cpu | `blade`s, one step (the series of scene cuts made first where it is missing) | `{cuts}` |
+| `people` | `media: [ids]` | cpu | `set_project_ai {people, faces}` and `set_media_ai {people}`, one step | `{people, tracks}` |
+| `classify_sound` | `media: [ids]` | cpu | `set_media_ai {sound}` of each, one step | `{classes: {media: category}}` |
+| `beats` | `media` | cpu | `set_media_ai {beats}`, one step | `{bpm, meter, beats}` |
+| `reframe` | `timeline`, `clips: [ids]`, `object: {"auto": {}}` or `{"box": [x, y, w, h], "frame": n}` (shares, a source frame) | where its detector runs | `set_clip_keys` of `transform.x` and `transform.y`, and of `transform.scale` once, one step | `{clips}` |
+| `smart_switch` | `timeline`, `clip` (a clip of a multicam clip), `settings` (see Smart Reframe and SmartSwitch) | cpu | `switch_angle` and `cut_angle` edits, one step | `{cuts}` |
+| `speed_warp` | `timeline`, `clip`, `frames?` (of the clip) | gpu | none: a series | `{done}` |
+| `smooth_cut` | `timeline`, `transition` | gpu | none: a series | `{done}` |
+| `super_scale` | `media` | gpu | `set_media_ai {scaled}`, as the engine's own (no step) | `{path}` |
+| `ultra_nr` | `timeline`, `clip`, `frames?` | gpu | none: a series | `{done}` |
+| `magic_mask` | `target`, `direction: "forward" or "reverse" or "both" or "one_forward" or "one_reverse" or "frame"`, `frame` (the source frame to start at; with `frame`, that frame alone) | gpu | none: a series | `{done}` |
+| `parts` | `target`, `frames?` | cpu | none: a series | `{done}` |
+| `depth` | `target`, `frames?` | gpu | none: a series | `{done}` |
+| `normals` | `target`, `frames?` | gpu | none: a series | `{done}` |
+| `object_removal` | `target` | gpu | none: a series | `{done, unfilled}` |
+| `face_track` | `target`, `direction`, `frame` | cpu | none: a series | `{done}` |
+| `stems` | `media`, `process: "voice" or "separate" or "remix"`, `strong?`, `rate` (48000), `layout` | where its model runs | none: a series | `{done}` |
+| `leveler` | `media`, `settings` (a Dialogue Leveler), `rate` | cpu | none: a series | `{done}` |
+| `audio_assistant` | `timeline`, `standard: "ebu_r128" or "atsc_a85" or "streaming"` | cpu | one transaction (see Audio Assistant and Music Editor) | `{tracks}` |
+| `music_edit` | `timeline`, `clip`, `length` (frames) | cpu | none | `{options: [{length, changes}]}` |
+| `audio_pan` | `timeline`, `track` (of sound), `from`, `to` (frames), `axis: "x"`, `point: [x, y]` (shares of the timeline's picture at `from`) | where its tracker runs | `set_lane` or `splice_lane` of `pan.x` over the range, one step | `{points}` |
+
+**Lanes and order.** A job runs in the lane of the card (`gpu`) where the sessions of its main
+model run on the graphics card (see Inference), else in the lane of the processor (`cpu`); a job
+of no model runs on the processor. Each lane runs one job at a time: first the jobs that clients
+asked, in the order asked, then the engine's own, in the order asked. After each job, a lane lets
+go of the sessions of models that were not used for 5 minutes. The jobs on photos keep their own
+thread (see Jobs on photos).
+
+**The engine's own jobs.** The engine asks itself, as its own, the jobs that the project asks for
+and that are not made: one `speed_warp` for each clip drawn by Speed Warp, one `super_scale` for
+each media whose Super Scale in force has no current file, one `ultra_nr` for each clip with
+UltraNR, one `depth` or `normals` for each node with a Depth Map or a Relight on a clip of a track
+that is on, one `smooth_cut` for each Smooth Cut by Speed Warp, one `stems` or `leveler` for each
+media whose sound by models is in force on some clip. It looks again, at most every 500 ms, after
+every revision that is told (an undo and a redo too) and after a gesture ends, never within one.
+No job of `people` is ever the engine's own. An engine's own job starts only while the background
+of the engine may work (the user is there, and the background is not paused: `background.pause`,
+see Render cache) and no monitor plays; once that no longer holds, it stops at its next chunk,
+keeps what it made, and is put back at the end of its lane, told only by a `progress` of `queued`.
+A job that a client asks while an engine's own job of the same kind and fields waits or runs takes
+that job over: it is the client's from then on, at the client's priority, told without `own`. A
+client's job never gives way.
+
+**Checkpoints.** A kind that makes a series writes each chunk of it as it is done, and begins by
+reading what the series holds, which it does not make again; so a job that was cancelled, failed,
+gave way or was cut short by the engine's end goes on from the gaps when it is asked again. A kind
+that commits what it found (`transcribe`, `people`) keeps its partial results in a series too.
+The queue is not kept on disk: after a start nothing runs until it is asked again, and the engine
+asks its own again by itself.
+
+**Commit.** What a job changes is applied at its end as one transaction of the kind of client that
+asked it (of the engine's own, as the desktop's where it is a step), once it has checked that
+what it read is as it was (else `stale`); `revision` of `video.job.finished` is that of the
+change. A change that draws nothing (the transcript, the people, the sound class or the beats of
+media; the speakers, voices, people, faces, subtitle settings, Speaker Detection or automatic smart
+bins of the project; a speaker, a person or a smart bin) does not end a gesture of the Color page
+that goes on, and draws no frame again.
+
+### The cache of AI
+
+What models make of media is kept in `<project>/cache/ai/` (a link that leads out of the project
+is refused, as for the other caches): derived results, which may be deleted and are made again.
+Each **series** is the results of one media for one set of settings, by item (a source frame, a
+block of sound, or what its kind says), in chunk files of a few items each
+(`series/<kind>/<key[0..2]>/<key>/c<index>.bin`, each closed by a CRC-32: a file that fails it is
+deleted, and its items are made again) beside its `manifest.json`
+(`{kind, key, chunk, encoding, media, settings}`). Its key is 32 lowercase hexadecimal digits of
+the SHA-256 of `{"version": 1, "kind", "media", "settings"}`, `media` the identity digest of the
+media and the settings what decides its results (the model's id, version and file, whether it was
+made on the processor or on the card, the size it was made at, and the settings of the kind): a
+result made on one device is never shown for the other, and one made again with other settings is
+another series. A trim, a move or a copy of a clip keeps the series of its media, and the clips of
+one media share them.
+
+The cache keeps at most 64 GiB and leaves the volume the free space that the render cache leaves
+it: the chunks read least lately go first, never those of a series being written. The pictures
+that playback reads ahead are kept in memory (1 GiB).
+
+```
+video.cache {} → {"bytes", "room", "kinds": [{"kind", "bytes", "series"}]}
+video.cache.clear {"kind"?, "media"?} → {"bytes"}
+video.series {"job"} → {"series": [{"media", "done": [[first, last], ...]}]}
+```
+
+| method | params | result |
+|---|---|---|
+| `video.cache` | none, or `{}` | `{"bytes", "room", "kinds": [{"kind", "bytes", "series"}, ...]}`: what the cache of AI holds, by kind |
+| `video.cache.clear` | `{"kind"?: "warp", "media"?: "m1"}` | `{"bytes"}`: the series of a kind (all where none) and of one media (all where none) deleted, and the bytes that they held |
+| `video.series` | `{"job": {"kind": "depth", ...}}` | `{"series": [{"media", "done": [[first, last], ...]}, ...]}`: the runs held of each series that a job of those fields would make, without running it |
+
+`job` of `video.series` is what `video.job` would be asked; a kind that makes no series answers
+`{"series": []}`; the page never makes a key itself. `media` is the id of the media. The kinds of
+series:
+
+| kind | item | settings beside the model, its version and the device |
+|---|---|---|
+| `transcribe` | a chunk of speech | the engine of the transcript, the models' versions, the language, the chunking |
+| `scene` | a source frame | the method (`model` or `classic`) |
+| `vad` | a block of 512 samples at 16 kHz (32 ms) | none (Silero VAD on the processor) |
+| `mask` | a source frame | the objects' clicks, the quality, the generation |
+| `parts` | a source frame | none |
+| `depth` | a source frame | the quality |
+| `normals` | a source frame | the surface, the quality |
+| `fill` | a source frame | the removal's settings, its generation, the key of the hole |
+| `face` | a source frame | the face picked, the generation |
+| `warp` | an in-between: `a × 1024 + t` (`a` the first picture's source frame, `t` its weight × 1024) | the scale |
+| `smooth` | a frame of the transition | the two media, their frames, the mode |
+| `ultra_nr` | a source frame | none |
+| `stems` | a block of 10 s at 48 kHz | the process, `strong`, the rate, the channels |
+| `leveler` | a block of 100 ms | the leveler's settings, the rate |
+
+`video.cache.clear` refuses a `kind` that is none of these (`-32602` `kind`) and `media` that is
+not there (`-32602` `media`). The analyses of the pixel store are read as their kind and version
+say: one that is not there is `missing_analysis` (with its `digest`), one of another kind or
+version `analysis_version`, one that cannot be read as what it is said to be `analysis_format`,
+and a digest that is not 64 lowercase hexadecimal digits `digest`.
+
+### Operations of video AI
+
+The operations of what media, a clip, a track and the project hold of the AI features
+(`crates/model/src/ops/video_ai.rs`). Each sets what it is given and gives back, as its inverse,
+the same operation of what was there: a field left out stays as it is, a field that may be `null`
+is taken away by `null`, and a list is given whole. What is given is checked as the thing would
+then be, by the checks that a project that is read is held to (see Schema 6). Three operations of
+before take new fields: `set_transition` the settings of a Smooth Cut, `add_cue` and `set_cue` the
+words of a subtitle (see Operations).
+
+| op | fields | inverse |
+|---|---|---|
+| `set_media_ai` | `id`, and any of `transcript` (a transcript, or `null`), `people` (the ids of named people of the project, whole), `sound` (a class of its sound, or `null`), `beats` (or `null`), `super_scale` (or `null`), `scaled` (or `null`) | `set_media_ai` of the fields given, as they were |
+| `set_clip_ai` | `timeline`, `clip`, and any of `motion` (or `null`), `sound` (or `null`) | `set_clip_ai` of the fields given, as they were |
+| `set_project_ai` | any of `speakers` (whole), `voices` (a digest, or `null`), `people` (whole), `faces` (a digest, or `null`), `subtitles`, `speaker_detection`, `auto_bins`, `frame_interpolation`, `output_super_scale` (or `null`) | `set_project_ai` of the fields given, as they were |
+| `set_speaker` | `id`, `name` (empty for its default name, Speaker 1 and on by its place) | `set_speaker` of its old name |
+| `set_person` | `id`, `name?`, `role?` (each empty for none) | `set_person` of the old values given |
+| `add_smart_bin` | `bin` (`{id, name, all?, rules}`; an empty `id` is given `f` and a number of `next_id`), `index?` | `remove_smart_bin` of it |
+| `remove_smart_bin` | `id` | `add_smart_bin` of it whole, at its place |
+| `set_smart_bin` | `id`, `name?`, `all?`, `rules?` (whole) | `set_smart_bin` of the old values given |
+| `set_track_ai` | `timeline`, `track`, and any of `caption_style` (of a track of subtitles; or `null`), `category` (of a track of sound; or `null`) | `set_track_ai` of the fields given, as they were |
+
+- `set_media_ai`: `people` names named people of the project, each once, in the order of its list
+  (`missing` `person` for one it has not, `out_of_range` `people` for one not named or named twice).
+  `scaled` is the engine's own record of the file that the job `super_scale` made, which it sets
+  as a change of its own (no step), as it sets a proxy; given by a client, or with media that
+  `add_media` adds, it is refused unless its `path` is a file of `<project>/generated/` named as
+  that job names its files, `<media id>-ss<factor>-<12 hex>.mov` (`out_of_range` `scaled`). Every
+  other field is a step.
+- `set_clip_ai`: `motion` only of a clip of a track of picture (`out_of_range` `motion`); `sound`
+  of any clip.
+- `set_project_ai` sets each list whole: a person whom media names stays among the people, named
+  (`in_use` `person`, `by` the first media that names it). The ids of speakers and people are
+  checked (`taken`, `dollar`). `set_person` keeps a name for a person whom media names (`in_use`).
+- `add_smart_bin` gives a smart bin of an empty id `f` and a number from `next_id`, which its
+  `done` carries with its place; an id that another has is `taken`, an `index` past the end
+  `out_of_list`. The smart bins are set by these three operations only, not by `set_project_ai`.
+- `set_track_ai`: `caption_style` of a track of subtitles, `category` of a track of sound; either
+  of a track of another kind is `out_of_range` `track_ai`.
+- `set_media_ai`, `set_clip_ai`, `set_project_ai`, `set_speaker`, `set_person`, `set_smart_bin`
+  and `set_track_ai` that set what is there change nothing and make no step; alone in a
+  transaction, and so one that gives nothing, they are refused as `empty`.
+- A smart bin that `add_smart_bin` adds may be given a `$name`, by which `set_smart_bin` and
+  `remove_smart_bin` name it later in the transaction (see Names of a transaction); the others name
+  media, clips, tracks (with their timeline), speakers, people and smart bins as the operations of
+  their kinds do.
+- The sliders of these settings (Voice Isolation's Amount, the thresholds of UltraNR, the levels of
+  a Depth Map, the size of a caption) send their operation again and again in a gesture, as every
+  slider does (see Gestures).
+
+### Transcripts
+
+Audio Transcription of media (Reference Manual 20, pp. 848–862), by the job `transcribe`. The
+language is the job's `language`, else the project's (Subtitles and Transcription), else Auto.
+Qwen3-ASR with its forced aligner transcribes where both are installed and the language is Auto
+or one of the aligner's 11; Whisper (large-v3 turbo) where another language is asked or Qwen3 is
+not installed. With Auto, Qwen3 runs, and media whose language it finds outside the 11 is
+transcribed again by Whisper where it is installed, else its words are given the times of their
+chunk spread by their characters (its `engine` then ends `+even`). Where neither is installed the
+job fails with `model`, `"result": {"model": "qwen3_asr_06b", "or": ["whisper_large_v3_turbo"]}`;
+a language that no installed model transcribes is `language`, and media without sound or speech
+`no_speech`. The sound of the media is read at 16 kHz in one channel, its speech found by Silero VAD
+(the series `vad`, which the speakers, Remove Silence, SmartSwitch and the leveler read too) and cut
+into chunks of at most 30 seconds, which depend on the sound alone, so that a job that resumes makes
+the same ones: each chunk recognised is kept as an item of the series `transcribe`. The words are
+put in order, a word of CJK or of punctuation joined to the one before it, a pause of 500 ms or
+more an item of its own (a silence, shown as "(...)"), and sentences cut at sentence-final
+punctuation (`。！？.!?`) or at a pause of 1.5 s; speakers are given where they are asked (see
+Speakers). The transcript is put in the pixel store and committed as `set_media_ai {transcript}`
+(with `set_project_ai {speakers, voices}`), one step, where the media is still there with the same
+identity (else `stale`).
+
+The transcript of media is `{digest, language, engine, of, speakers?}` in its `ai` (see Schema 6),
+and the analysis it names is:
+
+```
+{"version": 1, "kind": "transcript", "media": "<identity digest>", "language": "en", "engine": "qwen3_asr_06b/1+qwen3_aligner_06b/1",
+ "words": [{"start_us", "end_us", "text", "confidence"?: 1, "joined"?: true, "silence"?: true, "deleted"?: true, "speaker"?: "sp-1a2b3c4d"}, ...],
+ "sentences": [[first word, end], ...]}
+```
+
+Its words are in the order said, none over another, within the media's duration; a silence has an
+empty `text`; a word struck out (`deleted`) is left out of exports and of text cuts; `sentences`
+cover the words in order, each `[first, end)`.
+
+| method | params | result |
+|---|---|---|
+| `media.transcript` | `{"media": "m1"}` | `{"media", "transcript": {...} \| null, "digest"?, "stale"?: true}`: the transcript of media as the pixel store holds it, none where it has none; `stale` where it was made of another file than the media's |
+| `transcript.export` | `{"media": "m1"}` or `{"timeline": "t1", "tracks"?: ["A1", ...]}`, with `"format"?: "text" \| "srt" \| "vtt"`, `"speakers"?: true`, `"timecodes"?: true`, `"deleted"?: false`, `"max_line"?`, `"lines"?`, `"gap_frames"?` | `{"text"}` |
+
+`transcript.export` of the `text` format (the default) writes each sentence as
+`[timecode] Speaker: text`, the timecode of the media, or of the timeline in timeline mode, as
+`HH:MM:SS:FF`, the speakers by their name, or "Speaker N" by their place; `speakers` and
+`timecodes` false leave them out, and `deleted` keeps the words struck out. With `srt` or `vtt`
+(Export Subtitles of the Transcription window) the words are broken into subtitles as the job
+`subtitles` breaks them, with `max_line`, `lines` and `gap_frames` as given, else the project's,
+in media time for media and in the timeline's time for a timeline, the words struck out left out.
+
+### Speakers
+
+Speaker Detection (p. 852): the job `speakers {media?, count?, reset?}`, or `transcribe` with
+`speakers`. Voice prints are made of windows of 1.5 s every 0.75 s within the speech of the media
+(CAM++), gathered by likeness (a cosine of 0.6), or into `count` speakers; each is given the speaker
+of the project whose voice is nearest where it is that like, else a new speaker, `sp-` and 8
+hexadecimal digits of the digest of its voice, with no name; each word is given the speaker of the
+windows over its middle, a silence none; the project's voices are made again from what was heard.
+`reset: true` takes every speaker away, from the words of every transcript and from the project's
+speakers and voices. Without CAM++ the job fails with `model`. The speakers of the project are
+`ai.speakers`, each `{id, name?}`, shown as "Speaker 1", "Speaker 2" by their place until named
+(`set_speaker`); their voice prints are an analysis named by `ai.voices`:
+
+```
+{"version": 1, "kind": "voices", "model": "campplus_zh_en/1", "voices": [{"speaker": "sp-1a2b3c4d", "centroid": [192 numbers], "count": n}, ...]}
+```
+
+| method | params | result |
+|---|---|---|
+| `transcript.edit` | `{"media": "m1", "changes": [change, ...], "revision"?: n}` | `{"revision", "digest"}`: the transcript changed, put in the pixel store and named by `set_media_ai {transcript}`, one step |
+
+A change is one of:
+
+```
+{"kind": "text", "word", "text"}
+{"kind": "delete", "from", "to"}
+{"kind": "undelete", "from", "to"}
+{"kind": "speaker", "from", "to", "speaker": id | null}
+{"kind": "replace", "find", "with", "whole"?: false}
+```
+
+`text` is Edit: the text of one word, not a silence, 1 to 200 characters. `delete` and `undelete`
+strike the words `from..to` out or back, silences too. `speaker` is Assign To: the words given a
+speaker of the project, or none; a new speaker is added first by `set_project_ai {speakers}`, a
+step of its own. `replace` puts `with` in each place of `find` in the shown text of the words not
+struck out, as whole words only where `whole`, each word hit given its new text, its case kept as
+given. A range or a word out of the words is `out_of_range` `transcript`; changes made against a
+transcript that the media no longer has, or against a `revision` that the project is no longer
+at, are refused as stale. Renaming a speaker is `set_speaker`.
+
+### Subtitles from audio
+
+Create Subtitles from Audio (pp. 865–866): the job `subtitles`
+(`{timeline, from?, to?, track?, language?, max_line?, lines?, gap_frames?}`). The media of the
+clips in range that lack a transcript are transcribed first, in the same job, their transcripts
+committed with the subtitles;
+the words that the range plays are taken in the order of the timeline (as `timeline.transcript`
+gives them) and broken into subtitles: at the ends of sentences and at pauses of 0.7 s or more; a
+line holds at most `max_line` characters (each CJK character one, others by their characters),
+broken at spaces and never inside a word; a subtitle holds at most `lines` lines and at most
+`max_per_second` characters a second (else it is split); one shorter than `min_duration_ms` is
+lengthened into the gap after it, else joined to the one before; `gap_frames` are left between
+subtitles; each subtitle carries its `words`. Where YAMNet is installed, a gap of 3 s or more whose
+music is heard (a mean score of 0.5 or more) gets a subtitle `[Music Playing]`. They go into
+`track`, else the highest track of subtitles, else a new one (`add_track`, of the language of the
+transcript), within `from`..`to` only (the subtitles outside it kept), by one `cues_from`; one step.
+
+The settings that the dialogs start from are the project's Subtitles and Transcription
+(`ai.subtitles`, set by `set_project_ai {subtitles}`): Max Characters Per Line `max_line` (1 to
+200, 60), Minimum Caption Duration `min_duration_ms` (0 to 60000, 3000), Maximum Characters Per
+Second `max_per_second` (1 to 100, 30), `lines` (1 or 2, 1), Gap Between Subtitles `gap_frames`
+(0 to 100, 0) and the Transcription Language `language` (empty for Auto); out of them,
+`out_of_range` `subtitle_settings`. Resolve's Caption Preset is not made: these settings are the
+one preset.
+
+| method | params | result |
+|---|---|---|
+| `subtitles.import` | `{"timeline": "t1", "text": "<SRT or WebVTT>", "name"?: "talk.zh.srt", "track"?: "S2", "revision"?: n}` | `{"revision", "track", "cues"}`: the subtitles of the file on a new track of subtitles, or in place of those of `track`, one step |
+| `subtitles.export` | `{"timeline": "t1", "track": "S1", "format": "srt" \| "vtt"}` | `{"text"}`: the subtitles of the track as a file of that format |
+| `transcript.import` | `{"media": "m1", "text": "<SRT or WebVTT>", "name"?, "revision"?: n}` | `{"revision", "digest"}`: the file made the transcript of the media, one step |
+
+The engine is never given a path by the page: the page reads and writes the file through the
+shell, and the agent with its own tools. `subtitles.import` takes the text of a file of SRT or of
+WebVTT (told apart by what it holds), at most 16 MiB; tags are taken away, times made frames
+(rounded), and a subtitle over the next cut where the next begins; a new track takes its language
+from a `name` such as `talk.zh.srt`, else none. `transcript.import` (Import Subtitles of the
+Transcription window) makes the text of each subtitle the words of a transcript, split as the
+aligner splits text (CJK by character, others by word), its time spread over its words by their
+characters, a silence between subtitles 500 ms or more apart, a sentence at the end of each
+subtitle; the times are the file's, as media time from the start of the media, and a file whose
+times run past the media is refused (`out_of_range` `srt`); its `engine` is `srt`.
+
+### Text-based editing
+
+| method | params | result |
+|---|---|---|
+| `timeline.transcript` | `{"timeline": "t1", "tracks"?: ["A1", ...], "from"?: 0, "to"?: 250}` | `{"revision", "words": [{"clip", "track", "media", "word", "from", "to", "text", "joined"?, "silence"?, "deleted"?, "speaker"?}, ...], "pending": [clip ids]}` |
+| `timeline.text_edit` | `{"timeline": "t1", "words": [{"clip", "first", "last"}, ...], "action": "delete", "tracks"?: [...], "revision"?: n}` | `{"revision", "removed"}`: the frames of the words cut out of the timeline, one step |
+
+`timeline.transcript` gives the words that the timeline plays: of each clip of its tracks of sound
+that are on (or of `tracks`), in the order of the timeline (by `from`, then by the place of the
+track), the words of its media's transcript whose middle the clip shows, made frames of the
+timeline (`from`, `to`) by the clip's mapping; `word` is the word's place in its media's
+transcript. `pending` lists the clips whose media has no transcript ("Transcription Pending").
+`timeline.text_edit` cuts the frames of the words given (by their places in each clip's transcript,
+`first` to `last`) out of the timeline: each range kept 120 ms beside the words that stay, joined
+over pauses shorter than 300 ms, taken out by `ripple_delete_range`, the last first, on the tracks
+given (by default those not locked), the clips linked to them along; one step. Cut is this and the
+page's copy; Paste is the page's insert of the media's range.
+
+IntelliScript (`intelliscript {media, script, name?}`): the script's sentences (cut at `。.!?！？`,
+blank lines left out) are each found in the transcripts of the media (in lower case, widths
+folded, punctuation away; CJK by character, others by word) by local alignment; the best take of
+each sentence is laid on the first track of picture (its sound on the first of sound) in the
+order of the script, one after another, and the other takes that score half the best or more on
+new tracks above, disabled. The timeline is new, of the first media's rate and size, named `name`
+(IntelliScript by default); one step. Takes without a transcript are transcribed first.
+
+Remove Silence (IntelliCut, pp. 3791–3792; `remove_silence`): the silent ranges of each clip chosen
+(or of the clips of `tracks` within `from`..`to`) are found by `level` (the clip's sound, in blocks
+of 10 ms, below `threshold_db` for at least `minimum_ms`) or by `speech` (the gaps of the speech
+that Silero VAD finds, or the silences of the media's transcript), each kept `pre_head_ms` before
+the sound that follows it and `post_tail_ms` after the sound before it, and cut out of its clip by
+two `blade`s and a `remove_clip` of the piece between, leaving a gap; the media is untouched and
+each piece can be trimmed back. With `ripple`, each range is taken out by `ripple_delete_range`
+instead, the last first (what Remove Silent Portions of the Transcription window does). With
+`fades`, each piece left fades its sound in over `pre_head_ms` and out over `post_tail_ms`
+(`set_clip`), as Fade Head and Tail does. One step.
+
+AI Checkerboard to New Tracks (p. 3792; `checkerboard`): the media of the clips of sound given (or
+of a range of them) are transcribed with speakers where they lack them; a new track of sound is
+added for each speaker heard (after the last track, named by the speaker), and on it a copy of the
+clip cut to each of that speaker's parts (`insert_clip` of the same media at the same place of the
+timeline; a part ends in the middle of the pause between two words of different speakers); the
+clips that they are made of are disabled (`set_clip {enabled: false}`) and left as they were. One
+step. A job that finds no speech fails with `no_speech`.
+
+### Scene cuts
+
+Scene Cut Detection (pp. 452–457). The job `scene_cuts {media, frames?, method?}` finds how likely
+each source frame begins a new shot, into the series `scene`: by TransNetV2 of the frames at 48 ×
+27 (`model`), or, without a model, by the mean difference of hue, saturation and value of a frame
+from the one before at 64 × 36, as a share of four times the median difference over 2 s about it
+(`classic`). The job `detect_cuts {timeline, tracks?, from?, to?, threshold?, method?}` (Detect
+Scene Cuts) cuts each clip of media with a picture on the tracks given (else the tracks not
+locked), within `from`..`to`: at each source frame whose likelihood is `threshold` or more and the
+greatest within a frame of it (Prune), mapped to the timeline by the clip's mapping, by `blade` on
+its track, linked; one step (the series is made in the job where it is missing).
+
+| method | params | result |
+|---|---|---|
+| `scene.probabilities` | `{"media": "m1", "from"?: 0, "to"?: 1000}` | `{"media", "method", "from", "values", "done"}`: `values` the base64 of `f32` LE likelihoods from source frame `from`, `done` the runs held |
+| `scene.add_to_pool` | `{"media": "m1", "cuts": [frames], "bin"?: "b1", "revision"?: n}` | `{"revision", "added": [media ids]}`: Add Cuts to Media Pool, a media of each shot, one step |
+
+`scene.add_to_pool` adds, for each shot between two cuts, media of the same file, identity and
+facts, named "<name> 1", "<name> 2" and on, its `mark_in` and `mark_out` the shot (Columbina has no
+subclips). Saving and loading a list of cuts is the page's, through the shell's text files; the
+engine has no method of it:
+
+```
+{"version": 1, "kind": "scene_cuts", "media": "<identity digest>", "rate", "threshold", "cuts": [frames]}
+```
+
+### People
+
+People (pp. 413–417): the faces seen in media, gathered into people of the project, named or not.
+The job `people {media}` is asked only by a client, never by the engine itself. It reads two
+frames a second (long side 1280, colour managed) and finds the faces and their five points (YuNet)
+and the likeness of each (SFace), follows them into tracks of a face, and gathers the tracks of
+the whole project: a track assigned by hand keeps its person; another goes to the person whose
+faces it is most like where it is like enough (a cosine of 0.363), and the rest are gathered into
+new people, `pe-` and 8 hexadecimal digits, with no name. It commits the face library (the entries
+of these media made again), `set_project_ai {people, faces}` and `set_media_ai {people}` of each
+media whose named people changed; one step. Only named people are written in media's `people`
+(and are its keywords); a person not named writes none.
+
+The face library is an analysis named by `ai.faces`; it never leaves the project's folder, no
+method gives a likeness (an embedding) out, and the agent reads the names and counts of people
+only:
+
+```
+{"version": 1, "kind": "faces", "model": "yunet/1+sface/1",
+ "media": [{"media": "<identity digest>", "rate", "tracks": [{"track", "samples": [{"frame", "rect": [x, y, w, h], "score"}, ...], "best", "embedding": [128 numbers], "person"?, "manual"?: true}, ...]}, ...],
+ "people": [{"person", "centroid": [128 numbers]}, ...]}
+```
+
+| method | params | result |
+|---|---|---|
+| `people.list` | none, or `{}` | `{"people": [{"id", "name", "role", "media": [ids], "tracks", "sample": {"media", "frame", "rect"}}, ...], "unassigned"}` |
+| `people.face` | `{"media": "m1", "frame": 120, "rect": [x, y, w, h], "size"?: 96}` | `{"png", "width", "height"}`: a square of the face (1.3 times its box, `size` on a side, at most 256), from the picture as the job read it |
+| `people.assign` | `{"media": "m1", "tracks": [n, ...], "person": "pe-0a1b2c3d" \| null \| {"new": {"name"}}, "revision"?: n}` | `{"revision", "person"}`: the tracks given to a person, to none (Untag) or to a new one (New Person), marked as assigned by hand; one step |
+| `people.reset` | none, or `{"revision"?: n}` | `{"revision"}`: Reset Face Database, the people and the face library taken away, and the people of every media; one step |
+
+A person is `{id, name?, role?}` (`ai.people`): `set_person` names a person and gives it a role.
+A new person of `people.assign` is given `pe-` and 8 hexadecimal digits of the clock and a count.
+
+### Smart bins, sound classes and beats
+
+A **smart bin** (`ai.smart_bins`, p. 115) is `{id, name, all?, rules}`: the media of the pool that
+its rules take, every rule (Match All, where `all` is left out) or any (`all: false`). A rule is
+`{field, test, value}`: `field` one of `name`, `camera`, `angle`, `scene`, `shot`, `take`, `people`,
+`sound_category`, `sound_label`, `transcript`, `codec`, `rate` (frames a second), `duration`
+(seconds), `width`, `height` and `kind` (`video`, `audio` or `still`); `test` one of `is`, `is_not`,
+`contains`, `excludes`, `starts_with`, `above` and `below`; `value` 0 to 200 characters, text
+compared whatever its case and numbers read from it. A rule of `transcript` reads the text of the
+media's transcript; media without one fails it. The **automatic** collections (Automatic Smart
+Bins, `ai.auto_bins`, p. 414) are made, not stored: one of each named person (`people`), and one of
+each sound category and of each sound label held (`sound`). Of 1 to 32 rules, a name of 1 to 100
+characters; out of them, `out_of_range` `smart_bin`.
+
+| method | params | result |
+|---|---|---|
+| `smart_bins.members` | none, or `{}` | `{"bins": [{"id", "media": [ids]}, ...], "auto": [{"id": "people:<id>" \| "sound:<category>" \| "sound_label:<label>", "name", "media": [ids]}, ...]}`: the media that each smart bin and each automatic collection takes |
+| `media.beats` | `{"media": "m1"}` | `{"beats_us", "downbeats", "bpm", "meter"}`: the beats of media as their analysis holds them |
+
+`media.list` takes `smart_bin` too (the id of a smart bin), and answers the media that it takes.
+
+**Audio Classification** (p. 413): the job `classify_sound {media}` hears each media at 16 kHz in
+one channel by YAMNet, a score of each of AudioSet's classes every 0.48 s, the silent windows
+(below −60 dBFS) apart: `silence` where nine tenths of the windows are silent; else, of the
+others, `dialogue` where speech is the top class in two fifths of them, `music` where music is,
+else `effect`; none heard at all `uncategorized`; its labels the five classes of the highest mean
+scores of 0.1 or more, by their names. Without YAMNet only `silence` or `uncategorized` is told
+(`level/1`). It commits `set_media_ai {sound}` of each media, one step (which can be undone, where
+Resolve's cannot). Clear Classification is `set_media_ai {sound: null}`, and a class set by hand
+`set_media_ai {sound: {category, labels, model: "manual"}}`.
+
+**Beats** (the Beat Detector): the job `beats {media}` finds the beats and the downbeats of the
+media by Beat This (at 22050 Hz, its channels mixed), or by its own means where the model is not
+installed (the onset of the sound's spectrum, the tempo by autocorrelation, a dynamic programme;
+no downbeats); `bpm` is 60 over the median interval, `meter` the median beats of a bar (3 or 4,
+else 0). It commits the analysis and `set_media_ai {beats}`; a media in which none is found fails
+with `no_beats`. The analysis of the beats is:
+
+```
+{"version": 1, "kind": "beats", "media": "<identity digest>", "beats_us": [times], "downbeats": [places in beats_us]}
+```
+
+### Smart Reframe and SmartSwitch
+
+**Smart Reframe** (pp. 1095–1097; `reframe {timeline, clips, object}`): within each shot of each
+clip's media (as its scene cuts find them), four samples a second at long side 640 find the subject
+(D-FINE-N's objects and BlazeFace's faces; without D-FINE, Pose's people and the faces; without
+either, the centre of what stands out), the subject of Auto the track of the largest share of the
+shot × mean area × centredness × weight of its class (a face 3, a person 2, any other 1), or, with
+Reference Point, the box given at a source frame, followed. The crop has the timeline's aspect and
+is the largest that fits in the source; each shot gets a path that is still, a pan, or one that
+follows, held within the picture; it is written as `set_clip_keys` of `transform.scale` (a number)
+and keys of `transform.x` and `transform.y` at each sample, one step for all the clips.
+
+**Multicam SmartSwitch** (`smart_switch {timeline, clip, settings}`), with `settings`:
+
+```
+{"min_edit_s": 2.0, "delay_s": 0.5, "auto_wide": true, "wide": [angle indices], "wide_frequency": "low" | "medium" | "high",
+ "wide_at_ends": true, "wide_in_silence": true, "switch": "video" | "both", "fast": false}
+```
+
+Every 100 ms each angle is judged by its voice (its speech found by Silero
+VAD, times its level above that of its own speech), how close its largest face is, how its mouth
+moves (not with `fast`) and whether it is wide (two faces or more, or the largest below 0.15 of
+the height, or as `wide` says); a dynamic programme chooses the angles with a cost of each switch,
+the least length of an edit and the delay, wide shots put in at the frequency asked (every 30, 20
+or 10 s, for 3 to 6 s), at the ends and in silences over 2 s. It commits `switch_angle` of the
+pieces of the multicam clip in range to the first angle, then `cut_angle` at each change (`which`:
+`video`, or `both`), one step.
+
+### Speed Warp and Smooth Cut
+
+**Motion estimation** (Master Settings > Frame Interpolation, p. 146, and Retime and Scaling of
+the Inspector): the project's `ai.frame_interpolation` (`{motion?, range?}`: Standard Faster and
+Medium where left out) and a clip's `ai.motion` (`{estimation?, range?}`, each left out to follow
+the project) say how a clip of Optical Flow (`retime_process: "optical_flow"`) makes its
+in-betweens: `standard_faster`, `standard_better`, `enhanced_faster` and `enhanced_better` by
+today's optical flow, to the bit, Faster and Better alike; `speed_warp_faster` and
+`speed_warp_better` by Speed Warp, a model (RIFE). Motion Range is `small`, `medium` or `large`.
+The Retime Process stays a setting of each clip: the project gives the estimation and the range
+only.
+
+**Speed Warp.** A clip whose Retime Process is Optical Flow and whose estimation in force is Speed
+Warp shows, at a frame that lies between two pictures of its media one after the other, the
+picture that RIFE makes between them, at the scale that its height, Faster or Better and its range
+ask (a picture of the series `warp`); between two pictures across a cut (unlike enough), none is
+made and the first is shown alone, in the preview and the export alike. The job `speed_warp`
+(`{timeline, clip, frames?}`) makes the in-betweens of the clip, or of `frames`; the engine asks it
+itself for each clip drawn by Speed Warp on a track that is on. Where one is not made yet a preview
+shows today's optical flow in its place, provisional.
+
+**Smooth Cut** (pp. 619–622): a transition of the kind `smooth_cut`, on a track of picture, as a
+dissolve is, with `smooth: {"mode": "faster" | "better", "speed_warp": bool}` (Better, by Speed
+Warp, where it has none; a new one made by the page lasts 1 second). Its two layers are those of a
+dissolve but for their pictures: with `faster`, the left clip shows its last picture before the
+cut and the right its first after it at every frame; with `better`, each shows what the dissolve
+shows. Both show one morph, from the left picture to the right at `(k + 1) / (n + 1)` at frame `k`
+of `n`, each graded by its own clip, and are dissolved. Without Speed Warp the morph is today's
+optical flow, live; with it, a picture of the series `smooth`, made by the job `smooth_cut`
+(`{timeline, transition}`), which the engine asks itself for each Smooth Cut by Speed Warp. The
+morph is made only where the two sides are alike (the same layout, coding, input colour space and
+rotation of their pictures); else the transition is drawn as a dissolve, in the preview and the
+export alike. An exchange with other editors, and an engine that does not draw the morph, take a
+Smooth Cut as a dissolve.
+
+### Super Scale and UltraNR
+
+**Super Scale** (Clip Attributes, pp. 428–429, 447–448): media's `ai.super_scale`, over the
+project's Output Scaling, `ai.output_super_scale`, which is of every media whose own is none:
+
+```
+"super_scale": {"factor": 2 | 3 | 4, "enhanced"?: true, "sharpness": 0.5, "noise": 0.5}
+"output_super_scale": {"mode": "x2" | "x3" | "x4" | "auto", "enhanced"?: true, "sharpness": 0.5, "noise": 0.5}
+```
+
+Sharpness and Noise Reduction are 0 to 1; without `enhanced` each is one of 0, 0.5 and 1 (Low,
+Medium, High). Auto takes, of the largest timeline that holds a clip of the media, the least
+factor at which the media is as wide and as high as that timeline, where the media is at most half
+its width and half its height; else none. A still, a title and media of sound alone have none, and
+media of camera raw is refused it (`out_of_range` `super_scale`). The job `super_scale` (`{media}`)
+upscales every picture of the original by Real-ESRGAN (general, its noise reduction at `noise`),
+mixed with a Lanczos upscale by Sharpness, into a ProRes 422 HQ file of `<project>/generated/`,
+named `<media id>-ss<factor>-<12 hex>.mov` (no sound), and records it as the engine's own change,
+`set_media_ai {scaled}` (no step); the file of an older one is deleted once the new one is
+recorded, and only where it is a file of `<project>/generated/` named so. The engine asks it itself
+for each media whose Super Scale in force has no current file. While the file is current (made of
+the media's identity by the settings in force) it is read in place of the original, the same frames
+at the media's rate, and the clip is laid out as its media is; while it is not, the original is
+read and scaled as any picture is, provisional. An export asks for each file that its range needs
+before its first frame and waits for it, telling `render.progress` with `"stage": "super_scale"`;
+a job that fails fails the export.
+
+**UltraNR** (Motion Effects, Spatial NR, pp. 3446–3451): a corrector's `motion`, honoured on the
+node of a clip's grade that the grade's source goes into first (the corrector whose RGB input 0 is
+linked from the source, the first such), where it is enabled; kept, and drawn nowhere, on any other
+node:
+
+```
+"motion": {"spatial": {"mode": "ultra", "radius": "small" | "medium" | "large", "luma": 0, "chroma": 0, "linked": true, "blend": 0, "patch"?: [x, y, w, h]}}
+```
+
+It denoises each picture of the source before everything else: before Frame Blend, Optical Flow
+and Speed Warp mix or move pictures, and before the composition and the grade. The denoised
+picture (SCUNet, the series `ultra_nr`) is mixed with the picture as it is read by Luma and Chroma
+Threshold (0 to 100, `linked` moving them together) and by NR Blend (0 to 100, how much of the
+picture as it came is mixed back); Radius is kept and shown, and changes nothing. The job
+`ultra_nr` (`{timeline, clip, frames?}`) makes the denoised pictures; the engine asks it itself
+for each clip with UltraNR in force. Analyze measures the noise:
+
+| method | params | result |
+|---|---|---|
+| `video.nr_analyze` | `{"timeline": "t1", "clip": "c1", "frame": 120, "patch"?: [x, y, w, h]}` | `{"luma", "chroma", "patch"}`: the thresholds that the noise of the original's picture at the frame of the clip asks, in the patch given or, where none, in the 64 × 64 block of least detail; the page writes them with `set_node`, one step |
+
+### Planes of grades
+
+A node's effect and its Magic Mask read **planes**: a bitmap of each source frame made by a model
+(a matte, a depth, normals, a fill, the regions of a face), over the upright picture of the clip's
+source. The effect of a corrector (`effect`) is done first in the node, before its Shadows and
+Highlights; its Magic Mask (`magic_mask`) gives a matte, its own Invert applied; the node's key is
+its key of today (qualifier and windows) times the matte times the effect's key, and a node with
+neither qualifier nor windows has the matte times the effect's key for its key. An effect may show
+its map in place of the node's picture (Depth Map Preview, Relighting Map Preview, Output Surface
+Map, Show Mask Overlay): the node's other corrections are then not done.
+
+```
+"effect": {"kind": "depth_map" | "relight" | "object_removal" | "face_refinement", ...its settings}
+```
+
+Where a plane is not made yet, a preview draws the node without it (no matte, the effect off),
+provisional, and asks the job that makes it as the engine's own; an export makes it. Where a
+tracked result does not reach (a frame that a Magic Mask's tracking did not run over) the plane is
+off, in the preview and the export alike: the node's correction is nowhere. On a clip with a
+composition of its own, the AI nodes of its grade have no plane and do nothing (the nodes of the
+Fusion page serve it, see Fusion's AI nodes). A clip whose stabilizer is analysed has its planes
+moved as the stabilizer moves its picture. A layer between two pictures (Frame Blend, Optical Flow,
+Speed Warp) reads the planes of the nearer one. The planes of a node that the card cannot bind with
+the others are left out, and the node draws as one without them (logged once).
+
+A corrector of a timeline's grade or of a group's grade (pre-clip, post-clip) holds no `motion`,
+`magic_mask` or `effect`: they are of a clip's picture (`out_of_range` `clip_only`); the grades of
+photos and of their adjustment layers refuse them too (`out_of_range` `photo`).
+
+### Stems
+
+The sound by models (Track FX of Fairlight, p. 3937, and the clip's Inspector): a clip's
+`ai.sound` and a track's `strip.sound_ai`, each
+`{voice_isolation?, dialogue_leveler?, dialogue_separator?, music_remixer?}`:
+
+```
+"voice_isolation": {"on": true, "amount": 75, "strong": false}
+"dialogue_leveler": {"on": true, "preset": "allow_wider_dynamics" | "more_lift" | "lift_soft" | "optimize_moderate", "reduce_loud": true, "lift_soft": true, "background_reduction": false, "output_gain_db": 0}
+"dialogue_separator": {"on": true, "voice_db": 0, "background_db": 0, "ambience_db": 0}
+"music_remixer": {"on": true, "vocals": {"gain_db": 0, "mute": false}, "drums": {...}, "bass": {...}, "other": {...}}
+```
+
+Voice Isolation's Amount is 0 to 100, and Strong puts a second model first; the Dialogue
+Leveler's Output Gain is 0 to 6 dB; the levels of the Dialogue Separator and of the Music Remixer's
+stems are −60 (off) to 12 dB (`out_of_range` `sound_ai`; a bus's strip has none). In force for a
+clip, each item is the clip's where it has one, else its track's, and an item that is not `on` is
+none. Of the Music Remixer, the Dialogue Separator and Voice Isolation, the first in force is done,
+then the Leveler. A track's items are set by `set_track_audio {patch: {strip: {sound_ai}}}`, a
+clip's by `set_clip_ai {sound}`; one step each, the sliders in a gesture.
+
+The mixer never runs a model: each clip's media is made, offline, into **stems** at 48 kHz, of each
+channel of the clip's layout, in blocks of 10 s (the series `stems`), by the job `stems`
+(`{media, process, strong?, rate, layout}`), which the engine asks itself for each media whose
+sound by models is in force on some clip. Voice Isolation keeps the voice; the Separator the
+dialogue and its dry version; the Remixer the vocals, the drums and the bass (the other is what is
+left of the original). The mixer mixes them by the settings in force: the isolated voice with
+`1 − amount` of what is left; the dialogue, the background and the ambience each at its level; each
+stem at its gain, the rest at its own. Where a block is not made yet the clip plays its sound as it
+is meanwhile, and the strip says that it is analysing; a change of a clip's `ai.sound` plays at
+once. An export asks for the stems and the envelopes that its range needs and waits for them,
+telling `render.progress` with `"stage": "stems"`. What the meters, the analysis of loudness and
+the Audio Assistant measure is the sound as it is heard, stems and all; learning a noise profile
+keeps the original's sound.
+
+#### Processing
+
+Voice Isolation is DeepFilterNet3 (an attenuation of at most 100 dB) of the sound in one channel at
+48 kHz, after the vocals of UVR's MDX-NET Voc_FT (at 44.1 kHz) where `strong`; the Dialogue
+Separator is the dialogue of DeepFilterNet3 and its version made dry by weighted prediction error
+dereverberation; the Music Remixer is Spleeter's vocals, drums and bass of the sound in two
+channels at 44.1 kHz (the vocals by Voc_FT where `strong`), made 48 kHz again. The sound is done in
+pieces of 30 s, crossfaded over 1 s, and kept block by block as each is done. Without its model a
+job fails with `model`: `deepfilternet3`, `spleeter_4stems`, or with `strong` `uvr_mdx_voc_ft`. The
+RNNoise mode of Noise Reduction stays as it is.
+
+### Magic Mask
+
+Magic Mask of a corrector (pp. 3201–3228): `magic_mask`, whose matte multiplies the node's key:
+
+```
+"magic_mask": {"objects": [{"id": "o1", "clicks": [{"frame", "x", "y", "add"}, ...], "strokes"?: [{"frame", "add", "size", "points": [[x, y], ...]}, ...]}, ...],
+               "quality": "faster" | "better", "refine"?: 0, "invert"?: false, "finesse"?: {...}, "parts"?: ["face", ...], "generation"?: 0}
+```
+
+It has 1 to 8 objects (ids of 1 to 32 characters, unique in it), the node's matte their union; an
+object has 1 to 64 clicks on 1 to 64 source frames (blue adds, `add: true`; red takes away) and
+paint strokes, each fixing the matte of one frame (`size` a share of the picture's height). Smart
+Refine `refine` (−1 contracts to 1 expands) is of Better only. `finesse` is its Matte Finesse,
+written only where it is not as at first: `shape` (`none`, `shrink`, `grow`, `opening` or
+`closing`), `radius`, `smoothing`, `blur`, `clean_black`, `clean_white`, `iterations` (0 to 10),
+`denoise`, `in_out_ratio` (−100 to 100), `black_clip`, `white_clip` (100 for no clip),
+`post_filter` and `consistency`, the others 0 to 100. `parts` is the Person mode of v1: the parts
+of the people that the objects are which are kept (`face`, `hair`, `torso`, `clothing_top`,
+`clothing_bottom`, `arms`, `shoes`, `legs`, `hat`); none keeps the objects whole. `generation`,
+raised by Regenerate and by Clear All, is in the key of its tracks. Clicks and strokes lie within
+−0.1 to 1.1 (`out_of_range` `magic_mask`).
+
+The job `magic_mask` (`{target, direction, frame}`) tracks the objects over the source frames that
+the clip shows, from `frame`, by EdgeTAM (Faster) or SAM 2.1 (Better), primed with every frame that
+has clicks (the series `mask`); `direction` is `forward`, `reverse`, `both`, `one_forward`,
+`one_reverse`, or `frame`, that frame alone, which the page asks as a click changes so that the
+matte under the pointer is shown. The job `parts` (`{target, frames?}`) finds the parts of the
+people of each frame (the series `parts`). The matte of a frame is the objects' union, refined,
+painted, made the picture's size (Better: guided by the frame's luma), finessed and smoothed along
+the frames about it; a frame that no tracking reached has no matte.
+
+### Depth Map and Relight
+
+The effects of a node (`effect`, see Planes of grades) of the kinds `depth_map` (pp. 3531–3534) and
+`relight` (pp. 3542–3549):
+
+```
+{"kind": "depth_map", "quality": "faster" | "better", "preview", "invert", "far", "near", "gamma", "isolate": {"target", "tolerance", "softness"} | null,
+ "post_filter", "contract", "blur", "blanking": "entire" | "automatic" | "automatic_crop" | "manual", "crop": [left, right, top, bottom]}
+{"kind": "relight", "quality", "surface": "internal" | "depth", "output_surface_map", "light": "directional" | "point" | "spot", "preview",
+ "diffuse_brightness", "diffuse_softness", "falloff", "brightness", "reach", "contrast", "glossiness", "specularity", "shadow_softness",
+ "beam_angle", "edge_softness", "azimuth", "elevation", "position": [x, y, z], "target": [x, y], "follows_tracker"}
+```
+
+Of a Depth Map, `far` and `near` are 0 to 1 (`near` above `far`) and `gamma` 0.1 to 10; Isolate
+Specific Depth is a band about `target`; the Map Finesse and the Blanking Regions are done to the
+map; Depth Map Preview shows the map. The job `depth` (`{target, frames?}`) makes the depth of each
+frame (the series `depth`): by Depth Anything V2 Small with Faster, each frame aligned to the one
+before and smoothed; by Video Depth Anything Small with Better, in windows of 32 frames, which on
+the processor falls back to the model of Faster and says `vda_cpu`. The job `normals`
+(`{target, frames?}`) makes the surface map that Relight lights (the series `normals`): of
+`internal` with Better and MoGe-2 installed by that model, else from the depth. Relight's light is
+the node's key (its corrections are done through it); Output Surface Map shows the map;
+`follows_tracker` moves the light's place and its target by the tracking of the node's first
+window. The engine asks `depth` and `normals` itself for each node with a Depth Map or a Relight on
+a clip of a track that is on. Settings out of their ranges are refused (`out_of_range` `depth_map`,
+`relight`).
+
+### Dialogue Leveler and Dialogue Matcher
+
+The Dialogue Leveler (`dialogue_leveler`, see Stems): the job `leveler` (`{media, settings, rate}`)
+makes the envelope of its gain (the series `leveler`, a block of 100 ms): the momentary loudness of
+the speech (found by Silero VAD) brought toward its median, smoothed (attack 100 ms, release
+600 ms) and held to ±12 dB, by the share of its preset (Allow Wider Dynamics a half, More Lift
+three quarters upward, Lift Soft Whispery all of it upward and 3 dB more, Optimize Moderate three
+fifths); Reduce Loud lets it cut and Lift Soft lets it raise; Background Reduction lowers what is
+not speech by 6 dB; the Output Gain is added.
+
+| method | params | result |
+|---|---|---|
+| `sound.dialogue_profile` | `{"timeline": "t1", "clip": "c2"}` | `{"profile": {"loudness", "spectrum": [31 bands in dB], "rt60", "model": "dsp/1"}}`: what the dialogue of the clip sounds like (Capture) |
+| `sound.match_dialogue` | `{"timeline": "t1", "clips": ["c3", ...], "profile": {...}, "revision"?: n}` | as `transaction.apply`: each clip matched to the profile (Apply), one step |
+
+A profile is the loudness of the clip's speech, its long-term spectrum in 31 bands of a third of an
+octave (20 Hz to 20 kHz) and how long its room rings (RT60). Applying it sets each clip's gain by
+the difference of loudness and fits its equaliser of 4 bands (a low shelf, two peaks, a high shelf)
+to the difference of spectrum, and, where the profile is drier by a tenth of a second or more,
+lowers the ambience of the clip's Dialogue Separator by the difference (`set_clip_ai {sound}`).
+Adding reverb is not made.
+
+### Audio Assistant and Music Editor
+
+The **AI Audio Assistant** (p. 3890; `audio_assistant {timeline, standard}`): each track of sound is
+given its category (dialogue, music, effects, other) from the classes of its clips' sound
+(classified in the job where they are missing), unless its Track Category is set (`category`, by
+hand, from the menu of the header of the track: `set_track_ai {category}`); its colour by its
+category (dialogue blue, music green, effects orange, other purple); a track of dialogue the
+Dialogue Leveler on, Voice Isolation where its noise is high and a De-Esser where its sibilance is;
+a track of music the Ducker, driven by the tracks of dialogue; the main bus its fader set so that
+the timeline meets the standard (EBU R128 −23, ATSC A/85 −24, streaming −14 LUFS, as the analysis
+of the session's sound measures it, stems and all) and a Limiter at −1 dBTP. One transaction of
+`set_track_ai`, `set_track`, `set_track_audio` and `add_insert`; one step.
+
+The **AI Music Editor** (p. 977; `music_edit {timeline, clip, length}`): the beats of the clip's
+media (found in the job where they are missing), and jumps from a downbeat to another whose sound
+is like it; the four plans of fewest jumps whose length is within half a beat of `length`, each
+with its `changes` (blades, moves and crossfades of 20 ms, as a transaction would apply them) and
+its `length`. A plan keeps the music from the downbeat of its last bar to its end as it is, and
+jumps only before it; plans that cut the ending come only after those that keep it. The page
+applies the plan chosen by `transaction.apply`, one step, and asks again as Live Trim is dragged.
+
+### Fusion's AI nodes
+
+Four kinds of node of a composition draw what a model made of the clip's source (pp. 2459–2463,
+and the effects of the Color page): `magic_mask` (inputs `input`, `garbage_matte`, `solid_matte`,
+`mask`), `depth_map` (`input`, `mask`), `relight` (`input`, `normals`, `mask`) and
+`object_removal` (`input`, `clean_plate`, `matte`, `mask`). `normals` is Relight's Use Normals
+Input, a surface map made elsewhere; `matte` is the region that Object Removal removes. Each hands
+on its `input`. The settings of a Depth Map, a Relight and an Object Removal are those of the
+effects of a node (see Depth Map and Relight, Object Removal), and those of a Magic Mask:
+
+```
+{"mask": magic_mask, "post_multiply": false, "reference"?: frame, "filter": "box" | "linear" | "gaussian" | "mitchell" | "lanczos",
+ "matte_blur": 0, "erode": 0, "gamma": 1, "threshold": [low, high], "restore_fringe": false, "invert_matte": false}
+```
+
+The clicks of the mask are sampled by the page along each stroke drawn on the viewer. None of
+their settings takes keys. The plane of such a node is of the clip's source at the layer's source
+frame, laid over the node's input as it comes: a node fed by the MediaIn, directly or through
+nodes that do not move the picture, is matched, and one after a Transform or a Merge that moves
+the picture sees its plane where the source's picture was. Magic Mask gives its input the matte as
+alpha (the garbage and the solid mattes as a Delta Keyer takes them), Depth Map its depth (grey
+with Preview), Relight its light (the map with Output Surface Map), Object Removal its input with
+the fill laid where the fill is; a node whose plane is not there hands its input on. The jobs take
+`target.fusion` for these nodes. Until their passes are drawn, a composition that holds one draws
+its input there.
+
+### Object Removal
+
+The effect of the kind `object_removal` (pp. 3567–3569):
+
+```
+{"kind": "object_removal", "assume_no_motion": false, "scene": "background" | "boundary" | "object", "grow": 4, "search": 10,
+ "blend": "linear" | "adaptive", "clean_plate": "gray" | "internal" | "external", "plate_frame": frame | null, "show_mask": false, "generation": 0}
+```
+
+`grow` is the pixels at 1080 lines that the hole is grown by (0 to 64), `search` the frames each
+way that it looks in (1 to 120). The hole is the node's key (its windows, its qualifier and its
+Magic Mask), grown; the job `object_removal` (`{target}`, Scene Analysis) fills it (the series
+`fill`) with what the frames about it show there, brought along the motion that the edge of the
+hole gives, from the nearest frames within `search`; what no frame shows is filled by MI-GAN on key
+frames and carried along. Assume No Motion and the internal clean plate take the median of the
+frames' pixels that are not masked, an external one the frame `plate_frame` of the clip moved onto
+each frame. Its result says the frames `unfilled`; where the hole has no fill it is grey, as
+Resolve shows that nothing was found. `generation`, raised by Scene Analysis, is in the key of its
+series. Of the node of a composition, the hole is the alpha of its `matte` input as the
+composition draws it. Settings out of their ranges are refused (`out_of_range` `object_removal`).
+
+### Face Refinement
+
+The effect of the kind `face_refinement` (pp. 3535–3542): the face chosen (`face`,
+`{frame, point}`), the corrections by hand (`corrections`, each `{frame, landmark, at}`, keys where
+`interpolate`), `strength`, the Skin Isolation (`skin`), and the groups `texture`, `color`,
+`side_lighting`, `eye_shadow`, `eyes`, `lips`, `teeth`, `blush`, `forehead`, `cheeks` and `chin`,
+each 0 to 1 unless said, 0 doing nothing; `show_overlay`; and `generation`, raised by tracking
+anew. Out of their ranges, `out_of_range` `face_refinement`.
+
+| method | params | result |
+|---|---|---|
+| `face.detect` | `{"timeline": "t1", "clip": "c1", "frame": 120}` | `{"faces": [{"rect": [x, y, w, h], "score"}, ...]}`: the faces of the clip's picture at the frame (Detect Faces in Frame) |
+
+The job `face_track` (`{target, direction, frame}`) follows the face chosen by its mesh of 478
+points (the series `face`), smoothed, the corrections by hand laid over it; the effect works within
+the regions of the face that the mesh gives (its oval, eyes, lips and teeth; forehead, cheeks, chin
+and under the eyes), the skin told by its colours there.
+
+### Animated subtitles
+
+A track of subtitles may have `caption_style` (AI Animated Subtitles):
+
+```
+"caption_style": {"font"?: "", "size": 0.06, "color": "#ffffffff", "highlight": "#ffd400ff", "outline"?: {"color", "width"}, "background"?: {"color", "padding", "radius"},
+                  "x": 0.5, "y": 0.88, "align": "left" | "center" | "right", "animation": "none" | "word_highlight" | "pop" | "karaoke" | "word_by_word"}
+```
+
+`size` is the height of the letters as a share of the picture's (0.01 to 0.3); `x` and `y` the
+centre of the block of lines, in shares of the picture; the `width` of the outline a share of the
+size (0 to 0.5), the box's `padding` and `radius` too (0 to 2); out of them, `out_of_range`
+`caption_style`. A styled track draws its subtitle at the frame with its words: Word Highlight
+colours the word being said, Karaoke fills the words as they are said, Pop scales each word in over
+0.15 s, Word by Word shows the words as they come; a subtitle without words is drawn whole. A track
+without a style draws its subtitles as it always did, to the bit. The export burns them in as the
+preview draws them; subtitles written beside it (SRT, WebVTT, `mov_text`) carry the text only. The
+subtitles that `subtitles` makes carry their words, and one changed by hand loses them (see
+Operations).
+
+### Audio Panning to Video
+
+Fairlight's Audio Panning to Video (pp. 3900–3903): a person or an object followed in the viewer
+writes the pan of a track. Automatic is the job `audio_pan`
+(`{timeline, track, from, to, axis, point}`): the frames of the timeline from `from` to `to`, drawn
+small as the viewer shows them, the point followed from `from` by IntelliTrack where its models are
+installed, else by the point tracker; the point's place across the picture made the pan (`x` 0 to
+1 made `2x − 1`), its points thinned, and written as the track's lane `pan.x` over `from`..`to`
+(`splice_lane`, or `set_lane` where the track has no lane of it), one step. `axis` is `x` alone:
+the panner has no height, and Front–Back is set by hand only; a frame where the point is lost keeps
+the last value; without a range nothing is tracked. Manual is the page's: each move of the Tracker
+Object while the transport is stopped writes a point of `pan.x` and `pan.y` at the playhead by the
+same operations, one step a move.
 
 ## The transport
 
@@ -4924,10 +5972,10 @@ An operation is an object that names itself in `op` (unknown fields are refused,
 | `set_media` | `id`, `name?`, `bin?`, `mark_in?`, `mark_out?`, `still?`, `width?`, `height?`, `rotation?`, `mirror?` |
 | `add_transition` | `timeline`, `track`, `transition` |
 | `remove_transition` | `timeline`, `id` |
-| `set_transition` | `timeline`, `id`, `kind?`, `length?`, `align?`, `fade_in_level_db?`, `fade_out_level_db?` |
-| `add_cue` | `timeline`, `track`, `cue` |
+| `set_transition` | `timeline`, `id`, `kind?`, `length?`, `align?`, `fade_in_level_db?`, `fade_out_level_db?`, `smooth?` (the settings of a Smooth Cut, `{"mode": "faster" \| "better", "speed_warp": bool}`, of a transition of the kind `smooth_cut` only; or `null` to take them away, as Better by Speed Warp; see Speed Warp and Smooth Cut) |
+| `add_cue` | `timeline`, `track`, `cue` (with its `words` where it has some: see Animated subtitles) |
 | `remove_cue` | `timeline`, `id` |
-| `set_cue` | `timeline`, `id`, `start?`, `length?`, `text?` |
+| `set_cue` | `timeline`, `id`, `start?`, `length?`, `text?`, `words?` (its words whole, `[]` for none). A `start`, `length` or `text` given without `words` takes the cue's words away, and its inverse gives them back; so the edits that cut, shorten or move subtitles leave no word outside its subtitle |
 
 A timeline shows at most one subtitle track. `set_track` with `enabled: true` on a subtitle
 track while another subtitle track of its timeline is enabled is refused as `subtitle_shown`
@@ -4971,7 +6019,7 @@ changes nothing.
 Basic operations can change locked tracks, as undo/redo must. Interactive clients should send
 edits for clip manipulation; those implement locks, links, clamping and ripple rules.
 
-A thing added with an empty `id` is given one by the engine (`m`/`t`/`c`/`b`/`x`/`q`/`g`, and `n` for a node, `k` for a group, `p` for a photo and `l` for an album, + a number from
+A thing added with an empty `id` is given one by the engine (`m`/`t`/`c`/`b`/`x`/`q`/`g`, and `n` for a node, `k` for a group, `p` for a photo, `l` for an album and `f` for a smart bin, + a number from
 `next_id`, never reused; tracks `V<n>`/`A<n>`/`S<n>` within their timeline). An id that starts with `$` is never
 kept (see names below). The rules are in `crates/model/src/ops.rs`.
 
@@ -5136,7 +6184,7 @@ id targets that track. Both picture and sound placed together get a new link gro
 | `slide` | `clip`, `delta`, `linked?` | Move the clip while adjusting neighbors, keeping its source and length. A final clip may slide and change total duration. |
 | `add_transition` | `left`, `right`, `length`, `kind?`, `align?`, `linked?` | Default dissolve on video or crossfade on audio, centered; with `linked`, a transition of picture brings the crossfade of its linked sound (see Edits of sound). |
 | `remove_transition` | `id` | Remove the transition. |
-| `set_transition` | `id`, `kind?`, `length?`, `align?`, `fade_in_level_db?`, `fade_out_level_db?` | Change given transition settings; the levels of a crossfade as the operation sets them. |
+| `set_transition` | `id`, `kind?`, `length?`, `align?`, `fade_in_level_db?`, `fade_out_level_db?`, `smooth?` | Change given transition settings; the levels of a crossfade and the settings of a Smooth Cut (or `null`) as the operation sets them. |
 | `set_speed` | `clip`, `speed`, `reverse?`, `ripple?`, `linked?` | Preserve source span; optional ripple uses the linked group's change in maximum end, including J/L cuts. |
 | `add_speed_point` | `clip`, `at`, `linked?` | Add Speed Point of the Retime Controls: a speed point at frame `at` of the clip. The segment there becomes two of its speed, and no picture moves; no operation is done where a speed point is there already (see below). |
 | `set_segment_speed` | `clip`, `at`, `speed`, `ripple?`, `linked?` | Change Speed of one segment: the segment that frame `at` is in plays at `speed` (`{num, den}`, from 1/100 to 100, taken as it is given) the way that it went and shows what it showed, so it and the clip last more frames or fewer (rounded down, one at least). `ripple` as for `set_speed`, false by default (see below). |
@@ -5146,9 +6194,9 @@ id targets that track. Both picture and sound placed together get a new link gro
 | `reset_speed` | `clip`, `ripple?`, `linked?` | Reset to 100%: the clip plays at the speed of its source, forward, with no speed points, and lasts as many frames as show once what it showed. `ripple` as for `set_speed`, false by default (see below). |
 | `set_speed_points` | `clip`, `retime`, `keep?: start\|end`, `linked?` | The speed points of the clip set whole (`retime` as `set_retime` takes it), the clip lasting as long as it did: a drag of a speed point, or of a control point of the Retime Frame curve, sends it at each move. The end `keep` of the path, where it begins by default, stays at the tick of the media that it is at (see below). |
 | `add_cue` | `track`, `start`, `length`, `text` | Add one subtitle. |
-| `set_cue` | `id`, `start?`, `length?`, `text?` | Change given subtitle settings. |
+| `set_cue` | `id`, `start?`, `length?`, `text?`, `words?` | Change given subtitle settings, and its words whole; a start, length or text given without words takes them away, as the operation does. |
 | `remove_cue` | `id` | Remove one subtitle. |
-| `cues_from` | `track`, `items:[{start,length,text},...]` | Replace all subtitles on that track. |
+| `cues_from` | `track`, `items:[{start,length,text,words?},...]` | Replace all subtitles on that track, each with its words where it has some. |
 | `add_track` | `kind`, `index?`, `name?`, `language?` | Add an empty track; index is among tracks of its kind; name is its display label. A subtitle track is added disabled (hidden) while another subtitle track of the timeline is enabled, and enabled otherwise. |
 | `remove_track` | `track` | Remove the track and its contents, all restored by undo; a track of sound leaves the groups of tracks that it is in, in the same transaction (a sidechain or a Ducker that it drives still refuses it as `in_use`). |
 
@@ -8554,7 +9602,8 @@ real ids. For example:
   Grades), the nodes of a composition (see Compositions), photos (each of `add_photos`),
   albums (`add_album`, see Photos) and the layers of a photo (`add_layer`, named by the `layer`
   of `remove_layer`, `set_layer`, `move_layer`, a `layer` target of a grade and
-  `set_photo_basic`; see Layers of photos), including those
+  `set_photo_basic`; see Layers of photos) and smart bins (`add_smart_bin`, named by
+  `set_smart_bin` and `remove_smart_bin`; see Operations of video AI), including those
   inside an added timeline or track. A name can be referenced only by a **later input entry**,
   not elsewhere inside the same added object.
 - A clip's `link` (including `set_clip.link`) may declare a new `$group` on its first use. Later

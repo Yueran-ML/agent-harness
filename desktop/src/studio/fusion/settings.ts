@@ -102,6 +102,11 @@ export const FUSION_SETTINGS: Record<Exclude<FusionKind, 'media_in' | 'media_out
     s('border.extend', 0.02, 0, 1, 'heights'), s('border.round', 0, 0, 1), ...textColor('border.color', 0, 0, 0, 0.6),
     s('follower.opacity', 1, 0, 1), ...textMove('follower'),
   ],
+  // The nodes whose planes models make take no keys: their settings are edited in their own inspector (PROTOCOL.md, "Fusion's AI nodes").
+  magic_mask: [],
+  depth_map: [],
+  relight: [],
+  object_removal: [],
 };
 
 /**

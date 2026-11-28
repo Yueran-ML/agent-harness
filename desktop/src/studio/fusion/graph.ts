@@ -34,6 +34,12 @@ export const INPUTS: Record<FusionKind, readonly FusionInput[]> = {
   tracker: ['input', 'foreground', 'mask'],
   planar_tracker: ['input', 'foreground', 'mask'],
   text_plus: ['mask'],
+  // The nodes whose planes models make (PROTOCOL.md, "Fusion's AI nodes"): a Magic Mask takes the two mattes of a Delta Keyer, a
+  // Relight its normals, an Object Removal its clean plate and the matte of what it removes; each hands on its `input`.
+  magic_mask: ['input', 'garbage_matte', 'solid_matte', 'mask'],
+  depth_map: ['input', 'mask'],
+  relight: ['input', 'normals', 'mask'],
+  object_removal: ['input', 'clean_plate', 'matte', 'mask'],
 };
 
 /** The kinds of node that make a mask (PROTOCOL.md, "Masks"). */

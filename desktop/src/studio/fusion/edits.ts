@@ -17,6 +17,7 @@ import {
   type FusionTrackerPattern, type FusionTransform, type NodePos, type Op,
 } from '../engine';
 import { valueAt } from '../keyframes/value';
+import type { FusionAiKind } from '../videoAiModel';
 import {
   handedOn, hasMaskInput, hasOutput, isMaskKind, isMatteInput, isPictureInput, layoutComposition, MASK_KINDS, pictureInputs, placesOf, type MaskKind,
 } from './graph';
@@ -44,9 +45,9 @@ export function withFirst(at: FusionAt, has: boolean, ops: Op[]): Op[] {
 
 /**
  * The kinds of node of a picture that the editor adds: a composition has exactly one MediaOut, so none is added. A Text+ makes
- * its picture of nothing, as a Background does, and stands beside it.
+ * its picture of nothing, as a Background does, and stands beside it. The nodes whose planes models make are not added here yet.
  */
-export const ADDABLE: readonly Exclude<FusionKind, 'media_out'>[] = ['merge', 'transform', 'background', 'text_plus', 'media_in'];
+export const ADDABLE: readonly Exclude<FusionKind, 'media_out' | FusionAiKind>[] = ['merge', 'transform', 'background', 'text_plus', 'media_in'];
 /**
  * The effects on a picture that the editor adds, in a group of their own: a Blur, a Mosaic, a Delta Keyer, a Tracker and a
  * Planar Tracker. Each has a picture, `input`, so it goes in after the node chosen as a Transform does (`addNode`).
@@ -172,7 +173,8 @@ export function newNode(kind: FusionKind, pos: NodePos | null = null, id = ''): 
     case 'tracker': return { ...base, kind, params: newTracker() };
     case 'planar_tracker': return { ...base, kind, params: newPlanarTracker() };
     case 'text_plus': return { ...base, kind, params: newTextPlus() };
-    default: return { ...base, kind, params: {} };
+    // A MediaIn and a MediaOut have no settings; the nodes whose planes models make are not made here yet.
+    default: return { ...base, kind, params: {} } as FusionNode;
   }
 }
 

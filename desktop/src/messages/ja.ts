@@ -29,6 +29,18 @@ import { photoAiHintsJa, photoAiLabelsJa } from './photoAi';
 import { photoBeautyHintsJa, photoBeautyLabelsJa } from './photoBeauty';
 import { photoEffectsHintsJa, photoEffectsLabelsJa } from './photoEffects';
 import { photoJobsHintsJa, photoJobsLabelsJa } from './photoJobs';
+import { videoAiHintsJa, videoAiLabelsJa } from './videoAi';
+import { transcriptHintsJa, transcriptLabelsJa } from './transcript';
+import { subtitlesHintsJa, subtitlesLabelsJa } from './subtitles';
+import { scenesHintsJa, scenesLabelsJa } from './scenes';
+import { peopleHintsJa, peopleLabelsJa } from './people';
+import { editAiHintsJa, editAiLabelsJa } from './editAi';
+import { pictureAiHintsJa, pictureAiLabelsJa } from './pictureAi';
+import { magicMaskHintsJa, magicMaskLabelsJa } from './magicMask';
+import { colorAiHintsJa, colorAiLabelsJa } from './colorAi';
+import { soundAiHintsJa, soundAiLabelsJa } from './soundAi';
+import { fusionAiHintsJa, fusionAiLabelsJa } from './fusionAi';
+import { panAiHintsJa, panAiLabelsJa } from './panAi';
 import { creditsHintsJa, creditsLabelsJa } from './credits';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
@@ -794,6 +806,18 @@ export const ja: Messages = {
       photoBeauty: photoBeautyLabelsJa,
       photoEffects: photoEffectsLabelsJa,
       photoJobs: photoJobsLabelsJa,
+      videoAi: videoAiLabelsJa,
+      transcript: transcriptLabelsJa,
+      subtitles: subtitlesLabelsJa,
+      scenes: scenesLabelsJa,
+      people: peopleLabelsJa,
+      editAi: editAiLabelsJa,
+      pictureAi: pictureAiLabelsJa,
+      magicMask: magicMaskLabelsJa,
+      colorAi: colorAiLabelsJa,
+      soundAi: soundAiLabelsJa,
+      fusionAi: fusionAiLabelsJa,
+      panAi: panAiLabelsJa,
       exchange: exchangeJa,
       // The search, the filters and the columns of the media pool.
       mediaPool: poolJa,
@@ -805,7 +829,7 @@ export const ja: Messages = {
         zoomIn: '拡大', zoomOut: '縮小', fit: 'タイムライン全体を表示', follow: '再生ヘッドを追従',
         lock: 'ロック', unlock: 'ロック解除', mute: 'ミュート', unmute: 'ミュート解除', hide: 'トラックを非表示', show: 'トラックを表示', height: 'トラックの高さ',
         color: '単色', wavePending: '波形を準備中…', waveFailed: '波形を表示できません',
-        dissolve: 'ディゾルブ', dip_black: '黒にディップ', dip_white: '白にディップ', crossfade: 'クロスフェード',
+        dissolve: 'ディゾルブ', dip_black: '黒にディップ', dip_white: '白にディップ', crossfade: 'クロスフェード', smooth_cut: 'スムースカット',
         addTrack: 'トラックを追加', addSubtitleTrack: '字幕トラックを追加', addCue: '字幕を追加', trackMenu: 'トラックのメニュー', language: '言語', noLanguage: '指定なし',
         hideSubtitles: 'ビューアで非表示', showSubtitles: 'ビューアで表示（表示中の字幕トラックと入れ替え）', newCue: '字幕',
         items: (count: number, chosen: number) => (chosen > 0 ? `${count} 件、${chosen} 件選択` : `${count} 件`),
@@ -974,10 +998,12 @@ export const ja: Messages = {
           media_in: 'メディア入力', media_out: 'メディア出力', merge: 'マージ', transform: '変形', background: '背景',
           rectangle: '長方形', ellipse: '楕円', polygon: 'ポリゴン', blur: 'ブラー', mosaic: 'モザイク', delta_keyer: 'デルタキーヤー', tracker: 'トラッカー',
           planar_tracker: 'プラナートラッカー', text_plus: 'テキスト+',
+          magic_mask: 'マジックマスク', depth_map: '深度マップ', relight: 'リライト', object_removal: 'オブジェクト除去',
         },
         inputs: {
           input: '入力', background: '背景', foreground: '前景', mask: 'エフェクトマスク',
           garbage_matte: 'ガベージマット', solid_matte: 'ソリッドマット',
+          normals: '法線', clean_plate: 'クリーンプレート', matte: '除去マット',
         },
         output: '出力', passThrough: 'パススルー', passedThrough: 'パススルー中', rename: '名前を変更',
         resetComposition: 'Fusion コンポジションをリセット', removeComposition: 'コンポジションを削除', nodeName: '名前',
@@ -1106,6 +1132,7 @@ export const ja: Messages = {
         palette: {
           raw: 'カメラ RAW', primaries: 'プライマリー', curves: 'カーブ', qualifier: 'クオリファイアー', window: 'ウィンドウ', tracker: 'トラッカー', blur: 'ブラー', key: 'キー',
           keyframes: 'キーフレーム', scopes: 'スコープ',
+          motion_effects: 'モーションエフェクト', magic_mask: 'マジックマスク', effects: 'エフェクト',
         },
         keyframesPanel: {
           title: 'キーフレームエディター', tools: 'キーフレームのツール', lanes: 'キーフレームのトラック', master: 'マスター',
@@ -1812,6 +1839,18 @@ export const ja: Messages = {
       photoBeauty: photoBeautyHintsJa,
       photoEffects: photoEffectsHintsJa,
       photoJobs: photoJobsHintsJa,
+      videoAi: videoAiHintsJa,
+      transcript: transcriptHintsJa,
+      subtitles: subtitlesHintsJa,
+      scenes: scenesHintsJa,
+      people: peopleHintsJa,
+      editAi: editAiHintsJa,
+      pictureAi: pictureAiHintsJa,
+      magicMask: magicMaskHintsJa,
+      colorAi: colorAiHintsJa,
+      soundAi: soundAiHintsJa,
+      fusionAi: fusionAiHintsJa,
+      panAi: panAiHintsJa,
       // カメラ RAW パレットとパネル。
       cameraRaw: {
         noClip: '再生ヘッドの位置にクリップがありません。',

@@ -57,6 +57,7 @@ __all__ = [
     "Crop",
     "CrossfadeLevel",
     "CueItem",
+    "CueWord",
     "Edge",
     "FusionKind",
     "Key",
@@ -80,6 +81,7 @@ __all__ = [
     "Timecode",
     "TitleSource",
     "TitleStyle",
+    "TrackCategory",
     "TrackKind",
     "Transform",
     "TransitionKind",
@@ -92,6 +94,7 @@ __all__ = [
     "add_layer",
     "add_marker",
     "add_photos",
+    "add_smart_bin",
     "add_speed_point",
     "add_timeline",
     "add_track",
@@ -163,6 +166,7 @@ __all__ = [
     "remove_marker",
     "remove_media",
     "remove_photos",
+    "remove_smart_bin",
     "remove_timeline",
     "remove_track",
     "remove_track_group",
@@ -182,6 +186,7 @@ __all__ = [
     "set_bin",
     "set_bus",
     "set_clip",
+    "set_clip_ai",
     "set_clip_keys",
     "set_cue",
     "set_fusion",
@@ -193,6 +198,8 @@ __all__ = [
     "set_marker",
     "set_markers",
     "set_media",
+    "set_media_ai",
+    "set_person",
     "set_photo_effects",
     "set_photo_frame",
     "set_photo_lens",
@@ -200,8 +207,11 @@ __all__ = [
     "set_photo_raw",
     "set_photo_selection",
     "set_photos",
+    "set_project_ai",
     "set_retime",
     "set_segment_speed",
+    "set_smart_bin",
+    "set_speaker",
     "set_speed",
     "set_speed_points",
     "set_stabilize",
@@ -209,6 +219,7 @@ __all__ = [
     "set_timeline",
     "set_timeline_audio",
     "set_track",
+    "set_track_ai",
     "set_track_audio",
     "set_track_group",
     "set_transition",
@@ -252,9 +263,14 @@ ChainOf = dict[str, str]
 LaneThen = Literal["keep", "reset", "hold"]
 """What a setting is left at once its lanes are cleared."""
 
-TransitionKind = Literal["dissolve", "dip_black", "dip_white", "crossfade"]
-"""How one clip gives way to another: the first three on tracks of picture, ``crossfade`` on
-tracks of sound."""
+TransitionKind = Literal["dissolve", "dip_black", "dip_white", "crossfade", "smooth_cut"]
+"""How one clip gives way to another: ``dissolve``, ``dip_black``, ``dip_white`` and
+``smooth_cut`` (a Smooth Cut, whose in-betweens optical flow or Speed Warp makes) on tracks of
+picture, ``crossfade`` on tracks of sound."""
+
+TrackCategory = Literal["dialogue", "music", "effects", "other"]
+"""The Track Category of a track of sound, which the AI Audio Assistant reads before the classes
+of its clips."""
 
 Alignment = Literal["start", "center", "end"]
 """Where a transition lies about its cut."""
@@ -762,6 +778,33 @@ class NestedSource(Data):
     in_: Time = Field(alias="in")
 
 
+class CueWord(Data):
+    """A word of a subtitle made from a transcript, which a styled track shows as it is said.
+
+    It is the characters ``from_`` to ``to`` of the text of the subtitle, counted from 0 by
+    Unicode scalars as a ``str`` of Python counts them, said from frame ``at`` after the first of
+    the subtitle for ``length`` frames. The words of a subtitle are in order, none over another,
+    and within its text and its frames; the engine refuses any others. It is given with its
+    ``from`` by :meth:`pydantic.BaseModel.model_validate`, or by :meth:`of`.
+
+    Attributes:
+        from_: Its first character.
+        to: The character after its last.
+        at: The frame of the subtitle that it is said from.
+        length: How many frames it is said for.
+    """
+
+    from_: int = Field(alias="from", ge=0)
+    to: int = Field(ge=0)
+    at: int = Field(ge=0)
+    length: int = Field(ge=0)
+
+    @classmethod
+    def of(cls, first: int, end: int, at: int, length: int) -> "CueWord":
+        """The characters ``first`` to ``end``, said from frame ``at`` for ``length`` frames."""
+        return cls.model_validate({"from": first, "to": end, "at": at, "length": length})
+
+
 class CueItem(Data):
     """A subtitle of :func:`cues_from`.
 
@@ -769,11 +812,13 @@ class CueItem(Data):
         start: The frame that it is first shown at.
         length: How many frames it is shown for.
         text: What it says.
+        words: Its words, where it is made from a transcript; none are written where it has none.
     """
 
     start: int
     length: int
     text: str
+    words: list[CueWord] | None = None
 
 
 def of_media(
@@ -814,6 +859,13 @@ def _given(written: dict[str, Any], **fields: object) -> dict[str, Any]:
 def _set(written: dict[str, Any], **fields: object) -> dict[str, Any]:
     """Add the settings that are given: those that are ``None`` are left as they are."""
     return _given(written, **{key: value for key, value in fields.items() if value is not None})
+
+
+def _whole(value: Mapping[str, Any] | _Kept | None) -> dict[str, Any] | _Kept | None:
+    """A setting given whole, as a dictionary of its own; ``None`` and left out as they are."""
+    if value is None or value is LEFT_OUT:
+        return value
+    return dict(value)
 
 
 # Putting a source on a timeline
@@ -1107,13 +1159,16 @@ def set_transition(
     align: Alignment | None = None,
     fade_in_level_db: CrossfadeLevel | None = None,
     fade_out_level_db: CrossfadeLevel | None = None,
+    smooth: Mapping[str, Any] | _Kept | None = LEFT_OUT,
 ) -> dict[str, Any]:
     """The settings of a transition that are given.
 
     ``fade_in_level_db`` and ``fade_out_level_db`` are the levels of the two sides of a crossfade
-    only: -3, 0 or 3 dB.
+    only: -3, 0 or 3 dB. ``smooth`` is the settings of a Smooth Cut only, ``{"mode": "faster" |
+    "better", "speed_warp": bool}``, or ``None`` to take them away; one of that kind without them
+    is made as Better, by Speed Warp.
     """
-    return _set(
+    written = _set(
         {"edit": "set_transition", "timeline": timeline, "id": id},
         kind=kind,
         length=length,
@@ -1121,6 +1176,7 @@ def set_transition(
         fade_in_level_db=fade_in_level_db,
         fade_out_level_db=fade_out_level_db,
     )
+    return _given(written, smooth=_whole(smooth))
 
 
 def remove_transition(timeline: str, id: str) -> dict[str, Any]:
@@ -1334,11 +1390,19 @@ def set_cue(
     start: int | None = None,
     length: int | None = None,
     text: str | None = None,
+    words: Sequence[CueWord] | None = None,
 ) -> dict[str, Any]:
-    """The settings of a subtitle that are given."""
-    return _set(
+    """The settings of a subtitle that are given.
+
+    ``words`` are its words whole, none for none. A ``start``, ``length`` or ``text`` given
+    without them takes the words of the subtitle away, as the engine does.
+    """
+    written = _set(
         {"edit": "set_cue", "timeline": timeline, "id": id}, start=start, length=length, text=text
     )
+    if words is not None:
+        written["words"] = [_json(word) for word in words]
+    return written
 
 
 def remove_cue(timeline: str, id: str) -> dict[str, Any]:
@@ -1360,7 +1424,9 @@ def untangled(items: Iterable[CueItem]) -> list[CueItem]:
     """Subtitles in the order in which they are shown, none of them over the next.
 
     Each ends where the next begins, if it would end later, and one then shown for no frame is
-    left out: the engine refuses subtitles of a track that overlap.
+    left out: the engine refuses subtitles of a track that overlap. One that is made shorter
+    loses its words, as the engine takes them from a subtitle whose length changes; one that is
+    not keeps them.
     """
     shown = sorted(items, key=lambda one: one.start)
     kept: list[CueItem] = []
@@ -1369,7 +1435,15 @@ def untangled(items: Iterable[CueItem]) -> list[CueItem]:
         if place + 1 < len(shown):
             end = min(end, shown[place + 1].start)
         if end > one.start:
-            kept.append(CueItem(start=one.start, length=end - one.start, text=one.text))
+            same = end == one.start + one.length
+            kept.append(
+                CueItem(
+                    start=one.start,
+                    length=end - one.start,
+                    text=one.text,
+                    words=one.words if same else None,
+                )
+            )
     return kept
 
 
@@ -3419,3 +3493,190 @@ def set_photo_effects(photo: str, effects: Mapping[str, Any] | None) -> dict[str
     if effects is not None:
         groups = {key: value for key, value in effects.items() if value is not None}
     return {"op": "set_photo_effects", "photo": photo, "effects": groups or None}
+
+
+# The AI features of video (PROTOCOL.md, "Operations of video AI")
+#
+# What media, a clip, a track and the project hold of them. A setting that is left out
+# (:data:`LEFT_OUT`) stays as it is and one that is ``None`` is taken away; a list is given
+# whole, and an empty one is none. The values are plain JSON, as the engine writes them
+# (``crates/model/src/ai.rs`` and its neighbours); the engine checks them. Speakers and people
+# are given their ids by whoever adds them (``sp-`` or ``pe-`` and 8 hexadecimal digits), a smart
+# bin by the engine (``f`` and a number) where it comes with none.
+
+
+def set_media_ai(
+    id: str,
+    *,
+    transcript: Mapping[str, Any] | _Kept | None = LEFT_OUT,
+    people: Sequence[str] | None = None,
+    sound: Mapping[str, Any] | _Kept | None = LEFT_OUT,
+    beats: Mapping[str, Any] | _Kept | None = LEFT_OUT,
+    super_scale: Mapping[str, Any] | _Kept | None = LEFT_OUT,
+    scaled: Mapping[str, Any] | _Kept | None = LEFT_OUT,
+) -> dict[str, Any]:
+    """What media holds of the AI features, each setting that is given.
+
+    ``transcript`` names a transcript of the pixel store (``{digest, language, engine, of,
+    speakers?}``); ``people`` the named people of the project seen in it, each once, in the
+    order of the list of the project; ``sound`` the class of its sound (``{category, labels?,
+    model}``, ``"model": "manual"`` where it is set by hand); ``beats`` its beats (``{digest,
+    bpm, meter, model}``); ``super_scale`` its Super Scale (``{factor, enhanced?, sharpness,
+    noise}``). ``scaled`` is the file that Super Scale made of it, which the engine records
+    itself. Giving nothing is refused as ``empty``.
+    """
+    written = _given(
+        {"op": "set_media_ai", "id": id},
+        transcript=_whole(transcript),
+        sound=_whole(sound),
+        beats=_whole(beats),
+        super_scale=_whole(super_scale),
+        scaled=_whole(scaled),
+    )
+    if people is not None:
+        written["people"] = list(people)
+    return written
+
+
+def set_clip_ai(
+    timeline: str,
+    clip: str,
+    *,
+    motion: Mapping[str, Any] | _Kept | None = LEFT_OUT,
+    sound: Mapping[str, Any] | _Kept | None = LEFT_OUT,
+) -> dict[str, Any]:
+    """What a clip sets of the AI features, each setting that is given.
+
+    ``motion`` is its Motion Estimation and Motion Range (``{estimation?, range?}``), of a clip
+    of a track of picture; ``sound`` its sound by models (``{voice_isolation?,
+    dialogue_leveler?, dialogue_separator?, music_remixer?}``), of a clip of sound. A clip that
+    sets none follows the project, and its track.
+    """
+    return _given(
+        {"op": "set_clip_ai", "timeline": timeline, "clip": clip},
+        motion=_whole(motion),
+        sound=_whole(sound),
+    )
+
+
+def set_project_ai(
+    *,
+    speakers: Sequence[Mapping[str, Any]] | None = None,
+    voices: str | _Kept | None = LEFT_OUT,
+    people: Sequence[Mapping[str, Any]] | None = None,
+    faces: str | _Kept | None = LEFT_OUT,
+    subtitles: Mapping[str, Any] | None = None,
+    speaker_detection: bool | None = None,
+    auto_bins: Mapping[str, bool] | None = None,
+    frame_interpolation: Mapping[str, str] | None = None,
+    output_super_scale: Mapping[str, Any] | _Kept | None = LEFT_OUT,
+) -> dict[str, Any]:
+    """What the project holds of the AI features, each setting that is given, whole.
+
+    ``speakers`` (``{id, name?}``) and ``people`` (``{id, name?, role?}``) are the lists whole:
+    a person that media names stays (``in_use``). ``voices`` and ``faces`` are digests of
+    analyses of the pixel store. ``subtitles`` are the Subtitles and Transcription settings
+    (``{max_line, min_duration_ms, max_per_second, lines, gap_frames, language?}``);
+    ``speaker_detection`` is Speaker Detection; ``auto_bins`` the Automatic Smart Bins
+    (``{people?, sound?}``); ``frame_interpolation`` the motion of clips that set none
+    (``{motion?, range?}``); ``output_super_scale`` the Super Scale of Output Scaling
+    (``{mode, enhanced?, sharpness, noise}``). Its smart bins are set by :func:`add_smart_bin`,
+    :func:`set_smart_bin` and :func:`remove_smart_bin`.
+    """
+    written = _given(
+        {"op": "set_project_ai"},
+        voices=voices,
+        faces=faces,
+        output_super_scale=_whole(output_super_scale),
+    )
+    if speakers is not None:
+        written["speakers"] = [dict(one) for one in speakers]
+    if people is not None:
+        written["people"] = [dict(one) for one in people]
+    if subtitles is not None:
+        written["subtitles"] = dict(subtitles)
+    if speaker_detection is not None:
+        written["speaker_detection"] = speaker_detection
+    if auto_bins is not None:
+        written["auto_bins"] = dict(auto_bins)
+    if frame_interpolation is not None:
+        written["frame_interpolation"] = dict(frame_interpolation)
+    return written
+
+
+def set_speaker(id: str, name: str) -> dict[str, Any]:
+    """The name of a speaker of the project: empty for its default one, Speaker 1 and on."""
+    return {"op": "set_speaker", "id": id, "name": name}
+
+
+def set_person(id: str, *, name: str | None = None, role: str | None = None) -> dict[str, Any]:
+    """The name and the role of a person of the project that are given: empty for none.
+
+    A person who is not named writes no keyword on the media that it is seen in.
+    """
+    return _set({"op": "set_person", "id": id}, name=name, role=role)
+
+
+def add_smart_bin(
+    name: str,
+    rules: Sequence[Mapping[str, str]],
+    *,
+    id: str = "",
+    match_all: bool = True,
+    index: int | None = None,
+) -> dict[str, Any]:
+    """A smart bin of the media pool, of the media that its rules take, at ``index`` of them.
+
+    Each rule is ``{field, test, value}``: a ``field`` of media (``name``, ``people``,
+    ``sound_category``, ``transcript``, ``duration``, ...), a ``test`` (``is``, ``is_not``,
+    ``contains``, ``excludes``, ``starts_with``, ``above``, ``below``) and a text of 0 to 200
+    characters. With ``match_all`` every rule must hold, else any. Its ``id`` may be a
+    ``$name``; with none the engine gives it ``f`` and a number.
+    """
+    bin: dict[str, Any] = {"id": id, "name": name}
+    if not match_all:
+        bin["all"] = False
+    bin["rules"] = [dict(rule) for rule in rules]
+    written: dict[str, Any] = {"op": "add_smart_bin", "bin": bin}
+    if index is not None:
+        written["index"] = index
+    return written
+
+
+def remove_smart_bin(id: str) -> dict[str, Any]:
+    """A smart bin is taken away; the media that it took stay where they are."""
+    return {"op": "remove_smart_bin", "id": id}
+
+
+def set_smart_bin(
+    id: str,
+    *,
+    name: str | None = None,
+    match_all: bool | None = None,
+    rules: Sequence[Mapping[str, str]] | None = None,
+) -> dict[str, Any]:
+    """The name, the matching and the rules of a smart bin that are given, the rules whole."""
+    written = _set({"op": "set_smart_bin", "id": id}, name=name, all=match_all)
+    if rules is not None:
+        written["rules"] = [dict(rule) for rule in rules]
+    return written
+
+
+def set_track_ai(
+    timeline: str,
+    track: str,
+    *,
+    caption_style: Mapping[str, Any] | _Kept | None = LEFT_OUT,
+    category: TrackCategory | _Kept | None = LEFT_OUT,
+) -> dict[str, Any]:
+    """The style of the captions of a track of subtitles, or the category of a track of sound.
+
+    ``caption_style`` is ``{font?, size, color, highlight, outline?, background?, x, y, align,
+    animation}``: a track without one shows its subtitles as plain subtitles. ``category`` is
+    the Track Category that the AI Audio Assistant reads before the classes of the clips.
+    """
+    return _given(
+        {"op": "set_track_ai", "timeline": timeline, "track": track},
+        caption_style=_whole(caption_style),
+        category=category,
+    )

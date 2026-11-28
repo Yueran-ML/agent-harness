@@ -159,6 +159,8 @@ _TIMELINE_OPERATIONS = frozenset(
         "add_marker", "remove_marker", "set_marker", "set_markers",
         # The marks of a clip for the render cache (phase 6).
         "set_clip_cache",
+        # What a clip and a track set of the AI features of video (the video AI round).
+        "set_clip_ai", "set_track_ai",
     }
 )  # fmt: skip
 """The basic operations whose ``timeline`` the tool's fills where it is left out."""

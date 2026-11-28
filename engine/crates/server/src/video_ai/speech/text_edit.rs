@@ -609,13 +609,15 @@ fn script_worked(
     // The frame after what is laid on each pair of tracks of alternatives, V2 and A2 first.
     let mut under: Vec<i64> = Vec::new();
     for sentence in takes {
-        let Some((best, others)) = sentence.split_first() else {
+        // The best take that can be laid goes on V1 and A1, and those after it under it.
+        let mut left = sentence.iter();
+        let Some(length) = left
+            .by_ref()
+            .find_map(|take| laying.lay(&mut worked, take, at, 0))
+        else {
             continue;
         };
-        let Some(length) = laying.lay(&mut worked, best, at, 0) else {
-            continue;
-        };
-        for other in others {
+        for other in left {
             let free = under.iter().position(|end| *end <= at);
             let level = match free {
                 Some(level) => level,

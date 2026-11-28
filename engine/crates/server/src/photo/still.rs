@@ -501,17 +501,6 @@ pub struct Wanted<'a> {
 }
 
 impl<'a> Wanted<'a> {
-    /// The picture of `media` whole, as its file says.
-    #[must_use]
-    pub fn whole(media: &'a Media) -> Wanted<'a> {
-        Wanted {
-            media,
-            raw: None,
-            level: 0,
-            draft: false,
-        }
-    }
-
     /// Any picture of `media` developed with `raw`: for its size, or to read its file. The one
     /// kept, or the least that is made.
     #[must_use]
@@ -573,16 +562,6 @@ impl Library {
     #[must_use]
     pub fn pixels(&self) -> Option<Arc<columbina_pixels::Store>> {
         self.kept().pixels.clone()
-    }
-
-    /// The picture of `media` as its file is now, whole and as its file says, and what its file
-    /// is ([`Library::picture`] of [`Wanted::whole`]).
-    ///
-    /// # Errors
-    /// Its file cannot be read or decoded (`-32002`).
-    pub fn still(&self, media: &Media) -> Result<(Arc<Still>, Stamp), Fault> {
-        self.picture(&Wanted::whole(media))
-            .map(|picture| (picture.still, picture.stamp))
     }
 
     /// A picture of a photo as `wanted` asks, of its file as it is now: the one kept, or read

@@ -58,7 +58,7 @@ pub fn parts(
 ) -> Result<[Plane<u8>; COUNT], Failed> {
     let size = pictures.size();
     let grid = detect::grid(size);
-    let from = seen.from_picture().ok_or_else(Failed::unmapped)?;
+    let from = seen.picture_to_plane().ok_or_else(Failed::unmapped)?;
     let scores = selfie::parts(&seen.plane, runs.parts)
         .map_err(|error| Failed::of_model(PARTS_MODEL.id, &error))?;
     let mut planes = scores
@@ -89,7 +89,7 @@ pub fn parts(
 /// picture at the level nearest that many samples.
 fn guide(pictures: &dyn Pictures, grid: (u32, u32)) -> Result<Plane<f32>, Failed> {
     let seen = pictures.whole(grid.0.max(grid.1))?;
-    let from = seen.from_picture().ok_or_else(Failed::unmapped)?;
+    let from = seen.picture_to_plane().ok_or_else(Failed::unmapped)?;
     Ok(detect::on_grid(&detect::luma(&seen.plane), &from, grid))
 }
 
@@ -125,7 +125,7 @@ fn lay(
     crop: Rect,
     person: [f64; 4],
 ) {
-    let Some(from) = seen.from_picture() else {
+    let Some(from) = seen.picture_to_plane() else {
         return;
     };
     let cell = f64::from(detect::CELL);

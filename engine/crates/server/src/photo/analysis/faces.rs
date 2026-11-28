@@ -216,7 +216,7 @@ fn meshed(pictures: &dyn Pictures, face: &Found, runs: &Runs<'_>) -> Result<Opti
 
 /// `face` as a box of the detector in the pixels of `seen`; none where `seen` has no map back.
 fn boxed(face: &Found, seen: &Seen) -> Option<FaceBox> {
-    let from = seen.from_picture()?;
+    let from = seen.picture_to_plane()?;
     let [x, y, width, height] = face.rect;
     let rect = detect::bounds(
         [

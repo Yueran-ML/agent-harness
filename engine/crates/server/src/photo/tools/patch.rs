@@ -41,11 +41,10 @@ enum Mode {
 /// The least distance, in picture pixels, between two points of a lasso.
 const STEP: f64 = 1.0;
 
-/// A region lassoed, at the Retouch layer's place: its outline (and the outline as the view
-/// shows it, for the marks), the rectangle of the picture it lies in, and its mask there.
+/// A region lassoed, at the Retouch layer's place: its outline as the view shows it (for the
+/// marks), the rectangle of the picture it lies in, and its mask there.
 #[derive(Clone, Debug)]
 struct Region {
-    outline: Vec<[f64; 2]>,
     shown: Vec<[f64; 2]>,
     bounds: Rect,
     mask: Plane<u8>,
@@ -61,12 +60,12 @@ impl Region {
 
 /// The region that the lasso `outline` closes (`shown` as the view shows it), within a picture
 /// of `picture` pixels: none of fewer than three points or of no area there.
-fn region_of(outline: Vec<[f64; 2]>, shown: Vec<[f64; 2]>, picture: (u32, u32)) -> Option<Region> {
+fn region_of(outline: &[[f64; 2]], shown: Vec<[f64; 2]>, picture: (u32, u32)) -> Option<Region> {
     if outline.len() < 3 {
         return None;
     }
     let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-    for point in &outline {
+    for point in outline {
         low = [low[0].min(point[0]), low[1].min(point[1])];
         high = [high[0].max(point[0]), high[1].max(point[1])];
     }
@@ -92,7 +91,6 @@ fn region_of(outline: Vec<[f64; 2]>, shown: Vec<[f64; 2]>, picture: (u32, u32)) 
         return None;
     }
     Some(Region {
-        outline,
         shown,
         bounds,
         mask,
@@ -333,7 +331,7 @@ impl Patching {
                 shown.push(event.at);
                 let picture = picture_of(context.drawer.library(), context.project, &self.photo)
                     .map_err(|fault| refusal(&fault))?;
-                self.phase = region_of(outline, shown, picture).map_or(Phase::Idle, Phase::Ready);
+                self.phase = region_of(&outline, shown, picture).map_or(Phase::Idle, Phase::Ready);
                 Ok(Changed::Marks)
             }
             Phase::Drag(drag) => Ok(self.dropped(context, *drag, event.at_target)),
@@ -513,7 +511,7 @@ mod tests {
     /// The region of the square from (x0, y0) to (x1, y1), lassoed by its corners.
     fn square(x0: f64, y0: f64, x1: f64, y1: f64) -> Region {
         let outline = vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-        region_of(outline.clone(), outline, (64, 64)).unwrap()
+        region_of(&outline, outline.clone(), (64, 64)).unwrap()
     }
 
     /// What a region dragged by `by` in `mode` shows before it is let go, read from `colour`.
@@ -587,11 +585,11 @@ mod tests {
 
     #[test]
     fn a_lasso_of_fewer_than_three_points_or_of_no_area_makes_no_region() {
-        assert!(region_of(vec![[1.0, 1.0], [9.0, 9.0]], vec![], (64, 64)).is_none());
+        assert!(region_of(&[[1.0, 1.0], [9.0, 9.0]], vec![], (64, 64)).is_none());
         let line = vec![[1.0, 1.0], [5.0, 5.0], [9.0, 9.0]];
-        assert!(region_of(line.clone(), line, (64, 64)).is_none());
+        assert!(region_of(&line, line.clone(), (64, 64)).is_none());
         let beyond = vec![[-30.0, -30.0], [-20.0, -30.0], [-20.0, -20.0]];
-        assert!(region_of(beyond.clone(), beyond, (64, 64)).is_none());
+        assert!(region_of(&beyond, beyond.clone(), (64, 64)).is_none());
     }
 
     #[test]

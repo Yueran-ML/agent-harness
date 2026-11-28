@@ -65,7 +65,7 @@ impl Seen {
 
     /// The map from the pixels of the picture to its own; none where it has none.
     #[must_use]
-    pub fn from_picture(&self) -> Option<Affine> {
+    pub fn picture_to_plane(&self) -> Option<Affine> {
         self.to_picture.inverse()
     }
 

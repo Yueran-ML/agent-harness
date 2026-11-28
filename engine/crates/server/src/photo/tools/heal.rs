@@ -1619,8 +1619,8 @@ pub(super) mod tests {
                     laid += 1;
                     smooth(float(x) + 0.5, float(y) + 0.5)
                 };
-                for channel in 0..4 {
-                    let off = (patch.pixels.data[at][channel] - want[channel]).abs();
+                for (channel, wanted) in want.into_iter().enumerate() {
+                    let off = (patch.pixels.data[at][channel] - wanted).abs();
                     assert!(off < SEAM, "({x}, {y}) channel {channel}: {off}");
                 }
             }

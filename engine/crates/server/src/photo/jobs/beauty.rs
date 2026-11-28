@@ -445,15 +445,14 @@ pub(super) fn change(
 ) -> Result<Value, JobFailure> {
     let content =
         serde_json::to_value(content).map_err(|error| failure("params", error.to_string()))?;
-    Ok(match layer {
-        Some(id) => json!({"op": "set_layer", "photo": photo, "layer": id, "content": content}),
-        None => {
-            let mut layer = json!({"id": made, "content": content});
-            if let Some(name) = name.filter(|name| !name.is_empty()) {
-                layer["name"] = json!(name);
-            }
-            json!({"op": "add_layer", "photo": photo, "layer": layer})
+    Ok(if let Some(id) = layer {
+        json!({"op": "set_layer", "photo": photo, "layer": id, "content": content})
+    } else {
+        let mut layer = json!({"id": made, "content": content});
+        if let Some(name) = name.filter(|name| !name.is_empty()) {
+            layer["name"] = json!(name);
         }
+        json!({"op": "add_layer", "photo": photo, "layer": layer})
     })
 }
 

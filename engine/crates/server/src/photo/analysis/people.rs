@@ -30,7 +30,7 @@ pub struct Found {
 pub fn people(seen: &Seen, picture: (u32, u32), runs: &Runs<'_>) -> Result<Vec<Found>, Failed> {
     let poses = pose::people(&seen.plane, runs.pose_detector, runs.pose_landmarks)
         .map_err(|error| Failed::of_model(POSE_DETECTOR.id, &error))?;
-    let from = seen.from_picture();
+    let from = seen.picture_to_plane();
     let grid = detect::grid(picture);
     let mut found: Vec<Found> = poses
         .iter()

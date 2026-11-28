@@ -12,7 +12,7 @@ import { clipLocations } from '../../timeline/selection';
 import type { DialogueProfile } from '../../videoAiEngine';
 import type { SoundAi } from '../../videoAiModel';
 import { cleanSound, clipSoundOp, sameSettings, setsNothing } from './TrackAiFx';
-import { refusalText, sendAt } from './soundJobs';
+import { MissingModels, missingFor, refusalText, sendAt, useModelsListed } from './soundJobs';
 import '../../settings/settings.css';
 
 /** What the windows of the AI tools give the dialog of the Dialogue Matcher: the timeline, and the clips of sound chosen on it. */
@@ -177,7 +177,8 @@ function ProfileRow({ label, value, test }: { label: string; value: string; test
  * copy: each clip's volume and equaliser, and the ambience of its Dialogue Separator where the reference is drier); Remove Applied
  * Profile puts back what a clip had before (one step), as it was kept when the profile was applied, or, of a clip matched before the
  * project was opened, its volume at 0 dB and its equaliser off. Clips on locked tracks are not changed. What the engine refuses is
- * said in the dialog, with Download where a model is missing.
+ * said in the dialog, with Download where a model is missing; the model that finds speech, which both methods run where a clip's
+ * media has no series of its speech yet, is said above the controls where it is not installed (spec §17.2).
  */
 export function DialogueMatcherDialog({ ctx, onClose, timeline, clips = [] }: DialogueMatcherDialogProps) {
   const words = useWords();
@@ -196,6 +197,9 @@ export function DialogueMatcherDialog({ ctx, onClose, timeline, clips = [] }: Di
   const targets = targetsOf(chosen, ticked);
   const removable = removeOps(timeline, targets, clip => store.before.get(beforeKey(timeline, clip)));
   const openModels = () => ctx.openSettings('ai');
+  // Both methods find the speech of a clip as the job `leveler` does, by Silero where its media's series of speech is not whole.
+  const listed = useModelsListed(ctx.bridge, ctx.session, true);
+  const missing = missingFor(listed, 'leveler');
 
   /** Begin a call of the engine: what was said before is let go. */
   const begin = (what: Busy) => { setBusy(what); setSaid(null); setProblem(null); };
@@ -278,6 +282,7 @@ export function DialogueMatcherDialog({ ctx, onClose, timeline, clips = [] }: Di
   return <Sheet title={words.label.studio.videoAi['Dialogue Matcher']} onClose={onClose} foot={foot}>
     <div className="project-settings-panel" data-test="dialogue-matcher-dialog" data-timeline={timeline}
       data-clips={chosen.map(each => each.clip.id).join(' ')}>
+      <MissingModels missing={missing} test="dialogue-matcher-models" onDownload={openModels} />
       <section data-test="dialogue-matcher-profile">
         <p className="setting-name">{labels['Dialogue Profile']}</p>
         {captured === null ? <p className="caption" data-test="dialogue-matcher-no-profile">{hints['No dialogue profile is captured yet.']}</p> : <>

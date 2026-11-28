@@ -428,8 +428,9 @@ describe('the dialog of the Dialogue Matcher', () => {
     expect(one('dialogue-matcher-said').textContent).toBe('The applied profile is removed.');
   });
 
-  it('leaves a clip on a locked track out, and keeps Remove off where there is nothing to take back', () => {
+  it('leaves a clip on a locked track out, and keeps Remove off where there is nothing to take back', async () => {
     matcherOf(projectOf([talk()]), ['c3', 'c1'], { answers: profiled });
+    await settle();
     expect([targetBox('c3').disabled, targetBox('c3').checked, targetBox('c1').checked]).toEqual([true, false, true]);
     expect(document.querySelector('[data-clip="c3"]')?.textContent).toContain('Locked');
     expect([button('dialogue-matcher-remove').disabled, button('dialogue-matcher-remove').title])
@@ -440,8 +441,12 @@ describe('the dialog of the Dialogue Matcher', () => {
   it('says what the engine refused, with Download where a model is missing, and that clips of sound are to be chosen where none was', async () => {
     const refusing: Answers = {
       'sound.dialogue_profile': () => ({ ok: false, error: { code: -32001, message: 'no model', data: { reason: 'model', model: 'silero_vad' } } }),
+      'ai.models': () => ({ ok: true, result: listing([{ id: 'silero_vad', purpose: ['video:transcribe', 'video:leveler'], installed: false }]) }),
     };
     const { ctx } = matcherOf(projectOf([talk()]), ['c1'], { answers: refusing });
+    await settle();
+    // The model that finds speech is said above the controls, before anything is asked.
+    expect(one('dialogue-matcher-models-missing').textContent).toBe('Title of silero_vad');
     fireEvent.click(one('dialogue-matcher-capture'));
     await settle();
     expect(one('dialogue-matcher-problem').querySelector('p')?.textContent).toBe('A model that this needs is not installed.');

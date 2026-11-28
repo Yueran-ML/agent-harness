@@ -1,33 +1,39 @@
-//! The transcription of media (spec §12.1, requirements V1.1 and V1.7): the job `transcribe`, the
-//! one maker of the `vad` series that every reader of speech calls ([`vad_of`], [`vad_id`]), the
-//! transcription within a job of another kind ([`transcript_of`]), and the methods
-//! `media.transcript` and `transcript.export`.
+//! The transcription of media (video spec §12.1, requirements V1.1 and V1.7): the job
+//! `transcribe`, the one maker of the `vad` series that every reader of speech calls ([`vad_of`],
+//! [`vad_id`]), the transcription within a job of another kind ([`transcript_of`]), and the
+//! methods `media.transcript` and `transcript.export`.
 //!
-//! A media is transcribed from its sound at 16 kHz mono (`media_io::Sound`). Silero's probability
-//! of speech for each block of 512 samples (32 ms) is kept as the `vad` series of the media, made
-//! where blocks are missing, a chunk of 4096 blocks at a time (each read with the second before it,
-//! so that what a chunk holds is a function of the sound alone). Its segments of speech are merged
-//! into chunks of at most 30 s (`silero::segments`, `silero::chunks`), which are a function of the
-//! sound alone too, so that a job asked again makes the same chunks. Each chunk is recognised
-//! (Qwen3-ASR and its forced aligner, or Whisper large-v3 turbo with the times of its
-//! cross-attentions) and kept as an item of the `transcribe` series of the media and of what
-//! decides its words, flushed at once, so that a job cancelled, failed or asked again goes on from
-//! the chunks that are not there. The chunks are assembled into one transcript
-//! (`columbina_ai::speech::assemble`), its words are given speakers where they are asked for
-//! (`speech::speakers::assign`), and it is put into the pixel store and named by the media:
-//! `set_media_ai {transcript}`, with `set_project_ai {speakers, voices}` where speakers were
-//! given, one step, applied only where the media is still the file that it was made of.
+//! # How a media is transcribed
 //!
-//! Which engine runs (§12.1, 1): the language asked is the job's, else the project's
-//! Transcription Language, else Auto. Qwen3 runs where both of its models are installed and the
-//! language is Auto or one of its aligner's eleven; Whisper where another is asked or Qwen3 is not
-//! installed. With Auto, a media that Qwen3 finds to be of a language that its aligner does not
-//! take is done again by Whisper where it is installed; else its words keep the times of their
-//! chunks spread by their characters, and its engine ends `+even`. Silero is needed by both.
+//! From its sound at 16 kHz mono (`media_io::Sound`). Silero's probability of speech of each
+//! block of 512 samples (32 ms) is the `vad` series of the media, made where blocks are missing,
+//! a chunk of 4096 blocks at a time, each chunk read with about a second of the sound before it to
+//! bring Silero's state to the sound, so that what a chunk holds is a function of the sound alone.
+//! The segments of speech of the probabilities as the series keeps them (a byte each) are merged
+//! into chunks of at most 30 s (`silero::segments`, `silero::chunks`), so that a job asked again
+//! makes the same chunks. Each chunk is recognised (Qwen3-ASR timed by its forced aligner, or
+//! Whisper large-v3 turbo timed by its cross attentions) and kept at once as an item of the
+//! `transcribe` series of the media and of what decides its words: a job cancelled, failed or
+//! asked again goes on from the chunks that are not there. The chunks are assembled into one
+//! transcript (`columbina_ai::speech::assemble`), its words are given speakers where they are
+//! asked for (`speech::speakers::assign`), and it is put into the pixel store and named by the
+//! media: `set_media_ai {transcript}`, with `set_project_ai {speakers, voices}` where speakers
+//! were given, one step, applied only where the media is still the file that it was made of.
+//!
+//! # Which engine runs (§12.1, 1)
+//!
+//! The language asked is the job's, else the project's Transcription Language, else Auto. Qwen3
+//! runs where both of its models are installed and the language is Auto or one of its aligner's
+//! eleven; Whisper where another is asked or Qwen3 is not installed. With Auto, a media that
+//! Qwen3 finds to be of a language that its aligner does not take is done again by Whisper where
+//! it is installed; else its words keep the times of their chunks spread by their characters,
+//! and its engine ends `+even`. Silero is needed by both, and CAM++ where speakers are asked for.
+//!
+//! # What the tests give
 //!
 //! The parts that run models are given them as closures over the runtime (`Run`) and as
-//! recognisers of chunks (`Recogniser`), and read the sound through `Sounding` and the job through
-//! `Running`, so that the tests give fakes of each and never a model's file.
+//! recognisers of chunks (`Recogniser`), and read the sound through `Sounding` and the job
+//! through `Running`, so that the tests give a fake of each and never a model's file.
 
 use std::cell::RefCell;
 use std::collections::hash_map::Entry;
@@ -75,7 +81,7 @@ const KIND: &str = "transcribe";
 /// The kind of the series of the probabilities of speech.
 const VAD: &str = "vad";
 
-/// Silero VAD, which finds speech, and its file.
+/// Silero VAD, which finds speech, and its file (§8.2).
 const SILERO: &str = "silero_vad";
 const SILERO_FILE: &str = "silero_vad.onnx";
 
@@ -84,6 +90,9 @@ const QWEN3_ASR: &str = "qwen3_asr_06b";
 const QWEN3_ALIGNER: &str = "qwen3_aligner_06b";
 const ALIGNER_FILE: &str = "model_int8.onnx";
 const WHISPER: &str = "whisper_large_v3_turbo";
+
+/// CAM++, whose voice prints tell speakers apart (§8.2): needed where speakers are asked for.
+const CAMPPLUS: &str = "campplus_zh_en";
 
 /// The rate that speech is found and recognised at.
 const RATE: u32 = 16_000;
@@ -111,25 +120,31 @@ const SOT: u32 = 50_258;
 const TRANSCRIBING: u32 = 50_360;
 const NO_TIMESTAMPS: u32 = 50_364;
 
-/// The samples of a frame of Whisper's encoder (20 ms), and the frames of its 30 s.
-const ENCODED_SAMPLES: usize = 320;
-const ENCODED_FRAMES: usize = 1500;
+/// The samples of a frame of the mel (10 ms): what Whisper's times are given the frames of.
+const MEL_HOP: usize = 160;
 
 /// Where Whisper's decoding of a chunk is taken for silence: its probability of no speech above
 /// 0.6 and its mean log-probability below −1, as openai/whisper takes it.
 const NO_SPEECH: f32 = 0.6;
 const LOW_LOGPROB: f32 = -1.0;
 
-/// The stages that `video.job.progress` tells of a transcription: finding speech, recognising
-/// it, giving it speakers, and writing the transcript.
-const SPEECH: &str = "speech";
-const RECOGNISING: &str = "recognising";
+/// The stages that `video.job.progress` tells of a transcription, as the page names them:
+/// finding speech, recognising it, giving it speakers, and writing the transcript. Each stage's
+/// share runs from 0 to 1.
+const FINDING_SPEECH: &str = "finding_speech";
+const RECOGNISING: &str = "recognising_speech";
 const SPEAKERS: &str = "speakers";
 const WRITING: &str = "writing";
 
-/// The shares of the job at which finding speech and recognising it end.
-const FOUND_SHARE: f64 = 0.1;
-const HEARD_SHARE: f64 = 0.9;
+/// How the probabilities of speech are read into segments: Silero's defaults (§8.4), as every
+/// reader of the `vad` series takes them.
+const SPEECH_FOUND: silero::VadOptions = silero::VadOptions {
+    threshold: 0.5,
+    negative: 0.35,
+    min_speech_ms: 250,
+    min_silence_ms: 100,
+    pad_ms: 30,
+};
 
 /// What `transcript.export` takes, as its refusals say it.
 const EXPORT_TAKES: &str = r#"{"media": "m1"} or {"timeline": "t1", "tracks"?: ["A1"]}, "format"?: "text" | "srt" | "vtt", "speakers"?: true, "timecodes"?: true, "deleted"?: false, "max_line"?: 42, "lines"?: 2, "gap_frames"?: 0"#;
@@ -137,7 +152,7 @@ const EXPORT_TAKES: &str = r#"{"media": "m1"} or {"timeline": "t1", "tracks"?: [
 /// What a part of a transcription runs with: whether it is to stop, the cancel that every run of
 /// a model is given, and where it tells how far it has come. A job's context is one; the tests
 /// give a fake.
-pub(crate) trait Running {
+trait Running {
     /// Whether the job was cancelled.
     fn stopped(&self) -> bool;
     /// Whether the job is asked to give way to the user (§7.3).
@@ -167,7 +182,7 @@ impl Running for VideoJobContext<'_> {
 }
 
 /// The sound that a media is transcribed from: 16 kHz mono, in media time.
-pub(crate) trait Sounding {
+trait Sounding {
     /// How long it lasts, in microseconds.
     fn length_us(&self) -> i64;
     /// Its samples from `from_us` to `to_us`, silence beyond the media.
@@ -215,7 +230,7 @@ type Ears<'a> = &'a mut dyn FnMut(&Pass) -> Result<Box<dyn Recogniser>, JobFailu
 enum Asr {
     /// Qwen3-ASR, its words timed by Qwen3's forced aligner.
     Qwen3,
-    /// Whisper large-v3 turbo, its words timed by its cross-attentions.
+    /// Whisper large-v3 turbo, its words timed by its cross attentions.
     Whisper,
 }
 
@@ -225,6 +240,22 @@ impl Asr {
         match self {
             Asr::Qwen3 => "qwen3",
             Asr::Whisper => "whisper",
+        }
+    }
+
+    /// The models that it runs, the recogniser first.
+    fn models(self) -> &'static [&'static str] {
+        match self {
+            Asr::Qwen3 => &[QWEN3_ASR, QWEN3_ALIGNER],
+            Asr::Whisper => &[WHISPER],
+        }
+    }
+
+    /// The model that recognises the speech, whose device is the pass's.
+    fn recogniser(self) -> &'static str {
+        match self {
+            Asr::Qwen3 => QWEN3_ASR,
+            Asr::Whisper => WHISPER,
         }
     }
 }
@@ -338,8 +369,8 @@ struct Made {
 }
 
 /// The `SeriesId` of the `vad` series of `media` (§6.3), for a reader that must not make it (a
-/// draw, an RPC): its settings are exactly `{"model": "silero_vad", "version": "1", "device":
-/// "cpu"}`.
+/// draw, an RPC): its settings are exactly those of the table,
+/// `{"model": "silero_vad", "version": "1", "device": "cpu"}`.
 #[must_use]
 pub fn vad_id(media: &Media) -> SeriesId {
     SeriesId::new(
@@ -361,11 +392,11 @@ pub fn vad_of(context: &mut VideoJobContext<'_>, media: &Media) -> Result<Series
     if media.facts.audio.is_none() {
         return Err(no_sound(&media.id));
     }
-    let series = vad_series(&context.parts.stores, media)?;
+    let parts = Arc::clone(&context.parts);
+    let series = vad_series(&parts.stores, media)?;
     let mut sound = media_io::Sound::open(media, RATE, 1).map_err(|fault| faulted(&fault))?;
-    let ai = Arc::clone(&context.parts.ai);
     let cancel = context.cancel.clone();
-    let run = move |inputs: Vec<Input>| ai.run(SILERO, SILERO_FILE, inputs, &cancel);
+    let run = |inputs: Vec<Input>| parts.ai.run(SILERO, SILERO_FILE, inputs, &cancel);
     vad_with(&series, &mut sound, &run, context)?;
     Ok(series)
 }
@@ -373,14 +404,14 @@ pub fn vad_of(context: &mut VideoJobContext<'_>, media: &Media) -> Result<Series
 /// Transcribe `media` within a job of another kind: as the job `transcribe` does, without
 /// committing; the transcript and the reference that a commit would write.
 ///
-/// The transcript is put into the pixel store already. Where `speakers`, the speakers given are
-/// told too: the caller puts their voices (`store::analyses::put`) and commits
+/// The transcript is put into the pixel store already. Where speakers were given, they are told
+/// too: the caller puts their voices (`store::analyses::put`) and commits
 /// `set_project_ai {speakers, voices}` with the reference, as the job `transcribe` does.
 ///
 /// # Errors
 /// As the job `transcribe`: `model` with the models to download, `no_speech` for media without
-/// sound, `language` for a language that Qwen3-ASR does not know, `cancelled`, `yielded`, and what
-/// the sound, the models or the stores refused.
+/// sound, `language` for a language that the recogniser does not know, `cancelled`, `yielded`,
+/// and what the sound, the models or the stores refused.
 pub fn transcript_of(
     context: &mut VideoJobContext<'_>,
     media: &Media,
@@ -408,12 +439,18 @@ pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutco
     let speakers = asked.speakers.unwrap_or(project.ai.speaker_detection);
     if !asked.again {
         let language = language_asked(asked.language.as_deref(), &project);
-        if let Some(kept) = already_made(&context.parts.pixels, media, language.as_deref(), speakers)
-        {
+        let kept = already_made(&context.parts.pixels, media, language.as_deref(), speakers);
+        if let Some(kept) = kept {
             return Ok(kept);
         }
     }
-    let made = made(context, &project, media, asked.language.as_deref(), speakers)?;
+    let made = made(
+        context,
+        &project,
+        media,
+        asked.language.as_deref(),
+        speakers,
+    )?;
     let voices = made
         .assigned
         .as_ref()
@@ -427,6 +464,7 @@ pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutco
 /// asks (Whisper for one that Qwen3's aligner does not take, else Qwen3-ASR) runs on the card. It
 /// reads the job's fields alone, so that it is cheap: a job that names no language and finds the
 /// project's to be another, or finds Qwen3 not installed, keeps the lane of Qwen3-ASR.
+#[must_use]
 pub fn lane(parts: &VideoParts, params: &Value) -> Lane {
     let language = params
         .get("language")
@@ -442,11 +480,6 @@ pub fn lane(parts: &VideoParts, params: &Value) -> Lane {
     } else {
         Lane::Cpu
     }
-}
-
-/// None: a transcription is asked for, never made by the engine of its own (§7.6).
-pub fn wanted(_project: &Project) -> Vec<Value> {
-    Vec::new()
 }
 
 /// The series that a job `transcribe` of `params` makes: the `vad` series of its media, and the
@@ -467,7 +500,7 @@ pub fn series_ids(
     let media = media_in(project, &asked.media).ok_or_else(|| missing_media(&asked.media))?;
     let mut ids = vec![(media.id.clone(), vad_id(media))];
     let language = language_asked(asked.language.as_deref(), project);
-    if let Ok(choice) = plan_of(&parts.ai, language.as_deref()) {
+    if let Ok(choice) = plan_of(&parts.ai, language.as_deref(), false) {
         ids.push((media.id.clone(), choice.first.series_id(media)));
     }
     Ok(ids)
@@ -486,16 +519,14 @@ fn made(
         return Err(no_sound(&media.id));
     }
     let language = language_asked(language, project);
-    let choice = plan_of(&context.parts.ai, language.as_deref())?;
+    let parts = Arc::clone(&context.parts);
+    let choice = plan_of(&parts.ai, language.as_deref(), speakers)?;
     let mut sound = media_io::Sound::open(media, RATE, 1).map_err(|fault| faulted(&fault))?;
-    let stores = Arc::clone(&context.parts.stores);
-    let ai = Arc::clone(&context.parts.ai);
     let cancel = context.cancel.clone();
-    let vad = move |inputs: Vec<Input>| ai.run(SILERO, SILERO_FILE, inputs, &cancel);
-    let models = Arc::clone(&context.parts.ai);
-    let mut ears = move |pass: &Pass| ears_of(&models, pass);
+    let vad = |inputs: Vec<Input>| parts.ai.run(SILERO, SILERO_FILE, inputs, &cancel);
+    let mut ears = |pass: &Pass| ears_of(&parts.ai, pass);
     let transcript = transcript_with(
-        &stores,
+        &parts.stores,
         media,
         &choice,
         &mut sound,
@@ -503,28 +534,31 @@ fn made(
         &mut ears,
         context,
     )?;
-    let assigned = if speakers {
+    let spoken = transcript.words.iter().any(|word| !word.silence);
+    let assigned = if speakers && spoken {
         Some(speakers_of(context, project, media, &transcript)?)
     } else {
         None
     };
-    let transcript = match &assigned {
-        Some(assigned) => assigned.transcript.clone(),
-        None => transcript,
+    let transcript = if let Some(assigned) = &assigned {
+        assigned.transcript.clone()
+    } else {
+        transcript
     };
     context.tell(Progress {
         stage: WRITING,
-        share: 0.98,
+        share: 0.0,
         done: None,
         eta: None,
     });
-    let digest = analyses::put(&context.parts.pixels, &transcript).map_err(|fault| faulted(&fault))?;
+    let digest = analyses::put(&parts.pixels, &transcript).map_err(|fault| faulted(&fault))?;
     let reference = TranscriptRef {
         digest,
         language: transcript.language.clone(),
         engine: transcript.engine.clone(),
         of: media.identity.digest.clone(),
-        speakers: assigned.is_some(),
+        // Asked and given: to every word heard, or to none where none was heard.
+        speakers,
     };
     Ok(Made {
         transcript,
@@ -543,7 +577,7 @@ fn speakers_of(
 ) -> Result<Assigned, JobFailure> {
     context.tell(Progress {
         stage: SPEAKERS,
-        share: HEARD_SHARE,
+        share: 0.0,
         done: None,
         eta: None,
     });
@@ -567,9 +601,10 @@ fn speakers_of(
 /// The language that a transcription asks for (§12.1, 1): `asked`, else the project's
 /// Transcription Language; none (Auto) where neither names one.
 fn language_asked(asked: Option<&str>, project: &Project) -> Option<String> {
+    let own = project.ai.subtitles.language.as_str();
     asked
         .filter(|language| !language.is_empty())
-        .or_else(|| Some(project.ai.subtitles.language.as_str()).filter(|language| !language.is_empty()))
+        .or_else(|| Some(own).filter(|language| !language.is_empty()))
         .map(str::to_owned)
 }
 
@@ -598,11 +633,11 @@ fn already_made(
     })
 }
 
-/// What a job `transcribe` of `media` of `project` commits of what it `made`: `set_project_ai
-/// {speakers, voices}` where speakers were given (their voices put as `voices`), then
-/// `set_media_ai {id, transcript}`, one step; applied only where the media is still there and of
-/// the identity that it was made of, and, where speakers were given, the project's speakers and
-/// voices are as the job read them.
+/// What a job `transcribe` of `media` of `project` commits of what it `made`:
+/// `set_project_ai {speakers, voices}` where speakers were given (their voices put as `voices`),
+/// then `set_media_ai {id, transcript}`, one step; applied only where the media is still there
+/// and of the identity that it was made of, and, where speakers were given, the project's
+/// speakers and voices are as the job read them.
 fn outcome(project: &Project, media: &Media, made: &Made, voices: Option<&str>) -> JobOutcome {
     let mut changes = Vec::new();
     let with_speakers = made.assigned.is_some();
@@ -670,36 +705,46 @@ fn media_in<'a>(project: &'a Project, id: &str) -> Option<&'a Media> {
 /// # Errors
 /// `model`, with the model to download and what may stand in for it (`or`), where none that
 /// would do is installed: Silero first, which both need; then Qwen3-ASR or its aligner, where the
-/// language is one that Qwen3 aligns; else Whisper.
-fn choose(language: Option<&str>, installed: &dyn Fn(&str) -> bool) -> Result<(Asr, bool), JobFailure> {
+/// language is one that Qwen3 aligns, else Whisper; then CAM++ where `speakers` are asked for.
+fn choose(
+    language: Option<&str>,
+    speakers: bool,
+    installed: &dyn Fn(&str) -> bool,
+) -> Result<(Asr, bool), JobFailure> {
     if !installed(SILERO) {
         return Err(model_missing(SILERO, &[]));
     }
     let qwen3 = installed(QWEN3_ASR) && installed(QWEN3_ALIGNER);
     let whisper = installed(WHISPER);
     let aligned = language.is_none_or(is_aligned);
-    if aligned && qwen3 {
-        return Ok((Asr::Qwen3, whisper && language.is_none()));
-    }
-    if whisper {
-        return Ok((Asr::Whisper, false));
-    }
-    if aligned {
+    let chosen = if aligned && qwen3 {
+        (Asr::Qwen3, whisper && language.is_none())
+    } else if whisper {
+        (Asr::Whisper, false)
+    } else if aligned {
         let model = if installed(QWEN3_ASR) {
             QWEN3_ALIGNER
         } else {
             QWEN3_ASR
         };
         return Err(model_missing(model, &[WHISPER]));
+    } else {
+        return Err(model_missing(WHISPER, &[]));
+    };
+    if speakers && !installed(CAMPPLUS) {
+        return Err(model_missing(CAMPPLUS, &[]));
     }
-    Err(model_missing(WHISPER, &[]))
+    Ok(chosen)
 }
 
 /// The passes that transcribe speech in `language` (none: Auto) with the models of `ai`, as
 /// [`choose`] chooses them.
-fn plan_of(ai: &Runtime, language: Option<&str>) -> Result<Choice, JobFailure> {
-    let installed = |model: &str| ai.status(model).is_some_and(|status| status.state.is_present());
-    let (asr, again) = choose(language, &installed)?;
+fn plan_of(ai: &Runtime, language: Option<&str>, speakers: bool) -> Result<Choice, JobFailure> {
+    let installed = |model: &str| {
+        ai.status(model)
+            .is_some_and(|status| status.state.is_present())
+    };
+    let (asr, again) = choose(language, speakers, &installed)?;
     Ok(Choice {
         first: pass_of(ai, asr, language),
         whisper: again.then(|| pass_of(ai, Asr::Whisper, None)),
@@ -709,23 +754,23 @@ fn plan_of(ai: &Runtime, language: Option<&str>) -> Result<Choice, JobFailure> {
 /// The pass of `asr` in `language` with the models of `ai`: their versions as its registry has
 /// them, and the device of the recogniser.
 fn pass_of(ai: &Runtime, asr: Asr, language: Option<&str>) -> Pass {
-    let models: &[&'static str] = match asr {
-        Asr::Qwen3 => &[QWEN3_ASR, QWEN3_ALIGNER],
-        Asr::Whisper => &[WHISPER],
-    };
-    let version = |model: &str| {
-        ai.registry()
-            .model(model)
-            .map_or_else(|| "1".to_owned(), |entry| entry.version.clone())
-    };
     Pass {
         asr,
         language: language.map(str::to_owned),
-        models: models.iter().map(|model| (*model, version(model))).collect(),
-        device: models
-            .first()
-            .map_or(Device::Cpu, |model| ai.device_of(model)),
+        models: asr
+            .models()
+            .iter()
+            .map(|&model| (model, version_of(ai, model)))
+            .collect(),
+        device: ai.device_of(asr.recogniser()),
     }
+}
+
+/// The version of `model` as the registry of `ai` has it; "1" where it has none.
+fn version_of(ai: &Runtime, model: &str) -> String {
+    ai.registry()
+        .model(model)
+        .map_or_else(|| "1".to_owned(), |entry| entry.version.clone())
 }
 
 /// Whisper's pass of `found`, where the first pass of `choice` is Qwen3's with Auto, found a
@@ -766,10 +811,7 @@ fn is_aligned(language: &str) -> bool {
 
 /// The language of a tag, its region and script aside: `pt` of `pt-BR`.
 fn primary(language: &str) -> &str {
-    language
-        .split(|character| character == '-' || character == '_')
-        .next()
-        .unwrap_or(language)
+    language.split(['-', '_']).next().unwrap_or(language)
 }
 
 /// The transcript of `media` made of `sound` (see the head of this module): its `vad` series made
@@ -785,10 +827,8 @@ fn transcript_with(
     work: &mut dyn Running,
 ) -> Result<Transcript, JobFailure> {
     let speech = vad_series(stores, media)?;
-    vad_with(&speech, sound, vad, work)?;
-    let length_us = sound.length_us();
-    let probabilities = probabilities_of(&speech, blocks_of(length_us))?;
-    let chunks = chunks_of(&probabilities, samples_of(length_us));
+    let probabilities = vad_with(&speech, sound, vad, work)?;
+    let chunks = chunks_of(&probabilities, samples_of(sound.length_us()));
     let first = pass_over(stores, media, &choice.first, &chunks, sound, ears, work)?;
     let found = choice
         .first
@@ -802,15 +842,14 @@ fn transcript_with(
         let engine = first_name(choice, &found);
         (first, engine)
     };
-    let language = match &choice.first.language {
-        Some(asked) => asked.clone(),
-        None => {
-            let said = assemble::language_of(&heard);
-            if said.is_empty() {
-                found
-            } else {
-                said
-            }
+    let language = if let Some(asked) = &choice.first.language {
+        asked.clone()
+    } else {
+        let said = assemble::language_of(&heard);
+        if said.is_empty() {
+            found
+        } else {
+            said
         }
     };
     Ok(assemble::transcript(
@@ -838,14 +877,7 @@ fn pass_over(
         Encoding::Packed,
     )
     .map_err(|error| stored(&error))?;
-    recognised(
-        &series,
-        chunks,
-        sound,
-        &mut || ears(pass),
-        work,
-        [FOUND_SHARE, HEARD_SHARE],
-    )
+    recognised(&series, chunks, sound, &mut || ears(pass), work)
 }
 
 /// The `vad` series of `media`, opened.
@@ -854,92 +886,87 @@ fn vad_series(stores: &Stores, media: &Media) -> Result<Series, JobFailure> {
         .map_err(|error| stored(&error))
 }
 
-/// Silero's probabilities (`run`) of the blocks of `sound` that `series` does not hold, put into
-/// it a chunk of the series at a time and flushed as each is done: each chunk whole, read with the
-/// blocks of about a second before it to bring Silero's state to the sound (their probabilities
-/// let go), so that what a chunk holds is a function of the sound alone, wherever a job begins.
+/// The probability of speech of each block of `sound`, as `series` keeps it: Silero's (`run`) of
+/// the blocks that `series` does not hold, put into it a chunk of the series at a time and
+/// flushed as each is done, each chunk whole, read with the blocks of about a second before it to
+/// bring Silero's state to the sound (their probabilities let go), so that what a chunk holds is
+/// a function of the sound alone, wherever a job begins; those it holds read back. Each is the
+/// byte kept made a share again, so that a job that made them and one that read them see the
+/// same.
 fn vad_with(
     series: &Series,
     sound: &mut dyn Sounding,
     run: Run<'_>,
     work: &mut dyn Running,
-) -> Result<(), JobFailure> {
+) -> Result<Vec<f32>, JobFailure> {
     let blocks = blocks_of(sound.length_us());
     let held = series.done();
     let chunk = i64::from(VAD_CHUNK);
     let chunks = ceil_div(blocks, chunk);
+    let mut probabilities = Vec::with_capacity(usize::try_from(blocks).unwrap_or(0));
     for number in 0..chunks {
         let first = number * chunk;
         let last = (first + chunk).min(blocks) - 1;
         if held.gaps(first, last).is_empty() {
+            for block in first..=last {
+                probabilities.push(held_probability(series, block)?);
+            }
             continue;
         }
         stop(work)?;
         let from = first - first.min(WARM);
         let count = usize::try_from(last + 1 - from).unwrap_or(0) * BLOCK;
-        let samples = exact(sound.samples(from * BLOCK_US, (last + 1) * BLOCK_US)?, count);
+        let samples = exact(
+            sound.samples(from * BLOCK_US, (last + 1) * BLOCK_US)?,
+            count,
+        );
         let cancel = work.cancel().clone();
         let found = silero::probabilities(&samples, run, &cancel, &mut |_| {})
             .map_err(|error| inferred(SILERO, &error))?;
         let warm = usize::try_from(first - from).unwrap_or(0);
         for (index, block) in (warm..).zip(first..=last) {
-            let probability = found.get(index).copied().unwrap_or(0.0);
-            series
-                .put(block, &[byte_of(probability)])
-                .map_err(|error| stored(&error))?;
+            let byte = byte_of(found.get(index).copied().unwrap_or(0.0));
+            series.put(block, &[byte]).map_err(|error| stored(&error))?;
+            probabilities.push(probability_of(byte));
         }
         series.flush().map_err(|error| stored(&error))?;
         let made = usize::try_from(number + 1).unwrap_or(0);
         let all = usize::try_from(chunks).unwrap_or(1);
         work.tell(Progress {
-            stage: SPEECH,
-            share: FOUND_SHARE * fraction(made, all),
+            stage: FINDING_SPEECH,
+            share: fraction(made, all),
             done: Some(series.done()),
             eta: None,
         });
     }
-    Ok(())
+    Ok(probabilities)
 }
 
-/// The probabilities of speech that `series` holds of its first `blocks` blocks (one not held:
-/// none).
-fn probabilities_of(series: &Series, blocks: i64) -> Result<Vec<f32>, JobFailure> {
-    (0..blocks)
-        .map(|block| {
-            let held = series.get(block).map_err(|error| stored(&error))?;
-            Ok(held
-                .and_then(|bytes| bytes.first().copied())
-                .map_or(0.0, |byte| f32::from(byte) / 255.0))
-        })
-        .collect()
+/// The probability of speech of `block` that `series` holds (one not held: none).
+fn held_probability(series: &Series, block: i64) -> Result<f32, JobFailure> {
+    let held = series.get(block).map_err(|error| stored(&error))?;
+    Ok(held
+        .and_then(|bytes| bytes.first().copied())
+        .map_or(0.0, probability_of))
 }
 
 /// The chunks of speech of `probabilities` of a sound of `samples` samples: Silero's segments at
 /// its defaults (§8.4), merged into chunks of at most 30 s.
 fn chunks_of(probabilities: &[f32], samples: usize) -> Vec<Range<usize>> {
-    let options = silero::VadOptions {
-        threshold: 0.5,
-        negative: 0.35,
-        min_speech_ms: 250,
-        min_silence_ms: 100,
-        pad_ms: 30,
-    };
-    let segments = silero::segments(probabilities, &options, samples);
+    let segments = silero::segments(probabilities, &SPEECH_FOUND, samples);
     silero::chunks(&segments, MOST_SAMPLES)
 }
 
 /// Each chunk of `chunks` (samples of 16 kHz) recognised as an item of `series`, by its number, in
 /// order: one that the series holds is read back; one that it does not is recognised (by the
 /// recogniser that `ears` makes the first time that one is needed), put and flushed, so that a job
-/// stopped between two chunks keeps every chunk that it recognised. Its progress runs over
-/// `shares`.
+/// stopped between two chunks keeps every chunk that it recognised.
 fn recognised(
     series: &Series,
     chunks: &[Range<usize>],
     sound: &mut dyn Sounding,
     ears: &mut dyn FnMut() -> Result<Box<dyn Recogniser>, JobFailure>,
     work: &mut dyn Running,
-    shares: [f64; 2],
 ) -> Result<Vec<Chunk>, JobFailure> {
     let total: usize = chunks.iter().map(ExactSizeIterator::len).sum();
     let mut made = Vec::with_capacity(chunks.len());
@@ -969,7 +996,7 @@ fn recognised(
         add_blocks(&mut done, range);
         work.tell(Progress {
             stage: RECOGNISING,
-            share: shares[0] + (shares[1] - shares[0]) * fraction(passed, total),
+            share: fraction(passed, total),
             done: Some(done.clone()),
             eta: eta(started, heard, total - passed),
         });
@@ -1077,7 +1104,7 @@ impl Qwen3Ears {
             .map(|tag| {
                 prompt_name(&prompt, tag)
                     .map(|name| (name, tag.to_owned()))
-                    .ok_or_else(|| unknown_language(tag))
+                    .ok_or_else(|| unknown_language("Qwen3-ASR", tag))
             })
             .transpose()?;
         let words = data_file(ai, QWEN3_ASR, "vocab.json")?;
@@ -1121,10 +1148,15 @@ impl Recogniser for Qwen3Ears {
             cancel,
         )
         .map_err(|error| inferred(QWEN3_ASR, &error))?;
-        let text = self.text.decode(&recognised.text_ids, true).trim().to_owned();
-        let language = match &self.language {
-            Some((_, tag)) => Some(tag.clone()),
-            None => recognised.language.as_deref().and_then(short_tag),
+        let text = self
+            .text
+            .decode(&recognised.text_ids, true)
+            .trim()
+            .to_owned();
+        let language = if let Some((_, tag)) = &self.language {
+            Some(tag.clone())
+        } else {
+            recognised.language.as_deref().and_then(short_tag)
         };
         let units = qwen3_aligner::units(&text);
         if units.is_empty() || !language.as_deref().is_some_and(is_aligned) {
@@ -1199,13 +1231,13 @@ fn short_tag(name: &str) -> Option<String> {
 }
 
 /// Whisper large-v3 turbo (§8.4): a chunk's mel of 30 s encoded, its language detected (Auto) or
-/// given, decoded with openai/whisper's fallback, its words timed by its cross-attentions; a chunk
+/// given, decoded with openai/whisper's fallback, its words timed by its cross attentions; a chunk
 /// that it takes for silence is heard as nothing.
 struct WhisperEars {
     ai: Arc<Runtime>,
     vocabulary: Vocabulary,
     decoder: Stepper,
-    /// The language asked: its token and its tag (one that Whisper has no token of is detected).
+    /// The language asked: its token and its tag.
     language: Option<(u32, String)>,
 }
 
@@ -1216,12 +1248,16 @@ impl WhisperEars {
         let added = data_file(ai, WHISPER, "added_tokens.json")?;
         let vocabulary = Vocabulary::read(&words, None, Some(added.as_path()))
             .map_err(|error| inferred(WHISPER, &error))?;
+        let language = language
+            .map(|tag| {
+                whisper::language_token(primary(tag), &vocabulary)
+                    .map(|token| (token, tag.to_owned()))
+                    .ok_or_else(|| unknown_language("Whisper", tag))
+            })
+            .transpose()?;
         let decoder = ai
             .stepper(WHISPER, "decoder")
             .map_err(|error| inferred(WHISPER, &error))?;
-        let language = language.and_then(|tag| {
-            whisper::language_token(primary(tag), &vocabulary).map(|token| (token, tag.to_owned()))
-        });
         Ok(WhisperEars {
             ai: Arc::clone(ai),
             vocabulary,
@@ -1245,12 +1281,8 @@ impl Recogniser for WhisperEars {
             let (code, _) =
                 whisper::detect_language(&encoded, &mut self.decoder, &self.vocabulary, cancel)
                     .map_err(failed)?;
-            let token = whisper::language_token(&code, &self.vocabulary).ok_or_else(|| {
-                JobFailure::new(
-                    "model",
-                    format!("Whisper found the language {code}, of which it has no token"),
-                )
-            })?;
+            let token = whisper::language_token(&code, &self.vocabulary)
+                .ok_or_else(|| unknown_language("Whisper", &code))?;
             (token, code)
         };
         self.decoder.reset();
@@ -1263,11 +1295,13 @@ impl Recogniser for WhisperEars {
                 ..Heard::default()
             });
         }
-        let text = self.vocabulary.decode(&decoded.tokens, true).trim().to_owned();
-        let frames = samples
-            .len()
-            .div_ceil(ENCODED_SAMPLES)
-            .min(ENCODED_FRAMES);
+        let text = self
+            .vocabulary
+            .decode(&decoded.tokens, true)
+            .trim()
+            .to_owned();
+        // The frames of the mel (10 ms each) that hold the chunk's sound.
+        let frames = (samples.len() / MEL_HOP).min(whisper::FRAMES);
         self.decoder.reset();
         let timed = whisper::timings(
             &encoded,
@@ -1350,6 +1384,11 @@ fn byte_of(probability: f32) -> u8 {
     (probability.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
+/// The probability of speech that the byte `byte` of the `vad` series keeps.
+fn probability_of(byte: u8) -> f32 {
+    f32::from(byte) / 255.0
+}
+
 /// `seconds` in whole microseconds, rounded; none where it is not a number.
 #[allow(
     clippy::cast_possible_truncation,
@@ -1396,11 +1435,11 @@ fn no_media(id: &str) -> JobFailure {
     JobFailure::new("no_media", format!("there is no media {id} in the project"))
 }
 
-/// A language that Qwen3-ASR has no prompt of (`language`).
-fn unknown_language(tag: &str) -> JobFailure {
+/// A language that the recogniser `model` does not know (`language`).
+fn unknown_language(model: &str, tag: &str) -> JobFailure {
     JobFailure::new(
         "language",
-        format!("Qwen3-ASR does not recognise the language {tag}"),
+        format!("{model} does not recognise the language {tag}"),
     )
 }
 
@@ -1494,10 +1533,13 @@ struct Export {
     tracks: Option<Vec<Id>>,
     #[serde(default)]
     format: Format,
+    /// The names of the speakers before their lines (text only).
     #[serde(default = "yes")]
     speakers: bool,
+    /// The timecode of each line (text only).
     #[serde(default = "yes")]
     timecodes: bool,
+    /// The words struck out written too.
     #[serde(default)]
     deleted: bool,
     #[serde(default)]
@@ -1664,7 +1706,7 @@ fn exported(
         }
         Format::Srt | Format::Vtt => {
             let settings = settings_of(project, asked)?;
-            subtitles_of(spoken, &settings, asked.format)
+            subtitles_of(spoken, &settings, asked.format, asked.deleted)
         }
     };
     Ok(json!({ "text": text }))
@@ -1869,7 +1911,10 @@ fn write_line(
         return;
     }
     if shown.timecodes {
-        let timecode = spoken.start.after(line.frame, spoken.rate).text(spoken.rate);
+        let timecode = spoken
+            .start
+            .after(line.frame, spoken.rate)
+            .text(spoken.rate);
         write!(text, "[{timecode}] ").expect("writing a String");
     }
     if let Some(speaker) = line.key.speaker.filter(|_| shown.speakers) {
@@ -1909,28 +1954,31 @@ fn settings_of(project: &Project, asked: &Export) -> Result<SubtitleSettings, Fa
         gap_frames: asked.gap_frames.unwrap_or(base.gap_frames),
         ..base.clone()
     };
-    let fits = (1..=200).contains(&settings.max_line)
-        && (1..=2).contains(&settings.lines)
-        && settings.gap_frames <= 100;
-    if fits {
-        Ok(settings)
-    } else {
-        Err(Fault::params(
-            "max_line is 1 to 200 characters, lines 1 or 2, and gap_frames 0 to 100",
-        )
-        .with_data(json!({"reason": "out_of_range", "what": "subtitle_settings"})))
-    }
+    settings.check().map_err(|_| {
+        Fault::params("max_line is 1 to 200 characters, lines 1 or 2, and gap_frames 0 to 100")
+            .with_data(json!({"reason": "out_of_range", "what": "subtitle_settings"}))
+    })?;
+    Ok(settings)
 }
 
-/// The words of `spoken` (those struck out and the silences left out) broken into subtitles by
-/// `captions::break_cues` with `settings`, in frames of its rate from its frame 0, written as SRT
-/// or `WebVTT` by `crate::srt`'s writers.
-fn subtitles_of(spoken: Spoken, settings: &SubtitleSettings, format: Format) -> String {
+/// The words of `spoken` (the silences left out, and those struck out unless `deleted`) broken
+/// into subtitles by `captions::break_cues` with `settings`, in frames of its rate from its frame
+/// 0, written as SRT or `WebVTT` by `crate::srt`'s writers.
+fn subtitles_of(
+    spoken: Spoken,
+    settings: &SubtitleSettings,
+    format: Format,
+    deleted: bool,
+) -> String {
     let rate = spoken.rate;
     let words: Vec<TimedWord> = spoken
         .words
         .into_iter()
-        .filter(|word| !word.deleted && !word.silence)
+        .filter(|word| !word.silence && (deleted || !word.deleted))
+        .map(|mut word| {
+            word.deleted = false;
+            word
+        })
         .collect();
     let broken = captions::break_cues(&words, settings, rate, &[]);
     written_subtitles(&broken, rate, format)
@@ -1996,9 +2044,1109 @@ async fn blocking<T: Send + 'static>(
         .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))?
 }
 
+/// Answer the request `id` with `result`.
 fn answer(connection: &Connection, id: &RawValue, result: &Value) -> Reply {
     match connection.queue(rpc::result_line(id, result)) {
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! No bound of these tests is guessed: every count of runs and every sample, microsecond and
+    //! frame is made exactly. What they rest on of the work packages of the same wave, as the
+    //! spec defines it:
+    //!
+    //! | tests | what they rest on |
+    //! |---|---|
+    //! | those of the job (a fake sound of 70 s with three runs of speech of 8 s, 20 s apart) | Silero's `segments` and `chunks` (V1-06, §8.4): no two runs fit in 30 s, so each is a chunk of its own, which begins at its run or before it |
+    //! | the exports of subtitles | `captions::break_cues` (V2-03, §12.5): a subtitle ends after a sentence and before a pause of 0.7 s, and runs from its first word's frame to its last word's end where the least duration is 0 |
+    //! | the exports of a timeline | `textcut::timeline_words` (V2-04, §12.4): a clip at speed 1 plays the words of its media whose middle it shows, at its frames, of the tracks named |
+
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use columbina_infer::{Output, OutputData};
+    use columbina_model::transcript::{Speaker, Voice, Word};
+    use columbina_model::Shared;
+
+    use super::*;
+    use crate::video_ai::store::series::SeriesKey;
+
+    /// The runs of speech of the fake sound: each one's first block of 32 ms, the block after its
+    /// last, and its loudness, which tells the scripted recognisers which run they hear.
+    const SPEECH: [(i64, i64, f32); 3] = [(64, 314, 0.3), (1000, 1250, 0.5), (1875, 2125, 0.7)];
+
+    /// What made a transcript of Qwen3, and of Whisper, the models of version 1.
+    const QWEN3_NAME: &str = "qwen3_asr_06b/1+qwen3_aligner_06b/1";
+    const WHISPER_NAME: &str = "whisper_large_v3_turbo/1";
+
+    /// What a recogniser hears of the run of speech of each loudness: the language that it finds,
+    /// and its words, each with its start and its end in seconds after the speech begins.
+    type Script = [(f32, &'static str, &'static [(&'static str, f64, f64)]); 3];
+
+    /// English, of the runs of [`SPEECH`].
+    static ENGLISH: Script = [
+        (0.3, "en", &[("Hello", 0.1, 0.5), ("world.", 0.5, 0.9)]),
+        (
+            0.5,
+            "en",
+            &[("How", 0.1, 0.4), ("are", 0.4, 0.7), ("you?", 0.7, 1.2)],
+        ),
+        (0.7, "en", &[("Fine.", 0.2, 0.8)]),
+    ];
+
+    /// Greek, which Qwen3's aligner does not take.
+    static GREEK: Script = [
+        (0.3, "el", &[("Γεια", 0.1, 0.5), ("σας.", 0.5, 0.9)]),
+        (0.5, "el", &[("Τι", 0.1, 0.4), ("κάνετε.", 0.4, 1.0)]),
+        (0.7, "el", &[("Καλά.", 0.2, 0.8)]),
+    ];
+
+    /// A word as the tests compare it: its text, its times and whether it is a silence.
+    type Told = (String, i64, i64, bool);
+
+    /// The text, times and silence of each word of `transcript`.
+    fn told(transcript: &Transcript) -> Vec<Told> {
+        transcript
+            .words
+            .iter()
+            .map(|word| (word.text.clone(), word.start_us, word.end_us, word.silence))
+            .collect()
+    }
+
+    /// A word as [`told`] writes it.
+    fn spoken(text: &str, start_us: i64, end_us: i64) -> Told {
+        (text.to_owned(), start_us, end_us, false)
+    }
+
+    /// A silence as [`told`] writes it.
+    fn paused(start_us: i64, end_us: i64) -> Told {
+        (String::new(), start_us, end_us, true)
+    }
+
+    /// A sound of 16 kHz of `length_us`: silence but for `runs` (first block, the block after the
+    /// last, loudness).
+    struct Tones {
+        length_us: i64,
+        runs: Vec<(i64, i64, f32)>,
+    }
+
+    impl Tones {
+        /// 70 s of silence but for the runs of [`SPEECH`].
+        fn of_speech() -> Tones {
+            Tones {
+                length_us: 70_000_000,
+                runs: SPEECH.to_vec(),
+            }
+        }
+
+        /// Its sample `sample`: the loudness of the run of speech that it is in, else 0.
+        fn at(&self, sample: i64) -> f32 {
+            if sample >= ceil_div(self.length_us * 2, 125) {
+                return 0.0;
+            }
+            let block = sample / 512;
+            self.runs
+                .iter()
+                .find(|(first, after, _)| (*first..*after).contains(&block))
+                .map_or(0.0, |(_, _, loudness)| *loudness)
+        }
+    }
+
+    impl Sounding for Tones {
+        fn length_us(&self) -> i64 {
+            self.length_us
+        }
+
+        fn samples(&mut self, from_us: i64, to_us: i64) -> Result<Vec<f32>, JobFailure> {
+            // Sample k is at k × 62.5 µs: those from the first at or after `from_us` to before
+            // `to_us`.
+            let first = ceil_div(from_us.max(0) * 2, 125);
+            let end = ceil_div(to_us.max(0) * 2, 125);
+            Ok((first..end).map(|sample| self.at(sample)).collect())
+        }
+    }
+
+    /// Silero as the tests have it: speech where a sample of the block given (its context aside)
+    /// is louder than 0.1, its state given back as it came; each run counted in `runs`.
+    fn silero_of(
+        runs: &Cell<usize>,
+    ) -> impl Fn(Vec<Input>) -> Result<Vec<Output>, InferError> + '_ {
+        move |inputs: Vec<Input>| {
+            runs.set(runs.get() + 1);
+            let loud = if let Some(Input::F32 { data, .. }) = inputs.first() {
+                data.iter()
+                    .skip(silero::CONTEXT)
+                    .any(|sample| sample.abs() > 0.1)
+            } else {
+                false
+            };
+            let probability = if loud { 1.0 } else { 0.0 };
+            Ok(vec![
+                Output {
+                    name: "output".to_owned(),
+                    shape: vec![1, 1],
+                    data: OutputData::F32(vec![probability]),
+                },
+                Output {
+                    name: "stateN".to_owned(),
+                    shape: vec![2, 1, 128],
+                    data: OutputData::F32(vec![0.0; 256]),
+                },
+            ])
+        }
+    }
+
+    /// The job as the tests run it: cancelled once `stop` says so, asked to give way where
+    /// `yields`, what it tells kept.
+    struct Work<'a> {
+        stop: &'a dyn Fn() -> bool,
+        yields: bool,
+        cancel: Cancel,
+        told: Vec<Progress>,
+    }
+
+    impl Running for Work<'_> {
+        fn stopped(&self) -> bool {
+            (self.stop)()
+        }
+
+        fn yields(&self) -> bool {
+            self.yields
+        }
+
+        fn cancel(&self) -> &Cancel {
+            &self.cancel
+        }
+
+        fn tell(&mut self, progress: Progress) {
+            self.told.push(progress);
+        }
+    }
+
+    /// A job cancelled once `stop` says so, never asked to give way.
+    fn work(stop: &dyn Fn() -> bool) -> Work<'_> {
+        Work {
+            stop,
+            yields: false,
+            cancel: Cancel::new(),
+            told: Vec::new(),
+        }
+    }
+
+    /// A recogniser that hears what `script` says of the run of speech of each loudness, its
+    /// pieces timed where `timed`; each chunk heard counted in `heard`.
+    struct Scripted {
+        script: &'static Script,
+        timed: bool,
+        heard: Rc<Cell<usize>>,
+    }
+
+    impl Recogniser for Scripted {
+        fn recognise(&mut self, samples: &[f32], _cancel: &Cancel) -> Result<Heard, JobFailure> {
+            self.heard.set(self.heard.get() + 1);
+            let onset = samples
+                .iter()
+                .position(|sample| sample.abs() > 0.1)
+                .unwrap_or(0);
+            let loudness = samples.get(onset).copied().unwrap_or(0.0);
+            let Some((_, language, words)) = self
+                .script
+                .iter()
+                .find(|(loud, _, _)| (loud - loudness).abs() < 0.01)
+            else {
+                return Ok(Heard::default());
+            };
+            let begins = f64::from(u32::try_from(onset).unwrap_or(u32::MAX)) / f64::from(RATE);
+            let said = words
+                .iter()
+                .map(|(text, start, end)| Said {
+                    text: (*text).to_owned(),
+                    joined: false,
+                    at: self.timed.then_some((begins + start, begins + end)),
+                })
+                .collect();
+            let text = words
+                .iter()
+                .map(|(text, _, _)| *text)
+                .collect::<Vec<_>>()
+                .join(" ");
+            Ok(Heard {
+                text,
+                language: Some((*language).to_owned()),
+                said,
+            })
+        }
+    }
+
+    /// What the recognisers of a transcription hear: Qwen3's `qwen3` (timed where `aligned`),
+    /// Whisper's `whisper`, timed.
+    struct Scripts {
+        qwen3: &'static Script,
+        aligned: bool,
+        whisper: &'static Script,
+    }
+
+    /// Both recognisers hear `script`, Qwen3's timed where `aligned`.
+    fn hearing(script: &'static Script, aligned: bool) -> Scripts {
+        Scripts {
+            qwen3: script,
+            aligned,
+            whisper: script,
+        }
+    }
+
+    /// What a transcription counts: the blocks that Silero ran, the chunks heard and the
+    /// recognisers made.
+    #[derive(Default)]
+    struct Counted {
+        runs: Cell<usize>,
+        heard: Rc<Cell<usize>>,
+        made: Cell<usize>,
+    }
+
+    /// The media of the sample project, its identity digest 64 zeros.
+    fn media() -> Media {
+        (*Project::sample().media[0]).clone()
+    }
+
+    /// The transcript of the fake sound of [`media`] in `stores`, by the passes of `choice`, the
+    /// recognisers hearing `scripts`, in the job `work`; what it ran counted in `counted`.
+    fn transcribed(
+        stores: &Stores,
+        choice: &Choice,
+        scripts: &Scripts,
+        work: &mut Work<'_>,
+        counted: &Counted,
+    ) -> Result<Transcript, JobFailure> {
+        let media = media();
+        let mut sound = Tones::of_speech();
+        let vad = silero_of(&counted.runs);
+        let mut ears = |pass: &Pass| -> Result<Box<dyn Recogniser>, JobFailure> {
+            counted.made.set(counted.made.get() + 1);
+            let (script, timed) = match pass.asr {
+                Asr::Qwen3 => (scripts.qwen3, scripts.aligned),
+                Asr::Whisper => (scripts.whisper, true),
+            };
+            Ok(Box::new(Scripted {
+                script,
+                timed,
+                heard: Rc::clone(&counted.heard),
+            }))
+        };
+        transcript_with(stores, &media, choice, &mut sound, &vad, &mut ears, work)
+    }
+
+    /// The chunks of speech of the fake sound, as the `vad` series of [`media`] in `stores` gives
+    /// them.
+    fn chunks_in(stores: &Stores) -> Vec<Range<usize>> {
+        let series = vad_series(stores, &media()).expect("opened");
+        let runs = Cell::new(0);
+        let never = || false;
+        let probabilities = vad_with(
+            &series,
+            &mut Tones::of_speech(),
+            &silero_of(&runs),
+            &mut work(&never),
+        )
+        .expect("read");
+        chunks_of(&probabilities, samples_of(Tones::of_speech().length_us))
+    }
+
+    /// The pass of Qwen3 (ASR and aligner, of version 1) in `language`.
+    fn qwen3(language: Option<&str>) -> Pass {
+        Pass {
+            asr: Asr::Qwen3,
+            language: language.map(str::to_owned),
+            models: vec![(QWEN3_ASR, "1".to_owned()), (QWEN3_ALIGNER, "1".to_owned())],
+            device: Device::Cpu,
+        }
+    }
+
+    /// Qwen3 with Auto, and where `whisper` Whisper to do again what it finds outside its
+    /// aligner's languages.
+    fn auto(whisper: bool) -> Choice {
+        Choice {
+            first: qwen3(None),
+            whisper: whisper.then(|| Pass {
+                asr: Asr::Whisper,
+                language: None,
+                models: vec![(WHISPER, "1".to_owned())],
+                device: Device::Cpu,
+            }),
+        }
+    }
+
+    #[test]
+    fn a_media_is_transcribed_from_its_chunks_of_speech_in_media_time() {
+        let stores = Stores::in_memory();
+        let counted = Counted::default();
+        let never = || false;
+        let mut job = work(&never);
+        let made = transcribed(
+            &stores,
+            &auto(false),
+            &hearing(&ENGLISH, true),
+            &mut job,
+            &counted,
+        )
+        .expect("transcribed");
+        // Each word in media time: where its run of speech begins, and as long after it as the
+        // recogniser said; a silence in each pause of half a second or more.
+        assert_eq!(
+            told(&made),
+            vec![
+                spoken("Hello", 2_148_000, 2_548_000),
+                spoken("world.", 2_548_000, 2_948_000),
+                paused(2_948_000, 32_100_000),
+                spoken("How", 32_100_000, 32_400_000),
+                spoken("are", 32_400_000, 32_700_000),
+                spoken("you?", 32_700_000, 33_200_000),
+                paused(33_200_000, 60_200_000),
+                spoken("Fine.", 60_200_000, 60_800_000),
+            ]
+        );
+        assert_eq!(made.sentences, [[0, 3], [3, 7], [7, 8]]);
+        assert_eq!(
+            (
+                made.language.as_str(),
+                made.engine.as_str(),
+                made.media.len()
+            ),
+            ("en", QWEN3_NAME, 64)
+        );
+        // Silero ran each block of the 70 s once; one recogniser was made, which heard each of the
+        // three chunks once.
+        assert_eq!(
+            (counted.runs.get(), counted.made.get(), counted.heard.get()),
+            (2188, 1, 3)
+        );
+        // Speech was found, then recognised, each stage told to its end.
+        let mut stages: Vec<&str> = job.told.iter().map(|progress| progress.stage).collect();
+        stages.dedup();
+        assert_eq!(stages, [FINDING_SPEECH, RECOGNISING]);
+        assert_eq!(job.told.last().map(|progress| progress.share), Some(1.0));
+    }
+
+    #[test]
+    fn a_job_stopped_between_chunks_goes_on_from_the_chunks_that_it_kept() {
+        let never = || false;
+        let whole = transcribed(
+            &Stores::in_memory(),
+            &auto(false),
+            &hearing(&ENGLISH, true),
+            &mut work(&never),
+            &Counted::default(),
+        )
+        .expect("transcribed at once");
+        let stores = Stores::in_memory();
+        let first = Counted::default();
+        let heard_one = || first.heard.get() >= 1;
+        let stopped = transcribed(
+            &stores,
+            &auto(false),
+            &hearing(&ENGLISH, true),
+            &mut work(&heard_one),
+            &first,
+        );
+        assert_eq!(stopped.map_err(|failure| failure.reason), Err("cancelled"));
+        assert_eq!(first.heard.get(), 1);
+        // Asked again: Silero runs on no block, only the two chunks left are heard, and the
+        // transcript is the one made at once.
+        let again = Counted::default();
+        let resumed = transcribed(
+            &stores,
+            &auto(false),
+            &hearing(&ENGLISH, true),
+            &mut work(&never),
+            &again,
+        )
+        .expect("resumed");
+        assert_eq!((again.runs.get(), again.heard.get()), (0, 2));
+        assert_eq!(resumed, whole);
+    }
+
+    #[test]
+    fn an_engines_own_job_asked_to_give_way_stops_before_it_makes_anything() {
+        let never = || false;
+        let mut job = Work {
+            yields: true,
+            ..work(&never)
+        };
+        let counted = Counted::default();
+        let given = transcribed(
+            &Stores::in_memory(),
+            &auto(false),
+            &hearing(&ENGLISH, true),
+            &mut job,
+            &counted,
+        );
+        assert_eq!(given.map_err(|failure| failure.reason), Err("yielded"));
+        assert_eq!((counted.runs.get(), counted.heard.get()), (0, 0));
+    }
+
+    #[test]
+    fn the_vad_series_is_keyed_as_its_table_says_and_only_its_missing_blocks_are_made() {
+        let media = media();
+        let id = vad_id(&media);
+        let settings = json!({"model": "silero_vad", "version": "1", "device": "cpu"});
+        assert_eq!(
+            (id.kind, id.media.as_str()),
+            ("vad", "0".repeat(64).as_str())
+        );
+        assert_eq!(id.settings, settings);
+        assert_eq!(id.key, SeriesKey::of("vad", &"0".repeat(64), &settings));
+        // 140 s: two chunks of the series, of 4096 blocks and of 279.
+        let stores = Stores::in_memory();
+        let series = vad_series(&stores, &media).expect("opened");
+        let mut sound = Tones {
+            length_us: 140_000_000,
+            runs: SPEECH.to_vec(),
+        };
+        let runs = Cell::new(0);
+        let run = silero_of(&runs);
+        let first_chunk = || runs.get() >= 4096;
+        let stopped = vad_with(&series, &mut sound, &run, &mut work(&first_chunk));
+        assert_eq!(stopped.map_err(|failure| failure.reason), Err("cancelled"));
+        assert_eq!(runs.get(), 4096);
+        assert_eq!(series.done().runs(), [[0, 4095]]);
+        // Asked again, only the second chunk's 279 blocks are made, read with the 32 before them
+        // that bring Silero's state to the sound.
+        runs.set(0);
+        let never = || false;
+        let made = vad_with(&series, &mut sound, &run, &mut work(&never)).expect("made");
+        assert_eq!(runs.get(), 279 + 32);
+        assert_eq!(series.done().runs(), [[0, 4374]]);
+        assert_eq!(made.len(), 4375);
+        // Three runs of speech of 250 blocks each.
+        let speech = made
+            .iter()
+            .filter(|probability| **probability > 0.5)
+            .count();
+        assert_eq!(speech, 750);
+        // Once more, nothing is made, and what is read back is what was made.
+        runs.set(0);
+        let read = vad_with(&series, &mut sound, &run, &mut work(&never)).expect("read");
+        assert_eq!((runs.get(), read == made), (0, true));
+    }
+
+    #[test]
+    fn the_chunks_recognised_are_kept_in_a_series_of_what_decides_their_words() {
+        let pass = qwen3(Some("zh"));
+        assert_eq!(
+            pass.settings(),
+            json!({
+                "model": "qwen3_asr_06b",
+                "version": "1",
+                "device": "cpu",
+                "engine": "qwen3",
+                "models": QWEN3_NAME,
+                "language": "zh",
+                "chunking": {"most_s": 30},
+            })
+        );
+        let media = media();
+        assert_eq!(pass.series_id(&media).kind, "transcribe");
+        assert_ne!(
+            pass.series_id(&media).key,
+            qwen3(None).series_id(&media).key
+        );
+    }
+
+    /// Whether a model is among `models`.
+    fn among(models: &'static [&'static str]) -> impl Fn(&str) -> bool {
+        move |model: &str| models.contains(&model)
+    }
+
+    /// What a choice of the engine of `language` names to download, of the models `installed`.
+    fn missing(
+        installed: &'static [&'static str],
+        language: Option<&str>,
+        speakers: bool,
+    ) -> Option<Value> {
+        choose(language, speakers, &among(installed))
+            .err()
+            .and_then(|failure| failure.result)
+    }
+
+    #[test]
+    fn qwen3_transcribes_auto_and_its_aligners_languages_and_whisper_the_others() {
+        let all = among(&[SILERO, QWEN3_ASR, QWEN3_ALIGNER, WHISPER, CAMPPLUS]);
+        assert_eq!(choose(None, true, &all), Ok((Asr::Qwen3, true)));
+        assert_eq!(choose(Some("zh-TW"), false, &all), Ok((Asr::Qwen3, false)));
+        assert_eq!(choose(Some("yue"), false, &all), Ok((Asr::Qwen3, false)));
+        assert_eq!(choose(Some("el"), false, &all), Ok((Asr::Whisper, false)));
+        // Without Whisper, Auto is not done again; without Qwen3, Whisper does every language.
+        let qwen3 = among(&[SILERO, QWEN3_ASR, QWEN3_ALIGNER]);
+        assert_eq!(choose(None, false, &qwen3), Ok((Asr::Qwen3, false)));
+        let whisper = among(&[SILERO, WHISPER]);
+        assert_eq!(
+            choose(Some("en"), false, &whisper),
+            Ok((Asr::Whisper, false))
+        );
+        assert_eq!(choose(None, false, &whisper), Ok((Asr::Whisper, false)));
+        assert!(is_aligned("pt-BR") && is_aligned("JA") && !is_aligned("el") && !is_aligned(""));
+    }
+
+    #[test]
+    fn a_transcription_that_a_model_is_missing_for_fails_at_once_naming_it() {
+        assert_eq!(
+            missing(&[], None, false),
+            Some(json!({"model": "silero_vad"}))
+        );
+        assert_eq!(
+            missing(&[SILERO], None, false),
+            Some(json!({"model": "qwen3_asr_06b", "or": ["whisper_large_v3_turbo"]}))
+        );
+        assert_eq!(
+            missing(&[SILERO, QWEN3_ASR], Some("en"), false),
+            Some(json!({"model": "qwen3_aligner_06b", "or": ["whisper_large_v3_turbo"]}))
+        );
+        assert_eq!(
+            missing(&[SILERO, QWEN3_ASR, QWEN3_ALIGNER], Some("el"), false),
+            Some(json!({"model": "whisper_large_v3_turbo"}))
+        );
+        assert_eq!(
+            missing(&[SILERO, WHISPER], None, true),
+            Some(json!({"model": "campplus_zh_en"}))
+        );
+        let refused = choose(None, false, &among(&[])).map_err(|failure| failure.reason);
+        assert_eq!(refused, Err("model"));
+    }
+
+    #[test]
+    fn speech_found_outside_the_aligners_languages_is_done_again_by_whisper_or_spread_over_its_chunk(
+    ) {
+        let never = || false;
+        // Whisper is there: the media is done again by it, in the language found.
+        let counted = Counted::default();
+        let made = transcribed(
+            &Stores::in_memory(),
+            &auto(true),
+            &hearing(&GREEK, false),
+            &mut work(&never),
+            &counted,
+        )
+        .expect("transcribed");
+        assert_eq!(
+            (made.language.as_str(), made.engine.as_str()),
+            ("el", WHISPER_NAME)
+        );
+        assert_eq!(told(&made)[0], spoken("Γεια", 2_148_000, 2_548_000));
+        assert_eq!((counted.made.get(), counted.heard.get()), (2, 6));
+        // It is not: the words of each chunk share its time by their characters.
+        let stores = Stores::in_memory();
+        let made = transcribed(
+            &stores,
+            &auto(false),
+            &hearing(&GREEK, false),
+            &mut work(&never),
+            &Counted::default(),
+        )
+        .expect("transcribed");
+        assert_eq!(
+            (made.language.as_str(), made.engine.as_str()),
+            ("el", "qwen3_asr_06b/1+qwen3_aligner_06b/1+even")
+        );
+        let chunks = chunks_in(&stores);
+        assert_eq!(chunks.len(), 3);
+        assert_eq!(
+            (made.words[0].start_us, made.words[1].end_us),
+            (us_of(chunks[0].start), us_of(chunks[0].end))
+        );
+        assert_eq!(made.words[1].start_us, made.words[0].end_us);
+    }
+
+    #[test]
+    fn pieces_that_could_not_be_timed_are_spread_over_their_chunk_by_their_characters() {
+        let piece = |text: &str, at: Option<(f64, f64)>| Said {
+            text: text.to_owned(),
+            joined: false,
+            at,
+        };
+        let heard = Heard {
+            text: "ab c".to_owned(),
+            language: Some("el".to_owned()),
+            said: vec![piece("ab", Some((0.0, 0.1))), piece("c", None)],
+        };
+        // The chunk of the samples of 1 s to 4 s.
+        let chunk = chunk_of(heard, &(16_000..64_000));
+        let times: Vec<(i64, i64)> = chunk
+            .units
+            .iter()
+            .map(|unit| (unit.start_us, unit.end_us))
+            .collect();
+        assert_eq!(times, [(1_000_000, 3_000_000), (3_000_000, 4_000_000)]);
+        assert_eq!(chunk.language, "el");
+        // Pieces timed are made media time, within their chunk.
+        let heard = Heard {
+            text: "x".to_owned(),
+            language: None,
+            said: vec![piece("x", Some((0.25, 9.0)))],
+        };
+        let chunk = chunk_of(heard, &(16_000..32_000));
+        assert_eq!(
+            (
+                chunk.units[0].start_us,
+                chunk.units[0].end_us,
+                chunk.language.as_str()
+            ),
+            (1_250_000, 2_000_000, "")
+        );
+    }
+
+    #[test]
+    fn a_transcribe_job_takes_its_own_fields_only() {
+        let asked = Asked::of(&json!({
+            "kind": "transcribe",
+            "media": "m1",
+            "language": "zh",
+            "speakers": true,
+            "again": true,
+        }))
+        .expect("taken");
+        assert_eq!(
+            (
+                asked.media.as_str(),
+                asked.language.as_deref(),
+                asked.speakers,
+                asked.again
+            ),
+            ("m1", Some("zh"), Some(true), true)
+        );
+        let reason = |params: &Value| Asked::of(params).err().map(|failure| failure.reason);
+        let refused = [
+            json!({"kind": "transcribe", "media": "m1", "frames": [0, 1]}),
+            json!({"kind": "transcribe"}),
+            json!({"kind": "transcribe", "media": "m1", "language": "x".repeat(36)}),
+        ];
+        for params in &refused {
+            assert_eq!(reason(params), Some("job_fields"), "{params}");
+        }
+    }
+
+    /// A word of `text` said from `start_ms` to `end_ms` by `speaker`.
+    fn word(text: &str, start_ms: i64, end_ms: i64, speaker: Option<&str>) -> Word {
+        Word {
+            start_us: start_ms * 1000,
+            end_us: end_ms * 1000,
+            text: text.to_owned(),
+            confidence: 1.0,
+            joined: false,
+            silence: false,
+            deleted: false,
+            speaker: speaker.map(str::to_owned),
+        }
+    }
+
+    /// "Hello world." said by `sp-a` from 0.4 s, a pause, and "Bye now." said by `sp-b` from 2 s,
+    /// every time on a frame of 25 a second.
+    fn talk() -> Transcript {
+        Transcript {
+            version: TRANSCRIPT_VERSION,
+            kind: "transcript".to_owned(),
+            media: "0".repeat(64),
+            language: "en".to_owned(),
+            engine: QWEN3_NAME.to_owned(),
+            words: vec![
+                word("Hello", 400, 800, Some("sp-a")),
+                word("world.", 800, 1200, Some("sp-a")),
+                Word {
+                    silence: true,
+                    ..word("", 1200, 2000, None)
+                },
+                word("Bye", 2000, 2400, Some("sp-b")),
+                word("now.", 2400, 2800, Some("sp-b")),
+            ],
+            sentences: vec![[0, 3], [3, 5]],
+        }
+    }
+
+    fn speaker(id: &str, name: &str) -> Speaker {
+        Speaker {
+            id: id.to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
+    /// The reference of a transcript of `digest` of the sample's media, made by Qwen3 in English.
+    fn reference(digest: &str, speakers: bool) -> TranscriptRef {
+        TranscriptRef {
+            digest: digest.to_owned(),
+            language: "en".to_owned(),
+            engine: QWEN3_NAME.to_owned(),
+            of: "0".repeat(64),
+            speakers,
+        }
+    }
+
+    #[test]
+    fn a_transcription_commits_its_transcript_as_one_step_only_onto_the_file_that_it_read() {
+        let project = Project::sample();
+        let made = Made {
+            transcript: talk(),
+            reference: reference(&"a".repeat(64), false),
+            assigned: None,
+        };
+        let committed = outcome(&project, &project.media[0], &made, None);
+        assert_eq!(
+            committed.changes,
+            vec![json!({
+                "op": "set_media_ai",
+                "id": "m1",
+                "transcript": {
+                    "digest": "a".repeat(64),
+                    "language": "en",
+                    "engine": QWEN3_NAME,
+                    "of": "0".repeat(64),
+                },
+            })]
+        );
+        assert_eq!(
+            committed.result,
+            json!({"transcript": "a".repeat(64), "language": "en", "words": 4, "engine": QWEN3_NAME})
+        );
+        assert!(!committed.unrecorded);
+        assert!((committed.check)(&project));
+        // Another file in the media's place, or no media: stale, and nothing is applied.
+        let mut other = project.clone();
+        Shared::make_mut(&mut other.media[0]).identity.digest = "1".repeat(64);
+        assert!(!(committed.check)(&other));
+        let mut gone = project.clone();
+        gone.media.clear();
+        assert!(!(committed.check)(&gone));
+    }
+
+    #[test]
+    fn speakers_given_are_committed_with_the_transcript_onto_the_speakers_that_it_read() {
+        let project = Project::sample();
+        let voices = VoicePrints {
+            version: 1,
+            kind: "voices".to_owned(),
+            model: "campplus_zh_en/1".to_owned(),
+            voices: vec![Voice {
+                speaker: "sp-a".to_owned(),
+                centroid: vec![1.0; 192],
+                count: 3,
+            }],
+        };
+        let made = Made {
+            transcript: talk(),
+            reference: reference(&"a".repeat(64), true),
+            assigned: Some(Assigned {
+                transcript: talk(),
+                speakers: vec![speaker("sp-a", ""), speaker("sp-b", "")],
+                voices,
+            }),
+        };
+        let printed = "b".repeat(64);
+        let committed = outcome(&project, &project.media[0], &made, Some(printed.as_str()));
+        assert_eq!(
+            committed.changes,
+            vec![
+                json!({
+                    "op": "set_project_ai",
+                    "speakers": [{"id": "sp-a"}, {"id": "sp-b"}],
+                    "voices": printed,
+                }),
+                json!({
+                    "op": "set_media_ai",
+                    "id": "m1",
+                    "transcript": {
+                        "digest": "a".repeat(64),
+                        "language": "en",
+                        "engine": QWEN3_NAME,
+                        "of": "0".repeat(64),
+                        "speakers": true,
+                    },
+                }),
+            ]
+        );
+        assert!((committed.check)(&project));
+        // A speaker named meanwhile would be named back: stale.
+        let mut named = project.clone();
+        named.ai.speakers = vec![speaker("sp-a", "Ann")];
+        assert!(!(committed.check)(&named));
+    }
+
+    #[test]
+    fn a_media_transcribed_already_of_its_file_is_not_transcribed_again() {
+        let pixels = Store::in_memory();
+        let digest = analyses::put(&pixels, &talk()).expect("put");
+        let mut media = media();
+        media.ai.transcript = Some(reference(&digest, false));
+        let kept = |media: &Media, language: Option<&str>, speakers: bool| {
+            already_made(&pixels, media, language, speakers)
+                .map(|given| (given.changes.len(), given.result["words"].as_u64()))
+        };
+        assert_eq!(kept(&media, None, false), Some((0, Some(4))));
+        assert_eq!(kept(&media, Some("en"), false), Some((0, Some(4))));
+        // Another language asked, speakers asked of a transcript without them, another file: it
+        // is done again.
+        assert_eq!(kept(&media, Some("fr"), false), None);
+        assert_eq!(kept(&media, None, true), None);
+        media.identity.digest = "1".repeat(64);
+        assert_eq!(kept(&media, None, false), None);
+    }
+
+    #[test]
+    fn media_transcript_gives_the_transcript_that_media_names_and_tells_one_of_another_file_stale()
+    {
+        let mut project = Project::sample();
+        let read = |_: &str| -> Result<Transcript, Fault> { Ok(talk()) };
+        assert_eq!(
+            shown(&project, "m1", &read).expect("shown"),
+            json!({"media": "m1", "transcript": null})
+        );
+        Shared::make_mut(&mut project.media[0]).ai.transcript =
+            Some(reference(&"a".repeat(64), false));
+        let current = shown(&project, "m1", &read).expect("shown");
+        assert_eq!(current["digest"], json!("a".repeat(64)));
+        assert_eq!(current["transcript"], written(&talk()));
+        assert_eq!(current.get("stale"), None);
+        Shared::make_mut(&mut project.media[0]).identity.digest = "1".repeat(64);
+        let stale = shown(&project, "m1", &read).expect("shown");
+        assert_eq!(stale["stale"], json!(true));
+        let missing = shown(&project, "m9", &read).expect_err("refused");
+        assert_eq!(
+            (
+                missing.code,
+                missing.data.map(|data| data["reason"].clone())
+            ),
+            (rpc::INVALID_PARAMS, Some(json!("missing")))
+        );
+    }
+
+    /// The sample project with the speakers `sp-a` (of no name, the first) and `sp-b` ("Ann"),
+    /// subtitles of no least duration, and its media's first frame at 01:00:00:00, which names a
+    /// transcript.
+    fn talking() -> Project {
+        let mut project = Project::sample();
+        project.ai.speakers = vec![speaker("sp-a", ""), speaker("sp-b", "Ann")];
+        project.ai.subtitles.min_duration_ms = 0;
+        let media = Shared::make_mut(&mut project.media[0]);
+        media.facts.timecode = Some(Timecode {
+            frame: 90_000,
+            drop_frame: false,
+        });
+        media.ai.transcript = Some(reference(&"a".repeat(64), true));
+        project
+    }
+
+    /// An export of the media's transcript as `format`, every other field as left out.
+    fn of_media(format: Format) -> Export {
+        Export {
+            media: Some("m1".to_owned()),
+            timeline: None,
+            tracks: None,
+            format,
+            speakers: true,
+            timecodes: true,
+            deleted: false,
+            max_line: None,
+            lines: None,
+            gap_frames: None,
+        }
+    }
+
+    /// An export of the timeline's words as `format`, every other field as left out.
+    fn of_timeline(format: Format) -> Export {
+        Export {
+            media: None,
+            timeline: Some("t1".to_owned()),
+            ..of_media(format)
+        }
+    }
+
+    /// What `transcript.export` of `project` writes as `asked`, the media's transcript being
+    /// `transcript`.
+    fn exported_text(project: &Project, asked: &Export, transcript: &Transcript) -> String {
+        let load = |_: &Media| Some(Arc::new(transcript.clone()));
+        let answer = exported(project, asked, &load).expect("exported");
+        answer["text"].as_str().unwrap_or_default().to_owned()
+    }
+
+    /// Why `transcript.export` of `project` refuses `asked`, the media's transcript being
+    /// `transcript`.
+    fn refused(
+        project: &Project,
+        asked: &Export,
+        transcript: Option<&Transcript>,
+    ) -> Option<String> {
+        let load = |_: &Media| transcript.cloned().map(Arc::new);
+        let fault = exported(project, asked, &load).err()?;
+        fault.data?.get("reason")?.as_str().map(str::to_owned)
+    }
+
+    #[test]
+    fn a_transcript_is_exported_as_text_a_line_a_sentence_with_its_timecode_and_its_speaker() {
+        let project = talking();
+        assert_eq!(
+            exported_text(&project, &of_media(Format::Text), &talk()),
+            "[01:00:00:10] Speaker 1: Hello world.\n[01:00:02:00] Ann: Bye now.\n"
+        );
+        let plain = Export {
+            speakers: false,
+            timecodes: false,
+            ..of_media(Format::Text)
+        };
+        assert_eq!(
+            exported_text(&project, &plain, &talk()),
+            "Hello world.\nBye now.\n"
+        );
+        // Words written joined are written with no space between them.
+        let mut joined = talk();
+        joined.words[1].joined = true;
+        assert_eq!(
+            exported_text(&project, &plain, &joined),
+            "Helloworld.\nBye now.\n"
+        );
+    }
+
+    #[test]
+    fn words_struck_out_are_left_out_of_an_export_unless_it_asks_for_them() {
+        let project = talking();
+        let mut struck = talk();
+        struck.words[1].deleted = true;
+        assert_eq!(
+            exported_text(&project, &of_media(Format::Text), &struck),
+            "[01:00:00:10] Speaker 1: Hello\n[01:00:02:00] Ann: Bye now.\n"
+        );
+        let every = Export {
+            deleted: true,
+            ..of_media(Format::Text)
+        };
+        assert_eq!(
+            exported_text(&project, &every, &struck),
+            "[01:00:00:10] Speaker 1: Hello world.\n[01:00:02:00] Ann: Bye now.\n"
+        );
+        assert_eq!(
+            exported_text(&project, &of_media(Format::Srt), &struck),
+            "1\r\n00:00:00,400 --> 00:00:00,800\r\nHello\r\n\r\n\
+             2\r\n00:00:02,000 --> 00:00:02,800\r\nBye now.\r\n\r\n"
+        );
+    }
+
+    #[test]
+    fn subtitles_of_a_media_are_written_in_its_time_from_its_start_as_srt_or_webvtt() {
+        let project = talking();
+        assert_eq!(
+            exported_text(&project, &of_media(Format::Srt), &talk()),
+            "1\r\n00:00:00,400 --> 00:00:01,200\r\nHello world.\r\n\r\n\
+             2\r\n00:00:02,000 --> 00:00:02,800\r\nBye now.\r\n\r\n"
+        );
+        assert_eq!(
+            exported_text(&project, &of_media(Format::Vtt), &talk()),
+            "WEBVTT\n\n1\n00:00:00.400 --> 00:00:01.200\nHello world.\n\n\
+             2\n00:00:02.000 --> 00:00:02.800\nBye now.\n\n"
+        );
+        // Lines of at most six characters, two of them: a word on each.
+        let narrow = Export {
+            max_line: Some(6),
+            lines: Some(2),
+            ..of_media(Format::Srt)
+        };
+        assert_eq!(
+            exported_text(&project, &narrow, &talk()),
+            "1\r\n00:00:00,400 --> 00:00:01,200\r\nHello\r\nworld.\r\n\r\n\
+             2\r\n00:00:02,000 --> 00:00:02,800\r\nBye\r\nnow.\r\n\r\n"
+        );
+    }
+
+    #[test]
+    fn the_words_of_a_timeline_are_exported_at_its_frames() {
+        let mut project = talking();
+        let timeline = Shared::make_mut(&mut project.timelines[0]);
+        let sound = Shared::make_mut(&mut timeline.tracks[1]);
+        // The clip of sound two seconds on; the clip of picture stays at the start.
+        Shared::make_mut(&mut sound.clips[0]).start = 50;
+        assert_eq!(
+            exported_text(&project, &of_timeline(Format::Srt), &talk()),
+            "1\r\n00:00:02,400 --> 00:00:03,200\r\nHello world.\r\n\r\n\
+             2\r\n00:00:04,000 --> 00:00:04,800\r\nBye now.\r\n\r\n"
+        );
+        assert_eq!(
+            exported_text(&project, &of_timeline(Format::Text), &talk()),
+            "[00:00:02:10] Speaker 1: Hello world.\n[00:00:04:00] Ann: Bye now.\n"
+        );
+        // Of the tracks named: the clip of picture, at the start.
+        let pictured = Export {
+            tracks: Some(vec!["V1".to_owned()]),
+            ..of_timeline(Format::Text)
+        };
+        assert_eq!(
+            exported_text(&project, &pictured, &talk()),
+            "[00:00:00:10] Speaker 1: Hello world.\n[00:00:02:00] Ann: Bye now.\n"
+        );
+    }
+
+    #[test]
+    fn an_export_names_one_media_or_one_timeline_and_subtitle_settings_within_their_bounds() {
+        let project = talking();
+        let said = talk();
+        let reason = |asked: &Export| refused(&project, asked, Some(&said));
+        let neither = Export {
+            media: None,
+            ..of_media(Format::Text)
+        };
+        let both = Export {
+            timeline: Some("t1".to_owned()),
+            ..of_media(Format::Text)
+        };
+        let tracked = Export {
+            tracks: Some(vec!["A1".to_owned()]),
+            ..of_media(Format::Text)
+        };
+        for asked in [neither, both, tracked] {
+            assert_eq!(reason(&asked).as_deref(), Some("subject"));
+        }
+        let unknown = Export {
+            media: Some("m9".to_owned()),
+            ..of_media(Format::Text)
+        };
+        assert_eq!(reason(&unknown).as_deref(), Some("missing"));
+        let nowhere = Export {
+            timeline: Some("t9".to_owned()),
+            ..of_timeline(Format::Text)
+        };
+        assert_eq!(reason(&nowhere).as_deref(), Some("missing"));
+        assert_eq!(
+            refused(&project, &of_media(Format::Text), None).as_deref(),
+            Some("no_transcript")
+        );
+        let empty = Export {
+            max_line: Some(0),
+            ..of_media(Format::Srt)
+        };
+        let three = Export {
+            lines: Some(3),
+            ..of_media(Format::Vtt)
+        };
+        for asked in [empty, three] {
+            assert_eq!(reason(&asked).as_deref(), Some("out_of_range"));
+        }
+    }
+
+    #[test]
+    fn a_media_time_falls_in_the_frame_that_shows_it() {
+        let pal = Rate { num: 25, den: 1 };
+        assert_eq!(
+            (
+                frame_at(400_000, pal),
+                frame_after(400_000, pal),
+                frame_after(400_001, pal)
+            ),
+            (10, 10, 11)
+        );
+        let ntsc = Rate {
+            num: 30_000,
+            den: 1001,
+        };
+        assert_eq!(
+            (frame_at(1_000_000, ntsc), frame_after(1_000_000, ntsc)),
+            (29, 30)
+        );
     }
 }

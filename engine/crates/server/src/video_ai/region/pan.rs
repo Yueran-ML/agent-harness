@@ -895,9 +895,9 @@ mod tests {
         Ok(picture_at(frame))
     }
 
-    /// No model of points: the point tracker.
-    fn no_model(_: (u32, u32), _: Cancel) -> Option<Box<dyn Coarser>> {
-        None
+    /// What gives no model of points: the point tracker.
+    fn no_model() -> impl Fn((u32, u32), Cancel) -> Option<Box<dyn Coarser>> {
+        |_, _| None
     }
 
     /// The video parts of an engine of the sample project in `dir` (its track `A1` of sound, its
@@ -1158,11 +1158,11 @@ mod tests {
     fn the_job_writes_the_rising_pan_of_a_square_moving_right_as_a_new_lane_of_pan_x_in_one_step() {
         let dir = tempfile::tempdir().unwrap();
         let (parts, _runtime) = parts_of(dir.path());
-        let mut drawn = Vec::new();
+        let mut frames_drawn = Vec::new();
         let mut draw =
             |_: &Arc<Project>, timeline: &str, frame: i64| -> Result<Plane<[f32; 3]>, Fault> {
                 assert_eq!(timeline, "t1");
-                drawn.push(frame);
+                frames_drawn.push(frame);
                 Ok(picture_at(frame))
             };
         let mut stages: Vec<&'static str> = Vec::new();
@@ -1175,10 +1175,10 @@ mod tests {
             &mut progress,
             &never,
         );
-        let outcome = job(&mut context, &asked(0, TO), &mut draw, &no_model).unwrap();
+        let outcome = job(&mut context, &asked(0, TO), &mut draw, &no_model()).unwrap();
         drop(context);
         // Each frame of the range is drawn once, in order.
-        assert_eq!(drawn, (0..TO).collect::<Vec<i64>>());
+        assert_eq!(frames_drawn, (0..TO).collect::<Vec<i64>>());
         assert_eq!(stages.first(), Some(&"reading_frames"));
         assert!(stages.contains(&"tracking"));
         assert_eq!(stages.last(), Some(&"writing"));
@@ -1217,9 +1217,9 @@ mod tests {
     fn a_job_without_a_range_is_refused_before_a_frame_is_drawn() {
         let dir = tempfile::tempdir().unwrap();
         let (parts, _runtime) = parts_of(dir.path());
-        let mut drawn = 0;
+        let mut frames_drawn = 0;
         let mut draw = |project: &Arc<Project>, timeline: &str, frame: i64| {
-            drawn += 1;
+            frames_drawn += 1;
             drawn_picture(project, timeline, frame)
         };
         let mut progress = |_: Progress| {};
@@ -1243,11 +1243,11 @@ mod tests {
             json!({"kind": "audio_pan", "timeline": "t1", "track": "A1", "from": 30, "to": 20,
                 "point": point}),
         ] {
-            let failed = job(&mut context, &params, &mut draw, &no_model);
+            let failed = job(&mut context, &params, &mut draw, &no_model());
             assert_eq!(reason_of(failed), "no_range", "{params}");
         }
         drop(context);
-        assert_eq!(drawn, 0);
+        assert_eq!(frames_drawn, 0);
     }
 
     #[test]
@@ -1255,9 +1255,9 @@ mod tests {
     ) {
         let dir = tempfile::tempdir().unwrap();
         let (parts, _runtime) = parts_of(dir.path());
-        let mut drawn = 0;
+        let mut frames_drawn = 0;
         let mut draw = |project: &Arc<Project>, timeline: &str, frame: i64| {
-            drawn += 1;
+            frames_drawn += 1;
             drawn_picture(project, timeline, frame)
         };
         let mut progress = |_: Progress| {};
@@ -1284,7 +1284,7 @@ mod tests {
             (with("track", json!("A9")), "stale"),
             (with("timeline", json!("t9")), "stale"),
         ] {
-            let failed = job(&mut context, &params, &mut draw, &no_model);
+            let failed = job(&mut context, &params, &mut draw, &no_model());
             assert_eq!(reason_of(failed), reason, "{params}");
         }
         // A track that is locked is not written.
@@ -1296,10 +1296,10 @@ mod tests {
                 vec![json!({"op": "set_track", "timeline": "t1", "id": "A1", "locked": true})],
             )
             .unwrap();
-        let failed = job(&mut context, &asked(0, TO), &mut draw, &no_model);
+        let failed = job(&mut context, &asked(0, TO), &mut draw, &no_model());
         assert_eq!(reason_of(failed), "locked");
         drop(context);
-        assert_eq!(drawn, 0);
+        assert_eq!(frames_drawn, 0);
     }
 
     #[test]
@@ -1340,9 +1340,9 @@ mod tests {
                 ..Fake::default()
             }))
         };
-        let mut drawn = Vec::new();
+        let mut frames_drawn = Vec::new();
         let mut draw = |project: &Arc<Project>, timeline: &str, frame: i64| {
-            drawn.push(frame);
+            frames_drawn.push(frame);
             drawn_picture(project, timeline, frame)
         };
         let mut progress = |_: Progress| {};
@@ -1358,16 +1358,16 @@ mod tests {
         drop(context);
         assert_eq!(reason_of(failed), "model");
         // The track stops at the frame that the model failed at.
-        assert_eq!(drawn, (0..=5).collect::<Vec<i64>>());
+        assert_eq!(frames_drawn, (0..=5).collect::<Vec<i64>>());
     }
 
     #[test]
     fn a_job_that_is_cancelled_ends_cancelled_and_changes_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let (parts, _runtime) = parts_of(dir.path());
-        let mut drawn = Vec::new();
+        let mut frames_drawn = Vec::new();
         let mut draw = |project: &Arc<Project>, timeline: &str, frame: i64| {
-            drawn.push(frame);
+            frames_drawn.push(frame);
             drawn_picture(project, timeline, frame)
         };
         let mut progress = |_: Progress| {};
@@ -1380,11 +1380,11 @@ mod tests {
             &never,
         );
         context.cancel.cancel();
-        let failed = job(&mut context, &asked(0, TO), &mut draw, &no_model);
+        let failed = job(&mut context, &asked(0, TO), &mut draw, &no_model());
         drop(context);
         assert_eq!(reason_of(failed), "cancelled");
         // It stops after the frame that it heard of the cancel at.
-        assert_eq!(drawn, [0, 1]);
+        assert_eq!(frames_drawn, [0, 1]);
     }
 
     #[test]
@@ -1406,7 +1406,7 @@ mod tests {
             &mut progress,
             &never,
         );
-        let Err(failure) = job(&mut context, &asked(0, TO), &mut draw, &no_model) else {
+        let Err(failure) = job(&mut context, &asked(0, TO), &mut draw, &no_model()) else {
             panic!("a job of a frame that cannot be drawn was done")
         };
         assert_eq!(
@@ -1492,7 +1492,7 @@ mod tests {
         );
         let params = json!({"kind": "audio_pan", "timeline": "t1", "track": "A1", "from": 0,
             "to": 25, "axis": "x", "point": [0.3, 0.5]});
-        let outcome = job(&mut context, &params, &mut draw, &no_model).unwrap();
+        let outcome = job(&mut context, &params, &mut draw, &no_model()).unwrap();
         drop(context);
         assert_eq!(outcome.result["lost"], 0);
         let mut state = parts.state.blocking_lock();

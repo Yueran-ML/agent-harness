@@ -17,9 +17,10 @@
 //! is the median loudness of its speech), so a job measures all of it and puts the blocks that the
 //! series lacks; one that is cancelled or gives way keeps nothing of what it measured, and asked
 //! again measures again. A job whose series and whose media's VAD series hold every block reads
-//! nothing. It runs on the processor, as Silero does. The engine asks one as its own of each
-//! media and settings of a Leveler in force on a clip of a track of sound: those that an export
-//! waits for (`sound::plan::needed`).
+//! nothing; one whose series alone does makes the VAD series whole (for the methods below), and
+//! succeeds whether or not that can be done. It runs on the processor, as Silero does. The engine
+//! asks one as its own of each media and settings of a Leveler in force on a clip of a track of
+//! sound: those that an export waits for (`sound::plan::needed`).
 //!
 //! # Capture and Apply
 //!
@@ -234,7 +235,8 @@ pub fn run_leveler(
         length_us: length_us(media),
     };
     let held = series.done();
-    if making.lacking(&held).is_empty() && speech_held(&parts, media, 0, making.length_us) {
+    let whole = making.lacking(&held).is_empty();
+    if whole && speech_held(&parts, media, 0, making.length_us) {
         return Ok(outcome(&series));
     }
     (context.progress)(Progress {
@@ -243,7 +245,16 @@ pub fn run_leveler(
         done: Some(held),
         eta: None,
     });
-    let vad = vad_of(context, media)?;
+    // The speech is found where it is missing, for the methods that measure clips of the media
+    // too (see the module); where the envelope is whole already, finding it fails nothing.
+    let vad = match vad_of(context, media) {
+        Ok(vad) => vad,
+        Err(_) if whole => return Ok(outcome(&series)),
+        Err(failure) => return Err(failure),
+    };
+    if whole {
+        return Ok(outcome(&series));
+    }
     let segments = speech_in(&vad, 0, making.length_us).map_err(|error| stored(&error))?;
     let sound = media_io::Sound::open(media, asked.rate, 1)
         .map_err(|fault| JobFailure::new("failed", fault.message))?;
@@ -1330,6 +1341,40 @@ mod tests {
             .unwrap_err();
         assert_eq!(failed.reason, "yielded");
         assert_eq!(series.done(), Ranges::new());
+    }
+
+    #[test]
+    fn a_job_whose_envelope_is_whole_ends_done_whether_or_not_its_speech_can_be_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let jobs = Arc::new(crate::video_ai::jobs::VideoJobs::new());
+        let playing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let parts = VideoParts::for_tests(dir.path(), jobs, &runtime, &playing);
+        let settings = DialogueLeveler::default();
+        let params =
+            json!({"kind": "leveler", "media": "m1", "settings": settings, "rate": 48_000});
+        let mut progress = |_: Progress| {};
+        let never = || false;
+        // Nothing is made yet, and the sample's media is no file: its speech cannot be found.
+        {
+            let mut context =
+                VideoJobContext::for_tests("vj1", KIND, Arc::clone(&parts), &mut progress, &never);
+            assert!(run_leveler(&mut context, &params).is_err());
+        }
+        // Every block held: the job is done, though the speech still cannot be found.
+        let series = series_of(&parts.stores, &settings);
+        for block in 0..100 {
+            series.put(block, &0.0_f32.to_le_bytes()).unwrap();
+        }
+        series.flush().unwrap();
+        let mut context =
+            VideoJobContext::for_tests("vj2", KIND, Arc::clone(&parts), &mut progress, &never);
+        let done = run_leveler(&mut context, &params).unwrap();
+        assert_eq!(done.result, json!({"done": [[0, 99]]}));
+        assert_eq!(done.changes, [] as [Value; 0]);
     }
 
     #[test]

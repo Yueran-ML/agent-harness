@@ -4493,12 +4493,13 @@ Each gain is kept in the series `leveler` (keyed by the media's identity, the se
 rate) as an `f32` little-endian, in dB. The envelope is of the whole media, so a job measures all
 of it and puts the blocks that the series lacks; one that is cancelled or gives way keeps nothing
 of what it measured. A job whose series holds every block, and whose media's `vad` series does
-too, reads nothing. It runs on the processor; its `result` is `{"done": [[first, last], …]}`, the
-blocks held. It fails `job_fields` (fields that it does not take, media that is not there or has
-no sound), `model` (`silero_vad`, where speech is to be found and Silero is not installed),
-`cancelled`, `yielded` or `failed`. The engine asks one as its own of each media and settings of
-the Leveler in force on a clip of a track of sound; an export asks those of its range and waits for
-them (see Stems).
+too, reads nothing; one whose series alone does makes the `vad` series whole, and ends `done`
+whether or not that can be done. It runs on the processor; its `result` is
+`{"done": [[first, last], …]}`, the blocks held. It fails `job_fields` (fields that it does not
+take, media that is not there or has no sound), `model` (`silero_vad`, where speech is to be found
+and Silero is not installed), `cancelled`, `yielded` or `failed`. The engine asks one as its own of
+each media and settings of the Leveler in force on a clip of a track of sound; an export asks those
+of its range and waits for them (see Stems).
 
 | method | params | result |
 |---|---|---|

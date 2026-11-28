@@ -1,15 +1,15 @@
 //! Remove Silence and AI Checkerboard to New Tracks (video spec §12.7, Reference Manual 20,
-//! pp. 3791–3793): which frames of a clip of sound are silent and are cut out of it, and which
-//! part of a clip each of its speakers says.
+//! pp. 3791–3793): which frames of a clip of sound are silent and are cut out of it, what is
+//! left of it and how its pieces fade, and which part of a clip each of its speakers says.
 //!
 //! # Silence
 //!
 //! What sounds in media is a list of stretches of media time: by level, the blocks of 10 ms of
 //! its sound whose RMS is at the threshold or above ([`levels_db`], [`loud`]); by speech, the
-//! blocks of 32 ms of its VAD series whose probability is one half or more ([`speech`]), or the
-//! words of its transcript that are said, its silences left out ([`spoken`]). The rest of what a
-//! clip shows of its media is silent. A frame of a clip is silent where its place in its media
-//! is ([`crate::speech::textcut::Places`]: along the clip's speed and direction, or its speed
+//! segments of speech that Silero finds in its VAD series ([`speech_of`]), or the words of its
+//! transcript that are said, its silences left out ([`spoken`]). The rest of what a clip shows
+//! of its media is silent. A frame of a clip is silent where its place in its media is
+//! ([`crate::speech::textcut::Places`]: along the clip's speed and direction, or its speed
 //! points). A run of silent frames that lasts at least `minimum_ms` (Minimum to Strip) is cut
 //! out, less `post_tail_ms` after the sound before it (Post Tail) and `pre_head_ms` before the
 //! sound after it (Pre Head), each made whole frames, rounded up, so that at least as much is
@@ -20,6 +20,16 @@
 //! frame is cut where every one of them that has it is silent there ([`common`]): what one of
 //! them says is never cut for the silence of another.
 //!
+//! # What is left
+//!
+//! What the cuts leave of a clip are its pieces ([`pieces`]), each of which knows whether its
+//! start and its end are ones that a cut made. With Fade Head and Tail, a piece fades in over
+//! the frames of Pre Head where a cut made its start, and out over those of Post Tail where one
+//! made its end, so that each fade lies over the silence kept beside the sound and never over
+//! the sound; an end of the clip itself keeps its own fade, and no fade is longer than the
+//! piece allows ([`fades`]). Where the cuts ripple, every frame after a cut moves back by it
+//! ([`rippled`]), and the pieces with it.
+//!
 //! # Speakers
 //!
 //! A clip is said in turns: the words of one speaker that follow each other, its silences and
@@ -27,6 +37,8 @@
 //! clip begins, or the turn before it ends, to where the clip ends, or the next turn begins: two
 //! turns part in the middle of the pause between the last word of the one and the first of the
 //! other ([`parts`]). Parts of one speaker that meet are one.
+
+use std::ops::Range;
 
 use columbina_model::project::{Clip, Id};
 use columbina_model::time::Rate;
@@ -39,10 +51,6 @@ pub const BLOCK_US: i64 = 10_000;
 
 /// The length of a block of the VAD series: 512 samples at 16 kHz (video spec §6.3).
 pub const VAD_BLOCK_US: i64 = 32_000;
-
-/// The least probability of speech of a block of the VAD series that is speech, × 255: one
-/// half, Silero's threshold.
-pub const SPEECH_LEAST: u8 = 128;
 
 /// The level of a block of nothing, in dBFS: below every threshold.
 pub const QUIET_DB: f32 = -200.0;
@@ -65,11 +73,6 @@ pub struct Trim {
 /// The level of each block of `block` samples of `samples`, one channel, as the RMS of the
 /// block in dBFS ([`QUIET_DB`] at the least); a last block that is shorter is a block too.
 #[must_use]
-#[allow(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    reason = "a level in decibels of a block of a few hundred samples"
-)]
 pub fn levels_db(samples: &[f32], block: usize) -> Vec<f32> {
     if block == 0 {
         return Vec::new();
@@ -95,32 +98,9 @@ pub fn levels_db(samples: &[f32], block: usize) -> Vec<f32> {
 /// `threshold_db` or above: block `i` lasts `block_us` from `from_us + i × block_us`.
 #[must_use]
 pub fn loud(levels: &[f32], from_us: i64, block_us: i64, threshold_db: f64) -> Vec<(i64, i64)> {
-    stretches(
-        levels.iter().map(|level| f64::from(*level) >= threshold_db),
-        from_us,
-        block_us,
-    )
-}
-
-/// The stretches of media time, in order and apart, that the blocks of the VAD series, of
-/// `probabilities` × 255, say speech in ([`SPEECH_LEAST`]): block `i` lasts `block_us` from
-/// `from_us + i × block_us`.
-#[must_use]
-pub fn speech(probabilities: &[u8], from_us: i64, block_us: i64) -> Vec<(i64, i64)> {
-    stretches(
-        probabilities
-            .iter()
-            .map(|probability| *probability >= SPEECH_LEAST),
-        from_us,
-        block_us,
-    )
-}
-
-/// The stretches of blocks of `block_us` from `from_us` that `sounds` says sound.
-fn stretches(sounds: impl Iterator<Item = bool>, from_us: i64, block_us: i64) -> Vec<(i64, i64)> {
     let mut found: Vec<(i64, i64)> = Vec::new();
-    for (index, sounds) in sounds.enumerate() {
-        if !sounds {
+    for (index, level) in levels.iter().enumerate() {
+        if f64::from(*level) < threshold_db {
             continue;
         }
         let blocks = i64::try_from(index).unwrap_or(i64::MAX);
@@ -132,6 +112,35 @@ fn stretches(sounds: impl Iterator<Item = bool>, from_us: i64, block_us: i64) ->
         }
     }
     found
+}
+
+/// The stretches of media time, in order, that `segments` of speech last: samples of a sound of
+/// `rate` samples a second counted from the media's origin, the ends left out, as Silero's
+/// segments are. Each runs from the time that its first sample begins at, rounded down, to the
+/// time that the sample after its last begins at, rounded up.
+#[must_use]
+pub fn speech_of(segments: &[Range<usize>], rate: u32) -> Vec<(i64, i64)> {
+    if rate == 0 {
+        return Vec::new();
+    }
+    let time = |sample: usize, up: bool| {
+        let whole = i128::try_from(sample)
+            .unwrap_or(i128::MAX)
+            .saturating_mul(US);
+        let rate = i128::from(rate);
+        let us = if up {
+            -(-whole).div_euclid(rate)
+        } else {
+            whole.div_euclid(rate)
+        };
+        i64::try_from(us).unwrap_or(i64::MAX)
+    };
+    merged(
+        segments
+            .iter()
+            .map(|segment| (time(segment.start, false), time(segment.end, true)))
+            .collect(),
+    )
 }
 
 /// The stretches of media time, in order and apart, that the words of `transcript` are said
@@ -150,28 +159,12 @@ pub fn spoken(transcript: &Transcript) -> Vec<(i64, i64)> {
 
 /// The stretches of `from..to` that none of `sound`, in order and apart, lies in.
 fn quiet(sound: &[(i64, i64)], from: i64, to: i64) -> Vec<(i64, i64)> {
-    let mut found = Vec::new();
-    let mut at = from;
-    for &(start, end) in sound {
-        if end <= at {
-            continue;
-        }
-        if start >= to {
-            break;
-        }
-        if start > at {
-            found.push((at, start));
-        }
-        at = at.max(end);
-    }
-    if at < to {
-        found.push((at, to));
-    }
-    found
+    without(&[(from, to)], sound)
 }
 
 /// The microseconds that `ticks` of `scale` are, rounded up; 0 of a scale of 0.
-fn us_up(ticks: i64, scale: u32) -> i64 {
+#[must_use]
+pub fn us_up(ticks: i64, scale: u32) -> i64 {
     if scale == 0 {
         return 0;
     }
@@ -222,11 +215,7 @@ pub fn silent_ranges(clip: &Clip, rate: Rate, sound: &[(i64, i64)], trim: Trim) 
     for (from, to) in quiet(&sound, us_down(lowest, scale), us_up(end, scale)) {
         for (first, after) in places.runs(ticks_up(from, scale), ticks_up(to, scale)) {
             let (first, after) = (index_of(first), index_of(after));
-            for frame in silent
-                .iter_mut()
-                .take(after)
-                .skip(first)
-            {
+            for frame in silent.iter_mut().take(after).skip(first) {
                 *frame = true;
             }
         }
@@ -246,14 +235,21 @@ pub fn silent_ranges(clip: &Clip, rate: Rate, sound: &[(i64, i64)], trim: Trim) 
         }
         let (first, after) = (frame_of(at), frame_of(stop));
         if lasts(after - first, trim.minimum_ms, rate) {
-            let from = if at > 0 { first.saturating_add(tail) } else { first };
+            let from = if at > 0 {
+                first.saturating_add(tail)
+            } else {
+                first
+            };
             let to = if stop < length {
                 after.saturating_sub(head)
             } else {
                 after
             };
             if from < to {
-                found.push((clip.start.saturating_add(from), clip.start.saturating_add(to)));
+                found.push((
+                    clip.start.saturating_add(from),
+                    clip.start.saturating_add(to),
+                ));
             }
         }
         at = stop;
@@ -284,7 +280,10 @@ pub fn common(members: &[Member]) -> Vec<(i64, i64)> {
             .collect(),
     );
     for member in members {
-        let says = without(&[(member.start, member.end)], &merged(member.silent.clone()));
+        let says = without(
+            &[(member.start, member.end)],
+            &merged(member.silent.clone()),
+        );
         cut = without(&cut, &says);
     }
     cut
@@ -330,6 +329,62 @@ pub fn within(ranges: &[(i64, i64)], from: i64, to: i64) -> Vec<(i64, i64)> {
         .collect()
 }
 
+/// What the cuts leave of a clip: its frames of the timeline, from `from` to before `to`, and
+/// whether a cut made its start (`head`) and its end (`tail`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Piece {
+    /// Its first frame.
+    pub from: i64,
+    /// The frame after its last.
+    pub to: i64,
+    /// Whether a cut made its start: what was before it in the clip was cut away.
+    pub head: bool,
+    /// Whether a cut made its end.
+    pub tail: bool,
+}
+
+/// The pieces, in order, that cutting `cut` (ranges in order and apart, of any clips) leaves of
+/// a clip that lies from `start` to before `end`.
+#[must_use]
+pub fn pieces(start: i64, end: i64, cut: &[(i64, i64)]) -> Vec<Piece> {
+    let inner = within(cut, start, end);
+    without(&[(start, end)], &inner)
+        .into_iter()
+        .map(|(from, to)| Piece {
+            from,
+            to,
+            head: from > start,
+            tail: to < end,
+        })
+        .collect()
+}
+
+/// How many frames `piece` fades in and out over with Fade Head and Tail (see the module):
+/// `head` frames in where a cut made its start and `tail` out where one made its end; at an end
+/// of the clip itself the frames of `kept`, the fades that the cuts left it. The fade in comes
+/// first, and neither lasts more than the piece, nor both together.
+#[must_use]
+pub fn fades(piece: Piece, kept: (i64, i64), head: i64, tail: i64) -> (i64, i64) {
+    let length = (piece.to - piece.from).max(0);
+    let wanted_in = if piece.head { head } else { kept.0 };
+    let fade_in = wanted_in.clamp(0, length);
+    let wanted_out = if piece.tail { tail } else { kept.1 };
+    let fade_out = wanted_out.clamp(0, length - fade_in);
+    (fade_in, fade_out)
+}
+
+/// Where `frame` of a timeline lies once `cut` (ranges in order and apart) is taken out of it
+/// and what follows each range moves back by it: a frame within a range lies where the range
+/// began, moved back by those before it.
+#[must_use]
+pub fn rippled(frame: i64, cut: &[(i64, i64)]) -> i64 {
+    let gone: i64 = cut
+        .iter()
+        .map(|&(from, to)| (to.min(frame) - from).max(0))
+        .sum();
+    frame - gone
+}
+
 /// A speaker's part of a clip: frames of the timeline, from `from` to before `to`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Part {
@@ -369,10 +424,7 @@ pub fn parts(words: &[TimedWord], start: i64, end: i64) -> Vec<Part> {
     let mut from = start;
     for (index, turn) in turns.iter().enumerate() {
         let to = turns.get(index + 1).map_or(end, |next| {
-            turn.2
-                .saturating_add(next.1)
-                .div_euclid(2)
-                .clamp(from, end)
+            turn.2.saturating_add(next.1).div_euclid(2).clamp(from, end)
         });
         if from < to {
             match found.last_mut() {
@@ -438,10 +490,17 @@ mod tests {
             loud(&levels, 1_000_000, BLOCK_US, -40.0),
             [(1_010_000, 1_030_000), (1_040_000, 1_060_000)]
         );
+    }
+
+    #[test]
+    fn segments_of_speech_last_from_their_first_sample_to_the_one_after_their_last() {
+        // 16 kHz: a sample lasts 62.5 µs.
+        let segments = [0..8000, 8000..16_001, 32_000..48_000];
         assert_eq!(
-            speech(&[0, 127, 128, 255, 3], 0, VAD_BLOCK_US),
-            [(64_000, 128_000)]
+            speech_of(&segments, 16_000),
+            [(0, 1_000_063), (2_000_000, 3_000_000)]
         );
+        assert_eq!(speech_of(&segments, 0), [] as [(i64, i64); 0]);
     }
 
     #[test]
@@ -549,6 +608,61 @@ mod tests {
         assert_eq!(without(&[(0, 10)], &[(2, 3), (5, 20)]), [(0, 2), (3, 5)]);
     }
 
+    #[test]
+    fn the_pieces_left_know_which_of_their_ends_a_cut_made() {
+        let cut = [(0, 10), (41, 72), (103, 140)];
+        let piece = |from, to, head, tail| Piece {
+            from,
+            to,
+            head,
+            tail,
+        };
+        assert_eq!(
+            pieces(0, 125, &cut),
+            [piece(10, 41, true, true), piece(72, 103, true, true)]
+        );
+        // A clip from 30 is cut at its start by nothing, and keeps its own head.
+        assert_eq!(
+            pieces(30, 125, &cut),
+            [piece(30, 41, false, true), piece(72, 103, true, true)]
+        );
+        assert_eq!(pieces(200, 300, &cut), [piece(200, 300, false, false)]);
+    }
+
+    #[test]
+    fn a_piece_fades_over_its_head_and_tail_where_cuts_made_them_and_keeps_its_own_ends() {
+        let cut_both = Piece {
+            from: 10,
+            to: 41,
+            head: true,
+            tail: true,
+        };
+        assert_eq!(fades(cut_both, (0, 0), 3, 3), (3, 3));
+        // The first piece keeps the clip's own fade in of 5 frames.
+        let first = Piece {
+            head: false,
+            ..cut_both
+        };
+        assert_eq!(fades(first, (5, 0), 3, 3), (5, 3));
+        // A piece of 4 frames fades in over 3 of them and out over the one that is left.
+        let short = Piece {
+            from: 10,
+            to: 14,
+            ..cut_both
+        };
+        assert_eq!(fades(short, (0, 0), 3, 3), (3, 1));
+    }
+
+    #[test]
+    fn a_ripple_moves_every_frame_after_a_cut_back_by_it() {
+        let cut = [(10, 20), (30, 35)];
+        assert_eq!(rippled(5, &cut), 5);
+        assert_eq!(rippled(10, &cut), 10);
+        assert_eq!(rippled(15, &cut), 10);
+        assert_eq!(rippled(25, &cut), 15);
+        assert_eq!(rippled(40, &cut), 25);
+    }
+
     fn said(word: u32, from: i64, to: i64, speaker: Option<&str>) -> TimedWord {
         TimedWord {
             clip: "c1".into(),
@@ -587,7 +701,11 @@ mod tests {
         ];
         assert_eq!(
             parts(&words, 0, 100),
-            [part("sp-a", 0, 25), part("sp-b", 25, 50), part("sp-a", 50, 100)]
+            [
+                part("sp-a", 0, 25),
+                part("sp-b", 25, 50),
+                part("sp-a", 50, 100)
+            ]
         );
         // With no speaker, nothing is parted.
         let unsaid = [said(0, 5, 13, None)];

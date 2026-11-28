@@ -379,7 +379,7 @@ impl Places {
             if first < after {
                 return (first, after);
             }
-            nowhere.get_or_insert(first);
+            nowhere = nowhere.or(Some(first));
         }
         let at = match self.reading.course() {
             Some(course) => course

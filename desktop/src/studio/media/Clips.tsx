@@ -27,6 +27,10 @@ const Row = memo(function Row({ media, place, count, told, said, chosen, loaded,
   const words = useWords();
   // The line of facts of a card of the Thumbnail view; the List view says them in its columns.
   const facts = useMemo(() => (thumbnails ? factsOf(words, media, said.timelines).join(' · ') : ''), [thumbnails, words, media, said.timelines]);
+  // A search changes a row's place and the number of matches without changing its metadata cells.
+  const cells = useMemo(() => thumbnails ? null : COLUMNS.slice(1).map(column => (column.id === 'sound'
+    ? <SoundCell key={column.id} media={media} said={said} />
+    : <span key={column.id} className="pool-cell" data-column={column.id}>{column.cell(media, said)}</span>)), [media, said, thumbnails]);
   const Icon = media.facts.video?.still ? Image : media.facts.video ? Film : AudioLines;
   const style: CSSProperties = { top, height, left: `${left}%`, width: `${width}%` };
   const name = rename ? <NameField name={media.name} onCommit={name => onRename(media.id, name)} onCancel={onCancel} />
@@ -48,8 +52,7 @@ const Row = memo(function Row({ media, place, count, told, said, chosen, loaded,
     </> : <>
       <span className="pool-cell pool-cell-name" data-column="name"><Icon size={15} aria-hidden="true" />{name}{proxy}</span>
       {/* The Audio Category cell offers its five categories to set by hand (`AiBadges.tsx`); every other says its column's words. */}
-      {COLUMNS.slice(1).map(column => (column.id === 'sound' ? <SoundCell key={column.id} media={media} said={said} />
-        : <span key={column.id} className="pool-cell" data-column={column.id}>{column.cell(media, said)}</span>))}
+      {cells}
     </>}
   </li>;
 });

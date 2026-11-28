@@ -179,6 +179,7 @@ impl Probe {
             scene.grade = Stage::default();
             scene.output = Stage::default();
             scene.subtitles.clear();
+            scene.captions.clear();
             scene.width = size.0;
             scene.height = size.1;
             scene.units = size.1 as f32 / timeline.height.max(1) as f32;

@@ -163,6 +163,7 @@ impl Highlight {
                 if alone {
                     scene.output = Stage::default();
                     scene.subtitles.clear();
+                    scene.captions.clear();
                 }
                 return true;
             }
@@ -207,6 +208,7 @@ impl Highlight {
             scene.grade = Stage::default();
             scene.output = Stage::default();
             scene.subtitles.clear();
+            scene.captions.clear();
         }
         true
     }

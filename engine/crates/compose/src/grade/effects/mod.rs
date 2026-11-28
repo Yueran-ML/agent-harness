@@ -191,11 +191,8 @@ mod tests {
     }
 
     #[test]
-    fn until_their_waves_the_codes_change_nothing_and_read_no_plane() {
-        let codes = [
-            code(&NodeEffect::ObjectRemoval(ObjectRemoval::default()), 3.0),
-            code(&NodeEffect::FaceRefinement(Box::default()), 3.0),
-        ];
+    fn face_refinement_without_a_picked_face_changes_nothing_and_reads_no_plane() {
+        let codes = [code(&NodeEffect::FaceRefinement(Box::default()), 3.0)];
         for made in codes {
             assert_eq!(made.body, "");
             assert_eq!(made.planes, [] as [PlaneKind; 0]);
@@ -208,6 +205,11 @@ mod tests {
     fn implemented_codes_read_their_planes_and_supply_their_parameters() {
         for (made, planes, params) in [
             (mask(&one_object(), 3.0), vec![PlaneKind::Mask], 1),
+            (
+                code(&NodeEffect::ObjectRemoval(ObjectRemoval::default()), 3.0),
+                vec![PlaneKind::Fill],
+                removal::PARAMS,
+            ),
             (
                 code(&NodeEffect::DepthMap(DepthMap::default()), 3.0),
                 vec![PlaneKind::Depth],

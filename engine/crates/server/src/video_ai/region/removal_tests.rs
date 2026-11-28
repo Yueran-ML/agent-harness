@@ -226,6 +226,67 @@ fn missing_frames_are_cut_into_runs_of_at_most_a_segment() {
 }
 
 #[test]
+fn what_the_forward_sweep_found_is_kept_as_it_found_it() {
+    let rect = Rect {
+        x: 3,
+        y: 1,
+        width: 2,
+        height: 2,
+    };
+    let found = holes::Found {
+        rect,
+        seen: vec![
+            Some(Seen {
+                colour: [0.25, 0.5, 0.75],
+                age: 3,
+                made: false,
+            }),
+            None,
+            Some(Seen {
+                colour: [-0.125, 2.0, 1.0],
+                age: 8,
+                made: true,
+            }),
+            // Older than a cell keeps: kept as the oldest, and made, not nothing.
+            Some(Seen {
+                colour: [0.0; 3],
+                age: u32::MAX,
+                made: true,
+            }),
+        ],
+    };
+    let back = Kept::of(&found).found();
+    assert_eq!(back.rect, rect);
+    assert_eq!(back.seen[..3], found.seen[..3]);
+    assert_eq!(
+        back.seen[3],
+        Some(Seen {
+            colour: [0.0; 3],
+            age: u32::from(MADE - 2),
+            made: true,
+        })
+    );
+    // A colour that a half float does not hold comes back as the nearest half.
+    let odd = holes::Found {
+        rect: Rect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        },
+        seen: vec![Some(Seen {
+            colour: [0.1, 0.2, 0.3],
+            age: 0,
+            made: false,
+        })],
+    };
+    let colour = Kept::of(&odd).found().seen[0].unwrap().colour;
+    for (got, wanted) in colour.into_iter().zip([0.1_f32, 0.2, 0.3]) {
+        assert!((got - wanted).abs() < 1e-3, "{got}");
+    }
+}
+
+#[test]
 fn an_item_is_read_back_as_it_was_written_and_tells_what_of_its_hole_was_not_found() {
     let item = Item {
         rect: Rect {

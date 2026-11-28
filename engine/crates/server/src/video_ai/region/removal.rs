@@ -143,8 +143,8 @@ pub const RING: f32 = 8.0;
 pub const LINES: f64 = 1080.0;
 
 /// The most frames of a segment: what the forward sweep found of each is kept until the backward
-/// one reaches it.
-pub const SEGMENT: usize = 96;
+/// one reaches it, eight bytes a cell asked.
+pub const SEGMENT: usize = 64;
 
 /// The most frames that the clean plate of a still camera is the median of.
 pub const PLATE_SAMPLES: usize = 16;
@@ -715,6 +715,62 @@ impl Read {
     }
 }
 
+/// What the forward sweep found of a frame, kept until the backward sweep reaches it: of each cell
+/// of `rect`, its colour in half floats and its age with [`MADE`] where the model made it, or
+/// [`NOTHING`] where nothing was found.
+struct Kept {
+    rect: Rect,
+    cells: Vec<[u16; 4]>,
+}
+
+/// The bit of the age of a cell kept that says that the model made it.
+const MADE: u16 = 1 << 15;
+
+/// The age of a cell kept where nothing was found.
+const NOTHING: u16 = u16::MAX;
+
+impl Kept {
+    /// What `found` holds, kept.
+    fn of(found: &holes::Found) -> Kept {
+        let cells = found
+            .seen
+            .iter()
+            .map(|seen| match seen {
+                Some(seen) => {
+                    let [r, g, b] = seen.colour.map(half);
+                    // At most `MADE - 2`, so that a cell made is never taken for nothing.
+                    let age = u16::try_from(seen.age).map_or(MADE - 2, |age| age.min(MADE - 2));
+                    [r, g, b, if seen.made { age | MADE } else { age }]
+                }
+                None => [0, 0, 0, NOTHING],
+            })
+            .collect();
+        Kept {
+            rect: found.rect,
+            cells,
+        }
+    }
+
+    /// What it keeps, as the sweep found it (its colours as half floats keep them).
+    fn found(&self) -> holes::Found {
+        let seen = self
+            .cells
+            .iter()
+            .map(|&[r, g, b, age]| {
+                (age != NOTHING).then(|| Seen {
+                    colour: [r, g, b].map(float_of_half),
+                    age: u32::from(age & !MADE),
+                    made: (age & MADE) != 0,
+                })
+            })
+            .collect();
+        holes::Found {
+            rect: self.rect,
+            seen,
+        }
+    }
+}
+
 /// The clean plate of the External clean plate: the picture of the frame `plate_frame`, where its
 /// own hole is, and its luma, which the tracker finds its motion to each frame of.
 struct Outside {
@@ -1048,7 +1104,7 @@ impl<'a> Filling<'a> {
         let parts = Arc::clone(&context.parts);
         // Forward, from the Search Range before the segment.
         let mut ahead = Sweep::new(grid, search);
-        let mut kept: Vec<Option<holes::Found>> = vec![None; segment.len()];
+        let mut kept: Vec<Option<Kept>> = (0..segment.len()).map(|_| None).collect();
         let mut before: Option<(usize, Read)> = None;
         for index in first.saturating_sub(reach)..=end {
             Self::going_on(context)?;
@@ -1065,7 +1121,7 @@ impl<'a> Filling<'a> {
             });
             let found = ahead.step(&read.taken(), between.as_ref());
             if let Some(slot) = index.checked_sub(first).and_then(|at| kept.get_mut(at)) {
-                *slot = Some(found);
+                *slot = Some(Kept::of(&found));
             }
             before = Some((index, read));
             self.tell(context, TRACKING);
@@ -1091,7 +1147,7 @@ impl<'a> Filling<'a> {
                 let forward = kept
                     .get_mut(index - first)
                     .and_then(Option::take)
-                    .unwrap_or_default();
+                    .map_or_else(holes::Found::default, |kept| kept.found());
                 let key = holes::is_key(taken);
                 taken += 1;
                 self.finish(context, index, &read, (&forward, &found), key, &mut behind)?;

@@ -11,9 +11,9 @@
 use columbina_model::grade::ai::{
     ai_nodes, check_none, source_node, source_nr, CleanPlate, DepthMap, FaceRefinement,
     FinesseShape, LightKind, MagicMask, MaskClick, MaskFinesse, MaskObject, MaskQuality,
-    MotionEffects, NodeEffect, NrRadius, ObjectRemoval, PersonPart, Quality, Relight,
-    RemovalBlend, SceneMode, SkinSource, SpatialMode, SpatialNr, SurfaceSource, LANDMARKS,
-    LONGEST_OBJECT_ID, MOST_CLICKS, MOST_CLICK_FRAMES, MOST_OBJECTS, MOST_STROKE_POINTS,
+    MotionEffects, NodeEffect, NrRadius, ObjectRemoval, PersonPart, Quality, Relight, RemovalBlend,
+    SceneMode, SkinSource, SpatialMode, SpatialNr, SurfaceSource, LANDMARKS, LONGEST_OBJECT_ID,
+    MOST_CLICKS, MOST_CLICK_FRAMES, MOST_OBJECTS, MOST_STROKE_POINTS,
 };
 use columbina_model::grade::{Kind, Link, Node, NodeKind, Port, Target, OUTPUT, SOURCE};
 use columbina_model::{apply, apply_done, Clip, Corrector, Grade, Op, OpError, Project};
@@ -127,9 +127,30 @@ fn set_params(patch: Value) -> Op {
     }
 }
 
-/// Apply an operation, check that its inverse takes it back and that what was done does it
-/// again, and give back what was done and the inverse.
+/// Apply an operation, check that its inverse takes it back, and that what was done does it
+/// again and is the inverse of its inverse; and give back what was done and the inverse.
 fn applied(project: &mut Project, op: Op) -> (Op, Op) {
+    applied_so(project, op, Again::AsDone)
+}
+
+/// As [`applied`], of a patch that makes a setting where there was none and gives only part of
+/// it: what was done names the fields that it gave, and the inverse of its inverse gives the
+/// setting whole, as the node then holds it. Each of them does it again.
+fn made_in_part(project: &mut Project, op: Op) -> (Op, Op) {
+    applied_so(project, op, Again::Whole)
+}
+
+/// What the inverse of the inverse of an operation is, beside what was done.
+#[derive(Clone, Copy, PartialEq)]
+enum Again {
+    /// The same.
+    AsDone,
+    /// The setting that a patch made in part, whole.
+    Whole,
+}
+
+/// [`applied`] or [`made_in_part`], as `again_is` tells.
+fn applied_so(project: &mut Project, op: Op, again_is: Again) -> (Op, Op) {
     let before = project.clone();
     let op_text = format!("{op:?}");
     let (done, inverse) = apply_done(project, op).unwrap_or_else(|e| panic!("{op_text}: {e}"));
@@ -139,7 +160,14 @@ fn applied(project: &mut Project, op: Op) -> (Op, Op) {
     let mut expected = before;
     expected.next_id = after.next_id;
     assert_eq!(undone, expected, "{op_text} undone by {inverse:?}");
-    assert_eq!(again, done, "{op_text}");
+    if again_is == Again::AsDone {
+        assert_eq!(again, done, "{op_text}");
+    } else {
+        let mut redone = undone.clone();
+        let again_text = format!("{again:?}");
+        apply(&mut redone, again).unwrap();
+        assert_eq!(redone, after, "{op_text} done again as {again_text}");
+    }
     apply(&mut undone, done.clone()).unwrap();
     assert_eq!(undone, after, "{op_text} done again as {done:?}");
     (done, inverse)
@@ -326,7 +354,10 @@ fn settings_at_their_defaults_are_written_as_nothing_and_read_so_where_they_are_
         );
     }
     assert!(serde_json::from_value::<MotionEffects>(json!({"temporal": {}})).is_err());
-    assert!(serde_json::from_value::<SpatialNr>(json!({"mode": "faster", "luma": 1, "chroma": 1})).is_err());
+    assert!(
+        serde_json::from_value::<SpatialNr>(json!({"mode": "faster", "luma": 1, "chroma": 1}))
+            .is_err()
+    );
 }
 
 #[test]
@@ -382,12 +413,15 @@ fn the_matte_finesse_of_a_new_mask_clips_no_white_and_is_written_as_nothing() {
     let written = serde_json::to_value(&clipped).unwrap();
     assert_eq!(written["finesse"]["white_clip"], json!(90.0));
     assert_eq!(written["finesse"]["shape"], json!("none"));
-    assert_eq!(serde_json::from_value::<MagicMask>(written).unwrap(), clipped);
+    assert_eq!(
+        serde_json::from_value::<MagicMask>(written).unwrap(),
+        clipped
+    );
 }
 
 #[test]
-fn an_effect_is_written_with_its_kind_first_and_read_as_a_new_one_where_its_settings_are_left_out(
-) {
+fn an_effect_is_written_with_its_kind_first_and_read_as_a_new_one_where_its_settings_are_left_out()
+{
     let depth = NodeEffect::DepthMap(DepthMap::default());
     let text = serde_json::to_string(&depth).unwrap();
     assert!(text.starts_with("{\"kind\":\"depth_map\""), "{text}");
@@ -406,7 +440,10 @@ fn an_effect_is_written_with_its_kind_first_and_read_as_a_new_one_where_its_sett
             "object_removal",
             NodeEffect::ObjectRemoval(ObjectRemoval::default()),
         ),
-        ("face_refinement", NodeEffect::FaceRefinement(Box::default())),
+        (
+            "face_refinement",
+            NodeEffect::FaceRefinement(Box::default()),
+        ),
     ];
     for (kind, effect) in effects {
         let read: NodeEffect = serde_json::from_value(json!({ "kind": kind })).unwrap();
@@ -424,18 +461,29 @@ fn an_effect_is_written_with_its_kind_first_and_read_as_a_new_one_where_its_sett
     let relight = Relight::default();
     assert_eq!(
         (relight.quality, relight.surface, relight.light),
-        (Quality::Better, SurfaceSource::Internal, LightKind::Directional)
+        (
+            Quality::Better,
+            SurfaceSource::Internal,
+            LightKind::Directional
+        )
     );
     assert!(relight.preview && !relight.output_surface_map && !relight.follows_tracker);
     let removal = ObjectRemoval::default();
     assert_eq!((removal.grow, removal.search), (4.0, 10));
     assert_eq!(
         (removal.scene, removal.blend, removal.clean_plate),
-        (SceneMode::Background, RemovalBlend::Linear, CleanPlate::Internal)
+        (
+            SceneMode::Background,
+            RemovalBlend::Linear,
+            CleanPlate::Internal
+        )
     );
     assert_eq!(removal.plate_frame, None);
     let face = FaceRefinement::default();
-    assert_eq!((face.strength, face.skin.source), (1.0, SkinSource::Internal));
+    assert_eq!(
+        (face.strength, face.skin.source),
+        (1.0, SkinSource::Internal)
+    );
     assert_eq!(face.face, None);
     // Of an unknown kind, with a setting of another kind, or with no kind: refused.
     for wrong in [
@@ -467,7 +515,8 @@ fn each_setting_beyond_its_bounds_is_refused_by_the_name_of_its_setting() {
         let base = json!({"mode": "ultra", "luma": 10.0, "chroma": 10.0});
         json!({"motion": {"spatial": merged(&base, &patch)}})
     };
-    let effect = |kind: &str, patch: Value| json!({"effect": merged(&json!({ "kind": kind }), &patch)});
+    let effect =
+        |kind: &str, patch: Value| json!({"effect": merged(&json!({ "kind": kind }), &patch)});
     let one = |object: Value| json!({"magic_mask": {"objects": [object]}});
     let long = "o".repeat(LONGEST_OBJECT_ID + 1);
     let cases: Vec<(Value, &str)> = vec![
@@ -491,7 +540,10 @@ fn each_setting_beyond_its_bounds_is_refused_by_the_name_of_its_setting() {
             "magic_mask",
         ),
         (one(json!({"id": "", "clicks": clicks(0..1)})), "magic_mask"),
-        (one(json!({"id": long, "clicks": clicks(0..1)})), "magic_mask"),
+        (
+            one(json!({"id": long, "clicks": clicks(0..1)})),
+            "magic_mask",
+        ),
         (one(json!({"id": "o1", "clicks": []})), "magic_mask"),
         (
             one(json!({"id": "o1", "clicks": clicks(0..i64::try_from(MOST_CLICKS + 1).unwrap())})),
@@ -537,10 +589,19 @@ fn each_setting_beyond_its_bounds_is_refused_by_the_name_of_its_setting() {
             json!({"magic_mask": {"quality": "better", "refine": 1.5}}),
             "magic_mask",
         ),
-        (json!({"magic_mask": {"parts": ["face", "face"]}}), "magic_mask"),
+        (
+            json!({"magic_mask": {"parts": ["face", "face"]}}),
+            "magic_mask",
+        ),
         // Matte Finesse.
-        (json!({"magic_mask": {"finesse": {"radius": 101.0}}}), "magic_mask"),
-        (json!({"magic_mask": {"finesse": {"iterations": 11}}}), "magic_mask"),
+        (
+            json!({"magic_mask": {"finesse": {"radius": 101.0}}}),
+            "magic_mask",
+        ),
+        (
+            json!({"magic_mask": {"finesse": {"iterations": 11}}}),
+            "magic_mask",
+        ),
         (
             json!({"magic_mask": {"finesse": {"in_out_ratio": -100.5}}}),
             "magic_mask",
@@ -564,8 +625,14 @@ fn each_setting_beyond_its_bounds_is_refused_by_the_name_of_its_setting() {
             effect("depth_map", json!({"isolate": {"target": 1.5}})),
             "depth_map",
         ),
-        (effect("depth_map", json!({"contract": -101.0})), "depth_map"),
-        (effect("depth_map", json!({"post_filter": 100.5})), "depth_map"),
+        (
+            effect("depth_map", json!({"contract": -101.0})),
+            "depth_map",
+        ),
+        (
+            effect("depth_map", json!({"post_filter": 100.5})),
+            "depth_map",
+        ),
         (
             effect("depth_map", json!({"crop": [0.6, 0.0, 0.0, 0.0]})),
             "depth_map",
@@ -576,13 +643,25 @@ fn each_setting_beyond_its_bounds_is_refused_by_the_name_of_its_setting() {
         (effect("relight", json!({"azimuth": 180.5})), "relight"),
         (effect("relight", json!({"elevation": -91.0})), "relight"),
         (effect("relight", json!({"brightness": 4.5})), "relight"),
-        (effect("relight", json!({"diffuse_brightness": 2.5})), "relight"),
+        (
+            effect("relight", json!({"diffuse_brightness": 2.5})),
+            "relight",
+        ),
         (effect("relight", json!({"contrast": -0.5})), "relight"),
         (effect("relight", json!({"glossiness": 1.5})), "relight"),
         // Object Removal.
-        (effect("object_removal", json!({"grow": 64.5})), "object_removal"),
-        (effect("object_removal", json!({"search": 0})), "object_removal"),
-        (effect("object_removal", json!({"search": 121})), "object_removal"),
+        (
+            effect("object_removal", json!({"grow": 64.5})),
+            "object_removal",
+        ),
+        (
+            effect("object_removal", json!({"search": 0})),
+            "object_removal",
+        ),
+        (
+            effect("object_removal", json!({"search": 121})),
+            "object_removal",
+        ),
         (
             effect("object_removal", json!({"plate_frame": -1})),
             "object_removal",
@@ -597,7 +676,10 @@ fn each_setting_beyond_its_bounds_is_refused_by_the_name_of_its_setting() {
             "face_refinement",
         ),
         (
-            effect("face_refinement", json!({"side_lighting": [0.0, -1.5, 0.0]})),
+            effect(
+                "face_refinement",
+                json!({"side_lighting": [0.0, -1.5, 0.0]}),
+            ),
             "face_refinement",
         ),
         (
@@ -609,7 +691,10 @@ fn each_setting_beyond_its_bounds_is_refused_by_the_name_of_its_setting() {
             "face_refinement",
         ),
         (
-            effect("face_refinement", json!({"face": {"frame": 0, "point": [2.0, 0.5]}})),
+            effect(
+                "face_refinement",
+                json!({"face": {"frame": 0, "point": [2.0, 0.5]}}),
+            ),
             "face_refinement",
         ),
         (
@@ -656,43 +741,87 @@ fn the_edges_of_the_bounds_are_taken_and_a_patch_of_a_field_written_only_where_s
         "frame": 3, "add": false, "size": 1.0,
         "points": vec![[1.1, -0.1]; MOST_STROKE_POINTS],
     });
-    for patch in [
-        json!({"magic_mask": {"quality": "better", "refine": -1.0}}),
-        json!({"magic_mask": {"refine": 1.0}}),
-        json!({"magic_mask": {"objects": objects(MOST_OBJECTS)}}),
-        json!({"magic_mask": {"objects": [{"id": long, "clicks": clicks(0..most)}]}}),
-        json!({"magic_mask": {"objects": [
-            {"id": "o1", "clicks": [{"frame": 0, "x": -0.1, "y": 1.1, "add": false}],
-             "strokes": [stroke]},
-        ]}}),
-        json!({"magic_mask": {
-            "invert": true, "parts": ["face", "hair", "clothing_top"], "generation": 3,
-            "finesse": {"shape": "closing", "iterations": 10, "in_out_ratio": -100.0,
-                        "white_clip": 0.0, "consistency": 100.0},
-        }}),
-        json!({"magic_mask": {"invert": false, "generation": 0, "finesse": {"white_clip": 100.0}}}),
-        json!({"motion": {"spatial": {"mode": "ultra", "luma": 100.0, "chroma": 0.0,
-                                      "linked": false, "blend": 100.0, "radius": "large",
-                                      "patch": [0.0, 0.0, 1.0, 1.0]}}}),
-        json!({"motion": {"spatial": {"patch": null}}}),
-        json!({"effect": {"kind": "depth_map", "far": 0.25, "near": 0.75, "gamma": 10.0,
-                          "isolate": {"target": 1.0}, "crop": [0.5, 0.5, 0.0, 0.0]}}),
-        json!({"effect": null}),
-        json!({"effect": {"kind": "relight", "light": "spot", "beam_angle": 170.0,
-                          "elevation": -90.0, "azimuth": 180.0, "brightness": 4.0}}),
-        json!({"effect": {"beam_angle": 1.0, "follows_tracker": true}}),
-        json!({"effect": null}),
-        json!({"effect": {"kind": "object_removal", "grow": 64.0, "search": 120,
-                          "clean_plate": "external", "plate_frame": 12}}),
-        json!({"effect": null}),
-        json!({"effect": {"kind": "face_refinement", "strength": 0.0,
-                          "face": {"frame": 7, "point": [-0.1, 1.1]},
-                          "corrections": [{"frame": 7, "landmark": LANDMARKS - 1, "at": [0.5, 0.5]}],
-                          "color": [-1.0, 1.0, 0.0, 0.0], "side_lighting": [1.0, -1.0, 1.0],
-                          "skin": {"shadow": [0.5, 0.5], "source": "input_alpha"}}}),
-        json!({"magic_mask": null}),
+    // Each patch, and whether it makes a setting where there was none in part.
+    for (patch, again_is) in [
+        (
+            json!({"magic_mask": {"quality": "better", "refine": -1.0}}),
+            Again::AsDone,
+        ),
+        (json!({"magic_mask": {"refine": 1.0}}), Again::AsDone),
+        (
+            json!({"magic_mask": {"objects": objects(MOST_OBJECTS)}}),
+            Again::AsDone,
+        ),
+        (
+            json!({"magic_mask": {"objects": [{"id": long, "clicks": clicks(0..most)}]}}),
+            Again::AsDone,
+        ),
+        (
+            json!({"magic_mask": {"objects": [
+                {"id": "o1", "clicks": [{"frame": 0, "x": -0.1, "y": 1.1, "add": false}],
+                 "strokes": [stroke]},
+            ]}}),
+            Again::AsDone,
+        ),
+        (
+            json!({"magic_mask": {
+                "invert": true, "parts": ["face", "hair", "clothing_top"], "generation": 3,
+                "finesse": {"shape": "closing", "iterations": 10, "in_out_ratio": -100.0,
+                            "white_clip": 0.0, "consistency": 100.0},
+            }}),
+            Again::Whole,
+        ),
+        (
+            json!({"magic_mask": {"invert": false, "generation": 0,
+                                  "finesse": {"white_clip": 100.0}}}),
+            Again::AsDone,
+        ),
+        (
+            json!({"motion": {"spatial": {"mode": "ultra", "luma": 100.0, "chroma": 0.0,
+                                          "linked": false, "blend": 100.0, "radius": "large",
+                                          "patch": [0.0, 0.0, 1.0, 1.0]}}}),
+            Again::AsDone,
+        ),
+        (
+            json!({"motion": {"spatial": {"patch": null}}}),
+            Again::AsDone,
+        ),
+        (
+            json!({"effect": {"kind": "depth_map", "far": 0.25, "near": 0.75, "gamma": 10.0,
+                              "isolate": {"target": 1.0}, "crop": [0.5, 0.5, 0.0, 0.0]}}),
+            Again::Whole,
+        ),
+        (json!({"effect": null}), Again::AsDone),
+        (
+            json!({"effect": {"kind": "relight", "light": "spot", "beam_angle": 170.0,
+                              "elevation": -90.0, "azimuth": 180.0, "brightness": 4.0}}),
+            Again::Whole,
+        ),
+        (
+            json!({"effect": {"beam_angle": 1.0, "follows_tracker": true}}),
+            Again::AsDone,
+        ),
+        (json!({"effect": null}), Again::AsDone),
+        (
+            json!({"effect": {"kind": "object_removal", "grow": 64.0, "search": 120,
+                              "clean_plate": "external", "plate_frame": 12}}),
+            Again::Whole,
+        ),
+        (json!({"effect": null}), Again::AsDone),
+        (
+            json!({"effect": {"kind": "face_refinement", "strength": 0.0,
+                              "face": {"frame": 7, "point": [-0.1, 1.1]},
+                              "corrections": [
+                                  {"frame": 7, "landmark": LANDMARKS - 1, "at": [0.5, 0.5]},
+                              ],
+                              "color": [-1.0, 1.0, 0.0, 0.0],
+                              "side_lighting": [1.0, -1.0, 1.0],
+                              "skin": {"shadow": [0.5, 0.5], "source": "input_alpha"}}}),
+            Again::Whole,
+        ),
+        (json!({"magic_mask": null}), Again::AsDone),
     ] {
-        applied(&mut project, set_params(patch));
+        applied_so(&mut project, set_params(patch), again_is);
     }
     // What the last of them left.
     let corrector = corrector_of(&project);
@@ -739,9 +868,14 @@ fn an_effect_of_another_kind_is_put_on_a_node_once_the_one_that_it_has_is_taken_
     let mixed = refused(&project, set_params(json!({"effect": {"kind": "relight"}})));
     assert!(matches!(mixed, OpError::Params { .. }), "{mixed:?}");
     applied(&mut project, set_params(json!({"effect": null})));
-    applied(
+    let (done, inverse) = made_in_part(
         &mut project,
         set_params(json!({"effect": {"kind": "relight", "light": "point"}})),
+    );
+    assert_eq!(inverse, set_params(json!({"effect": null})));
+    assert_eq!(
+        done,
+        set_params(json!({"effect": {"kind": "relight", "light": "point"}}))
     );
     let Some(NodeEffect::Relight(relight)) = corrector_of(&project).effect else {
         panic!("n1 has a Relight")
@@ -785,18 +919,12 @@ fn numbers_that_are_no_numbers_are_refused_by_the_name_of_their_setting() {
             ..ultra()
         }),
     };
-    assert_eq!(
-        endless.check(),
-        Err(OpError::OutOfRange { what: "motion" })
-    );
+    assert_eq!(endless.check(), Err(OpError::OutOfRange { what: "motion" }));
     let deep = DepthMap {
         gamma: f64::NAN,
         ..DepthMap::default()
     };
-    assert_eq!(
-        deep.check(),
-        Err(OpError::OutOfRange { what: "depth_map" })
-    );
+    assert_eq!(deep.check(), Err(OpError::OutOfRange { what: "depth_map" }));
     // As a corrector's mask has, at least an object.
     assert_eq!(
         MagicMask::default().check(),
@@ -879,10 +1007,7 @@ fn the_source_node_is_the_first_corrector_in_the_list_that_the_source_goes_into(
     // The source into a mixer and into a corrector: the corrector, though it is after the
     // mixer in the list.
     let mut parallel = Grade {
-        nodes: vec![
-            Node::new("n1", Kind::ParallelMixer),
-            Node::corrector("n2"),
-        ],
+        nodes: vec![Node::new("n1", Kind::ParallelMixer), Node::corrector("n2")],
         links: vec![
             Link::rgb(SOURCE, "n1"),
             Link::rgb(SOURCE, "n2"),
@@ -951,7 +1076,10 @@ fn ultra_nr_is_in_force_on_the_source_node_alone_where_it_is_enabled_and_the_gra
         motion: Some(MotionEffects::default()),
         ..Corrector::default()
     };
-    assert_eq!(source_nr(&clip_with(serial(vec![node("n1", without)]))), None);
+    assert_eq!(
+        source_nr(&clip_with(serial(vec![node("n1", without)]))),
+        None
+    );
     // In a grade that does not colour: nothing goes into the output.
     let mut open = serial(vec![node("n1", motion())]);
     open.links.retain(|link| link.to != OUTPUT);
@@ -961,8 +1089,7 @@ fn ultra_nr_is_in_force_on_the_source_node_alone_where_it_is_enabled_and_the_gra
 }
 
 #[test]
-fn the_nodes_that_read_planes_are_those_that_hold_a_mask_or_an_effect_in_the_order_of_the_nodes(
-) {
+fn the_nodes_that_read_planes_are_those_that_hold_a_mask_or_an_effect_in_the_order_of_the_nodes() {
     let depth = || Some(NodeEffect::DepthMap(DepthMap::default()));
     let mut grade = serial(vec![
         node("n1", motion()),

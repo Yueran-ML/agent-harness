@@ -4461,6 +4461,84 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
 | `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
 
+## Video AI
+
+### Speakers
+
+Speaker Detection (p. 852) gives the words of transcripts their speakers, and the Transcription
+window edits transcripts (pp. 851–856). The speakers are the project's, `ai.speakers` (each `{id,
+name?}`, shown as "Speaker 1", "Speaker 2" by their place until named, and named once for all by
+`set_speaker`); the print of each one's voice is kept in the project's voice prints, `ai.voices`:
+the digest of an analysis of the pixel store, `{"version": 1, "kind": "voices", "model":
+"campplus_zh_en/1", "voices": [{"speaker", "centroid", "count"}]}` (`centroid` 192 floats of
+length 1, made of `count` windows), so that media transcribed later is given the speakers heard
+already.
+
+| method | params | result |
+|---|---|---|
+| `transcript.edit` | `{media, changes, revision?}` | `{revision, digest}` |
+
+**The job `speakers`** (`video.job` of `{"kind": "speakers", "media"?: [ids], "count"?,
+"reset"?}`, in the lane of the processor; see Video jobs) needs the model `campplus_zh_en` (CAM++)
+and fails at once with the reason `model` where it is not installed. Of each media named (where
+none is, every media whose transcript is of its file and that has sound), the speech that the
+media's `vad` series holds (made first where it is not whole, as transcription makes it) is cut
+into windows of 1.5 s every 0.75 s (a run of speech of at most 1.5 s is one window, one shorter
+than 0.4 s none), and the voice print of each window is taken. The prints of a media are
+clustered by their cosine, merged while their average link is at least 0.6, or into `count`
+clusters where it is given; each cluster is the speaker of the project whose voice is nearest,
+where their cosine is at least 0.6, else a new speaker of no name, whose id is `sp-` and the first
+8 hexadecimal digits of the SHA-256 of its print's bytes (the next 8 where those are held). Each
+word is given the speaker of the windows over its middle (of two, the one whose middle is
+nearer), else of the nearest window within 1 s, else none; a silence none. The voice of each
+speaker heard again is moved toward what was heard of it, each weighed by the windows it was made
+of; the voices of speakers that the project no longer has are let go. Media are done one after
+another, the voices heard in one known to the next. The job commits `set_project_ai {speakers,
+voices}` and `set_media_ai {transcript}` of each media whose transcript changed (its `speakers`
+then true), one step, applied only where the project's speakers, its voices and each transcript
+are as the job read them (else it fails as `stale`); its `result` is `{"speakers": [{"id",
+"name"}]}`, the speakers heard, in the order of the project's. With `reset` (Reset Speaker Data,
+which takes no `media` and no `count`), every speaker is taken away from the words of every
+transcript and the project's speakers and voices are emptied, each transcript then said to have
+no speakers, one step, and `result` is `{"speakers": []}`. Its progress is told in the stages
+`speech` (while the `vad` series is made), `speakers` (the windows printed, of each media in turn)
+and `writing`. It makes no series of its own: `video.series` answers none for it. A transcription
+with speakers (`transcribe` with `speakers`, or of a project whose Speaker Detection is on) gives
+its words their speakers in the same way, within its own job.
+
+Beside the failures of every job, a job `speakers` fails with `job_fields` (`reset` with `media`
+or `count`, a `count` of 0, `media` naming none), `no_media` (a media named is not in the
+project), `no_transcript` (a media named has no transcript, or one of another file than the media
+is now; or, where none is named, no media has a transcript of its file and sound) and `no_speech`
+(no speech was heard over the words of any of them).
+
+**`transcript.edit`** applies `changes`, in their order, each to what the one before it left, to
+the transcript of `media`, puts the transcript made in the pixel store and names it by one
+`set_media_ai {transcript}`, one step of the client that asked; where the changes change nothing,
+nothing is applied, `revision` is the project's and `digest` the transcript's as it was. The
+reference keeps its `language`, `engine` and `of`; its `speakers` becomes true where a word has a
+speaker. Words are counted from 0, silences among them; `from` and `to` name the words from `from`
+to before `to`. A change is one of:
+
+| change | does |
+|---|---|
+| `{"kind": "text", "word", "text"}` | Edit: the text of one word, not a silence, the white space at its ends taken away: 1 to 200 characters, none a control character; the word keeps its times, its speaker and whether it is struck out or joined |
+| `{"kind": "delete", "from", "to"}` | Delete: the words struck out, silences too: left out of exports and of text cuts |
+| `{"kind": "undelete", "from", "to"}` | Undelete: the words struck back |
+| `{"kind": "speaker", "from", "to", "speaker"}` | Assign To: the words given `speaker`, an id of the project's speakers, or `null` for none; a silence among them keeps none. A new speaker is added first by `set_project_ai {speakers}`, a step of its own |
+| `{"kind": "replace", "find", "with", "whole"?}` | Replace: each occurrence of `find` (the white space at its ends taken away) in the text of the words that are neither struck out nor silences, found whatever the case of its letters and never across a word struck out or a silence, is made `with` as it is given (the white space at its ends taken away); with `whole`, only an occurrence each end of which is at the edge of a word or beside what is no letter or digit. Each word that an occurrence touches takes its new text; the words that one occurrence spans become one word, from the start of the first to the end of the last, of the first's speaker and joining and the lowest of their confidences, and the sentences hold the words that are left |
+
+| refused | when |
+|---|---|
+| `-32602` | no change is given, or the params are not those of the method |
+| `-32602` `missing` (`media`) | there is no such media |
+| `-32602` `no_transcript` (`media`) | the media has no transcript |
+| `-32001` `stale_revision` (`expected`, `actual`) | `revision` is given and the project is at another |
+| `-32001` `out_of_range` (`"what": "transcript"`, `index`) | change `index` names a word or a range that is not in the words (a range that is empty or reversed, or reaches past the last word), a silence for `text`, a text that a word may not have, an id that no speaker may have, a `find` of nothing or a control character, or a replace that would leave a word with no text or more than 200 characters; nothing is applied |
+| `-32001` `missing` (`"what": "speaker"`, `id`, `index`) | change `index` gives words a speaker that the project does not have; nothing is applied |
+| `-32001` `stale` (`media`) | the media's transcript changed while the edit was worked out: nothing is applied |
+| `-32002` | the transcript cannot be read from the pixel store, or written into it |
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the

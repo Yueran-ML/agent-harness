@@ -1,7 +1,7 @@
 //! Captions as the timeline monitor draws them (AI Animated Subtitles): a track of subtitles with
 //! a style draws its subtitle where its style puts it, its words as they are said at the frames
 //! of the timeline; a track without one draws its subtitles as it did, to the bit, whatever the
-//! other tracks hold.
+//! other tracks hold; and Highlight BW shows no caption, as it shows no subtitle.
 //!
 //! The bounds below of counts of pixels are guesses until the tests run (the letters are those
 //! of the fonts of the system):
@@ -15,7 +15,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use columbina_model::captions::{CaptionAnimation, CaptionStyle, CueWord};
 use columbina_model::{Cue, Rgba, TextAlign};
 
-use super::grades::{colour, monitor, pixel, shown, timeline_of, ORANGE};
+use super::grades::{colour, grey, monitor, pixel, shown, timeline_of, ORANGE, TEAL};
 use super::*;
 
 /// The fewest pixels, nearly whole, of a word of four letters 18 pixels high (a guess).
@@ -166,4 +166,35 @@ fn a_track_with_a_style_draws_its_subtitle_where_the_style_puts_it_and_its_words
     // Nothing before the subtitle, nor after it.
     assert_eq!(halves(&shown(&mut monitor, &project, 99), 0..180), [0; 4]);
     assert_eq!(halves(&shown(&mut monitor, &project, 120), 0..180), [0; 4]);
+}
+
+#[test]
+fn highlight_bw_shows_the_key_of_a_node_without_captions_as_without_subtitles() {
+    if columbina_compose::gpu_for_tests().is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut monitor = monitor(dir.path());
+    // A clip graded by one node, half as large, in the middle; a caption at the top, above it.
+    let mut graded = colour("c1", TEAL, 0, 200);
+    graded.grade = grey();
+    graded.transform.scale = 0.5.into();
+    let mut project = timeline_of(vec![graded], 320, 180);
+    project.timelines[0]
+        .tracks
+        .push(subtitled("S1", Some(style(CaptionAnimation::WordHighlight, 0.1)), 100).into());
+    let shown_plainly = shown(&mut monitor, &project, 105);
+    assert_ne!(halves(&shown_plainly, 0..30), [0; 4]);
+    // The key of the node, white where the clip is, and nothing above it.
+    monitor.status.highlight = Some(Highlight {
+        mode: crate::highlight::Mode::Bw,
+        grade: columbina_model::grade::Target::Clip {
+            timeline: "t1".into(),
+            clip: "c1".into(),
+        },
+        node: "n1".into(),
+    });
+    let keyed = shown(&mut monitor, &project, 105);
+    assert_eq!(halves(&keyed, 0..30), [0; 4]);
+    assert_ne!(halves(&keyed, 60..120), [0; 4], "the key of the clip");
 }

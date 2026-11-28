@@ -2182,9 +2182,12 @@ async fn dispatch(
         "photo.export" => photo_export(engine, connection, id, method, params).await,
         "viewer.photo" => {
             let project = engine.state.lock().await.history.snapshot();
+            let before = engine.transport.photo_shown();
             let result = engine.transport.photo(&project, params).await?;
-            // A photo shown in place of the timeline ends a drag of a window on its frame.
-            if !result["photo"].is_null() {
+            // A photo shown in place of the timeline ends a drag of a window on its frame; one
+            // that was shown already (asked what is shown, as the Color page asks at each
+            // revision of a drag of a window on the photo) ends nothing.
+            if !result["photo"].is_null() && result["photo"].as_str() != before.as_deref() {
                 engine.state.lock().await.window_end("viewer_mode");
             }
             Ok(match connection.queue(rpc::result_line(id, &result)) {
@@ -4274,7 +4277,7 @@ fn read(path: &str) -> Result<Media, MediaError> {
 /// of `CinemaDNG` that it is of, from its first frame, at `rate` where its frames say none, and
 /// shown by the name of the sequence; with `stills`, the raw file of a camera (a DNG among them)
 /// is a still.
-fn read_as(
+pub(crate) fn read_as(
     path: &str,
     rate: Option<columbina_model::Rate>,
     stills: bool,

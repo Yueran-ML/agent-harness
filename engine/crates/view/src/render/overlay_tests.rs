@@ -1,4 +1,5 @@
-// Values of these tests that are guesses until they are run:
+// Values of these tests that were guesses until they were run; the first run (2026-11-28, on a
+// card through DX12) held them, and they are kept:
 //
 // | test                                               | guessed                                |
 // |----------------------------------------------------|----------------------------------------|

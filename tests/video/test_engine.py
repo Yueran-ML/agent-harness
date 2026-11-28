@@ -1916,7 +1916,7 @@ def clip(tmp_path: Path) -> Path:
     return made(
         tmp_path / "raw", "clip.mp4",
         "-f", "lavfi", "-i", "color=c=blue:s=160x120:r=25:d=2",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-c:v", "mpeg4", "-q:v", "2", "-pix_fmt", "yuv420p",
     )  # fmt: skip
 
 

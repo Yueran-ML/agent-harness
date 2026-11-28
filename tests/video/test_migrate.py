@@ -42,7 +42,9 @@ async def old_project(tmp_path: Path) -> tuple[Path, Tools]:
         "-i",
         f"aevalsrc='0.4*sin(440*2*PI*t)*({voiced})':d=5:s=48000",
         "-c:v",
-        "libx264",
+        "mpeg4",
+        "-q:v",
+        "2",
         "-pix_fmt",
         "yuv420p",
         "-c:a",
@@ -221,7 +223,9 @@ async def test_a_one_frame_movie_is_not_mistaken_for_a_still_image(tmp_path: Pat
         "-frames:v",
         "1",
         "-c:v",
-        "libx264",
+        "mpeg4",
+        "-q:v",
+        "2",
     )
     async with await Engine.attach(tmp_path / "studio", program=real_engine()) as engine:
         items = await engine.inspected([path])

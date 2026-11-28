@@ -39,7 +39,7 @@ def sources(where: Path) -> None:
         "-f", "lavfi", "-i", "color=black:s=160x120:r=25:d=6,format=rgb24,"
         "geq=r='255*lt(T,2)':g='255*between(T,2,4)':b='255*gte(T,4)'",
         "-f", "lavfi", "-i", f"aevalsrc='0.5*sin(440*2*PI*t)*({voiced})':d=6:s=48000",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+        "-c:v", "mpeg4", "-q:v", "2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
     )  # fmt: skip
     made(where, "yellow.png", "-f", "lavfi", "-i", "color=c=yellow:s=64x48:d=1", "-frames:v", "1")
     made(where, "song.wav", "-f", "lavfi", "-i", "sine=f=220:d=10")

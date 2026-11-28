@@ -2251,10 +2251,11 @@ pub enum OpError {
     /// person twice, or one not named), `sound_class`, `beats`, `super_scale` (also of a still,
     /// of sound alone or of camera raw) and `scaled` (a scaled file that is not where the engine
     /// keeps them); of a clip, `motion` (a motion estimation of a clip of sound, or Motion Effects
-    /// out of their bounds) and `sound_ai`; of the project, `speaker`, `smart_bin` and
-    /// `subtitle_settings`; of a subtitle, `words` (not within its text and its length, in order
-    /// and apart); of a track, `track_ai` (a caption style of a track that is not of subtitles,
-    /// or a Track Category of one that is not of sound) and `caption_style`; of a transition,
+    /// out of their bounds) and `sound_ai`; of the project, `speaker`, `person`, `voices`,
+    /// `faces`, `smart_bin`, `subtitle_settings` and `super_scale` (of its output); of a
+    /// subtitle, `words` (not within its text and its length, in order and apart); of a track,
+    /// `track_ai` (a caption style of a track that is not of subtitles, or a Track Category of
+    /// one that is not of sound) and `caption_style`; of a transition,
     /// `smooth` (the settings of a Smooth Cut on another kind); of a node of a grade,
     /// `magic_mask`, `depth_map`, `relight`, `object_removal` and `face_refinement`, and
     /// `clip_only` (Motion Effects, a Magic Mask or an effect in the grade of a timeline or of a

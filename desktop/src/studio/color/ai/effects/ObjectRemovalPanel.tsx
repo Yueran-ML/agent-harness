@@ -66,6 +66,19 @@ export function regenerated(place: EffectPlace, removal: ObjectRemoval): Record<
   return { op: 'set_node', grade: place.target.grade, id: place.node, params: { effect: { generation: removal.generation + 1 } } };
 }
 
+/**
+ * What the last analysis of each node could not fill, by its node and generation, for the engine of a bridge: kept beside the panel,
+ * as the palettes are drawn anew whenever the playhead moves.
+ */
+const unfilledHeld = new WeakMap<object, Map<string, number | null>>();
+
+/** What the analyses of the nodes of a bridge's engine could not fill. */
+function unfilledFor(bridge: object): Map<string, number | null> {
+  const made = unfilledHeld.get(bridge) ?? new Map<string, number | null>();
+  unfilledHeld.set(bridge, made);
+  return made;
+}
+
 /** What decides the series `fill` besides the node and its key: the settings of the analysis and its generation (video spec §6.3). */
 export function fillSettings(removal: ObjectRemoval): string {
   const { show_mask: _shown, ...settings } = removal;
@@ -99,8 +112,8 @@ export function ObjectRemovalPanel({ edit, effect, place, bridge, session, ctx, 
   const at = place ?? (where === null ? null : placeOfPage(where));
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  // What the last analysis of this node, at its generation, could not fill.
-  const [result, setResult] = useState<{ key: string; unfilled: number | null } | null>(null);
+  // What the last analysis of this node, at its generation, could not fill: drawn again once it is told.
+  const [, setTold] = useState(0);
   const keyOf = (generation: number) => (at === null ? '' : `${at.timeline}/${at.clip}/${at.node}/${generation}`);
   const latest = useLatest(keyOf(removal.generation));
   const handle = ctx?.jobs ?? null;
@@ -111,9 +124,10 @@ export function ObjectRemovalPanel({ edit, effect, place, bridge, session, ctx, 
     const subject = JSON.parse(nodeKey) as { timeline: string; clip: string; node: string };
     return handle.onFinished((finished) => {
       if (finished.kind !== 'object_removal' || finished.outcome !== 'done' || !subjectMatches(finished.subject, subject)) return;
-      setResult({ key: latest.current, unfilled: unfilledOf(finished.result?.unfilled) });
+      unfilledFor(bridge).set(latest.current, unfilledOf(finished.result?.unfilled));
+      setTold(count => count + 1);
     });
-  }, [handle, nodeKey, latest]);
+  }, [handle, nodeKey, latest, bridge]);
 
   const put = (path: string, value: unknown) => edit.commit(effectEdit(path, value));
   const running = ctx !== null && at !== null && ctx.jobs.of({ timeline: at.timeline, clip: at.clip, node: at.node })
@@ -137,7 +151,7 @@ export function ObjectRemovalPanel({ edit, effect, place, bridge, session, ctx, 
   const shown = at === null ? null : at.frame;
   const plate = removal.plate_frame ?? null;
   const span = at?.span ?? null;
-  const unfilled = result !== null && result.key === keyOf(removal.generation) ? result.unfilled : null;
+  const unfilled = at === null ? null : unfilledFor(bridge).get(keyOf(removal.generation)) ?? null;
   const choices = <T extends string>(of: readonly (readonly [T, ColorAiLabel])[]) => of.map(([each, name]) => [each, labels[name]] as const);
   return <div className="effects-panel" data-kind="object_removal" data-test="object-removal-panel">
     <ModelsLine wanted={REMOVAL_MODELS} bridge={bridge} session={session} ctx={ctx} />

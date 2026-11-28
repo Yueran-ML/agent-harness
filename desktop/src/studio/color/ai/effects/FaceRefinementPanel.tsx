@@ -229,7 +229,10 @@ export function FaceRefinementPanel({ edit, effect, place, bridge, session, ctx,
   const [detecting, setDetecting] = useState(false);
   const [said, setSaid] = useState<ColorAiSentence | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [landmark, setLandmark] = useState<number>(FIRST_POINT);
+  // The point that a press moves: the page keeps it as the palettes are drawn anew; without the page, the panel does.
+  const [ownLandmark, setOwnLandmark] = useState<number>(FIRST_POINT);
+  const landmark = page?.landmark ?? ownLandmark;
+  const setLandmark = page?.onLandmark ?? setOwnLandmark;
   const playhead = page?.frame ?? null;
   const source = where === null || playhead === null ? null : sourceFrameOf(where.clip, where.media, where.timeline.rate, playhead);
   const chosen = face.face ?? null;

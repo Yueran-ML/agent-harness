@@ -497,7 +497,7 @@ export function ColorPage({
     timeline: photoMode ? null : selected?.id ?? null, tool: photoMode && viewerTool === 'image_wipe' ? 'none' : viewerTool, selection: windows.selection,
     intention: windows.intention, creating: windows.pending, comparison: shownComparison, viewer: viewerElement, onMenu: onPointerMenu,
     onWindowState: windows.onState, onDeleted: windows.onDeleted, onIdleEscape: windows.leaveDraft,
-    picker: viewerTaker(pickers.hub.armed, effectPage.tool, pickers.active) });
+    picker: viewerTaker(pickers.active, effectPage.tool) });
   // The Color › Tracker menu and the track going on are the page's, as in DaVinci (p. 3231): Stop works whichever palette is open.
   // A photo has no frames to track a window through: its windows are not offered to the keys of the menu.
   const tracking = useTracking({ edited, bridge, window: photoMode ? null : windows.selected?.id ?? null, onSeek: frame => timelineMonitor.seek(frame, false) });

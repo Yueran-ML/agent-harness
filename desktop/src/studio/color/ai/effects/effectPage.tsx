@@ -159,6 +159,12 @@ export interface EffectPage {
   /** Give the viewer's pointer to a tool of a panel, or take it back from the tool where it still has it. */
   take(tool: ViewerPicker): void;
   leave(tool: ViewerPicker): void;
+  /**
+   * The point of a face that Face Refinement moves by hand, chosen last, and what chooses another: kept by the page, as the palettes
+   * are drawn anew whenever the playhead moves (`useNodeEdit` begins again) and a point chosen stays chosen.
+   */
+  landmark: number;
+  onLandmark(landmark: number): void;
 }
 
 /** The Color page of the panels; none outside the page (a test that mounts a panel alone), where they work without the viewer. */
@@ -170,7 +176,10 @@ export function useEffectPage(): EffectPage | null {
 }
 
 /** What the page knows of what the panels work on. */
-export type EffectPageGiven = Omit<EffectPage, 'take' | 'leave'>;
+export type EffectPageGiven = Omit<EffectPage, 'take' | 'leave' | 'landmark' | 'onLandmark'>;
+
+/** The point of a face chosen at first: the tip of the nose (`FIRST_POINT` of `./faceTools`). */
+const FIRST_LANDMARK = 1;
 
 /**
  * The panels' view of the page, made once a render from what the page knows, and the tool of a panel that has taken the viewer's
@@ -178,20 +187,22 @@ export type EffectPageGiven = Omit<EffectPage, 'take' | 'leave'>;
  */
 export function useEffectPageOf(given: EffectPageGiven): { page: EffectPage; tool: ViewerPicker | null } {
   const [tool, setTool] = useState<ViewerPicker | null>(null);
+  const [landmark, onLandmark] = useState(FIRST_LANDMARK);
   const take = useCallback((taker: ViewerPicker) => setTool(old => (old === taker ? old : taker)), []);
   const leave = useCallback((taker: ViewerPicker) => setTool(old => (old === taker ? null : old)), []);
   const { edited, timeline, clip, media, frame, onSeek } = given;
-  const page = useMemo<EffectPage>(() => ({ edited, timeline, clip, media, frame, onSeek, take, leave }),
-    [edited, timeline, clip, media, frame, onSeek, take, leave]);
+  const page = useMemo<EffectPage>(() => ({ edited, timeline, clip, media, frame, onSeek, take, leave, landmark, onLandmark }),
+    [edited, timeline, clip, media, frame, onSeek, take, leave, landmark]);
   return { page, tool };
 }
 
 /**
- * What takes the viewer's pointer: a picker of colour that is armed for one click, else the tool of a panel of an effect that has
- * taken it, else the picker of the palette in force (`pickerInForce`).
+ * What takes the viewer's pointer, the first that is there: the picker of colour in force (`pickers.active`: one armed for one click,
+ * else the palette's while the on-screen control is Qualifier), then the tools of the palettes that have taken it, in the order given
+ * (the Magic Mask palette's, then a panel's of the Effects palette).
  */
-export function viewerTaker(armed: ViewerPicker | null, tool: ViewerPicker | null, active: ViewerPicker | null): ViewerPicker | null {
-  return armed ?? tool ?? active;
+export function viewerTaker(...takers: readonly (ViewerPicker | null)[]): ViewerPicker | null {
+  return takers.find((each): each is ViewerPicker => each !== null) ?? null;
 }
 
 /** What a panel works on, of the page: the node of a clip's own grade, the clip, its timeline and its media, which has a picture. */

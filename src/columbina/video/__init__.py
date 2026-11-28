@@ -24,6 +24,7 @@ from columbina.fs import FS, Access, Fs
 from columbina.kernel import Context, EmitEvent, ServiceKey
 from columbina.tools import TOOLS, Tool, ToolFailure, ToolRun
 from columbina.video import (
+    ai_tools_region,
     audio,
     camera_raw,
     clip_keys,
@@ -2407,4 +2408,4 @@ def apply(ctx: Context, config: Config) -> None:
     videos.progress = lambda progress: ctx.emit(VIDEO_PROGRESS, progress)
     ctx.provide(VIDEOS, videos)
     ctx.effect(lambda: videos.close)
-    ctx.use(TOOLS).add(ctx, *tools_of(videos))
+    ctx.use(TOOLS).add(ctx, *tools_of(videos), *ai_tools_region.tools_of(videos))

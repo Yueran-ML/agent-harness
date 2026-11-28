@@ -5371,20 +5371,15 @@ in the list of media. `added` are their ids, in the order of their shots.
 
 ### People
 
-People (pp. 413–417): the faces seen in media, gathered into people of the project, named or not.
-The job `people {media}` is asked only by a client, never by the engine itself. It reads two
-frames a second (long side 1280, colour managed) and finds the faces and their five points (YuNet)
-and the likeness of each (SFace), follows them into tracks of a face, and gathers the tracks of
-the whole project: a track assigned by hand keeps its person; another goes to the person whose
-faces it is most like where it is like enough (a cosine of 0.363), and the rest are gathered into
-new people, `pe-` and 8 hexadecimal digits, with no name. It commits the face library (the entries
-of these media made again), `set_project_ai {people, faces}` and `set_media_ai {people}` of each
-media whose named people changed; one step. Only named people are written in media's `people`
-(and are its keywords); a person not named writes none.
-
-The face library is an analysis named by `ai.faces`; it never leaves the project's folder, no
-method gives a likeness (an embedding) out, and the agent reads the names and counts of people
-only:
+The faces of media are found and told apart only when a client asks for it, by the video job
+`people` (see Video jobs), never by the engine of its own accord, and they never leave the
+project's folder: no method gives the embedding of a face, and the agent reads the people's names
+and counts. A person of the project (`ai.people`: `{"id", "name"?, "role"?}`) is a cluster of
+faces, named or not; media names the named people seen in it (its `ai.people`, in the order of the
+project's people; a person not named writes none); and the project names its face library
+(`ai.faces`), an analysis of the pixel store (see The pixel store of a project): the tracks of the
+faces of each media analysed, by the identity of its file (`frame` a source frame, `rect` in shares
+of the upright picture), and the centroid of each person.
 
 ```
 {"version": 1, "kind": "faces", "model": "yunet/1+sface/1",
@@ -5392,15 +5387,75 @@ only:
  "people": [{"person", "centroid": [128 numbers]}, ...]}
 ```
 
+**The job `people {"media": [ids]}`** reads two pictures a second of each media (at most 1280 on
+the long side, of its proxy where it has one, colour managed), finds their faces, with five points
+each, by YuNet (`yunet`) from a score of 0.4, and embeds each face aligned by its points by SFace
+(`sface`); both run on the processor (lane `cpu`), and its stages are `running_model`, then
+`committing`. The faces are linked from picture to picture in two stages by how their boxes
+overlap (IoU of 0.3 or more) with where each track is expected: those of a score of 0.6 or more
+first, then those of 0.4 or more to the tracks left; only a face of 0.6 or more begins a track,
+and a track takes no more faces once it missed more than two pictures in a row. A track shows its
+best face (its score × sharpness × frontality) and is known by the mean of the embeddings of its
+five best. The tracks of the whole project then go to people: one assigned by hand keeps its
+person; every other goes to the person whose centroid is nearest, where their cosine is 0.363 or
+more; the rest are gathered (average link at 0.363) into new people, unnamed, each `pe-` and 8
+hexadecimal digits of the digest of its centroid. Each centroid is made again of its tracks, and a
+person left with no track, no name and no role is let go. In media analysed again, a track at
+least half of whose faces are faces of a track assigned by hand (of the same frame, their boxes
+overlapping by half) is given that track's person, by hand. The job commits, as one step: the
+library (the entries of the media analysed replaced, those of files that no media is of let go),
+`set_project_ai {people, faces}`, then `set_media_ai {people}` of each media whose named people
+changed. What it commits is worked out on the project as it is once the faces are found, so that
+people named meanwhile are kept. Its result is `{"people", "tracks"}`: how many people the tracks
+of the media analysed are of, and how many tracks were found. It keeps no series (`video.series`
+answers `{"series": []}`): a job cancelled or failed is done again whole. It fails at once with
+`model` (`{"model": "yunet"}` or `{"model": "sface"}`) where a model is not installed; with
+`no_media` where it names no media, media that is not there or media of no picture; and with
+`stale` where a media analysed is no longer of its file, or where the people, the library or the
+people of a media that it names change between that and the commit.
+
 | method | params | result |
 |---|---|---|
-| `people.list` | none, or `{}` | `{"people": [{"id", "name", "role", "media": [ids], "tracks", "sample": {"media", "frame", "rect"}}, ...], "unassigned"}` |
-| `people.face` | `{"media": "m1", "frame": 120, "rect": [x, y, w, h], "size"?: 96}` | `{"png", "width", "height"}`: a square of the face (1.3 times its box, `size` on a side, at most 256), from the picture as the job read it |
-| `people.assign` | `{"media": "m1", "tracks": [n, ...], "person": "pe-0a1b2c3d" \| null \| {"new": {"name"}}, "revision"?: n}` | `{"revision", "person"}`: the tracks given to a person, to none (Untag) or to a new one (New Person), marked as assigned by hand; one step |
-| `people.reset` | none, or `{"revision"?: n}` | `{"revision"}`: Reset Face Database, the people and the face library taken away, and the people of every media; one step |
+| `people.list` | none, or `{}` | `{"people": [{"id", "name", "role", "media": [ids], "tracks", "sample"?: {"media", "frame", "rect"}, "faces": [{"media", "track", "frame", "rect", "manual"}, ...]}, ...], "unassigned", "others": [{"media", "track", "frame", "rect", "manual"}, ...]}` |
+| `people.face` | `{"media": "m1", "frame": 120, "rect": [x, y, w, h], "size"?: 96}` | `{"png", "width", "height"}` |
+| `people.assign` | `{"media": "m1", "tracks": [n, ...], "person": "pe-0a1b2c3d" \| null \| {"new": {"name"}}, "revision"?: n}` | `{"revision", "person"}` |
+| `people.reset` | none, or `{"revision"?: n}` | `{"revision"}` |
 
-A person is `{id, name?, role?}` (`ai.people`): `set_person` names a person and gives it a role.
-A new person of `people.assign` is given `pe-` and 8 hexadecimal digits of the clock and a count.
+`people.list` tells each person of the project in its order: the media whose files hold a track of
+it, in the project's order; how many tracks are its; `sample`, its face to show (the best face of
+its longest track; left out where it has none); and `faces`, each of its tracks by the first media
+of the project of its file and its number, with the frame and the box of its best face, which is
+what `people.face` and `people.assign` are asked of it. `unassigned` is how many tracks are
+nobody's (Other People), and `others` are those tracks. A project with no library tells its people
+with no tracks.
+
+`people.face` gives the square about a face's box, 1.3 times its longer side and within the
+picture, of `size` pixels a side (96 where none is given, 1 to 256), of the picture as the job
+reads it, as a PNG of R'G'B'A of 8 bits in base64.
+
+`people.assign` gives tracks of a media (by their numbers) to a person of the project, to nobody
+(`null`, Untag) or to a new person (`{"new": {"name"}}`, New Person: `pe-` and 8 hexadecimal
+digits, a name of at most 100 characters): they are marked as assigned by hand, so that the job
+moves them no more; the centroids are made again and the named people written to media; one step,
+none where nothing changes (the project's revision is then answered). `person` is the id of the
+person given them, `null` for Untag.
+
+`people.reset` (Reset Face Database) takes every person from the media that name one
+(`set_media_ai {people: []}`), then every person and the library from the project
+(`set_project_ai {people: [], faces: null}`); one step, none where there is nothing to take away.
+The library stays in the pixel store while a step names it, so that an undo brings it back.
+
+| refused | when |
+|---|---|
+| `-32602` `size` | `people.face` of a `size` that is not 1 to 256 |
+| `-32602` `rect` | `people.face` of a box that is not four finite numbers of a width and a height above 0 |
+| `-32602` `media` | `people.face` of media that is not there or has no picture; `people.assign` of media that is not there or whose faces were not analysed |
+| `-32602` `frame` | `people.face` of a frame that cannot be read |
+| `-32602` `faces` | `people.assign` where the project has no face library that can be read |
+| `-32602` `tracks` | `people.assign` of no track, or of a number that is no track of the media's faces |
+| `-32602` `person` | `people.assign` of an id of no person, or of what is neither an id, `null` nor `{"new": {"name"}}` of at most 100 characters |
+| `-32001` `stale_revision` | `people.assign` or `people.reset` given a `revision` that the project is not at when it applies |
+| `-32001` `stale` | `people.assign` where the people, the library or the people of a media that it names changed while it was worked out |
 
 ### Smart bins, sound classes and beats
 

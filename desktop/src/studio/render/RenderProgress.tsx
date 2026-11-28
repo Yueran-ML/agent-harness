@@ -3,7 +3,16 @@ import { useState, useSyncExternalStore } from 'react';
 import { useWords } from '../../app/locale';
 import { sentenceOf } from '../../key/form';
 import { fileName } from '../timecode';
-import { encodedBySystem, fellBack, type RenderJob, type Renders } from './renders';
+import { VIDEO_AI_STAGES } from '../../messages/videoAi';
+import type { PictureAiSentence } from '../../messages/pictureAi';
+import { encodedBySystem, fellBack, type RenderJob, type RenderStage, type Renders } from './renders';
+import '../inspector/ai/picture.css';
+
+/** What an export says while it waits before its first frame, by what it waits for. */
+const WAITS_FOR: Readonly<Record<RenderStage, PictureAiSentence>> = {
+  super_scale: 'The export waits for Super Scale to make the files that it needs.',
+  stems: 'The export waits for the stems of its sound to be made.',
+};
 
 /**
  * The strip of the export of the window, where there is one: it alone follows the progress, so
@@ -60,6 +69,9 @@ export function RenderProgress({ job, onCancel, onReveal, onDismiss }: {
           {job.fps > 0 && <> · {words.label.studio.fps(job.fps.toFixed(1))}</>}
           {job.encoder && <> · <span title={labels.encoder}>{job.encoder}</span></>}
         </p>
+        {job.stage !== null && <p className="caption render-progress-stage" data-stage={job.stage} data-test="render-stage">
+          <strong>{words.label.studio.videoAi[VIDEO_AI_STAGES[job.stage]]}</strong>{' '}{words.hint.studio.pictureAi[WAITS_FOR[job.stage]]}
+        </p>}
       </>}
       {detail && <p className="caption" lang="en" title={detail} data-test="render-detail">{detail}</p>}
       {fellBack(job) && <p className="caption" data-test="render-fallback">{hints.fallback}</p>}

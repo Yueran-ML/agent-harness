@@ -142,6 +142,5 @@
 
 /* --- The stage of an export that waits before its first frame. */
 .render-progress-stage strong {
-  margin-right: var(--s1);
   font-weight: 600;
 }

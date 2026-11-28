@@ -37,6 +37,16 @@ export interface RenderJob {
   /** Whether the engine said that the film was not written by an encoder of the graphics card as it was asked (`fallback`). */
   fallback: boolean;
   message: string | null;
+  /** What the export waits for before its first frame, as the engine told it last (`stage`): the files of Super Scale, or the stems; none once it writes frames. */
+  stage: RenderStage | null;
+}
+
+/** What an export waits for before its first frame (`render.progress` `stage`). */
+export type RenderStage = NonNullable<RenderProgress['stage']>;
+
+/** The stage that the engine told, where it is one that the page knows; none of anything else, nor where it told none. */
+export function stageOf(told: unknown): RenderStage | null {
+  return told === 'super_scale' || told === 'stems' ? told : null;
 }
 
 /** How many tellings of exports that the page has not started yet are kept: they may come before the answer that names their job. */
@@ -86,7 +96,7 @@ export class Renders {
       this.early.clear();
       this.job = {
         job: result.job, session, name: options.name, codec: options.codec ?? null,
-        state: 'running', frame: 0, frames: 0, fps: 0, path: null, encoder: null, fallback: false, message: null,
+        state: 'running', frame: 0, frames: 0, fps: 0, path: null, encoder: null, fallback: false, message: null, stage: null,
       };
       if (told) this.take(told);
       return { kind: 'started' };
@@ -167,6 +177,8 @@ export class Renders {
       encoder: typeof told.encoder === 'string' ? told.encoder : job.encoder,
       fallback: told.fallback === true || job.fallback,
       message: typeof told.message === 'string' ? told.message : job.message,
+      // Each telling says the stage that it is in: one that says none writes frames, or has ended.
+      stage: stageOf(told.stage),
     };
   }
 

@@ -7,6 +7,8 @@ import {
   type CacheStatus, type Project,
 } from '../engine';
 import { refusalText } from '../inspector/refusal';
+import type { VideoCacheState } from '../videoAiEngine';
+import '../inspector/ai/picture.css';
 import {
   GIB, LEAST_PROJECT_GIB, MOST_FREE_GIB, storeCacheMachine, storedCacheMachine, tellMachine, type CacheMachine,
 } from './cacheMachine';
@@ -149,7 +151,60 @@ export function CachePanel({ bridge, project }: { bridge: Bridge; project: Proje
         data-test={`cache-clean-${each.what}`}>{said[each.label]}</button>)}
       <button type="button" className="btn" onClick={refresh} data-test="cache-refresh">{said.Refresh}</button>
     </div>
+    <AiCache bridge={bridge} told={status} />
   </section>;
+}
+
+/**
+ * The cache of AI of the project (spec of the video AI round, §6, §17.1): what models made for it, which the derived cache keeps
+ * apart from the render cache under its own room (`video.cache`: its bytes of its room), asked again whenever the panel's figures
+ * are (`told`); and Delete AI Cache, which asks first, then deletes every series of it (`video.cache.clear`) and says how much went.
+ * What it made is made again when it is needed. An engine of before the video AI round says nothing of it: its figures are not known.
+ */
+function AiCache({ bridge, told }: { bridge: Bridge; told: CacheStatus | null }) {
+  const words = useWords();
+  const labels = words.label.studio.pictureAi;
+  const said = words.hint.studio.pictureAi;
+  const [cache, setCache] = useState<VideoCacheState | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [deleted, setDeleted] = useState<number | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let live = true;
+    callEngine(bridge, 'video.cache').then((answer) => { if (live) setCache(answer); }, () => { if (live) setCache(null); });
+    return () => { live = false; };
+  }, [bridge, told, again]);
+  const clear = () => {
+    setAsking(false);
+    setProblem(null);
+    callEngine(bridge, 'video.cache.clear', {}).then((answer) => {
+      setDeleted(typeof answer?.bytes === 'number' ? answer.bytes : 0);
+      setAgain(count => count + 1);
+    }, (error: unknown) => setProblem(refusalText(error, words.hint.studio)));
+  };
+  return <div className="picture-ai-cache" data-test="ai-cache">
+    <h3 className="overline">{labels['AI Cache']}</h3>
+    <p className="caption project-setting-hint">
+      {said['What models made for this project: frames of Speed Warp and UltraNR, masks, depth and analyses. It is made again when it is needed.']}
+    </p>
+    <dl className="project-settings-used">
+      <div className="project-setting" data-test="ai-cache-used">
+        <dt className="setting-name">{labels['Made by models']}</dt>
+        <dd className="project-setting-value">{cache === null ? labels['Not known'] : `${gigabytes(cache.bytes)} / ${gigabytes(cache.room)}`}</dd>
+      </div>
+    </dl>
+    {problem !== null && <p className="project-settings-problem" role="alert" data-test="ai-cache-problem">{problem}</p>}
+    {deleted !== null && <p className="caption" role="status" data-test="ai-cache-deleted">{said['Deleted {size}.'].replace('{size}', gigabytes(deleted))}</p>}
+    {asking ? <div className="picture-ai-cache-ask" role="group" data-test="ai-cache-ask">
+      <p>{said['Delete what models made for this project? It is made again when it is needed, which can take a long time.']}</p>
+      <button type="button" className="btn btn-bad" onClick={clear} data-test="ai-cache-confirm">{labels['Delete AI Cache']}</button>
+      <button type="button" className="btn btn-quiet" onClick={() => setAsking(false)} data-test="ai-cache-keep">{words.label.cancel}</button>
+    </div> : <div className="project-settings-actions">
+      <button type="button" className="btn" disabled={cache === null || cache.bytes === 0} onClick={() => { setDeleted(null); setAsking(true); }}
+        data-test="ai-cache-delete">{labels['Delete AI Cache']}</button>
+    </div>}
+  </div>;
 }
 
 function Check({ label, checked, onChange, test, disabled }: {

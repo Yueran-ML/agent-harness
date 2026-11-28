@@ -4,12 +4,25 @@
  * process fetches them, as the shell asks GitHub for its releases, through a session of its own
  * kept in memory only (Chromium's network, with the proxy of the system).
  *
- * Every file of the entry is fetched, its licence files among them, so that every model on this
- * computer carries its licence. A file is fetched from the addresses of the registry in their
- * order (the mirror first): written into its part as it comes, hashed by SHA-256 and counted as it
- * comes, its part deleted where its size or its hash is not the one that the registry pins (and
- * the next address tried), and renamed into its place once it is whole and right. The engine then
- * checks the entry again (`ai.verify`).
+ * The files of the entry that are fetched are those of the device asked (the page asks for the one
+ * in force; else the one that the runtime wants) and those of no device, its licence files among
+ * them, so that every model on this computer carries its licence (spec of video AI, §8.1, §8.5):
+ * a graph that has a file for the processor and one for the graphics card is fetched for the one
+ * device only, as the engine judges the entry for that device. A file that another names among the
+ * files that go with it (`with`: its external data) is fetched right after that file. A file of the
+ * other device is neither fetched nor checked, so that one of them that is not pinned yet refuses
+ * nothing.
+ *
+ * A file is fetched from the addresses of the registry in their order (the mirror first): written
+ * into its part as it comes, hashed by SHA-256 and counted as it comes, its part deleted where its
+ * size or its hash is not the one that the registry pins (and the next address tried), and renamed
+ * into its place once it is whole and right. The engine then checks the entry again (`ai.verify`).
+ * What came of a file before the network or the disk failed is kept in its part, and the next
+ * download asks only for the rest (`Range`): an answer of the rest (206) is appended to the part,
+ * which is hashed from its start again first, and an answer of the whole file (200) writes the part
+ * anew. Before anything is fetched, the room left on the volume of the folder of AI is asked of the
+ * system: a download whose files left to fetch, and 1 GiB to spare, do not fit is refused
+ * (`disk_space`).
  *
  * Nothing is fetched of an entry that holds a file whose SHA-256 is not pinned (such an entry is
  * imported by hand, never downloaded), that names an address of another host than those of the
@@ -19,8 +32,8 @@
  */
 const { session } = require('electron');
 const { createHash } = require('node:crypto');
-const { createWriteStream } = require('node:fs');
-const { mkdir, rename, rm } = require('node:fs/promises');
+const { createReadStream, createWriteStream } = require('node:fs');
+const { mkdir, rename, rm, stat, statfs } = require('node:fs/promises');
 const path = require('node:path');
 
 /** The session that the downloads go through: one of their own, kept in memory only. */
@@ -42,6 +55,18 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const PRESENT = new Set(['installed', 'imported']);
 /** The endings of the files that the dialog of an import offers first: the models, and the libraries of a runtime. */
 const IMPORTED_ENDINGS = ['onnx', 'dll'];
+/** The devices that a file of an entry may be for (its `device`), and that a download may be asked for. */
+const DEVICES = new Set(['cpu', 'gpu']);
+/** The room on the disk that a download leaves free beside the files it fetches: 1 GiB. */
+const SPARE = 1024 * 1024 * 1024;
+/** How much of a part is read at a time while it is hashed from its start. */
+const READ_AT_A_TIME = 1024 * 1024;
+/**
+ * The failures of a fetch whose part goes: its bytes are not the file's (`size`, `sha256`), the server would not go on from
+ * where it ends (`range`), or its download was cancelled. What came before any other failure (the network, the disk, an answer
+ * of the server) is kept, to be gone on from.
+ */
+const DISCARDED = new Set(['size', 'sha256', 'range', 'cancelled']);
 
 /** Why a download did not happen, or did not end well: its reason, as the page says it, and the file that it was of. */
 class Refusal extends Error {
@@ -111,18 +136,73 @@ function entryOf(listed, model) {
   return entry;
 }
 
+/** The device that a download is for: the one asked where it is a device, else the one that the runtime wants (the processor where it says none). */
+function deviceAsked(device, listed) {
+  if (DEVICES.has(device)) return device;
+  const wanted = listed?.runtime?.wanted;
+  return DEVICES.has(wanted) ? wanted : 'cpu';
+}
+
+/** The device that a file of an entry is for, where the registry names one; null for a file of every device. */
+function deviceOfFile(file) {
+  return DEVICES.has(file?.device) ? file.device : null;
+}
+
+/** The names of the files that go with a file (its `with`: its external data), in their order. */
+function withOf(file) {
+  return Array.isArray(file?.with) ? file.with.filter((name) => typeof name === 'string') : [];
+}
+
 /**
- * An entry as it is downloaded: each of its files with its name, size, SHA-256, addresses, place
- * and part, and how it stands. Refused, before anything is fetched, where a file has no SHA-256
- * pinned (`unpinned`), where an address is not of the hosts that may be fetched (`host`), or where
- * a place or a part is not inside the folder of AI (`path`).
+ * The files of an entry (`id`) that a download for `device` fetches, in the order in which they are fetched: each file of that
+ * device or of none, as the engine judges the entry for that device (`Entry::pinned_for`, video spec §8.1), in the order of the
+ * registry, each followed by those of them that go with it (`with`), and theirs. A file of the other device is not fetched, even
+ * where one of these names it: external data that the registry gives the device of the card is fetched for the card alone.
+ * Refused where a `with` of one of them names no file of the entry (`registry`).
  */
-function checkedEntry(entry, root) {
+function filesFor(id, files, device) {
+  const named = new Map(files.map((file) => [file.name, file]));
+  const isOwn = (file) => {
+    const own = deviceOfFile(file);
+    return own === null || own === device;
+  };
+  const owned = files.filter(isOwn);
+  const companions = new Set(owned.flatMap(withOf));
+  const taken = [];
+  const seen = new Set();
+  const take = (file) => {
+    if (seen.has(file.name)) return;
+    seen.add(file.name);
+    taken.push(file);
+    for (const name of withOf(file)) {
+      const companion = named.get(name);
+      if (companion === undefined) throw new Refusal('registry', `${file.name} of ${id} goes with ${name}, which is no file of it.`, file.name);
+      if (isOwn(companion)) take(companion);
+    }
+  };
+  for (const file of owned) {
+    if (!companions.has(file.name)) take(file);
+  }
+  // Files that go with one another alone are fetched where the registry has them.
+  for (const file of owned) take(file);
+  return taken;
+}
+
+/**
+ * An entry as it is downloaded for a device (`cpu` or `gpu`): each of the files that the download fetches (`filesFor`), with its
+ * name, size, SHA-256, addresses, place and part, and how it stands. Refused, before anything is fetched, where one of those
+ * files has no SHA-256 pinned (`unpinned`), where an address is not of the hosts that may be fetched (`host`), or where a place
+ * or a part is not inside the folder of AI (`path`); the files of the other device are not looked at.
+ */
+function checkedEntry(entry, root, device) {
   const id = String(entry?.id ?? '');
-  const files = Array.isArray(entry?.files) ? entry.files : [];
-  if (files.length === 0) throw new Refusal('missing', `${id} has no files to download.`);
-  for (const file of files) {
+  const listedFiles = Array.isArray(entry?.files) ? entry.files : [];
+  if (listedFiles.length === 0) throw new Refusal('missing', `${id} has no files to download.`);
+  for (const file of listedFiles) {
     if (typeof file?.name !== 'string' || file.name === '') throw new Refusal('registry', `A file of ${id} has no name.`);
+  }
+  const files = filesFor(id, listedFiles, device);
+  for (const file of files) {
     const size = file.size ?? null;
     if (size !== null && !(Number.isSafeInteger(size) && size >= 0)) throw new Refusal('registry', `The size of ${file.name} of ${id} is no size.`, file.name);
   }
@@ -136,6 +216,7 @@ function checkedEntry(entry, root) {
   if (outside !== undefined) throw new Refusal('path', `${outside.name} of ${id} would be written outside the folder of AI.`, outside.name);
   return {
     id,
+    device,
     files: files.map((file) => ({
       name: file.name, size: file.size ?? null, sha256: file.sha256.toLowerCase(), urls: [...file.urls],
       path: path.resolve(file.path), part: path.resolve(file.part), role: typeof file.role === 'string' ? file.role : null,
@@ -164,11 +245,11 @@ function lengthOf(text) {
 }
 
 /**
- * A part being written: what is given is written to the disk in order, and it is closed before it
- * is renamed or deleted (Windows renames and deletes no file that is open).
+ * A part being written, anew or after what it holds (`append`): what is given is written to the disk in order, and it is closed
+ * before it is renamed or deleted (Windows renames and deletes no file that is open).
  */
-function partOf(part) {
-  const out = createWriteStream(part);
+function partOf(part, append) {
+  const out = createWriteStream(part, { flags: append ? 'a' : 'w' });
   let failure = null;
   const closed = new Promise((resolve) => { out.once('close', resolve); });
   out.on('error', (error) => { failure ??= error; });
@@ -202,31 +283,102 @@ function partOf(part) {
   };
 }
 
+/** The bytes of a part that are on the disk: 0 where there is none. */
+async function partSize(part) {
+  try {
+    const found = await stat(part);
+    return found.isFile() ? found.size : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** A part hashed from its start, its bytes read from the disk: the hash, to go on with what is appended to it; null where it cannot be read. */
+async function hashedPart(part) {
+  const hash = createHash('sha256');
+  try {
+    for await (const chunk of createReadStream(part, { highWaterMark: READ_AT_A_TIME })) hash.update(chunk);
+  } catch {
+    return null;
+  }
+  return hash;
+}
+
+/** Where a server says that the bytes it sends begin (`Content-Range: bytes <first>-<last>/<length>`); null where it does not say. */
+function rangeStart(text) {
+  const found = /^bytes\s+(\d+)-\d+\/(?:\d+|\*)$/i.exec(typeof text === 'string' ? text.trim() : '');
+  return found === null ? null : Number(found[1]);
+}
+
 /**
- * Fetch a file from one address into its part, hashing and counting it as it comes. Answers why
- * it failed (`network`, `host`, `http`, `size`, `sha256`, `disk`, `cancelled`), its part then
- * deleted, or null where the part is whole and right; and the bytes that came.
+ * How much of a file its part holds that a fetch goes on from: what it holds where that is less than the size pinned (or no
+ * size is pinned); the whole size where it is of that size and of the SHA-256 pinned (nothing is fetched then); else nothing,
+ * the part deleted.
+ */
+async function resumedFrom(file) {
+  const have = await partSize(file.part);
+  if (have === 0 || file.size === null || have < file.size) return have;
+  if (have === file.size) {
+    const hash = await hashedPart(file.part);
+    if (hash !== null && hash.digest('hex') === file.sha256) return have;
+  }
+  await rm(file.part, { force: true }).catch(() => {});
+  return 0;
+}
+
+/**
+ * Fetch a file from one address into its part, hashing and counting it as it comes: where its part holds a beginning of it,
+ * only the rest is asked for. Answers why it failed (`network`, `host`, `http`, `range`, `size`, `sha256`, `disk`,
+ * `cancelled`), its part then deleted where its bytes are not the file's, the server would not go on from it or it was
+ * cancelled (`DISCARDED`), or null where the part is whole and right; and the bytes of the file that came, those that the part
+ * held among them.
  */
 async function fetchInto(address, file, onProgress, signal) {
+  const fetched = await fetchOnce(address, file, onProgress, signal);
+  if (DISCARDED.has(fetched.failed)) await rm(file.part, { force: true }).catch(() => {});
+  return fetched;
+}
+
+/**
+ * Fetch a file from one address into its part, as `fetchInto` says, deleting no part but one that cannot be gone on from
+ * (`resumedFrom`). A part of the whole size and of the SHA-256 pinned is the file, and nothing is fetched; a part that holds
+ * less is gone on from (`Range: bytes=<size>-`): an answer of the rest (206, from where the part ends) is appended to it, hashed
+ * from its start again by reading the part first, and an answer of the whole file (200) writes it anew. Any other range, none
+ * that the server can give (416), or a part that cannot be read is `range`.
+ */
+async function fetchOnce(address, file, onProgress, signal) {
+  const have = await resumedFrom(file);
+  if (have > 0 && have === file.size) return { failed: null, received: have };
   const refusedBefore = refusedRequests;
+  const asked = have > 0 ? { signal, cache: 'no-store', headers: { Range: `bytes=${have}-` } } : { signal, cache: 'no-store' };
   let response;
   try {
-    response = await downloadsSession().fetch(address, { signal, cache: 'no-store' });
+    response = await downloadsSession().fetch(address, asked);
   } catch {
     if (signal.aborted) return { failed: 'cancelled', received: 0 };
     return { failed: refusedRequests > refusedBefore ? 'host' : 'network', received: 0 };
+  }
+  const resumed = have > 0 && response.status === 206;
+  if (have > 0 && (response.status === 416 || (resumed && rangeStart(response.headers.get('content-range')) !== have))) {
+    if (response.body !== null) await response.body.cancel().catch(() => {});
+    return { failed: signal.aborted ? 'cancelled' : 'range', received: 0 };
   }
   if (!response.ok || response.body === null) {
     if (response.body !== null) await response.body.cancel().catch(() => {});
     return { failed: signal.aborted ? 'cancelled' : 'http', received: 0 };
   }
-  const total = file.size ?? lengthOf(response.headers.get('content-length'));
-  const hash = createHash('sha256');
-  const out = partOf(file.part);
+  const hash = resumed ? await hashedPart(file.part) : createHash('sha256');
+  if (hash === null) {
+    await response.body.cancel().catch(() => {});
+    return { failed: signal.aborted ? 'cancelled' : 'range', received: 0 };
+  }
+  const length = lengthOf(response.headers.get('content-length'));
+  const total = file.size ?? (length === null ? null : length + (resumed ? have : 0));
+  const out = partOf(file.part, resumed);
   const reader = response.body.getReader();
   const stop = () => { reader.cancel().catch(() => {}); };
   signal.addEventListener('abort', stop);
-  let received = 0;
+  let received = resumed ? have : 0;
   let shown = 0;
   let failed = null;
   try {
@@ -276,14 +428,14 @@ async function fetchInto(address, file, onProgress, signal) {
   }
   if (failed === null && file.size !== null && received !== file.size) failed = 'size';
   if (failed === null && hash.digest('hex') !== file.sha256) failed = 'sha256';
-  if (failed !== null) await rm(file.part, { force: true }).catch(() => {});
   return { failed, received };
 }
 
 /**
  * Download one file of an entry (as `checkedEntry` gives it): from each of its addresses in turn
- * until one gives it whole and right, its part then renamed into its place. Answers the file and
- * its bytes; fails with the reason of its last address (`network`, `host`, `http`, `size`,
+ * until one gives it whole and right, its part then renamed into its place; an address that would
+ * not go on from the part is asked once more, for the whole file. Answers the file and its bytes;
+ * fails with the reason of its last address (`network`, `host`, `http`, `range`, `size`,
  * `sha256`), at once where the disk failed (`disk`), or as `cancelled`.
  */
 async function download(entry, file, onProgress, signal) {
@@ -295,7 +447,9 @@ async function download(entry, file, onProgress, signal) {
   let reason = 'http';
   for (const address of file.urls) {
     if (signal.aborted) throw cancelled(file.name);
-    const fetched = await fetchInto(address, file, onProgress, signal);
+    let fetched = await fetchInto(address, file, onProgress, signal);
+    // Its part is deleted by now: the address is asked for the file from its start.
+    if (fetched.failed === 'range') fetched = await fetchInto(address, file, onProgress, signal);
     if (fetched.failed === 'cancelled') throw cancelled(file.name);
     if (fetched.failed === 'disk') throw new Refusal('disk', `${file.name} of ${entry.id} could not be written.`, file.name);
     if (fetched.failed === null) {
@@ -314,7 +468,7 @@ async function download(entry, file, onProgress, signal) {
   throw new Refusal(reason, `${file.name} of ${entry.id} could not be downloaded from any of its addresses (${reason}).`, file.name);
 }
 
-/** Download every file of an entry that is not in place and checked, in the order of the registry. Answers the last that came, or null where none had to. */
+/** Download every file of an entry (as `checkedEntry` gives it) that is not in place and checked, in its order. Answers the last that came, or null where none had to. */
 async function downloadEntry(entry, onProgress, signal) {
   let last = null;
   for (const file of entry.files) {
@@ -323,6 +477,48 @@ async function downloadEntry(entry, onProgress, signal) {
     last = await download(entry, file, onProgress, signal);
   }
   return last;
+}
+
+/** The bytes of a file that are not on the disk yet: its size, less what its part holds where it is gone on from; 0 where no size is pinned. */
+async function leftOf(file) {
+  if (file.size === null) return 0;
+  const have = await partSize(file.part);
+  return have <= file.size ? file.size - have : file.size;
+}
+
+/**
+ * The bytes free for this user on the volume of a folder, as the system says them (`statfs`) of the folder, or of the nearest
+ * folder above it where it is not there yet; null where the system says nothing.
+ */
+async function roomOn(folder) {
+  let at = path.resolve(folder);
+  for (;;) {
+    try {
+      const found = await statfs(at);
+      const free = Number(found.bavail) * Number(found.bsize);
+      return Number.isFinite(free) && free >= 0 ? free : null;
+    } catch {
+      const above = path.dirname(at);
+      if (above === at) return null;
+      at = above;
+    }
+  }
+}
+
+/**
+ * Refuse a download (`disk_space`) whose files left to fetch, and 1 GiB to spare, do not fit in the room left on the volume of
+ * the folder of AI. Where the system does not say how much room is left, nothing is refused: a disk that fills fails the file
+ * that it fills on (`disk`).
+ */
+async function checkRoom(entry, root) {
+  let left = 0;
+  for (const file of entry.files) {
+    if (!PRESENT.has(file.state)) left += await leftOf(file);
+  }
+  const free = await roomOn(root);
+  if (free !== null && left + SPARE > free) {
+    throw new Refusal('disk_space', `${entry.id} needs ${left} bytes on the disk and 1 GiB to spare, and ${free} bytes are free.`);
+  }
 }
 
 /** The reason of a failure: that of a refusal of this module, or of the engine, else `failed`. */
@@ -335,11 +531,13 @@ function reasonOf(error) {
 /**
  * Download a model or a runtime, by its id: `listed` asks the engine what it is (`ai.models`),
  * `verify` has the engine check it once it is in place (`ai.verify`), `root` is the folder of AI,
- * and `tell` tells the page how far it has come and how it ended (`{file, received, total, state,
- * reason?}`). Answers what `verify` answered; fails with a `Refusal`, or with the engine's error.
+ * `tell` tells the page how far it has come and how it ended (`{file, received, total, state,
+ * reason?}`), and `device` (`cpu` or `gpu`; else the one that the runtime wants) is the device
+ * whose files are fetched, beside those of none. Answers what `verify` answered; fails with a
+ * `Refusal` (`disk_space` where the files left to fetch do not fit), or with the engine's error.
  * One download of an entry runs at a time.
  */
-async function downloadModel(model, { root, listed, verify, tell }) {
+async function downloadModel(model, { root, listed, verify, tell, device = null }) {
   if (running.has(model)) throw new Refusal('running', `${model} is being downloaded already.`);
   const controller = new AbortController();
   running.set(model, controller);
@@ -351,7 +549,10 @@ async function downloadModel(model, { root, listed, verify, tell }) {
   let outcome;
   try {
     if (root === null) throw new Refusal('folder', 'There is no folder of AI on this computer.');
-    const entry = checkedEntry(entryOf(await listed(), model), root);
+    const answered = await listed();
+    const entry = checkedEntry(entryOf(answered, model), root, deviceAsked(device, answered));
+    if (controller.signal.aborted) throw cancelled(null);
+    await checkRoom(entry, root);
     if (controller.signal.aborted) throw cancelled(null);
     await downloadEntry(entry, progress, controller.signal);
     // Where the engine cannot check it now, the next `ai.models` does.
@@ -397,6 +598,6 @@ function licenceOf(listed, model, root) {
 }
 
 module.exports = {
-  PARTITION, IMPORTED_ENDINGS, Refusal, aiRoot, hostAllowed, insideOf, modelOf, entryOf, checkedEntry, download, downloadEntry,
+  PARTITION, IMPORTED_ENDINGS, Refusal, aiRoot, hostAllowed, insideOf, modelOf, entryOf, filesFor, checkedEntry, download, downloadEntry,
   downloadModel, cancelDownload, downloading, licenceOf,
 };

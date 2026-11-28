@@ -159,7 +159,7 @@ fn where_its_block_is_made_the_stems_are_mixed_in_and_after_it_the_original_is_h
     // A voice of silence in the first block of 10 s; the second not made.
     let silence = vec![0.0; 480_000 * 2];
     let id = stems_id(&media, &VOICE, RATE, 2);
-    put(&stores, &id, STEMS_CHUNK, &[(0, &silence)]);
+    put(&stores, &id, STEMS_CHUNK, &[(0, silence.as_slice())]);
     let mut reader = StemsReader::new(
         reader_of(&media, RATE),
         isolating(&media, 1.0),
@@ -183,7 +183,7 @@ fn a_block_that_holds_other_stems_or_channels_is_not_mixed() {
     let stores = Arc::new(Stores::in_memory());
     // Three samples: not a whole number of stereo frames of one stem.
     let id = stems_id(&media, &VOICE, RATE, 2);
-    put(&stores, &id, STEMS_CHUNK, &[(0, &[0.0, 0.0, 0.0])]);
+    put(&stores, &id, STEMS_CHUNK, &[(0, [0.0_f32; 3].as_slice())]);
     let mut reader = StemsReader::new(
         reader_of(&media, RATE),
         isolating(&media, 1.0),
@@ -210,7 +210,7 @@ fn on_a_timeline_of_44_1_khz_the_stems_are_made_its_rate_where_the_read_lies() {
         &stores,
         &stems_id(&media, &VOICE, RATE, 2),
         STEMS_CHUNK,
-        &[(0, &voice)],
+        &[(0, voice.as_slice())],
     );
     let mut reader = StemsReader::new(
         reader_of(&media, 44_100),
@@ -340,7 +340,7 @@ fn a_feed_given_the_hooks_and_a_pooled_feed_read_a_clip_through_its_stems() {
     // A voice of silence: the clip isolated is silent where its block is made.
     let silence = vec![0.0; 96_000 * 2];
     let id = stems_id(&project.media[0], &VOICE, RATE, 2);
-    put(&parts.stores, &id, STEMS_CHUNK, &[(0, &silence)]);
+    put(&parts.stores, &id, STEMS_CHUNK, &[(0, silence.as_slice())]);
     let sources = [ClipSource {
         clip: "c2".into(),
         track: "A1".into(),

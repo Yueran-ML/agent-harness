@@ -1080,9 +1080,9 @@ fn chosen_clips(project: &Project, asked: &DetectCuts) -> Result<Vec<Chosen>, Jo
 }
 
 /// The blade of `track` of `timeline` at `at` that cuts `work`, done to it: with the clips linked
-/// to the one cut, or, where those cannot be cut (one on a track that is locked), without them.
-/// None where nothing is across `at` there any more: the clip was cut there already, as one
-/// linked to a clip cut before.
+/// to the one cut (but those on tracks that are locked, which a blade leaves as they are), or,
+/// where those cannot be cut with it, without them. None where nothing is across `at` there any
+/// more: the clip was cut there already, as one linked to a clip cut before.
 fn blade_on(work: &mut Project, timeline: &str, track: &str, at: i64) -> Option<Edit> {
     for linked in [true, false] {
         let edit = Edit::Blade {

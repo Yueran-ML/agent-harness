@@ -46,9 +46,14 @@ pub const MOST_SCALE: f64 = 8.0;
 /// What `photo.look` takes, as its params show it in a refusal.
 const TAKES: &str = r#"{"photo": "p1", "area"?: {"x": 0, "y": 0, "width": 512, "height": 512}, "scale"?: 1, "bits"?: 16 | 8, "version"?: 0}"#;
 
-/// Half a code of 16 bits: a value nearer 0 than this is written 0, one nearer 1 is written
-/// 65535; such a value is clipped.
+/// Half a code of 16 bits: a value nearer 0 than this is written 0; such a value is clipped at
+/// black.
 const HALF_CODE: f64 = 0.5 / 65535.0;
+
+/// The least value clipped at white: a step of a half float below 1. The part is drawn in half
+/// floats, which a card may round towards 0 as it writes them, so that a white comes back a step
+/// below 1 where its arithmetic lands a hair below (written 65503 at 16 bits, not 65535).
+const WHITE: f64 = 1.0 - 1.0 / 2048.0;
 
 /// An area of the output asked for, in whole pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -207,7 +212,7 @@ pub fn planned(output: (u32, u32), asked: &Asked) -> Result<Plan, Fault> {
 pub struct Clipped {
     /// At black: written 0.
     pub shadows: [f64; 3],
-    /// At white: written as the most of their bits.
+    /// At white: within a step of a half float of 1 ([`WHITE`]).
     pub highlights: [f64; 3],
 }
 
@@ -228,7 +233,8 @@ fn rounded(value: f64) -> f64 {
 
 /// The stats of a picture of `rgba`: R, G, B and alpha in floats, pixel after pixel (the alpha
 /// left out). A value that is not a number is taken as 0. A value is clipped at black where it is
-/// written 0 at 16 bits, and at white where it is written 65535.
+/// written 0 at 16 bits, and at white where it is within a step of a half float of 1
+/// ([`WHITE`]).
 #[must_use]
 #[allow(
     clippy::cast_precision_loss,
@@ -255,7 +261,7 @@ pub fn stats_of(rgba: &[f32]) -> Stats {
             if value < HALF_CODE {
                 black[channel] += 1;
             }
-            if value >= 1.0 - HALF_CODE {
+            if value >= WHITE {
                 white[channel] += 1;
             }
         }
@@ -432,19 +438,19 @@ pub async fn call(
 
 #[cfg(test)]
 mod tests {
-    //! Bounds that are guesses until the tests run, all here:
+    //! Bounds that were guesses until the tests ran, all here:
     //!
     //! | bound | what |
     //! |---|---|
-    //! | `0.02` | how far the mean and the clipped shares of a picture half black and half white, drawn through the output transform of a project of `DaVinci YRGB`, are from a half (guess) |
-    //! | `0.01` | how far its darkest value is from 0, and its brightest from 1 (guess) |
+    //! | `0.02` | how far the mean and the clipped shares of a picture half black and half white, drawn through the output transform of a project of `DaVinci YRGB`, are from a half (measured at the first run: a mean of 0.499756 and a share of 0.5 at black; at white 0, its white drawn a step of a half float below 1, until such a white was taken as clipped) |
+    //! | `0.01` | how far its darkest value is from 0, and its brightest from 1 (measured: 0, and 0.999512, a step of a half float below 1) |
 
     use super::*;
     use crate::grading::LutPlaces;
 
-    /// The tolerance of the halves of a picture half black and half white (a guess).
+    /// The tolerance of the halves of a picture half black and half white (measured).
     const HALVES: f64 = 0.02;
-    /// The tolerance of its ends (a guess).
+    /// The tolerance of its ends (measured).
     const ENDS: f64 = 0.01;
 
     fn raw(params: &Value) -> Box<RawValue> {
@@ -604,6 +610,10 @@ mod tests {
                 },
             }
         );
+        // A white that a card wrote a step of a half float below 1 is clipped; a value below
+        // that is not.
+        let below = stats_of(&[1.0 - 1.0 / 2048.0, 1.0 - 1.0 / 1024.0, 1.0, 1.0]);
+        assert_eq!(below.clipped.highlights, [1.0, 0.0, 1.0]);
         // No pixel: nothing, rather than what is not a number.
         let none = stats_of(&[]);
         assert_eq!(none.min, [0.0; 3]);

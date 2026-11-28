@@ -16,7 +16,7 @@ use super::{floats_named, planar, RGB};
 use crate::error::InferError;
 use crate::models::affine::{cropped, Affine, Crop};
 use crate::models::letterbox::Border;
-use crate::models::Run;
+use crate::models::{broken, Run};
 
 /// The side of the aligned face.
 pub const SIZE: u32 = 112;
@@ -53,8 +53,25 @@ pub fn embedding(
     points: &[[f32; 2]; 5],
     run: Run<'_>,
 ) -> Result<Vec<f32>, InferError> {
-    let face = aligned(picture, points);
-    let outputs = run(vec![planar(&face, RGB, [0.0; 3], [255.0; 3])])?;
+    embedding_of(&aligned(picture, points), run)
+}
+
+/// The embedding of a face already [`aligned`] ([`SIZE`] × [`SIZE`]), so that a caller that
+/// looks at the aligned face too (People's sharpness of it) aligns it once: given to the model
+/// in red, green and blue of 0..255, its output L2-normalised ([`normalised`]).
+///
+/// # Errors
+/// A failed run where `face` is not of [`SIZE`] × [`SIZE`] pixels or the output is not of the
+/// model's size; what the run gives ([`InferError::Cancelled`] where it was cancelled).
+pub fn embedding_of(face: &Plane<[f32; 3]>, run: Run<'_>) -> Result<Vec<f32>, InferError> {
+    let pixels = SIZE as usize * SIZE as usize;
+    if face.width != SIZE || face.height != SIZE || face.data.len() < pixels {
+        return Err(broken(format!(
+            "{WHAT}: a face of {} × {} is not aligned",
+            face.width, face.height
+        )));
+    }
+    let outputs = run(vec![planar(face, RGB, [0.0; 3], [255.0; 3])])?;
     let values = floats_named(&outputs, "fc1", 0, LENGTH, WHAT)?;
     Ok(normalised(values))
 }

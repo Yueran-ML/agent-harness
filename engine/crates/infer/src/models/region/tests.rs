@@ -356,6 +356,15 @@ fn an_embedding_of_sface_is_of_its_face_in_red_green_and_blue_of_0_to_255_and_no
         .sqrt();
     assert!((length - 1.0).abs() < 1e-6, "{length}");
     assert!((embedding[0] - 0.6).abs() < 1e-6 && (embedding[5] - 0.8).abs() < 1e-6);
+    // A face aligned already is embedded as it is; one of another size is refused, unrun.
+    let face = sface::aligned(&orange, &points);
+    assert_eq!(sface::embedding_of(&face, &run).unwrap(), embedding);
+    let small = picture(56, 56, |_, _| [0.5; 3]);
+    let never = |_: Vec<Input>| -> Ran { panic!("a face that is not aligned is not run") };
+    assert!(matches!(
+        sface::embedding_of(&small, &never),
+        Err(InferError::Run(_))
+    ));
     // An embedding of zeros stays as it is.
     assert_eq!(sface::normalised(&[0.0; 3]), [0.0; 3]);
 }

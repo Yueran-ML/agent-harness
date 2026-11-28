@@ -12,6 +12,7 @@ use columbina_cache::{
 use columbina_model::grade::Group;
 use columbina_model::project::{Clip, Project, Timeline, Track, TrackKind, Transition};
 use columbina_model::shared::shared;
+use columbina_model::super_scale::in_force_all;
 use columbina_model::{Rate, Science, Shared, Time};
 use serde_json::{json, Map, Value};
 
@@ -972,10 +973,14 @@ fn ultra_nr_on_the_node_that_the_source_goes_into_is_in_the_key_of_the_source_si
 }
 
 #[test]
-fn a_larger_timeline_that_shows_the_media_changes_the_factor_of_auto_and_so_the_keys_of_its_clips()
-{
-    // Output Scaling's Super Scale on Auto: of the largest timeline that shows `m1`, 1920 by
-    // 1080, the least factor at which `m1` fills it, where `m1` is at most half its size.
+fn the_keys_of_a_clip_follow_the_super_scale_in_force_for_its_media_that_a_larger_timeline_decides_in_auto_mode(
+) {
+    // Output Scaling's Super Scale on Auto (video AI spec §3.6): `m1`, of 1920 by 1080, is not
+    // at most half as large as the timeline of the sample, and is half as large as a timeline of
+    // 3840 by 2160 that shows it too, the largest that does, which it fills at twice its size.
+    // Which factor Auto takes is `in_force_all`'s, tested where its rule is written: what the
+    // keys have of it is what it gives, found once for the keys of a timeline. So the keys of
+    // `c1` change where what it gives of `m1` changes, and only there.
     let mut auto = Project::sample();
     auto.ai = serde_json::from_value(json!({
         "output_super_scale": { "mode": "auto", "sharpness": 0.5, "noise": 0.5 },
@@ -994,8 +999,10 @@ fn a_larger_timeline_that_shows_the_media_changes_the_factor_of_auto_and_so_the_
     let alone = pair(&auto);
     let beside = pair(&larger);
 
-    assert_ne!(beside.0, alone.0, "the source side");
-    assert_ne!(beside.1, alone.1, "the span");
+    let found = (in_force_all(&auto), in_force_all(&larger));
+    let changed = found.0 != found.1;
+    assert_eq!(beside.0 != alone.0, changed, "the source side: {found:?}");
+    assert_eq!(beside.1 != alone.1, changed, "the span: {found:?}");
     // And the keys made from what was made before follow it, as those made from nothing do.
     let mut memo = Memo::default();
     for (what, project, expected) in [("alone", &auto, alone), ("beside", &larger, beside)] {

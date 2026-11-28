@@ -384,7 +384,7 @@ fn clip_of<'a>(
 
 /// The frames of the timeline at which `clip` may be seen: its own, and those of the
 /// transitions about it that show it past its ends (`Transition::handles`).
-fn shown_span(timeline: &Timeline, clip: &Clip) -> (i64, i64) {
+pub(super) fn shown_span(timeline: &Timeline, clip: &Clip) -> (i64, i64) {
     let (mut before, mut after) = (0_i64, 0_i64);
     let tracks = timeline
         .tracks
@@ -827,7 +827,7 @@ fn tents(from: u32, to: u32) -> Vec<(usize, Vec<f32>)> {
 }
 
 /// The sum of `sample` of each place from 0 on, weighed by `weights`.
-fn weighed(weights: &[f32], sample: impl Fn(usize) -> [f32; 3]) -> [f32; 3] {
+pub(super) fn weighed(weights: &[f32], sample: impl Fn(usize) -> [f32; 3]) -> [f32; 3] {
     let mut sum = [0.0_f32; 3];
     for (offset, weight) in weights.iter().enumerate() {
         for (total, part) in sum.iter_mut().zip(sample(offset)) {

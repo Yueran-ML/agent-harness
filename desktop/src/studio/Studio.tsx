@@ -25,7 +25,7 @@ import { RenderDialog } from './render/RenderDialog';
 import { ExchangeDialogs, ExchangeProvider } from './exchange/ExchangeDialogs';
 import { ExportProgress } from './render/RenderProgress';
 import { rendersOf } from './render/renders';
-import { ProjectSettings } from './settings/ProjectSettings';
+import { isSettingsPanel, ProjectSettings } from './settings/ProjectSettings';
 import { viewerDisplayOf } from './viewerDisplay';
 import { rawSidecarsOf } from './rawSidecars';
 import { rawProResOf } from './rawProRes';
@@ -37,6 +37,11 @@ import { clockOf, framesOf, rateOf } from './timecode';
 import { useMonitor } from './useMonitor';
 import type { ViewerNotice } from './Viewer';
 import type { PhotoSubject } from './color/photoSubject';
+import { AiContextOf, AiShellOf, type AiContext, type AiShell } from './ai/context';
+import { refusalSentence } from './ai/reasons';
+import { useVideoJobs } from './ai/useVideoJobs';
+import { VideoJobBar } from './ai/VideoJobBar';
+import { AiWindows, useAiWindows } from './ai/windows';
 
 /** The pages of the studio, at its foot as in DaVinci Resolve. Those of the later phases come with them. */
 export type StudioPage = 'media' | 'cut' | 'edit' | 'fusion' | 'color' | 'photo' | 'fairlight' | 'deliver';
@@ -222,6 +227,27 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   const rawStanding = useRawStatus(bridge, snapshot.session ?? null, project?.media.filter(mayBeCameraRaw).length ?? 0);
   // The engine makes proxies and fills the render cache of itself only while the user is here (plan of phase 6, Q34).
   usePresence(bridge, snapshot.session ?? null);
+  // The AI features of video (spec of the video AI round, §17.1): the video jobs of the project, whoever asked them, the windows and
+  // dialogs of the AI tools, and the AI context that every AI part of the pages is given (none until a project is open); with the
+  // part of it that changes with the session alone, for what is drawn often and kept as it is (the rows of the pool, the clips of a
+  // timeline). A job or a cancel that the engine refuses is said as the studio says what failed, in the words of its reason.
+  const aiSession = snapshot.session ?? 0;
+  const aiRevision = snapshot.revision ?? 0;
+  const aiWords = useRef(words);
+  aiWords.current = words;
+  const videoJobs = useVideoJobs({ bridge, session: aiSession, onFailure: (failure) => {
+    setProblem({ said: refusalSentence(failure, aiWords.current.hint.studio.videoAi), detail: sentenceOf(failureOf(failure)) });
+  } });
+  const aiWindows = useAiWindows(aiSession);
+  const sayAiProblem = useCallback((said: string) => setProblem({ said: aiWords.current.hint.studio.failed, detail: said }), []);
+  const openAiSettings = useCallback((panel: string) => openSettings(isSettingsPanel(panel) ? panel : undefined), [openSettings]);
+  const aiContext = useMemo((): AiContext | null => (project === null || project === undefined || aiSession <= 0 ? null : {
+    bridge, session: aiSession, revision: aiRevision, project, onProblem: sayAiProblem, openWindow: aiWindows.openWindow,
+    openSettings: openAiSettings, jobs: videoJobs,
+  }), [bridge, aiSession, aiRevision, project, sayAiProblem, aiWindows.openWindow, openAiSettings, videoJobs]);
+  const aiNow = useRef(aiContext);
+  aiNow.current = aiContext;
+  const aiShell = useMemo((): AiShell | null => (aiSession <= 0 ? null : { bridge, session: aiSession, now: () => aiNow.current }), [bridge, aiSession]);
   const thisSession = asked !== null && asked.session === snapshot.session ? asked : null;
   const sourceState = snapshot.transports.source ?? thisSession?.source ?? null;
   const timelineState = snapshot.transports.timeline ?? thisSession?.timeline ?? null;
@@ -335,6 +361,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   return <ExchangeProvider bridge={bridge} language={language} session={snapshot.session ?? 0} timelines={timelines} selected={selected}
     media={project?.media ?? NO_MEDIA} onSelect={setChosenTimeline} onProblem={(said, failure) => fail(said)(failure)}>
   <NestedTimelines.Provider value={timelineNames}><RawStatusContext.Provider value={rawStanding}>
+  <AiContextOf.Provider value={aiContext}><AiShellOf.Provider value={aiShell}>
   <section ref={root} className="studio" tabIndex={-1} aria-label={words.label.studio.open} data-page={page} data-test="studio">
     <header className="studio-head">
       <h1 className="studio-title">{words.label.studio.open}</h1>
@@ -373,7 +400,8 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
         migrations.answered(migrated.session, timeline);
       }} />}
     <ExportProgress renders={renders} />
-    {page === 'media' && <MediaPage pool={pool} monitor={<MonitorPane controls={source} bridge={bridge} native={native} active
+    {aiContext !== null && <VideoJobBar ctx={aiContext} />}
+    {page === 'media' && <MediaPage pool={pool} loaded={loaded?.id ?? null} monitor={<MonitorPane controls={source} bridge={bridge} native={native} active
       notice={noticeOf('source')} onRetry={again} hint={words.hint.studio.load} />} />}
     {page === 'cut' && <CutPage
       bridge={bridge}
@@ -491,6 +519,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
       onClose={() => setExporting(null)}
     />}
     <ExchangeDialogs />
+    {aiContext !== null && <AiWindows ctx={aiContext} windows={aiWindows} />}
     <nav ref={tabs} className="studio-pages" role="tablist" aria-label={words.label.studio.pages} onKeyDown={tabKey}>
       {pages.map((each) => {
         const Icon = PAGE_ICONS[each];
@@ -511,8 +540,9 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
     {studioSupported() && <button type="button" className="icon-btn studio-settings-button" aria-label={words.label.studio.settings.title}
       title={words.label.studio.settings.title} onClick={() => openSettings()} data-test="project-settings-open"><Settings size={15} /></button>}
     {settingsOpen !== null && <ProjectSettings key={settingsOpen.asked} bridge={bridge} project={project} initialPanel={settingsOpen.panel}
-      onClose={() => setSettingsOpen(null)} />}
+      session={aiSession} revision={aiRevision} onClose={() => setSettingsOpen(null)} />}
   </section>
+  </AiShellOf.Provider></AiContextOf.Provider>
   </RawStatusContext.Provider></NestedTimelines.Provider>
   </ExchangeProvider>;
 }

@@ -199,7 +199,7 @@ describe('the bridge of the main window', () => {
     const { exposed } = bridgeOf('electron/preload.cjs');
     const engine = exposed.columbina.engine as unknown as Record<string, Call>;
     expect(Object.keys(engine).sort()).toEqual(declared('src/bridge.d.ts', 'EngineBridge').sort());
-    expect(Object.keys(engine)).toHaveLength(36);
+    expect(Object.keys(engine)).toHaveLength(38);
   });
 
   it('offers the calls of the themes that the page is told of, and no other', () => {
@@ -384,6 +384,15 @@ describe('the bridge of the main window', () => {
     expect(handed('openLutFolder', 'C:\luts', more)).toEqual(['columbina:engine-open-lut-folder', { path: 'C:\luts' }]);
     // The AI models: a model or a runtime by its id, and no file, no address and no folder.
     expect(handed('downloadModel', 'birefnet_lite', { url: 'https://example.com/x.onnx', ...more })).toEqual(['columbina:models-download', { model: 'birefnet_lite' }]);
+    // The device whose files are fetched goes over where it is named, and nothing else of the options.
+    expect(handed('downloadModel', 'qwen3_asr_06b', { device: 'gpu', path: 'C:/secret', ...more })).toEqual(['columbina:models-download', { model: 'qwen3_asr_06b', device: 'gpu' }]);
+    // The text files of the AI tools: the kind and the language of a file read; the kind, the name offered and the text of one written;
+    // never a path.
+    expect(handed('chooseTextFile', { language: 'zh-CN', kind: 'script', path: 'C:/secret.txt' }, more))
+      .toEqual(['columbina:engine-choose-text-file', { language: 'zh-CN', kind: 'script' }]);
+    expect(handed('saveTextFile', { language: 'ja', kind: 'subtitles', name: 'Interview.srt', text: '1\n00:00:01,000 --> 00:00:02,000\nHi\n', path: 'C:/secret.srt' }, more))
+      .toEqual(['columbina:engine-save-text-file', { language: 'ja', kind: 'subtitles', name: 'Interview.srt', text: '1\n00:00:01,000 --> 00:00:02,000\nHi\n' }]);
+    expect(handed('saveTextFile')).toEqual(['columbina:engine-save-text-file', { language: undefined, kind: undefined, name: undefined, text: undefined }]);
     expect(handed('cancelModelDownload', 'birefnet_lite', more)).toEqual(['columbina:models-cancel', { model: 'birefnet_lite' }]);
     expect(handed('importModel', 'onnxruntime-directml', { path: 'C:/secret.dll', ...more })).toEqual(['columbina:models-import', { model: 'onnxruntime-directml' }]);
     expect(handed('openModelLicence', 'migan', { path: 'C:/secret.txt' })).toEqual(['columbina:models-licence', { model: 'migan' }]);

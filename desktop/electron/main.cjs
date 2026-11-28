@@ -175,6 +175,9 @@ const WORDS = {
     chooseWatermark: 'Choose a picture for the watermark', replace: 'Replace', cancel: 'Cancel',
     chooseDeliverFolder: 'Choose a folder to render into',
     importModel: 'Choose the files of a model to import', modelFiles: 'Models and libraries',
+    chooseScript: 'Choose the script for IntelliScript', chooseSubtitles: 'Choose subtitles to import', chooseSceneCuts: 'Choose the scene cuts to load',
+    saveTranscript: 'Export the transcription', saveSubtitles: 'Export subtitles', saveSceneCuts: 'Save the scene cuts',
+    textFiles: 'Text files', subtitleFiles: 'Subtitles (SRT, WebVTT)', sceneCutFiles: 'Scene cuts',
     replaceFilms: (there, all) => `${there} of the ${all} files of this export are there already. Replace them?`,
     frameRate: 'Frame rate', needsRate: 'This clip of CinemaDNG does not say its frame rate. At what rate was it shot?' },
   ja: { chooseFolder: 'プロジェクトフォルダーを選択', chooseFiles: '添付するファイルを選択', open: 'Columbina を開く', quit: 'Columbina を終了', hidePet: 'ペットをしまう',
@@ -188,6 +191,9 @@ const WORDS = {
     chooseWatermark: '透かしにする画像を選択', replace: '置き換える', cancel: 'キャンセル',
     chooseDeliverFolder: 'レンダリング先のフォルダーを選択',
     importModel: '読み込むモデルのファイルを選択', modelFiles: 'モデルとライブラリ',
+    chooseScript: 'IntelliScript の台本を選択', chooseSubtitles: '読み込む字幕を選択', chooseSceneCuts: '読み込むシーンカットを選択',
+    saveTranscript: '文字起こしを書き出す', saveSubtitles: '字幕を書き出す', saveSceneCuts: 'シーンカットを保存',
+    textFiles: 'テキストファイル', subtitleFiles: '字幕（SRT、WebVTT）', sceneCutFiles: 'シーンカット',
     replaceFilms: (there, all) => `この書き出しの ${all} 個のファイルのうち ${there} 個がすでにあります。置き換えますか？`,
     frameRate: 'フレームレート', needsRate: 'この CinemaDNG クリップにはフレームレートが記録されていません。何 fps で撮影しましたか？' },
   'zh-CN': { chooseFolder: '选择项目文件夹', chooseFiles: '选择要附上的文件', open: '打开 Columbina', quit: '退出 Columbina', hidePet: '收起桌宠',
@@ -201,6 +207,9 @@ const WORDS = {
     chooseWatermark: '选择用作水印的图片', replace: '替换', cancel: '取消',
     chooseDeliverFolder: '选择渲染到的文件夹',
     importModel: '选择要导入的模型文件', modelFiles: '模型和库',
+    chooseScript: '选择 IntelliScript 的脚本', chooseSubtitles: '选择要导入的字幕', chooseSceneCuts: '选择要载入的场景剪切点',
+    saveTranscript: '导出转录文本', saveSubtitles: '导出字幕', saveSceneCuts: '保存场景剪切点',
+    textFiles: '文本文件', subtitleFiles: '字幕（SRT、WebVTT）', sceneCutFiles: '场景剪切点',
     replaceFilms: (there, all) => `这次导出的 ${all} 个文件里已有 ${there} 个。要替换它们吗？`,
     frameRate: '帧率', needsRate: '这段 CinemaDNG 素材没有记录帧率。它是用多少帧每秒拍的？' },
 };
@@ -230,6 +239,14 @@ const PAGE_METHODS = new Set([
   // again by its id; a model is imported from a file only where the dialog of the system chose it (`ai.import`, the shell's).
   'photo.tool', 'photo.tool.set', 'photo.tool.action', 'photo.select', 'photo.selection.copy', 'photo.empty', 'photo.job',
   'photo.job.cancel', 'photo.analysis', 'photo.layer_thumbnails', 'ai.models', 'ai.configure', 'ai.remove', 'ai.verify',
+  // The AI features of video (spec of the video AI round, §19): its jobs and the cache of AI, transcripts, subtitles, scene cuts,
+  // people, smart bins, beats, the noise that UltraNR is set by, faces and the Dialogue Matcher. They name media, timelines, clips,
+  // tracks, transitions and jobs by their ids, and no file: the text of a script, of subtitles or of cuts is read from a file chosen
+  // in the dialog of the system and written where Save As says, by the shell alone (`engine-choose-text-file`, `-save-text-file`).
+  'video.job', 'video.job.cancel', 'video.jobs', 'video.cache', 'video.cache.clear', 'video.series', 'media.transcript', 'transcript.edit',
+  'transcript.export', 'transcript.import', 'timeline.transcript', 'timeline.text_edit', 'subtitles.import', 'subtitles.export',
+  'scene.probabilities', 'scene.add_to_pool', 'people.list', 'people.face', 'people.assign', 'people.reset', 'smart_bins.members',
+  'media.beats', 'video.nr_analyze', 'face.detect', 'sound.dialogue_profile', 'sound.match_dialogue',
   // The LUTs of the folders that a node's LUT is looked for in (names only, nothing outside them),
   // and Display HDR On Viewers If Available, which the page sends again at each connect.
   'luts.list', 'view.display', 'view.viewport',
@@ -308,6 +325,24 @@ const PAGE_METHODS = new Set([
 const LUT_SIZES = [17, 33, 65];
 /** The endings of the pictures that the engine makes stills of (PNG, TIFF, OpenEXR; not JPEG, which is Y'CbCr). */
 const STILL_ENDINGS = ['png', 'tif', 'tiff', 'exr'];
+/** The most bytes of a text file that the AI tools read, and of a text that they write (spec of the video AI round, §17.1): 16 MiB. */
+const TEXT_FILE_MOST = 16 * 1024 * 1024;
+/**
+ * The text files that the windows of the AI tools read, by their kind (spec of the video AI round, §17.1): the script of
+ * IntelliScript, subtitles of SRT or WebVTT to import, and the cuts of the Scene Detect window; each with the title of its dialog
+ * and the name of its files in `WORDS`, and its endings, the first offered first.
+ */
+const TEXT_OPENED = {
+  script: { title: 'chooseScript', files: 'textFiles', endings: ['txt'] },
+  subtitles: { title: 'chooseSubtitles', files: 'subtitleFiles', endings: ['srt', 'vtt'] },
+  scene_cuts: { title: 'chooseSceneCuts', files: 'sceneCutFiles', endings: ['json'] },
+};
+/** And those that they write where Save As says: a transcription as text, subtitles, and the cuts of the Scene Detect window. */
+const TEXT_SAVED = {
+  transcript: { title: 'saveTranscript', files: 'textFiles', endings: ['txt'] },
+  subtitles: { title: 'saveSubtitles', files: 'subtitleFiles', endings: ['srt', 'vtt'] },
+  scene_cuts: { title: 'saveSceneCuts', files: 'sceneCutFiles', endings: ['json'] },
+};
 /** The endings of the files that the engine reads as media, offered first in the dialog. */
 const MEDIA_ENDINGS = [
   'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'ts', 'm2ts', 'mts', 'mpg', 'mpeg', 'vob',
@@ -1904,6 +1939,77 @@ function fileNameOf(name) {
   // A name that Windows keeps for a device is no name of a file.
   return !cleaned ? 'export' : /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(cleaned) ? `_${cleaned}` : cleaned;
 }
+/** The text files of the AI tools of a kind that the page names, among those of `kinds` (`TEXT_OPENED`, `TEXT_SAVED`). */
+function textKindOf(kind, kinds) {
+  if (typeof kind !== 'string' || !Object.hasOwn(kinds, kind)) throw new Error('Name a kind of text file of the AI tools.');
+  return kinds[kind];
+}
+/**
+ * The name that Save As offers for a text file of the AI tools: the name that the page gave, made a name of a file, with its own
+ * ending where that is one of `endings` and else with the first of them; and the endings, that one first.
+ */
+function textFileName(name, endings) {
+  const cleaned = fileNameOf(name);
+  const own = path.extname(cleaned).slice(1).toLowerCase();
+  const ending = endings.includes(own) ? own : endings[0];
+  return { file: ending === own ? cleaned : `${cleaned}.${ending}`, endings: preferredFirst(endings, ending) };
+}
+/** Bytes of UTF-16 in big-endian order, turned pair by pair into little-endian order. */
+function turnedPairs(bytes) {
+  const turned = new Uint8Array(bytes.length);
+  for (let at = 0; at + 1 < bytes.length; at += 2) {
+    turned[at] = bytes[at + 1];
+    turned[at + 1] = bytes[at];
+  }
+  return turned;
+}
+/** How many replacement characters (U+FFFD) bytes of UTF-8 hold as such: EF BF BD. */
+function encodedReplacements(bytes) {
+  let count = 0;
+  for (let at = 0; at + 2 < bytes.length; at += 1) {
+    if (bytes[at] === 0xef && bytes[at + 1] === 0xbf && bytes[at + 2] === 0xbd) count += 1;
+  }
+  return count;
+}
+/**
+ * The text that the bytes of a text file of the AI tools hold: UTF-16 where they begin with its byte order mark (little or big
+ * endian), else UTF-8 without its mark. Null where they are not text of what they are read as: UTF-16 of an odd count of bytes,
+ * or bytes that are no UTF-8 (the decoder puts a replacement character in for each, which the file did not hold itself).
+ */
+function textOfBytes(bytes) {
+  const marked = (...mark) => bytes.length >= mark.length && mark.every((byte, at) => bytes[at] === byte);
+  if (marked(0xff, 0xfe) || marked(0xfe, 0xff)) {
+    const body = bytes.subarray(2);
+    if (body.length % 2 !== 0) return null;
+    return new StringDecoder('utf16le').end(marked(0xff, 0xfe) ? body : turnedPairs(body));
+  }
+  const body = marked(0xef, 0xbb, 0xbf) ? bytes.subarray(3) : bytes;
+  const text = new StringDecoder('utf8').end(body);
+  return text.split(String.fromCharCode(0xfffd)).length - 1 === encodedReplacements(body) ? text : null;
+}
+/** An error with a reason of the shell's, which `answered` hands to the page with its data. */
+const refusedText = (message, reason) => Object.assign(new Error(message), { data: { reason } });
+/**
+ * Read a text file of the AI tools that the dialog of the system chose: a file of at most `TEXT_FILE_MOST` bytes, of UTF-8 or of
+ * UTF-16 with its mark. Refused as `not_file`, `too_large` or `not_text` where it is not.
+ */
+async function readTextFile(file) {
+  let handle;
+  try {
+    handle = await open(file, 'r');
+    const details = await handle.stat();
+    if (!details.isFile()) throw refusedText('What was chosen is not a file.', 'not_file');
+    if (details.size > TEXT_FILE_MOST) throw refusedText('The file is larger than 16 MiB.', 'too_large');
+    const bytes = await handle.readFile();
+    // A file that grew after it was measured is held to the same bound.
+    if (bytes.length > TEXT_FILE_MOST) throw refusedText('The file is larger than 16 MiB.', 'too_large');
+    const text = textOfBytes(bytes);
+    if (text === null) throw refusedText('The file is not text of UTF-8 or of UTF-16.', 'not_text');
+    return text;
+  } finally {
+    await handle?.close();
+  }
+}
 /**
  * The names of the SRT files that an export of `timeline` to a film named `stem` writes for the
  * subtitle tracks `chosen`, as the engine names them (`srt.rs`): in the order of the tracks, one is
@@ -2188,6 +2294,10 @@ function transactionOfThePage(params) {
     }
     if (op.op === 'set_proxy' && op.proxy !== null && op.proxy !== undefined) {
       throw new Error('The page sets no proxy: the engine makes them. It may only take one away.');
+    }
+    // Nor the file that Super Scale made of media, which names a file (spec of the video AI round, §4.2): the engine makes it too.
+    if (op.op === 'set_media_ai' && op.scaled !== null && op.scaled !== undefined) {
+      throw new Error('The page sets no file of Super Scale: the engine makes them. It may only take one away.');
     }
   }
 }
@@ -3869,6 +3979,46 @@ function installHandlers() {
     checkSender(event);
     await inStudioTurn(closeStudio);
   });
+  // --- The text files of the AI tools (spec of the video AI round, §17.1): the script of IntelliScript, subtitles to import and the
+  // cuts of the Scene Detect window are read where the dialog of the system chose them, and a transcription, subtitles and cuts are
+  // written where Save As says. The page is told the name and the text of a file that it read, never where it lies; the engine is
+  // given the text alone.
+  ipcMain.handle('columbina:engine-choose-text-file', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const kind = textKindOf(asked?.kind, TEXT_OPENED);
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const words = WORDS[spoken(asked?.language)];
+    const result = await dialog.showOpenDialog(window, {
+      title: words[kind.title], defaultPath: path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..')), properties: ['openFile'],
+      filters: [{ name: words[kind.files], extensions: kind.endings }, { name: words.allFiles, extensions: ['*'] }],
+    });
+    const chosen = result.canceled ? undefined : result.filePaths.find((one) => typeof one === 'string' && path.isAbsolute(one));
+    if (chosen === undefined) return { ok: true, result: null };
+    return answered(readTextFile(chosen).then((text) => ({ name: path.basename(chosen), text })));
+  });
+  ipcMain.handle('columbina:engine-save-text-file', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const kind = textKindOf(asked?.kind, TEXT_SAVED);
+    const text = asked?.text;
+    if (typeof text !== 'string') throw new Error('Give the text to write.');
+    if (text.length > TEXT_FILE_MOST) throw new Error('The text is larger than 16 MiB.');
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const words = WORDS[spoken(asked?.language)];
+    const named = textFileName(asked?.name, kind.endings);
+    const chosen = await dialog.showSaveDialog(window, {
+      title: words[kind.title], defaultPath: path.join(path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..')), named.file),
+      filters: [{ name: words[kind.files], extensions: named.endings }],
+      // Windows and macOS ask before a file is replaced; Linux only where it is told to.
+      properties: ['showOverwriteConfirmation'],
+    });
+    if (chosen.canceled) return { ok: true, result: null };
+    if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
+    return answered(writeFile(chosen.filePath, text, 'utf8').then(() => ({ path: chosen.filePath })));
+  });
   // --- The AI models (spec of the photo tiers, §12.7). The page names a model or a runtime by its id, and no file, no address and no
   // folder: the engine says what an entry is and where its files go (`ai.models`), and the shell fetches them from the hosts that may
   // be fetched into the folder of AI alone (`models.cjs`), takes in a file only where the dialog of the system chose it (`ai.import`),
@@ -3878,6 +4028,9 @@ function installHandlers() {
     checkSender(event);
     refuseStudioElsewhere();
     const model = aiModels.modelOf(asked);
+    // The files of the device named, with those of none (spec of the video AI round, §8.5); all of them where none is named.
+    const device = asked?.device;
+    if (device !== undefined && device !== 'cpu' && device !== 'gpu') throw new Error('A model is downloaded for the processor (cpu) or the graphics card (gpu).');
     const open = studio;
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
     return answered(aiModels.downloadModel(model, {
@@ -3886,6 +4039,7 @@ function installHandlers() {
       // Checked by the engine that is open once the files are in place, which may be another than the one that listed them.
       verify: () => (studio?.session.alive ? studio.session.call('ai.verify', { model }) : Promise.resolve(null)),
       tell: (what) => tellStudio(studio?.number ?? null, { kind: 'model-download', model, ...what }),
+      ...(device === undefined ? {} : { device }),
     }));
   });
   ipcMain.handle('columbina:models-cancel', (event, asked) => {

@@ -203,10 +203,11 @@ describe('the Color page', () => {
     expect(screen.getByRole('region', { name: 'Node editor' })).toBeDefined();
     expect(screen.getByRole('listbox', { name: 'Thumbnail timeline' })).toBeDefined();
     expect(screen.getByRole('region', { name: 'Mini-timeline' })).toBeDefined();
-    // The palettes in DaVinci Resolve's order: the left, the center, and at the right the keyframes or the scopes.
-    expect(tabsOf('left')).toEqual(['Camera Raw', 'Primaries']);
-    expect(tabsOf('center')).toEqual(['Curves', 'Qualifier', 'Window', 'Tracker', 'Blur', 'Key']);
-    expect(tabsOf('right')).toEqual(['Keyframes', 'Scopes']);
+    // The palettes in DaVinci Resolve's order: the left, the center, and at the right the keyframes, the scopes or the effects of nodes,
+    // with the palettes of the AI features of video among them (spec of the video AI round, §17.1).
+    expect(tabsOf('left')).toEqual(['Camera Raw', 'Primaries', 'Motion Effects']);
+    expect(tabsOf('center')).toEqual(['Curves', 'Qualifier', 'Window', 'Magic Mask', 'Tracker', 'Blur', 'Key']);
+    expect(tabsOf('right')).toEqual(['Keyframes', 'Scopes', 'Effects']);
     // Primaries and Curves have their controls (T17), and the right panel the docked scope (T19).
     const [primariesPanel, curvesPanel, rightPanel] = screen.getAllByRole('tabpanel');
     expect(primariesPanel.querySelector('[data-test="primaries"]')).not.toBeNull();
@@ -233,7 +234,7 @@ describe('the Color page', () => {
     width = MERGE_PALETTES_PX - 1;
     await mount();
     expect(document.querySelector('[data-test="palettes-left"]')).toBeNull();
-    expect(tabsOf('center')).toEqual(['Camera Raw', 'Primaries', 'Curves', 'Qualifier', 'Window', 'Tracker', 'Blur', 'Key']);
+    expect(tabsOf('center')).toEqual(['Camera Raw', 'Primaries', 'Motion Effects', 'Curves', 'Qualifier', 'Window', 'Magic Mask', 'Tracker', 'Blur', 'Key']);
     fireEvent.click(screen.getByRole('tab', { name: 'Qualifier' }));
     expect(screen.getByRole('tab', { name: 'Qualifier' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('tab', { name: 'Primaries' }).getAttribute('aria-selected')).toBe('false');
@@ -505,9 +506,9 @@ describe('the Color page', () => {
     await mount({ words: zhCN });
     expect(within(screen.getByRole('toolbar', { name: '界面工具栏' })).getAllByRole('button').map(each => each.textContent))
       .toEqual(['画廊', 'LUT 浏览器', '媒体池', '片段', '时间线', '节点']);
-    expect(tabsOf('left')).toEqual(['相机 RAW', '一级校色']);
-    expect(tabsOf('center')).toEqual(['曲线', '限定器', '窗口', '跟踪器', '模糊', '键']);
-    expect(tabsOf('right')).toEqual(['关键帧', '示波器']);
+    expect(tabsOf('left')).toEqual(['相机 RAW', '一级校色', '运动特效']);
+    expect(tabsOf('center')).toEqual(['曲线', '限定器', '窗口', '魔法遮罩', '跟踪器', '模糊', '键']);
+    expect(tabsOf('right')).toEqual(['关键帧', '示波器', '效果']);
   });
 
   it('edits the current node from the palettes, in the grade shown, and marks the palette adjusted', async () => {

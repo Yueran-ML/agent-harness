@@ -29,8 +29,9 @@ import { likeABrowser } from './mounted';
 /** Frames that the page asks to be measured at, run when the test says a frame is drawn. */
 let frames: Map<number, FrameRequestCallback>;
 let nextFrame = 0;
-/** What the studio asks of the engine of itself, not for what a test does. */
-const QUIET = new Set(['project.get', 'transport.state', 'view.display', 'raw.configure', 'app.presence', 'background.pause', 'cache.budget', 'cache.status', 'cache.bands']);
+/** What the studio asks of the engine of itself, not for what a test does (the video jobs of the project among them, as it opens). */
+const QUIET = new Set(['project.get', 'transport.state', 'view.display', 'raw.configure', 'app.presence', 'background.pause', 'cache.budget', 'cache.status', 'cache.bands',
+  'video.jobs']);
 
 const drawFrame = () => act(() => {
   const now = [...frames.values()];
@@ -110,7 +111,7 @@ function engineWith(project: Project, given: { state?: TransportState | null; op
      */
     asked: () => bridge.call.mock.calls
       // What the studio tells or asks of the engine of itself as a project opens and while the user is there (the switch of the
-      // sidecars, the user's presence, the room of the caches, the bands of the render cache) is not what a test asks for.
+      // sidecars, the user's presence, the room of the caches, the bands of the render cache, the video jobs) is not what a test asks for.
       .filter(([method]) => !QUIET.has(method))
       .map(([method, params]) => (params === undefined ? [method] : [method, params])),
     setRevision(next: number) { revision = next; },

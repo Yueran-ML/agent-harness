@@ -21,6 +21,12 @@ import { useFairlightText } from '../fairlight/words';
 import { useMarkerText } from '../timeline/markerWords';
 import { ownName } from '../timeline/RenameClip';
 import { ClipMulticam } from './ClipMulticam';
+import { useAiContext, type AiClipProps } from '../ai/context';
+import { SmartReframe } from './ai/SmartReframe';
+import { MotionSection } from './ai/MotionSection';
+import { SuperScaleSection } from './ai/SuperScaleSection';
+import { ClipSoundAi } from './ai/ClipSoundAi';
+import { MusicEditorSection } from './ai/MusicEditorSection';
 
 type Tab = 'source' | 'video' | 'audio' | 'file' | 'effects';
 
@@ -124,13 +130,29 @@ export function Inspector({ bridge, session, revision, timeline, media, clips: i
     return ops.length > 0 ? ops : null;
   });
   const tabName: Record<Tab, string> = { source: titles.length > 0 ? labels.title : labels.generator, video: labels.video, audio: labels.audio, file: t('File'), effects:t('Effects') };
+  // The sections of the AI features of one clip chosen (spec of the video AI round, §17.1): Motion Estimation, Super Scale and Smart
+  // Reframe in the Video tab after Retime and Scaling, the sound by models and the Music Editor of a clip of music in the Audio tab.
+  // Each change of theirs is one transaction of the inspector, and what is refused is said at its top. None without an AI context.
+  const ai = useAiContext();
+  const aiClip = (clip: Clip | undefined): AiClipProps | null => (ai === null || !timeline || clip === undefined ? null : {
+    bridge: ai.bridge, session, revision, project: ai.project, timeline, clip,
+    onApply: ops => commit(() => ops), onProblem: said => setRefusal({ reason: null, text: said, longest: null }),
+  });
+  const oneVideo = chosen.video.length === 1 ? aiClip(chosen.video[0]) : null;
+  const oneAudio = chosen.audio.length === 1 ? aiClip(chosen.audio[0]) : null;
+  /** Whether a clip of sound is of music: its media's sound is, or its track's Track Category is. */
+  const ofMusic = (clip: Clip) => {
+    const of = clip.source.kind === 'media' ? (clip.source as { media: string }).media : null;
+    return media.find(item => item.id === of)?.ai?.sound?.category === 'music'
+      || (timeline !== null && clipLocations(timeline).get(clip.id)?.track.category === 'music');
+  };
 
   let body;
   if (!timeline) body = <p className="caption">{words.hint.studio.timeline.empty}</p>;
   else if (cue) {
     body = <>
       <p className="inspector-what">{labels.subtitle}</p>
-      <CuePanel key={cue.id} cue={cue} commit={commit} />
+      <CuePanel key={cue.id} cue={cue} commit={commit} timeline={timeline} />
     </>;
   } else if (found) {
     body = <>
@@ -164,8 +186,17 @@ export function Inspector({ bridge, session, revision, timeline, media, clips: i
         {shown === 'source' && colors.length > 0 && <ClipColor clips={colors} commit={commit} />}
         {shown === 'video' && <ClipVideo clips={chosen.video} timeline={timeline} commit={commit} media={media} frame={frame} onSeek={onSeek} onCurves={onCurves}
           engine={{ bridge, session, revision }} />}
+        {shown === 'video' && oneVideo !== null && <>
+          <MotionSection {...oneVideo} />
+          <SuperScaleSection {...oneVideo} />
+          <SmartReframe {...oneVideo} />
+        </>}
         {shown === 'audio' && <ClipAudio key={JSON.stringify([session, timeline.id, chosen.audio.map(clip => clip.id)])} clips={chosen.audio} timeline={timeline} commit={commit}
           bridge={bridge} session={session} revision={revision} media={media} frame={frame} onSeek={onSeek} onFailure={error => setRefusal(refusalOf(error, words.hint.studio))} />}
+        {shown === 'audio' && oneAudio !== null && <>
+          <ClipSoundAi {...oneAudio} />
+          {ofMusic(oneAudio.clip) && <MusicEditorSection {...oneAudio} />}
+        </>}
       </FieldsLocked.Provider>
     </>;
   } else {

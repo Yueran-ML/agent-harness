@@ -17,6 +17,9 @@ import type { MeterSource } from './audioReadings';
 import { nextClipEdge, nextFade, smartZoom, JUMP_TARGETS } from './navigation';
 import type { JumpTarget } from './viewState';
 import { FAIRLIGHT_TRACK_HEIGHT, HeaderDetail, headerMenuItems, useTrackChoice } from './trackHeaders';
+import { useWords } from '../../app/locale';
+import { useAiContext } from '../ai/context';
+import { trackAiItems } from '../ai/menus';
 type LaneGeometry = { scale: number; from: number; to: number; height: number; snapping: boolean };
 export function FairlightTimeline({ view, update, meters, onTracksSelect, ...props }: ComponentProps<typeof Timeline> & {
   view: FairlightView; update: FairlightViewUpdate;
@@ -27,6 +30,8 @@ export function FairlightTimeline({ view, update, meters, onTracksSelect, ...pro
 }) {
   const t = useFairlightText(), groups = useTrackGroups();
   const failure = useFailureText();
+  // The Track Category of a track of sound, in its header's menu beside the page's items (spec of the video AI round, §17.1).
+  const ai = useAiContext(), aiLabels = useWords().label.studio.videoAi;
   const updateViewport = useCallback((change: SetStateAction<TimelineViewport>) => update(old => ({
     timelineViewport: typeof change === 'function' ? change(old.timelineViewport) : change,
   })), [update]);
@@ -217,6 +222,7 @@ export function FairlightTimeline({ view, update, meters, onTracksSelect, ...pro
       ...(props.timeline ? headerMenuItems({ id, timeline: props.timeline, selected: props.selectedTracks ?? [], view, update, onEdit: edit, t }) : []),
       ...(groups && props.timeline?.tracks.some(track => track.id === id && track.kind === 'audio')
         ? [{ id: 'create-group', label: t('Create Group'), run: () => groups.open(undefined, groups.selected.includes(id) ? [...groups.selected] : [id]) }] : []),
+      ...(ai !== null && props.timeline ? trackAiItems(ai, props.timeline.id, id, aiLabels) : []),
     ]} viewport={{ value: view.timelineViewport, update: updateViewport }} scrolling={view.scrolling}
       headerDetail={headerDetail} renameOnClick lockedHeights={lockedHeights} groupResize
       automationRange={activeRange&&activeRange.on&&props.timeline?{from:activeRange.start.ticks/activeRange.start.scale*props.timeline.rate.num/props.timeline.rate.den,to:activeRange.end.ticks/activeRange.end.scale*props.timeline.rate.num/props.timeline.rate.den}:null}

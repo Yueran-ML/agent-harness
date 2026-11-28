@@ -4,6 +4,8 @@ import type { Alignment, ClipTrack, CrossfadeLevel, Timeline, Transition, Transi
 import type { Change, Edit } from '../timeline/commands';
 import { ChoiceField, FieldsLocked, NumberField } from './fields';
 import { useFairlightText } from '../fairlight/words';
+import { useAiContext } from '../ai/context';
+import { SmoothCutSection } from './ai/SmoothCutSection';
 import type { Commit } from './useCommit';
 
 /** The kinds of transition that a track takes: three of picture, one of sound. */
@@ -21,6 +23,8 @@ export function TransitionPanel({ transition, track, timeline, commit }: {
   const t = useFairlightText();
   const labels = words.label.studio.inspector;
   const names = words.label.studio.timeline;
+  // The section of a Smooth Cut (spec of the video AI round, §17.1), whose changes are transactions of the inspector.
+  const ai = useAiContext();
   // A refusal can outlive a track lock. Recheck the accepted timeline when a queued edit or
   // the saved Use Longest callback builds its transaction, not only when a field was changed.
   const build = (change: Edit) => (current: Timeline): Change[] => current.id === timeline.id && current.tracks.some(each =>
@@ -48,6 +52,8 @@ export function TransitionPanel({ transition, track, timeline, commit }: {
         options={([-3, 0, 3] as const).map(level => ({ value: String(level), label: `${level > 0 ? '+' : ''}${level} dB` }))}
         onCommit={level => set({ fade_out_level_db: Number(level) as CrossfadeLevel })} />
     </>}
+    {transition.kind === 'smooth_cut' && ai !== null && <SmoothCutSection bridge={ai.bridge} session={ai.session} revision={ai.revision} timeline={timeline}
+      transition={transition} onApply={ops => commit(() => ops)} onProblem={ai.onProblem} />}
     <div className="inspector-actions">
       <button type="button" className="btn btn-quiet" data-test="remove-transition" disabled={track.locked}
         onClick={() => void commit(build({ edit: 'remove_transition', timeline: timeline.id, id: transition.id }))}>

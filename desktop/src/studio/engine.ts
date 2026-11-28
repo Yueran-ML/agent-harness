@@ -3225,6 +3225,35 @@ export interface PageMethods {
   'ai.configure': import('./photoEngine').AiConfigured;
   'ai.remove': import('./photoEngine').AiModelStood;
   'ai.verify': import('./photoEngine').AiModelStood;
+  // The AI features of video (PROTOCOL.md, "Video AI"): its jobs and the cache of AI, transcripts, subtitles, scene cuts, people,
+  // smart bins, beats, the noise that UltraNR is set by, faces and the Dialogue Matcher. Media, timelines, clips, tracks and jobs by
+  // their ids, and no file: the text of a file is read and written by the shell (`chooseTextFile`, `saveTextFile`).
+  'video.job': import('./videoAiEngine').VideoJobAsked;
+  'video.job.cancel': Record<string, never>;
+  'video.jobs': import('./videoAiEngine').VideoJobsListed;
+  'video.cache': import('./videoAiEngine').VideoCacheState;
+  'video.cache.clear': import('./videoAiEngine').VideoCacheCleared;
+  'video.series': import('./videoAiEngine').VideoSeries;
+  'media.transcript': import('./videoAiEngine').MediaTranscript;
+  'transcript.edit': import('./videoAiEngine').TranscriptWritten;
+  'transcript.export': import('./videoAiEngine').TextWritten;
+  'transcript.import': import('./videoAiEngine').TranscriptWritten;
+  'timeline.transcript': import('./videoAiEngine').TimelineTranscript;
+  'timeline.text_edit': import('./videoAiEngine').TimelineTextEdited;
+  'subtitles.import': import('./videoAiEngine').SubtitlesImported;
+  'subtitles.export': import('./videoAiEngine').TextWritten;
+  'scene.probabilities': import('./videoAiEngine').SceneProbabilities;
+  'scene.add_to_pool': import('./videoAiEngine').SceneAdded;
+  'people.list': import('./videoAiEngine').PeopleListed;
+  'people.face': import('./videoAiEngine').PeopleFace;
+  'people.assign': import('./videoAiEngine').PeopleAssigned;
+  'people.reset': { revision: number };
+  'smart_bins.members': import('./videoAiEngine').SmartBinsMembers;
+  'media.beats': import('./videoAiEngine').MediaBeats;
+  'video.nr_analyze': import('./videoAiEngine').NrAnalyzed;
+  'face.detect': import('./videoAiEngine').FacesDetected;
+  'sound.dialogue_profile': import('./videoAiEngine').DialogueProfiled;
+  'sound.match_dialogue': import('./videoAiEngine').DialogueMatched;
 }
 export type PageMethod = keyof PageMethods;
 
@@ -3273,6 +3302,9 @@ export interface EngineNotifications {
   'photo.job.finished': import('./photoEngine').PhotoJobFinished;
   /** What is installed of the runtime of inference and of the AI models changed: ask `ai.models` again. */
   'ai.changed': import('./photoEngine').AiChanged;
+  /** How far a video job of the project has come, whoever asked it (told to every connection), and how it ended. */
+  'video.job.progress': import('./videoAiEngine').VideoJobProgress;
+  'video.job.finished': import('./videoAiEngine').VideoJobFinished;
 }
 export type EngineNotification = keyof EngineNotifications;
 

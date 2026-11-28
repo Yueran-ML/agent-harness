@@ -37,6 +37,7 @@ import {
   setPatternValue, setTracker, TRACKER_PLACE, type PatternField,
 } from './tracker';
 import { isBeingTracked, type FusionTracking } from './useFusionTracking';
+import { AiNodeInspector } from './ai/AiNodeInspector';
 
 /** How a setting is written and dragged: its decimals, how much a pixel of dragging changes it, its unit, and the range of its slider, where it has one. */
 interface Shape { digits: number; scrub: number; unit?: string; slider?: { min: number; max: number; step: number } }
@@ -883,6 +884,10 @@ export function FusionInspector({ bridge, session, revision, timeline, clip, med
     body = planarBody(node.params);
   } else if (node.kind === 'text_plus') {
     body = textBody(node.params);
+  } else if (node.kind === 'magic_mask' || node.kind === 'depth_map' || node.kind === 'relight' || node.kind === 'object_removal') {
+    // The nodes whose planes models make have their own settings (spec of the video AI round, §17.1), given what the others are.
+    body = <AiNodeInspector bridge={bridge} session={session} revision={revision} timeline={timeline} clip={clip} media={media} node={node} frame={frame}
+      onSeek={onSeek} locked={locked} commit={commit} />;
   } else {
     body = <p className="caption" data-test="fusion-no-settings">{said.noSettings}</p>;
   }

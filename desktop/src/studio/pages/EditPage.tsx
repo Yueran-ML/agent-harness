@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Bookmark, PanelLeft, Plus, SlidersHorizontal, Sparkles, Upload } from 'lucide-react';
+import { Bookmark, Brain, PanelLeft, Plus, SlidersHorizontal, Sparkles, Upload } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
@@ -35,6 +35,9 @@ import { MulticamClipActions } from '../timeline/multicamClip';
 import { useMulticamActions } from '../timeline/useMulticamActions';
 import { MulticamControls, MulticamModeButton } from '../multicam/MulticamControls';
 import { useMulticamViewer } from '../multicam/useMulticamViewer';
+import { useAiContext } from '../ai/context';
+import { multicamAiItems, timelineAiItems, trackAiItems } from '../ai/menus';
+import '../ai/ai.css';
 
 /**
  * How wide the Edit page has to be for the two monitors side by side. Narrower (a small window, or
@@ -149,6 +152,14 @@ export function EditPage({
   const attributes = useClipAttributes({ bridge, session, revision, timeline: selected, selection: chosenClips });
   const channelSources = useChannelSourceMenu({ bridge, session, revision, timeline: selected, media });
   useEffect(() => { setAudioContext(null); setChosenClips([]); setSpeedClips(null); }, [session, selected?.id]);
+  // Timeline > AI Tools (spec of the video AI round, §17.5), on the timeline shown and the clips chosen on it, and the Track Category
+  // of the header of a track of sound; neither where the studio has no AI context.
+  const ai = useAiContext();
+  const aiLabels = labels.videoAi;
+  const [aiMenu, setAiMenu] = useState<{ x: number; y: number } | null>(null);
+  const selectedId = selected?.id ?? null;
+  const trackItems = useCallback((track: string) => (ai === null || selectedId === null ? [] : trackAiItems(ai, selectedId, track, aiLabels)),
+    [ai, selectedId, aiLabels]);
   const [chosenCue, setChosenCue] = useState<string | null>(null);
   // A subtitle added or double-clicked is to be written in: the inspector opens on it, as DaVinci Resolve's does.
   const onCue = useCallback((cue: string | null, open: boolean) => { setChosenCue(cue); if (cue !== null && open) setInspectorOpen(true); }, []);
@@ -280,6 +291,11 @@ export function EditPage({
         <Plus size={14} aria-hidden="true" />{labels.editPage.newTimeline}
       </button>
       <ExchangeButton />
+      {ai !== null && <button type="button" className="btn btn-quiet ai-menu-button" aria-haspopup="menu" aria-expanded={aiMenu !== null}
+        disabled={selected === null} onClick={(event) => {
+          const box = event.currentTarget.getBoundingClientRect();
+          setAiMenu(open => (open ? null : { x: box.left, y: box.bottom }));
+        }} data-test="timeline-ai-tools"><Brain size={14} aria-hidden="true" />{aiLabels['AI Tools']}</button>}
       <span className="edit-bar-gap" />
       {normalize.menu}
       <button type="button" className="btn btn-quiet" aria-pressed={mixerOpen} onClick={() => setMixerOpen(open => !open)}>{audioText('Mixer')}</button>
@@ -329,6 +345,7 @@ export function EditPage({
         onCurves={toggleCurves}
         keyTracks={keyTracks}
         retimeControls={retimeControls}
+        trackMenuItems={ai === null ? undefined : trackItems}
       /></MulticamClipActions.Provider>
       {mixerOpen && selected && <EditMixer key={`${session}/${selected.id}`} bridge={bridge} session={session} revision={revision} timeline={selected}
         frame={timelineState === null ? 0 : timelineMonitor.frame ?? 0} selected={stripSelection} onSelect={setStripSelection} />}
@@ -341,8 +358,11 @@ export function EditPage({
     {audioContext && <CoveringMenu menu={{ ...audioContext, label: audioText('Audio clip'), items: [
       ...(audioContext.sourcesOnly ? [] : [...(timeline.current?.clipboardItems(audioContext.clip) ?? []), ...attributes.items(audioContext.clip), normalize.item(audioContext.clip)]),
       ...(audioContext.sourcesOnly ? [] : timeline.current?.multicamItems?.(audioContext.clip) ?? []),
+      ...(audioContext.sourcesOnly || ai === null || selected === null ? [] : multicamAiItems(ai, selected.id, audioContext.clip, aiLabels)),
       ...channelSources.items(audioContext),
     ] }} onClose={() => setAudioContext(null)} />}
+    {aiMenu !== null && ai !== null && selected !== null && <CoveringMenu menu={{ ...aiMenu, label: aiLabels['AI Tools'],
+      items: timelineAiItems(ai, selected.id, chosenClips, aiLabels, timeline.current?.marks() ?? null) }} onClose={() => setAiMenu(null)} />}
     {channelSources.problem && <div role="alert">{channelSources.problem}<button type="button" onClick={channelSources.clear}>{audioText('Close')}</button></div>}
     {motionPath.menu}
     {normalize.dialog}

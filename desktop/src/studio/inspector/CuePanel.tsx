@@ -1,6 +1,8 @@
 import { Trash2 } from 'lucide-react';
 import { useWords } from '../../app/locale';
-import type { Cue, Timeline } from '../engine';
+import type { Cue, SubtitleTrack, Timeline } from '../engine';
+import { useAiContext } from '../ai/context';
+import { CaptionStyleSection } from './ai/CaptionStyleSection';
 import { LONGEST_TEXT } from './ClipTitle';
 import { NumberField, TextField } from './fields';
 import type { Build, Commit } from './useCommit';
@@ -17,14 +19,25 @@ export function cueOf(timeline: Timeline, id: string): Cue | null {
   return null;
 }
 
+/** The subtitle track that holds the subtitle `id`. */
+function trackOfCue(timeline: Timeline, id: string): SubtitleTrack | null {
+  for (const track of timeline.tracks) if (track.kind === 'subtitle' && track.cues.some(cue => cue.id === id)) return track;
+  return null;
+}
+
 /**
  * A subtitle, as DaVinci Resolve's Caption inspector: its text (Enter sets it, Shift+Enter starts a
  * new line), where it starts and how long it lasts, in frames of the timeline. Each change is one
  * transaction of `set_cue`, worked out from the subtitle as it is when sent; one that would run into
  * another subtitle is refused by the engine, and the inspector says so.
+ *
+ * Beneath it, the part of its track: the Style of the captions of the track (spec of the video AI round, §17.1), where the inspector
+ * gives the timeline and the studio has an AI context; its changes are transactions of the inspector too.
  */
-export function CuePanel({ cue, commit }: { cue: Cue; commit: Commit }) {
+export function CuePanel({ cue, commit, timeline }: { cue: Cue; commit: Commit; timeline?: Timeline | null }) {
   const labels = useWords().label.studio.inspector;
+  const ai = useAiContext();
+  const track = timeline ? trackOfCue(timeline, cue.id) : null;
   const set = (change: Partial<Pick<Cue, 'start' | 'length' | 'text'>>) => {
     const build: Build = timeline => {
       const now = cueOf(timeline, cue.id);
@@ -47,5 +60,7 @@ export function CuePanel({ cue, commit }: { cue: Cue; commit: Commit }) {
         <Trash2 size={14} aria-hidden="true" />{labels.removeCue}
       </button>
     </div>
+    {ai !== null && timeline && track !== null && <CaptionStyleSection bridge={ai.bridge} session={ai.session} revision={ai.revision} timeline={timeline}
+      track={track} onApply={ops => commit(() => ops)} onProblem={ai.onProblem} />}
   </div>;
 }

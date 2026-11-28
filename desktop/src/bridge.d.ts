@@ -445,16 +445,31 @@ export interface EngineBridge {
    * folder only where it is one of them and is there; false where it is not.
    */
   openLutFolder(folder: string): Promise<boolean>;
+  // --- The text files of the AI tools (spec of the video AI round, §17.1). ---
+  /**
+   * Let the user choose a text file in the dialog of the system, titled in the language named, of a kind: the script of
+   * IntelliScript (`.txt`), subtitles to import (`.srt`, `.vtt`), or the cuts of the Scene Detect window (`.json`). The shell reads
+   * it: UTF-8, or UTF-16 with its byte order mark, at most 16 MiB (refused as `too_large`, or `not_text`). The page is given its name
+   * and its text, never where it lies. The result is null where nothing was chosen.
+   */
+  chooseTextFile?(asked: { language: string; kind: 'script' | 'subtitles' | 'scene_cuts' }): Promise<EngineAnswer<{ name: string; text: string } | null>>;
+  /**
+   * Save As: let the user choose a place for a text file of a kind, `name` offered (with its ending, where it is one of the kind's),
+   * and have the shell write `text` there as UTF-8: a transcription (`.txt`), subtitles (`.srt`, `.vtt`), or the cuts of the Scene
+   * Detect window (`.json`). Save As asks before a file is replaced. The result is where it was written; null where nothing was chosen.
+   */
+  saveTextFile?(asked: { language: string; kind: 'transcript' | 'subtitles' | 'scene_cuts'; name: string; text: string }): Promise<EngineAnswer<{ path: string } | null>>;
   // --- The AI models (spec of the photo tiers, §12.7). ---
   /**
    * Download every file of a model or a runtime, named by its id, that is not in place, its licence files among them: from the
    * hosts that the registry names, into the folder of AI on this computer, each checked by its size and SHA-256 as it comes, and the
-   * entry then checked again by the engine (`ai.verify`). How far it has come and how it ended is told among the events of the
-   * engine (`ModelDownloadEvent`). An entry that holds a file of no SHA-256 is refused before anything is fetched (reason
-   * `unpinned`), and so is one that names another host (`host`) or a place outside the folder of AI (`path`). The answer is how the
-   * entry stands, as `ai.verify` says it (null where no engine could say).
+   * entry then checked again by the engine (`ai.verify`). With a `device`, only the files of that device and those of none (spec of
+   * the video AI round, §8.5). How far it has come and how it ended is told among the events of the engine (`ModelDownloadEvent`).
+   * An entry that holds a file of no SHA-256 is refused before anything is fetched (reason `unpinned`), and so is one that names
+   * another host (`host`) or a place outside the folder of AI (`path`), and one whose files left to fetch do not fit on the volume
+   * with 1 GiB to spare (`disk_space`). The answer is how the entry stands, as `ai.verify` says it (null where no engine could say).
    */
-  downloadModel?(model: string): Promise<EngineAnswer<AiModelStood | null>>;
+  downloadModel?(model: string, options?: { device?: 'cpu' | 'gpu' }): Promise<EngineAnswer<AiModelStood | null>>;
   /** Cancel the download of a model or a runtime that runs: its part is deleted. False where none runs. */
   cancelModelDownload?(model: string): Promise<boolean>;
   /**

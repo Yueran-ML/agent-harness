@@ -125,6 +125,26 @@ describe('the TS mirror of the protocol', () => {
     }
   });
 
+  it('has the jobs, the cache, the transcripts, the subtitles, the scene cuts, the people, the beats and the sound of video AI, which the page calls and the shell lets through', () => {
+    // Every method of the video AI round is the page's (spec of 2026-11-28 §19: each is asked by the page, by the agent as well but
+    // for `people.face`): none is the agent's alone, so `NOT_CALLED` names none of them.
+    for (const method of [
+      'video.job', 'video.job.cancel', 'video.jobs', 'video.cache', 'video.cache.clear', 'video.series', 'media.transcript', 'transcript.edit',
+      'transcript.export', 'transcript.import', 'timeline.transcript', 'timeline.text_edit', 'subtitles.import', 'subtitles.export',
+      'scene.probabilities', 'scene.add_to_pool', 'people.list', 'people.face', 'people.assign', 'people.reset', 'smart_bins.members',
+      'media.beats', 'video.nr_analyze', 'face.detect', 'sound.dialogue_profile', 'sound.match_dialogue',
+    ]) {
+      expect(methods, method).toContain(method);
+      expect(keysOf('PageMethods').has(method), method).toBe(true);
+      expect(electron, method).toContain(`'${method}'`);
+      expect(method in NOT_CALLED, method).toBe(false);
+    }
+    for (const notification of ['video.job.progress', 'video.job.finished']) {
+      expect(notifications, notification).toContain(notification);
+      expect(keysOf('EngineNotifications').has(notification), notification).toBe(true);
+    }
+  });
+
   it('has every method that the protocol lists, or says why the page does not call it', () => {
     const page = keysOf('PageMethods');
     const left = methods.filter(method => !page.has(method) && !OF_THE_MAIN_PROCESS.includes(method) && !(method in NOT_CALLED));

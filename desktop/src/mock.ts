@@ -34,6 +34,8 @@ export function createMockTransport(options: { cwd?: string; delayMs?: number } 
 }
 
 const digest = (seed: string) => seed.repeat(64).slice(0, 64);
+/** The room of the derived cache of AI that an engine says it keeps: 64 GiB (spec of the video AI round, §6.2). */
+const VIDEO_AI_ROOM = 64 * 2 ** 30;
 const identity = (seed: string, size: number) => ({ size, modified_us: 1_790_000_000_000_000, digest: digest(seed) });
 
 /** The media of the replay: a camera's film, an interview, a phone's film held upright, music, and three stills for the Photo page. */
@@ -370,6 +372,18 @@ export function createMockEngine(): EngineBridge {
         case 'photo.job': case 'photo.job.cancel': case 'photo.analysis': case 'photo.layer_thumbnails':
         case 'ai.models': case 'ai.configure': case 'ai.remove': case 'ai.verify':
           return { ok: false, error: { code: -32601, message: `the replay has no ${method}`, data: { reason: 'mock' } } };
+        // The AI features of video (spec of the video AI round, §17.1): the replay runs no model and keeps no cache of AI, so no job
+        // waits or runs, the cache of AI holds nothing in its room of 64 GiB, and everything else is refused (reason `mock`).
+        case 'video.jobs':
+          return ok({ jobs: [] });
+        case 'video.cache':
+          return ok({ bytes: 0, room: VIDEO_AI_ROOM, kinds: [] });
+        case 'video.job': case 'video.job.cancel': case 'video.cache.clear': case 'video.series': case 'media.transcript': case 'transcript.edit':
+        case 'transcript.export': case 'transcript.import': case 'timeline.transcript': case 'timeline.text_edit': case 'subtitles.import':
+        case 'subtitles.export': case 'scene.probabilities': case 'scene.add_to_pool': case 'people.list': case 'people.face': case 'people.assign':
+        case 'people.reset': case 'smart_bins.members': case 'media.beats': case 'video.nr_analyze': case 'face.detect':
+        case 'sound.dialogue_profile': case 'sound.match_dialogue':
+          return { ok: false, error: { code: -32601, message: `the replay has no ${method}`, data: { reason: 'mock' } } };
         // The render queue and the render presets are the replay's own (`studio/deliver/mockDeliver.ts`): it lists one preset of each
         // group of the studio's and those that the user saves, applies them, and works out the name of a job, for the Deliver page and
         // for the row of presets of Quick Export alike.
@@ -379,6 +393,9 @@ export function createMockEngine(): EngineBridge {
     },
     ...deliver.bridge,
     async importFiles() { return ok(null) as EngineAnswer<null>; },
+    // The text files of the AI tools: a browser has no dialog of the system, so none is chosen.
+    async chooseTextFile() { return ok(null) as EngineAnswer<null>; },
+    async saveTextFile() { return ok(null) as EngineAnswer<null>; },
     async importStills() { return ok(null) as EngineAnswer<null>; },
     async exportStills() { return ok(null) as EngineAnswer<null>; },
     async exportLut() { return ok(null) as EngineAnswer<null>; },

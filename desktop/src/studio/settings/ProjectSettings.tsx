@@ -19,13 +19,25 @@ import {
 } from './colorSettings';
 import { CachePanel } from './CachePanel';
 import { AiModels } from './AiModels';
+import { MasterPanel } from './MasterPanel';
+import { SubtitlesPanel } from './SubtitlesPanel';
+import { useShellWords } from '../ai/shellWords';
 import './settings.css';
 
-/** The panels of the window, in the order of its sidebar: the AI models last (spec of the photo tiers, §17.6). */
-export type Panel = 'color' | 'general' | 'raw' | 'cache' | 'ai';
+/**
+ * The panels of the window, in the order of its sidebar: Master Settings first and Subtitles and Transcription after Camera Raw and
+ * the Render Cache, as Resolve orders them (Reference Manual 20, p. 137; spec of the video AI round, §17.1), and the AI models last
+ * (spec of the photo tiers, §17.6).
+ */
+export const SETTINGS_PANELS = ['master', 'color', 'general', 'raw', 'cache', 'subtitles', 'ai'] as const;
+export type Panel = typeof SETTINGS_PANELS[number];
+/** Whether a name is that of a panel of the window. */
+export function isSettingsPanel(name: string): name is Panel {
+  return (SETTINGS_PANELS as readonly string[]).includes(name);
+}
 type Patch = Record<string, unknown>;
 type Bridge = Pick<EngineBridge, 'call' | 'onEvent'>
-  & Partial<Pick<EngineBridge, 'openLutFolder' | 'downloadModel' | 'cancelModelDownload' | 'importModel' | 'openModelLicence'>>;
+  & Partial<Pick<EngineBridge, 'openLutFolder' | 'downloadModel' | 'cancelModelDownload' | 'importModel' | 'openModelLicence' | 'chooseTextFile' | 'saveTextFile'>>;
 
 /**
  * What the window has changed and not saved: edits of the project's `color`, Display HDR On Viewers If Available (null: not
@@ -71,15 +83,22 @@ function draftedDefaults(project: Project | null, raw: Draft['raw']): Record<str
  * The AI models panel (`AiModels`) is this computer's, as the Render Cache panel's settings of the computer are: it acts at once.
  * The window opens on Color Management unless it is asked to open on another panel (`initialPanel`): the Photo page opens it on
  * the AI models where a model that it needs is missing.
+ *
+ * The panels of the AI features of video, Master Settings and Subtitles and Transcription (spec of the video AI round, §17.1), are
+ * their own: they are given the session and the revision of the copy, send their changes themselves, and say a problem at the top.
  */
-export function ProjectSettings({ bridge, project, onClose, initialPanel }: {
+export function ProjectSettings({ bridge, project, onClose, initialPanel, session = 0, revision = 0 }: {
   bridge: Bridge;
   project: Project | null;
   onClose: () => void;
   /** The panel that the window opens on: Color Management where none is named. */
   initialPanel?: Panel;
+  /** The session of the engine and the revision of the copy, which the panels of the AI features send their changes in. */
+  session?: number;
+  revision?: number;
 }) {
   const words = useWords();
+  const shell = useShellWords();
   const labels = words.label.studio.settings;
   const said = words.hint.studio;
   const [panel, setPanel] = useState<Panel>(initialPanel ?? 'color');
@@ -155,11 +174,11 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel }: {
   </>}>
     <div className="project-settings" data-test="project-settings">
       <nav className="project-settings-panels" aria-label={labels.panels}>
-        {(['color', 'general', 'raw', 'cache', 'ai'] as const).map(each => <button key={each} type="button" aria-pressed={panel === each} onClick={() => setPanel(each)}
+        {SETTINGS_PANELS.map(each => <button key={each} type="button" aria-pressed={panel === each} onClick={() => setPanel(each)}
           data-test={`settings-panel-${each}`}>
-          {each === 'color' ? labels.colorManagement : each === 'general' ? labels.generalOptions
+          {each === 'master' ? shell.labels['Master Settings'] : each === 'color' ? labels.colorManagement : each === 'general' ? labels.generalOptions
             : each === 'raw' ? words.label.studio.cameraRaw.title : each === 'cache' ? words.label.studio.cache['Render Cache']
-              : words.label.studio.photoAi['AI models']}
+              : each === 'subtitles' ? shell.labels['Subtitles and Transcription'] : words.label.studio.photoAi['AI models']}
         </button>)}
       </nav>
       <div className="project-settings-panel">
@@ -167,7 +186,10 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel }: {
         {elsewhere && <p className="caption" role="status" data-test="settings-elsewhere">{said.settings.changedElsewhere}</p>}
         {panel === 'cache' ? <CachePanel bridge={bridge} project={project} />
           : panel === 'ai' ? <AiModels bridge={bridge} />
-          : settings === null ? <p className="caption">{said.settings.noProject}</p> : panel === 'raw'
+          : settings === null || project === null ? <p className="caption">{said.settings.noProject}</p>
+          : panel === 'master' ? <MasterPanel bridge={bridge} session={session} revision={revision} project={project} onProblem={setProblem} />
+          : panel === 'subtitles' ? <SubtitlesPanel bridge={bridge} session={session} revision={revision} project={project} onProblem={setProblem} />
+          : panel === 'raw'
           ? <CameraRawSettings bridge={bridge} defaults={draftedDefaults(project, draft.raw)} onDefault={setRawDefault}
             sidecars={draft.sidecars ?? rawSidecars.on} onSidecars={setSidecars}
             proresRaw={draft.proresRaw ?? rawProRes.on} onProResRaw={setProResRaw} />
@@ -178,7 +200,8 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel }: {
             <h3 className="overline">{labels.color}</h3>
             <Check label={labels.sCurve} checked={settings.s_curve_contrast} onChange={on => edit({ s_curve_contrast: on })} test="s_curve_contrast" />
           </section>}
-        <p className="caption">{said.settings.applied}</p>
+        {/* The panels of the AI features act at once, as they send their changes themselves: Save is not what applies them. */}
+        {panel !== 'master' && panel !== 'subtitles' && <p className="caption">{said.settings.applied}</p>}
       </div>
     </div>
   </Sheet>;

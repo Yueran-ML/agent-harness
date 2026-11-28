@@ -122,7 +122,6 @@ const entries = {
     '「マスター設定」で「自動スマートビン」をオンにすると、人物とサウンドのコレクションが自動で作られます。',
   ],
   'The smart bin could not be saved.': ['无法保存智能素材箱。', 'スマートビンを保存できませんでした。'],
-  'The audio category could not be changed.': ['无法更改音频类别。', 'オーディオカテゴリーを変更できませんでした。'],
   'The audio category and subcategories of {n} media are removed. Undo brings them back.': [
     '将移除 {n} 个媒体的音频类别和子类别。撤销可以恢复。',
     '{n} 件のメディアのオーディオカテゴリーとサブカテゴリーを削除します。元に戻すと復元されます。',

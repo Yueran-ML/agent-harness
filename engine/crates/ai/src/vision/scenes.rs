@@ -184,7 +184,7 @@ mod tests {
     //! |---|---|---|
     //! | flat colours | the cut's probability is 1 | its difference 0.274 against `4 × LEAST_MEDIAN` = 0.212 |
     //! | slow fade | every probability below 0.5 | a step of 1/119 of value: 0.0028 against 0.212, 0.013 |
-    //! | noise | every probability below 0.5 | differences of 0.004 at most against 0.212 |
+    //! | noise | every probability below 0.5 | differences of 0.008 at most (a step of 2/255 of red at a chroma of 0.2) against 0.212 |
     //! | opposite hues | a difference of 1/3 within 1e-6 | hue counted 1, saturation and value 0 |
 
     use super::*;

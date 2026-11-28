@@ -821,7 +821,15 @@ fn made_in(project: &Project, timeline: &Timeline, depth: u8) -> bool {
             return true;
         }
         for clip in track.clips.iter().filter(|clip| clip.enabled) {
-            if motion::speed_warp(project, clip) || grade::ai::source_nr(clip).is_some() {
+            // Of a clip none of whose correctors has Motion Effects, no `UltraNR` is in force:
+            // its grade's links are not looked through.
+            let effects = clip.grade.nodes.iter().any(|node| {
+                node.as_corrector()
+                    .is_some_and(|corrector| corrector.motion.is_some())
+            });
+            if motion::speed_warp(project, clip)
+                || (effects && grade::ai::source_nr(clip).is_some())
+            {
                 return true;
             }
             let inside = clip

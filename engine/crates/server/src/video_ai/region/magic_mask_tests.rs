@@ -266,9 +266,9 @@ fn held_frames_are_passed_over_and_the_frames_before_a_gap_warm_the_tracks_up() 
         .filter(|v| !v.write)
         .map(|v| v.frame)
         .collect();
-    let written: Vec<i64> = visits.iter().filter(|v| v.write).map(|v| v.frame).collect();
+    let writes: Vec<i64> = visits.iter().filter(|v| v.write).map(|v| v.frame).collect();
     assert_eq!(warm, [3, 4]);
-    assert_eq!(written, [0, 1, 2, 5, 6, 7, 8, 9]);
+    assert_eq!(writes, [0, 1, 2, 5, 6, 7, 8, 9]);
     assert_eq!(visits[3], visit(3, false));
 }
 

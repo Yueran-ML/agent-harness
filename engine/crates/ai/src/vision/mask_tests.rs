@@ -234,7 +234,7 @@ fn in_out_ratio_moves_a_blurred_edge_out_or_in() {
 #[test]
 fn grow_and_shrink_move_the_edge_by_their_radius() {
     let half = half_white();
-    let shaped = |shape: FinesseShape| {
+    let with_shape = |shape: FinesseShape| {
         finesse(
             &half,
             &finesse_of(|f| {
@@ -243,14 +243,14 @@ fn grow_and_shrink_move_the_edge_by_their_radius() {
             }),
         )
     };
-    let grown = shaped(FinesseShape::Grow);
+    let grown = with_shape(FinesseShape::Grow);
     assert_eq!(value(&grown, 16, 545), 1.0);
     assert_eq!(value(&grown, 16, 555), 0.0);
-    let shrunk = shaped(FinesseShape::Shrink);
+    let shrunk = with_shape(FinesseShape::Shrink);
     assert_eq!(value(&shrunk, 16, 535), 0.0);
     assert_eq!(value(&shrunk, 16, 525), 1.0);
     // No shape, or no radius, changes nothing.
-    assert_eq!(shaped(FinesseShape::None), half);
+    assert_eq!(with_shape(FinesseShape::None), half);
     let unshaped = finesse(&half, &finesse_of(|f| f.shape = FinesseShape::Grow));
     assert_eq!(unshaped, half);
     // Opening takes a speck smaller than the radius away; closing fills such a hole.

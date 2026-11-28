@@ -335,7 +335,7 @@ impl Shape {
             yy += dy * dy / n;
         }
         let (xx, yy) = (xx + 1.0 / 12.0, yy + 1.0 / 12.0);
-        let mean = 0.5 * (xx + yy);
+        let mean = f64::midpoint(xx, yy);
         let spread = (0.25 * (xx - yy).powi(2) + xy * xy).sqrt();
         let elongation = ((mean + spread) / (mean - spread).max(1e-12)).sqrt();
         let (x, y) = if weight > 0.0 {

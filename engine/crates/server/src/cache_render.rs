@@ -511,7 +511,9 @@ pub(crate) fn live_of(made: &Made, project: &Arc<Project>) -> HashSet<Key> {
 
 /// The bands of the timeline of `made`, of the clips that the mode wants, as `index` has their
 /// entries; and in Smart mode of the frames of `slow`, the runs of frames that the monitor drew
-/// late ([`span::Slow::runs`]).
+/// late ([`span::Slow::runs`]). The session asks for [`bands_asked`] with the frames of its jobs;
+/// the tests ask for these.
+#[cfg(test)]
 #[must_use]
 pub(crate) fn bands_of(
     made: &Made,

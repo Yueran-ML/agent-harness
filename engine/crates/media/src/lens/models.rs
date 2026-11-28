@@ -299,7 +299,7 @@ mod tests {
         };
         assert!(close(pa.falloff(0.0), 1.0));
         assert!(close(pa.falloff(1.0), 0.75));
-        assert!(close(pa.falloff(0.5), 1.0 - 0.075 + 0.00625 - 0.00078125));
+        assert!(close(pa.falloff(0.5), 1.0 - 0.075 + 0.00625 - 0.000_781_25));
     }
 
     #[test]

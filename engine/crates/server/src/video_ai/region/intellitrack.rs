@@ -1,13 +1,13 @@
-//! IntelliTrack's predictor (the video spec §14.6, D19; Reference Manual 20, pp. 2770, 3234):
+//! `IntelliTrack`'s predictor (the video spec §14.6, D19; Reference Manual 20, pp. 2770, 3234):
 //! where a model of points puts the points of a track at each frame, coarsely, for
 //! `columbina_track::run_intelli` (the crosshairs of a window of the Color page) and
 //! `PatternTracker::step_near` (the patterns of a Tracker of a composition) to find to a
 //! fraction of a pixel by Lucas–Kanade, and for Audio Panning to Video (§14.7).
 //!
-//! - **The models.** Causal BootsTAPIR (tapnet's online point tracker) where it is installed:
+//! - **The models.** Causal `BootsTAPIR` (tapnet's online point tracker) where it is installed:
 //!   the points queried at the frame that a way starts from, and stepped through each frame from
 //!   there (the frame of the query too, which begins its state, as tapnet's online model is
-//!   run). Else VitTrack, which follows a box of [`BOX`] pixels about each point from its
+//!   run). Else `VitTrack`, which follows a box of [`BOX`] pixels about each point from its
 //!   template at the frame that the way starts from, the box about where the point was at the
 //!   frame before searched for at each frame, and the point hidden where the box found scores
 //!   below [`LEAST_SCORE`]. Neither installed: there is no predictor, and the reason is `model`,
@@ -39,21 +39,21 @@ use serde_json::json;
 use crate::photo::jobs::JobFailure;
 use crate::video_ai::VideoParts;
 
-/// The model that the predictor runs where it is installed: causal BootsTAPIR.
+/// The model that the predictor runs where it is installed: causal `BootsTAPIR`.
 pub const BOOTSTAPIR: &str = "bootstapir_causal";
-/// BootsTAPIR's graph that takes the points at the frame that a way starts from.
+/// `BootsTAPIR`'s graph that takes the points at the frame that a way starts from.
 const QUERY: &str = "bootstapir_query.onnx";
-/// BootsTAPIR's graph that follows them through a frame.
+/// `BootsTAPIR`'s graph that follows them through a frame.
 const STEP: &str = "bootstapir_step.onnx";
-/// The model that the predictor runs where BootsTAPIR is not installed: VitTrack.
+/// The model that the predictor runs where `BootsTAPIR` is not installed: `VitTrack`.
 pub const VITTRACK: &str = "vittrack";
-/// VitTrack's one graph.
+/// `VitTrack`'s one graph.
 const VITTRACK_FILE: &str = "object_tracking_vittrack_2023sep.onnx";
 
-/// The side of the box about each point that VitTrack follows, in pixels of the frames.
+/// The side of the box about each point that `VitTrack` follows, in pixels of the frames.
 pub const BOX: f64 = 64.0;
 
-/// The least score of the box that VitTrack finds for the point in it to be seen: OpenCV's
+/// The least score of the box that `VitTrack` finds for the point in it to be seen: OpenCV's
 /// `TrackerVit` takes a target whose score is lower as lost.
 pub const LEAST_SCORE: f32 = 0.2;
 
@@ -70,9 +70,9 @@ enum Model {
 
 /// What a model keeps of the points between the frames of a way.
 enum Kept {
-    /// BootsTAPIR's features of the points, and its state.
+    /// `BootsTAPIR`'s features of the points, and its state.
     Tapir(tapir::Points),
-    /// VitTrack's template of the box about each point.
+    /// `VitTrack`'s template of the box about each point.
     Vit(Vec<vittrack::Template>),
 }
 
@@ -190,7 +190,7 @@ impl Way {
     }
 }
 
-/// IntelliTrack's predictor of the places of points, frame by frame (see the module).
+/// `IntelliTrack`'s predictor of the places of points, frame by frame (see the module).
 pub struct Predictor {
     runs: Runs,
     /// The frames whose pixels the points are in.
@@ -201,8 +201,8 @@ pub struct Predictor {
 }
 
 impl Predictor {
-    /// The predictor of the engine's models, of points in pixels of frames of `size`: BootsTAPIR
-    /// where it is installed, else VitTrack.
+    /// The predictor of the engine's models, of points in pixels of frames of `size`: `BootsTAPIR`
+    /// where it is installed, else `VitTrack`.
     ///
     /// # Errors
     /// The reason `model`, with the models that it needs, where neither is installed.
@@ -373,12 +373,12 @@ mod tests {
     //! The predictor's choice of model, over a runtime of a registry of the tests whose folder of
     //! AI is a folder of the test (none loads a library of ONNX Runtime); its ways and places,
     //! over fake runs of the two models' graphs as the video spec §8.2 gives their inputs and
-    //! outputs. Written without a build (2026-11-28) and not run yet. The places of BootsTAPIR
+    //! outputs. Written without a build (2026-11-28) and not run yet. The places of `BootsTAPIR`
     //! compared are exact in floats; one bound is a guess until the tests run:
     //!
     //! | bound | value | of |
     //! |---|---|---|
-    //! | [`ROUNDING`] | 0.001 pixel | how far VitTrack's box about a point that did not move puts it from where it was, by the rounding of its shares |
+    //! | [`ROUNDING`] | 0.001 pixel | how far a box of `VitTrack` that did not move puts its point |
 
     #![allow(
         clippy::float_cmp,
@@ -394,11 +394,11 @@ mod tests {
 
     use super::*;
 
-    /// How far VitTrack's box about a point that did not move puts it from where it was (a
+    /// How far `VitTrack`'s box about a point that did not move puts it from where it was (a
     /// guess until the tests run).
     const ROUNDING: f64 = 0.001;
 
-    /// A registry of the two models of IntelliTrack, which pins none of their files: they are
+    /// A registry of the two models of `IntelliTrack`, which pins none of their files: they are
     /// imported by hand.
     fn registry() -> Registry {
         let file = |name: &str, model: &str| {
@@ -519,7 +519,7 @@ mod tests {
     }
 
     /// The frames of the fakes' pictures: each picture is all of one grey, frame / 100, which a
-    /// fake of BootsTAPIR reads back from what it is given.
+    /// fake of `BootsTAPIR` reads back from what it is given.
     const SIZE: (u32, u32) = (1024, 512);
 
     /// The picture of frame `frame` (0 to 100) of [`SIZE`].
@@ -528,7 +528,7 @@ mod tests {
         Plane::new(SIZE.0, SIZE.1, [grey; 3])
     }
 
-    /// The frame that a picture given to BootsTAPIR (`[1, 256, 256, 3]` of −1..1) tells.
+    /// The frame that a picture given to `BootsTAPIR` (`[1, 256, 256, 3]` of −1..1) tells.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "a frame of the tests, from 0 to 100"
@@ -561,7 +561,7 @@ mod tests {
     /// where it does not tell one).
     type Asked = Arc<Mutex<Vec<(String, Option<i64>)>>>;
 
-    /// What a fake of BootsTAPIR gives: point `i` at frame `f` at `[10 + 2f + 40i, 20 + f]` in
+    /// What a fake of `BootsTAPIR` gives: point `i` at frame `f` at `[10 + 2f + 40i, 20 + f]` in
     /// pixels of 256, point 1 hidden at frame 13; its run at frame `fails` failed and at frame
     /// `cancelled` cancelled.
     struct TapirFake {
@@ -640,7 +640,7 @@ mod tests {
         (graph.to_owned(), Some(frame))
     }
 
-    /// Where the fake of BootsTAPIR puts point `i` at `frame`, in pixels of [`SIZE`]: `[x, y]` of
+    /// Where the fake of `BootsTAPIR` puts point `i` at `frame`, in pixels of [`SIZE`]: `[x, y]` of
     /// 256 made shares and those made pixels of 1024 × 512.
     fn tapir_at(i: u8, frame: u8) -> [f64; 2] {
         let (i, f) = (f64::from(i), f64::from(frame));
@@ -749,7 +749,7 @@ mod tests {
         assert_eq!(fake.asked(), [] as [(String, Option<i64>); 0]);
     }
 
-    /// The runs of a fake of VitTrack that finds each box where it was: its score map 1 at the
+    /// The runs of a fake of `VitTrack` that finds each box where it was: its score map 1 at the
     /// middle cell of the search (the cell of row 8 and column 8 of 16), nothing elsewhere, with
     /// no offset and the box a quarter of the search's side (64 of 256); but 0.1 at its fourth
     /// run (the second point at the second frame after the first). It keeps how many times it

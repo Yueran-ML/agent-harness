@@ -291,7 +291,9 @@ impl Laid {
 }
 
 /// Lay out text as `spec` says, drawing nothing. A text with runs of its own is laid out as rich
-/// text, each line as high as its highest letters need ([`dress::pieces`]).
+/// text, each line as high as its highest letters need ([`dress::pieces`]); and a caption whose
+/// words have looks, as rich text whose letters are known by their words ([`dress::tagged`]),
+/// where they lie as they would without.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,

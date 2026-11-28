@@ -34,7 +34,8 @@ export function BeatLines({ clip, media, pixelsPerFrame, rate, bridge, session }
   }, [bridge, session, media.id, digest]);
   const beats = got !== null && got.key === key ? got.beats : null;
   const all = useMemo(() => (beats === null ? NO_BEATS : clipBeats(clip, rate, beats)), [beats, clip, rate]);
-  const density = densityOf(all, pixelsPerFrame);
+  // Worked out again at a zoom, not as the timeline scrolls.
+  const density = useMemo(() => densityOf(all, pixelsPerFrame), [all, pixelsPerFrame]);
   const shown = useMemo(() => beatsShown(all, density), [all, density]);
   useEffect(() => (shown.length === 0 ? undefined : drawBeats(clip, shown.map(beat => beat.frame))), [clip, shown]);
   const paths = useMemo(() => beatPaths(shown, clip.start), [shown, clip.start]);

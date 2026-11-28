@@ -61,8 +61,8 @@ fn mask_code(_: &MagicMask, _: f64) -> EffectCode {
 /// An effect that shows its map, a depth, in place of the node's picture.
 fn map_code(_: &NodeEffect, _: f64) -> EffectCode {
     EffectCode {
-        body: "let depth = textureSampleLevel($U0, $S, pos, 0.0).r;\n\
-               rgb = vec3<f32>(depth);\n\
+        body: "let map_value = textureSampleLevel($U0, $S, pos, 0.0).r;\n\
+               rgb = vec3<f32>(map_value);\n\
                effect_shown = true;",
         planes: vec![PlaneKind::Depth],
         ..EffectCode::default()

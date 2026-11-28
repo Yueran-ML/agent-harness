@@ -53,8 +53,8 @@ use serde_json::{json, Value};
 use tokio::sync::watch;
 
 use super::series::{
-    self, chunk_index, chunk_name, io_error, is_name, read_entry, runs_of, Encoding, Read, Series,
-    SeriesId, SeriesKey, StoreError, Table, MANIFEST,
+    self, chunk_index, chunk_name, io_error, is_name, read_entry, runs_of, Encoding, Entry, Read,
+    Series, SeriesId, SeriesKey, StoreError, Table, MANIFEST,
 };
 use crate::cache_room::bytes_under;
 use crate::log::log;
@@ -1093,10 +1093,10 @@ impl Inner {
             || (keep > 0 && free.is_none_or(|free| free < keep.saturating_add(more)))
     }
 
-    /// The cache brought within `room` with `more` bytes to be written, as far as deleting the
-    /// chunk files of the series not being written does it, the least recently read first;
-    /// whether there is that room now.
-    fn trim(&self, room: u64, more: u64) -> bool {
+    /// The cache brought within the room `within` with `more` bytes to be written, as far as
+    /// deleting the chunk files of the series not being written does it, the least recently read
+    /// first; whether there is that room now.
+    fn trim(&self, within: u64, more: u64) -> bool {
         let Some(root) = self.root(false) else {
             return true;
         };
@@ -1113,7 +1113,7 @@ impl Inner {
             .collect();
         chunks.sort_by_key(|chunk| chunk.read);
         for chunk in chunks {
-            if !self.over(bytes, free, more, room) {
+            if !self.over(bytes, free, more, within) {
                 break;
             }
             if self.delete_chunk(&chunk.path) {
@@ -1126,7 +1126,7 @@ impl Inner {
         account.bytes = Some(bytes);
         account.trimmed = Some(Instant::now());
         drop(account);
-        !self.over(bytes, free, more, room)
+        !self.over(bytes, free, more, within)
     }
 
     /// The chunk file at `path` deleted; whether it is gone.

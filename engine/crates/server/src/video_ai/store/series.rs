@@ -204,7 +204,6 @@ impl Encoding {
     /// An item as it is kept.
     fn encode(self, bytes: &[u8]) -> Result<Vec<u8>, StoreError> {
         match self {
-            Self::Raw => Ok(bytes.to_vec()),
             Self::Packed => {
                 let unpackable =
                     |error: io::Error| StoreError::Io(format!("an item cannot be packed: {error}"));
@@ -215,6 +214,7 @@ impl Encoding {
                 packer.write_all(bytes).map_err(unpackable)?;
                 packer.finish().map_err(unpackable)
             }
+            Self::Raw => Ok(bytes.to_vec()),
         }
     }
 
@@ -222,7 +222,6 @@ impl Encoding {
     /// keeps.
     pub(super) fn decode(self, kept: Vec<u8>) -> Option<Vec<u8>> {
         match self {
-            Self::Raw => Some(kept),
             Self::Packed => {
                 let mut bytes = Vec::with_capacity(kept.len() * 2);
                 flate2::read::ZlibDecoder::new(kept.as_slice())
@@ -230,6 +229,7 @@ impl Encoding {
                     .ok()?;
                 Some(bytes)
             }
+            Self::Raw => Some(kept),
         }
     }
 }

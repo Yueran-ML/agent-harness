@@ -116,8 +116,8 @@ impl Reader {
     /// stored (not turned); none where it cannot be read.
     fn rgba(&mut self, frame: i64, size: (u32, u32)) -> Option<Rgba> {
         match self {
-            Reader::Libav(decoder, converter) => {
-                let decoded = decoder.decoded_at(frame).ok()?;
+            Reader::Libav(video, converter) => {
+                let decoded = video.decoded_at(frame).ok()?;
                 converter.rgba_scaled(&decoded, size.0, size.1).ok()
             }
             Reader::Raw(frames) => frames.rgba(frame, size.0, size.1).ok(),
@@ -127,8 +127,8 @@ impl Reader {
     /// The picture of source frame `frame` as its file holds it; none where it cannot be read.
     fn native(&mut self, frame: i64) -> Option<NativePicture> {
         match self {
-            Reader::Libav(decoder, converter) => {
-                let decoded = decoder.decoded_at(frame).ok()?;
+            Reader::Libav(video, converter) => {
+                let decoded = video.decoded_at(frame).ok()?;
                 converter.native(&decoded).ok()
             }
             Reader::Raw(frames) => frames.picture(frame).ok(),

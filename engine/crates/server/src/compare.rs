@@ -376,6 +376,13 @@ impl Comparison {
         }
     }
 
+    /// Draw the references with the hooks of what models make (video spec §7.8), as the
+    /// monitor draws its frames: as a preview, a stand-in where a result is not made yet.
+    pub fn use_video(&mut self, hooks: crate::video_ai::Hooks) {
+        self.sources
+            .set_video(hooks, crate::video_ai::draw::Wanted::Preview);
+    }
+
     /// Let go of what was drawn and read (the timeline was unloaded); what is compared stays.
     pub fn forget(&mut self) {
         self.drawn.clear();

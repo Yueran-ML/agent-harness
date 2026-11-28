@@ -25,6 +25,7 @@ pub(super) fn state() -> State {
         told_at: None,
         tell_at: None,
         photo: None,
+        video: None,
     }
 }
 

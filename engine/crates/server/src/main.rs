@@ -86,6 +86,7 @@ mod thumbnail;
 mod timer;
 mod tracking;
 mod transport;
+mod video_ai;
 mod view;
 mod viewer_preview;
 mod volume;

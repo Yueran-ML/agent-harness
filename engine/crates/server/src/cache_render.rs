@@ -617,6 +617,9 @@ pub(crate) struct Maker {
     luts: LutPlaces,
     drawing: Option<Drawing>,
     used: Instant,
+    /// The hooks of what models make (video spec §7.8), which the readers of its drawings are
+    /// given, as a preview: off unless given ([`Maker::with_video`]).
+    video: crate::video_ai::Hooks,
 }
 
 impl Maker {
@@ -627,7 +630,15 @@ impl Maker {
             luts,
             drawing: None,
             used: Instant::now(),
+            video: crate::video_ai::Hooks::default(),
         }
+    }
+
+    /// The same, its drawings reading what models make through `hooks` (video spec §7.8).
+    #[must_use]
+    pub(crate) fn with_video(mut self, hooks: crate::video_ai::Hooks) -> Self {
+        self.video = hooks;
+        self
     }
 
     /// Whether it holds a drawing.
@@ -658,11 +669,13 @@ impl Maker {
             let target = Target::preview(&gpu, size.0, size.1)
                 .map_err(|error| Halt::Failed(error.to_string()))?;
             let sessions = Arc::new(Sessions::new(SESSIONS));
+            let mut sources = Sources::with_sessions(Hardware::Auto, Arc::new(|_, _| {}), sessions);
+            sources.set_video(self.video.clone(), crate::video_ai::draw::Wanted::Preview);
             self.drawing = Some(Drawing {
                 compositor: Compositor::new(Arc::clone(&gpu)),
                 target,
                 grading: Grading::new(self.luts.clone()),
-                sources: Sources::with_sessions(Hardware::Auto, Arc::new(|_, _| {}), sessions),
+                sources,
                 gpu,
                 size,
             });
@@ -781,6 +794,9 @@ pub(crate) struct Setup {
     pub(crate) graphics: Arc<Graphics>,
     /// Where the LUTs are found.
     pub(crate) luts: LutPlaces,
+    /// The hooks of what models make (video spec §7.8), which the readers of each drawing of
+    /// the renderer are given, as a preview.
+    pub(crate) video: crate::video_ai::Hooks,
     /// The playhead, and whether anything plays or exports.
     pub(crate) looks: Looks,
 }
@@ -816,7 +832,8 @@ struct Worker {
 
 impl Worker {
     fn new(setup: Setup) -> Self {
-        let maker = Maker::new(Arc::clone(&setup.graphics), setup.luts.clone());
+        let maker = Maker::new(Arc::clone(&setup.graphics), setup.luts.clone())
+            .with_video(setup.video.clone());
         Self {
             setup,
             maker,

@@ -445,6 +445,9 @@ pub struct Renders {
     /// The store of the render cache of the project, where it could be opened: what an export
     /// that asks for it reads (`use_render_cache`).
     cache: Mutex<Option<Arc<Mutex<columbina_cache::Store>>>>,
+    /// The hooks of what models make (video spec §7.8), which each export draws its clips with:
+    /// what is not made yet, an export makes there and then.
+    video: Mutex<crate::video_ai::Hooks>,
 }
 
 #[derive(Default)]
@@ -491,6 +494,7 @@ impl Renders {
             project_dir: project_dir.to_owned(),
             state: Mutex::default(),
             cache: Mutex::default(),
+            video: Mutex::default(),
         }
     }
 
@@ -498,6 +502,20 @@ impl Renders {
     /// from now on; none where it could not be opened.
     pub(crate) fn use_cache(&self, store: Option<Arc<Mutex<columbina_cache::Store>>>) {
         *self.cache.lock().unwrap_or_else(PoisonError::into_inner) = store;
+    }
+
+    /// The hooks of what models make (video spec §7.8), which the exports draw their clips with
+    /// from now on: given once, as the engine is made.
+    pub(crate) fn use_video(&self, hooks: crate::video_ai::Hooks) {
+        *self.video.lock().unwrap_or_else(PoisonError::into_inner) = hooks;
+    }
+
+    /// The hooks that an export is given.
+    fn video(&self) -> crate::video_ai::Hooks {
+        self.video
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// What an export whose switch "use render cached images" is `use_cache` reads of the
@@ -549,6 +567,7 @@ impl Renders {
                 normalization: None,
                 measuring: None,
                 cache: self.exporting(use_cache),
+                video: self.video(),
                 #[cfg(test)]
                 lose_at: None,
             };
@@ -1187,12 +1206,23 @@ struct Worker {
     /// What the export reads of the render cache: nothing, unless it is given the store and
     /// its switch is on ([`Renders::use_cache`], `use_render_cache`).
     cache: crate::play::cache::Exporting,
+    /// The hooks of what models make (video spec §7.8, [`Renders::use_video`]), which the
+    /// readers of its pictures are given ([`Worker::sources`]).
+    video: crate::video_ai::Hooks,
     /// The frame, counted from the start of the export, at which a test loses the card.
     #[cfg(test)]
     lose_at: Option<i64>,
 }
 
 impl Worker {
+    /// What reads the pictures of the export: decoders of its own, with the hooks of what models
+    /// make, which an export makes where they are not made yet (video spec §7.8, §10.6).
+    fn sources(&self) -> Sources {
+        let mut sources = Sources::new(Hardware::Auto, Arc::new(|_, _| {}));
+        sources.set_video(self.video.clone(), crate::video_ai::draw::Wanted::Export);
+        sources
+    }
+
     fn cancelled(&self) -> Result<(), String> {
         if self.cancel.load(Ordering::Acquire) {
             Err("the export was cancelled".into())
@@ -1539,7 +1569,7 @@ impl Worker {
             }
             File::Sound(_) => None,
         };
-        let sources = Sources::new(Hardware::Auto, Arc::new(|_, _| {}));
+        let sources = self.sources();
         let mut samples = 0;
         let mut shot = Shot::default();
         // The index of the timeline, made once for all the frames of the film.
@@ -2645,6 +2675,7 @@ mod tests {
             normalization: None,
             measuring: None,
             cache: crate::play::cache::Exporting::default(),
+            video: crate::video_ai::Hooks::default(),
             lose_at: None,
         }
     }

@@ -198,6 +198,17 @@ pub struct Engine {
     /// What of the engine the jobs and the tools of photos hold: made the first time that it is
     /// wanted within the runtime ([`Engine::parts`]).
     parts: std::sync::OnceLock<Arc<crate::photo::jobs::EngineParts>>,
+    /// The video jobs, in their two lanes (video spec §7).
+    video_jobs: Arc<crate::video_ai::jobs::VideoJobs>,
+    /// The handle through which every path that draws or mixes reaches the parts of video AI:
+    /// off until they are made ([`Engine::video_parts`], video spec §7.8).
+    video_hooks: crate::video_ai::Hooks,
+    /// What of the engine the video jobs, the draw paths and the mixer hold: made the first
+    /// time that it is wanted within the runtime ([`Engine::video_parts`]).
+    video_parts: std::sync::OnceLock<Arc<crate::video_ai::VideoParts>>,
+    /// The graphics card of the engine, which the viewer, the exports, the probe and the
+    /// monitors draw on, and the video parts hold.
+    graphics: Arc<Graphics>,
 }
 
 #[derive(Default)]
@@ -243,6 +254,9 @@ pub struct State {
     /// What every revision tells the modules of photos (`crate::photo::analysis::after`): none
     /// in the tests that give none.
     photo: Option<crate::photo::Hooks>,
+    /// What every revision tells the fill of the video jobs (`crate::video_ai::fill::after`):
+    /// none in the tests that give none.
+    video: Option<crate::video_ai::Hooks>,
 }
 
 /// What a gesture changed that is not told yet: the revision that it applies to, and what was
@@ -342,6 +356,11 @@ impl Engine {
             columbina_infer::Paths::from_env(),
         ));
         let photo_jobs = Arc::new(crate::photo::jobs::Jobs::new());
+        // The video jobs, and the handle of the parts of video AI, made before anything that
+        // draws or mixes, which each is given: the parts are attached to it once they are made
+        // (video spec §7.8).
+        let video_jobs = Arc::new(crate::video_ai::jobs::VideoJobs::new());
+        let video_hooks = crate::video_ai::Hooks::default();
         let state = Arc::new(Mutex::new(State {
             history,
             window: window::WindowState::default(),
@@ -361,6 +380,7 @@ impl Engine {
                 jobs: Arc::clone(&photo_jobs),
                 pixels: Arc::clone(&pixels),
             }),
+            video: Some(video_hooks.clone()),
         }));
         let graphics = Graphics::new();
         let viewer = Viewer::new(headless, Arc::clone(&graphics));
@@ -425,6 +445,7 @@ impl Engine {
         ));
         let scopes = Scopes::new(headless, Arc::clone(&graphics));
         let probe = Arc::new(Probe::new(Arc::clone(&graphics), luts.clone()));
+        probe.use_video(video_hooks.clone());
         // The pictures of photos, read once for the photo monitor and for what draws them apart;
         // every drawer made with it reads the layers of photos from the project's pixel store.
         let library = crate::photo::Library::default();
@@ -439,6 +460,7 @@ impl Engine {
             library.clone(),
         )));
         let cache_graphics = Arc::clone(&graphics);
+        let video_graphics = Arc::clone(&graphics);
         let transport = Transport::new(
             headless,
             setup,
@@ -454,6 +476,8 @@ impl Engine {
         // The photo monitor reads the ants of a selection from the project's pixel store, whether
         // a tool is bound or not (photo spec §7.5).
         transport.use_pixels(&pixels);
+        // The timeline monitor draws and mixes what models make through the hooks of video AI.
+        transport.use_video(&video_hooks);
         // A pass of the recording of automation (T16) is written as one transaction.
         transport.on_record(passes_written(&state, limits));
         let project_now = {
@@ -479,6 +503,8 @@ impl Engine {
             .store();
         // An export reads it where it asks to (Use render cached images, RC15).
         renders.use_cache(store.clone());
+        // An export makes what models make of its clips through the hooks of video AI.
+        renders.use_video(video_hooks.clone());
         // What fills it apart from the monitor while the user is there, and tells the desktop
         // which frames are cached (plan of phase 6, RC7, RC9, RC12, RC19).
         let cache_hub = crate::cache_render::Hub::new(Arc::new(crate::cache_room::ProjectMarks), {
@@ -502,6 +528,7 @@ impl Engine {
                 permit: background.clone(),
                 graphics: cache_graphics,
                 luts: luts.clone(),
+                video: video_hooks.clone(),
                 looks: crate::cache_render::Looks {
                     playhead: Box::new({
                         let transport = transport.clone();
@@ -593,11 +620,16 @@ impl Engine {
             ai,
             photo_jobs,
             parts: std::sync::OnceLock::new(),
+            video_jobs,
+            video_hooks,
+            video_parts: std::sync::OnceLock::new(),
+            graphics: video_graphics,
         };
-        // Within the runtime (as in the tests) the jobs on photos are made ready at once; else at
-        // the first connection (`Engine::arrive`).
+        // Within the runtime (as in the tests) the jobs on photos and the video jobs are made
+        // ready at once; else at the first connection (`Engine::arrive`).
         if tokio::runtime::Handle::try_current().is_ok() {
             engine.parts();
+            engine.video_parts();
         }
         engine
     }
@@ -684,9 +716,47 @@ impl Engine {
         Arc::clone(parts)
     }
 
+    /// What of the engine the video jobs, the draw paths and the mixer hold (video spec §7.7):
+    /// made the first time that it is wanted, which starts the threads of the video jobs and
+    /// attaches the hooks that every path that draws or mixes was given. It is made within the
+    /// runtime of the engine (its handle is one of the parts): at the first connection at the
+    /// latest.
+    pub(crate) fn video_parts(&self) -> Arc<crate::video_ai::VideoParts> {
+        let parts = self.video_parts.get_or_init(|| {
+            let transport = self.transport.clone();
+            let parts = Arc::new(crate::video_ai::VideoParts {
+                state: Arc::clone(&self.state),
+                pixels: Arc::clone(self.pixels()),
+                ai: Arc::clone(self.ai()),
+                stores: Arc::new(crate::video_ai::store::Stores::open(Path::new(
+                    &self.project,
+                ))),
+                jobs: Arc::clone(&self.video_jobs),
+                project: PathBuf::from(&self.project),
+                runtime: tokio::runtime::Handle::current(),
+                permit: self.background.clone(),
+                playing: Arc::new(move || transport.monitors_playing()),
+                graphics: Arc::clone(&self.graphics),
+                probe: Arc::clone(&self.probe),
+            });
+            crate::video_ai::jobs::VideoJobs::attach(&parts.jobs, &parts);
+            self.video_hooks().attach(&parts);
+            parts
+        });
+        Arc::clone(parts)
+    }
+
+    /// The handle through which every path that draws or mixes reaches the parts of video AI
+    /// (video spec §7.8): off until [`Engine::video_parts`] made them.
+    pub(crate) fn video_hooks(&self) -> &crate::video_ai::Hooks {
+        &self.video_hooks
+    }
+
     /// Cancel analysis and stop the proxy being made, deleting its partial output. This
     /// blocks for a few seconds at most; the state must not be locked meanwhile.
     pub fn stop_background(&self) {
+        // The video jobs that run are cancelled, and no other is taken (video spec §7.1).
+        self.video_jobs.stop();
         // The job on a photo that runs is cancelled, and no other is taken.
         self.photo_jobs.stop();
         self.scopes.stop();
@@ -718,9 +788,10 @@ impl Engine {
     /// Count a new connection as connected, and give it a number; none if the engine is
     /// ending, and the connection is to be closed at once.
     pub fn arrive(&self, stop: watch::Sender<bool>) -> Option<u64> {
-        // The jobs on photos are made ready within the runtime, by the first connection at the
-        // latest: the engine's own jobs asked before then run once they are.
+        // The jobs on photos and the video jobs are made ready within the runtime, by the first
+        // connection at the latest: the engine's own jobs asked before then run once they are.
         self.parts();
+        self.video_parts();
         let mut connections = self.connections();
         if connections.closing {
             return None;
@@ -1456,12 +1527,13 @@ impl State {
     /// changed that was held. Gives what was done, as it is written.
     fn publish(&mut self, applied: &Applied) -> Box<RawValue> {
         self.flush();
-        // The streams of media that the engine read (T3c) change neither picture nor sound: a
+        // The streams of media that the engine read (T3c), and what the AI features find of the
+        // project that nothing draws (video spec §7.5), change neither picture nor sound: a
         // Window that is being dragged goes on.
         if applied
             .done
             .iter()
-            .all(|op| matches!(op, Op::SetMediaStreams { .. }))
+            .all(|op| matches!(op, Op::SetMediaStreams { .. }) || crate::video_ai::unseen(op))
         {
             self.save_and_draw_unseen(applied);
         } else {
@@ -1479,6 +1551,7 @@ impl State {
         );
         self.took_media(&applied.done, &applied.by);
         self.photos_changed(&applied.done);
+        self.video_changed();
         done
     }
 
@@ -1501,6 +1574,10 @@ impl State {
         }
         self.save_and_draw(applied);
         self.photos_changed(&applied.done);
+        // What the project asks of models is looked at as the gesture ends, not within it.
+        if ends {
+            self.video_changed();
+        }
         let done = serde_json::value::to_raw_value(&applied.done)
             .expect("an operation is written as JSON");
         let held = self.held.get_or_insert_with(|| Held {
@@ -1649,6 +1726,15 @@ impl State {
         }
     }
 
+    /// Tell the fill of the video jobs of a revision, with the project that it is at (video spec
+    /// §7.6): what the project asks of models that is not made yet is asked of the video jobs as
+    /// the engine's own, on the fill's thread. That never waits, and never takes the state.
+    fn video_changed(&self) {
+        if let Some(hooks) = &self.video {
+            crate::video_ai::fill::after(hooks, &self.history.snapshot());
+        }
+    }
+
     /// The project as it is now, by the pointer that it is shared by.
     pub(crate) fn snapshot(&self) -> Arc<Project> {
         self.history.snapshot()
@@ -1710,6 +1796,18 @@ impl State {
                 .push(rpc::notification_line(method, params))
                 .is_err()
             {
+                let _ = peer.stop.send(true);
+            }
+        }
+    }
+
+    /// A notification to every connection that said hello, as the video jobs tell how they go
+    /// (video spec §7.1): a connection that cannot take it is closed, as
+    /// [`State::tell_connection`] closes one.
+    pub(crate) fn notify_all(&self, method: &str, params: &Value) {
+        let line = rpc::notification_line(method, params);
+        for peer in self.peers.values() {
+            if peer.queue.push(line.clone()).is_err() {
                 let _ = peer.stop.send(true);
             }
         }
@@ -2125,6 +2223,10 @@ async fn dispatch(
         }
         "luts.list" | "grade.export_lut" | "luts.preview" => {
             luts_call(engine, connection, id, method, params).await
+        }
+        // Video AI (video spec §19): its jobs, its derived cache and the methods of its features.
+        _ if crate::video_ai::is_method(method) => {
+            crate::video_ai::call(engine, connection, kind, id, method, params).await
         }
         // The layers of photos (photo spec §18): their tools, selections, jobs, analyses and
         // thumbnails, the agent's look at photos and its list of them, and inference.
@@ -3587,6 +3689,9 @@ async fn transaction_apply(
         ops.push(op);
     }
     check_proxies(&ops, &proxy::proxy_dir(Path::new(&engine.project)))?;
+    // The files of Super Scale that the operations name are files that its job made, in the
+    // project's `generated/` (video spec §7.8).
+    crate::video_ai::check_transaction(engine, &ops)?;
     // What the operations name of the pixel store is there, of the kind and the size that its
     // places take (photo spec §5.5).
     crate::photo::store::check_transaction(engine, &ops).await?;
@@ -3672,6 +3777,24 @@ impl State {
     /// Its history, for those tests.
     pub(crate) fn history_for_tests(&self) -> &History {
         &self.history
+    }
+
+    /// A connection of the agent that said hello as `id`, for the tests of what is told to
+    /// every connection (`crate::video_ai::jobs`): where what it is sent is read.
+    pub(crate) fn listen_for_tests(&mut self, id: u64) -> queue::Receiver {
+        let (queue, receiver) = queue::queue(Limits {
+            messages: 1000,
+            bytes: 10_000_000,
+        });
+        self.peers.insert(
+            id,
+            Peer {
+                kind: Kind::Agent,
+                queue,
+                stop: watch::channel(false).0,
+            },
+        );
+        receiver
     }
 }
 

@@ -537,6 +537,14 @@ impl Transport {
             timeline.use_cache(cache);
         }
     }
+    /// The hooks of what models make of pictures and of sound (video spec §7.8), which the
+    /// timeline monitor draws its frames, its comparisons and its sound with: given once, as the
+    /// engine is made, before the parts are attached to them.
+    pub(crate) fn use_video(&self, hooks: &crate::video_ai::Hooks) {
+        if let Some(timeline) = &self.timeline {
+            timeline.use_video(hooks.clone());
+        }
+    }
     pub fn proxy_ready(&self, media: &str, path: PathBuf) {
         self.source.proxy_ready(media, path);
         if let Some(timeline) = &self.timeline {

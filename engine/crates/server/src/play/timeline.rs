@@ -247,6 +247,9 @@ enum Command {
     Automation(super::record::Order),
     /// The render cache of the project loaded, or none (RC8).
     Cache(Option<super::cache::Cache>),
+    /// The hooks of what models make (video spec §7.8), which the readers, the comparisons and
+    /// the sound of the monitor draw and mix with.
+    Video(crate::video_ai::Hooks),
     /// The Multicam Viewer, shown into the view given or no longer (`multicam.viewer`).
     Multicam(
         super::multicam::Asked,
@@ -441,6 +444,12 @@ impl Timeline {
     )]
     pub(crate) fn use_cache(&self, cache: Option<super::cache::Cache>) {
         let _ = self.send(Command::Cache(cache));
+    }
+
+    /// Draw and mix what models make through `hooks` from now on (video spec §7.8): the readers
+    /// of the monitor and of its comparisons as a preview draws, and its sound.
+    pub(crate) fn use_video(&self, hooks: crate::video_ai::Hooks) {
+        let _ = self.send(Command::Video(hooks));
     }
 
     pub fn redraw(&self) {
@@ -1296,6 +1305,12 @@ impl Worker {
                 self.cache.attach(cache);
                 self.keys_anew();
                 self.status.cache = None;
+            }
+            Command::Video(hooks) => {
+                self.sources
+                    .set_video(hooks.clone(), crate::video_ai::draw::Wanted::Preview);
+                self.compare.use_video(hooks.clone());
+                self.playback.use_video(hooks);
             }
             Command::Pause(reply) => {
                 self.pause();

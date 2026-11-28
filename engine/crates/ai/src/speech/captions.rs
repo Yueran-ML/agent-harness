@@ -2,8 +2,9 @@
 //! counted in frames of media, broken into subtitles by the project's Subtitles and
 //! Transcription settings (Max Characters Per Line, Minimum Caption Duration, Maximum Characters
 //! Per Second, and the Lines and Gap Between Subtitles of Create Subtitles from Audio: Reference
-//! Manual 20, p. 161 and pp. 1090–1091), each subtitle with its words; subtitles read from
-//! `SubRip` and `WebVTT` text; and subtitles written as that text.
+//! Manual 20, p. 161 and pp. 1090–1091), each subtitle with its words; and subtitles read from
+//! `SubRip` and `WebVTT` text. They are written as that text by the writers of an export's
+//! subtitles (`crate::srt` of the server), which a track of subtitles is given to.
 //!
 //! # Breaking
 //!
@@ -29,7 +30,7 @@
 //! Each subtitle of speech gets its words (§3.8): which characters of its text each is, and its
 //! frames from the subtitle's first, within the subtitle, in order, none over another.
 //!
-//! # Reading and writing
+//! # Reading
 //!
 //! A text is `WebVTT` where its first line is `WEBVTT` (a byte order mark before it aside), else
 //! it is read as `SubRip`. A subtitle begins at each line of times (`start --> end`, hours left
@@ -38,18 +39,13 @@
 //! (the index of the next). Tags are taken away (`<i>`, `<font …>`, `<v Name>`, `<c.class>`, and
 //! the overrides `{\an8}` of `SubRip`), and the entities of `WebVTT` read (`&amp;`, `&lt;`,
 //! `&gt;`, `&nbsp;`, `&lrm;`, `&rlm;`, numbers); a `<` that a word joiner follows in `SubRip` is
-//! the `<` that the writers below keep from being read as a tag. What is no subtitle (numbers,
-//! identifiers, `NOTE`, `STYLE` and `REGION` blocks, blocks whose times cannot be read, end
-//! before they begin, or whose text is empty) is passed over. The subtitles are given in the
-//! order of their start: two that start together are one, their texts on lines one after the
-//! other; one that runs into the next ends where the next starts.
-//!
-//! The writers write what the sidecars of an export write (`crate::srt` of the server): numbered
-//! from 1, times rounded down to the millisecond, the lines of `SubRip` ended by CR LF and
-//! those of `WebVTT` by LF, an empty line of a text written as a space, a tag of a text kept
-//! from being read as one.
-
-use std::fmt::Write as _;
+//! the `<` that the writers of an export keep from being read as a tag. What is no subtitle
+//! (numbers, identifiers, `NOTE`, `STYLE` and `REGION` blocks, blocks whose times cannot be
+//! read, end before they begin, or whose text is empty) is passed over. The subtitles are given
+//! in the order of their start: two that start together are one, their texts on lines one after
+//! the other; one that runs into the next ends where the next starts. So what the writers of an
+//! export write (numbered from 1, times rounded down to the millisecond, an empty line of a text
+//! written as a space, a tag of a text kept from being read as one) is read back as it was.
 
 use columbina_model::captions::{CueWord, SubtitleSettings};
 use columbina_model::time::Rate;
@@ -147,72 +143,28 @@ pub fn parse(text: &str) -> Result<Vec<Parsed>, String> {
     Ok(ordered(cues))
 }
 
-/// `cues` as SRT at `rate`, as the sidecars of an export write a track of subtitles (see the
-/// module): what a subtitle of no frame (before frame 0) says is left out.
+/// Whether `c` is of a script written without spaces between its words, between two of whose
+/// characters a line may break: Han, kana, Bopomofo, and the marks that repeat them. Hangul is
+/// written with spaces, and is not.
 #[must_use]
-pub fn srt(cues: &[Broken], rate: Rate) -> String {
-    let mut text = String::new();
-    let mut number = 0;
-    for cue in cues {
-        let from = cue.start.max(0);
-        let to = cue.start.saturating_add(cue.length);
-        if from >= to {
-            continue;
-        }
-        number += 1;
-        let from = stamp(from, rate, ',');
-        let to = stamp(to, rate, ',');
-        let _ = write!(text, "{number}{CRLF}{from} --> {to}{CRLF}");
-        let normalized = cue.text.replace("\r\n", "\n").replace('\r', "\n");
-        for line in normalized.split('\n') {
-            if line.trim().is_empty() {
-                text.push(' ');
-            } else {
-                text.push_str(&untagged(line));
-            }
-            text.push_str(CRLF);
-        }
-        text.push_str(CRLF);
-    }
-    text
-}
-
-/// `cues` as `WebVTT` at `rate`, as the sidecars of an export write a track of subtitles (see
-/// the module): its header, then the subtitles that [`srt`] writes, with a point before the
-/// milliseconds and `&`, `<` and `>` written as entities.
-#[must_use]
-pub fn vtt(cues: &[Broken], rate: Rate) -> String {
-    let mut text = String::from("WEBVTT\n\n");
-    let mut number = 0;
-    for cue in cues {
-        let from = cue.start.max(0);
-        let to = cue.start.saturating_add(cue.length);
-        if from >= to {
-            continue;
-        }
-        number += 1;
-        let from = stamp(from, rate, '.');
-        let to = stamp(to, rate, '.');
-        let _ = writeln!(text, "{number}\n{from} --> {to}");
-        let normalized = cue.text.replace("\r\n", "\n").replace('\r', "\n");
-        for line in normalized.split('\n') {
-            if line.trim().is_empty() {
-                text.push(' ');
-            } else {
-                for ch in line.chars() {
-                    match ch {
-                        '&' => text.push_str("&amp;"),
-                        '<' => text.push_str("&lt;"),
-                        '>' => text.push_str("&gt;"),
-                        other => text.push(other),
-                    }
-                }
-            }
-            text.push('\n');
-        }
-        text.push('\n');
-    }
-    text
+pub fn unspaced(c: char) -> bool {
+    matches!(
+        c,
+        '\u{2E80}'..='\u{2FDF}'
+            | '\u{3005}'..='\u{3007}'
+            | '\u{3021}'..='\u{3029}'
+            | '\u{3040}'..='\u{309F}'
+            | '\u{30A0}'..='\u{30FA}'
+            | '\u{30FD}'..='\u{30FF}'
+            | '\u{3100}'..='\u{312F}'
+            | '\u{31A0}'..='\u{31BF}'
+            | '\u{31F0}'..='\u{31FF}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FF66}'..='\u{FF9D}'
+            | '\u{20000}'..='\u{3134F}'
+    )
 }
 
 /// A word that a subtitle shows: its text (its spaces made one each), whether it is written
@@ -251,29 +203,6 @@ const CLOSERS: &str = ")]}）］｝」』】〕〉》”’\"'";
 
 /// The marks that end a sentence.
 const ENDS: &str = "。！？.!?…．";
-
-/// Whether `c` is of a script written without spaces between its words, between two of whose
-/// characters a line may break: Han, kana, Bopomofo, and the marks that repeat them. Hangul is
-/// written with spaces, and is not.
-fn unspaced(c: char) -> bool {
-    matches!(
-        c,
-        '\u{2E80}'..='\u{2FDF}'
-            | '\u{3005}'..='\u{3007}'
-            | '\u{3021}'..='\u{3029}'
-            | '\u{3040}'..='\u{309F}'
-            | '\u{30A0}'..='\u{30FA}'
-            | '\u{30FD}'..='\u{30FF}'
-            | '\u{3100}'..='\u{312F}'
-            | '\u{31A0}'..='\u{31BF}'
-            | '\u{31F0}'..='\u{31FF}'
-            | '\u{3400}'..='\u{4DBF}'
-            | '\u{4E00}'..='\u{9FFF}'
-            | '\u{F900}'..='\u{FAFF}'
-            | '\u{FF66}'..='\u{FF9D}'
-            | '\u{20000}'..='\u{3134F}'
-    )
-}
 
 /// Whether `text` ends a sentence: its last mark, closing quotes and brackets aside.
 fn ends_sentence(text: &str) -> bool {
@@ -564,9 +493,7 @@ fn spaced(cues: &mut [Timed], gap: i64) {
         let next = cues[at].start;
         let before = &mut cues[at - 1];
         if before.end.saturating_add(gap) > next {
-            before.end = next
-                .saturating_sub(gap)
-                .max(before.start.saturating_add(1));
+            before.end = next.saturating_sub(gap).max(before.start.saturating_add(1));
         }
         let earliest = before.end.saturating_add(gap);
         let cue = &mut cues[at];
@@ -677,37 +604,10 @@ fn broken(said: &[Said<'_>], cue: &Timed, settings: &SubtitleSettings) -> Broken
     }
 }
 
-/// Each line of an SRT ends with CR LF, as the program `SubRip` wrote it.
-const CRLF: &str = "\r\n";
-
-/// A word joiner (U+2060): it has no width and does not break the line.
+/// A word joiner (U+2060): it has no width and does not break the line. The writers of an
+/// export's `SubRip` put one after each `<` that a `>` follows on its line, so that a player,
+/// which reads `<` up to the next `>` as a tag, shows the line as it was written.
 const JOINER: char = '\u{2060}';
-
-/// The time of frame `frame` at `rate`, rounded down to the millisecond, as `HH:MM:SS` and the
-/// milliseconds after `separator`.
-fn stamp(frame: i64, rate: Rate, separator: char) -> String {
-    let ms = i128::from(frame) * 1000 * i128::from(rate.den) / i128::from(rate.num);
-    format!(
-        "{:02}:{:02}:{:02}{separator}{:03}",
-        ms / 3_600_000,
-        ms / 60_000 % 60,
-        ms / 1000 % 60,
-        ms % 1000
-    )
-}
-
-/// A line as SRT writes it: a word joiner after each `<` that a `>` follows on the line, so that
-/// a player, which reads `<` up to the next `>` as a tag, shows the line as it was written.
-fn untagged(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    for (at, ch) in line.char_indices() {
-        out.push(ch);
-        if ch == '<' && line[at + 1..].contains('>') {
-            out.push(JOINER);
-        }
-    }
-    out
-}
 
 /// Whether a first line is the header of `WebVTT`.
 fn is_vtt_header(line: &str) -> bool {
@@ -1243,7 +1143,8 @@ mod tests {
         );
         // Lines between subtitles that hold spaces only, an index missing, a fraction of one
         // digit and hours of three.
-        let text = "00:00:01,5 --> 00:00:02,000\nOne\n   \n2\n100:00:00,000 --> 100:00:01,000\nTwo\n";
+        let text =
+            "00:00:01,5 --> 00:00:02,000\nOne\n   \n2\n100:00:00,000 --> 100:00:01,000\nTwo\n";
         assert_eq!(
             parse(text).unwrap(),
             [
@@ -1290,34 +1191,13 @@ mod tests {
     }
 
     #[test]
-    fn what_the_writers_write_is_read_back_as_it_was() {
-        let cues = [
-            Broken {
-                start: 25,
-                length: 50,
-                text: "Hello\n<i>x</i> & y".into(),
-                words: Vec::new(),
-            },
-            Broken {
-                start: 100,
-                length: 0,
-                text: "none".into(),
-                words: Vec::new(),
-            },
-            Broken {
-                start: 100,
-                length: 13,
-                text: "a\n\nb".into(),
-                words: Vec::new(),
-            },
-        ];
-        let written = srt(&cues, RATE);
-        assert_eq!(
-            written,
+    fn what_the_writers_of_an_export_write_is_read_back_as_it_was() {
+        // As `crate::srt` of the server writes the cues "Hello\n<i>x</i> & y" (frames 25 to 75)
+        // and "a\n\nb" (frames 100 to 113) at 25 frames a second.
+        let written =
             "1\r\n00:00:01,000 --> 00:00:03,000\r\nHello\r\n<\u{2060}i>x<\u{2060}/i> & y\r\n\r\n\
-             2\r\n00:00:04,000 --> 00:00:04,520\r\na\r\n \r\nb\r\n\r\n"
-        );
-        let read = parse(&written).unwrap();
+                       2\r\n00:00:04,000 --> 00:00:04,520\r\na\r\n \r\nb\r\n\r\n";
+        let read = parse(written).unwrap();
         assert_eq!(
             read,
             [
@@ -1333,12 +1213,15 @@ mod tests {
                 },
             ]
         );
-        let written = vtt(&cues, RATE);
-        assert_eq!(
-            written,
+        let written =
             "WEBVTT\n\n1\n00:00:01.000 --> 00:00:03.000\nHello\n&lt;i&gt;x&lt;/i&gt; &amp; y\n\n\
-             2\n00:00:04.000 --> 00:00:04.520\na\n \nb\n\n"
-        );
-        assert_eq!(parse(&written).unwrap(), read);
+                       2\n00:00:04.000 --> 00:00:04.520\na\n \nb\n\n";
+        assert_eq!(parse(written).unwrap(), read);
+    }
+
+    #[test]
+    fn han_and_kana_are_written_without_spaces_and_latin_and_hangul_with_them() {
+        assert!(unspaced('字') && unspaced('か') && unspaced('カ') && unspaced('々'));
+        assert!(!unspaced('a') && !unspaced('한') && !unspaced('，') && !unspaced('ー'));
     }
 }

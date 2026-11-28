@@ -3,11 +3,12 @@
 //! grade of a photo is changed by the operations and edits of grades, and how the sliders of the
 //! Photo tab make and set its node of the Photo tab, first in its grade.
 //!
-//! Bounds of this file that are guesses (not yet run):
+//! Bounds of this file that were guesses, measured at the first run (2026-11-28); each held and
+//! is kept:
 //!
-//! | test | bound |
-//! |---|---|
-//! | random operations on photos | each operation of the layers, the selection and the effects done 5 times in 3000 |
+//! | test | bound | measured |
+//! |---|---|---|
+//! | random operations on photos | each operation of the layers, the selection and the effects done 5 times in 3000 | the least of the six is move_layer, 13 times (remove_layer 18, set_layer 21, add_layer 100, set_photo_selection 121, set_photo_effects 128); the least of every kind is remove_version, 8; 1502 refused (at least 100) |
 
 #![allow(
     clippy::needless_pass_by_value,
@@ -2817,7 +2818,8 @@ fn random_operations_on_photos_are_taken_back_by_their_inverses_or_change_nothin
         }
     }
     // Every kind, the six of the layers, selections and effects among them; each done 5 times at
-    // least (a guess for those six, which share the 3000 with the others since they came).
+    // least (measured at the first run: the least of the six is move_layer, 13 times, and the
+    // least of every kind remove_version, 8).
     assert_eq!(done_by_kind.len(), 21, "{done_by_kind:?}");
     assert!(
         done_by_kind.values().all(|&count| count >= 5),
@@ -2914,7 +2916,10 @@ fn a_photo_that_keeps_its_node_of_the_photo_tab_takes_the_rest_of_a_copied_grade
     for (grade, value) in [
         (clip.clone(), one_node(corrector("clipped", 75.0))),
         (photo_target("p12"), tab_then("tab12", 1.0, "after12", 20.0)),
-        (photo_target("p13"), tab_then("tab13", -1.0, "after13", 30.0)),
+        (
+            photo_target("p13"),
+            tab_then("tab13", -1.0, "after13", 30.0),
+        ),
     ] {
         applied(&mut project, Op::SetGrade { grade, value });
     }
@@ -2931,7 +2936,11 @@ fn a_photo_that_keeps_its_node_of_the_photo_tab_takes_the_rest_of_a_copied_grade
     // has none, takes the copy whole.
     history
         .edit(
-            vec![copy(&clip, vec![photo_target("p13"), photo_target("p14")], None)],
+            vec![copy(
+                &clip,
+                vec![photo_target("p13"), photo_target("p14")],
+                None,
+            )],
             "desktop",
         )
         .unwrap();
@@ -2944,11 +2953,13 @@ fn a_photo_that_keeps_its_node_of_the_photo_tab_takes_the_rest_of_a_copied_grade
     assert_eq!(saturation_of(p13, "clipped"), Param::Fixed(75.0));
     assert!(p13.is_complete());
     assert_eq!(
-        p13.link_into("tab13", Port::Rgb, 0).map(|l| l.from.as_str()),
+        p13.link_into("tab13", Port::Rgb, 0)
+            .map(|l| l.from.as_str()),
         Some("source")
     );
     assert_eq!(
-        p13.link_into("clipped", Port::Rgb, 0).map(|l| l.from.as_str()),
+        p13.link_into("clipped", Port::Rgb, 0)
+            .map(|l| l.from.as_str()),
         Some("tab13")
     );
     assert_eq!(
@@ -2986,7 +2997,10 @@ fn a_photo_that_keeps_its_node_of_the_photo_tab_takes_the_rest_of_a_copied_grade
     // Nodes preserved are counted after the node of the Photo tab: p13 keeps it and its first
     // node after it, in place of the first node of the copy.
     history
-        .edit(vec![copy(&clip, vec![photo_target("p13")], Some(1))], "desktop")
+        .edit(
+            vec![copy(&clip, vec![photo_target("p13")], Some(1))],
+            "desktop",
+        )
         .unwrap();
     let p13 = &photo(history.project(), "p13").versions[0].grade;
     assert_eq!(
@@ -2999,7 +3013,10 @@ fn a_photo_that_keeps_its_node_of_the_photo_tab_takes_the_rest_of_a_copied_grade
     // Of no effect on a clip: a photo's grade goes there without its node of the Photo tab, as
     // it always does.
     history
-        .edit(vec![copy(&photo_target("p13"), vec![clip.clone()], None)], "desktop")
+        .edit(
+            vec![copy(&photo_target("p13"), vec![clip.clone()], None)],
+            "desktop",
+        )
         .unwrap();
     let on_clip = &history.project().timelines[0]
         .tracks
@@ -3009,7 +3026,11 @@ fn a_photo_that_keeps_its_node_of_the_photo_tab_takes_the_rest_of_a_copied_grade
         .unwrap()
         .grade;
     assert_eq!(
-        on_clip.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+        on_clip
+            .nodes
+            .iter()
+            .map(|n| n.id.as_str())
+            .collect::<Vec<_>>(),
         ["after12"]
     );
 

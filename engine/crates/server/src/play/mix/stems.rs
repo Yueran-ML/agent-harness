@@ -234,9 +234,13 @@ impl StemsReader {
             return;
         }
         // The blocks of 100 ms that the run lies in, and one more on either side, toward whose
-        // centres its first and last frames go.
-        let first = (range.start * BLOCKS_A_SECOND).div_euclid(rate) - 1;
+        // centres its first and last frames go; none before the media's, whose first block's
+        // gain holds before its centre.
+        let first = ((range.start * BLOCKS_A_SECOND).div_euclid(rate) - 1).max(0);
         let last = ((range.end - 1) * BLOCKS_A_SECOND).div_euclid(rate) + 1;
+        if last < first {
+            return;
+        }
         let mut found = false;
         let gains: Vec<f32> = (first..=last)
             .map(|block| {

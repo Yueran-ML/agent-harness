@@ -606,7 +606,8 @@ mod tests {
     /// The starts of the clicks of a click track, in seconds.
     fn starts(bpm: f64, seconds: f64, first: f64) -> Vec<f64> {
         let period = 60.0 / bpm;
-        (0_u32..)
+        let count = ((seconds - 0.05 - first) / period).ceil().max(0.0) as u32;
+        (0..count)
             .map(|at| first + f64::from(at) * period)
             .take_while(|start| *start < seconds - 0.05)
             .collect()

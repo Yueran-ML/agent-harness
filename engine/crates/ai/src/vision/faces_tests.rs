@@ -266,7 +266,7 @@ fn a_crop_of_one_grey_is_not_sharp_and_a_fine_checker_is() {
     assert!(sharpness(&grey, side).abs() < 1e-6);
     let checker: Vec<f32> = (0..side * side)
         .map(|at| {
-            if (at / side + at % side) % 2 == 0 {
+            if (at / side + at % side).is_multiple_of(2) {
                 1.0
             } else {
                 0.0

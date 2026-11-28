@@ -288,7 +288,10 @@ export function useMissingModels(bridge: AiBridge, session: number, wanted: read
 
 // --- The controls of the settings of an effect, each at a path under `effect`.
 
-/** A number of an effect at `path`: dragged as a gesture and sent once at its end, or typed (`NumberControl`). */
+/**
+ * A number of an effect at `path`: dragged as a gesture and sent once at its end, or typed (`NumberControl`); where the node leaves it
+ * out (an older one), it is shown as at first, `neutral`.
+ */
 export function EffectNumber({ edit, path, name, low, high, neutral = 0, digits = 3, perPx, edits, disabled = false }: {
   edit: NodeEdit;
   path: string;
@@ -304,21 +307,28 @@ export function EffectNumber({ edit, path, name, low, high, neutral = 0, digits 
   disabled?: boolean;
 }) {
   const made = edits ?? ((value: number): Edits => [[path, value]]);
-  return <NumberControl key={edit.controlKey([path])} name={name} field={path} value={edit.value(path)} neutral={neutral} low={low} high={high}
+  const value = typeof getAt(edit.corrector, path) === 'number' ? edit.value(path) : neutral;
+  return <NumberControl key={edit.controlKey([path])} name={name} field={path} value={value} neutral={neutral} low={low} high={high}
     digits={digits} perPx={perPx ?? (high - low) / 250} disabled={disabled || !edit.enabled}
     onPreview={value => edit.preview(made(value))} onCommit={value => edit.commit(made(value))} onCancel={edit.cancel} />;
 }
 
-/** A switch of an effect at `path`, put whole as one step. */
-export function EffectSwitch({ edit, path, name, disabled = false }: { edit: NodeEdit; path: string; name: string; disabled?: boolean }) {
-  const on = getAt(edit.corrector, path) === true;
+/** A switch of an effect at `path`, put whole as one step; where the node leaves it out, as at first, `fallback`. */
+export function EffectSwitch({ edit, path, name, fallback = false, disabled = false }: {
+  edit: NodeEdit; path: string; name: string; fallback?: boolean; disabled?: boolean;
+}) {
+  const at = getAt(edit.corrector, path);
+  const on = typeof at === 'boolean' ? at : fallback;
   return <label className="effect-switch" data-field={path}>
     <input type="checkbox" checked={on} disabled={disabled || !edit.enabled} onChange={() => edit.commit([[path, { whole: !on }]])} />
     <span>{name}</span>
   </label>;
 }
 
-/** A choice of an effect at `path` among a few, each a button of the palette's modes; the one chosen again sends nothing. */
+/**
+ * A choice of an effect at `path` among a few, each a button of the palette's modes; the one chosen again sends nothing. Where the node
+ * leaves it out, the first is chosen, as at first.
+ */
 export function EffectChoice<T extends string>({ edit, path, name, choices, disabled = false }: {
   edit: NodeEdit;
   path: string;
@@ -326,7 +336,8 @@ export function EffectChoice<T extends string>({ edit, path, name, choices, disa
   choices: readonly { value: T; label: string }[];
   disabled?: boolean;
 }) {
-  const chosen = getAt(edit.corrector, path);
+  const at = getAt(edit.corrector, path);
+  const chosen = choices.some(each => each.value === at) ? at : choices[0]?.value;
   return <span className="effect-choice" data-field={path}>
     <span className="effect-choice-name">{name}</span>
     <span className="color-modes" role="radiogroup" aria-label={name}>

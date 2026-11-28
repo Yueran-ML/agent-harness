@@ -143,7 +143,7 @@ function SkinControls({ edit, skin }: { edit: NodeEdit; skin: SkinIsolation }) {
       <EffectNumber edit={edit} path={`effect.skin.${range.field}.1`} name={`${labels[range.name]} ${labels.High}`} low={0} high={1} neutral={1}
         edits={value => rangeEdits(skin, range.field, 1, value)} />
     </span>)}
-    <EffectSwitch edit={edit} path="effect.skin.limit_to_face" name={labels['Limit to Face Region']} />
+    <EffectSwitch edit={edit} path="effect.skin.limit_to_face" name={labels['Limit to Face Region']} fallback={DEFAULT_SKIN.limit_to_face} />
     <EffectNumber edit={edit} path="effect.skin.region_size" name={labels['Region Size']} low={0} high={1} neutral={0.5} />
     <EffectNumber edit={edit} path="effect.skin.region_softness" name={labels['Region Softness']} low={0} high={1} neutral={0.5} />
     <EffectSwitch edit={edit} path="effect.skin.flat_only" name={labels['Flat Skin Areas Only']} />

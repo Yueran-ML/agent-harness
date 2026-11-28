@@ -567,13 +567,15 @@ fn each_setting_beyond_its_bounds_is_refused_by_the_name_of_its_setting() {
             "magic_mask",
         ),
         (
-            one(json!({"id": "o1", "clicks": clicks(0..1),
-                       "strokes": [{"frame": 0, "add": true, "size": 1.5, "points": [[0.5, 0.5]]}]})),
+            one(json!({"id": "o1", "clicks": clicks(0..1), "strokes": [
+                {"frame": 0, "add": true, "size": 1.5, "points": [[0.5, 0.5]]},
+            ]})),
             "magic_mask",
         ),
         (
-            one(json!({"id": "o1", "clicks": clicks(0..1),
-                       "strokes": [{"frame": 0, "add": true, "size": 0.1, "points": [[0.5, 1.2]]}]})),
+            one(json!({"id": "o1", "clicks": clicks(0..1), "strokes": [
+                {"frame": 0, "add": true, "size": 0.1, "points": [[0.5, 1.2]]},
+            ]})),
             "magic_mask",
         ),
         // More frames with clicks, of two objects, than its tracking is primed with.

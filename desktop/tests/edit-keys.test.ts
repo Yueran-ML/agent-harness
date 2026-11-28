@@ -211,6 +211,20 @@ describe('DaVinci editing keys', () => {
     expect(command('ArrowDown', {}, context({ frame: 10 }))).toEqual({ kind: 'seek', monitor: 'timeline', frame: 100 });
     expect(command('r')).toEqual({ kind: 'speed', clips: ['c1'] });
   });
+  it('blades a chosen subtitle with any chosen clip tracks, and refuses a locked subtitle', () => {
+    const t = timeline();
+    const subtitle = { id: 'S1', kind: 'subtitle' as const, name: 'Captions', language: 'en', enabled: true, locked: false,
+      cues: [{ id: 'q1', start: 80, length: 50, text: 'Hello' }] };
+    t.tracks.push(subtitle);
+    expect(command('b', { ctrl: true }, context({ timeline: t, selected: [], cue: 'q1' }))).toMatchObject({
+      transaction: { ops: [{ edit: 'blade', at: 100, tracks: ['S1'], linked: true }] },
+    });
+    expect(command('b', { ctrl: true }, context({ timeline: t, cue: 'q1' }))).toMatchObject({
+      transaction: { ops: [{ edit: 'blade', at: 100, tracks: ['v1', 'S1'], linked: true }] },
+    });
+    subtitle.locked = true;
+    expect(command('b', { ctrl: true }, context({ timeline: t, selected: [], cue: 'q1' }))).toEqual({ kind: 'refused', reason: 'locked' });
+  });
   it('adds one default transition per selected cut and toggles selected clips and target locks', () => {
     expect(command('t', { ctrl: true })).toMatchObject({ transaction: { ops: [{ edit: 'add_transition', left: 'c1', right: 'c2', length: 25, kind: 'dissolve', align: 'center' }] } });
     expect(command('d')).toMatchObject({ transaction: { ops: [{ op: 'set_clip', id: 'c1', enabled: false }] } });

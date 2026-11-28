@@ -104,6 +104,28 @@ describe('a lane drawn coarsely', () => {
     expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ edit: 'blade', timeline: 't1', at: 404, tracks: ['v1'], linked: true }] });
   });
 
+  it('cuts subtitle cues drawn coarsely, with Shift for all tracks and no cut on a locked track', async () => {
+    const t = film();
+    t.tracks = [{ id: 'S1', kind: 'subtitle', name: 'Captions', language: 'en', enabled: true, locked: false,
+      cues: Array.from({ length: 400 }, (_, at) => ({ id: `q${at}`, start: at * 10, length: 10, text: 'Hello' })) }];
+    const { call } = mount(t);
+    expect(canvas('S1')).not.toBeNull();
+    fireEvent.keyDown(root(), { key: 'b' });
+    fireEvent.pointerDown(canvas('S1')!, over(404, 60)); fireEvent.pointerUp(root(), over(404, 60));
+    await settle();
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ edit: 'blade', timeline: 't1', at: 404, tracks: ['S1'], linked: true }] });
+    fireEvent.pointerDown(canvas('S1')!, over(414, 60, { shiftKey: true })); fireEvent.pointerUp(root(), over(414, 60));
+    await settle();
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { revision: 0, ops: [{ edit: 'blade', timeline: 't1', at: 414, linked: true }] });
+    cleanup();
+    t.tracks[0].locked = true;
+    const locked = mount(t);
+    fireEvent.keyDown(root(), { key: 'b' });
+    fireEvent.pointerDown(canvas('S1')!, over(404, 60)); fireEvent.pointerUp(root(), over(404, 60));
+    await settle();
+    expect(locked.call.mock.calls.filter(([method]) => method === 'transaction.apply')).toEqual([]);
+  });
+
   it('draws a rubber band from a press that is dragged, and chooses the clips that it crosses on the tracks that it crosses', () => {
     const { onSelection, call } = mount();
     fireEvent.pointerDown(canvas('v1')!, over(100, V1));

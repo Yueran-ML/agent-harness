@@ -1024,7 +1024,7 @@ def close_gap(
 def blade(
     timeline: str, at: int, *, tracks: Sequence[str] | None = None, linked: bool = True
 ) -> dict[str, Any]:
-    """Blade: the clips across ``at`` are cut in two, on the tracks given or every unlocked one."""
+    """Cut clips and subtitle cues across ``at`` on the given tracks or every unlocked track."""
     written: dict[str, Any] = {"edit": "blade", "timeline": timeline, "at": at}
     if tracks is not None:
         written["tracks"] = list(tracks)

@@ -192,7 +192,7 @@ pub(super) fn blade(
     tracks: Option<&[Id]>,
     (linked, grouped): (bool, bool),
 ) -> Result<(), EditError> {
-    let kinds = [TrackKind::Video, TrackKind::Audio];
+    let kinds = [TrackKind::Video, TrackKind::Audio, TrackKind::Subtitle];
     let named = tracks.and_then(|t| (t.len() == 1).then(|| t[0].clone()));
     let mut tracks = open_tracks(work, tracks, &kinds)?;
     if grouped {
@@ -207,13 +207,15 @@ pub(super) fn blade(
         work.clip(id)
             .is_ok_and(|(_, c)| c.start < at && at < c.end())
     });
-    if all.is_empty() {
+    work.blade(&all, at)?;
+    let cut_cues = super::cue_blade::cut(work, &tracks, at)?;
+    if all.is_empty() && !cut_cues {
         return Err(EditError::NothingAt {
             track: named,
             frame: at,
         });
     }
-    work.blade(&all, at)
+    Ok(())
 }
 
 pub(super) fn move_clips(

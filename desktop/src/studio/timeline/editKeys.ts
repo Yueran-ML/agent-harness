@@ -135,6 +135,7 @@ export function placedEnd(applied: unknown): number | null {
 
 export interface EditContext {
   timeline: Timeline | null; revision: number; selected: readonly string[]; linked: boolean;
+  cue?: string | null;
   targets: Targets; marks: Marks; frame: number; focus: Monitor;
   source: { media: Media; frame: number; rate: Rate } | null;
   /**
@@ -401,7 +402,10 @@ export function editCommand(action: EditAction | null, context: EditContext): Ed
     return transaction([{ edit: action.ripple ? 'ripple_delete' : 'lift', timeline: timeline.id, clips: selected, linked, ...(timeline.track_groups?.length ? { grouped: true } : {}) }]);
   }
   if (action.kind === 'blade') {
-    const tracks = chosenTracks.length ? chosenTracks : activeTracks;
+    const subtitle = context.cue ? timeline.tracks.find(track => track.kind === 'subtitle' && track.cues.some(cue => cue.id === context.cue)) : undefined;
+    if (subtitle?.locked) return { kind: 'refused', reason: 'locked' };
+    const chosen = [...new Set([...chosenTracks, ...(subtitle ? [subtitle.id] : [])])];
+    const tracks = chosen.length ? chosen : activeTracks;
     return tracks.length ? transaction([{ edit: 'blade', timeline: timeline.id, at: frame, tracks, linked, ...(timeline.track_groups?.length ? { grouped: true } : {}) }]) : null;
   }
   if (action.kind === 'cut') {

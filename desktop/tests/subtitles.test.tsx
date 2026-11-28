@@ -65,7 +65,7 @@ function fakeEngine(tracks: SubtitleTrack[]) {
   const refused = (reason: string) => ({ ok: false, error: { code: -32001, message: `refused: ${reason}`, data: { reason } } });
   const trackOf = (id: string) => project.timelines[0].tracks.find(each => each.id === id) as SubtitleTrack;
   const trackOfCue = (id: string) => project.timelines[0].tracks.find(each => each.kind === 'subtitle' && each.cues.some(one => one.id === id)) as SubtitleTrack;
-  function expand(change: Change): Op | string {
+  function expand(change: Change): Op | Op[] | string {
     if ('op' in change) return change;
     switch (change.edit) {
       case 'add_track': {
@@ -89,6 +89,20 @@ function fakeEngine(tracks: SubtitleTrack[]) {
         return { op: 'set_cue', ...rest };
       }
       case 'remove_cue': return { op: 'remove_cue', timeline: change.timeline, id: change.id };
+      case 'blade': {
+        const ops: Op[] = [];
+        for (const track of project.timelines[0].tracks) {
+          if (track.kind !== 'subtitle' || track.locked || (change.tracks && !change.tracks.includes(track.id))) continue;
+          for (const was of track.cues) {
+            if (was.start >= change.at || change.at >= was.start + was.length) continue;
+            made += 1;
+            ops.push({ op: 'set_cue', timeline: change.timeline, id: was.id, length: change.at - was.start });
+            ops.push({ op: 'add_cue', timeline: change.timeline, track: track.id,
+              cue: { ...was, id: `q${100 + made}`, start: change.at, length: was.start + was.length - change.at } });
+          }
+        }
+        return ops;
+      }
       default: throw new Error(`no ${change.edit} here`);
     }
   }
@@ -107,13 +121,15 @@ function fakeEngine(tracks: SubtitleTrack[]) {
         const done: Op[] = [];
         let next = project;
         for (const change of params!.ops as Change[]) {
-          const op = expand(change);
-          if (typeof op === 'string') return refused(op);
-          // As the engine: a subtitle track is shown only where no other of the timeline is.
-          if (op.op === 'set_track' && op.enabled === true && next.timelines[0].tracks.some(each => each.kind === 'subtitle' && each.enabled && each.id !== op.id)
-            && next.timelines[0].tracks.some(each => each.id === op.id && each.kind === 'subtitle')) return refused('subtitle_shown');
-          next = applyOp(next, op); done.push(op);
-          project = next;
+          const expanded = expand(change);
+          if (typeof expanded === 'string') return refused(expanded);
+          for (const op of Array.isArray(expanded) ? expanded : [expanded]) {
+            // As the engine: a subtitle track is shown only where no other of the timeline is.
+            if (op.op === 'set_track' && op.enabled === true && next.timelines[0].tracks.some(each => each.kind === 'subtitle' && each.enabled && each.id !== op.id)
+              && next.timelines[0].tracks.some(each => each.id === op.id && each.kind === 'subtitle')) return refused('subtitle_shown');
+            next = applyOp(next, op); done.push(op);
+            project = next;
+          }
         }
         revision++;
         tell('project.changed', { revision, made_by: 'desktop', by: 'desktop', next_id: project.next_id, done });
@@ -294,12 +310,39 @@ describe('a subtitle', () => {
     expect(document.querySelector('[data-preview]')).toBeNull();
   });
 
-  it('is not dragged on a locked track, nor with the blade', async () => {
+  it('is not dragged on a locked track, and is cut without dragging with the blade', async () => {
     const engine = await mount([subtitles('S1', [cue('q1', 100, 50)], { locked: true }), subtitles('S2', [cue('q2', 100, 50)])]);
     await drag('q1', 120, 160);
-    fireEvent.keyDown(timelineRegion(), { key: 'b' });
-    await drag('q2', 120, 160);
     expect(sent(engine.bridge)).toEqual([]);
+    fireEvent.keyDown(timelineRegion(), { key: 'b' });
+    await drag('q1', 120, 160);
+    expect(sent(engine.bridge)).toEqual([]);
+    await drag('q2', 120, 160);
+    expect(sent(engine.bridge)).toEqual([{ revision: 0, ops: [{ edit: 'blade', timeline: 't1', at: 120, tracks: ['S2'], linked: true }] }]);
+    expect(engine.cues('S1')).toEqual([['q1', 100, 50, 'q1']]);
+    expect(engine.cues('S2')).toEqual([['q2', 100, 20, 'q2'], ['q101', 120, 30, 'q2']]);
+    expect(document.querySelector('[data-preview]')).toBeNull();
+  });
+
+  it('cuts the chosen subtitle at the playhead with the Blade shortcut', async () => {
+    const engine = await mount([subtitles('S1', [cue('q1', 100, 50)])]);
+    await drag('q1', 120, 120);
+    engine.playhead(125);
+    fireEvent.keyDown(timelineRegion(), { key: 'b', ctrlKey: true });
+    await settle();
+    expect(sent(engine.bridge)).toEqual([{ revision: 0, ops: [{ edit: 'blade', timeline: 't1', at: 125, tracks: ['S1'], linked: true }] }]);
+    expect(engine.cues('S1')).toEqual([['q1', 100, 25, 'q1'], ['q101', 125, 25, 'q1']]);
+  });
+
+  it('cuts all unlocked tracks when Shift is held over a subtitle with the blade', async () => {
+    const engine = await mount([subtitles('S1', [cue('q1', 100, 50)]), subtitles('S2', [cue('q2', 100, 50)], { enabled: false })]);
+    fireEvent.keyDown(timelineRegion(), { key: 'b' });
+    fireEvent.pointerDown(cueElement('q1'), { button: 0, clientX: x(120), clientY: 60, shiftKey: true });
+    fireEvent.pointerUp(timelineRegion(), { clientX: x(120), clientY: 60, shiftKey: true });
+    await settle();
+    expect(sent(engine.bridge)).toEqual([{ revision: 0, ops: [{ edit: 'blade', timeline: 't1', at: 120, linked: true }] }]);
+    expect(engine.cues('S1')).toEqual([['q1', 100, 20, 'q1'], ['q101', 120, 30, 'q1']]);
+    expect(engine.cues('S2')).toEqual([['q2', 100, 20, 'q2'], ['q102', 120, 30, 'q2']]);
   });
 
   it('has its text, start and length set in the inspector, and says why the engine refused an overlap', async () => {

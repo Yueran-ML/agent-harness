@@ -913,6 +913,59 @@ async fn mixed_edits_are_one_shared_undo_step_and_broadcast_only_basic_operation
 }
 
 #[tokio::test]
+async fn a_subtitle_blade_broadcasts_word_halves_and_undo_restores_them() {
+    let dir = project_dir();
+    let engine = engine(dir.path(), &["--headless"]).await;
+    let mut agent = engine.client("agent").await;
+    let added = agent
+        .apply(json!([{"op": "add_timeline", "timeline": {
+            "id": "$t", "name": "Captions", "rate": {"num": 25, "den": 1},
+            "width": 1920, "height": 1080, "sample_rate": 48000,
+            "tracks": [{"id": "S1", "kind": "subtitle", "name": "", "language": "en",
+            "enabled": true, "locked": false, "cues": [{"id": "$q", "start": 0,
+                    "length": 30, "text": "Hello world", "words": [
+                        {"from": 0, "to": 5, "at": 0, "length": 15},
+                        {"from": 6, "to": 11, "at": 15, "length": 10}
+                    ]}]}]
+        }}]))
+        .await;
+    let timeline = added["names"]["$t"].clone();
+    let before = project(&mut agent).await;
+    agent.take_notifications();
+    let mut desktop = engine.client("desktop").await;
+    let applied = agent
+        .apply(json!([
+            {"edit": "blade", "timeline": timeline, "at": 10, "tracks": ["S1"]}
+        ]))
+        .await;
+    let seen = desktop.message().await;
+    assert_eq!(seen["params"]["done"], applied["done"]);
+    assert_eq!(applied["done"][0]["op"], "set_cue");
+    assert_eq!(applied["done"][1]["op"], "add_cue");
+    let after = project(&mut agent).await;
+    let cues = &after["project"]["timelines"][0]["tracks"][0]["cues"];
+    assert_eq!(cues.as_array().unwrap().len(), 2);
+    assert_eq!(cues[0]["text"], "Hello");
+    assert_eq!(
+        cues[0]["words"],
+        json!([{"from": 0, "to": 5, "at": 0, "length": 10}])
+    );
+    assert_eq!(cues[1]["text"], "world");
+    assert_eq!(cues[1]["start"], 10);
+    assert_eq!(cues[1]["length"], 20);
+    assert_eq!(
+        cues[1]["words"],
+        json!([{"from": 0, "to": 5, "at": 5, "length": 10}])
+    );
+    desktop.result("history.undo", None).await;
+    let mut expected = before["project"].clone();
+    expected["next_id"] = after["next_id"].clone();
+    assert_eq!(project(&mut agent).await["project"], expected);
+    desktop.result("history.redo", None).await;
+    assert_eq!(project(&mut agent).await["project"], after["project"]);
+}
+
+#[tokio::test]
 async fn named_edit_outputs_clamping_and_duration_cross_the_real_protocol() {
     let dir = project_dir();
     let engine = engine(dir.path(), &["--headless"]).await;

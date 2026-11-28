@@ -1438,8 +1438,7 @@ fn an_insert_inside_a_subtitle_with_words_cuts_it_in_two_and_neither_part_keeps_
 }
 
 #[test]
-fn a_blade_across_a_subtitle_with_words_is_taken_and_leaves_the_subtitle_and_its_words_as_they_were(
-) {
+fn a_blade_across_a_subtitle_splits_its_words_and_undo_restores_them() {
     let before = subtitled();
     let mut history = History::new(before.clone());
     history
@@ -1449,9 +1448,47 @@ fn a_blade_across_a_subtitle_with_words_is_taken_and_leaves_the_subtitle_and_its
         )
         .unwrap();
     assert!(history.can_undo());
-    // A blade cuts the clips across it alone: the subtitle over the cut keeps its words.
-    assert_eq!(cues(history.project()), cues(&before));
-    assert_eq!(cue(history.project(), "q3").words, words());
+    let after = history.project().clone();
+    let parts = cues(&after);
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0].id, "q3");
+    assert_ne!(parts[0].id, parts[1].id);
+    assert_eq!(
+        (parts[0].start, parts[0].length, parts[0].text.as_str()),
+        (10, 20, "hello")
+    );
+    assert_eq!(
+        (parts[1].start, parts[1].length, parts[1].text.as_str()),
+        (30, 30, "world")
+    );
+    assert_eq!(
+        parts[0].words,
+        [CueWord {
+            from: 0,
+            to: 5,
+            at: 0,
+            length: 20
+        }]
+    );
+    assert_eq!(
+        parts[1].words,
+        [CueWord {
+            from: 0,
+            to: 5,
+            at: 0,
+            length: 30
+        }]
+    );
+    history.undo("test").unwrap().unwrap();
+    assert_eq!(
+        history.project(),
+        &Project {
+            next_id: after.next_id,
+            ..before
+        }
+    );
+    history.redo("test").unwrap().unwrap();
+    assert_eq!(history.project(), &after);
 }
 
 #[test]

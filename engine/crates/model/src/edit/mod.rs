@@ -74,6 +74,7 @@
 mod audio;
 mod automation;
 mod clipboard;
+mod cue_blade;
 mod cut;
 mod follow;
 mod grade;
@@ -366,8 +367,8 @@ pub enum Edit {
         #[serde(default, skip_serializing_if = "Straddling::is_refuse")]
         straddling: Straddling,
     },
-    /// Cut the clips across `at` in two, on the tracks given or on every track that is not
-    /// locked, and the clips linked to them.
+    /// Cut the clips and subtitle cues across `at` in two, on the tracks given or on every
+    /// track that is not locked, and the clips linked to them. A word stays with its start.
     Blade {
         /// The timeline.
         timeline: Id,

@@ -505,7 +505,7 @@ proptest! {
     }
 
     #[test]
-    fn the_halves_of_a_bladed_clip_meet_on_the_timeline_and_in_their_source(
+    fn the_halves_of_a_bladed_clip_or_caption_meet_and_keep_their_source(
         recipe in recipe(),
         makings in prop::collection::vec(
             prop_oneof![3 => making_of(Just(11usize)), 1 => making()],
@@ -536,6 +536,23 @@ proptest! {
                             (a, b, source_span(first, rate, a.scale))
                         };
                         prop_assert_eq!(earlier.ticks + by, later.ticks, "{:?} of {:?}", edit, c);
+                    }
+                }
+                for cue in track.cues.iter().filter(|cue| cue.start < *at && *at < cue.start + cue.length) {
+                    let now = track_in(after, &track.id).unwrap();
+                    let first = now.cues.iter().find(|item| item.id == cue.id).unwrap();
+                    if first.length == cue.length {
+                        continue;
+                    }
+                    cut += 1;
+                    let second = now.cues.iter().find(|item| item.start == *at).unwrap();
+                    prop_assert_eq!(first.start + first.length, second.start);
+                    prop_assert_eq!(second.start + second.length, cue.start + cue.length);
+                    prop_assert_ne!(&first.id, &second.id);
+                    prop_assert_eq!(first.words.len() + second.words.len(), cue.words.len());
+                    if cue.words.is_empty() {
+                        prop_assert_eq!(&first.text, &cue.text);
+                        prop_assert_eq!(&second.text, &cue.text);
                     }
                 }
             }

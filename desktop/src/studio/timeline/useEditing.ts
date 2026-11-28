@@ -464,7 +464,7 @@ export function useEditing(options: Options) {
    * only chooses: the clip under it, with Ctrl and Shift as on a clip that is an element; an empty
    * place leaves the choice. A drag from there is a rubber band, which chooses what it crosses on
    * every track that it crosses, and with Ctrl or Shift adds it to what was chosen. The blade cuts
-   * as it does on an element. A subtitle is chosen, and no more.
+   * as it does on an element, including a subtitle. Otherwise a subtitle is only chosen.
    */
   const coarseDown = (event: PointerEvent, found: { track: Timeline['tracks'][number]; item: Item | null }) => {
     const context = now.current;
@@ -472,12 +472,12 @@ export function useEditing(options: Options) {
     if (track.locked) return;
     const more = event.ctrlKey || event.metaKey || event.shiftKey;
     event.preventDefault(); context.root.current?.focus();
+    if (context.tool === 'blade') { if (item) bladeAt(event.clientX, track.id, event.shiftKey); return; }
     if (track.kind === 'subtitle') {
       if (item) chooseCue(item.id);
       else if (!more) { setSelection(EMPTY_SELECTION); setTransition(null); setCue(null); }
       return;
     }
-    if (context.tool === 'blade') { if (item) bladeAt(event.clientX, track.id, event.shiftKey); return; }
     let chosen = context.selection;
     if (item) chosen = selectClips(context.timeline!, chosen, item.id, { linked: context.linked, toggle: event.ctrlKey || event.metaKey, range: event.shiftKey });
     else if (!more) { chosen = EMPTY_SELECTION; setTransition(null); setCue(null); }
@@ -550,8 +550,9 @@ export function useEditing(options: Options) {
   const cueDown = (event: PointerEvent, element: HTMLElement) => {
     const context = now.current;
     const trackElement = element.closest<HTMLElement>('[data-track]')!;
-    if (trackElement.dataset.locked === 'true' || context.tool === 'blade') return;
+    if (trackElement.dataset.locked === 'true') return;
     event.preventDefault(); context.root.current?.focus();
+    if (context.tool === 'blade') { bladeAt(event.clientX, trackElement.dataset.track!, event.shiftKey); return; }
     const id = element.dataset.cue!;
     chooseCue(id);
     const track = context.timeline!.tracks.find(each => each.id === trackElement.dataset.track) as SubtitleTrack | undefined;

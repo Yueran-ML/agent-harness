@@ -7123,7 +7123,7 @@ id targets that track. Both picture and sound placed together get a new link gro
 | `ripple_delete` | `clips`, `linked?`, `grouped?` | Remove selected clips and close their occupied ranges on unlocked tracks. |
 | `ripple_delete_range` | `from`, `to`, `tracks?`, `grouped?` | Cut out `[from,to)` and close it, on all unlocked tracks or the given tracks. |
 | `close_gap` | `track`, `at`, `straddling?:"refuse"\|"stay"` | Close the gap at `at` and ripple unlocked tracks. With `straddling:"stay"`, clips of other tracks across the gap stay where they are instead of refusing (see below). |
-| `blade` | `at`, `tracks?`, `linked?`, `grouped?` | Split crossing clips; original ids stay with first halves, second halves get new ids and link groups. |
+| `blade` | `at`, `tracks?`, `linked?`, `grouped?` | Split crossing clips and subtitle cues; original ids stay with first halves, second halves get new ids (and clips get new link groups). |
 | `switch_angle` | `clips`, `angle`, `which?`, `linked?` | Give clips of a multicam clip (and, with `linked`, the clips linked to them) angle `angle`, its place in the table from 0: each clip that `which` takes (`both`, the default, `video` or `audio`) is given the track of that angle of its kind, from the same place (`set_clip` of its `source`); one whose angle has no track of its kind stays. A clip not of a multicam clip is `source`, an angle not there `out_of_range` `angle`, and nothing changed `empty_range`. |
 | `cut_angle` | `clips`, `at`, `angle`, `which?`, `linked?` | A click on an angle of the Multicam Viewer: cut the clips (and those linked) at `at` as `blade` does, unless they start there, and switch the parts from `at` on as `switch_angle` does. A clip that `at` is not in is `nothing_at`. |
 | `flatten_multicam` | `clips`, `linked?` | Put in place of each clip of a multicam clip (and of those linked) the clips of media that its angle shows where it lies, each as long as it shows it, with the settings and the link of the clip but not its markers; what shows nothing is left empty. A clip with a speed other than 1, reversed or with speed points, or of a multicam clip of another rate, is `out_of_range` `flatten`. |
@@ -7263,6 +7263,19 @@ is locked with `locked` (`track`). `to_track` must be of the kind of the first c
 (`wrong_kind`). Without `to_track`, clips stay on their tracks.
 
 **Groups of tracks that link Editing** (Reference Manual 20, p. 3917). `lift`, `ripple_delete`,
+`blade` splits a subtitle cue only where `at` is strictly inside it. Each word stays in
+the half that contains its start; a word starting at the cut belongs to the second half,
+and a word crossing the cut is shortened to end at the first half's end. The second
+half's word times are relative to its new start. Text is split at the first word of
+the second half, using character offsets and trimming whitespace at the cut; word
+offsets are adjusted to the resulting text. A cue without words keeps its full text
+in both halves. If either half has no words, both keep the full text as well, so a
+cue never becomes empty. Manually supplied word times that cannot be divided at a
+single text boundary also retain the full text in both halves, with each word still
+assigned by its start. Track style is unchanged; undo restores the exact original
+text, word offsets and timings. Selected tracks, locked tracks and track groups are
+handled as for clips.
+
 `move`, `insert_move`, `place_copies`, `blade` and `ripple_delete_range` take `grouped` (false where it is left
 out, and not written then). An editor's own action (a selection deleted, moved or cut by the
 user, or by the agent for the user) passes `grouped: true`; edits that a client puts together to

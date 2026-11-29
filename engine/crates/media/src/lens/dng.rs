@@ -34,8 +34,13 @@ const LISTS: [u16; 3] = [51022, 51009, 51008];
 /// The tag of the directories below a directory.
 const SUB_IFDS: u16 = 330;
 
-/// The most directories that are read of a file.
+/// The most directories that are read of a file. Where as many wait to be read, what `SubIFDs`
+/// names beyond them is passed over.
 const MOST_DIRECTORIES: usize = 64;
+
+/// The most entries of a directory that is read, as `LibRaw` has it: one that says more is passed
+/// over.
+const MOST_ENTRIES: u16 = 512;
 
 /// A reader of the values of a TIFF, in its order of bytes.
 struct Tiff<'a> {
@@ -64,7 +69,8 @@ impl Tiff<'_> {
 }
 
 /// The bytes of each value of the lists of opcodes in the directories of the TIFF `bytes`, by
-/// their tags; none where it is not a TIFF. Nothing panics, whatever the bytes.
+/// their tags; none where it is not a TIFF. Whatever the bytes, nothing panics, and no more is
+/// kept than [`MOST_DIRECTORIES`] and [`MOST_ENTRIES`] let it be.
 fn lists_of(bytes: &[u8]) -> Vec<(u16, &[u8])> {
     let little = match bytes.get(..4) {
         Some(b"II*\0") => true,
@@ -80,7 +86,10 @@ fn lists_of(bytes: &[u8]) -> Vec<(u16, &[u8])> {
             continue;
         }
         seen.push(directory);
-        let Some(count) = tiff.u16_at(directory) else {
+        let Some(count) = tiff
+            .u16_at(directory)
+            .filter(|count| *count <= MOST_ENTRIES)
+        else {
             continue;
         };
         for index in 0..usize::from(count) {
@@ -123,8 +132,12 @@ fn lists_of(bytes: &[u8]) -> Vec<(u16, &[u8])> {
                     bytes: value,
                     little,
                 };
+                // Every entry may say that the same bytes are its pointers, so that the size of
+                // the file does not bound how many they are together.
+                let room = MOST_DIRECTORIES.saturating_sub(next.len());
                 next.extend(
                     (0..many as usize)
+                        .take(room)
                         .filter_map(|at| reader.u32_at(at * 4))
                         .map(|at| at as usize),
                 );
@@ -323,5 +336,90 @@ mod tests {
         let whole = dng(&list(&[(3, doubles(&[0.1; 7]))]));
         assert_eq!(embedded(&whole[..whole.len() / 2]), Embedded::default());
         assert_ne!(embedded(&whole), Embedded::default());
+    }
+
+    /// An entry of a little-endian directory: its tag, its kind, its count, and its value or
+    /// where that is.
+    fn entry(tag: u16, kind: u16, count: u32, value: u32) -> Vec<u8> {
+        let mut bytes = tag.to_le_bytes().to_vec();
+        bytes.extend_from_slice(&kind.to_le_bytes());
+        bytes.extend_from_slice(&count.to_le_bytes());
+        bytes.extend_from_slice(&value.to_le_bytes());
+        bytes
+    }
+
+    /// A little-endian directory of `count` entries, which are `entries`, with none after it.
+    fn directory(count: u16, entries: &[u8]) -> Vec<u8> {
+        let mut bytes = count.to_le_bytes().to_vec();
+        bytes.extend_from_slice(entries);
+        bytes.extend_from_slice(&0_u32.to_le_bytes());
+        bytes
+    }
+
+    /// A little-endian TIFF of `parts` one after another, the first of them its first directory,
+    /// at its byte 8.
+    fn tiff(parts: &[&[u8]]) -> Vec<u8> {
+        let mut bytes = b"II*\0".to_vec();
+        bytes.extend_from_slice(&8_u32.to_le_bytes());
+        bytes.extend_from_slice(&parts.concat());
+        bytes
+    }
+
+    /// A list of one opcode, a vignette, and how many bytes it is.
+    fn vignette() -> (Vec<u8>, u32) {
+        let opcodes = list(&[(3, doubles(&[0.1; 7]))]);
+        let length = u32::try_from(opcodes.len()).expect("small");
+        (opcodes, length)
+    }
+
+    #[test]
+    fn a_directory_whose_65535_entries_each_point_over_the_whole_file_is_passed_over() {
+        // Each entry says that all the words of the file are its pointers: 65,535 times 196,608
+        // of them, which would take over 100 GB if they were kept, in a file of under a megabyte.
+        let length = 8 + 2 + u32::from(u16::MAX) * 12 + 4;
+        let words = length / 4;
+        let entries = entry(SUB_IFDS, 4, words, 0).repeat(usize::from(u16::MAX));
+        let file = tiff(&[&directory(u16::MAX, &entries)]);
+        assert_eq!((file.len(), words), (786_434, 196_608));
+        assert_eq!(embedded(&file), Embedded::default());
+    }
+
+    #[test]
+    fn a_directory_of_512_entries_is_read_and_one_of_more_is_passed_over() {
+        let (opcodes, length) = vignette();
+        let read = |count: u16| {
+            // The last entry is OpcodeList3, its list after the directory; each of those before
+            // it is an ImageWidth of 1.
+            let after = 8 + 2 + u32::from(count) * 12 + 4;
+            let mut entries = entry(256, 4, 1, 1).repeat(usize::from(count) - 1);
+            entries.extend_from_slice(&entry(51022, 7, length, after));
+            embedded(&tiff(&[&directory(count, &entries), &opcodes]))
+        };
+        assert_ne!(read(512), Embedded::default());
+        assert_eq!(read(513), Embedded::default());
+    }
+
+    #[test]
+    fn of_the_directories_below_one_no_more_wait_than_are_read_of_a_file() {
+        let (opcodes, length) = vignette();
+        let read = |below: u32| {
+            // The first directory points at `below` others: the last of them, which is read if it
+            // waits, holds OpcodeList3, and those before it are one that holds nothing.
+            let pointers = 8 + 2 + 12 + 4;
+            let nothing = pointers + below * 4;
+            let last = nothing + 2 + 4;
+            let after = last + 2 + 12 + 4;
+            let mut places = nothing.to_le_bytes().repeat(below as usize - 1);
+            places.extend_from_slice(&last.to_le_bytes());
+            embedded(&tiff(&[
+                &directory(1, &entry(SUB_IFDS, 4, below, pointers)),
+                &places,
+                &directory(0, &[]),
+                &directory(1, &entry(51022, 7, length, after)),
+                &opcodes,
+            ]))
+        };
+        assert_ne!(read(64), Embedded::default());
+        assert_eq!(read(65), Embedded::default());
     }
 }

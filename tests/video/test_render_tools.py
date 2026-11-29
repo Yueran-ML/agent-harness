@@ -6,7 +6,9 @@ presets are the engine's: the fake engine reads the file that the engine's tests
 """
 
 import json
+import os
 from collections.abc import AsyncIterator
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -505,8 +507,36 @@ async def test_a_job_is_checked_by_its_settings_and_not_by_the_files_it_is_liste
     named = await desk.call("video_render_queue", action="start", ids=["job-1"])
 
     assert (code_of(every), code_of(named)) == ("OUTSIDE_WORKING_DIRECTORY",) * 2
+    assert "job job-1: The path" in every.text
     assert "render.queue.start" not in fake.asked
     assert [job["status"] for job in fake.queue_jobs] == ["queued"]
+
+
+async def test_the_folder_of_a_job_is_checked_before_the_engine_looks_into_it(
+    studio: tuple[Desk, Fake],
+    tmp_path: Path,
+) -> None:
+    desk, fake = studio
+    await seeded(desk, fake)
+    film = {"timeline": "t1", "path": str(desk.work / "x.mov"), "codec": "h264"}
+    await queued(desk, {"settings": film})
+    settings = fake.queue_jobs[0]["settings"]
+    paths: dict[str | None, str] = {
+        str(tmp_path / "x.mov"): "OUTSIDE_WORKING_DIRECTORY",
+        "": "VIDEO_DELIVERY",
+        None: "VIDEO_DELIVERY",
+    }
+    if os.name == "nt":
+        # Windows gives the credentials of the user to the machine whose folder is looked into.
+        paths["\\\\localhost\\share\\x.mov"] = "INVALID_PATH"
+
+    for written, code in paths.items():
+        settings["path"] = written
+        refused = await desk.call("video_render_queue", action="start")
+        assert code_of(refused) == code, written
+        assert "job job-1" in refused.text, written
+
+    assert {"render.queue.name", "render.queue.start"}.isdisjoint(fake.asked)
 
 
 async def test_the_picture_of_a_watermark_is_checked_before_the_engine_opens_it(
@@ -610,6 +640,7 @@ async def test_a_job_whose_files_cannot_be_told_is_not_started_and_the_others_ar
     other = result(await desk.call("video_render_queue", action="start", ids=["job-2"]))
 
     assert (code_of(gone), code_of(silent)) == ("VIDEO_MISSING", "VIDEO_DELIVERY")
+    assert "job job-1: there is no timeline t9" in gone.text
     assert "what job job-2 would write" in silent.text
     assert not started
     assert (other["started"], other["summary"]) == (["job-2"], {"done": 1})
@@ -681,6 +712,115 @@ async def test_a_job_that_waits_only_once_the_queue_was_read_is_not_started(
     assert fake.asked.count("render.queue.start") == 1
     assert late["status"] == "queued"
     assert not Path(film).exists()
+
+
+async def test_a_start_that_names_no_job_leaves_out_those_that_wait_no_longer_once_checked(
+    studio: tuple[Desk, Fake],
+) -> None:
+    desk, fake = studio
+    await seeded(desk, fake)
+    for name in ("a.mov", "b.mov", "c.mov"):
+        film = {"timeline": "t1", "path": str(desk.work / name), "codec": "h264"}
+        await queued(desk, {"settings": film})
+    first, second, _ = fake.queue_jobs
+
+    def went_on() -> None:
+        first["status"] = "done"
+        fake.then["render.queue.list"] = partial(fake.queue_jobs.remove, second)
+
+    # As they are checked, the run that goes on renders the first; once the queue is read
+    # again, another client takes the second away.
+    fake.then["project.get"] = went_on
+    ran = result(await desk.call("video_render_queue", action="start"))
+
+    assert (ran["started"], ran["summary"]) == (["job-3"], {"done": 1})
+    # The engine refused the start for the first (not_queued), then for the second (missing).
+    assert fake.asked.count("render.queue.start") == 3
+    assert [job["id"] for job in fake.queue_jobs] == ["job-1", "job-3"]
+
+
+async def test_a_start_is_refused_where_none_of_the_jobs_checked_waits_any_longer(
+    studio: tuple[Desk, Fake],
+) -> None:
+    desk, fake = studio
+    await seeded(desk, fake)
+    for name in ("a.mov", "b.mov"):
+        film = {"timeline": "t1", "path": str(desk.work / name), "codec": "h264"}
+        await queued(desk, {"settings": film})
+    job, late = fake.queue_jobs
+
+    def went_on(jobs: list[dict[str, Any]]) -> None:
+        job["status"] = "done"
+        fake.queue_jobs[:] = jobs
+
+    # As it is checked, the run that goes on renders the job, and another client adds one, which
+    # is not checked and so not started. A job that is named is never left out.
+    starts: list[tuple[dict[str, Any], list[dict[str, Any]]]] = [
+        ({}, [job]),
+        ({}, [job, late]),
+        ({"ids": ["job-1"]}, [job, late]),
+    ]
+    codes: list[str] = []
+    for asked, jobs in starts:
+        job["status"] = "queued"
+        fake.queue_jobs[:] = [job]
+        fake.then["project.get"] = partial(went_on, jobs)
+        codes.append(code_of(await desk.call("video_render_queue", action="start", **asked)))
+
+    assert codes == ["VIDEO_EMPTY", "VIDEO_NOT_QUEUED", "VIDEO_NOT_QUEUED"]
+    assert fake.asked.count("render.queue.start") == 3
+    assert (fake.queue_run, late["status"]) == ([], "queued")
+
+
+async def test_a_call_asks_for_a_file_once_however_many_jobs_are_of_its_timeline(
+    studio: tuple[Desk, Fake],
+) -> None:
+    desk, fake = studio
+    await seeded(desk, fake)
+    asked: list[tuple[str, str]] = []
+
+    def told(access: Access) -> Refuse | None:
+        asked.append((access.kind, access.where.path.name))
+        return None
+
+    desk.fs.restrictions.add(desk.ctx, "told", told)
+    jobs = [{"preset": "h264_master", "name": name} for name in ("a", "b")]
+    result(await desk.call("video_render_queue", action="add", jobs=jobs))
+    added = asked.copy()
+    asked.clear()
+    result(await desk.call("video_render_queue", action="start"))
+
+    for each in (added, asked):
+        assert each.count(("read", "talk.wav")) == 1
+        assert {("write", "a.mov"), ("write", "b.mov")} <= set(each)
+
+
+async def test_an_export_asks_for_the_file_that_super_scale_made_of_its_media(
+    studio: tuple[Desk, Fake],
+    tmp_path: Path,
+) -> None:
+    desk, fake = studio
+    await seeded(desk, fake)
+    (media,) = fake.project["media"]
+    film = {"timeline": "t1", "path": "out/film.mov", "codec": "prores"}
+    first, second = ({"preset": "prores_master", "name": name} for name in ("a", "b"))
+    result(await desk.call("video_render_queue", action="add", jobs=[first]))
+
+    # The engine reads its picture in the place of that of the media, which is in the workspace.
+    media["ai"] = {"scaled": {"path": str(tmp_path / "far.mov")}}
+    rendered = await desk.call("video_render", **film)
+    added = await desk.call("video_render_queue", action="add", jobs=[second])
+    started = await desk.call("video_render_queue", action="start")
+    asked = [fake.asked.count(f"render.{name}") for name in ("start", "queue.add", "queue.start")]
+    # What the engine makes is in the folder of the project.
+    media["ai"]["scaled"]["path"] = str(fake.directory / "generated" / "m1-ss2-0123456789ab.mov")
+    result(await desk.call("video_render", **film))
+    ran = result(await desk.call("video_render_queue", action="start"))
+
+    refused = (code_of(rendered), code_of(added), code_of(started))
+    assert refused == ("OUTSIDE_WORKING_DIRECTORY",) * 3
+    assert asked == [0, 1, 0]
+    assert (ran["started"], ran["summary"]) == (["job-1"], {"done": 1})
 
 
 async def test_an_export_asks_for_the_media_of_the_angle_that_a_multicam_clip_shows_alone(

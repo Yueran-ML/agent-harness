@@ -12267,7 +12267,7 @@ most; the media's `path` is its first frame, `facts.video.codec` is `cinemadng` 
 `cinema-dng`. A number between the first and the last that no file has is a gap, shown as the
 frame before it (`said.metadata` of `raw.get` tells them: `missing_count`, and `missing_frames`
 the first five runs, `3-4, 9`; `media.import` tells them in `gaps`); a sequence of which more
-than half is missing,
+than half is missing, or of more than ten million frames (the missing ones among them),
 a single DNG (a photograph, refused with `unsupported`), a folder of more than one sequence, and
 a DNG behind other than a Bayer pattern of red, green and blue (X-Trans), of three colours a
 pixel, of floats, or whose samples are compressed as lossy JPEG, Deflate, JPEG XL or VC-5 (the

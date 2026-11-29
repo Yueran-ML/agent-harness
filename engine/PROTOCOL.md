@@ -869,6 +869,8 @@ not of the engine's own is taken away as the project is read (logged `proxy_drop
 rest of the project is read as it is. So is a proxy whose `path` is not absolute: it is taken
 away before the project is checked, so the project is read without it and the engine starts.
 (Such a proxy in an operation, `set_proxy` or `add_media`, is still refused as `not_absolute`.)
+A proxy that a record of `project.journal` (below) names, and that is not of the engine's own,
+is taken away once the records are done.
 
 ### Schema 6
 
@@ -6845,7 +6847,7 @@ media is unloaded; while playing, as the playhead moves, **at most 30 times a se
   is tried), `proxy_failed`, `proxy_skipped` (media that could not be read to tell whether it
   needs one, or whose proxy failed before), `proxy_deleted` (a file of the cache that no media
   names, as the engine starts), `proxy_dropped` (a proxy that is not the engine's own, taken
-  away as the project is read), `proxy_not_deleted` (a file that was not deleted, not being one
+  away as the project is opened), `proxy_not_deleted` (a file that was not deleted, not being one
   of the proxies of the project).
 
 | `-32004` `reason` | when |
@@ -10657,8 +10659,8 @@ real ids. For example:
 
 ## Security
 
-`project.json` lives in the user's repository (`.columbina/studio`), and may come from anyone who
-commits to it; and any client may send transactions. So:
+`project.json` and `project.journal` live in the user's repository (`.columbina/studio`), and may
+come from anyone who commits to it; and any client may send transactions. So:
 
 - **Proxies are the engine's own.** The engine reads the file of a proxy, and deletes it when it
   cannot be decoded, when it makes another in its place, and when no media names it as the

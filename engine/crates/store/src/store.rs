@@ -217,12 +217,21 @@ impl Store {
     /// neither where there is no file. The two must make the same change, so that a project is
     /// opened as the same project whichever way it is read.
     ///
+    /// Records of the journal may put back what was taken away. So where any were done to the
+    /// project, `prepare_read` is called on it after the last of them, whichever way it was
+    /// read, and it is not checked again. No record tells of this change: the records that are
+    /// added later were made on the changed project, and until the project is written whole,
+    /// each opening does them to the project as it was before the change, and changes it only
+    /// after them. So the change may only take away what nothing else of the project depends
+    /// on, and what makes no difference to any operation: to whether it is refused, or to what
+    /// else it does.
+    ///
     /// # Errors
     /// As [`Store::open`].
     pub fn open_with(
         dir: impl Into<PathBuf>,
         prepare: impl FnOnce(&mut serde_json::Value),
-        prepare_read: impl FnOnce(&mut Project),
+        mut prepare_read: impl FnMut(&mut Project),
     ) -> Result<(Store, Project), StoreError> {
         let store = Store {
             dir: dir.into(),
@@ -236,17 +245,20 @@ impl Store {
         // records to do to the project or be added to for it.
         let held = journal::held(&store.dir);
         let (mut project, old, snapshot) =
-            store.read(prepare, prepare_read, held != Held::Absent)?;
+            store.read(prepare, &mut prepare_read, held != Held::Absent)?;
         let upgraded = old.is_some();
         if let Some((schema, bytes)) = old {
             store.keep_old(schema, &bytes)?;
         }
         // A journal of no record is not read: it holds nothing to do to the project.
-        let recovered = journal::recover(
+        let (done, recovered) = journal::recover(
             &store.dir,
             snapshot.filter(|_| held == Held::Records),
             &mut project,
         )?;
+        if done > 0 {
+            prepare_read(&mut project);
+        }
         let base = match (held, recovered) {
             (Held::Bare, _) => snapshot.map_or(Base::Whole, Base::Known),
             (_, Some(digest)) => Base::Known(digest),

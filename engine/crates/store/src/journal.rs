@@ -311,9 +311,10 @@ fn replay(project: &mut Project, records: &[Record<'_>]) -> usize {
 /// the snapshot, or none where there is no such file, or where the journal holds no record
 /// ([`held`]) and the digest was not taken for it.
 ///
-/// Gives the snapshot that records may be added for: `snapshot` itself, or none where the
-/// project is to be written whole before any record is kept of it, as it is where there is no
-/// snapshot, and where the journal holds more than was done and could not be cut.
+/// Gives how many records were done, and the snapshot that records may be added for: `snapshot`
+/// itself, or none where the project is to be written whole before any record is kept of it, as
+/// it is where there is no snapshot, and where the journal holds more than was done and could
+/// not be cut.
 ///
 /// - A journal that is not there, or is of another snapshot, does nothing.
 /// - What follows the whole records, a record that was being written when the engine ended, is
@@ -329,28 +330,28 @@ pub(crate) fn recover(
     dir: &Path,
     snapshot: Option<Digest>,
     project: &mut Project,
-) -> Result<Option<Digest>, StoreError> {
+) -> Result<(usize, Option<Digest>), StoreError> {
     let tmp = dir.join(JOURNAL_TMP);
     if fs::symlink_metadata(&tmp).is_ok_and(|meta| meta.is_file()) {
         // The next save writes over it anyway, so it does not matter if this fails.
         let _ = fs::remove_file(&tmp);
     }
     let Some(base) = snapshot else {
-        return Ok(None);
+        return Ok((0, None));
     };
     let path = dir.join(JOURNAL_FILE);
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Some(base)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((0, Some(base))),
         Err(source) => return Err(StoreError::Read { path, source }),
     };
     let Some(records) = records(&bytes, &base) else {
-        return Ok(Some(base));
+        return Ok((0, Some(base)));
     };
     let done = replay(project, &records);
     let whole = done.checked_sub(1).map_or(HEAD, |last| records[last].end);
     if whole == bytes.len() {
-        return Ok(Some(base));
+        return Ok((done, Some(base)));
     }
     if done < records.len() {
         let _ = fs::copy(&path, dir.join(JOURNAL_REFUSED));
@@ -358,7 +359,7 @@ pub(crate) fn recover(
     // Where it cannot be cut, no record is added to it: the project is written whole at its
     // first change, and this journal is then of another snapshot. Until then, opening the
     // directory again does what was done here.
-    Ok(cut(&path, whole).is_ok().then_some(base))
+    Ok((done, cut(&path, whole).is_ok().then_some(base)))
 }
 
 /// Cut the journal at `path` off after its first `length` bytes, and flush it.

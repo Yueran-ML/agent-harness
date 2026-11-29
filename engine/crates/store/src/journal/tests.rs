@@ -17,6 +17,7 @@ use columbina_model::samples::bounds::Bounds;
 use columbina_model::samples::large::{Size, Spec};
 use columbina_model::samples::session::{session, Step};
 use columbina_model::{Applied, Change, Clip, History, Time};
+use serde_json::json;
 
 use super::*;
 use crate::samples::write_large;
@@ -507,6 +508,162 @@ fn a_record_is_done_whole_or_not_at_all() {
         serde_json::from_slice(&entry(applied.next_id, &applied.done).unwrap()).unwrap();
     whole.replay(&mut project).unwrap();
     assert_eq!(&project, history.project());
+}
+
+/// An operation, as a client writes it.
+fn op(written: serde_json::Value) -> Op {
+    serde_json::from_value(written).unwrap()
+}
+
+/// The operations that set the proxy and the scaled file of m1, each in `folder`.
+fn set_files(folder: &str) -> Vec<Op> {
+    let proxy = json!({
+        "path": format!("{folder}/m1.mov"), "width": 960, "height": 540, "codec": "prores",
+        "digest_of_source": "0".repeat(64),
+    });
+    let scaled = json!({
+        "path": format!("{folder}/m1-ss2.mov"), "width": 3840, "height": 2160, "codec": "prores",
+        "digest_of_source": "0".repeat(64), "settings": "0".repeat(32),
+    });
+    vec![
+        op(json!({ "op": "set_proxy", "media": "m1", "proxy": proxy })),
+        op(json!({ "op": "set_media_ai", "id": "m1", "scaled": scaled })),
+    ]
+}
+
+/// Take away from `project` each proxy and each scaled file that is not in `/own/`, as the
+/// engine, as it opens a project, takes away each that is not where it keeps them.
+fn own_only(project: &mut Project) {
+    for media in &mut project.media {
+        let proxy = media.proxy.as_ref();
+        if proxy.is_some_and(|proxy| !proxy.path.starts_with("/own/")) {
+            media.proxy = None;
+        }
+        let scaled = media.ai.scaled.as_ref();
+        if scaled.is_some_and(|scaled| !scaled.path.starts_with("/own/")) {
+            media.ai.scaled = None;
+        }
+    }
+}
+
+/// Open the project of `dir`, whose file names no such file, with [`own_only`]; and give how
+/// often a change was made to its JSON, and how often to the project.
+fn open_own(dir: &Path) -> (Store, Project, (usize, usize)) {
+    let (mut by_json, mut by_read) = (0, 0);
+    let (store, project) = Store::open_with(
+        dir,
+        |_| by_json += 1,
+        |project| {
+            by_read += 1;
+            own_only(project);
+        },
+    )
+    .unwrap();
+    (store, project, (by_json, by_read))
+}
+
+#[test]
+fn what_is_taken_away_as_a_project_is_opened_is_taken_away_again_after_its_records() {
+    let (dir, store) = saved();
+    let mut history = History::new(Project::sample());
+    let set = history
+        .apply_unrecorded(set_files("/elsewhere"), "engine")
+        .unwrap();
+    let inserted = history.apply(vec![insert("V1", 100, 50)], "agent").unwrap();
+    let records = payloads(&[set, inserted]);
+    let mut taken = Project::clone(history.project());
+    own_only(&mut taken);
+    assert_ne!(&taken, history.project());
+
+    // Read straight, and from its JSON, whose keys are in order, so that `schema` is not first:
+    // the change is made once as the file is read, and once more after the records.
+    let value = serde_json::to_value(Project::sample()).unwrap();
+    let in_order = serde_json::to_vec_pretty(&value).unwrap();
+    for (file, expected) in [(pretty(&Project::sample()), (0, 2)), (in_order, (1, 1))] {
+        fs::write(store.project_path(), &file).unwrap();
+        let mut journal = Appender::open(dir.path(), digest(&file)).unwrap();
+        journal.append(&records).unwrap();
+
+        let (_, project, calls) = open_own(dir.path());
+
+        assert_eq!(project, taken);
+        assert_eq!(calls, expected);
+    }
+}
+
+#[test]
+fn a_project_that_no_record_is_done_to_is_changed_only_as_its_file_is_read() {
+    let (dir, store) = saved();
+    let begun = fs::read(store.journal_path()).unwrap();
+    let mut history = History::new(Project::sample());
+    let payload = payloads(&[step(&mut history, 0)]).remove(0);
+    // A record that was not written whole, and one of another snapshot.
+    let base = store.base().unwrap();
+    let mut torn = [begun.clone(), frame(&base, 1, &payload).unwrap()].concat();
+    torn.pop();
+    let another = digest(b"another");
+    let foreign = [
+        head(&another).to_vec(),
+        frame(&another, 1, &payload).unwrap(),
+    ]
+    .concat();
+
+    for journal in [begun, torn, foreign] {
+        fs::write(store.journal_path(), journal).unwrap();
+        let (_, project, calls) = open_own(dir.path());
+        assert_eq!(project, Project::sample());
+        assert_eq!(calls, (0, 1));
+    }
+    // And where there is no journal.
+    fs::remove_file(store.journal_path()).unwrap();
+    let (_, project, calls) = open_own(dir.path());
+    assert_eq!(project, Project::sample());
+    assert_eq!(calls, (0, 1));
+}
+
+#[test]
+fn records_made_without_what_was_taken_away_are_done_again_to_the_project_that_has_it() {
+    let (dir, store) = saved();
+    let mut history = History::new(Project::sample());
+    let set = history
+        .apply_unrecorded(set_files("/elsewhere"), "engine")
+        .unwrap();
+    journal_of(&store).append(&payloads(&[set])).unwrap();
+    let (opened, project, _) = open_own(dir.path());
+    assert_eq!(project, Project::sample());
+
+    // Operations that check the media again, on the project without the two: the first every
+    // media, as a whole, and the second what m1 holds of the AI features. Then m1 is taken
+    // away, and put back by a step back, without them.
+    let scale = json!({ "factor": 2, "sharpness": 0.5, "noise": 0.5 });
+    let mut history = History::new(project);
+    let mut revisions = Vec::new();
+    for ops in [
+        vec![op(json!({ "op": "set_media", "id": "m1", "width": 1280 }))],
+        vec![op(
+            json!({ "op": "set_media_ai", "id": "m1", "super_scale": scale }),
+        )],
+        vec![
+            op(json!({ "op": "remove_clip", "timeline": "t1", "id": "c1" })),
+            op(json!({ "op": "remove_clip", "timeline": "t1", "id": "c2" })),
+            op(json!({ "op": "remove_media", "id": "m1" })),
+        ],
+    ] {
+        let applied = history.apply(ops, "agent").unwrap();
+        revisions.push((applied, history.snapshot()));
+    }
+    let undone = history.undo("agent").unwrap().unwrap();
+    revisions.push((undone, history.snapshot()));
+
+    // Each is done again to the project that the first record gave the two, and none is refused.
+    let mut journal = journal_of(&opened);
+    for (applied, after) in revisions {
+        journal.append(&payloads(&[applied])).unwrap();
+        let (again, project, _) = open_own(dir.path());
+        assert_eq!(project, *after);
+        assert_eq!(journal_of(&again).records(), journal.records());
+    }
+    assert!(!dir.path().join(JOURNAL_REFUSED).exists());
 }
 
 #[test]

@@ -4417,8 +4417,9 @@ told to nobody. The engine's own jobs are asked by none and told to nobody, one 
 its fields at a time, what they change the engine's own; and no job starts while the garbage of
 the pixel store is collected. `merge` and `flatten` fail with the reason `missing_pixels` or
 `pixels`, and nothing is applied, where something that they would put together (the pixels, the
-mask or the field of a layer, its analysis, or a mask of the analysis that it uses) cannot be
-read: a photo is drawn without it, but they would lose it.
+mask or the field of a layer, its analysis, or a mask of the analysis that it uses), or that a
+beauty layer merged down reads below it, cannot be read: a photo is drawn without it, but what
+they write would lack it for good.
 
 ### Effects of photos
 

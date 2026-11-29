@@ -71,6 +71,7 @@ impl Doing for Bare {
         _beauty: &Beauty,
         _c: &mut Plane<[f32; 4]>,
         _place: Place,
+        _missing: &mut bool,
     ) -> Result<bool, Fault> {
         Ok(false)
     }

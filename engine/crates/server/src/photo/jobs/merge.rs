@@ -896,12 +896,16 @@ mod tests {
     //! | `0.01` | the least red of the grey that the adjustment makes of the red of sRGB (some 0.037 by the sums: 0.2126 of the codes of sRGB, made linear); of the red of Rec.2020, beyond the gamut of sRGB, it made −0.0698 at the first run | 0.01 |
     //! | `0.1` | how much bluer than red the background left blue is | 0.1 |
 
+    use columbina_model::beauty::{Beauty, Spot};
     use columbina_model::grade::{Grade, Kind, Link, Node, NodeKind, Param};
     use columbina_model::layers::Mask;
+    use columbina_model::photo_analysis::Analysis;
     use columbina_model::{History, Media, Op, Photo};
     use columbina_pixels::{read_rgba, write_field, write_rgba};
 
     use super::*;
+    use crate::photo::stack::beauty::samples;
+    use crate::photo::store::analysis_key;
 
     const SAME: f32 = 1e-3;
     const GREY: f32 = 0.02;
@@ -1583,5 +1587,49 @@ mod tests {
         assert_eq!(failed.reason, "missing_pixels");
         store.put_tile(&tile).unwrap();
         assert!(merge(&late).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_merge_of_a_beauty_layer_fails_as_missing_pixels_where_what_it_heals_from_cannot_be_read() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        crate::photo::tests::png(&path, 40, 30, |_, _| [128, 128, 128]);
+        let still = crate::photo::tests::project(&path, (40, 30), 0, false);
+        let store = Store::in_memory();
+        let there = stored(&store, &Plane::new(40, 30, GREEN));
+        // The lower layer lies in a corner, and what is about the spot reaches past it: there all
+        // that lies below the beauty layer is put together again, the lowest layer with it.
+        let lower = stored(&store, &Plane::new(8, 8, BLUE));
+        let analysis = Analysis {
+            key: analysis_key(&still, "p1").unwrap(),
+            ..samples::analysis((40, 30), vec![])
+        };
+        let json = serde_json::to_vec(&analysis).unwrap();
+        let beauty = Beauty {
+            spots: vec![Spot {
+                x: 8.0,
+                y: 8.0,
+                radius: 2.0,
+            }],
+            ..samples::plain(Some(Hash(store.put_analysis(&json).unwrap().hex())))
+        };
+        let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
+        let mut merge = |lowest: Hash| {
+            let stack = vec![
+                pixel_layer("y1", lowest, Affine::IDENTITY),
+                pixel_layer("y2", lower.clone(), Affine::IDENTITY),
+                layer("y3", LayerContent::Beauty(Box::new(beauty.clone()))),
+                grade_layer(),
+            ];
+            let project = with_layers(&still, stack);
+            let plan = Plan::of(project.photos[0].current().unwrap(), 0, "y3").unwrap();
+            merged_on_stack(&store, &mut drawer, &project, &plan, (40, 30))
+        };
+        assert!(merge(there).unwrap().is_some());
+        let failed = merge(Hash("ab".repeat(32))).unwrap_err();
+        assert_eq!(failed.reason, "missing_pixels");
     }
 }

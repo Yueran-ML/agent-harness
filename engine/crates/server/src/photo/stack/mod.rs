@@ -127,8 +127,9 @@ impl Doing for StackParts<'_> {
         settings: &Beauty,
         c: &mut Plane<[f32; 4]>,
         place: Place,
+        missing: &mut bool,
     ) -> Result<bool, Fault> {
-        beauty::apply(self, settings, c, place.rect, place.level)
+        beauty::apply(self, settings, c, place.rect, place.level, missing)
     }
 
     fn reshape(&mut self, settings: &Reshape) -> Result<Option<Arc<reshape::ReshapeField>>, Fault> {
@@ -858,8 +859,8 @@ pub fn apply_layers(
 /// layer, the upper taken away.
 ///
 /// # Errors
-/// As [`apply_layers`]; or a tile, a set or an analysis of the layers, or a mask of such an
-/// analysis, cannot be read (`missing_pixels`).
+/// As [`apply_layers`]; or a tile, a set or an analysis of the layers, or of those that a beauty
+/// layer reads below it, or a mask of an analysis of `layers` cannot be read (`missing_pixels`).
 pub fn apply_complete(
     parts: &mut StackParts<'_>,
     base: Plane<[f32; 4]>,

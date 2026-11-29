@@ -145,7 +145,7 @@ def files_read(project: Mapping[str, Any], clips: Iterable[Mapping[str, Any]]) -
     for item in project.get("media", []):
         if item["id"] in used:
             files.append(str(item["path"]))
-            scaled = (item.get("ai") or {}).get("scaled")
+            scaled = cast("Mapping[str, Any]", item.get("ai") or {}).get("scaled")
             if scaled is not None:
                 files.append(str(scaled["path"]))
     return files

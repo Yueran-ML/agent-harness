@@ -1617,6 +1617,17 @@ fn the_paths_that_an_export_tells_are_written_as_other_programs_write_them() {
         format!("{} cannot be written: no room", file.display())
     );
     assert_eq!(fault.data, Some(json!({"reason": "write", "path": file})));
+
+    // And one that it could not make, in a folder that is gone: the reason of the system is
+    // told, and not the path of the file, which `tempfile` says after it.
+    let gone = Names::new(canonical.join("gone"), false, &[]);
+    let fault = gone.staged().unwrap_err();
+    let message = &fault.message;
+    assert!(message.contains("(os error "), "{message}");
+    assert!(!message.contains(".columbina-photo-"), "{message}");
+    assert!(!message.contains(r"\\?\"), "{message}");
+    let path = folder.join("gone");
+    assert_eq!(fault.data, Some(json!({"reason": "write", "path": path})));
 }
 
 #[test]

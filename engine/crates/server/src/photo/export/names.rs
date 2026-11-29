@@ -274,7 +274,12 @@ impl Names {
             .prefix(".columbina-photo-")
             .suffix(".part")
             .tempfile_in(&self.folder)
-            .map_err(|error| write_failed(&self.folder, &error))
+            .map_err(|error| {
+                // After the reason, `tempfile` says the path of its file, which is canonical.
+                let said = error.to_string();
+                let why = said.split(" at path ").next().unwrap_or(&said);
+                write_failed(&self.folder, &io::Error::new(error.kind(), why))
+            })
     }
 
     /// Put `written`, the whole file of a photo, in its place as `base`, `suffix` after it, of

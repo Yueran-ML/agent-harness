@@ -721,6 +721,35 @@ fn a_job_whose_volume_fills_fails_and_its_file_is_begun_again_only_with_room_for
     assert_eq!(why(&other, FREE_BYTES + most - 1), Some("yielded"));
 }
 
+#[test]
+fn a_whole_file_is_put_in_the_place_of_the_one_before_but_not_where_its_job_was_cancelled() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let parts = parts_in(dir.path(), &runtime);
+    let path = dir.path().join(file_name("m1", 2, &digest_of(2)).unwrap());
+    let part = part_of(&path);
+    std::fs::write(&path, b"before").unwrap();
+    std::fs::write(&part, b"made").unwrap();
+    // Why the `.part` is not put in place by a job that was cancelled, or was not.
+    let why = |cancelled: bool| {
+        let mut progress = |_: Progress| {};
+        let never = || false;
+        let context =
+            VideoJobContext::for_tests("vj1", KIND, Arc::clone(&parts), &mut progress, &never);
+        if cancelled {
+            context.cancel.cancel();
+        }
+        put_in_place(&context, &part, &path)
+            .err()
+            .map(|failure| failure.reason)
+    };
+    assert_eq!(why(true), Some("cancelled"));
+    assert_eq!(std::fs::read(&path).unwrap(), b"before");
+    assert_eq!(why(false), None);
+    assert_eq!(std::fs::read(&path).unwrap(), b"made");
+    assert!(!part.exists());
+}
+
 /// A link at `link` to the file `target`: whether it could be made, as not every account of
 /// Windows may make one.
 fn linked(target: &Path, link: &Path) -> bool {

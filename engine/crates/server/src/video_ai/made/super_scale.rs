@@ -377,8 +377,8 @@ fn let_go(project: &Path, state: &State, media: &str, path: &Path) {
 
 /// Delete the file that a job of `params` put in place, the `path` of its `result`, where its
 /// record was not given to the project: the project changed while the job ran or refused the
-/// record, or the job was cancelled once the file was whole. A file that something names all
-/// the same is left ([`let_go`]), as that of a record that is current, which a job that had
+/// record, or the job was cancelled once the file was in place. A file that something names
+/// all the same is left ([`let_go`]), as that of a record that is current, which a job that had
 /// nothing to make gives as its result. The state is taken meanwhile.
 pub(crate) fn dropped(parts: &VideoParts, params: &Value, result: &Value) {
     if let (Some(media), Some(path)) = (
@@ -1002,9 +1002,28 @@ fn find_least(file: (PathBuf, String), bytes: u64) {
     *least = bytes.max(*least);
 }
 
+/// Rename the whole file at `part` to `path`, in the place of one that may be there. A job that
+/// was cancelled leaves that one as it is: the end of a large film takes long, as its index is put
+/// before all its data, and the job may have been cancelled meanwhile.
+///
+/// # Errors
+/// The job of `context` was cancelled (`cancelled`), or the file cannot be renamed (`failed`).
+fn put_in_place(context: &VideoJobContext<'_>, part: &Path, path: &Path) -> Result<(), JobFailure> {
+    if context.cancelled() {
+        return Err(cancelled());
+    }
+    std::fs::rename(part, path).map_err(|error| {
+        failure(format!(
+            "{} cannot be put in place: {error}",
+            path.display()
+        ))
+    })
+}
+
 /// Make the scaled file of `media` by `scale` at `path`: a `.part` of it written frame after
-/// frame, renamed to it once whole; the `.part` deleted where it fails. Nothing is written
-/// where its volume, as `volume` tells, has no room for the least that it takes.
+/// frame, renamed to it once whole ([`put_in_place`]); the `.part` deleted where it fails.
+/// Nothing is written where its volume, as `volume` tells, has no room for the least that it
+/// takes.
 ///
 /// # Errors
 /// As [`run`].
@@ -1089,14 +1108,7 @@ fn make_file(
             .finish()
             .map_err(|error| failure(format!("{}: {error}", part.display())))
     });
-    if let Err(error) = written.and_then(|()| {
-        std::fs::rename(&part, path).map_err(|error| {
-            failure(format!(
-                "{} cannot be put in place: {error}",
-                path.display()
-            ))
-        })
-    }) {
+    if let Err(error) = written.and_then(|()| put_in_place(context, &part, path)) {
         if error.reason == NO_ROOM {
             let held = std::fs::metadata(&part).map_or(0, |meta| meta.len());
             find_least(file, held.saturating_add(left));

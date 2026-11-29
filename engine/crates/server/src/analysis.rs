@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use columbina_media::photo::Orientation;
 use columbina_media::{AudioDecoder, Converter, Hardware, MediaError, Rgba, VideoDecoder};
+use columbina_model::color::DEVELOPED_RAW_CODECS;
 use columbina_model::{ChannelSource, Media, Time};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -146,24 +147,7 @@ impl Analysis {
             .map_err(worker_error)?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            // A still is named by its size as stored, and a picture turned or mirrored so: the
-            // same file of other facts (read again, `media.refresh`, or put back by an undo) is
-            // not shown as it was cached.
-            let stored = spec
-                .still
-                .map_or_else(String::new, |(width, height)| format!("-{width}x{height}"));
-            let turned = match (spec.rotation, spec.mirror) {
-                (0, false) => String::new(),
-                (rotation, false) => format!("-r{rotation}"),
-                (rotation, true) => format!("-r{rotation}m"),
-            };
-            let name = format!(
-                "{}-{}-{}{stored}{turned}.png",
-                stem(&media),
-                spec.frame,
-                spec.height
-            );
-            let cache = cache_path(&shared.project, "thumbs", &name);
+            let cache = cache_path(&shared.project, "thumbs", &thumb_name(&media, &spec));
             let png = cache
                 .as_ref()
                 .and_then(|path| cached_png(path, &spec))
@@ -427,6 +411,39 @@ impl ThumbSpec {
             still: video.still.then_some((video.width, video.height)),
         })
     }
+}
+
+/// What marks the cached thumbnail of camera raw that the engine develops itself
+/// ([`DEVELOPED_RAW_CODECS`]): one without it is an older engine's, which drew `ProRes` RAW in
+/// wrong colours, and is not shown. Where these thumbnails come to be drawn otherwise, it is to
+/// be another.
+const DEVELOPED: &str = "-dev1";
+
+/// The name of the thumbnail of media in the cache. A still is named by its size as stored, and a
+/// picture turned or mirrored so: the same file of other facts (read again, `media.refresh`, or
+/// put back by an undo) is not shown as it was cached. What the engine develops itself is marked
+/// ([`DEVELOPED`]).
+fn thumb_name(media: &Media, spec: &ThumbSpec) -> String {
+    let stored = spec
+        .still
+        .map_or_else(String::new, |(width, height)| format!("-{width}x{height}"));
+    let turned = match (spec.rotation, spec.mirror) {
+        (0, false) => String::new(),
+        (rotation, false) => format!("-r{rotation}"),
+        (rotation, true) => format!("-r{rotation}m"),
+    };
+    let developed = media
+        .facts
+        .video
+        .as_ref()
+        .filter(|video| DEVELOPED_RAW_CODECS.contains(&video.codec.as_str()))
+        .map_or("", |_| DEVELOPED);
+    format!(
+        "{}-{}-{}{stored}{turned}{developed}.png",
+        stem(media),
+        spec.frame,
+        spec.height
+    )
 }
 
 fn picture(media: &Media, spec: &ThumbSpec) -> Result<Rgba, Fault> {
@@ -1226,6 +1243,40 @@ mod tests {
             assert!(name.starts_with("m%2F1-") && name.len() == 18, "{name}");
             assert!(name[6..].bytes().all(|b| b.is_ascii_hexdigit()), "{name}");
         }
+    }
+
+    #[test]
+    fn only_camera_raw_that_the_engine_develops_is_marked_in_the_name_of_its_thumbnail() {
+        let mut media = Media::clone(&columbina_model::Project::sample().media[0]);
+        let name = |media: &Media| {
+            let request = ThumbnailRequest {
+                media: media.id.clone(),
+                frame: Some(0),
+                height: 90,
+            };
+            thumb_name(media, &ThumbSpec::new(media, &request).unwrap())
+        };
+        let mut of = |codec: &str, still: bool, rotation: i16, mirror: bool| {
+            let video = media.facts.video.as_mut().unwrap();
+            (video.still, video.rotation, video.mirror) = (still, rotation, mirror);
+            video.codec = codec.into();
+            name(&media)
+        };
+        // Of any other media, the name is what it always was: of camera raw of a plugin too.
+        for codec in ["h264", "prores", "tiff", "braw"] {
+            assert_eq!(of(codec, false, 0, false), "m1-000000000000-0-90.png");
+        }
+        assert_eq!(
+            of("mjpeg", true, 90, true),
+            "m1-000000000000-0-90-1920x1080-r90m.png"
+        );
+        for codec in DEVELOPED_RAW_CODECS {
+            assert_eq!(of(codec, false, 0, false), "m1-000000000000-0-90-dev1.png");
+        }
+        assert_eq!(
+            of("camera_raw", true, 180, false),
+            "m1-000000000000-0-90-1920x1080-r180-dev1.png"
+        );
     }
 
     #[test]

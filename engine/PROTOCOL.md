@@ -721,8 +721,12 @@ cannot be opened or decoded is `-32002`, with `path`, `reason` and `message` as 
   assert success. An error is consumed by the next query, and a further query can retry (for
   example after an offline file is restored). Shutdown cancels queued jobs and stops decoding
   at the next audio block.
-- **Caches.** PNG files live in `cache/thumbs/<media>-<digest12>-<frame>-<height>.png`;
-  waveforms in `cache/waveforms/<media>-<digest12>.bin`, and that of a stream in
+- **Caches.** PNG files live in `cache/thumbs/<media>-<digest12>-<frame>-<height>.png`; before
+  `.png` come `-<width>x<height>` of a still (as it is stored), `-r<rotation>` of a picture that
+  is turned (`-r<rotation>m` of one that is mirrored), and `-dev1` of camera raw that the engine
+  develops itself (`prores_raw`, `cinemadng`, `camera_raw`): a thumbnail of it without that mark
+  is an older engine's, which drew ProRes RAW in wrong colours, and is not read. Waveforms live
+  in `cache/waveforms/<media>-<digest12>.bin`, and that of a stream in
   `<media>-<digest12>-s<stream>.bin`; chunk `c` of a waveform in its name with `-part<c>`
   before `.bin` (`<media>-<digest12>-s1-part7.bin`), in the same format. The digest is the existing imported
   identity, not a newly computed hash. Punctuation in media ids is percent-encoded in filenames.

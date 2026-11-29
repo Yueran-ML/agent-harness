@@ -18557,8 +18557,8 @@ _SERVICES = (
     mutant(
         "the model of the first service takes a tenth of what it takes",
         SERVICES,
-        "        context_window=1_048_576,\n",
-        "        context_window=104_857,\n",
+        '        model="deepseek-flash",\n        context_window=1_048_576,\n',
+        '        model="deepseek-flash",\n        context_window=104_857,\n',
     ),
     mutant(
         "no variable names another address for the first service",
@@ -18581,8 +18581,8 @@ _SERVICES = (
     mutant(
         "OpenAI is not told how much to reason",
         SERVICES,
-        '        reasoning_style="openai",\n',
-        "",
+        '        key_env="OPENAI_API_KEY",\n        reasoning_style="openai",\n',
+        '        key_env="OPENAI_API_KEY",\n',
     ),
     mutant(
         "a service on this machine is talked to only with a key",
@@ -18754,7 +18754,7 @@ _SERVICES = (
     mutant(
         "a listed service of which something was said is listed a second time",
         SETUP_APP,
-        "        if preset(name) is None and said.base_url is not None\n",
+        "        if _known(name, chosen) is None and said.base_url is not None\n",
         "        if said.base_url is not None\n",
     ),
     mutant(
@@ -19220,13 +19220,13 @@ _SERVICES = (
     mutant(
         "the address of a listed service is written down though nobody changed it",
         SETUP_APP,
-        "    if preset(service.name) is None:\n        address = service.base_url\n",
+        "    if _known(service.name, before) is None:\n        address = service.base_url\n",
         "    if True:\n        address = service.base_url\n",
     ),
     mutant(
         "the address of a service of one's own is not written down",
         SETUP_APP,
-        "    if preset(service.name) is None:\n        address = service.base_url\n",
+        "    if _known(service.name, before) is None:\n        address = service.base_url\n",
         "    if False:\n        address = service.base_url\n",
     ),
     mutant(
@@ -19673,8 +19673,8 @@ _SERVICES = (
     mutant(
         "a service that is known is told as the user's own",
         SETUP_APP,
-        '        "own": preset(service.name) is None,\n',
-        '        "own": preset(service.name) is not None,\n',
+        '        "own": _known(service.name, chosen) is None,\n',
+        '        "own": _known(service.name, chosen) is not None,\n',
     ),
     mutant(
         "no variable is named that may hold the key",
@@ -19763,7 +19763,7 @@ _SERVICES = (
     mutant(
         "a service that is known by name is given another address",
         SETUP_APP,
-        '    if preset(name) is not None:\n        raise SetupError(\n            "the document gives an address',
+        '    if _known(name, before) is not None:\n        raise SetupError(\n            "the document gives an address',
         '    if False:\n        raise SetupError(\n            "the document gives an address',
     ),
     mutant(

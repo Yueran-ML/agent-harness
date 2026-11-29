@@ -399,8 +399,8 @@ _WORDS = (
     mutant(
         "a word occurring twice is corrected without a choice",
         WORDS,
-        "    if len(found) != 1:",
-        "    if not found:",
+        "    if len(found) != 1:\n        said = line_of(",
+        "    if not found:\n        said = line_of(",
     ),
     mutant(
         "words of other media are accepted",

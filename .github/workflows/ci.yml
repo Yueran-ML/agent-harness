@@ -16,8 +16,9 @@ jobs:
   check:
     name: ${{ matrix.os }} / Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
-    # A test that fails and then never ends would hold a runner for six hours.
-    timeout-minutes: 30
+    # A test that fails and then never ends would hold a runner for six hours. Windows took 24
+    # minutes before the tests of photos and of the AI of video were added.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -120,7 +121,9 @@ jobs:
   engine:
     name: Engine / Windows
     runs-on: windows-latest
-    timeout-minutes: 60
+    # It took 50 minutes, 39 of them its tests, when there were some 3,700 of these; now there are
+    # more than 6,000.
+    timeout-minutes: 150
     defaults:
       run:
         shell: bash

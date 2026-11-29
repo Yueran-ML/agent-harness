@@ -17,10 +17,11 @@
 //! written (a series is being written while a [`Series`] of it that was put to is open), the
 //! least recently read first, by the time of their last read, which reading sets on the file at
 //! most once a minute (a file written was read as it was written). The room is looked at before
-//! each chunk is written: a chunk that no deleting makes room for is refused
-//! ([`StoreError::Full`]); and while chunks are written, the cache is brought within its room at
-//! most once a minute. Where the volume does not say what is free, nothing is written, as the
-//! render cache writes nothing then.
+//! each chunk is written: a chunk that no deleting would make room for is refused
+//! ([`StoreError::Full`]), and no chunk is deleted for it; and while chunks are written, the
+//! cache is brought within its room, as far as deleting does it, at most once a minute. Where the
+//! volume does not say what is free, nothing is written, and no chunk is deleted for the sake of
+//! the volume, as in the render cache.
 //!
 //! # Memory
 //!
@@ -377,15 +378,16 @@ impl Stores {
 
     /// Delete least-recently-used chunks (by the time of their last read, kept to a minute) of
     /// any series but those being written, until the cache holds at most [`ROOM`] and the volume
-    /// keeps [`columbina_cache::FREE_BYTES`] free.
+    /// keeps [`columbina_cache::FREE_BYTES`] free. Where the volume does not say what is free,
+    /// only [`ROOM`] is kept to.
     pub fn trim(&self) {
-        self.inner.trim(self.inner.limits.room, 0);
+        self.inner.trim(self.inner.limits.room, 0, false);
     }
 
     /// The cache brought within `room`, as [`Stores::trim`] brings it within [`ROOM`].
     #[cfg(test)]
     pub(crate) fn trim_within(&self, room: u64) {
-        self.inner.trim(room, 0);
+        self.inner.trim(room, 0, false);
     }
 
     /// Delete the series of `kind` (all where none), of one media where given (by its identity
@@ -1040,13 +1042,14 @@ impl Inner {
             .trimmed
             .is_none_or(|trimmed| trimmed.elapsed() >= MINUTE);
         if due {
-            self.trim(self.limits.room, 0);
+            self.trim(self.limits.room, 0, false);
         }
         Ok(())
     }
 
     /// Room made for `more` bytes to be written, by trimming where the cache would be over its
-    /// room or the volume would keep too little free.
+    /// room or the volume would keep too little free. Where no deleting would make that room, or
+    /// the volume does not say what is free, they are refused and no chunk is deleted.
     fn make_room(&self, more: u64) -> Result<(), StoreError> {
         let Some(root) = self.root(true) else {
             return Err(StoreError::Io(format!(
@@ -1059,7 +1062,7 @@ impl Inner {
         if !self.over(bytes, free, more, self.limits.room) {
             return Ok(());
         }
-        if self.trim(self.limits.room, more) {
+        if self.trim(self.limits.room, more, true) {
             Ok(())
         } else {
             Err(StoreError::Full)
@@ -1096,7 +1099,12 @@ impl Inner {
     /// The cache brought within the room `within` with `more` bytes to be written, as far as
     /// deleting the chunk files of the series not being written does it, the least recently read
     /// first; whether there is that room now.
-    fn trim(&self, within: u64, more: u64) -> bool {
+    ///
+    /// `to_write`: the room is for a chunk to be written. None is then deleted where deleting
+    /// them all would not make that room, or where the volume does not say what is free. Without
+    /// it, they are deleted even where that is not enough, and where the volume does not say what
+    /// is free, only `within` is kept to.
+    fn trim(&self, within: u64, more: u64, to_write: bool) -> bool {
         let Some(root) = self.root(false) else {
             return true;
         };
@@ -1106,11 +1114,27 @@ impl Inner {
         }
         let mut bytes = bytes_under(&root);
         let mut free = self.free_of(&root);
+        if !to_write {
+            // Where the volume does not say what is free, no chunk is deleted for its sake.
+            free = free.or(Some(u64::MAX));
+        }
         let writing: HashSet<SeriesKey> = lock(&self.writing).keys().copied().collect();
         let mut chunks: Vec<Chunk> = chunks
             .into_iter()
             .filter(|chunk| !writing.contains(&chunk.key))
             .collect();
+        if to_write {
+            let most = chunks
+                .iter()
+                .map(|chunk| chunk.len)
+                .fold(0, u64::saturating_add);
+            let freed = free.map(|free| free.saturating_add(most));
+            if self.over(bytes.saturating_sub(most), freed, more, within) {
+                // Deleting them all would not make that room, or the volume does not say what is
+                // free: none is deleted.
+                chunks.clear();
+            }
+        }
         chunks.sort_by_key(|chunk| chunk.read);
         for chunk in chunks {
             if !self.over(bytes, free, more, within) {

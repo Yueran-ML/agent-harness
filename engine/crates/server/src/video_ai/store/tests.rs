@@ -391,12 +391,66 @@ fn trimming_leaves_free_what_the_volume_is_to_keep() {
     tight.trim();
     assert!(!folder(dir.path(), &older).join("c0.bin").exists());
     assert!(folder(dir.path(), &newer).join("c0.bin").is_file());
-    // And a chunk is not written where the volume would keep too little free.
+    // And a chunk is not written where the volume would keep too little free, whatever were
+    // deleted: nothing is deleted for it.
     let refused = Series::open(&tight, &older, 1, Encoding::Raw)
         .unwrap()
         .put(0, &bytes_of(0, 1000))
         .unwrap_err();
     assert!(matches!(refused, StoreError::Full), "{refused}");
+    assert!(folder(dir.path(), &newer).join("c0.bin").is_file());
+    // Where deleting makes that room, it is made, and the chunk is written.
+    let enough = Stores::with_limits(
+        dir.path(),
+        Limits {
+            keep_free: keep,
+            volume: Arc::new(Free(keep + 500)),
+            ..Limits::of_project()
+        },
+    );
+    written(&enough, &older, 1000);
+    assert!(folder(dir.path(), &older).join("c0.bin").is_file());
+    assert!(!folder(dir.path(), &newer).join("c0.bin").exists());
+}
+
+/// A volume that does not say what it has free.
+struct Silent;
+
+impl columbina_cache::Volume for Silent {
+    fn free_bytes(&self, _dir: &Path) -> std::io::Result<u64> {
+        Err(std::io::Error::other("the volume does not say"))
+    }
+}
+
+#[test]
+fn a_volume_that_does_not_say_what_is_free_has_nothing_written_to_it_or_deleted_for_its_sake() {
+    let (dir, stores) = store();
+    let ids: Vec<SeriesId> = (0..3)
+        .map(|n| SeriesId::new("depth", &media(15), json!({"quality": "better", "n": n})))
+        .collect();
+    for id in &ids[..2] {
+        written(&stores, id, 1000);
+    }
+    let silent = Stores::with_limits(
+        dir.path(),
+        Limits {
+            volume: Arc::new(Silent),
+            ..Limits::of_project()
+        },
+    );
+    let chunk = |n: usize| folder(dir.path(), &ids[n]).join("c0.bin");
+    let held = || [0, 1, 2].map(|n| chunk(n).is_file());
+    let refused = Series::open(&silent, &ids[2], 1, Encoding::Raw)
+        .unwrap()
+        .put(0, &bytes_of(0, 1000))
+        .unwrap_err();
+    assert!(matches!(refused, StoreError::Full), "{refused}");
+    assert_eq!(held(), [true, true, false]);
+    silent.trim();
+    assert_eq!(held(), [true, true, false]);
+    // The room of the cache is kept to all the same.
+    silent.trim_within(0);
+    assert_eq!(held(), [false; 3]);
 }
 
 #[test]

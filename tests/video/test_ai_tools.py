@@ -500,11 +500,12 @@ async def test_video_transcribe_by_the_engine_checks_the_media_and_those_its_sub
     playing = track_in(fake, "A1")
     (clip,) = playing["clips"]
     nested = {"kind": "nested", "timeline": "t2", "track": "A1", "in": {"ticks": 0, "scale": 25600}}
-    for one, change in (
+    changes: list[tuple[dict[str, Any], dict[str, Any]]] = [
         (playing, {"enabled": False}),
         (clip, {"enabled": False}),
         (clip, {"source": nested}),
-    ):
+    ]
+    for one, change in changes:
         before = dict(one)
         one.update(change)
         told = result(await desk.call("video_transcribe", media="m2", subtitles="S1"))

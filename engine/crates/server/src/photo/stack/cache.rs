@@ -10,7 +10,9 @@
 //! A tile or a set that cannot be read (deleted by hand, unreadable) is drawn as its set's fill:
 //! a tile left out of a pixel layer is transparent, of a mask its fill, of a field no
 //! displacement; a set left out altogether is a transparent layer, no mask, no warp. Each is
-//! told to the draw (`missing`), which says so in `Drawn::missing_pixels`.
+//! told to the draw (`missing`), which says so in `Drawn::missing_pixels`. A field and the key of
+//! an analysis are kept as they were read, with what was missing, until they are let go of
+//! (`StackCache::forget_lost`).
 //!
 //! The reach of a warp ([`super::reach`]) is told by the look alone, but how far a field
 //! displaces is in its tiles: so the largest displacement of each field read is remembered here,
@@ -60,6 +62,13 @@ pub(super) fn size_of(rect: Rect) -> (u32, u32) {
 }
 
 impl StackCache {
+    /// Let go of what is kept as not read (a field, a tile of which was not there; an analysis),
+    /// so that it is read again: it may be there by now.
+    pub(super) fn forget_lost(&mut self) {
+        self.fields.retain(|(_, _, lost)| !lost);
+        self.analyses.retain(|(_, key)| key.is_some());
+    }
+
     /// Log once that `what` of `hash` could not be read, and tell the draw.
     fn lost(&mut self, hash: &str, what: &str, missing: &mut bool) {
         *missing = true;
@@ -238,6 +247,14 @@ impl StackCache {
         }
         key
     }
+}
+
+/// Whether the mask of an analysis that `hash` names can be read from `store`, with all its tiles.
+#[must_use]
+pub(super) fn readable(store: &Store, hash: &Hash) -> bool {
+    Digest::parse(&hash.0)
+        .and_then(|digest| store.set(&digest).ok())
+        .is_some_and(|set| set.tiles.iter().all(|placed| store.tile(&placed.2).is_ok()))
 }
 
 /// The key that the compact JSON of an analysis names (`Analysis::key`).

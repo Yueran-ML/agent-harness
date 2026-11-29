@@ -1,10 +1,11 @@
 //! The stack held to the spec on the processor (§6.2–§6.7, §6.10), with no card: the blends are
-//! the maths of the composite modes, a mask of 0 and a hidden layer leave what is below them, a
-//! warp is lessened by its opacity and its mask, a move by whole pixels lands exactly, smoothing of
-//! no strength changes nothing, an adjustment of no node is left out, a part of the stack drawn
-//! alone is that part of the whole, a mask of the picture's size has no seam at its right edge at
-//! a coarse level, the legs stretch what is below the grade layer alike and grow the picture, and
-//! a picture for a model is upright with an affine back to the picture.
+//! the maths of the composite modes, a mask of 0 and a hidden layer leave what is below them, what
+//! cannot be read is told, and read again only once it is let go of, a warp is lessened by its
+//! opacity and its mask, a move by whole pixels lands exactly, smoothing of no strength changes
+//! nothing, an adjustment of no node is left out, a part of the stack drawn alone is that part of
+//! the whole, a mask of the picture's size has no seam at its right edge at a coarse level, the
+//! legs stretch what is below the grade layer alike and grow the picture, and a picture for a
+//! model is upright with an affine back to the picture.
 //!
 //! The bounds that are guesses until the tests are run, in one place:
 //!
@@ -27,7 +28,7 @@ use columbina_model::grade::{Composite, Grade, Kind, Link, Node};
 use columbina_model::layers::{Affine, Hash, Layer, LayerContent, Mask, Smooth};
 use columbina_model::Look;
 use columbina_pixels::{
-    write_field, write_r8, write_rgba, Format, Plane, Rect, Store, Tile, TileSet,
+    write_field, write_r8, write_rgba, Digest, Format, Plane, Rect, Store, Tile, TileSet,
 };
 
 use super::cache::StackCache;
@@ -343,6 +344,50 @@ fn a_field_of_a_tile_of_another_kind_moves_nothing_and_is_told() {
     );
     assert_eq!(made, below);
     assert!(missing);
+}
+
+#[test]
+fn what_was_not_there_is_read_again_only_once_it_is_let_go_of() {
+    let (store, elsewhere) = (Store::in_memory(), Store::in_memory());
+    let (width, height) = (64, 16);
+    let below = across(width, height);
+    // A field that shows at each pixel what is 8 pixels to its right, whose tile comes later.
+    let base = TileSet::over_picture(Format::Rg16f, (width, height), 4);
+    let right = Plane::new(base.width, base.height, [8.0_f32, 0.0]);
+    let set = write_field(&elsewhere, &base, (0, 0), &right, true).unwrap();
+    let tile = elsewhere.tile(&set.tiles[0].2).unwrap();
+    let warp = layer(
+        "y1",
+        LayerContent::Liquify {
+            field: Hash(store.stage_set(set).hex()),
+            freeze: None,
+        },
+    );
+    // The column that column 4 shows, and whether something could not be read.
+    let drawn = |cache: &mut StackCache| {
+        let mut run = Run::new(&store, cache, shape(width, height));
+        let (mut doing, place) = (Bare::default(), whole(width, height));
+        let made = compose::layers(&mut run, &mut doing, &[&warp], below.clone(), place).unwrap();
+        (made.at(4, 8)[0].round(), run.missing)
+    };
+    // The key that an analysis names, which comes later too, and whether it could not be read.
+    let json = br#"{"key":"a picture"}"#;
+    let analysis = Hash(Digest::of(json).hex());
+    let key = |cache: &mut StackCache| {
+        let mut missing = false;
+        let key = cache.analysis_key(&store, &analysis, &mut missing);
+        (key, missing)
+    };
+    let mut cache = StackCache::default();
+    assert_eq!(drawn(&mut cache), (4.0, true));
+    assert_eq!(key(&mut cache), (None, true));
+    store.put_tile(&tile).unwrap();
+    store.put_analysis(json).unwrap();
+    assert_eq!(drawn(&mut cache), (4.0, true));
+    assert_eq!(key(&mut cache), (None, true));
+    cache.forget_lost();
+    assert_eq!(drawn(&mut cache), (12.0, false));
+    assert_eq!(key(&mut cache), (Some("a picture".to_owned()), false));
 }
 
 #[test]

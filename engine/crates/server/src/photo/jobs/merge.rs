@@ -899,7 +899,7 @@ mod tests {
     use columbina_model::grade::{Grade, Kind, Link, Node, NodeKind, Param};
     use columbina_model::layers::Mask;
     use columbina_model::{History, Media, Op, Photo};
-    use columbina_pixels::{read_rgba, write_rgba};
+    use columbina_pixels::{read_rgba, write_field, write_rgba};
 
     use super::*;
 
@@ -1542,28 +1542,46 @@ mod tests {
             }),
             ..upper.clone()
         };
-        let warp = LayerContent::Liquify {
-            field: gone.clone(),
-            freeze: None,
+        let warp = |field: Hash| {
+            layer(
+                "y2",
+                LayerContent::Liquify {
+                    field,
+                    freeze: None,
+                },
+            )
         };
         // Turned by a quarter, a lower layer is resampled into the picture by the stack.
         let turned = Affine([0.0, 1.0, -1.0, 0.0, 40.0, 0.0]);
         let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
+        let mut merge = |stack: &[Layer; 2]| {
+            let project = with_layers(&still, [&stack[..], &[grade_layer()]].concat());
+            let plan = Plan::of(project.photos[0].current().unwrap(), 0, "y2").unwrap();
+            merged_on_stack(&store, &mut drawer, &project, &plan, (40, 30))
+        };
         for stack in [
             [
                 lower.clone(),
                 pixel_layer("y2", torn.clone(), Affine::IDENTITY),
             ],
             [lower.clone(), masked],
-            [lower, layer("y2", warp)],
+            [lower.clone(), warp(gone.clone())],
             [pixel_layer("y1", gone, turned), upper.clone()],
             [pixel_layer("y1", torn, turned), upper],
         ] {
-            let project = with_layers(&still, [&stack[..], &[grade_layer()]].concat());
-            let plan = Plan::of(project.photos[0].current().unwrap(), 0, "y2").unwrap();
-            let failed =
-                merged_on_stack(&store, &mut drawer, &project, &plan, (40, 30)).unwrap_err();
+            let failed = merge(&stack).unwrap_err();
             assert_eq!(failed.reason, "missing_pixels", "{stack:?}");
         }
+        // A tile that comes later is read by the drawer that did not find it.
+        let elsewhere = Store::in_memory();
+        let base = TileSet::over_picture(Format::Rg16f, (40, 30), 4);
+        let right = Plane::new(base.width, base.height, [8.0_f32, 0.0]);
+        let field = write_field(&elsewhere, &base, (0, 0), &right, true).unwrap();
+        let tile = elsewhere.tile(&field.tiles[0].2).unwrap();
+        let late = [lower, warp(Hash(store.stage_set(field).hex()))];
+        let failed = merge(&late).unwrap_err();
+        assert_eq!(failed.reason, "missing_pixels");
+        store.put_tile(&tile).unwrap();
+        assert!(merge(&late).unwrap().is_some());
     }
 }

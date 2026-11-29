@@ -717,15 +717,67 @@ pub fn composite_until(
 /// them away.
 ///
 /// # Errors
-/// As [`composite_until`]; or a tile, a set or an analysis of the layers cannot be read
-/// (`missing_pixels`).
+/// As [`composite_until`]; or a tile, a set or an analysis of the layers, or a mask of such an
+/// analysis, cannot be read (`missing_pixels`).
 pub fn composite_complete(
     parts: &mut StackParts<'_>,
     until: usize,
     rect: Rect,
     level: u32,
 ) -> Result<Plane<[f32; 4]>, Fault> {
+    let layers = shown_until(parts.look, until);
+    look_again(parts, &layers)?;
     composited(parts, until, rect, level).and_then(complete)
+}
+
+/// Look again at what `layers`, about to be put together whole, are read from: the drawer lets go
+/// of what it keeps as not read, which may be there by now; and the masks of their analyses are
+/// looked for, which a draw does without and does not tell of.
+///
+/// # Errors
+/// An analysis that one of `layers` names, or a mask of it that the layer is done by, cannot be
+/// read (`missing_pixels`).
+fn look_again(parts: &mut StackParts<'_>, layers: &[&Layer]) -> Result<(), Fault> {
+    let mut kept = parts.drawer.take_stack();
+    kept.forget_lost();
+    parts.drawer.put_stack(kept);
+    let key = crate::photo::store::analysis_key(parts.project, parts.photo);
+    for layer in layers {
+        let named = match &layer.content {
+            LayerContent::Beauty(settings) => settings.analysis.as_ref(),
+            LayerContent::Reshape(settings) => settings.analysis.as_ref(),
+            _ => None,
+        };
+        let Some(hash) = named else {
+            continue;
+        };
+        let analysis = beauty::analysis_of(parts.store, hash).ok_or_else(unread)?;
+        // One of another picture than the version's now is not drawn from.
+        if key.as_deref() != Some(analysis.key.as_str()) {
+            continue;
+        }
+        let masks = match &layer.content {
+            LayerContent::Beauty(settings) => beauty::masks(&analysis, settings),
+            LayerContent::Reshape(settings) => reshape::masks(&analysis, settings),
+            _ => Vec::new(),
+        };
+        if masks
+            .into_iter()
+            .any(|mask| !cache::readable(parts.store, mask))
+        {
+            return Err(unread());
+        }
+    }
+    Ok(())
+}
+
+/// The fault of layers that cannot be read whole (`missing_pixels`).
+fn unread() -> Fault {
+    Fault::new(
+        rpc::CANNOT_READ,
+        "some of the layers cannot be read whole, and what cannot be read would be lost",
+    )
+    .with_data(json!({"reason": "missing_pixels"}))
 }
 
 /// `made`, put together of layers, where nothing of them was `missing`.
@@ -734,13 +786,18 @@ pub fn composite_complete(
 /// Something was (`missing_pixels`).
 fn complete((made, missing): (Plane<[f32; 4]>, bool)) -> Result<Plane<[f32; 4]>, Fault> {
     if missing {
-        return Err(Fault::new(
-            rpc::CANNOT_READ,
-            "some of the layers cannot be read whole, and what cannot be read would be lost",
-        )
-        .with_data(json!({"reason": "missing_pixels"})));
+        return Err(unread());
     }
     Ok(made)
+}
+
+/// The layers of `look.layers[..until]` that are put together: those shown, but the grade layer.
+fn shown_until(look: &Look, until: usize) -> Vec<&Layer> {
+    look.layers
+        .iter()
+        .take(until)
+        .filter(|layer| layer.visible && !matches!(layer.content, LayerContent::Grade))
+        .collect()
 }
 
 /// What [`composite_until`] makes, and whether a tile, a set or an analysis could not be read.
@@ -753,13 +810,7 @@ fn composited(
     rect: Rect,
     level: u32,
 ) -> Result<(Plane<[f32; 4]>, bool), Fault> {
-    let look = parts.look;
-    let layers: Vec<&Layer> = look
-        .layers
-        .iter()
-        .take(until)
-        .filter(|layer| layer.visible && !matches!(layer.content, LayerContent::Grade))
-        .collect();
+    let layers = shown_until(parts.look, until);
     let shape = shape_of(parts, level)?;
     let reach = i64::from(reach_of(&layers, level, units_of(shape, level)));
     let (width, height) = level_size(shape.picture, level);
@@ -807,8 +858,8 @@ pub fn apply_layers(
 /// layer, the upper taken away.
 ///
 /// # Errors
-/// As [`apply_layers`]; or a tile, a set or an analysis of the layers cannot be read
-/// (`missing_pixels`).
+/// As [`apply_layers`]; or a tile, a set or an analysis of the layers, or a mask of such an
+/// analysis, cannot be read (`missing_pixels`).
 pub fn apply_complete(
     parts: &mut StackParts<'_>,
     base: Plane<[f32; 4]>,
@@ -816,6 +867,7 @@ pub fn apply_complete(
     rect: Rect,
     level: u32,
 ) -> Result<Plane<[f32; 4]>, Fault> {
+    look_again(parts, layers)?;
     applied(parts, base, layers, rect, level).and_then(complete)
 }
 

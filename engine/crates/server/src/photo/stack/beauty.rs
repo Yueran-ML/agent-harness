@@ -459,6 +459,19 @@ fn items(
     }
 }
 
+/// The masks of `analysis` that beauty layer `layer` is done by, as `Masks` reads them: none
+/// where it gives no face an item (a spot is healed without them).
+#[must_use]
+pub(super) fn masks<'a>(analysis: &'a Analysis, layer: &Beauty) -> Vec<&'a Hash> {
+    let given = units(analysis, layer)
+        .iter()
+        .any(|unit| unit.values.is_some());
+    match &analysis.parts {
+        Some(parts) if given => vec![&parts.face_skin, &parts.body_skin, &parts.hair],
+        _ => Vec::new(),
+    }
+}
+
 /// The masks of a face that its items are done by.
 struct Masks {
     /// Its face skin, without its features.

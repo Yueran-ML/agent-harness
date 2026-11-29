@@ -14,8 +14,8 @@
 //! makes it (camera raw developed, lens corrected), in grey, read through the drawer's still
 //! library at the level that each asks for. A field is kept by the layer's settings and its
 //! analysis, whose hash tells the picture (its key holds everything that moves its pixels), the
-//! last few; one of no analysis, of one that cannot be read, or of one of another picture than
-//! the version's now, is none (§6.4 item 6).
+//! last few, one made without a mask until every mask can be read; one of no analysis, of one that
+//! cannot be read, or of one of another picture than the version's now, is none (§6.4 item 6).
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -29,7 +29,7 @@ use columbina_warp::reshape::{self, legs, Grey, Own, Pictures, Scene, Settings};
 use columbina_warp::{samples, Field, CELL};
 
 use super::beauty::analysis_of;
-use super::StackParts;
+use super::{cache, StackParts};
 use crate::photo::still::{Library, Wanted};
 use crate::rpc::Fault;
 
@@ -46,9 +46,14 @@ const LUMA: [f32; 3] = [0.2627, 0.6780, 0.0593];
 /// The fields made last, by the layer that they are of (its analysis and its settings).
 static FIELDS: Mutex<Vec<(Reshape, Made)>> = Mutex::new(Vec::new());
 
-/// A field as it was made: none where its layer moves nothing and has nothing to tell.
+/// A field as it was made.
 #[derive(Clone)]
-struct Made(Option<Arc<ReshapeField>>);
+struct Made {
+    /// None where its layer moves nothing and has nothing to tell.
+    field: Option<Arc<ReshapeField>>,
+    /// Whether every mask that it is made by could be read.
+    whole: bool,
+}
 
 /// The field of a reshape layer over the whole picture, and what its checks found.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,13 +89,25 @@ pub fn field(parts: &StackParts<'_>, layer: &Reshape) -> Result<Option<Arc<Resha
     if key.as_deref() != Some(analysis.key.as_str()) {
         return Ok(None);
     }
-    if let Some(Made(kept)) = kept(layer) {
-        return Ok(kept);
+    let kept = kept(layer);
+    let whole = kept.as_ref().is_some_and(|made| made.whole)
+        || masks(&analysis, layer)
+            .into_iter()
+            .all(|hash| cache::readable(parts.store, hash));
+    // One made without a mask is made again once every mask can be read.
+    if let Some(made) = kept.filter(|made| made.whole == whole) {
+        return Ok(made.field);
     }
     let mut pictures = Background::of(parts);
-    let made = reshaped(parts.store, &analysis, layer, &mut pictures).map(Arc::new);
-    keep(layer, Made(made.clone()));
-    Ok(made)
+    let field = reshaped(parts.store, &analysis, layer, &mut pictures).map(Arc::new);
+    keep(
+        layer,
+        Made {
+            field: field.clone(),
+            whole,
+        },
+    );
+    Ok(field)
 }
 
 /// The field of `layer` made from `analysis` (its masks read from `store`, the grey of the
@@ -153,6 +170,24 @@ fn settings_of(analysis: &Analysis, layer: &Reshape) -> Settings {
             .as_ref()
             .and_then(|id| analysis.people.iter().position(|person| &person.id == id)),
     }
+}
+
+/// The masks of `analysis` that the field of `layer` is made by, as `scene_of` reads them: none
+/// where it moves nothing.
+#[must_use]
+pub(super) fn masks<'a>(analysis: &'a Analysis, layer: &Reshape) -> Vec<&'a Hash> {
+    if !moves(layer) {
+        return Vec::new();
+    }
+    let mut masks: Vec<&Hash> = analysis
+        .people
+        .iter()
+        .filter_map(|person| person.mask.as_ref())
+        .collect();
+    if let Some(parts) = &analysis.parts {
+        masks.extend([&parts.background, &parts.face_skin]);
+    }
+    masks
 }
 
 /// What the reshapers see of the picture of `analysis`: its faces, each with what it has of its
@@ -444,6 +479,7 @@ mod tests {
 
     use columbina_model::beauty::{FaceShape, Style};
     use columbina_model::photo_analysis::mesh;
+    use columbina_pixels::TileSet;
 
     use super::super::beauty::samples::{analysis, face, KEY};
     use super::*;
@@ -544,6 +580,53 @@ mod tests {
         };
         let made = reshaped(&store, &analysis, &layer, &mut grey((1000, 1000)));
         assert!(made.is_none_or(|made| made.field.is_zero()));
+    }
+
+    #[test]
+    fn a_field_made_without_a_mask_is_kept_until_the_mask_can_be_read() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        let size = (1000, 1000);
+        crate::photo::tests::png(&path, size.0, size.1, |_, _| [128, 128, 128]);
+        let project = crate::photo::tests::project(&path, size, 0, false);
+        // A person whose mask is not there yet.
+        let mask = TileSet::over_picture(Format::R8, size, CELL);
+        let person = Person {
+            id: "b1".into(),
+            score: 0.9,
+            rect: [300.0, 150.0, 400.0, 800.0],
+            keypoints: vec![[0.0, 0.0, 0.0, 0.0]; 33],
+            mask: Some(Hash(mask.digest().hex())),
+        };
+        let made = Analysis {
+            key: crate::photo::store::analysis_key(&project, "p1").unwrap(),
+            people: vec![person],
+            ..analysis(size, vec![face("f1", [500.0, 500.0], 400.0)])
+        };
+        let store = Store::in_memory();
+        let json = serde_json::to_vec(&made).unwrap();
+        let layer = Reshape {
+            analysis: Some(Hash(store.put_analysis(&json).unwrap().hex())),
+            ..eyes_only(1.0)
+        };
+        let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
+        let parts = StackParts {
+            store: &store,
+            drawer: &mut drawer,
+            project: &project,
+            photo: "p1",
+            look: project.photos[0].current().unwrap(),
+        };
+        let now = || field(&parts, &layer).unwrap().unwrap();
+        let without = now();
+        assert!(Arc::ptr_eq(&without, &now()));
+        store.put_set(&mask).unwrap();
+        let with = now();
+        assert!(!Arc::ptr_eq(&without, &with));
+        assert!(Arc::ptr_eq(&with, &now()));
     }
 
     #[test]

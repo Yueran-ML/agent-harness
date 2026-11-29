@@ -353,13 +353,16 @@ mod tests {
 
     use std::collections::BTreeMap;
 
-    use columbina_model::beauty::Style;
+    use columbina_model::beauty::{Beauty, Style};
     use columbina_model::layers::{Mask, GRADE_LAYER};
+    use columbina_model::photo_analysis::{Analysis, Parts};
     use columbina_model::{History, Media, Photo};
-    use columbina_pixels::{read_rgba, write_rgba, Digest};
+    use columbina_pixels::{read_rgba, write_field, write_rgba, Digest};
 
     use super::*;
     use crate::photo::jobs::merge::rect_of;
+    use crate::photo::stack::beauty::samples;
+    use crate::photo::store::analysis_key;
 
     const SAME: f32 = 2e-3;
 
@@ -426,6 +429,26 @@ mod tests {
         let base = TileSet::new(Format::Rgba16f, plane.width, plane.height, 1);
         let set = write_rgba(store, &base, (0, 0), plane, true).unwrap();
         Hash(store.put_set(&set).unwrap().hex())
+    }
+
+    /// The analysis of the picture of photo `p1` of `project` (40 × 30 pixels, one face) put in
+    /// `store`, the masks of its parts not there.
+    fn analysis_without_masks(store: &Store, project: &Project) -> Hash {
+        let gone = hash("34");
+        let analysis = Analysis {
+            key: analysis_key(project, "p1").unwrap(),
+            parts: Some(Parts {
+                background: gone.clone(),
+                hair: gone.clone(),
+                body_skin: gone.clone(),
+                face_skin: gone.clone(),
+                clothes: gone.clone(),
+                others: gone,
+            }),
+            ..samples::analysis((40, 30), vec![samples::face("f1", [20.0, 15.0], 60.0)])
+        };
+        let json = serde_json::to_vec(&analysis).unwrap();
+        Hash(store.put_analysis(&json).unwrap().hex())
     }
 
     /// A project with a still of [`PICTURE`] pixels, its media `m9`, and a photo `p1` of it
@@ -758,11 +781,14 @@ mod tests {
             field: hash("ef"),
             freeze: None,
         };
-        let reshape = Reshape {
-            analysis: Some(hash("12")),
+        let mut project = crate::photo::tests::project(&path, (40, 30), 0, false);
+        let analysis = analysis_without_masks(&store, &project);
+        let beauty = |of: Beauty| layer("y2", LayerContent::Beauty(Box::new(of)));
+        let reshape = |of: Reshape| layer("y2", LayerContent::Reshape(Box::new(of)));
+        let shaped = |analysis: Hash| Reshape {
+            analysis: Some(analysis),
             ..Reshape::styled(Style::Natural, 1.0)
         };
-        let mut project = crate::photo::tests::project(&path, (40, 30), 0, false);
         let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
         let mut flat = |layer: Layer| {
             project.photos[0].current_mut().unwrap().layers =
@@ -777,12 +803,78 @@ mod tests {
             pixel_layer("y2", torn, false),
             masked,
             layer("y2", warp),
-            layer("y2", LayerContent::Reshape(Box::new(reshape))),
+            reshape(shaped(hash("12"))),
+            reshape(shaped(analysis.clone())),
+            beauty(Beauty {
+                analysis: Some(analysis.clone()),
+                ..Beauty::styled(Style::Natural, 1.0)
+            }),
         ] {
             let failed = flat(unread.clone()).unwrap_err();
             assert_eq!(failed.reason, "missing_pixels", "{unread:?}");
         }
-        // One that is hidden is not put together, and is not read.
-        flat(hidden(pixel_layer("y2", hash("ab"), false))).unwrap();
+        // What is not put together is not read: a hidden layer, and the masks of one that gives
+        // no face an item.
+        for unneeded in [
+            hidden(pixel_layer("y2", hash("ab"), false)),
+            beauty(samples::plain(Some(analysis))),
+        ] {
+            flat(unneeded).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_flatten_reads_again_what_was_missing_when_its_drawer_drew_before() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        crate::photo::tests::png(&path, 40, 30, |x, _| {
+            [u8::try_from(x * 6).unwrap(), 90, 160]
+        });
+        // A field that shows at each pixel what is 8 pixels to its right, its tile not there yet;
+        // and an analysis (of another picture) that is not there yet.
+        let (store, elsewhere) = (Store::in_memory(), Store::in_memory());
+        let base = TileSet::over_picture(Format::Rg16f, (40, 30), 4);
+        let right = Plane::new(base.width, base.height, [8.0_f32, 0.0]);
+        let field = write_field(&elsewhere, &base, (0, 0), &right, true).unwrap();
+        let tile = elsewhere.tile(&field.tiles[0].2).unwrap();
+        let warp = LayerContent::Liquify {
+            field: Hash(store.stage_set(field).hex()),
+            freeze: None,
+        };
+        let analysis = serde_json::to_vec(&samples::analysis((40, 30), vec![])).unwrap();
+        let reshape = Reshape {
+            analysis: Some(Hash(Digest::of(&analysis).hex())),
+            ..Reshape::styled(Style::Natural, 1.0)
+        };
+        let mut project = crate::photo::tests::project(&path, (40, 30), 0, false);
+        project.photos[0].current_mut().unwrap().layers = vec![
+            layer("y1", warp),
+            layer("y2", LayerContent::Reshape(Box::new(reshape))),
+            grade_layer(),
+        ];
+        let look = project.photos[0].current().unwrap();
+        let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
+        let mut parts = StackParts {
+            store: &store,
+            drawer: &mut drawer,
+            project: &project,
+            photo: "p1",
+            look,
+        };
+        let plain = stack::composite_until(&mut parts, 2, whole((40, 30)), 0).unwrap();
+        store.put_tile(&tile).unwrap();
+        store.put_analysis(&analysis).unwrap();
+        let mut composite = |rect: Rect| zone_l(&mut drawer, &store, &project, "p1", look, 2, rect);
+        let set = flattened(&store, (40, 30), &mut composite, &mut |_| false).unwrap();
+        let flat = read_rgba(&store, &set, whole((40, 30)), 0).unwrap();
+        for x in [2, 10, 30] {
+            let (got, wanted) = (flat.at(x, 15)[0], plain.at(x + 8, 15)[0]);
+            assert!((got - wanted).abs() < SAME, "at {x}: {got}, not {wanted}");
+        }
+        // The picture that is moved is another at each of them.
+        assert!((plain.at(10, 15)[0] - plain.at(18, 15)[0]).abs() > SAME);
     }
 }

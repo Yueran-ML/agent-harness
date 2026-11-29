@@ -597,6 +597,14 @@ function remember(cwd) {
 function isFolder(folder) {
   try { return statSync(folder).isDirectory(); } catch { return false; }
 }
+/**
+ * Whether `shell.openPath` would open a folder by this path. Anything else it opens as a double click does, which runs a program
+ * or a script. So a folder must be there, and no name in the path may end in a dot or a blank: Windows leaves those out, and may
+ * find a file by a path by which Node finds a folder.
+ */
+function opensAsFolder(folder) {
+  return isFolder(folder) && !/[. ](?:[\\/]|$)/.test(path.resolve(folder));
+}
 
 function checkSender(event) {
   if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== indexUrl) {
@@ -3753,10 +3761,10 @@ function installHandlers() {
     checkSender(event);
     refuseStudioElsewhere();
     // Only the file of an export that this window started, where the engine said it wrote it, or the folder that an export of
-    // photos wrote into: the page names no path.
+    // photos wrote into: the page names no path. What is no folder by then is shown where it lies, and not opened.
     const job = typeof asked?.job === 'string' ? studio?.jobs.get(asked.job) : undefined;
     if (!job || !existsSync(job.path)) return false;
-    if (job.folder) return (await shell.openPath(job.path)) === '';
+    if (job.folder && opensAsFolder(job.path)) return (await shell.openPath(job.path)) === '';
     shell.showItemInFolder(job.path);
     return true;
   });
@@ -3888,16 +3896,18 @@ function installHandlers() {
     if (studio !== open || !listed.ok) return false;
     const job = (Array.isArray(listed.result?.jobs) ? listed.result.jobs : []).find((one) => one?.id === asked.job);
     const there = (one) => typeof one === 'string' && path.isAbsolute(one) && existsSync(one);
+    // The queue is kept in `renders.json`, beside the project, which may come from anyone: only a folder is opened.
+    const folderThere = (one) => there(one) && opensAsFolder(one);
     // A job of clips writes a film of each clip into a folder, which is its `output`: the folder is opened, or that of a film that
     // it wrote where it says none.
     if (job?.kind !== 'photos' && job?.settings?.mode === 'clips') {
       const written = Array.isArray(job.result?.written) ? job.result.written.find(there) : undefined;
-      const folder = [job.output, written === undefined ? undefined : path.dirname(written)].find(there);
+      const folder = [job.output, written === undefined ? undefined : path.dirname(written)].find(folderThere);
       return folder === undefined ? false : (await shell.openPath(folder)) === '';
     }
     const file = [job?.result?.path, job?.output].find(there);
     if (file === undefined) return false;
-    if (job.kind === 'photos') return (await shell.openPath(file)) === '';
+    if (job.kind === 'photos' && opensAsFolder(file)) return (await shell.openPath(file)) === '';
     shell.showItemInFolder(file);
     return true;
   });

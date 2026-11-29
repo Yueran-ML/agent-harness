@@ -5781,6 +5781,32 @@ describe('the engine of the studio', () => {
     expect(shell.system.showItemInFolder.mock.calls.length).toBe(shown);
   });
 
+  it('opens for a job of the queue only a folder, and never a file that the queue names in its place, which the system would run', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    const [main] = connections(shell);
+    // A file is there by the first path, and no folder. By the others Node finds a folder, and Windows something else: it leaves out
+    // the dots and blanks at the end of a name.
+    const script = path.resolve('/exports/Holiday.cmd');
+    shell.gone.add(script);
+    const outputs = [script, `${script}.`, `${script} `, path.join(path.resolve('/exports/trip.'), 'Holiday.cmd')];
+    shell.engines.servers.get(main.address)!.answers.set('render.queue.list', () => ({ result: { running: false, serial: 1, jobs: outputs.flatMap((output, at) => [
+      { id: `clips-${at}`, kind: 'timeline', status: 'cancelled', settings: { mode: 'clips' }, output, result: { written: [path.join(output, 'Cut_c1_001.mov')] } },
+      { id: `photos-${at}`, kind: 'photos', status: 'cancelled', settings: {}, output },
+      { id: `done-${at}`, kind: 'photos', status: 'done', settings: {}, output, result: { path: output } },
+    ]) } }));
+    for (const [at, output] of outputs.entries()) {
+      shell.system.showItemInFolder.mockClear();
+      // Of clips nothing is shown; of photos what is there is shown where it lies.
+      expect(await shell.invoke('engine-queue-reveal', { job: `clips-${at}` }), output).toBe(false);
+      expect(shell.system.showItemInFolder, output).not.toHaveBeenCalled();
+      expect(await shell.invoke('engine-queue-reveal', { job: `photos-${at}` }), output).toBe(true);
+      expect(await shell.invoke('engine-queue-reveal', { job: `done-${at}` }), output).toBe(true);
+      expect(shell.system.showItemInFolder.mock.calls, output).toEqual([[output], [output]]);
+    }
+    expect(shell.system.openPath).not.toHaveBeenCalled();
+  });
+
   it('imports render presets only from a file chosen in the dialog, and exports them where Save As says', async () => {
     const shell = await shellHarness();
     expect(await shell.invoke('engine-render-presets-import', { language: 'en' })).toMatchObject({ ok: false });
@@ -6044,6 +6070,13 @@ describe('the engine of the studio', () => {
     expect(await shell.invoke('engine-reveal', { job: 'render-5' })).toBe(true);
     expect(shell.system.openPath).toHaveBeenLastCalledWith(chosen);
     expect(shell.system.showItemInFolder).not.toHaveBeenCalled();
+    // Where a file has taken the place of the folder, it is shown where it lies, and never opened, which would run it.
+    const folders = shell.system.openPath.mock.calls.length;
+    shell.gone.add(chosen);
+    expect(await shell.invoke('engine-reveal', { job: 'render-5' })).toBe(true);
+    expect(shell.system.showItemInFolder.mock.calls).toEqual([[chosen]]);
+    expect(shell.system.openPath.mock.calls.length).toBe(folders);
+    shell.gone.delete(chosen);
     // The next opens where this one went; where no folder is chosen, the engine is asked nothing.
     shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
     const asked = main.written.length;

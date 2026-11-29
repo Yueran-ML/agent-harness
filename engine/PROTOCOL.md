@@ -1931,9 +1931,13 @@ picture.
   draws again on it. For
   10 s after a card was lost only a card is taken, since a driver that resets brings it back; then
   the software adapter is taken if there is no card, and a card is looked for every 30 s while the
-  engine draws in software (`gpu_upgraded` once one is taken). A surface that is lost is made
-  again. These are logged on stderr (`view_ready`, `view_stalled`, `view_recovered`,
-  `view_device_lost`, `view_surface_lost`, `view_error`, `gpu_error`), with
+  engine draws in software (`gpu_upgraded` once one is taken). A known fault: drawn in software
+  on Windows (WARP), as on a machine without a graphics card, the colour of a clip with about
+  eight correctors or more (those of its group included), or of a photo with as many, may come
+  out wrong, in an export too and without an error, or end the engine. Eight was measured on a
+  plain colour; for footage the number may be smaller, and it has not been measured. A surface
+  that is lost is made again. These are logged on stderr (`view_ready`, `view_stalled`,
+  `view_recovered`, `view_device_lost`, `view_surface_lost`, `view_error`, `gpu_error`), with
   `view_attached` and `view_detached`; `view_display` says what a view shows each time it
   changes (`hdr_on`, `hdr_shown`, `peak_nits`, `sdr_white_nits`, rounded), and
   `view_hdr_allowed` each time `view.display` changes the setting. `view_ready` says the

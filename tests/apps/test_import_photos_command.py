@@ -8,6 +8,7 @@ import pytest
 
 from columbina.apps import video_command
 from columbina.apps.launcher import main
+from columbina.video.engine import Engine
 from support.apple_library import CATALINA, made
 from support.photo_studio import PhotoStudio
 
@@ -26,7 +27,7 @@ def studio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PhotoStudio:
         assert (program, client) == ("engine.exe", "cli")
         return studio
 
-    monkeypatch.setattr(video_command.Engine, "attach", attach)
+    monkeypatch.setattr(Engine, "attach", attach)
 
     def program_of(*_: object) -> str:
         return "engine.exe"

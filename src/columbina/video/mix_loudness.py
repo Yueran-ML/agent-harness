@@ -148,7 +148,7 @@ async def apply_mix(
         if track["kind"] == "audio"
         for clip in track.get("clips", [])
     )
-    for path in files_read(project, sounding):
+    for path in files_read(project, sounding, pictures=False):
         check(path)
     params: dict[str, Any] = {"timeline": selected["id"], "revision": revision, "targets": targets}
     if standard is not None:

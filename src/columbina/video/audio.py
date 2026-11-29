@@ -108,7 +108,7 @@ class Loudness:
             for clip in track.get("clips", [])
             if target not in {"clip", "clip_gain"} or clip["id"] in ids
         )
-        for path in files_read(project, sounding):
+        for path in files_read(project, sounding, pictures=False):
             self._check(path)
         params: dict[str, Any] = {"timeline": selected["id"], "revision": revision}
         if action == "measure":

@@ -161,7 +161,7 @@ class Duck:
                     "automation",
                 )
         sounding = (clip for track in tracks.values() for clip in track.get("clips", []))
-        for path in files_read(project, sounding):
+        for path in files_read(project, sounding, pictures=False):
             self.check(path)
         intervals = scores[dialogue][1]
         if mode == "keyframes" and not intervals:

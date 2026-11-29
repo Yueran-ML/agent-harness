@@ -117,13 +117,16 @@ def _label(text: str) -> str:
     return name or "subtitles"
 
 
-def files_read(project: Mapping[str, Any], clips: Iterable[Mapping[str, Any]]) -> list[str]:
+def files_read(
+    project: Mapping[str, Any], clips: Iterable[Mapping[str, Any]], *, pictures: bool = True
+) -> list[str]:
     """The files of the media that clips show or play, which the engine reads for them.
 
     Those of their own media and, of a clip that is cut from a track of another timeline
     (``nested``, a clip of a multicam clip), those of the clips of that track alone: the
-    engine reads none of the other angles for it. With the file of media comes the one that
-    Super Scale made of it, where the project names one: an export reads its picture from that.
+    engine reads none of the other angles for it. With ``pictures``, the file of media comes
+    with the one that Super Scale made of it, where the project names one: an export reads its
+    picture from that, and what only listens never reads it.
     """
     timelines: dict[str, Any] = {one["id"]: one for one in project.get("timelines", [])}
     used: set[str] = set()
@@ -146,7 +149,7 @@ def files_read(project: Mapping[str, Any], clips: Iterable[Mapping[str, Any]]) -
         if item["id"] in used:
             files.append(str(item["path"]))
             scaled = cast("Mapping[str, Any]", item.get("ai") or {}).get("scaled")
-            if scaled is not None:
+            if pictures and scaled is not None:
                 files.append(str(scaled["path"]))
     return files
 

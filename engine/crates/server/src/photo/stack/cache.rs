@@ -189,8 +189,9 @@ impl StackCache {
             y1: i64::from(set.height),
         };
         let mut lost = false;
-        let data = self.tolerant(&set, &mut lost, |set| read_field(store, set, whole))?;
+        let data = self.tolerant(&set, &mut lost, |set| read_field(store, set, whole));
         *missing |= lost;
+        let data = data?;
         let field = Arc::new(Field {
             cell: cell_of(set.cell),
             data,

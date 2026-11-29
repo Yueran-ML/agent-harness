@@ -26,7 +26,9 @@ use columbina_model::beauty::{Beauty, Reshape, Style};
 use columbina_model::grade::{Composite, Grade, Kind, Link, Node};
 use columbina_model::layers::{Affine, Hash, Layer, LayerContent, Mask, Smooth};
 use columbina_model::Look;
-use columbina_pixels::{write_field, write_r8, write_rgba, Format, Plane, Rect, Store, TileSet};
+use columbina_pixels::{
+    write_field, write_r8, write_rgba, Format, Plane, Rect, Store, Tile, TileSet,
+};
 
 use super::cache::StackCache;
 use super::compose::{self, Doing, Place, Run};
@@ -311,6 +313,31 @@ fn a_set_that_is_not_there_is_drawn_as_nothing_and_told() {
         &store,
         &mut Bare::default(),
         &[&missing_layer],
+        below.clone(),
+        whole(width, height),
+    );
+    assert_eq!(made, below);
+    assert!(missing);
+}
+
+#[test]
+fn a_field_of_a_tile_of_another_kind_moves_nothing_and_is_told() {
+    let store = Store::in_memory();
+    let (width, height) = (16, 16);
+    let below = ramp(width, height);
+    let tile = store.put_tile(&Tile::filled(Format::R8, 7)).unwrap();
+    let set = TileSet::over_picture(Format::Rg16f, (width, height), 4).with([(0, 0, Some(tile))]);
+    let warp = layer(
+        "y1",
+        LayerContent::Liquify {
+            field: Hash(store.put_set(&set).unwrap().hex()),
+            freeze: None,
+        },
+    );
+    let (made, missing) = done(
+        &store,
+        &mut Bare::default(),
+        &[&warp],
         below.clone(),
         whole(width, height),
     );

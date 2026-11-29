@@ -1619,3 +1619,23 @@ def test_variables_that_sound_like_secrets_are_not_passed_on() -> None:
         "HOME": "/home/me",
         "COLUMBINA_HOME": "/home/me/.columbina",
     }
+
+
+@pytest.mark.parametrize("prefix", ["GIT_CONFIG_", "git_config_"])
+def test_git_settings_leave_whole_when_their_keys_are_not_passed_on(prefix: str) -> None:
+    environment = {
+        "PATH": "/usr/bin",
+        f"{prefix}COUNT": "2",
+        f"{prefix}KEY_0": "core.quotepath",
+        f"{prefix}VALUE_0": "false",
+        f"{prefix}KEY_1": "http.extraheader",
+        f"{prefix}VALUE_1": "a private header",
+        f"{prefix}GLOBAL": "/settings",
+        f"{prefix}NOSYSTEM": "1",
+    }
+
+    assert cleaned(environment) == {
+        "PATH": "/usr/bin",
+        f"{prefix}GLOBAL": "/settings",
+        f"{prefix}NOSYSTEM": "1",
+    }

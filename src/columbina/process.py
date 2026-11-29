@@ -131,10 +131,14 @@ class Writable(Protocol):
 
 def cleaned(env: Mapping[str, str]) -> dict[str, str]:
     """Return an environment without the variables whose names sound like secrets."""
+    # GIT_CONFIG_KEY_n leaves with the secrets; its count and values must leave with it,
+    # or git refuses every command because a key in the counted settings is missing.
     return {
         name: value
         for name, value in env.items()
         if not any(word in name.upper() for word in _SECRET_WORDS)
+        and name.upper() != "GIT_CONFIG_COUNT"
+        and not name.upper().startswith("GIT_CONFIG_VALUE_")
     }
 
 

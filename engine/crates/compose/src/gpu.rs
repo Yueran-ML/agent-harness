@@ -173,10 +173,19 @@ impl Gpu {
     /// compiles), the device is made again with FXC; if FXC makes one, DXC is not tried again
     /// while the process lasts, and [`Gpu::dxc_failure`] says why it was given up.
     ///
+    /// Where `COLUMBINA_TEST_ADAPTER` has the tests draw on the software adapter, a build with
+    /// debug assertions finds no card, as on a machine without one: so an engine that a test
+    /// starts, and all in a test that makes a card of its own, draw as the test does.
+    ///
     /// # Errors
     /// There is no backend or adapter, not even in software, or no device can be made, with
     /// FXC either.
     pub fn new(preference: Preference) -> Result<Arc<Gpu>, GpuError> {
+        let preference = if cfg!(debug_assertions) {
+            as_tested(test_adapter().0, preference)?
+        } else {
+            preference
+        };
         Gpu::new_with(preference, ShaderCompiler::chosen(), &DXC_GIVEN_UP).map(Arc::new)
     }
 
@@ -224,9 +233,7 @@ impl Gpu {
         if preference == Preference::Hardware
             && adapter.get_info().device_type == wgpu::DeviceType::Cpu
         {
-            return Err(GpuError::NoAdapter(
-                "there is no graphics card, only the software adapter".into(),
-            ));
+            return Err(no_card());
         }
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("columbina"),
@@ -588,6 +595,11 @@ fn dxc_shader_model() -> wgpu::ForceShaderModelToken {
     unsafe { wgpu::ForceShaderModelToken::with_shader_model(wgpu::DxcShaderModel::V6_0) }
 }
 
+/// There is no card, but there is the software adapter.
+fn no_card() -> GpuError {
+    GpuError::NoAdapter("there is no graphics card, only the software adapter".into())
+}
+
 /// The features that are asked for where the adapter has them.
 fn wanted_features(adapter: &wgpu::Adapter) -> wgpu::Features {
     adapter.features() & wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
@@ -618,6 +630,16 @@ fn test_adapter() -> (Preference, bool) {
         Ok("software") => (Preference::Software, false),
         Ok("software-as-card") => (Preference::Software, true),
         _ => (Preference::HighPerformance, false),
+    }
+}
+
+/// What is asked for in place of `wanted` where the tests draw on `tested` ([`test_adapter`]):
+/// on the software adapter, only that is found, and no card.
+fn as_tested(tested: Preference, wanted: Preference) -> Result<Preference, GpuError> {
+    match (tested, wanted) {
+        (Preference::Software, Preference::Hardware) => Err(no_card()),
+        (Preference::Software, _) => Ok(Preference::Software),
+        _ => Ok(wanted),
     }
 }
 
@@ -728,6 +750,24 @@ mod tests {
             Ok(gpu) => assert!(gpu.is_software(), "{gpu:?}"),
             Err(error) if cfg!(windows) => panic!("no WARP: {error}"),
             Err(error) => eprintln!("skipped: no software adapter: {error}"),
+        }
+    }
+
+    #[test]
+    fn where_the_tests_draw_on_the_software_adapter_no_card_is_found() {
+        use Preference::{Hardware, HighPerformance, Software};
+        for wanted in [HighPerformance, Hardware, Software] {
+            assert_eq!(as_tested(HighPerformance, wanted), Ok(wanted));
+        }
+        assert_eq!(as_tested(Software, HighPerformance), Ok(Software));
+        assert_eq!(as_tested(Software, Software), Ok(Software));
+        assert_eq!(as_tested(Software, Hardware), Err(no_card()));
+        // And so in all that makes a card of its own, as an engine that a test starts does.
+        if test_adapter().0 == Software {
+            assert_eq!(Gpu::new(Hardware).err(), Some(no_card()));
+            if let Ok(gpu) = Gpu::new(HighPerformance) {
+                assert!(gpu.is_software(), "{gpu:?}");
+            }
         }
     }
 

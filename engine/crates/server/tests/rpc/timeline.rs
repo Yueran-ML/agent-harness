@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::{
-    clip, engine, project, project_dir, proxy_engine, support, transport_engine_with, Client,
+    clip, engine, project, project_dir, proxy_engine, support, transport_engine_with, until_logged,
+    Client,
 };
 
 async fn add_timeline(client: &mut Client, clips: Vec<Value>, transitions: Vec<Value>) -> Value {
@@ -82,6 +83,33 @@ fn decoded_layer(decoder: &mut VideoDecoder, frame: i64, opacity: f32) -> SceneL
         crop: columbina_compose::Crop::NONE,
         composite: columbina_compose::Composite::Normal,
     }
+}
+
+#[tokio::test]
+async fn an_engine_that_a_test_starts_draws_on_the_adapter_that_the_test_draws_on() {
+    // What the engine draws is compared with what the tests draw, to the bit: so it takes the
+    // software adapter where `COLUMBINA_TEST_ADAPTER` has the tests take it beside a card.
+    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        return;
+    };
+    let dir = project_dir();
+    let engine = engine(dir.path(), &["--no-proxies", "--sound", "null"]).await;
+    let mut client = engine.client("agent").await;
+    let mut color = clip("$color", "unused", 0, 10);
+    color["source"] = json!({"kind":"color", "color":"#ff0000ff"});
+    let names = add_timeline(&mut client, vec![color], vec![]).await;
+    load(&mut client, &names).await;
+    let logged = until_logged(&engine, "gpu_ready").await;
+    let ready = logged
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|line| line["event"] == "gpu_ready")
+        .unwrap();
+    assert_eq!(
+        (&ready["adapter"], &ready["software"]),
+        (&json!(gpu.name()), &json!(gpu.is_software())),
+        "{ready}"
+    );
 }
 
 #[tokio::test]

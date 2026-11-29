@@ -2,7 +2,7 @@
 //! the project ([`open`]); the checks of the pixels that the operations of a client's transaction
 //! name, before it is applied ([`check_transaction`], §5.5); the key of the analysis of the
 //! picture of a version ([`analysis_key`], §13.2.4); and the garbage, collected once a start of
-//! the engine ([`start_garbage`], §5.6).
+//! the engine, only where it is asked for ([`start_garbage`], §5.6).
 //!
 //! # The checks
 //!
@@ -22,6 +22,11 @@
 //!
 //! # The garbage
 //!
+//! It runs only where the variable `COLUMBINA_PIXELS_GARBAGE` is `1`. Else the files that nothing
+//! names any more stay, and `pixels` only grows: a `project.json` that is missing or older (a
+//! checkout of git, a copy put back), or a folder that a sync has brought only in part, names too
+//! little, and what the garbage deletes for that cannot be had back.
+//!
 //! Content addressing makes a file written in an older session come back unchanged, so the
 //! garbage keeps all that this session may name: what the project as it was opened and as it is
 //! then name, what every step that can be undone or redone names, and every digest that the store
@@ -31,6 +36,7 @@
 //! of its sets and the sets of its analyses, and deletes the rest that is older than the start.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, SystemTime};
@@ -52,7 +58,12 @@ use crate::log::log;
 use crate::rpc::{self, Fault};
 use crate::session::Engine;
 
-/// How long after the project is opened the garbage of its store is collected (photo spec §5.6).
+/// The variable that asks for the garbage of the store, where it is `1`. The module says why the
+/// garbage is off otherwise.
+pub const GARBAGE_VARIABLE: &str = "COLUMBINA_PIXELS_GARBAGE";
+
+/// How long after the project is opened the garbage of its store is collected (photo spec §5.6),
+/// where it is asked for.
 pub const GARBAGE_AFTER: Duration = Duration::from_mins(1);
 
 /// How long the garbage waits again while a job runs or a stroke is staged.
@@ -605,7 +616,7 @@ pub fn keep_named(text: &[u8], into: &mut HashSet<Digest>) {
 ///
 /// # Errors
 /// A project cannot be written as JSON, or what [`Store::collect`] fails with (nothing is
-/// deleted where a set or an analysis that is kept cannot be read).
+/// deleted where a set or an analysis that is kept and is there cannot be read).
 pub fn collect_garbage(
     store: &Store,
     opened: &Project,
@@ -675,13 +686,19 @@ impl Garbage {
     }
 }
 
-/// Collect the garbage of a session on a thread of its own, once its time has come; nothing of a
-/// store in memory.
+/// Whether the garbage is asked for, `value` being that of [`GARBAGE_VARIABLE`]: by `1` alone.
+fn asked(value: Option<&OsStr>) -> bool {
+    value.is_some_and(|value| value == "1")
+}
+
+/// Collect the garbage of a session on a thread of its own, once its time has come; nothing
+/// where [`GARBAGE_VARIABLE`] does not ask for it, nor of a store of no folder.
 pub fn start_garbage(garbage: Garbage) {
-    if garbage
-        .store
-        .upgrade()
-        .is_none_or(|store| store.root().is_none())
+    if !asked(std::env::var_os(GARBAGE_VARIABLE).as_deref())
+        || garbage
+            .store
+            .upgrade()
+            .is_none_or(|store| store.root().is_none())
     {
         return;
     }
@@ -702,6 +719,7 @@ mod tests {
     //! a guess: sizes, counts and reasons are exact.
 
     use std::collections::{BTreeMap, HashSet};
+    use std::ffi::OsStr;
     use std::path::Path;
     use std::time::{Duration, SystemTime};
 
@@ -713,7 +731,8 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::{
-        analysis_key, check_named, collect_garbage, keep_named, named_by, open, Named, Source,
+        analysis_key, asked, check_named, collect_garbage, keep_named, named_by, open, Named,
+        Source,
     };
     use crate::rpc::Fault;
 
@@ -1051,6 +1070,15 @@ mod tests {
         let mut kept = HashSet::new();
         keep_named(text.as_bytes(), &mut kept);
         assert_eq!(kept, HashSet::from([Digest::parse(&digest).unwrap()]));
+    }
+
+    #[test]
+    fn the_garbage_is_off_unless_its_variable_is_1() {
+        assert!(!asked(None));
+        for other in ["", "0", "1 ", "11", "true", "on"] {
+            assert!(!asked(Some(OsStr::new(other))), "{other:?}");
+        }
+        assert!(asked(Some(OsStr::new("1"))));
     }
 
     #[test]

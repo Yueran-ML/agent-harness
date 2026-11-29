@@ -4122,7 +4122,10 @@ writes the empty set that a new pixel layer, a liquify layer or a mask starts fr
 picture of the current version (of a pixel layer and of a mask of the picture's size, cell 1; of
 a field and of a freeze mask of the corner samples of cell 4; `fill` of `r8` only, 255 for a mask
 that shows everything), and answers its `hash`, `width`, `height` and `cell`; the client then
-sends `add_layer` or `set_layer` with it. Files that nothing names any more are deleted once a
+sends `add_layer` or `set_layer` with it. Files that nothing names any more stay: a
+`project.json` that is missing or older (a checkout of git, a copy put back), or a folder that a
+sync has brought only in part, names too little, and what is deleted for that cannot be had back.
+Only where the variable `COLUMBINA_PIXELS_GARBAGE` of the engine is `1` are they deleted, once a
 start of the engine, a minute after the project is opened, while no job runs and no stroke is
 under way: kept are the hashes that the project names as it was opened and as it is then, those
 of every step that can be undone or redone, and those that the store wrote, read or held in this
@@ -5489,7 +5492,8 @@ person given them, `null` for Untag.
 `people.reset` (Reset Face Database) takes every person from the media that name one
 (`set_media_ai {people: []}`), then every person and the library from the project
 (`set_project_ai {people: [], faces: null}`); one step, none where there is nothing to take away.
-The library stays in the pixel store while a step names it, so that an undo brings it back.
+The library stays in the pixel store (see The pixel store of a project), so that an undo brings
+it back.
 
 | refused | when |
 |---|---|

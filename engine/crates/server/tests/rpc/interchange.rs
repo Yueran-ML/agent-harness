@@ -284,10 +284,19 @@ async fn an_export_replaces_a_file_whole_but_never_media_and_its_luts_stay_in_th
     assert_eq!(refused["data"]["reason"], "write", "{refused}");
     assert_eq!(std::fs::read_to_string(&film).unwrap(), "a film");
 
-    // Another file is replaced, and the LUT of the clip is in its folder; nothing is left of
-    // the writing of either, and nothing is made beside the folder.
+    // Nor is a LUT written where another file is there and is not to be replaced.
     let target = output.path().join("cut.otio");
     std::fs::write(&target, "what was there").unwrap();
+    let params = json!({
+        "timeline": cut, "format": "otio", "path": target, "luts": { "folder": luts },
+    });
+    let refused = agent.error("timeline.export", Some(params)).await;
+    assert_eq!(refused["code"], -32001, "{refused}");
+    assert_eq!(refused["data"]["reason"], "exists", "{refused}");
+    assert_eq!(listed(&luts), [] as [String; 0]);
+
+    // With `replace` it is replaced, and the LUT of the clip is in its folder; nothing is left
+    // of the writing of either, and nothing is made beside the folder.
     let more = json!({ "path": target, "replace": true, "luts": { "folder": luts } });
     let written = exported(&mut agent, &cut, "otio", more).await;
     assert_eq!(written["path"], json!(target));

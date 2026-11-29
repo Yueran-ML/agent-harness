@@ -44,7 +44,7 @@ use columbina_compose::grade::{stage_of, GradeOptions, NoLuts};
 use columbina_media::NativePicture;
 use columbina_model::beauty::{Beauty, Reshape};
 use columbina_model::grade::Grade;
-use columbina_model::layers::{Layer, LayerContent};
+use columbina_model::layers::{Hash, Layer, LayerContent};
 use columbina_model::{Look, Project};
 use columbina_pixels::{Plane, Rect, Store};
 use columbina_warp::reshape::legs::Rows;
@@ -744,15 +744,11 @@ fn look_again(parts: &mut StackParts<'_>, layers: &[&Layer]) -> Result<(), Fault
     parts.drawer.put_stack(kept);
     let key = crate::photo::store::analysis_key(parts.project, parts.photo);
     for layer in layers {
-        let named = match &layer.content {
-            LayerContent::Beauty(settings) => settings.analysis.as_ref(),
-            LayerContent::Reshape(settings) => settings.analysis.as_ref(),
-            _ => None,
-        };
-        let Some(hash) = named else {
+        let Some(hash) = layer.content.analysis() else {
             continue;
         };
-        let analysis = beauty::analysis_of(parts.store, hash).ok_or_else(unread)?;
+        let analysis = beauty::analysis_of(parts.store, hash)
+            .ok_or_else(|| unread_of(layer, "analysis", hash))?;
         // One of another picture than the version's now is not drawn from.
         if key.as_deref() != Some(analysis.key.as_str()) {
             continue;
@@ -762,11 +758,11 @@ fn look_again(parts: &mut StackParts<'_>, layers: &[&Layer]) -> Result<(), Fault
             LayerContent::Reshape(settings) => reshape::masks(&analysis, settings),
             _ => Vec::new(),
         };
-        if masks
+        let gone = masks
             .into_iter()
-            .any(|mask| !cache::readable(parts.store, mask))
-        {
-            return Err(unread());
+            .find(|mask| !cache::readable(parts.store, mask));
+        if let Some(mask) = gone {
+            return Err(unread_of(layer, "mask of the analysis", mask));
         }
     }
     Ok(())
@@ -779,6 +775,23 @@ fn unread() -> Fault {
         "some of the layers cannot be read whole, and what cannot be read would be lost",
     )
     .with_data(json!({"reason": "missing_pixels"}))
+}
+
+/// The fault of `layer`, whose `what` that `hash` names cannot be read (`missing_pixels`): it
+/// says which and is logged, since a draw may do without and say nothing of it.
+fn unread_of(layer: &Layer, what: &str, hash: &Hash) -> Fault {
+    crate::log::log(
+        "pixels_missing",
+        &json!({"hash": hash.0, "what": what, "layer": layer.id}),
+    );
+    Fault::new(
+        rpc::CANNOT_READ,
+        format!(
+            "the {what} of layer {} cannot be read ({}), and what the layer does would be lost",
+            layer.id, hash.0
+        ),
+    )
+    .with_data(json!({"reason": "missing_pixels", "hash": hash.0}))
 }
 
 /// `made`, put together of layers, where nothing of them was `missing`.

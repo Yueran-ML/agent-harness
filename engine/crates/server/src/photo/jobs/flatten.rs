@@ -831,6 +831,10 @@ mod tests {
             let failed = flat(unread.clone()).unwrap_err();
             assert_eq!(failed.reason, "missing_pixels", "{unread:?}");
         }
+        // A mask that a draw does without and says nothing of is named, and its layer.
+        let said = flat(reshape(shaped(analysis.clone()))).unwrap_err().message;
+        assert!(said.contains("layer y2"), "{said}");
+        assert!(said.contains(&hash("34").0), "{said}");
         // What is not put together is not read: a hidden layer, the analysis of one that only
         // stretches the legs, and the masks of one that gives no face an item.
         let legs = Reshape {

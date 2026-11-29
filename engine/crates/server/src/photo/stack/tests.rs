@@ -31,7 +31,7 @@ use columbina_pixels::{
     write_field, write_r8, write_rgba, Digest, Format, Plane, Rect, Store, Tile, TileSet,
 };
 
-use super::cache::StackCache;
+use super::cache::{self, StackCache};
 use super::compose::{self, Doing, Place, Run};
 use super::reshape::ReshapeField;
 use super::{canvas_size, layer_of, legs, Above, Shape, Zone};
@@ -389,6 +389,28 @@ fn what_was_not_there_is_read_again_only_once_it_is_let_go_of() {
     cache.forget_lost();
     assert_eq!(drawn(&mut cache), (12.0, false));
     assert_eq!(key(&mut cache), (Some("a picture".to_owned()), false));
+}
+
+#[test]
+fn a_mask_of_an_analysis_can_be_read_only_as_the_layers_read_one() {
+    let store = Store::in_memory();
+    let mask = TileSet::over_picture(Format::R8, (16, 16), 4);
+    let of = |tile: Digest| mask.with([(0, 0, Some(tile))]);
+    let readable = |set: TileSet| cache::readable(&store, &Hash(store.stage_set(set).hex()));
+    let tile = store.put_tile(&Tile::filled(Format::R8, 7)).unwrap();
+    assert!(readable(mask.clone()));
+    assert!(readable(of(tile)));
+    // Of another format, of pixels, and of a tile of another format or that is not there.
+    let other = store.put_tile(&Tile::zeroed(Format::Rg16f)).unwrap();
+    for set in [
+        TileSet::over_picture(Format::Rg16f, (16, 16), 4),
+        TileSet::over_picture(Format::R8, (16, 16), 1),
+        of(other),
+        of(Digest::of(b"no tile")),
+    ] {
+        assert!(!readable(set.clone()), "{set:?}");
+    }
+    assert!(!cache::readable(&store, &Hash("ab".repeat(32))));
 }
 
 #[test]

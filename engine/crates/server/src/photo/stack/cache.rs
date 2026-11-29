@@ -249,12 +249,22 @@ impl StackCache {
     }
 }
 
-/// Whether the mask of an analysis that `hash` names can be read from `store`, with all its tiles.
+/// Whether the mask of an analysis that `hash` names can be read from `store` as the layers read
+/// one: a set of `r8`, of cells of more than a pixel, with all its tiles, which are of `r8` too.
 #[must_use]
 pub(super) fn readable(store: &Store, hash: &Hash) -> bool {
+    let of_r8 = |digest: &Digest| {
+        store
+            .tile(digest)
+            .is_ok_and(|tile| tile.format() == Format::R8)
+    };
     Digest::parse(&hash.0)
         .and_then(|digest| store.set(&digest).ok())
-        .is_some_and(|set| set.tiles.iter().all(|placed| store.tile(&placed.2).is_ok()))
+        .is_some_and(|set| {
+            set.format == Format::R8
+                && set.cell > 1
+                && set.tiles.iter().all(|placed| of_r8(&placed.2))
+        })
 }
 
 /// The key that the compact JSON of an analysis names (`Analysis::key`).

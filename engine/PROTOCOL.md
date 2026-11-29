@@ -4419,7 +4419,7 @@ the pixel store is collected. `merge` and `flatten` fail with the reason `missin
 `pixels`, and nothing is applied, where something that they would put together (the pixels, the
 mask or the field of a layer, its analysis, or a mask of the analysis that it uses), or that a
 beauty layer merged down reads below it, cannot be read: a photo is drawn without it, but what
-they write would lack it for good.
+they write would lack it for good. Of an analysis or its mask, the `message` names the layer.
 
 ### Effects of photos
 

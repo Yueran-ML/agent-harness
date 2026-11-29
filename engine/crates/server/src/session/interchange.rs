@@ -45,7 +45,7 @@ use columbina_interchange::to_model::{self, Beside, Candidate, Inspected};
 use columbina_interchange::{fcpxml, from_model, otio};
 use columbina_model::grade::Target;
 use columbina_model::keyframes::KeyClock;
-use columbina_model::{Change, Media, Project, Rate};
+use columbina_model::{xml, Change, Media, Project, Rate};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -584,16 +584,23 @@ fn source_of(path: &Path) -> Option<Source> {
     }
 }
 
-/// The text of the file at `path`: of the `Info.fcpxml` in it, where it is a folder, as an
-/// `.fcpxmld` is.
-fn text_of(path: &Path) -> Result<String, Fault> {
+/// The text of the file at `path`, or of the `Info.fcpxml` in it, where it is a folder, as an
+/// `.fcpxmld` is. One that is longer than `most` bytes is refused before it is read.
+fn text_of(path: &Path, most: u64) -> Result<String, Fault> {
     let file = if path.is_dir() {
         path.join("Info.fcpxml")
     } else {
         path.to_owned()
     };
-    std::fs::read_to_string(&file)
-        .map_err(|error| cannot_read(&file.display().to_string(), "read", &error.to_string()))
+    let refused = |why: &str| cannot_read(&file.display().to_string(), "read", why);
+    let size = std::fs::metadata(&file)
+        .map_err(|error| refused(&error.to_string()))?
+        .len();
+    if size > most {
+        let why = format!("{size} bytes is longer than any timeline ({most} at most)");
+        return Err(refused(&why));
+    }
+    std::fs::read_to_string(&file).map_err(|error| refused(&error.to_string()))
 }
 
 /// What `text` says, read as `source`: an EDL at `rate`, from `start`, with its CDLs.
@@ -715,7 +722,8 @@ async fn import(
                 })
                 .map_err(|error| error.to_string())
         } else {
-            parsed(&text_of(&path)?, source, rate, start)
+            let text = text_of(&path, xml::LONGEST as u64)?;
+            parsed(&text, source, rate, start)
         };
         let mut said = said.map_err(|message| {
             let said = format!("{named} cannot be read as a timeline: {message}");
@@ -977,6 +985,31 @@ mod tests {
             (asked.format, asked.start, asked.revision),
             (None, None, None)
         );
+    }
+
+    #[test]
+    fn a_file_that_is_longer_than_any_timeline_is_refused_before_it_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        // No text, so that it is refused as none where it is read.
+        let file = dir.path().join("cut.edl");
+        std::fs::write(&file, [0xff_u8; 8]).unwrap();
+        let why = |path: &Path, most: u64| {
+            let data = text_of(path, most).unwrap_err().data.unwrap();
+            assert_eq!(data["reason"], "read");
+            data["message"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(
+            why(&file, 7),
+            "8 bytes is longer than any timeline (7 at most)"
+        );
+        assert!(!why(&file, 8).contains("longer"), "{}", why(&file, 8));
+        // Of a folder it is the file in it that is too long, where there is one.
+        let folder = dir.path().join("cut.fcpxmld");
+        std::fs::create_dir(&folder).unwrap();
+        assert!(!why(&folder, 7).contains("longer"), "{}", why(&folder, 7));
+        std::fs::write(folder.join("Info.fcpxml"), "<fcpxml>").unwrap();
+        assert!(why(&folder, 7).starts_with("8 bytes is longer"));
+        assert_eq!(text_of(&folder, 8).unwrap(), "<fcpxml>");
     }
 
     #[test]

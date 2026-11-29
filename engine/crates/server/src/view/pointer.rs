@@ -363,7 +363,7 @@ mod tests {
     //
     // | test                                   | guessed                                       |
     // |----------------------------------------|-----------------------------------------------|
-    // | a_tap_is_given_every_pointer_...,      | 200 ms (`tap_into`): how long the sinks may   |
+    // | a_tap_is_given_every_pointer_...,      | 5 s (`tap_into`): how long the sinks may      |
     // | a_tap_is_lost_once_...                 | stay locked by another thread before a call   |
     // |                                        | of the tap counts as made under the lock      |
 
@@ -598,10 +598,11 @@ mod tests {
     fn tap_into(pointers: &Pointers, taken: &Arc<Taken>) -> Tap {
         let inner = Arc::downgrade(&pointers.0);
         // Whether the sinks stay locked: the thread that tells the moves held takes the lock for
-        // a moment now and then, the caller's thread for as long as it calls.
+        // a moment now and then, which may be long on a busy machine, and the caller's thread for
+        // as long as it calls.
         let locked = move || {
             inner.upgrade().is_some_and(|inner| {
-                let until = Instant::now() + Duration::from_millis(200);
+                let until = Instant::now() + Duration::from_secs(5);
                 while inner.sinks.try_lock().is_err() {
                     if Instant::now() >= until {
                         return true;

@@ -666,9 +666,12 @@ fn a_job_asked_for_reports_its_progress_to_the_end_and_its_entries_are_the_users
         Some(&json!({"job": "cache-1", "state": "done", "done": 20, "total": 20, "message": null}))
     );
 
-    // One cancelled at once makes no more than the frame under way.
+    // One cancelled at once makes no more than the frame under way. The store is held until it
+    // is cancelled: the renderer plans no frame meanwhile, however long this thread is held up.
+    let held = store.lock().unwrap();
     hub.ask(Ask::default()).unwrap();
     hub.cancel("cache-2").unwrap();
+    drop(held);
     std::thread::sleep(IDLE);
     assert_eq!(hub.job().unwrap().state, JobState::Cancelled);
     assert!(store.lock().unwrap().index().records().count() <= 21);

@@ -9,7 +9,6 @@
 //! |---|---|---|
 //! | [`WAIT`] | 20 s | the most that a job of a few milliseconds takes to be run and told on a busy machine |
 //! | [`PAUSE`] | 300 ms | how long a test looks that a job does not start: longer than a lane that is woken takes to start one that may start |
-//! | a hundred `progress` calls in a loop | under 250 ms | so that a stage is told once (`progress_is_told_…`) |
 //! | the permit told "idle for 10 s" | allows for 60 s | longer than any of these tests takes |
 
 use std::path::{Path, PathBuf};
@@ -699,10 +698,12 @@ fn what_a_job_tells_is_told_to_every_connection_that_said_hello() {
 #[test]
 fn the_fill_asks_each_job_that_the_project_wants_once_and_looks_only_at_the_latest_project() {
     let looked = Arc::new(Mutex::new(Vec::new()));
+    let handed = Arc::new(AtomicBool::new(false));
     let wants: fill::Wants = Arc::new({
-        let looked = Arc::clone(&looked);
+        let (looked, handed) = (Arc::clone(&looked), Arc::clone(&handed));
         move |project: &Project| {
             looked.lock().unwrap().push(project.next_id);
+            until(|| handed.load(Ordering::SeqCst));
             vec![scene("m1"), scene("m2")]
         }
     });
@@ -711,14 +712,23 @@ fn the_fill_asks_each_job_that_the_project_wants_once_and_looks_only_at_the_late
     fill::after(&Hooks::default(), &numbered(1000));
     let hooks = Hooks::default();
     hooks.attach(&bench.parts);
+    let began = Instant::now();
     fill::after(&hooks, &numbered(1001));
     until(|| looked.lock().unwrap().len() == 1);
-    // Both handed while the fill rests: only the latest is looked at.
+    // Both handed before the first look ends: only the latest is looked at, after a rest.
     fill::after(&hooks, &numbered(1002));
     fill::after(&hooks, &numbered(1003));
+    handed.store(true, Ordering::SeqCst);
     until(|| looked.lock().unwrap().len() == 2);
-    assert_eq!(*looked.lock().unwrap(), [1001, 1003]);
-    // Wanted by both looks, each job waits once, as the engine's own (the permit allows none).
+    assert!(began.elapsed() >= fill::EVERY, "{:?}", began.elapsed());
+    // The second look ends at once, and the fill rests: one handed meanwhile does not cut the
+    // rest short, and is looked at once it is over.
+    std::thread::sleep(fill::EVERY / 5);
+    fill::after(&hooks, &numbered(1004));
+    until(|| looked.lock().unwrap().len() == 3);
+    assert!(began.elapsed() >= fill::EVERY * 2, "{:?}", began.elapsed());
+    assert_eq!(*looked.lock().unwrap(), [1001, 1003, 1004]);
+    // Wanted by each look, each job waits once, as the engine's own (the permit allows none).
     let listed = bench.jobs.list();
     let media: Vec<&Value> = listed.iter().map(|job| &job["subject"]["media"]).collect();
     assert_eq!(media, [&json!("m1"), &json!("m2")]);
@@ -850,7 +860,11 @@ fn a_kind_that_there_is_not_runs_nowhere_and_a_context_tells_whether_to_give_way
 
 #[test]
 fn progress_is_told_as_each_stage_begins_and_at_most_every_quarter_second_within_one() {
-    let run = runner(|context: &mut VideoJobContext<'_>, _: &Value| {
+    // How long the hundred calls took.
+    let took = Arc::new(Mutex::new(Duration::ZERO));
+    let timed = Arc::clone(&took);
+    let run = runner(move |context: &mut VideoJobContext<'_>, _: &Value| {
+        let began = Instant::now();
         for step in 0..100_u8 {
             (context.progress)(Progress {
                 stage: "reading",
@@ -859,6 +873,7 @@ fn progress_is_told_as_each_stage_begins_and_at_most_every_quarter_second_within
                 eta: None,
             });
         }
+        *timed.lock().unwrap() = began.elapsed();
         let mut done = Ranges::default();
         done.add(0, 9);
         (context.progress)(Progress {
@@ -873,10 +888,19 @@ fn progress_is_told_as_each_stage_begins_and_at_most_every_quarter_second_within
     let job = bench.ask(scene("m1"));
     bench.told.finished(1);
     let told = bench.told.progress_of(&job);
-    let stages: Vec<&Value> = told.iter().map(|note| &note["stage"]).collect();
+    let mut stages: Vec<&Value> = told.iter().map(|note| &note["stage"]).collect();
+    stages.dedup();
     assert_eq!(
         stages,
         [&json!("queued"), &json!("reading"), &json!("writing")]
+    );
+    // A stage is told again only once a quarter of a second has gone by: never here, unless the
+    // machine holds the hundred calls up that long.
+    let again = u32::try_from(told.len() - stages.len()).unwrap();
+    let took = *took.lock().unwrap();
+    assert!(
+        Duration::from_millis(250) * again <= took,
+        "told again {again} times in {took:?}"
     );
     assert_eq!(
         told[0],
@@ -884,9 +908,10 @@ fn progress_is_told_as_each_stage_begins_and_at_most_every_quarter_second_within
             "share": 0.0})
     );
     // A share is held to 0..1; what is made is told as runs, and the time left as it is.
-    assert_eq!(told[2]["share"], json!(1.0));
-    assert_eq!(told[2]["done"], json!([[0, 9]]));
-    assert_eq!(told[2]["eta"], json!(12.0));
+    let writing = told.last().unwrap();
+    assert_eq!(writing["share"], json!(1.0));
+    assert_eq!(writing["done"], json!([[0, 9]]));
+    assert_eq!(writing["eta"], json!(12.0));
 }
 
 #[test]

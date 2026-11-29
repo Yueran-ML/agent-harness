@@ -56,7 +56,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use columbina_media::plugin::wire::{self, Kind};
 use serde_json::{json, Value};
@@ -565,15 +565,18 @@ impl Plugin {
             let _ = out.flush();
             return Err(refused("internal", "it wrote what is no message"));
         }
-        // Slowly, a piece at a time, so that it is given up when it is cancelled.
-        let mut left = self.options.slow;
-        while !left.is_zero() {
+        // Slowly, a piece at a time, so that it is given up when it is cancelled; and by the
+        // clock, since a machine that is busy makes each piece longer.
+        let until = Instant::now() + self.options.slow;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
             if lock(&self.cancelled).remove(&id) {
                 return Err(refused("cancelled", "it was cancelled"));
             }
-            let piece = left.min(Duration::from_millis(5));
-            std::thread::sleep(piece);
-            left -= piece;
+            std::thread::sleep(left.min(Duration::from_millis(5)));
         }
         let target = params["target"].as_str();
         if target.is_some_and(|target| target != "linear_rec2020") {

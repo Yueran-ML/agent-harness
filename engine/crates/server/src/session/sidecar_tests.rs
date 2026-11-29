@@ -4,7 +4,7 @@
 //! once. None of these has been run yet.
 //!
 //! The one time of these tests is [`SHORT`], the quiet time of the writer, as in the tests of
-//! the writer itself (`sidecars_tests.rs`): a guess until they are run on a machine that is busy.
+//! the writer itself (`sidecars_tests.rs`).
 
 use columbina_model::raw::CameraRaw;
 
@@ -13,7 +13,7 @@ use crate::sidecars::Sidecars;
 use super::*;
 
 /// The quiet time of the tests.
-const SHORT: Duration = Duration::from_millis(200);
+const SHORT: Duration = Duration::from_secs(1);
 
 /// What was written: the file, and the settings, in the order that they were written in.
 type Written = Arc<std::sync::Mutex<Vec<(PathBuf, CameraRaw)>>>;

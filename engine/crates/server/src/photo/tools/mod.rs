@@ -296,6 +296,11 @@ pub trait Tool: Send {
     /// What it draws now, in picture pixels.
     fn marks(&self, context: &ToolContext<'_>) -> ToolMarks;
 
+    /// A display-only tint while this tool is bound, also between strokes. It stages nothing.
+    fn tint(&self, _context: &ToolContext<'_>) -> Option<crate::photo::pending::Tint> {
+        None
+    }
+
     /// The system cursor shown: none for tools that draw a ring.
     fn cursor(&self) -> columbina_view::Cursor;
 }

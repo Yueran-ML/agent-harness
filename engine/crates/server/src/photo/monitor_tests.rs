@@ -897,6 +897,7 @@ fn a_partial_redraw_never_hands_the_view_a_picture_it_holds_and_keeps_that_pictu
                 output: Output::Shown,
                 showing: Showing::Graded,
                 pending: worker.pending_of("p1"),
+                tint: None,
             },
         )
         .unwrap()

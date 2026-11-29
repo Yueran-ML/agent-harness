@@ -516,6 +516,8 @@ struct Worker {
     most_staged: u64,
     /// The pending look of a tool, while it shows one (photo spec §6.8, §7.6).
     pended: Option<Pended>,
+    /// What the binding displays between strokes, never an edit or a staged set.
+    tool_tint: Option<Tint>,
     /// A number that grows with every pending look made (`ToolContext::serial`).
     serial: u64,
     /// The pixel store of the project, which the layers drawn and the ants of a selection are
@@ -735,6 +737,7 @@ impl Worker {
             bound: None,
             most_staged: columbina_pixels::MOST_STAGED,
             pended: None,
+            tool_tint: None,
             serial: 0,
             store: None,
             presented: None,
@@ -902,7 +905,9 @@ impl Worker {
     /// Draw what `turn` asks for, then the marks of the view and the cursor of the tool bound;
     /// and where it handed the view no picture tagged, the controls of the windows taken and the
     /// freezes asked with the one handed last ([`Worker::answer_window`]).
-    fn finish(&mut self, turn: Turn) {
+    fn finish(&mut self, mut turn: Turn) {
+        self.settle_pending();
+        self.refresh_tool_tint(&mut turn);
         let presents = self.windows.presents();
         if self.photo.is_none() {
             self.sharp_at = None;
@@ -1017,6 +1022,7 @@ impl Worker {
         }
         self.photo = Some(photo);
         self.shows = shows;
+        self.refresh_tool_tint(turn);
         {
             // Held while the view is locked: the timeline's worker looks under the same lock
             // before it hands the view a frame.
@@ -1176,6 +1182,7 @@ impl Worker {
             output: super::draw::Output::Shown,
             showing: showing.clone(),
             pending: pending.clone(),
+            tint: self.tool_tint.clone(),
         };
         let drawn = drawer.draw(&project, &request)?;
         // The scopes measure the photo whole, as the view shows it fitted; while a stroke is
@@ -1344,6 +1351,7 @@ impl Worker {
                     output: super::draw::Output::Shown,
                     showing,
                     pending: None,
+                    tint: None,
                 },
             )?;
             Ok::<_, Fault>((drawn, output, picture))
@@ -1627,6 +1635,23 @@ impl Worker {
         });
         self.bound = Some(bound);
         done
+    }
+
+    /// Refresh the binding's overlay independently of its pending look and undo state.
+    fn refresh_tool_tint(&mut self, turn: &mut Turn) {
+        let tint = if self.bound.is_some() && self.as_it_is() {
+            self.with_tool(None, |tool, context| tool.tint(context))
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+        if tint != self.tool_tint {
+            self.tool_tint = tint;
+            if self.photo.is_some() {
+                turn.draw_whole(self.interactive());
+            }
+        }
     }
 
     /// Device pixels of the view per picture pixel (photo spec §7.4): by the map of the
@@ -2325,6 +2350,7 @@ impl Worker {
                     output: super::draw::Output::Shown,
                     showing: showing.clone(),
                     pending: Some(Arc::clone(&pending)),
+                    tint: self.tool_tint.clone(),
                 },
             )?;
             missing |= drawn.missing_pixels;

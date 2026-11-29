@@ -119,6 +119,8 @@ pub struct Request {
     /// What a tool shows of the photo before it commits (§6.8): drawn in place of the look of its
     /// version where it is of the photo and the version drawn; none, the version as it is.
     pub pending: Option<Arc<Pending>>,
+    /// A display-only tint supplied by the bound tool, independent of any pending edit.
+    pub tint: Option<super::pending::Tint>,
 }
 
 impl Request {
@@ -133,6 +135,7 @@ impl Request {
             output: Output::Shown,
             showing: Showing::Graded,
             pending: None,
+            tint: None,
         }
     }
 }
@@ -752,7 +755,11 @@ impl Drawer {
             signal
         };
         // The tint of a pending look, over everything, as it is shown.
-        if let Some(tint) = pending.and_then(|pending| pending.tint.as_ref()) {
+        if let Some(tint) = request
+            .tint
+            .as_ref()
+            .or_else(|| pending.and_then(|pending| pending.tint.as_ref()))
+        {
             let canvas = pending::Canvas {
                 framing: &framing,
                 legs: legs.as_deref(),

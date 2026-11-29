@@ -50,6 +50,22 @@ impl Harness {
             retouch: true,
             generated: false,
         };
+        if kind == "liquify" {
+            let field = TileSet::over_picture(Format::Rg16f, (TILE * 2, 32), 4);
+            let mask = TileSet::over_picture(Format::R8, (TILE * 2, 32), 4);
+            let mask = columbina_pixels::write_r8(
+                &pixels,
+                &mask,
+                (0, 0),
+                &columbina_pixels::Plane::new(mask.width, mask.height, 255),
+                true,
+            )
+            .unwrap();
+            layer.content = LayerContent::Liquify {
+                field: Hash(pixels.put_set(&field).unwrap().hex()),
+                freeze: Some(Hash(pixels.put_set(&mask).unwrap().hex())),
+            };
+        }
         project.photos[0].current_mut().unwrap().layers = vec![layer, Layer::grade()];
         let project = Arc::new(project);
         let (mut worker, orders) = worker(dir.path(), None);
@@ -65,7 +81,11 @@ impl Harness {
                     layer: Some("y1".into()),
                     paint: Paint::Pixels,
                     name: None,
-                    options: json!({"size": 2, "hardness": 1, "colour": [1, 1, 1]}),
+                    options: if kind == "liquify" {
+                        json!({"size": 2})
+                    } else {
+                        json!({"size": 2, "hardness": 1, "colour": [1, 1, 1]})
+                    },
                 },
                 sink.clone(),
                 Arc::clone(&pixels),
@@ -121,6 +141,29 @@ impl Harness {
             }),
             &mut Turn::default(),
         );
+    }
+
+    fn options(&mut self, options: &Value) {
+        let mut turn = Turn::default();
+        self.worker
+            .ask(7, &mut turn, |tool, context| {
+                tool.options(context, options)
+            })
+            .unwrap();
+        self.worker.finish(turn);
+    }
+
+    fn shown(&self) -> Vec<u32> {
+        self.worker
+            .current
+            .as_ref()
+            .unwrap()
+            .1
+            .read_floats()
+            .unwrap()
+            .into_iter()
+            .map(f32::to_bits)
+            .collect()
     }
 
     fn alpha(&self, x: u32) -> f32 {
@@ -237,4 +280,102 @@ fn remove_ends_once_at_the_budget_and_ignores_the_rest_of_that_drag() {
     assert_eq!(lock(&run.sink.jobs).len(), 1);
     assert_eq!(lock(&run.sink.commits).len(), 0);
     assert!(!run.parts.pixels.staging());
+}
+
+#[test]
+fn freeze_is_shown_between_strokes_without_an_edit_and_ends_with_option_tool_or_photo() {
+    let Some(mut run) = Harness::new("liquify") else {
+        return;
+    };
+    run.worker.finish(Turn::default());
+    assert!(run.worker.tool_tint.is_some());
+    assert!(run.worker.pended.is_none());
+    assert!(!run.parts.pixels.staging());
+    assert!(!run
+        .parts
+        .state
+        .blocking_lock()
+        .history_for_tests()
+        .can_undo());
+    let tinted = run.shown();
+    run.options(&json!({"show_freeze": false}));
+    assert!(run.worker.tool_tint.is_none());
+    let plain = run.shown();
+    assert_ne!(tinted, plain);
+    run.options(&json!({"show_freeze": true}));
+    assert_eq!(run.shown(), tinted);
+    assert!(!run.parts.pixels.staging());
+    assert!(!run
+        .parts
+        .state
+        .blocking_lock()
+        .history_for_tests()
+        .can_undo());
+
+    run.options(&json!({"brush": "thaw"}));
+    run.pointer(PointerKind::Down, 8.5);
+    run.pointer(PointerKind::Move, 24.5);
+    run.pointer(PointerKind::Up, 24.5);
+    assert_eq!(lock(&run.sink.commits).len(), 1);
+    run.land();
+    run.worker.finish(Turn::default());
+    assert!(
+        run.worker.tool_tint.is_some(),
+        "the mask stays after lifting the pen"
+    );
+    assert_ne!(run.shown(), plain);
+    assert!(!run.parts.pixels.staging());
+    let revision = run.parts.state.blocking_lock().revision();
+
+    let mut turn = Turn::default();
+    run.worker.unbind(None, "tool", &mut turn);
+    run.worker.finish(turn);
+    assert!(run.worker.tool_tint.is_none());
+    assert_eq!(run.shown(), plain, "thaw changes no deformation");
+    run.worker
+        .bind(
+            7,
+            "p1",
+            ToolSpec {
+                kind: "liquify".into(),
+                layer: Some("y1".into()),
+                paint: Paint::Pixels,
+                name: None,
+                options: json!({}),
+            },
+            run.sink.clone(),
+            Arc::clone(&run.parts.pixels),
+            &mut Turn::default(),
+        )
+        .unwrap();
+    run.worker.finish(Turn::default());
+    assert!(run.worker.tool_tint.is_some());
+    let mut project = Project::clone(&run.parts.state.blocking_lock().snapshot());
+    let mut other = project.photos[0].clone();
+    other.id = "p2".into();
+    project.photos.push(other);
+    let mut turn = Turn::default();
+    run.worker
+        .show(
+            Some("p2".into()),
+            Arc::new(project),
+            Shows::default(),
+            &mut turn,
+        )
+        .unwrap();
+    run.worker.finish(turn);
+    assert!(run.worker.bound.is_none());
+    assert!(run.worker.tool_tint.is_none());
+    assert_eq!(run.shown(), plain);
+    assert!(!run.parts.pixels.staging());
+    assert_eq!(run.parts.state.blocking_lock().revision(), revision);
+    run.parts.state.blocking_lock().undo_for_tests();
+    assert!(
+        !run.parts
+            .state
+            .blocking_lock()
+            .history_for_tests()
+            .can_undo(),
+        "only the thaw stroke was an edit"
+    );
 }

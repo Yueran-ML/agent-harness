@@ -165,7 +165,7 @@ pub struct Options {
     pub pressure: f64,
     /// How fast it works (Photoshop's Brush Rate), 0 to 1.
     pub rate: f64,
-    /// Whether the freeze mask is shown, in a red tint, while a stroke goes on.
+    /// Whether the freeze mask is shown, in a red tint, while the tool is bound.
     pub show_freeze: bool,
 }
 
@@ -1424,7 +1424,7 @@ impl Going {
         Ok(Changed::Pending {
             look: self.showing(),
             dirty,
-            tint,
+            tint: None,
         })
     }
 }
@@ -1789,6 +1789,26 @@ impl Liquifier {
             ..ToolMarks::default()
         }
     }
+
+    /// The current freeze mask, read without staging an edit or opening a stroke.
+    fn freeze_tint(&self, look: &Look) -> Option<Tint> {
+        if !self.options.show_freeze {
+            return None;
+        }
+        let mask = if let Some(going) = &self.going {
+            going.work.mask_set.shown.map(|digest| Hash(digest.hex()))
+        } else {
+            topmost(&look.layers).and_then(|(_, layer)| match &layer.content {
+                LayerContent::Liquify { freeze, .. } => freeze.clone(),
+                _ => None,
+            })
+        };
+        mask.map(|mask| Tint {
+            mask,
+            colour: TINT,
+            alpha: TINT_ALPHA,
+        })
+    }
 }
 
 impl Tool for Liquifier {
@@ -1820,6 +1840,10 @@ impl Tool for Liquifier {
 
     fn marks(&self, _context: &ToolContext<'_>) -> ToolMarks {
         self.ring_marks()
+    }
+
+    fn tint(&self, context: &ToolContext<'_>) -> Option<Tint> {
+        self.freeze_tint(context.look)
     }
 
     fn cursor(&self) -> Cursor {
@@ -2357,7 +2381,8 @@ mod tests {
         assert!(digest(field).is_provisional());
         let freeze = freeze.as_ref().expect("the freeze mask painted");
         assert!(digest(freeze).is_provisional());
-        let tint = tint.expect("the freeze mask tinted");
+        assert_eq!(tint, None, "the tint belongs to the binding, not the edit");
+        let tint = tool.freeze_tint(&shown).expect("the freeze mask tinted");
         assert_eq!(&tint.mask, freeze);
         assert_eq!((tint.colour, tint.alpha), ([1.0, 0.0, 0.0], 0.5));
         // A tint shown for the first time is drawn over the whole picture.

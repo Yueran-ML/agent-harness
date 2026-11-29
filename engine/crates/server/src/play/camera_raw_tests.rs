@@ -1,6 +1,7 @@
 //! Camera raw read through the pool of readers, by a source that is written here: it develops
 //! pictures that tell their frame, their tier and their exposure, remembers what it was asked,
-//! and fails when it is told to, as a plugin whose process has ended does.
+//! and fails when it is told to, as a plugin whose process has ended does. DNGs alone are read
+//! by the source of `CinemaDNG`, of files that their test writes.
 
 use std::collections::BTreeMap;
 use std::path::Path;

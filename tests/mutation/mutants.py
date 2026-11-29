@@ -26761,8 +26761,8 @@ _ANTHROPIC = (
     mutant(
         "an error of a stream is named as though it had a status",
         ANTHROPIC_MESSAGES,
-        "    return LlmFailure(message=error.message, code=_code_of(error.type, error.message, None))\n",
-        "    return LlmFailure(message=error.message, code=_code_of(error.type, error.message, 400))\n",
+        "        code=_code_of(error.type, error.message, None, error_code),\n",
+        "        code=_code_of(error.type, error.message, 400, error_code),\n",
     ),
     mutant(
         "an error of a stream that cannot be read says nothing",

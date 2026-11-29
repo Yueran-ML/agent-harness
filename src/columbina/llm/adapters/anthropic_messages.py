@@ -65,6 +65,7 @@ import os
 import re
 from collections import deque
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -430,9 +431,14 @@ class _Usage(BaseModel):
     cache_creation_input_tokens: int | None = None
 
 
+class _Details(BaseModel):
+    error_code: str | None = None
+
+
 class _Error(BaseModel):
     type: str = "error"
     message: str = "the service reported an error"
+    details: _Details | None = None
 
 
 class _ErrorBody(BaseModel):
@@ -621,9 +627,13 @@ class _Translator:
         yield BlockEnd(index=index, replay_state=state)
 
 
-def _code_of(kind: str, message: str, status: int | None) -> str:
+def _code_of(kind: str, message: str, status: int | None, error_code: str | None = None) -> str:
     """Return the code of a failure from the kind of error, its words and its status."""
     lowered = message.lower()
+    if error_code == "enforced_spend_limit_reached" or lowered.startswith(
+        "you have reached your specified api usage limits"
+    ):
+        return "USAGE_LIMIT"
     if _TOO_LONG in lowered:
         return "CONTEXT_WINDOW_EXCEEDED"
     if _NO_MONEY in lowered:
@@ -637,13 +647,35 @@ def _code_of(kind: str, message: str, status: int | None) -> str:
     return _STATUS_CODES.get(status) or ("SERVER" if status >= 500 else f"HTTP_{status}")
 
 
+def _resets_at(message: str, error_code: str | None) -> int | None:
+    """Read the service's UTC reset, without inventing one for a rate refusal."""
+    if error_code == "enforced_spend_limit_reached":
+        now = datetime.now(UTC)
+        year, month = (now.year + 1, 1) if now.month == 12 else (now.year, now.month + 1)
+        return int(datetime(year, month, 1, tzinfo=UTC).timestamp() * 1000)
+    if message.lower().startswith("you have reached your specified api usage limits"):
+        match = re.search(r"regain access on (\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2}) UTC", message)
+        if match is not None:
+            try:
+                reset = datetime.fromisoformat(f"{match[1]}T{match[2]}:00+00:00")
+            except ValueError:
+                return None
+            return int(reset.timestamp() * 1000)
+    return None
+
+
 def _stream_failure(raw: object) -> LlmFailure:
     """Turn an error that came in the middle of a stream into a failure."""
     try:
         error = _Error.model_validate(raw)
     except ValidationError:
         error = _Error()
-    return LlmFailure(message=error.message, code=_code_of(error.type, error.message, None))
+    error_code = None if error.details is None else error.details.error_code
+    return LlmFailure(
+        message=error.message,
+        code=_code_of(error.type, error.message, None, error_code),
+        resets_at_ms=_resets_at(error.message, error_code),
+    )
 
 
 def _refusal(response: httpx.Response) -> LlmFailure:
@@ -652,18 +684,21 @@ def _refusal(response: httpx.Response) -> LlmFailure:
     text = response.text
     message = text or f"HTTP {status} {response.reason_phrase}"
     kind = ""
+    error_code = None
     try:
         error = _ErrorBody.model_validate_json(text).error
     except ValidationError:
         pass
     else:
         message, kind = error.message, error.type
+        error_code = None if error.details is None else error.details.error_code
     return LlmFailure(
         message=message,
-        code=_code_of(kind, message, status),
+        code=_code_of(kind, message, status, error_code),
         status=status,
         retry_after_ms=retry_after_ms(response),
         request_id=response.headers.get("request-id"),
+        resets_at_ms=_resets_at(message, error_code),
     )
 
 

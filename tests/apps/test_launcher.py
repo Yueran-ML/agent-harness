@@ -351,6 +351,7 @@ def test_the_composition_can_be_printed_instead_of_run(
         "tool-read",
         "agent",
         "agent-loop",
+        "llm-throttle",
         "sandbox",
         "approval",
         "permissions",

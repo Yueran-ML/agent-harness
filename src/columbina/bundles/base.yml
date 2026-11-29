@@ -4,6 +4,10 @@
 extends: minimal
 patch:
   - insert:
+      # Workflow requests share a service limit and a pause after rate limiting.
+      # Conversation requests pass without waiting.
+      - id: llm-throttle
+        plugin: columbina.llm.throttle
       # What a call may do, and who is asked about it.
       # COLUMBINA_SANDBOX=docker runs the commands in a container.
       - id: sandbox

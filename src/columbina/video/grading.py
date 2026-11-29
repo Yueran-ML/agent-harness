@@ -1721,7 +1721,8 @@ class Grader:
             raise GradeError("export needs the grade to bake")
         if not path:
             raise GradeError(
-                "export needs path: a .cube name in the project folder, or an absolute path"
+                "export needs path: a .cube name in the project folder, or an absolute path "
+                "outside it"
             )
         # Not is_absolute: in Python 3.11 it is false of a path that names a volume by its id,
         # which the engine writes to.

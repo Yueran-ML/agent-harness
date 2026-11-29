@@ -177,7 +177,8 @@ fn given_id(id: &str) -> Option<&str> {
 }
 
 /// Whether `path` is a file that the Super Scale job made of the media `media` (of any media
-/// where none is given): absolute, a file that lies, its path made canonical (no `..`, link or
+/// where none is given), and ends in the name of that file, not in the name of a link to it or
+/// in its short name: absolute, a file that lies, its path made canonical (no `..`, link or
 /// junction leading out of it), directly in `generated`, the project's `generated/` as the system
 /// finds it, and named as the job names its files ([`scaled_name`]).
 fn scaled_file(generated: &Path, media: Option<&str>, path: &Path) -> bool {

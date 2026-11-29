@@ -25,6 +25,113 @@ use crate::gpu::Graphics;
 use crate::grading::LutPlaces;
 use crate::scopes::{Scopes, Shown};
 
+mod detail {
+    use columbina_compose::photo_effects::{self, Detail};
+    use columbina_compose::{ColorOp, Gpu};
+    use columbina_model::color_management::{ColorSettings, Preset, Science};
+    use columbina_model::photo_effects::{Effects, Noise, Sharpen};
+
+    use super::*;
+
+    fn rec2020(detail: &Detail) -> Vec<ColorOp> {
+        photo_effects::detail_ops_with_luma(detail, columbina_compose::scopes::REC2020_LUMA)
+    }
+
+    fn project_with_detail(path: &Path, space: &str, noise: bool) -> Project {
+        let mut project = project(path, (96, 64), 0, false);
+        project.color = ColorSettings {
+            science: Science::YrgbManaged,
+            preset: Preset::Custom,
+            automatic: false,
+            timeline: space.into(),
+            ..ColorSettings::default()
+        };
+        project.photos[0].current_mut().unwrap().effects = Some(Effects {
+            sharpen: (!noise).then_some(Sharpen {
+                amount: 1.5,
+                radius: 2.0,
+                detail: 0.7,
+                masking: 0.3,
+            }),
+            noise: noise.then_some(Noise {
+                luminance: 0.8,
+                luminance_detail: 0.3,
+                luminance_contrast: 0.2,
+                color: 0.9,
+                color_detail: 0.2,
+                color_smoothness: 0.8,
+            }),
+            ..Effects::default()
+        });
+        project
+    }
+
+    fn drawn_bits(drawer: &mut Drawer, project: &Project, output: Output) -> Vec<u32> {
+        let request = Request {
+            output,
+            ..Request::whole("p1", 1.0)
+        };
+        floats(drawer, project, &request)
+            .0
+            .into_iter()
+            .map(f32::to_bits)
+            .collect()
+    }
+
+    fn compare(gpu: &Arc<Gpu>, dir: &Path, project: &Project, is_709: bool) {
+        let mut actual = drawer(Arc::clone(gpu), dir);
+        let mut legacy = drawer(Arc::clone(gpu), dir);
+        legacy.detail_reference = Some(photo_effects::detail_ops);
+        let mut expected = drawer(Arc::clone(gpu), dir);
+        expected.detail_reference = Some(if is_709 {
+            photo_effects::detail_ops
+        } else {
+            rec2020
+        });
+        for output in [Output::Shown, Output::Graded, Output::Working] {
+            let result = drawn_bits(&mut actual, project, output);
+            assert_eq!(result, drawn_bits(&mut expected, project, output));
+            let before = drawn_bits(&mut legacy, project, output);
+            if is_709 {
+                assert_eq!(result, before);
+            } else {
+                assert_ne!(result, before);
+            }
+        }
+    }
+
+    #[test]
+    fn the_drawer_keeps_rec709_detail_bits_and_uses_rec2020_weights_in_other_working_spaces() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("detail.png");
+        png(&path, 96, 64, |x, y| {
+            [
+                u8::try_from((x * 37 + y * 11) % 256).unwrap(),
+                u8::try_from((x * 7 + y * 53) % 256).unwrap(),
+                u8::try_from((x * 19 + y * 3) % 256).unwrap(),
+            ]
+        });
+        for noise in [false, true] {
+            let before = project_with_detail(&path, "Rec.709 Gamma 2.4", noise);
+            let after = project_with_detail(&path, "Rec.2020 Gamma 2.4", noise);
+            compare(&gpu, dir.path(), &before, true);
+            compare(&gpu, dir.path(), &after, false);
+            // Changing the colour program invalidates the existing thumbnail cache too.
+            let mut cached = drawer(Arc::clone(&gpu), dir.path());
+            cached.thumbnail(&before, "p1", None, 64).unwrap();
+            let count = cached.drawn;
+            let next = cached.thumbnail(&after, "p1", None, 64).unwrap();
+            assert_eq!(cached.drawn, count + 1);
+            let mut reference = drawer(Arc::clone(&gpu), dir.path());
+            reference.detail_reference = Some(rec2020);
+            assert_eq!(next, reference.thumbnail(&after, "p1", None, 64).unwrap());
+        }
+    }
+}
+
 /// A picture of `width` × `height` written as a PNG of 8 bits at `path`, each pixel what
 /// `pixel` gives.
 pub(super) fn png(path: &Path, width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 3]) {

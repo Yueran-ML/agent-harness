@@ -195,6 +195,9 @@ pub struct Drawer {
     /// How many areas it has drawn, for the tests.
     #[cfg(test)]
     pub(crate) drawn: u64,
+    /// Substitute the old or independently chosen detail program in Drawer regression tests.
+    #[cfg(test)]
+    pub(super) detail_reference: Option<fn(&Detail) -> Vec<ColorOp>>,
 }
 
 /// The refusal of params that name what is not there.
@@ -369,6 +372,7 @@ fn with_effects(
     framing: &Framing,
     scale: f64,
     ops: Vec<ColorOp>,
+    make_detail: impl FnOnce(&Detail) -> Vec<ColorOp>,
 ) -> Vec<ColorOp> {
     let Some(effects) = look.effects.as_ref().filter(|effects| !effects.is_empty()) else {
         return ops;
@@ -377,7 +381,7 @@ fn with_effects(
         return ops;
     }
     let (detail, finish) = effects_of(effects, framing.units(0));
-    let mut all = photo_effects::detail_ops(&detail);
+    let mut all = make_detail(&detail);
     all.extend(ops);
     all.extend(photo_effects::finish_ops(
         &finish,
@@ -434,6 +438,8 @@ impl Drawer {
             reshape: None,
             #[cfg(test)]
             drawn: 0,
+            #[cfg(test)]
+            detail_reference: None,
         }
     }
 
@@ -457,6 +463,15 @@ impl Drawer {
     #[must_use]
     pub fn colouring(&self) -> &Colouring {
         &self.colouring
+    }
+
+    /// The detail program in the photo's current working colour space, rebuilt on every draw.
+    fn detail_ops(&self, detail: &Detail) -> Vec<ColorOp> {
+        #[cfg(test)]
+        if let Some(reference) = self.detail_reference {
+            return reference(detail);
+        }
+        photo_effects::detail_ops_with_luma(detail, self.colouring.luma())
     }
 
     /// The colour of photos, to be made ready (for the grades of adjustment layers).
@@ -603,7 +618,14 @@ impl Drawer {
             (_, None) => Vec::new(),
         };
         let grade = Stage {
-            ops: with_effects(look, &request.showing, &framing, request.scale, ops),
+            ops: with_effects(
+                look,
+                &request.showing,
+                &framing,
+                request.scale,
+                ops,
+                |detail| self.detail_ops(detail),
+            ),
         };
         let input = Stage {
             ops: self.colouring.input().to_vec(),

@@ -953,6 +953,7 @@ def test_a_service_that_was_added_under_a_name_that_is_known_now_stays_ones_own(
     assert with_said("google") == google
     assert with_said("google", base_url="") == google
     assert with_said("google", base_url=google.base_url, model=google.model) == google
+    assert with_said("google", base_url=f"{google.base_url}/").key_env == google.key_env
     # Any other listed service that is given another address, such as a proxy, is still that one.
     own = {one.name for one in PRESETS if with_said(one.name, base_url=gateway).title == gateway}
     assert own == {"google"}

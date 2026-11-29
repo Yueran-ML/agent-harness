@@ -257,7 +257,9 @@ def _known(name: str, chosen: Chosen) -> Service | None:
     known, said = preset(name), chosen.services.get(name)
     if known is None or said is None or name not in _ONCE_FREE:
         return known
-    return known if (said.base_url or known.base_url) == known.base_url else None
+    # An address that was written by hand may end with a slash.
+    address = (said.base_url or known.base_url).rstrip("/")
+    return known if address == known.base_url else None
 
 
 def _own(chosen: Chosen) -> list[Service]:

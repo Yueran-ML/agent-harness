@@ -106,6 +106,11 @@ def _operation(
     return {"op": "set_raw_default", "source": source, "raw": merged}
 
 
+def _not_raw(said: Mapping[str, Any]) -> RawError:
+    """The refusal of media that is not camera raw, by what ``raw.get`` says of it."""
+    return RawError(f"media {said.get('media')} is not camera raw: no plugin reads it")
+
+
 async def _source_of(engine: Engine, clip: str | None, media: str | None) -> str:
     """The plugin of the file of a clip or of media, whose default the project sets.
 
@@ -117,8 +122,26 @@ async def _source_of(engine: Engine, clip: str | None, media: str | None) -> str
     said = await engine.raw_get(clip=clip, media=None if clip is not None else media)
     source = said.get("source")
     if not isinstance(source, str):
-        raise RawError(f"media {said.get('media')} is not camera raw: no plugin reads it")
+        raise _not_raw(said)
     return source
+
+
+async def _media_of(
+    engine: Engine, clip: str | None, media: str | None, raw: Mapping[str, Value | None]
+) -> str:
+    """The media whose settings ``raw`` changes: the one named, or else that of the clip.
+
+    Raises:
+        RawError: ``raw`` sets a setting, and the media is not camera raw: from such media
+            settings are only taken away.
+    """
+    sets = any(value is not None for value in raw.values())
+    if media is not None and not sets:
+        return media
+    said = await engine.raw_get(clip=clip if media is None else None, media=media)
+    if sets and not said["raw"]:
+        raise _not_raw(said)
+    return str(said["media"])
 
 
 async def run(
@@ -142,11 +165,14 @@ async def run(
     settings of one place, as one step of the history: ``level`` is the place, by default that
     of what is named (a clip, media, or ``source`` for the project's default of a plugin); of a
     clip at ``media`` its media, and of a clip or media at ``project`` the default of its plugin.
-    With ``whole`` the place is set to ``raw`` alone. What is told after is what ``get`` tells
-    of the clip or media (but ``said``), and of the project the ``default`` of the plugin.
+    With ``whole`` the place is set to ``raw`` alone. At ``media``, media that is not camera raw
+    is given no setting; those that it has are only taken away. What is told after is what
+    ``get`` tells of the clip or media (but ``said``), and of the project the ``default`` of
+    the plugin.
 
     Raises:
-        RawError: What is asked does not go together, or names nothing that is there.
+        RawError: What is asked does not go together, names nothing that is there, or sets a
+            setting of media that is not camera raw.
         EngineError: The engine refused it (a setting out of its range is ``out_of_range``).
     """
     if action == "status":
@@ -174,8 +200,8 @@ async def run(
     if place == "media" and clip is None and media is None:
         raise RawError("level media takes media, or a clip of it")
     of_media = media
-    if place == "media" and of_media is None and clip is not None:
-        of_media = str((await engine.raw_get(clip=clip))["media"])
+    if place == "media":
+        of_media = await _media_of(engine, clip, media, given)
     plugin = source
     if place == "project" and plugin is None:
         plugin = await _source_of(engine, clip, media)

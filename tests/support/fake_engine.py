@@ -1532,7 +1532,8 @@ class Fake:
                     grade = cast("dict[str, Any]", clip.get("grade") or {})
                     if not grade.get("nodes"):
                         continue
-                    cube = folder / f"{plain}.{clip['id']}.cube"
+                    named = re.sub("[^A-Za-z0-9-]", "_", clip["id"])
+                    cube = folder / f"{plain}.{named}.cube"
                     cube.write_text("LUT_3D_SIZE 33\n", encoding="utf-8")
                     cubes.append({"track": track["id"], "clip": clip["id"], "path": str(cube)})
             result["luts"] = cubes

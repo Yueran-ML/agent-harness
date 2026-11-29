@@ -832,6 +832,17 @@ fn a_whole_file_stays_as_a_project_is_opened_while_its_files_say_it_or_cannot_be
     std::fs::remove_file(&journal).unwrap();
     std::fs::create_dir(&journal).unwrap();
     assert_eq!(left(), [whole]);
+    // Of several files, those that either of the two says stay, also where it says one after an
+    // escape of JSON, and the others go.
+    let [second, third] = ["Talk-ss3-0123456789ab.mov", "Talk-ss4-0123456789ab.mov"];
+    for name in [second, third] {
+        std::fs::write(generated.join(name), b"a file").unwrap();
+    }
+    let escaped = br#"{"path":"E:\u005cfilm\u005cgenerated\u005cTalk-ss3-0123456789ab.mov"}"#;
+    std::fs::remove_dir(&journal).unwrap();
+    std::fs::write(&journal, escaped).unwrap();
+    std::fs::write(&project, said).unwrap();
+    assert_eq!(left(), [whole, second]);
 }
 
 #[test]

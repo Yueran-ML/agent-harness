@@ -52,6 +52,7 @@
               the parts of their chroma are named alike but for what they are of"
 )]
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 use std::path::{Component, Path, PathBuf};
@@ -322,7 +323,7 @@ pub fn delete(project: &Path, media: &str, path: &Path) -> bool {
 /// project may have been moved, or be opened by another path to it), and whatever the case of
 /// its letters, which Windows and macOS do not tell apart. A record is taken only where it says
 /// the name of its file (`video_ai::check_transaction`). One that was taken away as the project
-/// was opened is not there to be asked: [`written`] looks for what it said.
+/// was opened is not there to be asked: [`written`] gives the name that it said.
 pub(crate) fn called(path: &str, name: &str) -> bool {
     path.rsplit(['/', '\\'])
         .next()
@@ -389,39 +390,59 @@ pub(crate) fn dropped(parts: &VideoParts, params: &Value, result: &Value) {
     }
 }
 
-/// Whether `project.json` or `project.journal` of the project in the folder `folder`, as it is on
-/// the disk, says `name`, whatever the case of its letters, or is there and cannot be read. A
-/// record whose path leads to no file of `generated/` as the project is opened is taken away
+/// Each name of a scaled file ([`scaled_name`]) that `project.json` and `project.journal` of the
+/// project in the folder `folder` say, as they are on the disk, in small letters; none where one
+/// of the two is there and cannot be read, and may say any. They are read once for all the names:
+/// they may be hundreds of megabytes, and the engine is waited for meanwhile. What ends an escape
+/// of JSON, as of `\u005c`, may stand before a name, and is taken for a part of it: a file is said
+/// where one of these ends in its name.
+///
+/// A record whose path leads to no file of `generated/` as the project is opened is taken away
 /// just then, as where the project is opened by another path than when the file was recorded, or
 /// where the file could not be looked at for a moment. But it is in these files until the
 /// project is written whole, and names its file again once its path leads there.
-fn written(folder: &Path, name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    [PROJECT_FILE, JOURNAL_FILE]
-        .into_iter()
-        .any(|file| match std::fs::read(folder.join(file)) {
-            Ok(mut bytes) => {
-                bytes.make_ascii_lowercase();
-                memchr::memmem::find(&bytes, name.as_bytes()).is_some()
+fn written(folder: &Path) -> Option<BTreeSet<String>> {
+    let mut said = BTreeSet::new();
+    for file in [PROJECT_FILE, JOURNAL_FILE] {
+        let mut bytes = match std::fs::read(folder.join(file)) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+        };
+        bytes.make_ascii_lowercase();
+        for end in memchr::memmem::find_iter(&bytes, ".mov") {
+            let stem = bytes[..end]
+                .rsplit(|byte| !(byte.is_ascii_alphanumeric() || b"-_".contains(byte)))
+                .next()
+                .unwrap_or_default();
+            let name = format!("{}.mov", String::from_utf8_lossy(stem));
+            if scaled_name(&name, None) {
+                said.insert(name);
             }
-            Err(error) => error.kind() != std::io::ErrorKind::NotFound,
-        })
+        }
+    }
+    Some(said)
 }
 
 /// Whether the file at `path` is one that a job left in the `generated/` of the project in the
 /// folder `folder`, and that may be deleted: it is named as the job names its files
 /// ([`scaled_name`]), or as the `.part` of one; no media of `project` names it ([`named_in`]);
-/// nor do the files of the project say it ([`written`], not asked of a `.part`, which is never
-/// recorded); and it is a file of that `generated/` ([`in_generated`], asked just before it is
-/// deleted).
-fn left_over(folder: &Path, project: &Project, path: &Path) -> bool {
+/// nor do the files of the project, as `said` tells of its name (not asked of a `.part`, which is
+/// never recorded); and it is a file of that `generated/` ([`in_generated`], asked just before it
+/// is deleted).
+fn left_over(
+    folder: &Path,
+    project: &Project,
+    path: &Path,
+    said: impl FnOnce(&str) -> bool,
+) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| {
             let part = name.strip_suffix(PART);
             scaled_name(part.unwrap_or(name), None)
                 && !named_in(project, name)
-                && (part.is_some() || !written(folder, name))
+                && (part.is_some() || !said(name))
         })
         && in_generated(folder, path)
 }
@@ -441,9 +462,18 @@ pub(crate) fn sweep(folder: &Path, project: &Project) {
     let Ok(entries) = std::fs::read_dir(folder.join(FOLDER)) else {
         return;
     };
+    // Read once, and only where a whole file is left that no media names.
+    let files: OnceCell<Option<BTreeSet<String>>> = OnceCell::new();
+    let said = |name: &str| {
+        let name = name.to_ascii_lowercase();
+        files
+            .get_or_init(|| written(folder))
+            .as_ref()
+            .is_none_or(|all| all.iter().any(|each| each.ends_with(name.as_str())))
+    };
     for entry in entries.flatten() {
         let path = entry.path();
-        if left_over(folder, project, &path) && std::fs::remove_file(&path).is_ok() {
+        if left_over(folder, project, &path, said) && std::fs::remove_file(&path).is_ok() {
             crate::log::log("scaled_deleted", &json!({ "path": path.to_string_lossy() }));
         }
     }
@@ -1012,7 +1042,7 @@ fn make_file(
     let part = part_of(path);
     // What a job that did not end left of it goes first. Where it may not be deleted, or cannot
     // be, it is written over: either way, its room is free for the file.
-    if left_over(&context.parts.project, project, &part) {
+    if left_over(&context.parts.project, project, &part, |_| true) {
         let _ = std::fs::remove_file(&part);
     }
     let over = std::fs::metadata(&part).map_or(0, |meta| meta.len());

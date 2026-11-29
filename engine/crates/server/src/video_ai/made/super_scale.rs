@@ -22,10 +22,10 @@
 //!   caches keep them, beside the least that what is left to be written takes
 //!   ([`least_bytes`]): no file is refused that would fit. The job looks before it writes
 //!   anything and every [`ROOM_EVERY`] frames as it writes, and fails as `disk_space`, its
-//!   `.part` deleted. What that held is less than the whole file takes: the file is not begun
-//!   again without room for as much ([`STOPPED_AT`]), so that a job that is asked again after
-//!   each revision does not write it all again in vain. Where the volume does not say what is
-//!   free, the job goes on.
+//!   `.part` deleted. What that held, and the least that the frames left take, is the least
+//!   that the whole file takes: it is not begun again without room for as much ([`FOUND`]),
+//!   so that a job that is asked again after each revision does not write it again in vain.
+//!   Where the volume does not say what is free, the job goes on.
 //! - **Deleting**: a file is deleted only where it is one, no link, directly in the project's own
 //!   `generated/` ([`in_generated`]), is named as the job names its files, whatever a project
 //!   file says, and no media of the project names it ([`named_in`]). That is the file of the
@@ -129,11 +129,11 @@ const ROOM_EVERY: i64 = 64;
 /// each of its 64 blocks (SMPTE RDD 36), and a smaller slice has more for its pixels.
 const PIXELS_A_BYTE: u64 = 128;
 
-/// What the `.part`s of the scaled files that there was no room for held as their jobs stopped,
-/// in bytes, by the path of the file and the digest of the identity of its media: each file
-/// takes more than that whole, so it is not begun again without room for as much. Kept while
-/// the process runs.
-static STOPPED_AT: Mutex<BTreeMap<(PathBuf, String), u64>> = Mutex::new(BTreeMap::new());
+/// What each scaled file for which there was no room takes at least, in bytes, as its jobs found
+/// when they stopped: what the `.part` held, and the least that the frames left take. It is kept
+/// while the process runs, by the path of the file and the digest of the identity of its media,
+/// and the file is not begun again without room for as much.
+static FOUND: Mutex<BTreeMap<(PathBuf, String), u64>> = Mutex::new(BTreeMap::new());
 
 /// The stages that the job tells (`video.job.progress`), which the page has words for.
 const READING: &str = "reading_frames";
@@ -829,6 +829,9 @@ struct Making<'a> {
     /// What tells how much of the volume of `folder`, which the file is written into, is free.
     volume: &'a dyn Volume,
     folder: &'a Path,
+    /// The least bytes that the frames left take ([`least_bytes`]), as of the last look at the
+    /// room.
+    left: u64,
 }
 
 /// What the job made: the file, and its size.
@@ -920,18 +923,19 @@ fn still_wanted(project: &Project, id: &str, digest: &str, settings: &str) -> bo
     })
 }
 
-/// The most that the `.part` of `file` (its path, and the digest of the identity of its media)
-/// held as a job of it stopped for want of room ([`STOPPED_AT`]): 0 where none did.
-fn stopped_at(file: &(PathBuf, String)) -> u64 {
-    let stopped = STOPPED_AT.lock().unwrap_or_else(PoisonError::into_inner);
-    stopped.get(file).copied().unwrap_or(0)
+/// The least that `file` (its path, and the digest of the identity of its media) takes, as the
+/// jobs of it found that stopped for want of room ([`FOUND`]): 0 where none did.
+fn least_found(file: &(PathBuf, String)) -> u64 {
+    let found = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+    found.get(file).copied().unwrap_or(0)
 }
 
-/// A job of `file` stopped for want of room as its `.part` held `bytes` ([`stopped_at`]).
-fn stopped(file: (PathBuf, String), bytes: u64) {
-    let mut stopped = STOPPED_AT.lock().unwrap_or_else(PoisonError::into_inner);
-    let most = stopped.entry(file).or_default();
-    *most = bytes.max(*most);
+/// A job of `file` that stopped for want of room found that it takes at least `bytes`: the
+/// most that one found is kept ([`least_found`]).
+fn find_least(file: (PathBuf, String), bytes: u64) {
+    let mut found = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+    let least = found.entry(file).or_default();
+    *least = bytes.max(*least);
 }
 
 /// Make the scaled file of `media` by `scale` at `path`: a `.part` of it written frame after
@@ -978,8 +982,8 @@ fn make_file(
     }
     let folder = path.parent().unwrap_or(path);
     let file = (path.to_path_buf(), media.identity.digest.clone());
-    let least = least_bytes(count, width, height).max(stopped_at(&file));
-    room_for(volume, folder, least)?;
+    let left = least_bytes(count, width, height);
+    room_for(volume, folder, left.max(least_found(&file)))?;
     let settings = VideoSettings {
         codec: Codec::ProRes,
         width,
@@ -1003,10 +1007,11 @@ fn make_file(
         count,
         volume,
         folder,
+        left,
     };
     let frames_made = make_frames(context, &mut making);
     // The encoder is let go here, finished or not, so that the `.part` may be deleted.
-    let Making { writer, .. } = making;
+    let Making { writer, left, .. } = making;
     let written = frames_made.and_then(|()| {
         (context.progress)(Progress {
             stage: WRITING,
@@ -1027,7 +1032,8 @@ fn make_file(
         })
     }) {
         if error.reason == NO_ROOM {
-            stopped(file, std::fs::metadata(&part).map_or(0, |meta| meta.len()));
+            let held = std::fs::metadata(&part).map_or(0, |meta| meta.len());
+            find_least(file, held.saturating_add(left));
         }
         let _ = std::fs::remove_file(&part);
         return Err(error);
@@ -1062,8 +1068,8 @@ fn make_frames(
         }
         if number % ROOM_EVERY == 0 {
             let (width, height) = (making.frame.width, making.frame.height);
-            let least = least_bytes(making.count - number, width, height);
-            room_for(making.volume, making.folder, least)?;
+            making.left = least_bytes(making.count - number, width, height);
+            room_for(making.volume, making.folder, making.left)?;
         }
         let began = Instant::now();
         match making.frames.native(number) {

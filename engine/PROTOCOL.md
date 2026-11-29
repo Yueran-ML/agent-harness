@@ -5772,9 +5772,10 @@ frames as it writes, it looks at what is free, and fails with the reason `disk_s
 deleted, where less than that would be left beside the least that the frames still to be written
 take: a byte for every 128 pixels, as ProRes takes at least. Pictures of much detail take more than
 50 times as much, but what a file takes is known only as it is made, and one that would fit is
-never refused. The whole file takes more than the `.part` of a job that failed so held: until the
-engine ends, that file (of the same media and settings) is begun again only where there is room
-for as much. Where the volume does not say what is free, the job goes on.
+never refused. What the `.part` of a job that failed so held, with the least that the frames left
+take, is the least that the whole file takes: until the engine ends, that file (of the same media
+and settings) is begun again only where there is room for as much. Where the volume does not say
+what is free, the job goes on.
 
 Besides the `.part` that a job wrote itself, the engine deletes a file of Super Scale only where it
 is a file, not a link, directly in the project's own `generated/` (no link or junction either), is

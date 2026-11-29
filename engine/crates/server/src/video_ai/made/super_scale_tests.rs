@@ -580,7 +580,8 @@ fn the_plainest_film_takes_the_least_that_is_asked_for_and_far_less_than_hq_aims
     let bytes = std::fs::metadata(&path).unwrap().len();
     let least = least_bytes(frames, width, height);
     assert!(bytes >= least, "{bytes} of at least {least}");
-    // Where what HQ aims at, 57 times the least, had to be free, it would be refused and fit.
+    // HQ aims at 57 times the least: were that asked for, this film would be refused where it
+    // fits.
     assert!(bytes < 10 * least, "{bytes} against {least}");
 }
 
@@ -664,7 +665,7 @@ fn a_file_that_cannot_fit_is_refused_before_anything_is_written_and_one_that_may
 }
 
 #[test]
-fn a_job_whose_volume_fills_fails_and_its_file_is_begun_again_only_with_room_for_what_it_held() {
+fn a_job_whose_volume_fills_fails_and_its_file_is_begun_again_only_with_room_for_what_it_found() {
     let Some(project) = filmed() else {
         return;
     };
@@ -674,31 +675,36 @@ fn a_job_whose_volume_fills_fails_and_its_file_is_begun_again_only_with_room_for
     let generated = dir.path().join(FOLDER);
     std::fs::create_dir(&generated).unwrap();
     let path = generated.join(file_name("m1", 2, &digest_of(2)).unwrap());
-    let file = (path.clone(), project.media[0].identity.digest.clone());
-    let known = || {
-        let stopped = STOPPED_AT.lock().unwrap_or_else(PoisonError::into_inner);
-        stopped.contains_key(&file)
-    };
+    let media = &project.media[0];
+    let film = Frames::open(&project, media, original_want(media)).unwrap();
+    let least = least_bytes(film.frames(), 1280, 720);
+    let file = (path.clone(), media.identity.digest.clone());
     // Refused before it is begun, a file tells nothing of what it takes.
     let full = [FREE_BYTES - 1];
     let refused = why_not(&parts, &project, &path, &full, false);
-    assert_eq!((refused, known()), (Some("disk_space"), false));
-    // Room as it is begun, and none as its first frame is to be written.
-    let filling = [u64::MAX, FREE_BYTES - 1];
+    assert_eq!((refused, least_found(&file)), (Some("disk_space"), 0));
+    // Room as it is begun, and too little as its first frame is to be written: the file takes
+    // what its `.part` held, and the least of the frames left, which are all of them.
+    let filling = [u64::MAX, FREE_BYTES + least - 1];
     let failed = why_not(&parts, &project, &path, &filling, false);
-    assert_eq!((failed, known()), (Some("disk_space"), true));
+    assert_eq!(failed, Some("disk_space"));
     assert_eq!(names_in(&generated), [] as [String; 0]);
-    // The most that it held counts, whatever it held later.
-    let held = 1 << 40;
-    stopped(file.clone(), held);
-    stopped(file.clone(), 1);
+    let found = least_found(&file);
+    assert!(found >= least, "{found} of at least {least}");
+    // So it is not begun with what was free then and what its `.part` held, free again.
     let why = |project: &Project, free: u64| why_not(&parts, project, &path, &[free], true);
-    assert_eq!(why(&project, FREE_BYTES + held - 1), Some("disk_space"));
-    assert_eq!(why(&project, FREE_BYTES + held), Some("yielded"));
-    // Of media of another file, which its path does not tell, it counts for nothing.
+    assert_eq!(why(&project, FREE_BYTES + found - 1), Some("disk_space"));
+    assert_eq!(why(&project, FREE_BYTES + found), Some("yielded"));
+    // The most that a job found counts, whatever another found later; and of media of another
+    // file, which its path does not tell, nothing is known.
+    let most = 1 << 40;
+    find_least(file.clone(), most);
+    find_least(file.clone(), 1);
     let mut other = project.clone();
     other.media[0].identity.digest = "1".repeat(64);
-    assert_eq!(why(&other, FREE_BYTES + held - 1), Some("yielded"));
+    assert_eq!(why(&project, FREE_BYTES + most - 1), Some("disk_space"));
+    assert_eq!(why(&project, FREE_BYTES + most), Some("yielded"));
+    assert_eq!(why(&other, FREE_BYTES + most - 1), Some("yielded"));
 }
 
 /// A link at `link` to the file `target`: whether it could be made, as not every account of

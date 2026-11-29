@@ -847,6 +847,7 @@ export const ja: Messages = {
         refresh: 'メディア情報を再読み込み',
         refreshed: (count: number) => (count === 0 ? 'メディア情報は最新です' : `${count} 件のメディア情報を更新しました`),
         refreshFailed: (names: string) => `読み込めませんでした：${names}`,
+        makeProxy: 'プロキシを作成',
       },
       open: 'スタジオ',
       close: 'スタジオを閉じる',

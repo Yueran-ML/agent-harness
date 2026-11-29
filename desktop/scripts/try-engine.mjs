@@ -14,7 +14,7 @@
 //     with the DXC beside it (FXC without one), says where it listens, and ends by itself once it
 //     has been idle;
 //   - an engine of the desktop's kind takes in a film of 4K HEVC of 10 bits, finds the ffmpeg
-//     beside it, and makes the film's proxy with it.
+//     beside it, and makes the film's proxy with it once that is asked for (media.make_proxy).
 // The film is made by an ffmpeg with libx265: COLUMBINA_TEST_FFMPEG by its whole path, else the
 // first on PATH (on CI the GPL build of .github/scripts/ffmpeg.sh, named by COLUMBINA_TEST_FFMPEG;
 // it is not in the package). Nothing is written into the package but what the engine writes in a project of its own.
@@ -186,6 +186,8 @@ try {
     const hello = await ask('hello', { client: 'cli', protocol: 2 });
     if (hello.headless !== false) fail(`the engine of the desktop said hello with ${JSON.stringify(hello)}`);
     const { added: [media] } = await ask('media.import', { paths: [film] });
+    // No desktop tells this engine of its user, so it makes no proxy unasked (PROTOCOL.md, "Work done unasked"): this one is asked for.
+    await ask('media.make_proxy', { media });
     const started = Date.now();
     let last;
     while (!last || !['done', 'failed'].includes(last.state)) {

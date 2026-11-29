@@ -4949,6 +4949,61 @@ async fn a_proxy_cut_short_by_the_end_of_the_engine_is_made_by_the_next() {
 }
 
 #[tokio::test]
+async fn with_no_desktop_to_tell_of_the_user_all_that_needs_a_proxy_is_queued_and_made_if_asked() {
+    let dir = project_dir();
+    let (Some(first), Some(second)) = (
+        support::media(support::Sample::Fhd),
+        support::media(support::Sample::Uhd),
+    ) else {
+        return;
+    };
+    let paths = [&first, &second].map(|made| made.path.to_str().unwrap());
+    {
+        let mut engine = engine(dir.path(), &["--no-proxies", "--sound", "null"]).await;
+        let mut agent = engine.client("agent").await;
+        agent
+            .result("media.import", Some(json!({ "paths": paths })))
+            .await;
+        drop(agent);
+        drop(engine.child.stdin.take());
+        assert_eq!(engine.ended().await, 0);
+    }
+    // The next engine follows the permit, and no desktop tells it of the user: a proxy made
+    // unasked would be stopped. The permit is looked at as the engine starts and as media is
+    // taken in, when what needs a proxy is being found.
+    let mut args = vec!["--sound", "null"];
+    let ffmpeg = build_ffmpeg();
+    if let Some(ffmpeg) = &ffmpeg {
+        args.extend(["--proxy-ffmpeg", ffmpeg.as_str()]);
+    }
+    let engine = engine(dir.path(), &args).await;
+    let mut agent = engine.client("agent").await;
+    for _ in 0..8 {
+        agent
+            .result("media.import", Some(json!({ "paths": [paths[0]] })))
+            .await;
+    }
+    let ids: Vec<String> = (1..=10).map(|n| format!("m{n}")).collect();
+    let queued = logged_at_least(&engine, "proxy_queued", ids.len()).await;
+    let queued: Vec<&str> = queued
+        .iter()
+        .map(|line| line["media"].as_str().unwrap())
+        .collect();
+    assert_eq!(queued, ids);
+    // None is made, also once the permit is looked at again, until a client asks for it.
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(logged(&engine, "proxy_started"), Vec::<Value>::new());
+    agent
+        .result("media.make_proxy", Some(json!({ "media": "m1" })))
+        .await;
+    let notes = agent.proxies_of(&["m1"]).await;
+    assert_eq!(notes.last().unwrap()["state"], "done", "{notes:?}");
+    let started = logged_at_least(&engine, "proxy_started", 1).await;
+    assert_eq!(started.len(), 1, "{started:?}");
+    assert_eq!(started[0]["media"], "m1");
+}
+
+#[tokio::test]
 async fn a_proxy_made_from_another_file_is_made_again() {
     let dir = project_dir();
     let Some(made) = support::media(support::Sample::Fhd) else {

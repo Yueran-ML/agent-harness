@@ -798,6 +798,7 @@ export const zhCN: Messages = {
         refresh: '重新读取媒体信息',
         refreshed: (count: number) => (count === 0 ? '媒体信息已是最新' : `已更新 ${count} 个媒体的信息`),
         refreshFailed: (names: string) => `无法读取：${names}`,
+        makeProxy: '生成 Proxy',
       },
       open: '工作室',
       close: '关闭工作室',

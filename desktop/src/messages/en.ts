@@ -920,6 +920,8 @@ export const en = {
         refresh: 'Refresh media info',
         refreshed: (count: number) => (count === 0 ? 'Media info is up to date' : count === 1 ? 'Updated the info of 1 media item' : `Updated the info of ${count} media items`),
         refreshFailed: (names: string) => `Could not read: ${names}`,
+        /** Asks for the proxies of the chosen media that have moving pictures and no proxy, in DaVinci Resolve's words (p. 208). */
+        makeProxy: 'Generate Proxy Media',
       },
       /** Its way in, beside the tasks, and its name. */
       open: 'Studio',

@@ -244,8 +244,9 @@ pub fn entry(next_id: u64, done: &[Op]) -> Result<Vec<u8>, serde_json::Error> {
 
 impl Entry {
     /// Do to `project` what the record tells, all of it or none: the project is given the
-    /// `next_id` of the record first, so that the ids in the operations are taken as ids that
-    /// the engine made, and the operations are done as a step is done again.
+    /// `next_id` of the record first, where that is not lower than its own, so that the ids in
+    /// the operations are taken as ids that the engine made, and the operations are done as a
+    /// step is done again.
     ///
     /// # Errors
     /// An operation is refused, which those that the engine did to the same project are not.
@@ -253,18 +254,18 @@ impl Entry {
     /// fault of the model: what that operation did is then left.
     pub fn replay(self, project: &mut Project) -> Result<(), OpError> {
         let before = project.next_id;
-        project.next_id = self.next_id;
+        // It never goes back, and no record of the engine gives a lower one. With one that is not
+        // above the ids of the project, a thing that is taken away could not be put back: not as
+        // this record or a later one is taken back, nor by an undo once the project is open.
+        project.next_id = self.next_id.max(before);
         let mut inverses = Vec::with_capacity(self.done.len());
         for op in self.done {
             match apply_done(project, op) {
                 Ok((_, inverse)) => inverses.push(inverse),
                 Err(error) => {
-                    // Taken back last first, as an undo takes a step back. A record that the
-                    // engine did not write may give a `next_id` below ids that the project had,
-                    // which would then be refused as they are put back. Each operation was just
-                    // done to this project, so nothing else is refused, unless by a fault of
-                    // the model.
-                    project.next_id = project.next_id.max(before);
+                    // Taken back last first, as an undo takes a step back. Each was just done
+                    // to this project, so none of them is refused, unless by a fault of the
+                    // model.
                     for inverse in inverses.into_iter().rev() {
                         let _ = apply_done(project, inverse);
                     }

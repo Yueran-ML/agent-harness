@@ -512,18 +512,25 @@ fn a_record_is_done_whole_or_not_at_all() {
 }
 
 #[test]
-fn a_refused_record_is_taken_back_whatever_next_id_it_gives() {
+fn a_refused_record_is_taken_back_whatever_next_id_it_and_those_before_it_give() {
     let remove = |id: &str| Op::RemoveClip {
         timeline: "t1".into(),
         id: id.into(),
     };
-    // Below the ids of the project, as no record of the engine gives it: c1 is put back.
+    // Each gives one below the ids of the project, as no record of the engine does.
+    let done = Entry {
+        next_id: 1,
+        done: vec![],
+    };
     let refused = Entry {
         next_id: 1,
         done: vec![remove("c1"), remove("c9")],
     };
     let mut project = Project::sample();
 
+    // The `next_id` of the project does not go back, and so c1 is put back.
+    done.replay(&mut project).unwrap();
+    assert_eq!(project, Project::sample());
     assert!(refused.replay(&mut project).is_err());
     assert_eq!(project, Project::sample());
 }

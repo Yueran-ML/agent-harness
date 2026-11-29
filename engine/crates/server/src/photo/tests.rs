@@ -40,7 +40,11 @@ mod detail {
     fn project_with_detail(path: &Path, space: &str, noise: bool) -> Project {
         let mut project = project(path, (96, 64), 0, false);
         project.color = ColorSettings {
-            science: Science::YrgbManaged,
+            science: if space == "Rec.709 Gamma 2.4" {
+                Science::Yrgb
+            } else {
+                Science::YrgbManaged
+            },
             preset: Preset::Custom,
             automatic: false,
             timeline: space.into(),
@@ -90,7 +94,11 @@ mod detail {
         });
         for output in [Output::Shown, Output::Graded, Output::Working] {
             let result = drawn_bits(&mut actual, project, output);
-            assert_eq!(result, drawn_bits(&mut expected, project, output));
+            let wanted = drawn_bits(&mut expected, project, output);
+            assert_eq!(result.len(), wanted.len());
+            for (at, (actual, expected)) in result.iter().zip(&wanted).enumerate() {
+                assert_eq!(actual, expected, "sample {at}, Rec.709: {is_709}");
+            }
             let before = drawn_bits(&mut legacy, project, output);
             if is_709 {
                 assert_eq!(result, before);

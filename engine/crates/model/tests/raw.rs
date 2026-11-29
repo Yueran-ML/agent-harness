@@ -310,6 +310,9 @@ fn media_is_refused_settings_only_while_it_has_a_super_scale_of_its_own() {
             what: "super_scale"
         }
     );
+    // What is told says so, and not only how a Super Scale itself may be wrong.
+    let told = error.to_string();
+    assert!(told.contains("has a Super Scale of its own"), "{told}");
     assert_eq!(project, before);
     // Null, and settings of nothing, are taken as of any media.
     for none in [None, Some(CameraRaw::default())] {

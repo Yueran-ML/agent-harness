@@ -2250,9 +2250,10 @@ pub enum OpError {
     /// still), `smooth`, `beauty`, `reshape` (their settings out of their bounds) and `effects`.
     /// Of the AI features of video (see [`crate::ai`]): of media, `transcript`, `people` (a
     /// person twice, or one not named), `sound_class`, `beats`, `super_scale` (also of a still,
-    /// of sound alone or of camera raw) and `scaled` (a scaled file that is not where the engine
-    /// keeps them); of a clip, `motion` (a motion estimation of a clip of sound, or Motion Effects
-    /// out of their bounds) and `sound_ai`; of the project, `speaker`, `person`, `voices`,
+    /// of sound alone or of camera raw, and of settings of camera raw for media that has one of
+    /// its own) and `scaled` (a scaled file that is not where the engine keeps them); of a clip,
+    /// `motion` (a motion estimation of a clip of sound, or Motion Effects out of their bounds)
+    /// and `sound_ai`; of the project, `speaker`, `person`, `voices`,
     /// `faces`, `smart_bin`, `subtitle_settings` and `super_scale` (of its output); of a
     /// subtitle, `words` (not within its text and its length, in order and apart); of a track,
     /// `track_ai` (a caption style of a track that is not of subtitles, or a Track Category of
@@ -3145,7 +3146,9 @@ fn range_message(what: &str) -> String {
             .into(),
         "super_scale" => "Super Scale is not of a factor of 2, 3 or 4 with a sharpness and a noise \
                           reduction from 0 to 1, each 0, 0.5 or 1 where it is not Enhanced, or is \
-                          of a still, of sound alone or of camera raw"
+                          of a still, of sound alone or of camera raw; or settings of camera raw \
+                          are given to media that has a Super Scale of its own, which has to be \
+                          taken away first"
             .into(),
         "scaled" => "the file that Super Scale made is not one of those that the engine makes in \
                      the project"

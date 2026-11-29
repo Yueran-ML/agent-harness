@@ -128,8 +128,10 @@ async fn a_preset_is_applied_to_photos_as_one_step_its_amount_moved_and_the_libr
     assert_eq!(error["data"]["reason"], "missing");
     let tab = version_of(&project(&mut desktop).await, &first)["grade"]["nodes"][0]["id"].clone();
     desktop
-        .apply(json!([{"op": "set_node", "grade": {"level": "photo", "photo": first}, "id": tab,
-            "params": {"contrast": 3.0}}]))
+        .apply(
+            json!([{"op": "set_node", "grade": {"level": "photo", "photo": first}, "id": tab,
+            "params": {"contrast": 3.0}}]),
+        )
         .await;
     let error = desktop
         .error(
@@ -145,7 +147,9 @@ async fn a_preset_is_applied_to_photos_as_one_step_its_amount_moved_and_the_libr
     let saved = desktop
         .result(
             "photo_presets.save",
-            Some(json!({"name": "Mine", "photo": first, "parts": {"sliders": true, "grade": false}})),
+            Some(
+                json!({"name": "Mine", "photo": first, "parts": {"sliders": true, "grade": false}}),
+            ),
         )
         .await;
     assert_eq!(saved["id"], "pp1");
@@ -160,7 +164,9 @@ async fn a_preset_is_applied_to_photos_as_one_step_its_amount_moved_and_the_libr
     let error = desktop
         .error(
             "photo_presets.save",
-            Some(json!({"name": "Mine", "photo": first, "parts": {"sliders": true, "grade": false}})),
+            Some(
+                json!({"name": "Mine", "photo": first, "parts": {"sliders": true, "grade": false}}),
+            ),
         )
         .await;
     assert_eq!(error["data"]["reason"], "name_taken");

@@ -170,7 +170,10 @@ fn a_preset_applied_to_photos_chosen_is_one_step_and_undone_whole() {
     let before = studio();
     let mut history = History::new(before.clone());
     let changed = history
-        .edit(vec![apply_preset(&["p10", "p11", "p12"], film(), FULL)], "desktop")
+        .edit(
+            vec![apply_preset(&["p10", "p11", "p12"], film(), FULL)],
+            "desktop",
+        )
         .unwrap();
     let after = history.project().clone();
     valid(&after);
@@ -189,7 +192,10 @@ fn a_preset_applied_to_photos_chosen_is_one_step_and_undone_whole() {
     let look = film().look;
     for photo in ["p10", "p11", "p12"] {
         let version = version(&after, photo);
-        let kept = version.preset.as_ref().expect("the version keeps the preset");
+        let kept = version
+            .preset
+            .as_ref()
+            .expect("the version keeps the preset");
         assert_eq!(kept.preset, "builtin:film_warm");
         assert_eq!(kept.name, "Warm Film");
         assert_eq!(kept.amount, FULL);
@@ -197,8 +203,14 @@ fn a_preset_applied_to_photos_chosen_is_one_step_and_undone_whole() {
         // At 100, the sliders are the preset's own, and its corrector is as it is in the preset.
         let basic = basic_of(&version.grade);
         let given = look.basic.clone().unwrap();
-        assert_eq!(basic.temperature.to_bits(), given.temperature.unwrap().to_bits());
-        assert_eq!(basic.saturation.to_bits(), given.saturation.unwrap().to_bits());
+        assert_eq!(
+            basic.temperature.to_bits(),
+            given.temperature.unwrap().to_bits()
+        );
+        assert_eq!(
+            basic.saturation.to_bits(),
+            given.saturation.unwrap().to_bits()
+        );
         let preset_node = &version.grade.nodes.last().unwrap();
         assert_eq!(preset_node.kind, look.grade.as_ref().unwrap().nodes[0].kind);
         assert!(preset_node.id.starts_with('n'));
@@ -239,8 +251,14 @@ fn at_0_a_photo_is_as_it_was_and_at_100_as_the_preset_makes_it() {
     let before = studio();
     let mut at_zero = before.clone();
     columbina_model::expand(&mut at_zero, apply_preset(&["p11"], film(), 0.0)).unwrap();
-    assert_eq!(version(&at_zero, "p11").grade, version(&before, "p11").grade);
-    assert_eq!(version(&at_zero, "p11").preset.as_ref().unwrap().amount, 0.0);
+    assert_eq!(
+        version(&at_zero, "p11").grade,
+        version(&before, "p11").grade
+    );
+    assert_eq!(
+        version(&at_zero, "p11").preset.as_ref().unwrap().amount,
+        0.0
+    );
     // A photo that nobody adjusted keeps a grade of no node.
     let mut plain = before.clone();
     columbina_model::expand(&mut plain, apply_preset(&["p10"], film(), 0.0)).unwrap();
@@ -302,8 +320,14 @@ fn a_preset_is_put_in_place_of_the_last_while_that_one_is_as_it_left_it() {
     assert_eq!(ids.len(), 3, "{ids:?}");
     assert_eq!(ids[1], "n20");
     let basic = basic_of(&version.grade);
-    assert_eq!((basic.exposure, basic.temperature, basic.saturation), (0.25, 0.0, -100.0));
-    assert_eq!(version.preset.as_ref().unwrap().preset, "builtin:bw_selenium");
+    assert_eq!(
+        (basic.exposure, basic.temperature, basic.saturation),
+        (0.25, 0.0, -100.0)
+    );
+    assert_eq!(
+        version.preset.as_ref().unwrap().preset,
+        "builtin:bw_selenium"
+    );
     // A slider of the preset moved by hand: the next one goes on top.
     columbina_model::expand(
         &mut project,
@@ -334,7 +358,10 @@ fn version_of<'a>(project: &'a Project, photo: &str) -> &'a columbina_model::Loo
 fn applying_and_moving_refuse_what_they_cannot_do_and_change_nothing() {
     let mut project = studio();
     let range = |what| OpError::OutOfRange { what };
-    assert_eq!(refused(&project, apply_preset(&[], film(), FULL)), range("photos"));
+    assert_eq!(
+        refused(&project, apply_preset(&[], film(), FULL)),
+        range("photos")
+    );
     assert_eq!(
         refused(&project, apply_preset(&["p10", "p10"], film(), FULL)),
         range("photos")
@@ -346,14 +373,26 @@ fn applying_and_moving_refuse_what_they_cannot_do_and_change_nothing() {
             id: "p99".into()
         }
     );
-    assert_eq!(refused(&project, apply_preset(&["p10"], film(), 100.5)), range("amount"));
-    assert_eq!(refused(&project, apply_preset(&["p10"], film(), -1.0)), range("amount"));
+    assert_eq!(
+        refused(&project, apply_preset(&["p10"], film(), 100.5)),
+        range("amount")
+    );
+    assert_eq!(
+        refused(&project, apply_preset(&["p10"], film(), -1.0)),
+        range("amount")
+    );
     let mut no_id = film();
     no_id.id = String::new();
-    assert_eq!(refused(&project, apply_preset(&["p10"], no_id, FULL)), range("preset"));
+    assert_eq!(
+        refused(&project, apply_preset(&["p10"], no_id, FULL)),
+        range("preset")
+    );
     let mut nothing = film();
     nothing.look = PresetLook::default();
-    assert_eq!(refused(&project, apply_preset(&["p10"], nothing, FULL)), range("look"));
+    assert_eq!(
+        refused(&project, apply_preset(&["p10"], nothing, FULL)),
+        range("look")
+    );
     // Moving: a photo with no preset, or one whose preset was changed by hand.
     assert_eq!(
         refused(&project, amount(&["p10"], 50.0)),
@@ -364,7 +403,13 @@ fn applying_and_moving_refuse_what_they_cannot_do_and_change_nothing() {
     );
     columbina_model::expand(&mut project, apply_preset(&["p10"], film(), FULL)).unwrap();
     assert_eq!(refused(&project, amount(&["p10"], 101.0)), range("amount"));
-    let preset_node = version(&project, "p10").grade.nodes.last().unwrap().id.clone();
+    let preset_node = version(&project, "p10")
+        .grade
+        .nodes
+        .last()
+        .unwrap()
+        .id
+        .clone();
     columbina_model::apply(
         &mut project,
         Op::SetNode {
@@ -378,11 +423,20 @@ fn applying_and_moving_refuse_what_they_cannot_do_and_change_nothing() {
         },
     )
     .unwrap();
-    assert_eq!(refused(&project, amount(&["p10"], 50.0)), range("preset_changed"));
+    assert_eq!(
+        refused(&project, amount(&["p10"], 50.0)),
+        range("preset_changed")
+    );
     // A locked node's settings are not set.
     let mut locked = studio();
     columbina_model::expand(&mut locked, apply_preset(&["p11"], film(), FULL)).unwrap();
-    let node = version(&locked, "p11").grade.nodes.last().unwrap().id.clone();
+    let node = version(&locked, "p11")
+        .grade
+        .nodes
+        .last()
+        .unwrap()
+        .id
+        .clone();
     columbina_model::apply(
         &mut locked,
         Op::SetNode {
@@ -425,7 +479,9 @@ fn applying_and_moving_refuse_what_they_cannot_do_and_change_nothing() {
         .edit(vec![apply_preset(&["p12"], film(), 60.0)], "desktop")
         .unwrap();
     assert_eq!(
-        history.edit(vec![amount(&["p12"], 60.0)], "desktop").unwrap_err(),
+        history
+            .edit(vec![amount(&["p12"], 60.0)], "desktop")
+            .unwrap_err(),
         TransactionError::Empty
     );
 }

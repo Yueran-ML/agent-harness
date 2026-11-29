@@ -97,8 +97,9 @@ pub fn read_viewer_photo(
     }
     if let Some(preset) = &asked.preset {
         if columbina_model::photo_preset::check_amount(preset.amount).is_err() {
-            return Err(Fault::params("an amount is from 0 to 100")
-                .with_data(json!({"reason": "amount"})));
+            return Err(
+                Fault::params("an amount is from 0 to 100").with_data(json!({"reason": "amount"}))
+            );
         }
     }
     let shows = Shows {
@@ -263,10 +264,7 @@ impl PresetThumbnails {
             ));
         }
         if columbina_model::photo_preset::check_amount(asked.amount).is_err() {
-            return Err(refused(
-                "amount",
-                "an amount is from 0 to 100".to_owned(),
-            ));
+            return Err(refused("amount", "an amount is from 0 to 100".to_owned()));
         }
         // The size is that of `photo.thumbnail`.
         Thumbnails::read_size(asked.width, asked.height)?;
@@ -665,7 +663,10 @@ mod tests {
         .unwrap();
         assert_eq!(asked.0.as_deref(), Some("p1"));
         let tried = asked.1.tried.unwrap();
-        assert_eq!((tried.id.as_str(), tried.amount), ("builtin:film_warm", 40.0));
+        assert_eq!(
+            (tried.id.as_str(), tried.amount),
+            ("builtin:film_warm", 40.0)
+        );
         assert!(tried.preset.is_none());
         let full = read_viewer_photo(Some(&raw(
             &json!({"photo": "p1", "preset": {"preset": "pp3"}}),
@@ -687,7 +688,11 @@ mod tests {
         .unwrap();
         assert_eq!((asked.height, asked.width, asked.amount), (90, None, 100.0));
         let reason = |params: Value| {
-            PresetThumbnails::read(Some(&raw(&params))).unwrap_err().data.unwrap()["reason"].clone()
+            PresetThumbnails::read(Some(&raw(&params)))
+                .unwrap_err()
+                .data
+                .unwrap()["reason"]
+                .clone()
         };
         assert_eq!(reason(json!({"photo": "p1", "presets": []})), "presets");
         let many: Vec<String> = (0..65).map(|k| format!("pp{k}")).collect();
@@ -729,7 +734,10 @@ mod tests {
         assert!(grade.is_complete());
         assert_eq!(tried.photos[0].versions[0].preset, None);
         // Nothing of the project changes, and at 0 the photo is as it is.
-        assert_eq!(project.photos[0].versions[0].grade, columbina_model::Grade::default());
+        assert_eq!(
+            project.photos[0].versions[0].grade,
+            columbina_model::Grade::default()
+        );
         let none = previewed(&project, "p1", &preset, 0.0).unwrap();
         assert_eq!(none, project);
         let missing = previewed(&project, "p9", &preset, 50.0).unwrap_err();

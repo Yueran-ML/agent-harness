@@ -37,8 +37,14 @@ fn presets_are_saved_in_order_renamed_and_deleted_and_the_studio_s_are_listed_fi
     assert_eq!(listed[0].category, "portrait");
     let mine = save_new(&root, "  Mine  ", look()).unwrap();
     assert_eq!((mine.id.as_str(), mine.name.as_str()), ("pp1", "Mine"));
-    assert_eq!(reason(&save_new(&root, "Mine", look()).unwrap_err()), "name_taken");
-    assert_eq!(reason(&save_new(&root, " ", look()).unwrap_err()), "out_of_range");
+    assert_eq!(
+        reason(&save_new(&root, "Mine", look()).unwrap_err()),
+        "name_taken"
+    );
+    assert_eq!(
+        reason(&save_new(&root, " ", look()).unwrap_err()),
+        "out_of_range"
+    );
     assert_eq!(
         reason(&save_new(&root, &"x".repeat(101), look()).unwrap_err()),
         "out_of_range"
@@ -52,23 +58,39 @@ fn presets_are_saved_in_order_renamed_and_deleted_and_the_studio_s_are_listed_fi
     let listed = list(&root).unwrap();
     assert_eq!(listed.len(), 26);
     assert_eq!(
-        (listed[24].id.as_str(), listed[24].category.as_str(), listed[24].builtin),
+        (
+            listed[24].id.as_str(),
+            listed[24].category.as_str(),
+            listed[24].builtin
+        ),
         ("pp1", "user", false)
     );
     assert_eq!(rename(&root, "pp1", "Renamed").unwrap().name, "Renamed");
-    assert_eq!(reason(&rename(&root, "pp1", "Second").unwrap_err()), "name_taken");
+    assert_eq!(
+        reason(&rename(&root, "pp1", "Second").unwrap_err()),
+        "name_taken"
+    );
     // Its own name again is no clash.
     rename(&root, "pp1", "Renamed").unwrap();
     assert_eq!(
         reason(&rename(&root, "builtin:film_warm", "Mine").unwrap_err()),
         "builtin"
     );
-    assert_eq!(reason(&delete(&root, "builtin:film_warm").unwrap_err()), "builtin");
+    assert_eq!(
+        reason(&delete(&root, "builtin:film_warm").unwrap_err()),
+        "builtin"
+    );
     delete(&root, "pp1").unwrap();
     assert_eq!(reason(&get(&root, "pp1").unwrap_err()), "missing");
     assert_eq!(reason(&delete(&root, "pp1").unwrap_err()), "missing");
-    assert_eq!(reason(&get(&root, "builtin:nothing").unwrap_err()), "missing");
-    assert_eq!(get(&root, "builtin:bw_classic").unwrap().name, "Classic B&W");
+    assert_eq!(
+        reason(&get(&root, "builtin:nothing").unwrap_err()),
+        "missing"
+    );
+    assert_eq!(
+        get(&root, "builtin:bw_classic").unwrap().name,
+        "Classic B&W"
+    );
     // An id is never given twice.
     assert_eq!(save_new(&root, "Third", look()).unwrap().id, "pp3");
     let written: Value =
@@ -116,7 +138,10 @@ fn presets_are_exported_to_a_file_and_imported_back_under_new_ids_and_free_names
     assert_eq!(written["version"], 1);
     assert_eq!(written["presets"][1]["name"], "Cinematic");
     // A file there is not written over unless it is to be.
-    assert_eq!(reason(&export(&root, &ids, &file, false).unwrap_err()), "exists");
+    assert_eq!(
+        reason(&export(&root, &ids, &file, false).unwrap_err()),
+        "exists"
+    );
     export(&root, &ids[..1], &file, true).unwrap();
     export(&root, &ids, &file, true).unwrap();
     assert_eq!(
@@ -124,18 +149,30 @@ fn presets_are_exported_to_a_file_and_imported_back_under_new_ids_and_free_names
         "presets"
     );
     let twice = ["pp1".to_owned(), "pp1".to_owned()];
-    assert_eq!(reason(&export(&root, &twice, &file, true).unwrap_err()), "presets");
+    assert_eq!(
+        reason(&export(&root, &twice, &file, true).unwrap_err()),
+        "presets"
+    );
     assert_eq!(
         reason(&export(&root, &ids, Path::new("presets.json"), true).unwrap_err()),
         "relative"
     );
     let nowhere = dir.path().join("no folder").join("p.json");
-    assert_eq!(reason(&export(&root, &ids, &nowhere, true).unwrap_err()), "not_a_folder");
+    assert_eq!(
+        reason(&export(&root, &ids, &nowhere, true).unwrap_err()),
+        "not_a_folder"
+    );
     // Imported, each is a new preset of the user's; a name taken is numbered.
     let kept = import(&root, &file).unwrap();
-    let names: Vec<_> = kept.iter().map(|p| (p.id.as_str(), p.name.as_str())).collect();
+    let names: Vec<_> = kept
+        .iter()
+        .map(|p| (p.id.as_str(), p.name.as_str()))
+        .collect();
     assert_eq!(names, [("pp2", "Mine (2)"), ("pp3", "Cinematic")]);
-    assert_eq!(kept[1].look, builtin::find("builtin:film_cinema").unwrap().look);
+    assert_eq!(
+        kept[1].look,
+        builtin::find("builtin:film_cinema").unwrap().look
+    );
     let again = import(&root, &file).unwrap();
     assert_eq!(again[0].name, "Mine (3)");
     assert_eq!(again[1].name, "Cinematic (2)");
@@ -179,7 +216,10 @@ fn a_file_that_is_not_one_of_presets_imports_nothing() {
     fs::write(&file, long).unwrap();
     assert_eq!(reason(&import(&root, &file).unwrap_err()), "photo_presets");
     // A folder is not a file.
-    assert_eq!(reason(&import(&root, dir.path()).unwrap_err()), "photo_presets");
+    assert_eq!(
+        reason(&import(&root, dir.path()).unwrap_err()),
+        "photo_presets"
+    );
 }
 
 /// A project with photo p1 whose grade has the node of the Photo tab and a corrector of its own.
@@ -227,11 +267,20 @@ fn the_look_saved_from_a_photo_is_every_slider_and_the_nodes_after_the_photo_tab
     .unwrap();
     let basic = both.basic.clone().unwrap();
     assert_eq!(basic.given().iter().filter(|v| v.is_some()).count(), 13);
-    assert_eq!((basic.exposure, basic.tint, basic.contrast), (Some(1.5), Some(-10.0), Some(0.0)));
+    assert_eq!(
+        (basic.exposure, basic.tint, basic.contrast),
+        (Some(1.5), Some(-10.0), Some(0.0))
+    );
     let grade = both.grade.clone().unwrap();
     assert_eq!(grade.nodes.len(), 1);
     assert_eq!(grade.nodes[0].id, "n3");
-    assert_eq!(grade.link_into("n3", columbina_model::Port::Rgb, 0).unwrap().from, "source");
+    assert_eq!(
+        grade
+            .link_into("n3", columbina_model::Port::Rgb, 0)
+            .unwrap()
+            .from,
+        "source"
+    );
     let sliders = look_of(
         &project,
         "p1",
@@ -256,8 +305,14 @@ fn the_look_saved_from_a_photo_is_every_slider_and_the_nodes_after_the_photo_tab
         sliders: false,
         grade: false,
     };
-    assert_eq!(reason(&look_of(&project, "p1", neither).unwrap_err()), "out_of_range");
-    assert_eq!(reason(&look_of(&project, "p9", neither).unwrap_err()), "missing");
+    assert_eq!(
+        reason(&look_of(&project, "p1", neither).unwrap_err()),
+        "out_of_range"
+    );
+    assert_eq!(
+        reason(&look_of(&project, "p9", neither).unwrap_err()),
+        "missing"
+    );
     // A photo that nobody adjusted: its sliders at 0, and no node to keep.
     let mut plain = Project::new();
     plain.photos.push(Photo::new("p1", "m1").into());
@@ -292,6 +347,9 @@ fn the_edit_of_applying_a_preset_is_written_as_the_wire_reads_it() {
         panic!("{edit:?}")
     };
     assert_eq!(photos, ["p1", "p2"]);
-    assert_eq!((given.id, given.name, given.look), (preset.id, preset.name, preset.look));
+    assert_eq!(
+        (given.id, given.name, given.look),
+        (preset.id, preset.name, preset.look)
+    );
     assert_eq!(amount, 60.0);
 }

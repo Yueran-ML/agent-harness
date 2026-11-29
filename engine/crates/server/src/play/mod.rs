@@ -658,11 +658,10 @@ impl Transport {
                 if let Some(tried) = &mut how.tried {
                     let root = crate::photo_presets::root()?;
                     let id = tried.id.clone();
-                    let preset = tokio::task::spawn_blocking(move || {
-                        crate::photo_presets::get(&root, &id)
-                    })
-                    .await
-                    .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
+                    let preset =
+                        tokio::task::spawn_blocking(move || crate::photo_presets::get(&root, &id))
+                            .await
+                            .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
                     tried.preset = Some(Arc::new(preset));
                 }
                 photo.show_as(shown, Arc::clone(project), how).await

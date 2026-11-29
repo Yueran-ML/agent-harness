@@ -369,7 +369,8 @@ fn read_library(bytes: &[u8], path: &Path) -> Result<Library, Fault> {
             path,
         )
     };
-    let value: Value = serde_json::from_slice(bytes).map_err(|error| not_one(&error.to_string()))?;
+    let value: Value =
+        serde_json::from_slice(bytes).map_err(|error| not_one(&error.to_string()))?;
     let format = value["format"]
         .as_u64()
         .ok_or_else(|| not_one("it has no format"))?;
@@ -455,7 +456,12 @@ pub fn save_new(root: &Path, name: &str, look: PresetLook) -> Result<Saved, Faul
     let name = checked_name(name)?;
     let look = checked_look(look)?;
     with(root, |opened| {
-        if opened.library.presets.iter().any(|preset| preset.name == name) {
+        if opened
+            .library
+            .presets
+            .iter()
+            .any(|preset| preset.name == name)
+        {
             return Err(name_taken(&name));
         }
         let preset = opened.add(name, look)?;
@@ -512,10 +518,10 @@ pub fn delete(root: &Path, id: &str) -> Result<(), Fault> {
 /// `overwrite` (`exists`).
 pub fn export(root: &Path, ids: &[String], path: &Path, overwrite: bool) -> Result<usize, Fault> {
     if ids.is_empty() || ids.len() > MOST_IN_FILE {
-        return Err(Fault::params(format!(
-            "a file holds 1 to {MOST_IN_FILE} photo presets"
-        ))
-        .with_data(json!({"reason": "presets"})));
+        return Err(
+            Fault::params(format!("a file holds 1 to {MOST_IN_FILE} photo presets"))
+                .with_data(json!({"reason": "presets"})),
+        );
     }
     checked_path(path)?;
     let mut presets = Vec::with_capacity(ids.len());
@@ -560,13 +566,17 @@ pub fn export(root: &Path, ids: &[String], path: &Path, overwrite: bool) -> Resu
 /// A path of a file of presets: absolute, in a folder that is there.
 fn checked_path(path: &Path) -> Result<(), Fault> {
     if !path.is_absolute() {
-        return Err(Fault::params(format!("{} is not an absolute path", path.display()))
-            .with_data(json!({"reason": "relative", "path": path.to_string_lossy()})));
+        return Err(
+            Fault::params(format!("{} is not an absolute path", path.display()))
+                .with_data(json!({"reason": "relative", "path": path.to_string_lossy()})),
+        );
     }
     let folder = path.parent().filter(|folder| folder.is_dir());
     if folder.is_none() || path.file_name().is_none() {
-        return Err(Fault::params(format!("{} is not in a folder", path.display()))
-            .with_data(json!({"reason": "not_a_folder", "path": path.to_string_lossy()})));
+        return Err(
+            Fault::params(format!("{} is not in a folder", path.display()))
+                .with_data(json!({"reason": "not_a_folder", "path": path.to_string_lossy()})),
+        );
     }
     Ok(())
 }
@@ -591,9 +601,12 @@ pub fn import(root: &Path, path: &Path) -> Result<Vec<Saved>, Fault> {
         )));
     }
     let bytes = fs::read(path).map_err(|error| not_one(&error.to_string()))?;
-    let value: Value = serde_json::from_slice(&bytes).map_err(|error| not_one(&error.to_string()))?;
+    let value: Value =
+        serde_json::from_slice(&bytes).map_err(|error| not_one(&error.to_string()))?;
     if value["format"] != FILE_FORMAT {
-        return Err(not_one(&format!("it does not say that it is {FILE_FORMAT}")));
+        return Err(not_one(&format!(
+            "it does not say that it is {FILE_FORMAT}"
+        )));
     }
     if value["version"] != FILE_VERSION {
         return Err(not_one(&format!(
@@ -607,8 +620,12 @@ pub fn import(root: &Path, path: &Path) -> Result<Vec<Saved>, Fault> {
     }
     let mut checked = Vec::with_capacity(file.presets.len());
     for (k, preset) in file.presets.into_iter().enumerate() {
-        let name = checked_name(&preset.name)
-            .map_err(|_| not_one(&format!("preset {} has no name of 1 to 100 characters", k + 1)))?;
+        let name = checked_name(&preset.name).map_err(|_| {
+            not_one(&format!(
+                "preset {} has no name of 1 to 100 characters",
+                k + 1
+            ))
+        })?;
         let look = checked_look(preset.look)
             .map_err(|fault| not_one(&format!("preset {}: {}", k + 1, fault.message)))?;
         checked.push((name, look));
@@ -810,11 +827,16 @@ pub async fn call(
             })
             .await?;
             let name = request.name;
-            json!(listed_mine(blocking(move || save_new(&root, &name, look)).await?))
+            json!(listed_mine(
+                blocking(move || save_new(&root, &name, look)).await?
+            ))
         }
         "photo_presets.duplicate" => {
-            let request: Duplicate =
-                rpc::params(method, r#"{"preset": "builtin:film_warm", "name": "Mine"}"#, params)?;
+            let request: Duplicate = rpc::params(
+                method,
+                r#"{"preset": "builtin:film_warm", "name": "Mine"}"#,
+                params,
+            )?;
             let saved = blocking(move || {
                 let preset = get(&root, &request.preset)?;
                 save_new(&root, &request.name, preset.look)
@@ -823,7 +845,8 @@ pub async fn call(
             json!(listed_mine(saved))
         }
         "photo_presets.rename" => {
-            let request: Rename = rpc::params(method, r#"{"preset": "pp1", "name": "Mine"}"#, params)?;
+            let request: Rename =
+                rpc::params(method, r#"{"preset": "pp1", "name": "Mine"}"#, params)?;
             let saved = blocking(move || rename(&root, &request.preset, &request.name)).await?;
             json!(listed_mine(saved))
         }
@@ -840,10 +863,9 @@ pub async fn call(
                 params,
             )?;
             let path = request.path.clone();
-            let count = blocking(move || {
-                export(&root, &request.presets, &request.path, request.overwrite)
-            })
-            .await?;
+            let count =
+                blocking(move || export(&root, &request.presets, &request.path, request.overwrite))
+                    .await?;
             // The library is not changed: no one is told.
             return Ok(answer(
                 connection,
@@ -852,7 +874,8 @@ pub async fn call(
             ));
         }
         "photo_presets.import" => {
-            let request: Import = rpc::params(method, r#"{"path": "C:/Presets/Mine.json"}"#, params)?;
+            let request: Import =
+                rpc::params(method, r#"{"path": "C:/Presets/Mine.json"}"#, params)?;
             let kept = blocking(move || import(&root, &request.path)).await?;
             json!({"imported": kept.into_iter().map(listed_mine).collect::<Vec<_>>()})
         }

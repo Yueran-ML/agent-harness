@@ -464,7 +464,10 @@ pub fn is_live(grade: &Grade, applied: &AppliedPreset) -> bool {
         return true;
     };
     if applied.amount <= 0.0 {
-        return nodes.nodes.iter().all(|node| grade.node(&node.id).is_none());
+        return nodes
+            .nodes
+            .iter()
+            .all(|node| grade.node(&node.id).is_none());
     }
     nodes.nodes.iter().all(|node| {
         grade

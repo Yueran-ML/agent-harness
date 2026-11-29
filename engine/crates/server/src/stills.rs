@@ -1739,7 +1739,10 @@ mod tests {
         let still = grab_photo(&places, &request, &prober, &project, "p1").unwrap();
         assert_eq!(still["album"], "a1", "{still}");
         assert_eq!(
-            (still["image"]["width"].clone(), still["image"]["height"].clone()),
+            (
+                still["image"]["width"].clone(),
+                still["image"]["height"].clone()
+            ),
             (json!(80), json!(40))
         );
         assert_eq!(still["name"], "");
@@ -1798,8 +1801,14 @@ mod tests {
             power: None,
         };
         let request: GrabRequest = serde_json::from_value(json!({"photo": "p9"})).unwrap();
-        let error =
-            grab_photo(&places, &request, &prober(dir.path()), &Project::sample(), "p9").unwrap_err();
+        let error = grab_photo(
+            &places,
+            &request,
+            &prober(dir.path()),
+            &Project::sample(),
+            "p9",
+        )
+        .unwrap_err();
         assert_eq!(error.code, rpc::INVALID_PARAMS);
         assert_eq!(error.data.as_ref().unwrap()["reason"], "missing");
         assert!(!dir.path().join("gallery").exists());
@@ -1841,9 +1850,7 @@ mod tests {
         // p1: the node of the Photo tab `p` (Exposure 0.5), then the corrector `n1`.
         let project = photo_project(&dir.path().join("still.png"), (8, 4));
         let to = json!([{"level": "photo", "photo": "p1"}]);
-        let asked = |keep: bool| {
-            json!({"still": "s1", "to": to, "mode": "apply", "keyframes": "none", "keep_photo_node": keep})
-        };
+        let asked = |keep: bool| json!({"still": "s1", "to": to, "mode": "apply", "keyframes": "none", "keep_photo_node": keep});
 
         // A still of a clip, of one corrector (of an id of no shape of the engine's, so kept):
         // after p1's own node of the Photo tab.

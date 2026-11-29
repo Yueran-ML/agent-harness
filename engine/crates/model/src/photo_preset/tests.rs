@@ -72,7 +72,17 @@ fn basic_of(grade: &Grade) -> Basic {
 #[test]
 fn an_amount_mixes_from_where_a_slider_was_and_is_exact_at_its_ends() {
     let bounds = (-100.0, 100.0);
-    let values = [-100.0, -37.3, -0.1, 0.0, 0.1, 1.0 / 3.0, 12.5, 99.999, 100.0];
+    let values = [
+        -100.0,
+        -37.3,
+        -0.1,
+        0.0,
+        0.1,
+        1.0 / 3.0,
+        12.5,
+        99.999,
+        100.0,
+    ];
     for base in values {
         for value in values {
             assert_eq!(mix(base, value, 0.0, bounds).to_bits(), base.to_bits());
@@ -119,7 +129,11 @@ fn a_corrector_works_at_the_amount_by_its_key_output_gain_and_a_mixer_as_it_is()
 
 #[test]
 fn at_0_the_grade_is_the_one_the_photo_had() {
-    for grade in [Grade::default(), adjusted(), serial(vec![corrector("n9", 40.0, 1.0)])] {
+    for grade in [
+        Grade::default(),
+        adjusted(),
+        serial(vec![corrector("n9", 40.0, 1.0)]),
+    ] {
         let (made, kept) = applied(&grade, None, ("builtin:x", "X", &look()), 0.0, "new");
         assert_eq!(made, grade);
         assert_eq!(kept.amount, 0.0);
@@ -237,7 +251,10 @@ fn a_live_preset_is_put_in_place_of_and_a_changed_one_under_the_next() {
     let (second, again) = applied(&first, Some(&kept), ("p2", "", &other), FULL, "new");
     // Exposure goes back to what it was before the first, and its node away.
     let basic = basic_of(&second);
-    assert_eq!((basic.exposure, basic.contrast, basic.tint), (0.25, -20.0, 10.0));
+    assert_eq!(
+        (basic.exposure, basic.contrast, basic.tint),
+        (0.25, -20.0, 10.0)
+    );
     let ids: Vec<&str> = second.nodes.iter().map(|n| n.id.as_str()).collect();
     assert_eq!(ids, ["n3", "n4", "b"]);
     assert_eq!(again.base, change(&[("contrast", 0.0), ("tint", 0.0)]));
@@ -355,7 +372,10 @@ fn a_look_and_a_preset_kept_are_checked() {
     assert_eq!(wrong(&|k| k.name = "a\nb".into()), range("preset_name"));
     assert_eq!(wrong(&|k| k.amount = 100.5), range("amount"));
     assert_eq!(wrong(&|k| k.amount = f64::NAN), range("amount"));
-    assert_eq!(wrong(&|k| k.base = change(&[("exposure", 0.0)])), range("preset_base"));
+    assert_eq!(
+        wrong(&|k| k.base = change(&[("exposure", 0.0)])),
+        range("preset_base")
+    );
     assert_eq!(
         wrong(&|k| k.base = change(&[("exposure", 9.0), ("contrast", 0.0)])),
         range("preset_base")
@@ -364,7 +384,10 @@ fn a_look_and_a_preset_kept_are_checked() {
     let written = serde_json::to_value(&kept).unwrap();
     assert_eq!(written["preset"], "p1");
     assert_eq!(written["amount"], 40.0);
-    assert_eq!(written["base"], serde_json::json!({"exposure": 0.25, "contrast": 0.0}));
+    assert_eq!(
+        written["base"],
+        serde_json::json!({"exposure": 0.25, "contrast": 0.0})
+    );
     assert_eq!(
         serde_json::from_value::<AppliedPreset>(written).unwrap(),
         kept
@@ -398,7 +421,13 @@ fn the_presets_of_the_studio_are_24_looks_in_six_groups_of_four() {
         // Each is a look of its own.
         assert_eq!(all.iter().filter(|p| p.look == preset.look).count(), 1);
         // At 0 each changes nothing, and at 100 sets its own.
-        let (made, kept) = applied(&adjusted(), None, (&preset.id(), preset.name, &preset.look), 0.0, "new");
+        let (made, kept) = applied(
+            &adjusted(),
+            None,
+            (&preset.id(), preset.name, &preset.look),
+            0.0,
+            "new",
+        );
         assert_eq!(made, adjusted());
         assert!(is_live(&made, &kept));
     }
@@ -407,9 +436,18 @@ fn the_presets_of_the_studio_are_24_looks_in_six_groups_of_four() {
     // The groups are written as a client reads them.
     let names: Vec<String> = Category::ALL
         .iter()
-        .map(|c| serde_json::to_value(c).unwrap().as_str().unwrap().to_owned())
+        .map(|c| {
+            serde_json::to_value(c)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
         .collect();
-    assert_eq!(names, ["portrait", "landscape", "film", "japanese", "bw", "vintage"]);
+    assert_eq!(
+        names,
+        ["portrait", "landscape", "film", "japanese", "bw", "vintage"]
+    );
 }
 
 #[test]
@@ -435,8 +473,5 @@ fn a_look_s_nodes_are_renamed_in_their_links_too() {
         grade: Some(serial(vec![curved.clone()])),
     };
     let renamed = with_curve.with_node_ids(&["n2".to_owned()]);
-    assert_eq!(
-        renamed.grade.unwrap().nodes[0].kind,
-        curved.kind
-    );
+    assert_eq!(renamed.grade.unwrap().nodes[0].kind, curved.kind);
 }

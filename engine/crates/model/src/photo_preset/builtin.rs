@@ -577,11 +577,7 @@ pub fn all() -> Vec<BuiltIn> {
             Bw,
             "Selenium",
             toned(
-                &[
-                    ("contrast", 20.0),
-                    ("blacks", -5.0),
-                    ("saturation", -100.0),
-                ],
+                &[("contrast", 20.0), ("blacks", -5.0), ("saturation", -100.0)],
                 &Tone {
                     shadow: Some([0.08, 0.0, 0.22]),
                     highlight: Some([0.05, 0.04, 0.0]),

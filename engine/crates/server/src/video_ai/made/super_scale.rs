@@ -32,7 +32,9 @@
 //!   record before, once the new one is committed ([`committed`]), and a file that the job put in
 //!   place and whose record the project was not given ([`dropped`]), each left where an undo or
 //!   a redo may name it again ([`let_go`]); and whatever is left then, and each `.part`, as the
-//!   project is opened by the next engine, whose history is empty ([`sweep`]).
+//!   project is opened by the next engine, whose history is empty ([`sweep`]), but for a whole
+//!   file that `project.json` or `project.journal` still says: the record of it may have been
+//!   taken away only as the project was opened, and may name it again ([`written`]).
 //! - **Reading** (`play::sources`): where Super Scale is in force, current and its file there,
 //!   the readers read the scaled file in place of the media's ([`reading`]); where it is in force
 //!   and not made, the media's, said to be a stand-in (`Read::scaled_pending`).
@@ -68,6 +70,7 @@ use columbina_model::resolve::{Content, Layer};
 use columbina_model::super_scale::{in_force, in_force_all, Scaled, SuperScale};
 use columbina_model::{ColorRange, Id, Media, Op, Project, Timeline, TrackKind};
 use columbina_pixels::Plane;
+use columbina_store::{JOURNAL_FILE, PROJECT_FILE};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
@@ -318,7 +321,8 @@ pub fn delete(project: &Path, media: &str, path: &Path) -> bool {
 /// Whether the file at `path`, as a project says it, is called `name`: whatever its folder (the
 /// project may have been moved, or be opened by another path to it), and whatever the case of
 /// its letters, which Windows and macOS do not tell apart. A record is taken only where it says
-/// the name of its file (`video_ai::check_transaction`).
+/// the name of its file (`video_ai::check_transaction`). One that was taken away as the project
+/// was opened is not there to be asked: [`written`] looks for what it said.
 pub(crate) fn called(path: &str, name: &str) -> bool {
     path.rsplit(['/', '\\'])
         .next()
@@ -385,15 +389,39 @@ pub(crate) fn dropped(parts: &VideoParts, params: &Value, result: &Value) {
     }
 }
 
+/// Whether `project.json` or `project.journal` of the project in the folder `folder`, as it is on
+/// the disk, says `name`, whatever the case of its letters, or is there and cannot be read. A
+/// record whose path leads to no file of `generated/` as the project is opened is taken away
+/// just then, as where the project is opened by another path than when the file was recorded, or
+/// where the file could not be looked at for a moment. But it is in these files until the
+/// project is written whole, and names its file again once its path leads there.
+fn written(folder: &Path, name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [PROJECT_FILE, JOURNAL_FILE]
+        .into_iter()
+        .any(|file| match std::fs::read(folder.join(file)) {
+            Ok(mut bytes) => {
+                bytes.make_ascii_lowercase();
+                memchr::memmem::find(&bytes, name.as_bytes()).is_some()
+            }
+            Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+        })
+}
+
 /// Whether the file at `path` is one that a job left in the `generated/` of the project in the
 /// folder `folder`, and that may be deleted: it is named as the job names its files
 /// ([`scaled_name`]), or as the `.part` of one; no media of `project` names it ([`named_in`]);
-/// and it is a file of that `generated/` ([`in_generated`], asked just before it is deleted).
+/// nor do the files of the project say it ([`written`], not asked of a `.part`, which is never
+/// recorded); and it is a file of that `generated/` ([`in_generated`], asked just before it is
+/// deleted).
 fn left_over(folder: &Path, project: &Project, path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| {
-            scaled_name(name.strip_suffix(PART).unwrap_or(name), None) && !named_in(project, name)
+            let part = name.strip_suffix(PART);
+            scaled_name(part.unwrap_or(name), None)
+                && !named_in(project, name)
+                && (part.is_some() || !written(folder, name))
         })
         && in_generated(folder, path)
 }
@@ -401,8 +429,9 @@ fn left_over(folder: &Path, project: &Project, path: &Path) -> bool {
 /// Delete what the jobs of engines that ended left in the `generated/` of the project in the
 /// folder `folder` ([`left_over`]): the `.part` of a job that the end of its engine cut short,
 /// and the files that nothing names any more. Called as the project is opened, with `project`
-/// as it was opened and its journal replayed, and before any video job can start. Nothing can
-/// name one of them again: the history of a project is not kept from one engine to the next, and
+/// as it was opened and its journal replayed, and before any video job can start. No undo or
+/// redo can name one of them again, as the history of a project is not kept from one engine to
+/// the next; nor can a record that was taken away as the project was opened ([`written`]); and
 /// no other engine has the project open, as this one holds its lock. A project of no media tells
 /// nothing of them, and none is deleted: so is one opened whose file is missing.
 pub(crate) fn sweep(folder: &Path, project: &Project) {

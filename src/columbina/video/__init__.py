@@ -1831,6 +1831,7 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                         editor.engine,
                         readable,
                         lambda path: videos.checked(run, tool, path, "read"),
+                        lambda path: videos.checked(run, tool, path, "write"),
                     )
                     try:
                         return receipt(await _graded(args, grader))

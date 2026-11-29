@@ -57,7 +57,9 @@ const EVERY: Duration = Duration::from_millis(16);
 /// A size that is not a number from 1 to 5000 (`options`).
 pub fn make(spec: &ToolSpec, _context: &mut ToolContext<'_>) -> Result<Box<dyn Tool>, ToolRefusal> {
     let size = size_of(&spec.options, SIZE)?;
-    Ok(Box::new(Remover::new(size, spec.name.clone())))
+    let mut tool = Remover::new(size, spec.name.clone());
+    tool.chosen.clone_from(&spec.layer);
+    Ok(Box::new(tool))
 }
 
 /// The size of the brush that `options` give, else `current`.
@@ -101,6 +103,7 @@ fn picture_of(context: &ToolContext<'_>) -> (u32, u32) {
 struct Remover {
     size: f64,
     name: Option<String>,
+    chosen: Option<String>,
     at: Option<[f64; 2]>,
     stroke: Option<Stroke>,
 }
@@ -121,6 +124,7 @@ impl Remover {
         Remover {
             size,
             name,
+            chosen: None,
             at: None,
             stroke: None,
         }
@@ -251,12 +255,16 @@ impl Tool for Remover {
         event: &ToolEvent,
     ) -> Result<Changed, ToolRefusal> {
         let picture = picture_of(context);
+        let mapped = ToolEvent {
+            at_target: super::heal::at_retouch(context, self.chosen.as_deref(), event),
+            ..*event
+        };
         self.event(
             context.store,
             context.look,
             picture,
             context.device_per_picture,
-            event,
+            &mapped,
         )
     }
 

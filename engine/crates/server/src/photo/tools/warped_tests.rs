@@ -27,9 +27,72 @@ fn pointer(kind: PointerKind, at: [f64; 2], alt: bool) -> Pointer {
 }
 
 fn send(fixture: &mut Fixture, tool: &mut dyn Tool, pointer: &Pointer) -> Changed {
+    send_to(fixture, tool, pointer, Some("y1"))
+}
+
+fn send_to(
+    fixture: &mut Fixture,
+    tool: &mut dyn Tool,
+    pointer: &Pointer,
+    target: Option<&str>,
+) -> Changed {
     let mut context = fixture.context();
-    let event = input::event_of(pointer, &mut context, Some("y1"));
+    let event = input::event_of(pointer, &mut context, target);
     tool.pointer(&mut context, &event).unwrap()
+}
+
+fn remove_mask(fixture: &mut Fixture, chosen: Option<&str>, from: [f64; 2]) -> Hash {
+    let spec = ToolSpec {
+        kind: "remove".into(),
+        layer: chosen.map(str::to_owned),
+        paint: Paint::Pixels,
+        name: None,
+        options: json!({"size": 2}),
+    };
+    let mut tool = super::make(&spec, &mut fixture.context()).unwrap();
+    let to = [from[0], from[1] + 8.0];
+    for (kind, at) in [(PointerKind::Down, from), (PointerKind::Move, to)] {
+        send_to(fixture, tool.as_mut(), &pointer(kind, at, false), chosen);
+    }
+    let Changed::Job { params, .. } = send_to(
+        fixture,
+        tool.as_mut(),
+        &pointer(PointerKind::Up, to, false),
+        chosen,
+    ) else {
+        panic!("the remove job");
+    };
+    Hash(params["mask"].as_str().unwrap().into())
+}
+
+#[test]
+fn the_first_remove_stroke_and_a_chosen_retouch_both_follow_liquify_to_the_job_mask() {
+    for (existing, chosen) in [(false, None), (true, None), (true, Some("y1"))] {
+        let Some(mut fixture) = Fixture::new(SIZE, &Frame::default(), |_, _| [128; 3]) else {
+            return;
+        };
+        scene(&mut fixture, true);
+        Arc::make_mut(&mut fixture.project).photos[0]
+            .current_mut()
+            .unwrap()
+            .layers
+            .retain(|layer| {
+                !matches!(layer.content, LayerContent::Reshape(_)) && (existing || layer.id != "y1")
+            });
+        let actual = remove_mask(&mut fixture, chosen, [100.5, 120.5]);
+        Arc::make_mut(&mut fixture.project).photos[0]
+            .current_mut()
+            .unwrap()
+            .layers
+            .retain(|layer| !matches!(layer.content, LayerContent::Liquify { .. }));
+        let expected = remove_mask(&mut fixture, chosen, [107.5, 115.5]);
+        assert_eq!(
+            samples_of(&fixture.store, &actual, true),
+            samples_of(&fixture.store, &expected, true),
+            "existing={existing}, chosen={chosen:?}"
+        );
+        assert!(!fixture.store.staging());
+    }
 }
 
 /// The ordinary finish callback, using the same store and source picture as the pointer.

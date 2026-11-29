@@ -10,6 +10,7 @@
 //! |---|---|---|
 //! | `lanczos_keeps_a_flat_picture_flat_and_makes_its_rows_band_by_band_as_whole` | `1e-5` | sums of floats of six taps |
 //! | `the_estimate_of_the_time_left_waits_for_eight_pictures` | `1e-9` | durations of whole milliseconds |
+//! | `the_plainest_film_takes_the_least_that_is_asked_for_and_far_less_than_hq_aims_at` | at least `least_bytes`, and under 10 times it | some 1.34 times it: by the syntax of `ProRes` 422, a black frame of 1280 × 720 takes about 9614 bytes |
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -792,6 +793,45 @@ fn as_a_project_is_opened_what_jobs_left_and_no_media_names_is_deleted_and_nothi
     sweep(dir.path(), &project);
     assert_eq!(names_in(&generated), kept);
     assert!(beside.is_file());
+}
+
+#[test]
+fn a_whole_file_stays_as_a_project_is_opened_while_its_files_say_it_or_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let generated = dir.path().join(FOLDER);
+    std::fs::create_dir(&generated).unwrap();
+    let whole = "Talk-ss2-0123456789ab.mov";
+    // What stays of the file, and of a `.part` of it, as a project is opened whose media name
+    // neither: a record of the file may have been taken away just then.
+    let left = || {
+        for name in [whole, "Talk-ss2-0123456789ab.mov.part"] {
+            std::fs::write(generated.join(name), b"a file").unwrap();
+        }
+        sweep(dir.path(), &Project::sample());
+        names_in(&generated)
+    };
+    let gone = [] as [String; 0];
+    let [project, journal] = [PROJECT_FILE, JOURNAL_FILE].map(|name| dir.path().join(name));
+    // Neither is there; then both are, and say a file of other media.
+    assert_eq!(left(), gone);
+    let other = br#"{"path":"E:\\film\\generated\\m7-ss2-0123456789ab.mov"}"#;
+    std::fs::write(&project, other).unwrap();
+    std::fs::write(&journal, other).unwrap();
+    assert_eq!(left(), gone);
+    // `project.json` says it, by the path that it was recorded by, and in other letters.
+    let said = br#"{"path":"E:\\film\\generated\\TALK-SS2-0123456789AB.MOV"}"#;
+    std::fs::write(&project, said).unwrap();
+    assert_eq!(left(), [whole]);
+    // Written whole since, it does not; then `project.journal`, which is not all text, does.
+    std::fs::write(&project, other).unwrap();
+    assert_eq!(left(), gone);
+    let recorded = b"\xff{\"path\":\"/mnt/film/generated/Talk-ss2-0123456789ab.mov\"}";
+    std::fs::write(&journal, recorded).unwrap();
+    assert_eq!(left(), [whole]);
+    // What cannot be read, as a folder in its place, may say it.
+    std::fs::remove_file(&journal).unwrap();
+    std::fs::create_dir(&journal).unwrap();
+    assert_eq!(left(), [whole]);
 }
 
 #[test]

@@ -512,10 +512,8 @@ pub(crate) fn live_of(made: &Made, project: &Arc<Project>) -> HashSet<Key> {
     live
 }
 
-/// The bands of the timeline of `made`, of the clips that the mode wants, as `index` has their
-/// entries; and in Smart mode of the frames of `slow`, the runs of frames that the monitor drew
-/// late ([`span::Slow::runs`]). The session asks for [`bands_asked`] with the frames of its jobs;
-/// the tests ask for these.
+/// The bands of [`bands_asked`] with no frames of jobs. The session asks for [`bands_asked`]
+/// with the frames of its jobs; the tests ask for these.
 #[cfg(test)]
 #[must_use]
 pub(crate) fn bands_of(
@@ -528,8 +526,10 @@ pub(crate) fn bands_of(
     bands_asked(made, marks, heavy, index, slow, &[])
 }
 
-/// The bands of [`bands_of`], and in the band of spans, where the mode is not off, the frames of
-/// `asked`, those that jobs asked to cache as spans ([`span::Asked::runs`]).
+/// The bands of the timeline of `made`, of the clips that the mode wants, as `index` has their
+/// entries; in Smart mode of the frames of `slow`, the runs of frames that the monitor drew
+/// late ([`span::Slow::runs`]); and in the band of spans, where the mode is not off, the frames
+/// of `asked`, those that jobs asked to cache as spans ([`span::Asked::runs`]).
 #[must_use]
 pub(crate) fn bands_asked(
     made: &Made,

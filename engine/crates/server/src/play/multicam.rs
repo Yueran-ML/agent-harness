@@ -25,7 +25,7 @@
 //!   late, it steps down ([`Pace`]): drawn every second frame and read so, then at half its size,
 //!   then every third frame; and back up once it has kept up for [`CALM`] draws.
 //!
-//! The bounds of the tests below are guesses until they are run: [`QUICK`] (how long a grid that
+//! The bounds of the tests below are guesses until they are run: `QUICK` (how long a grid that
 //! waits for nothing takes to be laid out with no card).
 
 use std::collections::BTreeMap;

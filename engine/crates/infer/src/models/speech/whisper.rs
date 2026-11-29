@@ -6,7 +6,7 @@
 //!
 //! The encoder takes `input_features` [1, 128, 3000] and gives `last_hidden_state` [1, 1500, 1280].
 //! The decoder, one merged graph run by a [`Step`], takes `input_ids` [1, n], the encoding
-//! `encoder_hidden_states` [1, 1500, 1280] and `use_cache_branch` [1] (false at a first step,
+//! `encoder_hidden_states` [1, 1500, 1280] and `use_cache_branch` \[1\] (false at a first step,
 //! which fills the cache of the cross attention, true after), and gives `logits` [1, n, 51866]
 //! and the cross attentions of its four layers, `cross_attentions.{0..3}` [1, 20, n, 1500], found
 //! by their sizes.

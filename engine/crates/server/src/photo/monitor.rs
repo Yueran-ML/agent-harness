@@ -336,22 +336,23 @@ impl Monitor {
         lock(&self.0.told).written()
     }
 
-    /// Show photo `photo` of `project` (none: no photo, the timeline again), and give what it
-    /// shows then, once it is drawn. The server asks through [`Self::show_as`]; the tests here.
+    /// As [`Self::show_as`], the photo shown as it is. The server asks through
+    /// [`Self::show_as`]; the tests here.
     ///
     /// # Errors
-    /// The photo is not there (`-32602`), its picture cannot be read (`-32002`) or drawn
-    /// (`-32004`): nothing is shown then; or the monitor has stopped.
+    /// As [`Self::show_as`].
     #[cfg(test)]
     pub async fn show(&self, photo: Option<String>, project: Arc<Project>) -> Result<Value, Fault> {
         self.show_as(photo, project, Shows::default()).await
     }
 
-    /// As [`Monitor::show`], the photo shown as `shows` asks: uncropped, or compared.
+    /// Show photo `photo` of `project` (none: no photo, the timeline again) as `shows` asks,
+    /// uncropped or compared, and give what it shows then, once it is drawn.
     ///
     /// # Errors
-    /// As [`Monitor::show`]; or the photo has no version that it is to be compared with
-    /// (`-32602`, `version`).
+    /// The photo is not there (`-32602`), its picture cannot be read (`-32002`) or drawn
+    /// (`-32004`): nothing is shown then; or the monitor has stopped; or the photo has no
+    /// version that it is to be compared with (`-32602`, `version`).
     pub async fn show_as(
         &self,
         photo: Option<String>,

@@ -24,11 +24,12 @@
 //!   Color Output lie over (and in Smart mode the runs of frames drawn late while playing, which
 //!   the monitor tells, [`Side::late_span`], and the renderer in the background makes): when
 //!   playback stops, the frame shown, drawn exactly and of originals alone, as the timeline shows it,
-//!   gives back its canvas, which the writer of the cache writes as an entry of [`Kind::Span`],
-//!   always lossless, since a canvas is put back only to the bit. Not of a frame that shows a
-//!   clip cut from another timeline: the compositor of the monitor draws such a picture without
-//!   waiting for its pipelines, and does not tell whether it drew its inside with stand-ins. The
-//!   renderer in the background writes the rest (`crate::cache_render::span`).
+//!   gives back its canvas, which the writer of the cache writes as an entry of
+//!   [`columbina_cache::Kind::Span`], always lossless, since a canvas is put back only to the
+//!   bit. Not of a frame that shows a clip cut from another timeline: the compositor of the
+//!   monitor draws such a picture without waiting for its pipelines, and does not tell whether
+//!   it drew its inside with stand-ins. The renderer in the background writes the rest
+//!   (`crate::cache_render::span`).
 
 use std::sync::{mpsc, Arc, Mutex};
 

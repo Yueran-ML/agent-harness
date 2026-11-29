@@ -42,7 +42,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from columbina.agent import AGENTS, CONTEXT_PREFIX, Agent, ContextSource
 from columbina.fs import FS, Access, locate
-from columbina.kernel import Context, ServiceKey
+from columbina.kernel import Context, Registry, ServiceKey
 from columbina.project import root_of
 from columbina.session import EventData, Projection, Session, SessionEvent, UserMessageEvent
 from columbina.skills import files
@@ -228,10 +228,11 @@ class _Known:
 class Skills:
     """The skills that there are for a session, looked for anew whenever somebody asks."""
 
-    __slots__ = ("_config", "_known")
+    __slots__ = ("_config", "_known", "packaged")
 
     def __init__(self, config: Config) -> None:
         self._config = config
+        self.packaged: Registry[Path] = Registry("packaged skill root")
         self._known: weakref.WeakKeyDictionary[Session, _Known] = weakref.WeakKeyDictionary()
 
     def _look(self, cwd: Path, last: dict[Root, Scan]) -> tuple[dict[Root, Scan], dict[Root, str]]:
@@ -245,7 +246,9 @@ class Skills:
         project = root_of(locate(cwd, ".").path)
         scans: dict[Root, Scan] = {}
         failed: dict[Root, str] = {}
-        for root in files.roots(project, config.home, config.user, config.extra):
+        for root in files.roots(
+            project, config.home, config.user, config.extra, tuple(self.packaged.values())
+        ):
             try:
                 scans[root] = files.scan(root)
             except Exception as error:

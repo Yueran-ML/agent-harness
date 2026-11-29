@@ -41,7 +41,7 @@ for its parent, and whatever happens it is closed in the end.
 
 import asyncio
 import logging
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Protocol
@@ -66,6 +66,7 @@ from columbina.text import whole
 from columbina.tools import TOOLS, Tools
 
 __all__ = [
+    "NOT_HANDED_ON",
     "STOP_SECONDS",
     "SUBAGENTS",
     "TOOL",
@@ -80,6 +81,8 @@ __all__ = [
     "Subagents",
     "Task",
     "apply",
+    "derived_spec",
+    "how_it_ended",
     "inject",
     "name",
 ]
@@ -91,6 +94,9 @@ logger = logging.getLogger(__name__)
 
 TOOL = "subagent"
 """The name of the tool that hands a task to a subagent. No subagent has it."""
+
+NOT_HANDED_ON: frozenset[str] = frozenset({TOOL, "workflow"})
+"""Tools for delegating work that ordinary children do not inherit."""
 
 PURPOSE = "subagent"
 """What the cost of a subagent is written down as in the log of its parent."""
@@ -284,7 +290,7 @@ class SubagentFailed(Exception):  # noqa: N818 - named after what happened
         self.partial = partial
 
 
-def _how(outcome: Outcome) -> str:
+def how_it_ended(outcome: Outcome) -> str:
     """Say how a turn ended that did not come to its end, in words for a model."""
     reason, detail = outcome.reason, outcome.detail
     if reason is None:
@@ -315,7 +321,7 @@ def handed_back(outcome: Outcome) -> str:
             code="SUBAGENT_FAILED",
             reason="completed",
         )
-    message = f"The subagent did not finish its task: {_how(outcome)}."
+    message = f"The subagent did not finish its task: {how_it_ended(outcome)}."
     if outcome.changed:
         # What it changed is there, finished or not, and whoever goes on from it starts there.
         message += f"\nIts tools changed these files: {', '.join(outcome.changed)}."
@@ -329,6 +335,42 @@ def handed_back(outcome: Outcome) -> str:
     )
 
 
+def derived_spec(
+    parent: AgentSpec,
+    kind: SubagentType | None,
+    *,
+    every: Collection[str],
+    steps: int,
+    left_out: Collection[str],
+    on_project_model: Callable[[SubagentType], None],
+) -> AgentSpec:
+    """Narrow a parent's tools and steps, applying the chosen kind's prompt and model."""
+    tools = frozenset(every) if parent.tools is None else parent.tools
+    model, prompt = parent.model, parent.system_prompt
+    if kind is not None:
+        if kind.tools is not None:
+            tools &= frozenset(kind.tools)
+        if kind.max_steps is not None:
+            steps = min(steps, kind.max_steps)
+        if kind.prompt is not None:
+            prompt = kind.prompt
+        if kind.model is not None:
+            if not kind.root.own:
+                on_project_model(kind)
+            elif kind.model != model.model:
+                model = model.model_copy(update={"model": kind.model, "context_window": None})
+    return AgentSpec(
+        cwd=parent.cwd,
+        model=model,
+        system_prompt=prompt,
+        loop=parent.loop,
+        tools=tools - frozenset(left_out),
+        max_steps=steps,
+        tool_schemas=parent.tool_schemas,
+        strangers=parent.strangers,
+    )
+
+
 class Subagents:
     """Hands tasks to subagents, through the provider that the config names.
 
@@ -336,10 +378,11 @@ class Subagents:
         providers: The providers, by name.
     """
 
-    __slots__ = ("_config", "_places", "_said", "_tools", "providers")
+    __slots__ = ("_config", "_places", "_said", "_tools", "framers", "providers")
 
     def __init__(self, config: Config, tools: Tools) -> None:
         self.providers: Registry[Provider] = Registry("provider of subagents")
+        self.framers: Registry[Callable[[Agent], bool]] = Registry("subagent framer")
         self._config = config
         self._tools = tools
         self._places = asyncio.Semaphore(config.max_running)
@@ -393,33 +436,13 @@ class Subagents:
 
     def _spec(self, parent: Agent, kind: SubagentType | None) -> AgentSpec:
         """Return what a subagent of ``parent`` is made from."""
-        config = self._config
-        spec = parent.spec
-        # No subagent has a tool that its parent has not, and none hands a task on.
-        tools = frozenset(self._tools.registry) if spec.tools is None else spec.tools
-        steps = config.max_steps
-        model = spec.model
-        prompt = spec.system_prompt
-        if kind is not None:
-            if kind.tools is not None:
-                tools &= frozenset(kind.tools)
-            if kind.max_steps is not None:
-                steps = min(steps, kind.max_steps)
-            if kind.prompt is not None:
-                prompt = kind.prompt
-            if kind.model is not None:
-                if not kind.root.own:
-                    self._say_of_the_model(kind)
-                elif kind.model != model.model:
-                    # What is known of the size of a window is known of the parent's model.
-                    model = model.model_copy(update={"model": kind.model, "context_window": None})
-        return AgentSpec(
-            cwd=spec.cwd,
-            model=model,
-            system_prompt=prompt,
-            loop=spec.loop,
-            tools=tools - {TOOL},
-            max_steps=steps,
+        return derived_spec(
+            parent.spec,
+            kind,
+            every=self._tools.visible(),
+            steps=self._config.max_steps,
+            left_out=NOT_HANDED_ON,
+            on_project_model=self._say_of_the_model,
         )
 
     def _say_of_the_model(self, kind: SubagentType) -> None:

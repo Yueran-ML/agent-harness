@@ -23,6 +23,8 @@ and ``allow``. How a rule is written is told in :mod:`.rules`.
    unless the session has full access, or the sandbox holds the command
    fully. Every other call goes ahead, and what it may do to files is up to
    the seam of the file system.
+   A tool that asks first, such as the one that starts a workflow, is asked
+   about too, unless a consent says yes.
 
 A command is held fully where the sandbox runs it in something that lets it
 do no more than the mode of the session allows, and send nothing away. A
@@ -59,14 +61,15 @@ runs no tool: rules that are not known cannot be kept.
 import asyncio
 import logging
 import weakref
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
 from pydantic import BaseModel
 
-from columbina import plain_yaml
+from columbina import plain_yaml, worktrees
+from columbina.agent import AGENTS
 from columbina.approval import APPROVAL, Approval, ApprovalRequest, Policy
 from columbina.fs import FS, Access, Fs, Refuse, bound, locate
 from columbina.kernel import Context, Registry, ServiceKey
@@ -80,6 +83,9 @@ from columbina.permissions.rules import (
     place_of,
 )
 from columbina.plain_yaml import PlainYamlError
+from columbina.plan import planning
+from columbina.project import root_of
+from columbina.project_policy import ORIGINS, ProjectOrigins
 from columbina.sandbox import SANDBOX, Mode, Sandbox, Strength
 from columbina.session import SESSION_EVENT, SESSIONS, Committed, Session, TurnStartEvent
 from columbina.tools import TOOLS, Deny, Effect, Invocation, ToolFailure, Tools
@@ -89,8 +95,10 @@ __all__ = [
     "PRESETS",
     "PROJECT_FILE",
     "Config",
+    "Consent",
     "Decided",
     "Permissions",
+    "PolicyLease",
     "Preset",
     "Rule",
     "RuleSet",
@@ -157,6 +165,21 @@ class RuleSet:
 
     def __add__(self, other: "RuleSet") -> "RuleSet":
         return RuleSet(self.deny + other.deny, self.ask + other.ask, self.allow + other.allow)
+
+
+Consent = Callable[[Invocation], bool]
+"""A yes supplied by a chosen mode, consulted only for tools that ask first."""
+
+
+@dataclass(frozen=True, slots=True)
+class PolicyLease:
+    """A parent's immutable authority, usable after its session has closed."""
+
+    parent_session_id: str
+    origins: ProjectOrigins
+    sandbox: Mode
+    plan: bool
+    rules: RuleSet
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,6 +286,7 @@ def decide(
     splitter: Splitter | None,
     granted: bool = False,
     held: Strength = "none",
+    asks_first: str | None = None,
 ) -> Decided:
     """Say what is done with a call.
 
@@ -286,12 +310,13 @@ def decide(
         held: How well the sandbox holds what the tool runs. It is ``none``
             for a tool whose commands the sandbox does not run. A command
             that is held fully needs no yes, unless a rule asks for one.
+        asks_first: The reason to ask for a non-command tool without other authority.
     """
     if effect != "run":
         for rule in rules.deny:
             if covers_file(rule, tool, effect, place):
                 return Decided("deny", rule, _said_by("deny", rule))
-        if granted:
+        if granted and asks_first is None:
             return Decided("allow", None, _GRANTED)
         later: tuple[tuple[Verdict, tuple[Rule, ...]], ...] = (
             ("ask", rules.ask),
@@ -301,6 +326,10 @@ def decide(
             for rule in kind:
                 if covers_file(rule, tool, effect, place):
                     return Decided(verdict, rule, _said_by(verdict, rule))
+        if granted:
+            return Decided("allow", None, _GRANTED)
+        if asks_first is not None:
+            return Decided("ask", None, asks_first)
         return Decided("allow", None, "No rule speaks about this call.")
     command = target or ""
     apart = None if splitter is None else splitter(command)
@@ -433,6 +462,8 @@ class Permissions:
 
     __slots__ = (
         "_approval",
+        "_ctx",
+        "_cwd",
         "_fs",
         "_grants",
         "_preset",
@@ -440,6 +471,7 @@ class Permissions:
         "_rules",
         "_sandbox",
         "_tools",
+        "consents",
         "sandboxed",
         "splitters",
     )
@@ -452,9 +484,13 @@ class Permissions:
         sandbox: Sandbox,
         approval: Approval,
         tools: Tools,
+        ctx: Context | None = None,
     ) -> None:
         self.splitters: Registry[Splitter] = Registry("splitter of commands")
         self.sandboxed: Registry[bool] = Registry("tool that the sandbox runs")
+        self.consents: Registry[Consent] = Registry("consent for a tool that asks first")
+        self._ctx = ctx
+        self._cwd: weakref.WeakKeyDictionary[Session, Path] = weakref.WeakKeyDictionary()
         self._rules = rules
         self._preset: Preset = preset
         self._fs = fs
@@ -484,6 +520,7 @@ class Permissions:
             The rules that count for the session, or ``None`` if the file of
             the project cannot be read.
         """
+        self._cwd[session] = cwd
         if session not in self._ready:
             project = await asyncio.to_thread(_project_rules, cwd)
             if isinstance(project, RuleSet):
@@ -492,6 +529,81 @@ class Permissions:
                 logger.error("%s", project.why)
                 self._ready[session] = project
         return self.rules(session)
+
+    async def share(self, child: Session, cwd: Path) -> RuleSet | None:
+        """Install freshly read rules from this policy directory on a child session."""
+        project = await asyncio.to_thread(_project_rules, cwd)
+        self._cwd[child] = cwd
+        self._ready[child] = self._rules + project if isinstance(project, RuleSet) else project
+        if isinstance(project, _Unreadable):
+            logger.error("%s", project.why)
+        return self.rules(child)
+
+    async def lease(self, parent: Session) -> PolicyLease:
+        """Capture current rules and built-in restrictions before the parent is put away.
+
+        Unknown restrictions cannot be copied into this data-only contract. A plugin
+        providing one needs a lease adapter before an extra root can be granted.
+        """
+        known = ((self, Permissions.restricts), (self._sandbox, Sandbox.restricts))
+        for restriction in self._fs.restrictions.values():
+            if not any(
+                getattr(restriction, "__self__", None) is owner
+                and getattr(restriction, "__func__", None) is method
+                for owner, method in known
+            ):
+                raise ToolFailure(
+                    "A file restriction has no policy lease adapter.", code="POLICY_UNAVAILABLE"
+                )
+        origins = ORIGINS.get(parent)
+        cwd = self._cwd.get(parent)
+        agents = None if self._ctx is None else self._ctx.get(AGENTS)
+        if agents is not None:
+            for agent in agents.live.values():
+                if agent.session is parent:
+                    cwd = agent.cwd
+                    break
+        if origins is not None:
+            cwd = origins.parent_cwd
+        if cwd is None:
+            raise ToolFailure(
+                "The parent's working directory is not known.", code="POLICY_UNAVAILABLE"
+            )
+        cwd = locate(cwd, ".").path
+        rules = await self.share(parent, cwd)
+        if rules is None:
+            refusal = self._unknown(parent)
+            raise ToolFailure(refusal.reason, code=refusal.code)
+        if origins is None:
+            top = await asyncio.to_thread(root_of, cwd)
+            common = await asyncio.to_thread(worktrees.common_top, cwd)
+            origins = ProjectOrigins(cwd, top, common, cwd)
+        mode, _ = self.in_force(parent)
+        return PolicyLease(parent.id, origins, mode, planning(parent), rules)
+
+    @staticmethod
+    def judge_lease(lease: PolicyLease, access: Access) -> str | None:
+        """Judge an extra-root read as an unnamed access in the parent's directory.
+
+        Never asks a live session or follows Fs grants. Writes have no authority
+        through this seam, including while the parent is in plan mode.
+        """
+        if access.kind != "read":
+            return "A policy lease grants reads only."
+        if lease.sandbox not in ("read-only", "workspace-write", "danger-full-access"):
+            return "The captured sandbox mode is not known."
+        try:
+            current = locate(access.cwd, access.where.written)
+            where = locate(lease.origins.parent_cwd, str(current.path))
+        except ToolFailure as error:
+            return str(error)
+        place = place_of(where)
+        for rule in (*lease.rules.deny, *lease.rules.ask):
+            if covers_file(rule, access.tool, access.kind, place):
+                return f"The parent's rule {rule} prevents this unnamed read."
+        if not where.inside and lease.sandbox != "danger-full-access":
+            return "The file lies outside the parent's working directory."
+        return None
 
     def begin(self, session: Session) -> None:
         """Write the preset into the log of a session, as far as the log names none."""
@@ -540,6 +652,8 @@ class Permissions:
         known = self._tools.registry.get(tool)
         if known is None:
             return None
+        if known.asks_first is not None:
+            return f"any call of {tool}"
         if known.effect == "run":
             splitter = self.splitters.get(tool)
             if target is None and splitter is None:
@@ -561,6 +675,8 @@ class Permissions:
         """
         if self.standing(session, tool, target) is None:
             raise ValueError(f"a call of {tool} like this one has to be asked about every time")
+        if self._tools.registry[tool].asks_first is not None:
+            target = None
         self._grants.setdefault(session, set()).add((tool, target))
 
     def granted(self, session: Session) -> tuple[tuple[str, str | None], ...]:
@@ -641,9 +757,23 @@ class Permissions:
             place,
             mode=self._sandbox.mode(session),
             splitter=self.splitters.get(tool.name),
-            granted=(tool.name, invocation.target) in self._grants.get(session, ()),
+            granted=(tool.name, None if tool.asks_first is not None else invocation.target)
+            in self._grants.get(session, ()),
             held=self._sandbox.strength(session) if tool.name in self.sandboxed else "none",
+            asks_first=tool.asks_first,
         )
+        if (
+            tool.effect != "run"
+            and tool.asks_first is not None
+            and decided.verdict == "ask"
+            and decided.rule is None
+        ):
+            try:
+                if any(consent(invocation) for consent in self.consents.values()):
+                    return None
+            except Exception:
+                logger.exception("a consent for %s failed", tool.name)
+                return Deny("The consent could not be checked.", "CHECK_FAILED")
         if decided.verdict == "allow":
             if decided.held:
                 # Let through for what the sandbox says now. It looks again when it runs
@@ -731,6 +861,7 @@ def apply(ctx: Context, config: Config) -> None:
         ctx.use(SANDBOX),
         ctx.use(APPROVAL),
         ctx.use(TOOLS),
+        ctx,
     )
 
     def turn_begins(committed: Committed) -> None:

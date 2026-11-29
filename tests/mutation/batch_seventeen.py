@@ -554,6 +554,18 @@ _CONTEXT_COMPACT = (
 
 _PRICES_STATS_VERDICTS = (
     mutant(
+        "an already priced aside is charged again",
+        PRICES,
+        "    if isinstance(data, AsideEvent) and data.purpose in kept.priced_elsewhere:\n",
+        "    if False:\n",
+    ),
+    mutant(
+        "workflow child spending is charged in addition to the parent",
+        STATS,
+        '    if not any(event.type == "workflow/agent" for event in events):\n',
+        "    if True:\n",
+    ),
+    mutant(
         "what is found kept costs nothing unless the price says",
         PRICES,
         "        read = price.input if price.cache_read is None else price.cache_read\n",
@@ -779,6 +791,12 @@ _PICTURES = (
 
 _LSP = (
     mutant(
+        "withheld sessions still ask a language server",
+        LSP,
+        "        if servers.withholds(run.session):\n",
+        "        if False:\n",
+    ),
+    mutant(
         "errors are not told first",
         LSP,
         "key=lambda one: (order.get(one.severity, 4), one.line, one.column))",
@@ -817,8 +835,8 @@ _LSP = (
     mutant(
         "the config cannot keep changes untold",
         LSP,
-        "            not config.after_a_change\n            or not isinstance(verdict, Accept)\n",
-        "            not isinstance(verdict, Accept)\n",
+        "            not config.after_a_change\n            or servers.withholds(invocation.run.session)\n",
+        "            servers.withholds(invocation.run.session)\n",
     ),
     mutant(
         "a change that is right is told with nothing in it",

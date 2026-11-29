@@ -621,8 +621,8 @@ _LOOP = (
     mutant(
         "an agent is told about the tools that its spec leaves out",
         LOOP,
-        "        schemas = self._tools.schemas(self.spec.tools)\n",
-        "        schemas = self._tools.schemas()\n",
+        '        schemas = self._tools.schemas(self.spec.tools, self.spec.tool_schemas)\n',
+        '        schemas = self._tools.schemas()\n',
     ),
     mutant(
         "an agent can call a tool that its spec leaves out",
@@ -1739,6 +1739,18 @@ _CUT_OFF = (
 
 _TOOLS = (
     mutant(
+        "a tool loses its prepared target before the checks",
+        PIPELINE,
+        "                invocation = replace(invocation, run=aimed, target=target)\n",
+        "                invocation = replace(invocation, run=aimed)\n",
+    ),
+    mutant(
+        "a tool ignores the schema supplied by an agent",
+        PIPELINE,
+        "            if own is not None and name in own\n",
+        "            if False\n",
+    ),
+    mutant(
         "the guards are not asked",
         PIPELINE,
         "        elif await self._passes_the_guards(invocation):\n            self._authorized = True\n",
@@ -1759,8 +1771,8 @@ _TOOLS = (
     mutant(
         "arguments that were changed after the checks are run all the same",
         PIPELINE,
-        "            if invocation.args.model_dump() != self._written:",
-        "            if False:",
+        '            if invocation.args.model_dump() != self._written:\n                raise _NotRunError(',
+        '            if False:\n                raise _NotRunError(',
     ),
     mutant(
         "a tool that left while a listener held the call runs",
@@ -1771,8 +1783,8 @@ _TOOLS = (
     mutant(
         "a tool is not told what the checks were told",
         PIPELINE,
-        "        aimed = ToolRun(run.call_id, run.cwd, run.session, target)",
-        "        aimed = ToolRun(run.call_id, run.cwd, run.session)",
+        '\n        aimed = ToolRun(run.call_id, run.cwd, run.session, target)',
+        '\n        aimed = ToolRun(run.call_id, run.cwd, run.session)',
     ),
     mutant(
         "a call is checked although its tool has left",
@@ -1789,14 +1801,14 @@ _TOOLS = (
     mutant(
         "a caller is told about the tools that it may not use",
         PIPELINE,
-        "        return [name for name in self.registry if only is None or name in only]\n",
-        "        return list(self.registry)\n",
+        '            if (not tool.hidden if only is None else name in only)\n',
+        '            if True\n',
     ),
     mutant(
         "a tool that a caller may not use is carried out for it",
         PIPELINE,
-        "        tool = self.registry.get(call.name) if only is None or call.name in only else None\n",
-        "        tool = self.registry.get(call.name)\n",
+        '        tool = self.registry.get(call.name) if call.name in self._names(only) else None\n',
+        '        tool = self.registry.get(call.name)\n',
     ),
     mutant(
         "a model is told nothing of the schema that a tool brings",
@@ -6727,6 +6739,24 @@ _APPROVAL = (
 
 _PERMISSIONS = (
     mutant(
+        "a session grant overrides the explicit ask of an asks-first tool",
+        PERMISSIONS,
+        "        if granted and asks_first is None:\n",
+        "        if granted:\n",
+    ),
+    mutant(
+        "a policy lease overlooks parent ask rules for unnamed reads",
+        PERMISSIONS,
+        "        for rule in (*lease.rules.deny, *lease.rules.ask):\n",
+        "        for rule in lease.rules.deny:\n",
+    ),
+    mutant(
+        "unknown file restrictions are silently omitted from a lease",
+        PERMISSIONS,
+        "        for restriction in self._fs.restrictions.values():\n",
+        "        for restriction in ():\n",
+    ),
+    mutant(
         "a command that the sandbox holds fully is asked about all the same",
         PERMISSIONS,
         '    if held == "full":\n        return Decided("allow", None, _HELD, held=True)\n',
@@ -10727,8 +10757,8 @@ _GRANTS = (
     mutant(
         "what was allowed for the rest of a session does not count for a file",
         PERMISSIONS,
-        '        if granted:\n            return Decided("allow", None, _GRANTED)\n',
-        '        if granted and not tool:\n            return Decided("allow", None, _GRANTED)\n',
+        '        if granted and asks_first is None:\n            return Decided("allow", None, _GRANTED)\n',
+        '        if granted and asks_first is None and not tool:\n            return Decided("allow", None, _GRANTED)\n',
     ),
     mutant(
         "what was allowed for the rest of a session does not count for a command",
@@ -10781,16 +10811,14 @@ _GRANTS = (
     mutant(
         "what was allowed for the session counts for the tool, whatever it acts on",
         PERMISSIONS,
-        "            granted=(tool.name, invocation.target) in self._grants.get(session, ()),\n",
-        "            granted=any(tool.name == held[0] for held in self._grants.get(session, ())),\n",
+        '            granted=(tool.name, None if tool.asks_first is not None else invocation.target)\n            in self._grants.get(session, ()),\n',
+        '            granted=any(tool.name == held[0] for held in self._grants.get(session, ())),\n',
     ),
     mutant(
         "what was allowed for the session counts for whatever tool acts on the same thing",
         PERMISSIONS,
-        "            granted=(tool.name, invocation.target) in self._grants.get(session, ()),\n",
-        "            granted=any(\n"
-        "                invocation.target == held[1] for held in self._grants.get(session, ())\n"
-        "            ),\n",
+        '            granted=(tool.name, None if tool.asks_first is not None else invocation.target)\n            in self._grants.get(session, ()),\n',
+        '            granted=any(\n                invocation.target == held[1] for held in self._grants.get(session, ())\n            ),\n',
     ),
     mutant(
         "a question does not say what a yes for the session would cover",
@@ -13503,6 +13531,12 @@ _BUDGET = (
 
 _SKILLS = (
     mutant(
+        "packaged skill roots are omitted",
+        SKILL_FILES,
+        '    found.extend(Root(path, "built in", own=True) for path in packaged)\n',
+        "",
+    ),
+    mutant(
         "a file that does not begin with dashes is taken for a skill file",
         FRONT_MATTER,
         "    if lines[0].rstrip() != _DASHES:\n",
@@ -14087,8 +14121,8 @@ _SKILLS = (
     mutant(
         "the place that the user shares between tools counts before the home of the program",
         SKILLS_PLUGIN,
-        "files.roots(project, config.home, config.user, config.extra)",
-        "files.roots(project, config.user, config.home, config.extra)",
+        'project, config.home, config.user, config.extra, tuple(self.packaged.values())',
+        'project, config.user, config.home, config.extra, tuple(self.packaged.values())',
     ),
     mutant(
         "a look that fails in a way that nobody foresaw ends the turn",
@@ -16773,80 +16807,80 @@ _SUBAGENTS = (
     mutant(
         "a subagent has every tool, whatever its parent has",
         SUBAGENTS_SEAM,
-        "        tools = frozenset(self._tools.registry) if spec.tools is None else spec.tools\n",
-        "        tools = frozenset(self._tools.registry)\n",
+        '    tools = frozenset(every) if parent.tools is None else parent.tools\n',
+        '    tools = frozenset(every)\n',
     ),
     mutant(
         "the limit of steps of the config is not the one of a subagent",
         SUBAGENTS_SEAM,
-        "        steps = config.max_steps\n",
-        "        steps = 50\n",
+        '            steps=self._config.max_steps,\n',
+        '            steps=50,\n',
     ),
     mutant(
         "the tools of a kind are not the ones of its subagents",
         SUBAGENTS_SEAM,
-        "                tools &= frozenset(kind.tools)\n",
-        "                pass\n",
+        '            tools &= frozenset(kind.tools)\n',
+        '            pass\n',
     ),
     mutant(
         "a kind gives a subagent a tool that its parent has not",
         SUBAGENTS_SEAM,
-        "                tools &= frozenset(kind.tools)\n",
-        "                tools = frozenset(kind.tools)\n",
+        '            tools &= frozenset(kind.tools)\n',
+        '            tools = frozenset(kind.tools)\n',
     ),
     mutant(
         "the steps of a kind are not the ones of its subagents",
         SUBAGENTS_SEAM,
-        "                steps = min(steps, kind.max_steps)\n",
-        "                pass\n",
+        '            steps = min(steps, kind.max_steps)\n',
+        '            pass\n',
     ),
     mutant(
         "a kind gives a subagent more steps than the config allows",
         SUBAGENTS_SEAM,
-        "                steps = min(steps, kind.max_steps)\n",
-        "                steps = kind.max_steps\n",
+        '            steps = min(steps, kind.max_steps)\n',
+        '            steps = kind.max_steps\n',
     ),
     mutant(
         "the prompt of a kind is not the one of its subagents",
         SUBAGENTS_SEAM,
-        "                prompt = kind.prompt\n",
-        "                pass\n",
+        '            prompt = kind.prompt\n',
+        '            pass\n',
     ),
     mutant(
         "a kind of a project chooses the model",
         SUBAGENTS_SEAM,
-        "                if not kind.root.own:\n",
-        "                if False:\n",
+        '            if not kind.root.own:\n',
+        '            if False:\n',
     ),
     mutant(
         "a kind of the user cannot choose the model",
         SUBAGENTS_SEAM,
-        "                if not kind.root.own:\n",
-        "                if True:\n",
+        '            if not kind.root.own:\n',
+        '            if True:\n',
     ),
     mutant(
         "nothing is said of the model that a kind of a project names",
         SUBAGENTS_SEAM,
-        "                    self._say_of_the_model(kind)\n",
-        "                    pass\n",
+        '                on_project_model(kind)\n',
+        '                pass\n',
     ),
     mutant(
         "a subagent has the tool that hands tasks on",
         SUBAGENTS_SEAM,
-        "            tools=tools - {TOOL},\n",
-        "            tools=tools,\n",
+        '        tools=tools - frozenset(left_out),\n',
+        '        tools=tools,\n',
     ),
     mutant(
         "a subagent has no limit of steps",
         SUBAGENTS_SEAM,
-        "            tools=tools - {TOOL},\n            max_steps=steps,\n",
-        "            tools=tools - {TOOL},\n",
+        '        tools=tools - frozenset(left_out),\n        max_steps=steps,\n',
+        '        tools=tools - frozenset(left_out),\n',
     ),
     mutant(
         "a subagent has the system prompt of nobody",
         SUBAGENTS_SEAM,
-        "            system_prompt=prompt,\n            loop=spec.loop,\n",
-        "            loop=spec.loop,\n",
+        '        system_prompt=prompt,\n        loop=parent.loop,\n',
+        '        loop=parent.loop,\n',
     ),
     mutant(
         "a subagent may hand its task on",
@@ -17399,13 +17433,13 @@ _SUBAGENTS = (
     mutant(
         "every agent is told that it is a subagent",
         TOOL_SUBAGENT,
-        "        return _DELEGATED if agent.session.delegation_depth else None\n",
-        "        return _DELEGATED\n",
+        "        if agent.session.delegation_depth == 0 or any(\n",
+        "        if False or any(\n",
     ),
     mutant(
         "a subagent is not told where it stands",
         TOOL_SUBAGENT,
-        "        return _DELEGATED if agent.session.delegation_depth else None\n",
+        "        return _DELEGATED\n",
         "        return None\n",
     ),
     mutant(
@@ -17454,14 +17488,14 @@ _SUBAGENTS = (
     mutant(
         "a kind that names the model of the parent loses what is known of its window",
         SUBAGENTS_SEAM,
-        "                elif kind.model != model.model:\n",
-        "                else:\n",
+        '            elif kind.model != model.model:\n',
+        '            else:\n',
     ),
     mutant(
         "another model is said to take what the model of the parent takes",
         SUBAGENTS_SEAM,
-        '                    model = model.model_copy(update={"model": kind.model, "context_window": None})\n',
-        '                    model = model.model_copy(update={"model": kind.model})\n',
+        '                model = model.model_copy(update={"model": kind.model, "context_window": None})\n',
+        '                model = model.model_copy(update={"model": kind.model})\n',
     ),
 )
 

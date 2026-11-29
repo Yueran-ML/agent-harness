@@ -164,7 +164,8 @@ def _counted_session(
     for right in verdicts.values():
         tally.verdicts["right" if right else "wrong"] += 1
     # The header of the requests of a turn may stand before the turn, so it is read from there.
-    tally.spent.add(spent(_from(events, first), prices))
+    if not any(event.type == "workflow/agent" for event in events):
+        tally.spent.add(spent(_from(events, first), prices))
 
 
 def _from(
@@ -195,11 +196,12 @@ def counted(
             isinstance(event.data, TurnStartEvent) and event.time >= since_ms for event in events
         ):
             continue
-        if depth:
+        delegated = depth > 0 or any(event.type == "workflow/agent" for event in events)
+        if delegated:
             tally.subagent_sessions += 1
         else:
             tally.sessions += 1
-        _counted_session(events, tally, delegated=depth > 0, since_ms=since_ms, prices=prices)
+        _counted_session(events, tally, delegated=delegated, since_ms=since_ms, prices=prices)
     return tally
 
 

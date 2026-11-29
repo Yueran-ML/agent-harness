@@ -102,6 +102,8 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   const missing = (file: string) => Object.assign(new Error(`ENOENT: ${file}`), { code: 'ENOENT' });
   // The files that are not there, beside the folders that are gone. Every other file is.
   const absent = new Set<string>();
+  // The files that lie where a folder is looked for. By every other path that is not gone, a folder is there.
+  const plainFiles = new Set<string>();
   // What a folder lists, by its path, where a test says; any other lists nothing.
   const listed = new Map<string, string[]>();
   // Whether the application starts with the system, as the system keeps it.
@@ -399,7 +401,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
       readdirSync: (folder: string) => [...(listed.get(path.resolve(folder)) ?? [])],
       statSync: (value: string) => {
         if (gone.has(path.resolve(value))) throw missing(value);
-        return { isDirectory: () => true };
+        return { isDirectory: () => !plainFiles.has(path.resolve(value)) };
       },
       readFileSync: (file: string) => {
         const text = files.get(path.resolve(file));
@@ -556,7 +558,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     // Do once what the shell does again and again every so many milliseconds.
     again: (ms: number) => { for (const one of [...repeated.values()]) if (one.ms === ms) one.act(); },
     handlers, invoke, select, app, window, windows, event, unrelated, children, spawn, realpathSync, mkdirSync, disk, drive, file, sent,
-    dialog, files, gone, absent, listed, preferences, writeFileSync, notifications, Notification: TestNotification, system: world, net,
+    dialog, files, gone, absent, plainFiles, listed, preferences, writeFileSync, notifications, Notification: TestNotification, system: world, net,
     partitions, trays, pictures,
     setups, setup, keyWindow, asKeyWindow, feishuWindow, asFeishuWindow, wecomWindow, asWecomWindow, menu, logins, signIns, bots,
     lineReaders, engines, migrations, themeDisk, themeFs, themeWatches,
@@ -5788,7 +5790,7 @@ describe('the engine of the studio', () => {
     // A file is there by the first path, and no folder. By the others Node finds a folder, and Windows something else: it leaves out
     // the dots and blanks at the end of a name.
     const script = path.resolve('/exports/Holiday.cmd');
-    shell.gone.add(script);
+    shell.plainFiles.add(script);
     const outputs = [script, `${script}.`, `${script} `, path.join(path.resolve('/exports/trip.'), 'Holiday.cmd')];
     shell.engines.servers.get(main.address)!.answers.set('render.queue.list', () => ({ result: { running: false, serial: 1, jobs: outputs.flatMap((output, at) => [
       { id: `clips-${at}`, kind: 'timeline', status: 'cancelled', settings: { mode: 'clips' }, output, result: { written: [path.join(output, 'Cut_c1_001.mov')] } },
@@ -6072,11 +6074,11 @@ describe('the engine of the studio', () => {
     expect(shell.system.showItemInFolder).not.toHaveBeenCalled();
     // Where a file has taken the place of the folder, it is shown where it lies, and never opened, which would run it.
     const folders = shell.system.openPath.mock.calls.length;
-    shell.gone.add(chosen);
+    shell.plainFiles.add(chosen);
     expect(await shell.invoke('engine-reveal', { job: 'render-5' })).toBe(true);
     expect(shell.system.showItemInFolder.mock.calls).toEqual([[chosen]]);
     expect(shell.system.openPath.mock.calls.length).toBe(folders);
-    shell.gone.delete(chosen);
+    shell.plainFiles.delete(chosen);
     // The next opens where this one went; where no folder is chosen, the engine is asked nothing.
     shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
     const asked = main.written.length;

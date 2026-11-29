@@ -4596,8 +4596,13 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         let mut codecs = vec![("prores", "mov")];
+        // H.264 and HEVC where an encoder of the card writes them. Media Foundation, which writes
+        // them without one, is not known to write the same bytes each time.
         for (codec, name) in [(Codec::H264, "h264"), (Codec::Hevc, "hevc")] {
-            if !columbina_media::encoders_for(codec).is_empty() {
+            if columbina_media::encoders_for(codec)
+                .iter()
+                .any(|encoder| !encoder.is_fallback())
+            {
                 codecs.push((name, "mp4"));
             }
         }

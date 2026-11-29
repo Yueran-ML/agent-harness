@@ -62,10 +62,6 @@ class DeliveryError(Exception):
     """What is wrong with what an export or the queue was asked, said so as to be put right."""
 
 
-def _object(value: object) -> Mapping[str, Any]:
-    return cast("Mapping[str, Any]", value) if isinstance(value, Mapping) else {}
-
-
 def sound_extension(codec: str | None) -> str:
     """The extension of the file that the sound alone is written into with ``codec``."""
     return _SOUND_FILES.get(codec or "", "wav")
@@ -156,6 +152,23 @@ def media_of(project: Mapping[str, Any], timeline: Mapping[str, Any]) -> list[st
     """The files of the media that a timeline shows and plays, which its export reads."""
     clips = (clip for track in timeline.get("tracks", []) for clip in track.get("clips", []))
     return files_read(project, clips)
+
+
+def _watermark(job: RenderJob) -> str | None:
+    """The file of the picture that a job burns in as its watermark, if its settings name one.
+
+    Raises:
+        DeliveryError: They do not name their fields there. The engine reads an array as the
+            fields of an object in their order, so one could name a picture too.
+    """
+    part: object = job.settings
+    for key in ("burn_in", "watermark", "image"):
+        if not isinstance(part, Mapping):
+            raise DeliveryError(f"the burn_in of job {job.id} does not name its fields")
+        part = cast("Mapping[str, Any]", part).get(key)
+        if part is None:
+            return None
+    return str(part)
 
 
 def _file_name(name: str | None, extension: str) -> str:
@@ -358,9 +371,9 @@ class Deliverer:
 
         The engine renders a job by its settings, and so it is checked by them, and by the
         timeline or the photos of ``project`` that they name. The ``files`` and the ``output``
-        that it is listed with are read from ``renders.json`` as they are, whatever its settings
-        say, and are not looked at. The names are made anew as a job starts, in the folder that
-        its settings name.
+        that it is listed with are not looked at: an engine that starts takes them from
+        ``renders.json`` as they are written there, whatever the settings say. The names are
+        made anew as a job starts, in the folder that its settings name.
 
         Raises:
             DeliveryError: What the job would write or read cannot be told.
@@ -381,10 +394,9 @@ class Deliverer:
                 self.check(picture, "read")
             return
         # The engine opens the picture of a watermark to say what the job would write.
-        mark = _object(_object(job.settings.get("burn_in")).get("watermark"))
-        image: object = mark.get("image")
-        if isinstance(image, str):
-            self.check(image, "read")
+        watermark = _watermark(job)
+        if watermark is not None:
+            self.check(watermark, "read")
         found = await self.engine.render_job_name(
             job.settings, preset=job.preset, utc_offset=job.utc_offset, job=job.id
         )

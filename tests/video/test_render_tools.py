@@ -515,17 +515,22 @@ async def test_the_picture_of_a_watermark_is_checked_before_the_engine_opens_it(
 ) -> None:
     desk, fake = studio
     await seeded(desk, fake)
-    mark = {"image": str(tmp_path / "far.png")}
+    far, near = str(tmp_path / "far.png"), str(desk.work / "near.png")
     film = {"timeline": "t1", "path": str(desk.work / "x.mov"), "codec": "h264"}
-    await queued(desk, {"settings": {**film, "burn_in": {"watermark": mark}}})
+    await queued(desk, {"settings": film})
+    settings = fake.queue_jobs[0]["settings"]
+    codes: list[str] = []
 
-    refused = await desk.call("video_render_queue", action="start")
-    # Naming the files of the job opens the picture too.
+    # The engine reads an array as the fields of an object in their order, the picture first.
+    for burned in ({"watermark": {"image": far}}, {"watermark": [far]}, [[far]]):
+        settings["burn_in"] = burned
+        codes.append(code_of(await desk.call("video_render_queue", action="start")))
+    # To name the files of the job, the engine opens the picture too.
     named = fake.asked.count("render.queue.name")
-    fake.queue_jobs[0]["settings"]["burn_in"]["watermark"]["image"] = str(desk.work / "near.png")
+    settings["burn_in"] = {"watermark": {"image": near}}
     ran = result(await desk.call("video_render_queue", action="start"))
 
-    assert code_of(refused) == "OUTSIDE_WORKING_DIRECTORY"
+    assert codes == ["OUTSIDE_WORKING_DIRECTORY", "VIDEO_DELIVERY", "VIDEO_DELIVERY"]
     assert named == 0
     assert (ran["started"], ran["summary"]) == (["job-1"], {"done": 1})
 

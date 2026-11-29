@@ -190,6 +190,8 @@ pub struct Drawer {
     pixels: Arc<Store>,
     /// What the stacks of the versions drawn keep between draws.
     stack: StackCache,
+    /// The reshape last prepared by drawing or by binding/starting a tool stroke.
+    pub(crate) reshape: Option<stack::reshape::Ready>,
     /// How many areas it has drawn, for the tests.
     #[cfg(test)]
     pub(crate) drawn: u64,
@@ -429,6 +431,7 @@ impl Drawer {
             lens: None,
             pixels,
             stack: StackCache::default(),
+            reshape: None,
             #[cfg(test)]
             drawn: 0,
         }
@@ -440,6 +443,7 @@ impl Drawer {
         if !Arc::ptr_eq(&self.pixels, &pixels) {
             self.pixels = pixels;
             self.stack = StackCache::default();
+            self.reshape = None;
         }
     }
 

@@ -47,6 +47,8 @@ pub mod target;
 mod tests;
 pub mod transform;
 pub mod wand;
+#[cfg(test)]
+mod warped_tests;
 
 use crate::photo::jobs::EngineParts;
 
@@ -302,6 +304,7 @@ pub trait Tool: Send {
 /// There is no such kind (`kind`), or its module refuses the spec on this look (its layer, its
 /// options).
 pub fn make(spec: &ToolSpec, context: &mut ToolContext<'_>) -> Result<Box<dyn Tool>, ToolRefusal> {
+    input::prepare(context);
     match spec.kind.as_str() {
         "brush" | "eraser" => brush::make(spec, context),
         "fill" => fill::make(spec, context),

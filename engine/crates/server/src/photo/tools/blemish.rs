@@ -360,8 +360,8 @@ impl Warps {
                     liquify(store, field).map(Displacement::Liquify)
                 }
                 LayerContent::Reshape(reshape) => {
-                    let parts = StackParts::of(context);
-                    crate::photo::stack::reshape::field(&parts, reshape)
+                    let mut parts = StackParts::of(context);
+                    crate::photo::stack::reshape::field(&mut parts, reshape)
                         .ok()
                         .flatten()
                         .map(Displacement::Reshape)

@@ -1864,6 +1864,7 @@ pub(super) mod tests {
             framing: &framing,
             legs: None,
             store: &store,
+            reshape: None,
         };
         let through = mapping.through_warps([20.5, 30.5], above_retouch(&look, None));
         assert!(

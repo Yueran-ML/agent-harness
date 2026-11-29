@@ -333,7 +333,7 @@ pub(super) fn field_key(field: &Hash) -> String {
 /// The key that the reach of the field of a reshape layer is remembered by: all of its settings
 /// and its analysis, which the field is made of.
 #[must_use]
-pub(super) fn reshape_key(reshape: &Reshape) -> String {
+pub(crate) fn reshape_key(reshape: &Reshape) -> String {
     format!(
         "reshape:{}",
         serde_json::to_string(reshape).unwrap_or_default()

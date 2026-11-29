@@ -67,6 +67,30 @@ pub struct ReshapeField {
     pub legs_faces: u32,
 }
 
+/// The last reshape checked by this drawer, including a missing or mismatched analysis.
+/// Pointer mapping borrows its field; only drawing or starting a stroke prepares it.
+pub(crate) struct Ready {
+    key: String,
+    picture: Option<String>,
+    field: Option<Arc<ReshapeField>>,
+}
+
+impl Ready {
+    /// The field of these settings and this picture, if the last preparation drew one.
+    pub(crate) fn field(
+        &self,
+        project: &columbina_model::Project,
+        photo: &str,
+        layer: &Reshape,
+    ) -> Option<&Field> {
+        (self.key == cache::reshape_key(layer)
+            && self.picture == crate::photo::store::analysis_key(project, photo))
+        .then_some(self.field.as_deref())
+        .flatten()
+        .map(|made| &made.field)
+    }
+}
+
 /// The field of reshape layer `layer` over the whole picture (cell 4, corner samples), and what
 /// its checks found (§13.4.4, §13.4.5); none where it has no analysis of this picture, or moves
 /// nothing and has nothing to tell.
@@ -77,17 +101,31 @@ pub struct ReshapeField {
     clippy::unnecessary_wraps,
     reason = "the stack's signature (§6.4): what cannot be read draws nothing, it is no fault"
 )]
-pub fn field(parts: &StackParts<'_>, layer: &Reshape) -> Result<Option<Arc<ReshapeField>>, Fault> {
+pub fn field(
+    parts: &mut StackParts<'_>,
+    layer: &Reshape,
+) -> Result<Option<Arc<ReshapeField>>, Fault> {
+    let field = prepared(parts, layer);
+    parts.drawer.reshape = Some(Ready {
+        key: cache::reshape_key(layer),
+        picture: crate::photo::store::analysis_key(parts.project, parts.photo),
+        field: field.clone(),
+    });
+    Ok(field)
+}
+
+/// Reuse the drawing cache, or prepare its field once from the existing analysis.
+fn prepared(parts: &StackParts<'_>, layer: &Reshape) -> Option<Arc<ReshapeField>> {
     let Some(analysis) = layer
         .analysis
         .as_ref()
         .and_then(|hash| analysis_of(parts.store, hash))
     else {
-        return Ok(None);
+        return None;
     };
     let key = crate::photo::store::analysis_key(parts.project, parts.photo);
     if key.as_deref() != Some(analysis.key.as_str()) {
-        return Ok(None);
+        return None;
     }
     let kept = kept(layer);
     let whole = kept.as_ref().is_some_and(|made| made.whole)
@@ -96,7 +134,7 @@ pub fn field(parts: &StackParts<'_>, layer: &Reshape) -> Result<Option<Arc<Resha
             .all(|hash| cache::readable(parts.store, hash));
     // One made without a mask is made again once every mask can be read.
     if let Some(made) = kept.filter(|made| made.whole == whole) {
-        return Ok(made.field);
+        return made.field;
     }
     let mut pictures = Background::of(parts);
     let field = reshaped(parts.store, &analysis, layer, &mut pictures).map(Arc::new);
@@ -107,7 +145,7 @@ pub fn field(parts: &StackParts<'_>, layer: &Reshape) -> Result<Option<Arc<Resha
             whole,
         },
     );
-    Ok(field)
+    field
 }
 
 /// The field of `layer` made from `analysis` (its masks read from `store`, the grey of the
@@ -614,14 +652,14 @@ mod tests {
             ..eyes_only(1.0)
         };
         let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
-        let parts = StackParts {
+        let mut parts = StackParts {
             store: &store,
             drawer: &mut drawer,
             project: &project,
             photo: "p1",
             look: project.photos[0].current().unwrap(),
         };
-        let now = || field(&parts, &layer).unwrap().unwrap();
+        let mut now = || field(&mut parts, &layer).unwrap().unwrap();
         let without = now();
         assert!(Arc::ptr_eq(&without, &now()));
         store.put_set(&mask).unwrap();

@@ -3797,6 +3797,14 @@ impl State {
         tests::state()
     }
 
+    /// A state without background services, with the project used by a photo tool test.
+    pub(crate) fn with_project_for_tests(project: Project) -> State {
+        State {
+            history: History::new(project),
+            ..tests::state()
+        }
+    }
+
     /// Its history, for those tests.
     pub(crate) fn history_for_tests(&self) -> &History {
         &self.history

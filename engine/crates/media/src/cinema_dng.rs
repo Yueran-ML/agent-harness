@@ -150,8 +150,9 @@ pub struct Sequence {
     pub bytes: u64,
 }
 
-/// The refusal of a single DNG as a clip.
-fn single() -> MediaError {
+/// The refusal of a single DNG as a clip: it is a photograph, and no sequence of `CinemaDNG`.
+#[must_use]
+pub fn single() -> MediaError {
     MediaError::Unsupported(
         "it is a single DNG, which is a photograph and not a clip of CinemaDNG: import it on \
          the Photo page"

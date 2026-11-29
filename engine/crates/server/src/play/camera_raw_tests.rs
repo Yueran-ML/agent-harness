@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use columbina_media::columbina_libraw::synthetic::Dng;
 use columbina_media::raw::{picture_of, Cancel, RawAudio, RawFacts, RawFrame};
 use columbina_media::Hardware;
 use columbina_model::project::{Clip, Timeline, Track, TrackKind};
@@ -308,6 +309,32 @@ fn media_that_no_source_of_camera_raw_claims_is_left_to_libav() {
         .picture(Some(&bench.project), bench.media(), &bench.clip, 0, None);
     assert!(read.is_none());
     assert_eq!(bench.shared.asked(), [] as [Asked; 0]);
+}
+
+#[test]
+fn a_dng_taken_in_as_a_still_of_tiff_is_refused_and_not_shown_as_the_first_of_its_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes = Dng::plain(32, 24).bytes();
+    for number in 1..=3 {
+        std::fs::write(dir.path().join(format!("IMG_{number:04}.dng")), &bytes).unwrap();
+    }
+    // As an engine that read a DNG with libav took in the second.
+    let second = dir.path().join("IMG_0002.dng");
+    let mut bench = bench("raw-old-dng", &second.to_string_lossy(), false);
+    let video = bench.project.media[0].facts.video.as_mut().unwrap();
+    video.codec = "tiff".into();
+    video.still = true;
+    let error = bench.read(0, None).err().unwrap();
+    assert_eq!(error.reason(), "unsupported");
+    assert!(error.to_string().contains("Photo page"), "{error}");
+    assert_eq!(bench.raws.developed(), 0);
+    // Media of the same file that is no still is the sequence of the three, from its first.
+    let video = bench.project.media[0].facts.video.as_mut().unwrap();
+    video.still = false;
+    let read = bench.read(0, None).unwrap();
+    assert_eq!(read.provenance.requested_frame, 0);
+    assert_eq!((read.picture.width, read.picture.height), (32, 24));
+    assert_eq!(bench.raws.developed(), 1);
 }
 
 #[test]

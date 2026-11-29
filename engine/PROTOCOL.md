@@ -12311,7 +12311,11 @@ card and on the processor alike: its `half` tier is a pixel of each three by thr
 third of its width and of its height (as its `sizes` say), and its whole size (on the Photo
 page, and at `full` whatever the setting `debayer` says) is green weighed over four directions,
 then red and blue by their differences from it. A frame of CinemaDNG behind X-Trans is refused
-(`unsupported`).
+(`unsupported`). A still that the source of CinemaDNG would read by the name of its file (a
+`.dng` that an older engine took in as a picture of TIFF) is refused as a single DNG is
+(`unsupported`) wherever its picture is read but on the Photo page, and no frame numbered beside
+it is shown in its place; the Photo page develops its file as a raw still, and taken in again
+with `stills` it is one.
 
 **How frames are read.** The timeline monitor and an export read camera raw through the same
 readers as every other media. A developed frame is kept by its media, the number of the frame,

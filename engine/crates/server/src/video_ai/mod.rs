@@ -189,7 +189,7 @@ pub(crate) fn scaled_file(generated: &Path, media: Option<&str>, path: &Path) ->
         return false;
     };
     // The path itself ends in that name, not in that of a link to the file or in its short name
-    // of Windows: what deletes these files tells by that name whether media names one.
+    // of Windows: the record names the same file that the job makes.
     let says = |name: &str| {
         path.to_str()
             .is_some_and(|path| made::super_scale::called(path, name))

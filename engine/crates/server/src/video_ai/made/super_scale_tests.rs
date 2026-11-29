@@ -16,7 +16,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use columbina_model::super_scale::{OutputScale, OutputSuperScale};
-use columbina_model::Rate;
+use columbina_model::{Op, Rate};
+use columbina_store::{JOURNAL_FILE, PROJECT_FILE};
 
 use super::*;
 use crate::test_media::Sample;
@@ -158,7 +159,7 @@ fn a_scaled_file_is_named_by_its_media_its_factor_and_twelve_digits_of_its_setti
 }
 
 #[test]
-fn a_scaled_file_is_deleted_only_in_the_generated_folder_of_the_project_and_named_as_made() {
+fn only_a_temporary_scaled_file_is_deleted_in_the_real_generated_folder() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path();
     let generated = project.join(FOLDER);
@@ -173,30 +174,37 @@ fn a_scaled_file_is_deleted_only_in_the_generated_folder_of_the_project_and_name
         std::fs::write(file, b"a file").unwrap();
     }
     for kept in [&outside, &other, &of_another] {
-        assert!(!delete(project, "m1", kept), "{}", kept.display());
+        assert!(
+            !delete_part(project, &Project::sample(), kept),
+            "{}",
+            kept.display()
+        );
         assert!(kept.is_file(), "{}", kept.display());
     }
     // Named through `..`, or not absolute: never, whatever it names.
     let around = generated.join("..").join(FOLDER).join(&name);
-    assert!(!delete(project, "m1", &around));
-    assert!(!delete(project, "m1", Path::new(&name)));
+    assert!(!delete_part(project, &Project::sample(), &around));
+    assert!(!delete_part(project, &Project::sample(), Path::new(&name)));
     assert!(inside.is_file());
     // A folder of such a name is no file.
     let folder = generated.join(file_name("m1", 3, &settings).unwrap());
     std::fs::create_dir(&folder).unwrap();
-    assert!(!delete(project, "m1", &folder));
+    assert!(!delete_part(project, &Project::sample(), &folder));
     assert!(folder.is_dir());
-    // The file that the job made, in the project's own folder: deleted.
-    assert!(deletable(project, "m1", &inside));
-    assert!(delete(project, "m1", &inside));
-    assert!(!inside.exists());
+    // Finished files stay, even when the current snapshot does not name them.
+    assert!(!delete_part(project, &Project::sample(), &inside));
+    assert!(inside.is_file());
+    let part = part_of(&inside);
+    std::fs::write(&part, b"unfinished").unwrap();
+    assert!(delete_part(project, &Project::sample(), &part));
+    assert!(!part.exists());
     // A file in the generated folder of another project is not of this one.
     let elsewhere = tempfile::tempdir().unwrap();
     let theirs = elsewhere.path().join(FOLDER);
     std::fs::create_dir_all(&theirs).unwrap();
     let their_file = theirs.join(&name);
     std::fs::write(&their_file, b"a file").unwrap();
-    assert!(!delete(project, "m1", &their_file));
+    assert!(!delete_part(project, &Project::sample(), &their_file));
     assert!(their_file.is_file());
 }
 
@@ -761,7 +769,7 @@ fn linked(target: &Path, link: &Path) -> bool {
 }
 
 #[test]
-fn as_a_project_is_opened_what_jobs_left_and_no_media_names_is_deleted_and_nothing_else() {
+fn opening_removes_only_abandoned_parts_and_keeps_every_finished_file() {
     let dir = tempfile::tempdir().unwrap();
     let generated = dir.path().join(FOLDER);
     let mut project = Project::sample();
@@ -784,6 +792,8 @@ fn as_a_project_is_opened_what_jobs_left_and_no_media_names_is_deleted_and_nothi
 
     let mut kept = vec![
         "m1-ss2-0123456789ab.mov",
+        "m1-ss3-0123456789ab.mov",
+        "gone-ss2-0123456789ab.mov",
         "m2-ss2-0123456789ab.mov",
         "m3-ss2-0123456789ab.mov",
         // None of these is named as the job names its files, or the `.part` of one.
@@ -796,9 +806,7 @@ fn as_a_project_is_opened_what_jobs_left_and_no_media_names_is_deleted_and_nothi
     ];
     let left = [
         "m1-ss2-0123456789ab.mov.part",
-        "m1-ss3-0123456789ab.mov",
         "m4-ss4-0123456789ab.mov.part",
-        "gone-ss2-0123456789ab.mov",
     ];
     for name in kept.iter().chain(&left) {
         std::fs::write(generated.join(name), b"a file").unwrap();
@@ -825,7 +833,7 @@ fn as_a_project_is_opened_what_jobs_left_and_no_media_names_is_deleted_and_nothi
 }
 
 #[test]
-fn a_whole_file_stays_as_a_project_is_opened_while_its_files_say_it_or_cannot_be_read() {
+fn a_whole_file_stays_with_missing_older_partial_or_unreadable_project_and_journal() {
     let dir = tempfile::tempdir().unwrap();
     let generated = dir.path().join(FOLDER);
     std::fs::create_dir(&generated).unwrap();
@@ -839,21 +847,23 @@ fn a_whole_file_stays_as_a_project_is_opened_while_its_files_say_it_or_cannot_be
         sweep(dir.path(), &Project::sample());
         names_in(&generated)
     };
-    let gone = [] as [String; 0];
     let [project, journal] = [PROJECT_FILE, JOURNAL_FILE].map(|name| dir.path().join(name));
     // Neither is there; then both are, and say a file of other media.
-    assert_eq!(left(), gone);
+    assert_eq!(left(), [whole]);
     let other = br#"{"path":"E:\\film\\generated\\m7-ss2-0123456789ab.mov"}"#;
     std::fs::write(&project, other).unwrap();
     std::fs::write(&journal, other).unwrap();
-    assert_eq!(left(), gone);
+    assert_eq!(left(), [whole]);
     // `project.json` says it, by the path that it was recorded by, and in other letters.
     let said = br#"{"path":"E:\\film\\generated\\TALK-SS2-0123456789AB.MOV"}"#;
     std::fs::write(&project, said).unwrap();
     assert_eq!(left(), [whole]);
-    // Written whole since, it does not; then `project.journal`, which is not all text, does.
+    // An older or partially synced snapshot may omit the record. Neither deletes the file.
     std::fs::write(&project, other).unwrap();
-    assert_eq!(left(), gone);
+    assert_eq!(left(), [whole]);
+    std::fs::write(&project, b"{\"media\":[").unwrap();
+    std::fs::write(&journal, b"unfinished journal record").unwrap();
+    assert_eq!(left(), [whole]);
     let recorded = b"\xff{\"path\":\"/mnt/film/generated/Talk-ss2-0123456789ab.mov\"}";
     std::fs::write(&journal, recorded).unwrap();
     assert_eq!(left(), [whole]);
@@ -861,8 +871,7 @@ fn a_whole_file_stays_as_a_project_is_opened_while_its_files_say_it_or_cannot_be
     std::fs::remove_file(&journal).unwrap();
     std::fs::create_dir(&journal).unwrap();
     assert_eq!(left(), [whole]);
-    // Of several files, those that either of the two says stay, also where it says one after an
-    // escape of JSON, and the others go.
+    // All finished files stay, including those absent from both files or named after a JSON escape.
     let [second, third] = ["Talk-ss3-0123456789ab.mov", "Talk-ss4-0123456789ab.mov"];
     for name in [second, third] {
         std::fs::write(generated.join(name), b"a file").unwrap();
@@ -871,7 +880,34 @@ fn a_whole_file_stays_as_a_project_is_opened_while_its_files_say_it_or_cannot_be
     std::fs::remove_dir(&journal).unwrap();
     std::fs::write(&journal, escaped).unwrap();
     std::fs::write(&project, said).unwrap();
-    assert_eq!(left(), [whole, second]);
+    assert_eq!(left(), [whole, second, third]);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_temporary_file_held_by_another_program_stays_without_stopping_the_sweep() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let generated = dir.path().join(FOLDER);
+    std::fs::create_dir(&generated).unwrap();
+    let names = [
+        "m1-ss2-0123456789ab.mov.part",
+        "m2-ss2-0123456789ab.mov.part",
+    ];
+    for name in names {
+        std::fs::write(generated.join(name), b"unfinished").unwrap();
+    }
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(generated.join(names[0]))
+        .unwrap();
+    sweep(dir.path(), &Project::sample());
+    assert_eq!(names_in(&generated), [names[0]]);
+    drop(held);
+    sweep(dir.path(), &Project::sample());
+    assert_eq!(names_in(&generated), [] as [String; 0]);
 }
 
 #[test]
@@ -895,7 +931,11 @@ fn nothing_is_deleted_where_generated_is_a_link_to_another_folder() {
     assert!(made, "the link is made");
     assert_eq!(names_in(&link), names);
     sweep(dir.path(), &Project::sample());
-    assert!(!delete(dir.path(), "m1", &link.join(names[0])));
+    assert!(!delete_part(
+        dir.path(),
+        &Project::sample(),
+        &link.join(names[0])
+    ));
     assert_eq!(names_in(elsewhere.path()), names);
     let _ = std::fs::remove_dir(&link);
 }
@@ -929,44 +969,43 @@ fn change(parts: &VideoParts, changes: &[Value], steps: bool) {
 }
 
 #[test]
-fn a_file_whose_record_was_not_given_is_deleted_unless_media_names_it_or_a_step_may_again() {
+fn a_finished_file_stays_after_records_are_removed_with_or_without_undo() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let generated = dir.path().join(FOLDER);
     std::fs::create_dir(&generated).unwrap();
     let path = generated.join(file_name("m1", 2, &digest_of(2)).unwrap());
     let text = path.to_str().unwrap();
-    let job = json!({"kind": KIND, "media": "m1"});
     // Whether the file is left once these changes were made, each a step or none.
     let left = |changes: &[Value], steps: bool| {
         let parts = parts_in(dir.path(), &runtime);
         change(&parts, changes, steps);
         std::fs::write(&path, b"made").unwrap();
-        dropped(&parts, &job, &json!({ "path": text }));
+        sweep(dir.path(), &parts.state.blocking_lock().snapshot());
         path.is_file()
     };
-    assert!(!left(&[], true));
+    assert!(left(&[], true));
     let scaled = serde_json::to_value(record(text, &"0".repeat(64), &digest_of(2))).unwrap();
     let (given, taken) = (set_scaled(&scaled), set_scaled(&Value::Null));
     // Named by a record, and by one that an undo gives back.
     assert!(left(std::slice::from_ref(&given), false));
     assert!(left(&[given.clone(), taken.clone()], true));
-    // Once it is taken away by what is no step, nothing names it.
-    assert!(!left(&[given, taken], false));
+    // Even a removal without an undo step leaves the finished file for recovery.
+    assert!(left(&[given, taken], false));
     // As the file of media itself, and of media that an undo adds again.
     let (added, removed) = (taken_in(text), json!({"op": "remove_media", "id": "film"}));
     assert!(left(std::slice::from_ref(&added), false));
     assert!(left(&[added.clone(), removed.clone()], true));
-    assert!(!left(&[added, removed], false));
-    // With no file told, nothing is deleted.
+    assert!(left(&[added, removed], false));
+    // Sweeping again keeps the same finished file.
     let parts = parts_in(dir.path(), &runtime);
     std::fs::write(&path, b"made").unwrap();
-    dropped(&parts, &job, &json!({ "path": null }));
+    sweep(dir.path(), &parts.state.blocking_lock().snapshot());
     assert!(path.is_file());
 }
 
 #[test]
-fn the_file_of_the_record_before_is_deleted_as_another_is_recorded_unless_something_names_it() {
+fn recording_a_replacement_keeps_both_finished_files_for_recovery() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let generated = dir.path().join(FOLDER);
@@ -980,7 +1019,7 @@ fn the_file_of_the_record_before_is_deleted_as_another_is_recorded_unless_someth
     let scale = json!({"op": "set_media_ai", "id": "m1", "super_scale": SuperScale::new(3)});
     // The old file is named by nothing else; by media whose own file it is; and by a step.
     for (other, step, left) in [
-        (None, false, false),
+        (None, false, true),
         (Some(taken_in(before.to_str().unwrap())), false, true),
         (None, true, true),
     ] {
@@ -991,9 +1030,8 @@ fn the_file_of_the_record_before_is_deleted_as_another_is_recorded_unless_someth
         change(&parts, std::slice::from_ref(&old), step);
         change(&parts, other.as_slice(), false);
         change(&parts, std::slice::from_ref(&scale), false);
-        let project = parts.state.blocking_lock().snapshot();
         change(&parts, std::slice::from_ref(&new), false);
-        committed(&parts, &project, &json!({"kind": KIND, "media": "m1"}));
+        sweep(dir.path(), &parts.state.blocking_lock().snapshot());
         assert_eq!(before.is_file(), left, "{other:?} {step}");
         assert!(after.is_file());
     }

@@ -5813,23 +5813,16 @@ take, is the least that the whole file takes: until the engine ends, that file (
 and settings) is begun again only where there is room for as much. Where the volume does not say
 what is free, the job goes on.
 
-Besides the `.part` that a job wrote itself, the engine deletes a file of Super Scale only where it
-is a file, not a link, directly in the project's own `generated/` (no link or junction either), is
-named as above, and no media of the project names it: the `scaled` and the `path` of none ends in
-its name, whatever the case of the letters. So goes the file of an older `scaled` once the new one
-is recorded, and that of a job that ended `stale` or `refused`, or `cancelled` once it had put the
-file in place (cancelled before, it leaves a file that is there as it is); one that an undo or a
-redo may name again is left. As a project is opened, once its journal is done to it and before a
-video job can start, every such file that is left goes, and every `.part` of one (logged
-`scaled_deleted`): the history is not kept from one engine to the next, so that no undo or redo can
-name them again. But a whole file stays where `project.json` or `project.journal`, as it is on the
-disk, says its name, whatever the case of the letters, or is there and cannot be read: a `scaled`
-that was taken away as the project was opened, as where it is opened by another path than when the
-file was recorded, is in them until the project is written whole, and names its file again once its
-`path` leads there. Once the project was written whole without it, the file goes the next time that
-the project is opened. A project of no media, as one whose `project.json` is missing is opened,
-tells nothing of its files, and none goes.
+Finished files are retained, including older versions and files of jobs that were cancelled,
+stale, or refused. An older or partly synced project, a record filtered while opening by another
+path, or a journal that cannot currently be replayed may name them again. Neither opening a
+project nor completing a replacement deletes a finished file.
 
+After journal recovery and before any video job starts, abandoned `.mov.part` files are removed
+only where they are regular files, named as the temporary files of Super Scale, directly in the
+project's real `generated/` (no link or junction leading elsewhere), and not named by current
+media. With no media, nothing is removed. Successful removals log `scaled_deleted`; files that
+cannot be removed, including files held open by another program, stay without failing startup.
 **UltraNR** (Motion Effects, Spatial NR, pp. 3446–3451): a corrector's `motion`, honoured on the
 node of a clip's grade that the grade's source goes into first (the corrector whose RGB input 0 is
 linked from the source, the first such), where it is enabled; kept, and drawn nowhere, on any other
@@ -10732,13 +10725,13 @@ come from anyone who commits to it; and any client may send transactions. So:
   deletion the same is checked again, and only a file (not a link) is deleted; anything else is
   left as it is (logged `proxy_not_deleted`).
 - **So are the files that Super Scale makes.** The engine reads the `scaled` file of media in
-  place of the media, and deletes it once it has made another. One is therefore taken only where
-  it is there and is a file `<media id>-ss<factor>-<12 hex>.mov` directly in
-  `<project>/generated`, compared as the system finds the paths. `set_media_ai` (or `add_media`)
-  with another is refused (`out_of_range` `scaled`); a project whose `project.json` or
-  `project.journal` names another is opened without it (logged `scaled_dropped`). Before each
-  deletion this is checked again, and that neither the file nor the folder is a link or a
-  junction; anything else is left as it is (logged `scaled_not_deleted`).
+  place of the media. A record is taken only where its path ends in the file's own name,
+  `<media id>-ss<factor>-<12 hex>.mov`, and the file lies directly in `<project>/generated`,
+  compared as the system finds the paths. `set_media_ai` (or `add_media`) with another is refused
+  (`out_of_range` `scaled`); a project whose `project.json` or `project.journal` names another
+  is opened without it (logged `scaled_dropped`). Finished files are retained for recovery.
+  Startup removes only unrecorded regular `.part` files in the real generated folder, as
+  described under Super Scale; it logs successful removals, not every retained file.
 - **The library of LUTs is listed within its roots.** `luts.list` reads the names of folders
   and files only under the folder of the project and the folders of the library, and the
   contents of the `.cube` files listed there (to tell their kind, never written). It does not go through a link or a junction, neither one that the `folder` asked for

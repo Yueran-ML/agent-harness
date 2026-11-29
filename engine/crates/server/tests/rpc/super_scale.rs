@@ -59,7 +59,7 @@ async fn recorded(dir: &Path, others: &[&str]) -> Value {
 }
 
 #[tokio::test]
-async fn what_super_scale_left_goes_as_a_project_is_opened_but_not_what_its_journal_names() {
+async fn opening_sweeps_parts_and_keeps_finished_files_whether_or_not_the_journal_names_them() {
     let dir = project_dir();
     let others = [
         "m1-ss2-0123456789ab.mov.part",
@@ -70,7 +70,10 @@ async fn what_super_scale_left_goes_as_a_project_is_opened_but_not_what_its_jour
     let scaled = recorded(dir.path(), &others).await;
     // Gone before the next engine listens.
     let engine = engine(dir.path(), &["--headless"]).await;
-    assert_eq!(generated_in(dir.path()), [RECORDED, "talk.mov"]);
+    assert_eq!(
+        generated_in(dir.path()),
+        [RECORDED, "m1-ss3-0123456789ab.mov", "talk.mov"]
+    );
     let mut agent = engine.client("agent").await;
     let opened = project(&mut agent).await;
     assert_eq!(opened["project"]["media"][0]["ai"]["scaled"], scaled);

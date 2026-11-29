@@ -26,15 +26,10 @@
 //!   that the whole file takes: it is not begun again without room for as much ([`FOUND`]),
 //!   so that a job that is asked again after each revision does not write it again in vain.
 //!   Where the volume does not say what is free, the job goes on.
-//! - **Deleting**: a file is deleted only where it is one, no link, directly in the project's own
-//!   `generated/` ([`in_generated`]), is named as the job names its files, whatever a project
-//!   file says, and no media of the project names it ([`named_in`]). That is the file of the
-//!   record before, once the new one is committed ([`committed`]), and a file that the job put in
-//!   place and whose record the project was not given ([`dropped`]), each left where an undo or
-//!   a redo may name it again ([`let_go`]); and whatever is left then, and each `.part`, as the
-//!   project is opened by the next engine, whose history is empty ([`sweep`]), but for a whole
-//!   file that `project.json` or `project.journal` still says: the record of it may have been
-//!   taken away only as the project was opened, and may name it again ([`written`]).
+//! - **Retention**: finished files are kept, including those of replaced, cancelled or refused
+//!   jobs. An older or partly synced project, or a journal not replayed now, may name them again.
+//!   Only unrecorded regular `.part` files directly in the real `generated/` are swept at start
+//!   ([`sweep`]), after recovery and before any video job can start.
 //! - **Reading** (`play::sources`): where Super Scale is in force, current and its file there,
 //!   the readers read the scaled file in place of the media's ([`reading`]); where it is in force
 //!   and not made, the media's, said to be a stand-in (`Read::scaled_pending`).
@@ -52,7 +47,6 @@
               the parts of their chroma are named alike but for what they are of"
 )]
 
-use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 use std::path::{Component, Path, PathBuf};
@@ -69,9 +63,8 @@ use columbina_media::{
 };
 use columbina_model::resolve::{Content, Layer};
 use columbina_model::super_scale::{in_force, in_force_all, Scaled, SuperScale};
-use columbina_model::{ColorRange, Id, Media, Op, Project, Timeline, TrackKind};
+use columbina_model::{ColorRange, Id, Media, Project, Timeline, TrackKind};
 use columbina_pixels::Plane;
-use columbina_store::{JOURNAL_FILE, PROJECT_FILE};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
@@ -82,7 +75,7 @@ use super::ultra_nr::{
 };
 use crate::photo::jobs::{JobFailure, JobOutcome};
 use crate::rpc::Fault;
-use crate::session::{Kind, State};
+use crate::session::Kind;
 use crate::video_ai::jobs::{Lane, Progress, VideoJobContext};
 use crate::video_ai::media_io::{self, Frames};
 use crate::video_ai::store::SeriesId;
@@ -265,17 +258,6 @@ pub fn named_as_made(name: &str, media: &str) -> bool {
         && file_name(media, factor, digits).as_deref() == Some(name)
 }
 
-/// Whether `path` is a scaled file of the media `media` that the job made in the project at
-/// `project`, as the system finds it just now: a file of the project's `generated/`
-/// ([`in_generated`]), named as the job names its files ([`named_as_made`]).
-#[must_use]
-pub fn deletable(project: &Path, media: &str, path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| named_as_made(name, media))
-        && in_generated(project, path)
-}
-
 /// Whether `path` is a file, not a link, in the `generated/` of the project at `project`, as the
 /// system finds it just now: absolute, with no `.` or `..`; and directly in
 /// `<project>/generated/`, which is the project's own folder of that name (no link or junction
@@ -301,29 +283,10 @@ fn in_generated(project: &Path, path: &Path) -> bool {
     folder == project.join(FOLDER) && parent == folder
 }
 
-/// Delete the scaled file at `path` of the media `media` of the project at `project`, where it
-/// is one that may be deleted ([`deletable`], asked just before); whether it was. One that is not
-/// is left, and said in the log.
-pub fn delete(project: &Path, media: &str, path: &Path) -> bool {
-    if !deletable(project, media, path) {
-        crate::log::log(
-            "scaled_not_deleted",
-            &json!({
-                "media": media,
-                "path": path.to_string_lossy(),
-                "message": "it is not a scaled file of the media in the project's generated folder",
-            }),
-        );
-        return false;
-    }
-    std::fs::remove_file(path).is_ok()
-}
-
 /// Whether the file at `path`, as a project says it, is called `name`: whatever its folder (the
 /// project may have been moved, or be opened by another path to it), and whatever the case of
-/// its letters, which Windows and macOS do not tell apart. A record is taken only where it says
-/// the name of its file (`video_ai::check_transaction`). One that was taken away as the project
-/// was opened is not there to be asked: [`written`] gives the name that it said.
+/// its letters, which Windows and macOS do not tell apart. Used for record validation and to
+/// keep a temporary file that current media names.
 pub(crate) fn called(path: &str, name: &str) -> bool {
     path.rsplit(['/', '\\'])
         .next()
@@ -346,115 +309,24 @@ fn named_in(project: &Project, name: &str) -> bool {
     project.media.iter().any(|media| names(media, name))
 }
 
-/// Whether `op`, of a step that can be undone or redone, has media name a file called `name`
-/// ([`names`]): it adds such media (as the undo of its removal does), or sets such a record. No
-/// other operation holds the path of a file that media names but its proxy's, which is not one
-/// of `generated/`.
-fn names_again(op: &Op, name: &str) -> bool {
-    match op {
-        Op::AddMedia { media, .. } => names(media, name),
-        Op::SetMediaAi {
-            scaled: Some(Some(scaled)),
-            ..
-        } => called(&scaled.path, name),
-        _ => false,
-    }
-}
-
-/// Delete the scaled file at `path` of the media `media` of the project at `project`
-/// ([`delete`]), where no media of the project as `state` holds it names it, and no undo or redo
-/// can have media name it again. One that is named, or may be, is left as it is: [`sweep`] looks
-/// at it as the project is opened next. The state is held meanwhile, so that nothing comes to
-/// name the file before it is deleted.
-fn let_go(project: &Path, state: &State, media: &str, path: &Path) {
-    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-        return;
-    };
-    if !named_in(&state.snapshot(), name) && !state.steps().any(|op| names_again(op, name)) {
-        delete(project, media, path);
-    }
-}
-
-/// Delete the file that a job of `params` put in place, the `path` of its `result`, where its
-/// record was not given to the project: the project changed while the job ran or refused the
-/// record, or the job was cancelled once the file was in place. A file that something names
-/// all the same is left ([`let_go`]), as that of a record that is current, which a job that had
-/// nothing to make gives as its result. The state is taken meanwhile.
-pub(crate) fn dropped(parts: &VideoParts, params: &Value, result: &Value) {
-    if let (Some(media), Some(path)) = (
-        params.get("media").and_then(Value::as_str),
-        result.get("path").and_then(Value::as_str),
-    ) {
-        let state = parts.state.blocking_lock();
-        let_go(&parts.project, &state, media, Path::new(path));
-    }
-}
-
-/// Each name of a scaled file ([`scaled_name`]) that `project.json` and `project.journal` of the
-/// project in the folder `folder` say, as they are on the disk, in small letters; none where one
-/// of the two is there and cannot be read, and may say any. They are read once for all the names:
-/// they may be hundreds of megabytes, and the engine is waited for meanwhile. What ends an escape
-/// of JSON, as of `\u005c`, may stand before a name, and is taken for a part of it: a file is said
-/// where one of these ends in its name.
-///
-/// A record whose path leads to no file of `generated/` as the project is opened is taken away
-/// just then, as where the project is opened by another path than when the file was recorded, or
-/// where the file could not be looked at for a moment. But it is in these files until the
-/// project is written whole, and names its file again once its path leads there.
-fn written(folder: &Path) -> Option<BTreeSet<String>> {
-    let mut said = BTreeSet::new();
-    for file in [PROJECT_FILE, JOURNAL_FILE] {
-        let mut bytes = match std::fs::read(folder.join(file)) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(_) => return None,
-        };
-        bytes.make_ascii_lowercase();
-        for end in memchr::memmem::find_iter(&bytes, ".mov") {
-            let stem = bytes[..end]
-                .rsplit(|byte| !(byte.is_ascii_alphanumeric() || b"-_".contains(byte)))
-                .next()
-                .unwrap_or_default();
-            let name = format!("{}.mov", String::from_utf8_lossy(stem));
-            if scaled_name(&name, None) {
-                said.insert(name);
-            }
-        }
-    }
-    Some(said)
-}
-
-/// Whether the file at `path` is one that a job left in the `generated/` of the project in the
-/// folder `folder`, and that may be deleted: it is named as the job names its files
-/// ([`scaled_name`]), or as the `.part` of one; no media of `project` names it ([`named_in`]);
-/// nor do the files of the project, as `said` tells of its name (not asked of a `.part`, which is
-/// never recorded); and it is a file of that `generated/` ([`in_generated`], asked just before it
-/// is deleted).
-fn left_over(
-    folder: &Path,
-    project: &Project,
-    path: &Path,
-    said: impl FnOnce(&str) -> bool,
-) -> bool {
-    path.file_name()
+/// Remove only an unrecorded regular temporary file in the project's real generated folder.
+/// Finished files are never candidates: the current snapshot cannot establish that recovery,
+/// undo, or a later sync will never name one again.
+fn delete_part(folder: &Path, project: &Project, path: &Path) -> bool {
+    let temporary = path
+        .file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| {
-            let part = name.strip_suffix(PART);
-            scaled_name(part.unwrap_or(name), None)
+            name.strip_suffix(PART)
+                .is_some_and(|whole| scaled_name(whole, None))
                 && !named_in(project, name)
-                && (part.is_some() || !said(name))
-        })
-        && in_generated(folder, path)
+        });
+    temporary && in_generated(folder, path) && std::fs::remove_file(path).is_ok()
 }
 
-/// Delete what the jobs of engines that ended left in the `generated/` of the project in the
-/// folder `folder` ([`left_over`]): the `.part` of a job that the end of its engine cut short,
-/// and the files that nothing names any more. Called as the project is opened, with `project`
-/// as it was opened and its journal replayed, and before any video job can start. No undo or
-/// redo can name one of them again, as the history of a project is not kept from one engine to
-/// the next; nor can a record that was taken away as the project was opened ([`written`]); and
-/// no other engine has the project open, as this one holds its lock. A project of no media tells
-/// nothing of them, and none is deleted: so is one opened whose file is missing.
+/// Remove abandoned temporary files after recovery and before any video job can start.
+/// The engine holds the project lock. With no media, the project may be missing, so leave all.
+/// Finished files stay regardless of what the project and journal currently contain.
 pub(crate) fn sweep(folder: &Path, project: &Project) {
     if project.media.is_empty() {
         return;
@@ -462,46 +334,12 @@ pub(crate) fn sweep(folder: &Path, project: &Project) {
     let Ok(entries) = std::fs::read_dir(folder.join(FOLDER)) else {
         return;
     };
-    // Read once, and only where a whole file is left that no media names.
-    let files: OnceCell<Option<BTreeSet<String>>> = OnceCell::new();
-    let said = |name: &str| {
-        let name = name.to_ascii_lowercase();
-        files
-            .get_or_init(|| written(folder))
-            .as_ref()
-            .is_none_or(|all| all.iter().any(|each| each.ends_with(name.as_str())))
-    };
     for entry in entries.flatten() {
         let path = entry.path();
-        if left_over(folder, project, &path, said) && std::fs::remove_file(&path).is_ok() {
+        if delete_part(folder, project, &path) {
             crate::log::log("scaled_deleted", &json!({ "path": path.to_string_lossy() }));
         }
     }
-}
-
-/// Remove the previous scaled file only after the queue has committed its replacement, where
-/// nothing names it any more ([`let_go`]).
-pub(crate) fn committed(parts: &VideoParts, before: &Project, params: &Value) {
-    let Some(id) = params.get("media").and_then(Value::as_str) else {
-        return;
-    };
-    let Some(old) = media_named(before, id).and_then(|media| media.ai.scaled.as_ref()) else {
-        return;
-    };
-    let state = parts.state.blocking_lock();
-    let now = state.snapshot();
-    let replaced = media_named(&now, id).is_some_and(|media| {
-        current(&now, media)
-            && media
-                .ai
-                .scaled
-                .as_ref()
-                .is_some_and(|scaled| scaled.path != old.path)
-    });
-    if replaced {
-        let_go(&parts.project, &state, id, Path::new(&old.path));
-    }
-    drop(state);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1061,9 +899,7 @@ fn make_file(
     let part = part_of(path);
     // What a job that did not end left of it goes first. Where it may not be deleted, or cannot
     // be, it is written over: either way, its room is free for the file.
-    if left_over(&context.parts.project, project, &part, |_| true) {
-        let _ = std::fs::remove_file(&part);
-    }
+    delete_part(&context.parts.project, project, &part);
     let over = std::fs::metadata(&part).map_or(0, |meta| meta.len());
     let folder = path.parent().unwrap_or(path);
     let file = (path.to_path_buf(), media.identity.digest.clone());

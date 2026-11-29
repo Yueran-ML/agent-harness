@@ -1271,24 +1271,14 @@ fn scaler(media: &'static str, fits: bool, cancelled: bool) -> Runner {
 }
 
 #[test]
-fn the_file_of_a_super_scale_that_is_not_applied_is_deleted_and_one_that_is_recorded_stays() {
-    for (run, outcome, reason, stays) in [
+fn a_finished_super_scale_file_stays_when_cancelled_stale_refused_or_recorded() {
+    for (run, outcome, reason) in [
         // The project changed meanwhile; it has no such media; the job was cancelled once the
         // file was whole; and the record is the project's.
-        (scaler("m1", false, false), "failed", json!("stale"), false),
-        (
-            scaler("gone", true, false),
-            "failed",
-            json!("refused"),
-            false,
-        ),
-        (
-            scaler("m1", true, true),
-            "cancelled",
-            json!("cancelled"),
-            false,
-        ),
-        (scaler("m1", true, false), "done", Value::Null, true),
+        (scaler("m1", false, false), "failed", json!("stale")),
+        (scaler("gone", true, false), "failed", json!("refused")),
+        (scaler("m1", true, true), "cancelled", json!("cancelled")),
+        (scaler("m1", true, false), "done", Value::Null),
     ] {
         let bench = bench(run, cpu(), no_trim(), no_wants());
         let file = bench.parts.project.join("generated").join(SCALED);
@@ -1296,7 +1286,7 @@ fn the_file_of_a_super_scale_that_is_not_applied_is_deleted_and_one_that_is_reco
         let ended = bench.told.finished(1);
         assert_eq!(ended[0]["outcome"], outcome);
         assert_eq!(ended[0]["reason"], reason);
-        assert_eq!(file.is_file(), stays, "{outcome} {reason}");
+        assert!(file.is_file(), "{outcome} {reason}");
     }
 }
 

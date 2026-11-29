@@ -3900,8 +3900,10 @@ project taken at the start, and changes neither the project nor its history.
 
 **Progress.** `render.progress` of a job of photos has `"kind": "photos"` (that of a timeline has
 no `kind`); `frame` counts the photos done, written or not, of `frames`; `fps` is photos a second;
-`path` is the folder, as the system names it; `failed` is how many could not be written. While it
-runs, `photo` is the photo being written and `part` how much of it, from 0 to 1:
+`path` is the folder, as the system names it (on Windows `\\?\C:\…` is written `C:\…` and
+`\\?\UNC\server\…` is written `\\server\…`, and so are the paths of the files in it); `failed` is
+how many could not be written. While it runs, `photo` is the photo being written and `part` how
+much of it, from 0 to 1:
 
 ```json
 {"job": "render-2", "kind": "photos", "state": "running", "frame": 1, "frames": 2, "fps": 0.8, "path": "C:\\Exports\\Trip", "failed": 0, "photo": "p2", "part": 0.42}

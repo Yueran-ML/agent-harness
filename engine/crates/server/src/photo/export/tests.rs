@@ -1,9 +1,9 @@
-//! The export of photos held to what it is: the sizes, the filter, the names, the EXIF, the XMP
-//! and the directories of TIFF without a card; and with one, a photo exported in tiles is the
-//! photo exported whole, each size is written at its size, each format is tagged with its
-//! profile and holds the colours drawn, the EXIF of the original is kept and its GPS left out
-//! when asked, names do not collide, and an export of photos is a job of the queue that tells
-//! of itself and is cancelled.
+//! The export of photos held to what it is: the sizes, the filter, the names, the EXIF, the XMP,
+//! the directories of TIFF and how its paths are told without a card; and with one, a photo
+//! exported in tiles is the photo exported whole, each size is written at its size, each format
+//! is tagged with its profile and holds the colours drawn, the EXIF of the original is kept and
+//! its GPS left out when asked, names do not collide, and an export of photos is a job of the
+//! queue that tells of itself and is cancelled.
 //!
 //! The tests whose names end in `_on_the_card` need a graphics card (or the software adapter of
 //! the system): without one they are skipped, as the compositor's are
@@ -1568,6 +1568,66 @@ fn ended(notes: &Mutex<Vec<Value>>, job: &str) -> Value {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[test]
+fn the_paths_that_an_export_tells_are_written_as_other_programs_write_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    // On Windows this is `\\?\C:\…`, which Explorer does not open.
+    let canonical = std::fs::canonicalize(out.path()).unwrap();
+    let folder = crate::paths::plain(canonical.clone());
+    assert!(!folder.to_string_lossy().starts_with(r"\\?\"));
+
+    // Its folder: the file of its photo is not there, so that it needs no card, and fails.
+    let project = project(&dir.path().join("still.png"), (120, 80), 0, false);
+    let (notes, notify) = told();
+    let renders = Renders::new(
+        dir.path(),
+        Graphics::new(),
+        LutPlaces::with_library(dir.path(), vec![]),
+        notify,
+    );
+    let request = asked(out.path(), &json!({}));
+    let launch = renders
+        .prepare_photos(project, &request, Library::default())
+        .unwrap();
+    let job = launch.job.clone();
+    launch.start();
+    let last = ended(&notes, &job);
+    assert_eq!(last["state"], "failed", "{last}");
+    let all = notes.lock().unwrap().clone();
+    for note in &all {
+        assert_eq!(note["path"], json!(folder), "{note}");
+    }
+    renders.stop();
+
+    // A file that it wrote, and one that it could not write.
+    let path = canonical.join("IMG_0042.png");
+    let file = folder.join("IMG_0042.png");
+    let exported = Exported {
+        path: path.clone(),
+        size: (120, 80),
+        left_out: vec![],
+    };
+    assert_eq!(exported.json("p1")["path"], json!(file));
+    let fault = names::write_failed(&path, &std::io::Error::other("no room"));
+    assert_eq!(
+        fault.message,
+        format!("{} cannot be written: no room", file.display())
+    );
+    assert_eq!(fault.data, Some(json!({"reason": "write", "path": file})));
+
+    // And one that it could not make, in a folder that is gone: the reason of the system is
+    // told, and not the path of the file, which `tempfile` says after it.
+    let gone = Names::new(canonical.join("gone"), false, &[]);
+    let fault = gone.staged().unwrap_err();
+    let message = &fault.message;
+    assert!(message.contains("(os error "), "{message}");
+    assert!(!message.contains(".columbina-photo-"), "{message}");
+    assert!(!message.contains(r"\\?\"), "{message}");
+    let path = folder.join("gone");
+    assert_eq!(fault.data, Some(json!({"reason": "write", "path": path})));
 }
 
 #[test]

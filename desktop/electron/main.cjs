@@ -5,6 +5,9 @@ const {
   constants, createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync,
 } = require('node:fs');
 const { copyFile, mkdir, open, readdir, realpath, stat, writeFile } = require('node:fs/promises');
+// The disk as it is. The `fs` of Electron takes an archive (`.asar`), which is a file, for a folder, and keeps to what it first
+// found there.
+const { realpathSync: realpathOnDisk, statSync: statOnDisk } = require('original-fs');
 const path = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
 const { pathToFileURL, fileURLToPath } = require('node:url');
@@ -594,8 +597,20 @@ function remember(cwd) {
   preferences.recent = [cwd, ...others].slice(0, RECENT_MOST);
   keepPreferences();
 }
+/** Whether a folder is there: on the disk itself, where an archive (`.asar`) is a file. */
 function isFolder(folder) {
-  try { return statSync(folder).isDirectory(); } catch { return false; }
+  try { return statOnDisk(folder).isDirectory(); } catch { return false; }
+}
+/**
+ * The folder that this path leads to, by its own path, for `shell.openPath` to open; undefined where there is none to open.
+ * Anything else it opens as a double click does, which runs a program or a script. It does not follow a link that a path ends in:
+ * one made for a file is a file to it, though it may lead to a folder. So the links are followed here. And no name in the path of
+ * the folder may end in a dot or a blank: Windows leaves those out, and may find a file by a path by which Node finds a folder.
+ */
+function folderToOpen(folder) {
+  let own;
+  try { own = realpathOnDisk(folder); } catch { return undefined; }
+  return isFolder(own) && !/[. ](?:[\\/]|$)/.test(own) ? own : undefined;
 }
 
 function checkSender(event) {
@@ -3753,10 +3768,11 @@ function installHandlers() {
     checkSender(event);
     refuseStudioElsewhere();
     // Only the file of an export that this window started, where the engine said it wrote it, or the folder that an export of
-    // photos wrote into: the page names no path.
+    // photos wrote into: the page names no path. What is no folder by then is shown where it lies, and not opened.
     const job = typeof asked?.job === 'string' ? studio?.jobs.get(asked.job) : undefined;
     if (!job || !existsSync(job.path)) return false;
-    if (job.folder) return (await shell.openPath(job.path)) === '';
+    const folder = job.folder ? folderToOpen(job.path) : undefined;
+    if (folder !== undefined) return (await shell.openPath(folder)) === '';
     shell.showItemInFolder(job.path);
     return true;
   });
@@ -3888,16 +3904,19 @@ function installHandlers() {
     if (studio !== open || !listed.ok) return false;
     const job = (Array.isArray(listed.result?.jobs) ? listed.result.jobs : []).find((one) => one?.id === asked.job);
     const there = (one) => typeof one === 'string' && path.isAbsolute(one) && existsSync(one);
+    // The queue is kept in `renders.json`, beside the project, which may come from anyone: only a folder is opened.
     // A job of clips writes a film of each clip into a folder, which is its `output`: the folder is opened, or that of a film that
     // it wrote where it says none.
     if (job?.kind !== 'photos' && job?.settings?.mode === 'clips') {
       const written = Array.isArray(job.result?.written) ? job.result.written.find(there) : undefined;
-      const folder = [job.output, written === undefined ? undefined : path.dirname(written)].find(there);
+      const folder = [job.output, written === undefined ? undefined : path.dirname(written)]
+        .filter(there).map(folderToOpen).find((one) => one !== undefined);
       return folder === undefined ? false : (await shell.openPath(folder)) === '';
     }
     const file = [job?.result?.path, job?.output].find(there);
     if (file === undefined) return false;
-    if (job.kind === 'photos') return (await shell.openPath(file)) === '';
+    const folder = job.kind === 'photos' ? folderToOpen(file) : undefined;
+    if (folder !== undefined) return (await shell.openPath(folder)) === '';
     shell.showItemInFolder(file);
     return true;
   });

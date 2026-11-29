@@ -268,6 +268,8 @@ async fn an_export_of_photos_is_checked_before_it_starts_and_a_photo_whose_file_
     let last = ended(&mut agent, &job).await;
     assert_eq!(last["kind"], "photos", "{last}");
     assert_eq!(last["state"], "failed", "{last}");
+    // Its folder is told in full, and on Windows without `\\?\`: Explorer opens no path with it.
+    assert_eq!(last["path"], super::written(out.path()), "{last}");
     assert_eq!(
         (
             last["frame"].clone(),

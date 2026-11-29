@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::log::log;
+use crate::paths::plain;
 
 /// The format of `renders.json`.
 pub const FORMAT: u32 = 1;
@@ -208,9 +209,30 @@ fn beside(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Write `path` as other programs write it ([`plain`]).
+fn write_plainly(path: &mut String) {
+    *path = plain(PathBuf::from(path.as_str()))
+        .to_string_lossy()
+        .into_owned();
+}
+
+/// Write each `path` that `result` says, at any depth, as other programs write it.
+fn write_each_plainly(result: &mut Value) {
+    match result {
+        Value::Array(items) => items.iter_mut().for_each(write_each_plainly),
+        Value::Object(fields) => {
+            if let Some(Value::String(path)) = fields.get_mut("path") {
+                write_plainly(path);
+            }
+            fields.values_mut().for_each(write_each_plainly);
+        }
+        _ => {}
+    }
+}
+
 /// The table of the project in `dir`, and the file that what was there was set aside as, where
-/// it was no table: empty where there is no file, and every job that was rendering
-/// interrupted.
+/// it was no table: empty where there is no file, every job that was rendering interrupted,
+/// and the paths of every job of photos as other programs write them.
 #[must_use]
 pub fn read(dir: &Path) -> (Table, Option<PathBuf>) {
     let path = dir.join(FILE);
@@ -228,6 +250,16 @@ pub fn read(dir: &Path) -> (Table, Option<PathBuf>) {
                     job.status = Status::Interrupted;
                     job.render = None;
                     job.error = Some("the engine ended while the job rendered".to_owned());
+                }
+                // An older engine kept the folder of an export of photos, and the files in it,
+                // as `std::fs::canonicalize` gives them.
+                if job.kind == Kind::Photos {
+                    if let Some(output) = &mut job.output {
+                        write_plainly(output);
+                    }
+                    if let Some(result) = &mut job.result {
+                        write_each_plainly(result);
+                    }
                 }
             }
             (table, None)

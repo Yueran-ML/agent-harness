@@ -378,6 +378,40 @@ fn a_job_that_was_rendering_when_its_engine_ended_is_read_as_interrupted() {
 }
 
 #[test]
+fn the_paths_of_a_job_of_photos_that_an_older_engine_kept_are_read_as_other_programs_write_them() {
+    // A job into `folder` that wrote one of its photos, and could not write the other.
+    let job = |folder: &str| {
+        let mut job = written("job-1", "done");
+        job["kind"] = json!("photos");
+        job["settings"] =
+            json!({"photos": ["p1", "p2"], "folder": "C:/Exports/Trip", "format": "jpeg"});
+        job["output"] = json!(folder);
+        job["result"] = json!({
+            "path": folder,
+            "failed": 1,
+            "files": [
+                {"photo": "p1", "path": format!(r"{folder}\IMG_0042.jpg")},
+                {"photo": "p2", "error": {"data": {"reason": "write", "path": folder}}},
+            ],
+        });
+        job
+    };
+    let kept = r"\\?\C:\Exports\Trip";
+    let dir = tempfile::tempdir().unwrap();
+    let file = json!({"format": 1, "next": 2, "jobs": [job(kept)]});
+    fs::write(dir.path().join("renders.json"), file.to_string()).unwrap();
+    let (table, aside) = table::read(dir.path());
+    assert_eq!(aside, None);
+    // Windows alone writes a path so.
+    let told = if cfg!(windows) {
+        r"C:\Exports\Trip"
+    } else {
+        kept
+    };
+    assert_eq!(table.jobs, [request::<Job>(job(told))]);
+}
+
+#[test]
 fn several_jobs_are_added_at_once_all_of_them_or_none() {
     let bench = Bench::new();
     let added = bench
@@ -534,6 +568,35 @@ fn a_job_is_refused_for_what_it_cannot_be() {
     let fault = photos(json!({"photos": ["p9"], "folder": folder, "format": "jpeg"}));
     assert_eq!(reason(&fault), "missing");
     assert_eq!(bench.ids().len(), 4, "nothing that was refused was kept");
+}
+
+#[test]
+fn the_output_of_a_job_of_photos_is_its_folder_as_other_programs_write_it() {
+    let bench = Bench::new();
+    {
+        let mut project = bench.project.lock().unwrap();
+        let media = project.0.media[0].id.clone();
+        let photo = columbina_model::Photo::new("p1", media);
+        project.0.photos.push(photo.into());
+    }
+    // On Windows this is `\\?\C:\…`, which Explorer does not open.
+    let canonical = fs::canonicalize(bench.dir.path().join("out")).unwrap();
+    let folder = plain(canonical.clone()).to_string_lossy().into_owned();
+    assert!(!folder.starts_with(r"\\?\"), "{folder}");
+    let settings = json!({"photos": ["p1"], "folder": canonical, "format": "jpeg"});
+    let added = bench
+        .queue
+        .add(request(
+            json!({"jobs": [{"kind": "photos", "settings": settings}]}),
+        ))
+        .unwrap();
+    assert_eq!(added[0].output.as_deref(), Some(folder.as_str()));
+    // And as it starts, from its settings, which stay as they were given.
+    bench.queue.start(None).unwrap();
+    let export = bench.export(1);
+    assert_eq!(export.kind, Kind::Photos);
+    assert_eq!(export.settings["folder"], json!(canonical));
+    assert_eq!(bench.job("job-1").output, Some(folder));
 }
 
 #[test]

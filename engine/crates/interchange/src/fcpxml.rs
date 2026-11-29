@@ -601,34 +601,30 @@ impl Local {
 }
 
 /// The value of a setting at the place `at`: on a straight line between the two keys about
-/// it, and that of the nearest key beyond the first and the last.
+/// it, and that of the nearest key beyond the first and the last. They are looked through by
+/// halves, since the value at each key of a clip is found so, however many it has.
 fn value_at(setting: &Keyed, at: Seconds) -> f64 {
-    let places: Vec<(Seconds, f64)> = setting
-        .keys
-        .iter()
-        .map(|key| (Seconds::of_time(key.at), key.value))
-        .collect();
-    let (Some(first), Some(last)) = (places.first(), places.last()) else {
-        return setting.value;
+    let place = |key: &crate::ir::KeyPoint| Seconds::of_time(key.at);
+    let keys = setting.keys.as_slice();
+    let (first, between, last) = match keys {
+        [] => return setting.value,
+        [only] => return only.value,
+        [first, between @ .., last] => (first, between, last),
     };
-    if at <= first.0 {
-        return first.1;
+    if at <= place(first) {
+        return first.value;
     }
-    if at >= last.0 {
-        return last.1;
+    if at >= place(last) {
+        return last.value;
     }
-    for pair in places.windows(2) {
-        let (from, to) = (pair[0], pair[1]);
-        if at >= from.0 && at <= to.0 {
-            let whole = to.0.minus(from.0).number();
-            if whole <= 0.0 {
-                return to.1;
-            }
-            let part = at.minus(from.0).number() / whole;
-            return from.1 + (to.1 - from.1) * part;
-        }
+    let next = 1 + between.partition_point(|key| place(key) < at);
+    let (from, to) = (&keys[next - 1], &keys[next]);
+    let whole = place(to).minus(place(from)).number();
+    if whole <= 0.0 {
+        return to.value;
     }
-    last.1
+    let part = at.minus(place(from)).number() / whole;
+    from.value + (to.value - from.value) * part
 }
 
 /// The places of the keys of `settings`, each once, in their order.
@@ -2184,6 +2180,37 @@ pub(crate) mod tests {
                 ("marker", Place::Timeline),
             ]
         );
+    }
+
+    #[test]
+    fn a_value_is_on_the_line_of_the_two_keys_about_its_place() {
+        let key = |seconds: i64, value: f64| KeyPoint {
+            at: Time {
+                ticks: seconds * 25,
+                scale: 25,
+            },
+            value,
+        };
+        let found = |keys: &[KeyPoint]| {
+            let setting = Keyed {
+                value: 7.0,
+                keys: keys.to_vec(),
+            };
+            [-1, 0, 1, 2, 3, 4, 6, 8, 9]
+                .map(|seconds| number(value_at(&setting, Seconds::new(seconds, 1))))
+        };
+        // It rises, jumps, stays and falls. Of the two keys where it jumps, the first says the
+        // value there.
+        let keys = [
+            key(0, 1.0),
+            key(2, 3.0),
+            key(2, 5.0),
+            key(4, 5.0),
+            key(8, 1.0),
+        ];
+        assert_eq!(found(&keys), ["1", "1", "2", "3", "5", "5", "3", "1", "1"]);
+        assert_eq!(found(&keys[3..4]), ["5"; 9]);
+        assert_eq!(found(&[]), ["7"; 9]);
     }
 
     /// The primary storyline of a file: its first `spine`.

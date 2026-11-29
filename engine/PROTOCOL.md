@@ -1767,6 +1767,16 @@ has in the project, and `cdl_references` the id that the file names the CDL of a
 collection beside it (`{"clip": "c12", "id": "Cut.001"}`), which the engine does not read.
 Both are empty for a file that is no EDL.
 
+A file that is not safe to read is refused, with what there is too much of. One longer than
+1 GiB is refused as `read` before any of it is read, but for an `.otioz`, which holds media.
+An FCPXML is refused as `not_a_timeline`. Its text is parsed only where it has at most
+16 777 216 `<` and `=`, 256 elements within one another, 256 attributes on one element, 256
+namespaces and 256 pieces of CDATA in a row, and where its DOCTYPE has no brackets, which
+entities are declared within. What a compound clip holds is read again wherever the clip is
+used. Counted as often as they are read, there are at most 1 000 000 elements of storylines,
+100 000 clips and transitions, 1 000 000 markers, keys and speed points, 100 000 notes, and
+1 GiB, and at most 64 elements within one another.
+
 It is refused as `invalid_params` for a name of nothing (`name`); as `cannot_read` for a file
 that cannot be read (`read`) or that is no timeline of its format (`not_a_timeline`); and as
 `refused` for a timeline that the project does not take as a whole (`import`: a rate or a size

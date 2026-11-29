@@ -8,9 +8,10 @@
 //! `<type>`, and `<calibration>` with its `<distortion>`, `<tca>` and `<vignetting>`). A name
 //! with a `lang` is a name to show; those without one are those that a camera or a lens is known
 //! by, as Lensfun takes them. What is not known (the `acm` models, `<crop>`, `<focal>` and
-//! `<aperture>` of a lens, `real-focal`) is passed over; a file that is not XML, or not a
-//! database, is passed over whole and counted. A later file says again what an earlier one said
-//! of a lens of the same maker and model, and wins, as Lensfun lets its user's folder win.
+//! `<aperture>` of a lens, `real-focal`) is passed over; a file that is not XML, that is not safe
+//! to parse ([`columbina_model::xml`]) or that is not a database is passed over whole and
+//! counted. A later file says again what an earlier one said of a lens of the same maker and
+//! model, and wins, as Lensfun lets its user's folder win.
 //!
 //! # Matching
 //!
@@ -38,6 +39,8 @@
 //! others where an aperture or a distance is not measured at it.
 
 use std::path::{Path, PathBuf};
+
+use columbina_model::xml;
 
 use super::models::{Distortion, Tca, Vignetting};
 
@@ -196,7 +199,10 @@ impl Database {
             allow_dtd: true,
             ..roxmltree::ParsingOptions::default()
         };
-        let Ok(document) = roxmltree::Document::parse_with_options(text, options) else {
+        let parsed = xml::check(text)
+            .ok()
+            .and_then(|()| roxmltree::Document::parse_with_options(text, options).ok());
+        let Some(document) = parsed else {
             self.refused += 1;
             return;
         };
@@ -894,6 +900,12 @@ mod tests {
         database.add_xml("not xml at all <");
         database.add_xml("<other/>");
         assert_eq!((database.files, database.refused), (0, 2));
+        // So is one that nests deeper than the stack goes, and one that declares entities,
+        // though the root of either is that of a database.
+        let deep = "<lens>".repeat(10_000);
+        database.add_xml(&format!("<lensdatabase>{deep}"));
+        database.add_xml("<!DOCTYPE lensdatabase [<!ENTITY a \"b\">]><lensdatabase/>");
+        assert_eq!((database.files, database.refused), (0, 4));
         assert!(database.is_empty());
     }
 

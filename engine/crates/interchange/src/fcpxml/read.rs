@@ -60,11 +60,22 @@
 //! - **The effects of a clip** (`filter-video`, `filter-audio`) are not read, which is noted
 //!   for each.
 //! - **Anything else** is passed over, with a note for each kind of element; never a failure.
+//!
+//! # What is too much
+//!
+//! The text is parsed only where that is safe (see [`columbina_model::xml`]). How long it is
+//! does not say how much there is to read of it: what a compound clip holds is read again
+//! wherever the clip is used, so that a small file may hold more than is ever read; what is
+//! said of one thing may be copied for many; and one thing may be looked for among many. All
+//! of that is counted as the file is read (`Load`). Once there is more than `MOST` of
+//! anything, nothing more is read, and the file is refused with what there is too much of
+//! ([`FcpxmlError::TooMuch`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use columbina_model::footage::nested_scale;
 use columbina_model::retime::{SignedSpeed, SpeedPoint};
+use columbina_model::xml::{at_most, Refused};
 use columbina_model::Rate;
 
 use super::{frame_of, shared, value_at, Seconds, BLEND_MODES, NAMED_RATES, OWN, REEL_KEY};
@@ -73,7 +84,7 @@ use crate::ir::{
     NoteKind, Picture, Place, Sound, SourceRange, Timeline, Timing, Track, TrackKind, Transform,
     Transition, TransitionKind,
 };
-use crate::otio;
+use crate::{otio, xml};
 
 /// A node of the file.
 type Xml<'a> = roxmltree::Node<'a, 'a>;
@@ -128,12 +139,60 @@ const SOUND_RATES: [u32; 3] = [44100, 48000, 96000];
 /// How deep clips may hold clips before they are taken for a ring of them.
 const DEEPEST: u8 = 16;
 
+/// How much is read of a file.
+#[derive(Clone, Copy, Debug, Default)]
+struct Load {
+    /// The elements of its storylines, each as often as it is read.
+    elements: usize,
+    /// Those of them that are transitions, and the clips that are made of them.
+    clips: usize,
+    /// The markers, and the keys and the speed points of those clips.
+    points: usize,
+    /// What is noted of them.
+    notes: usize,
+    /// The bytes that they are written in, as often, and with them those that are kept or
+    /// copied for them beyond what they are written in. A thing that is looked for among
+    /// others counts as a byte for each of those.
+    bytes: usize,
+    /// The elements that are read within one another at once, through whatever clips hold
+    /// them.
+    deep: usize,
+}
+
+/// The most that is read of a file.
+///
+/// Many elements may be read for few clips: all that a clip holds is read where it is laid
+/// flat, however little it shows of it, as the whole angle is for each `mc-clip` that a
+/// compound clip holds. The clips and the transitions are what the tracks are made of, which
+/// takes time by the square of them; the largest film of the benchmarks has some 20 000.
+///
+/// An import makes JSON of what is read, in which a marker, a key, a speed point or a note
+/// takes some 1 KB, however little of the file it is written in. That film has some 100 000
+/// keys.
+///
+/// An `mc-clip` that is connected to another takes the most of the stack: 18 KB in a debug
+/// build, and 8 KB in a release build, of the 2 MiB that a thread has. So 64 of them take
+/// little more than half of it. As many compound clips within one another as may be
+/// ([`DEEPEST`]), each in a storyline that is connected to a clip, are 48 elements.
+const MOST: Load = Load {
+    elements: 1_000_000,
+    clips: 100_000,
+    points: 1_000_000,
+    notes: 100_000,
+    bytes: 1 << 30,
+    deep: 64,
+};
+
 /// Why a file cannot be read as FCPXML.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FcpxmlError {
     /// The text is not XML.
     #[error("the file is not XML: {0}")]
     Xml(String),
+    /// It is not safe to parse the text, or to read what its clips hold: what there is too
+    /// much of.
+    #[error("the file is not safe to read: {0}")]
+    TooMuch(String),
     /// The XML is not FCPXML: its root is another element.
     #[error("the file is not FCPXML: its root is <{0}>")]
     NotFcpxml(String),
@@ -235,22 +294,17 @@ fn time_map(node: Xml<'_>) -> Option<(Vec<(Seconds, Seconds)>, bool)> {
     (!points.is_empty()).then_some((points, eased))
 }
 
-/// The time of the source at the time `at`, along `points`: on the straight line between
-/// the two points about it, and on the line of the nearest two beyond the first and the
-/// last.
+/// The time of the source at the time `at`, along `points`, which are in the order of their
+/// times: on the straight line between the two points about it, and on the line of the
+/// nearest two beyond the first and the last. They are looked through by halves, since each
+/// key of a clip is found so, however many of both a clip has.
 fn path_at(points: &[(Seconds, Seconds)], at: Seconds) -> Seconds {
     match points {
         [] => Seconds::ZERO,
         [only] => only.1,
-        [first, second, ..] => {
-            let mut about = (*first, *second);
-            for pair in points.windows(2) {
-                about = (pair[0], pair[1]);
-                if at <= pair[1].0 {
-                    break;
-                }
-            }
-            let (from, to) = about;
+        [_, between @ .., _] => {
+            let next = 1 + between.partition_point(|point| point.0 < at);
+            let (from, to) = (points[next - 1], points[next]);
             match at.minus(from.0).over(to.0.minus(from.0)) {
                 Some(part) => from.1.plus(to.1.minus(from.1).times(part)),
                 None => from.1,
@@ -452,6 +506,11 @@ struct Reader<'a> {
     /// What each `media` of a multicam clip was read as, by its id: its place among
     /// `multicams`, or none where it holds no angle that was read.
     made: BTreeMap<&'a str, Option<usize>>,
+    /// The most that is read, and how much was.
+    most: Load,
+    load: Load,
+    /// What there first was too much of: nothing is read from then on.
+    too_much: Option<Refused>,
 }
 
 /// The media ids that the clips of `tracks` are cut from.
@@ -470,18 +529,93 @@ fn media_ids(tracks: &[Track]) -> BTreeSet<String> {
 }
 
 impl<'a> Reader<'a> {
+    /// Count `elements` and `bytes` more ([`Load`]): whether there is not too much of anything
+    /// yet, so that they may be read.
+    fn takes(&mut self, elements: usize, bytes: usize) -> bool {
+        self.load.elements = self.load.elements.saturating_add(elements);
+        self.load.bytes = self.load.bytes.saturating_add(bytes);
+        let (load, most) = (self.load, self.most);
+        let held = [
+            (
+                load.elements,
+                most.elements,
+                "elements to read, each as often as a clip that holds it is used",
+            ),
+            (
+                load.clips,
+                most.clips,
+                "clips and transitions, each as often as a clip that holds it is used",
+            ),
+            (
+                load.points,
+                most.points,
+                "markers, keys and speed points, each as often as a clip that holds it is used",
+            ),
+            (
+                load.notes,
+                most.notes,
+                "things to note, each as often as a clip that holds it is used",
+            ),
+            (
+                load.bytes,
+                most.bytes,
+                "bytes to read, each as often as a clip that holds it is used",
+            ),
+            (load.deep, most.deep, "elements to read within one another"),
+        ]
+        .into_iter()
+        .try_for_each(|(count, most, what)| at_most(count, most, what));
+        self.too_much = self.too_much.or(held.err());
+        self.too_much.is_none()
+    }
+
+    /// Refuse the file where there is too much to read of it.
+    fn held(&mut self) -> Result<(), FcpxmlError> {
+        // The last clip that was made is counted too.
+        self.takes(0, 0);
+        if let Some(refused) = self.too_much {
+            return Err(FcpxmlError::TooMuch(refused.to_string()));
+        }
+        Ok(())
+    }
+
     fn note(&mut self, kind: NoteKind, reason: String) {
-        self.notes.push(Note {
-            kind,
-            place: Place::Timeline,
-            reason,
-        });
+        self.load.notes += 1;
+        // The import and its answer hold what it says several times over, as notes, as JSON
+        // and as text.
+        if self.takes(0, std::mem::size_of::<Note>() + 16 * reason.len()) {
+            self.notes.push(Note {
+                kind,
+                place: Place::Timeline,
+                reason,
+            });
+        }
     }
 
     /// An id of the letter `letter`, the next of its kind.
     fn fresh(&mut self, kind: usize, letter: char) -> String {
         self.named[kind] += 1;
+        self.load.clips += usize::from(kind == 0);
         format!("{letter}{}", self.named[kind])
+    }
+
+    /// Put a clip among those that were read. Its keys and its speed points are counted here,
+    /// and its markers as they are read.
+    fn put(&mut self, placed: Placed) {
+        let clip = &placed.clip;
+        let keys: usize = clip
+            .transform
+            .iter()
+            .flat_map(|set| [&set.x, &set.y, &set.scale, &set.rotation, &set.opacity])
+            .chain(&clip.level)
+            .map(|setting| setting.keys.len())
+            .sum();
+        let speeds = match &clip.timing {
+            Timing::Variable(points) => points.len(),
+            _ => 0,
+        };
+        self.load.points += keys + speeds;
+        self.placed.push(placed);
     }
 
     /// Note an element that is not read, once for each name.
@@ -503,6 +637,9 @@ impl<'a> Reader<'a> {
             })
             .collect();
         for child in strange {
+            if self.too_much.is_some() {
+                return;
+            }
             if name_of(child).starts_with("filter-") {
                 let reason = format!(
                     "the effect {} of {} is not read",
@@ -596,7 +733,10 @@ impl<'a> Reader<'a> {
     }
 
     /// A marker as it is exchanged, at frame `at`.
-    fn marker(&self, marker: Xml<'_>, at: i64) -> Marker {
+    fn marker(&mut self, marker: Xml<'_>, at: i64) -> Marker {
+        self.load.points += 1;
+        // It may take more than it is written in.
+        self.takes(0, std::mem::size_of::<Marker>());
         let frames = time_of(marker, "duration").frames(self.rate);
         let color = match marker.attribute("completed") {
             Some("0") => "RED",
@@ -629,6 +769,9 @@ impl<'a> Reader<'a> {
             .children()
             .filter(|child| is_named(*child, "marker") || is_named(*child, "chapter-marker"));
         for marker in marks {
+            if self.too_much.is_some() {
+                break;
+            }
             let lies = at.plus(time_of(marker, "start").minus(start));
             let frame = lies.frames(self.rate);
             if of_clip && is_named(marker, "marker") {
@@ -873,7 +1016,6 @@ impl<'a> Reader<'a> {
             return;
         };
         let found = &self.media[index];
-        let (id, of_media) = (found.id.clone(), found.name.clone());
         let (video, audio) = (
             video && found.video.is_some(),
             audio && found.audio.is_some(),
@@ -893,6 +1035,15 @@ impl<'a> Reader<'a> {
         let first = from.frames(rate);
         let length = to.frames(rate) - first;
         if length <= 0 {
+            return;
+        }
+        // What is said of its file is copied: its name for the clip, twice for its picture and
+        // twice for its sound, and all of it for the multicam clip that the clip is in.
+        let found = &self.media[index];
+        let reel = found.reel.as_ref().map_or(0, String::len);
+        let copied = 4 * found.name.len() + found.path.len() + reel;
+        let (id, of_media) = (found.id.clone(), found.name.clone());
+        if !self.takes(0, copied) {
             return;
         }
         let own = time_map(node);
@@ -965,7 +1116,7 @@ impl<'a> Reader<'a> {
                 composite,
                 ..made.clone()
             };
-            self.placed.push(Placed {
+            self.put(Placed {
                 class: Class::Video,
                 lane: scope.lane,
                 role: String::new(),
@@ -981,7 +1132,7 @@ impl<'a> Reader<'a> {
                 level: Self::level_of(node, &place, begun, scale),
                 ..made
             };
-            self.placed.push(Placed {
+            self.put(Placed {
                 class: Class::Audio,
                 lane: scope.lane,
                 role: String::new(),
@@ -1036,7 +1187,7 @@ impl<'a> Reader<'a> {
             let (transform, crop, composite) = self.picture_of(node, &place, begun, None);
             (clip.transform, clip.crop, clip.composite) = (transform, crop, composite);
         }
-        self.placed.push(Placed {
+        self.put(Placed {
             class,
             lane: scope.lane,
             role: node.attribute("role").unwrap_or("").to_owned(),
@@ -1061,14 +1212,18 @@ impl<'a> Reader<'a> {
     fn anchored(&mut self, node: Xml<'a>, (at, start): (Seconds, Seconds), scope: &Scope) {
         let connected: Vec<Xml<'a>> = node.children().filter(|child| is_story(*child)).collect();
         for child in connected {
+            if self.too_much.is_some() {
+                return;
+            }
             let lies = at.plus(time_of(child, "offset").minus(start));
             // The sound that a picture holds, and the picture that a sound does, are of the
-            // clip that holds them both, and play at its speed.
+            // clip that holds them both, and play at its speed. Its points are copied for
+            // those alone: `element` counts them.
             let of_one = matches!(name_of(child), "audio" | "video");
             let inner = Scope {
                 lane: scope.lane.saturating_add(lane_of(child)),
-                warp: scope.warp.clone().filter(|_| of_one),
-                ..scope.clone()
+                warp: scope.warp.as_ref().filter(|_| of_one).cloned(),
+                ..*scope
             };
             self.element(child, lies, &inner);
         }
@@ -1085,7 +1240,14 @@ impl<'a> Reader<'a> {
             .children()
             .filter(|child| is_named(*child, "marker") || is_named(*child, "chapter-marker"))
             .collect();
+        // Each marker is looked for among all those clips.
+        if !self.takes(0, marks.len().saturating_mul(own.len())) {
+            return;
+        }
         for marker in marks {
+            if self.too_much.is_some() {
+                return;
+            }
             let frame = at.plus(time_of(marker, "start").minus(start)).frames(rate);
             let made = self.marker(marker, frame);
             if !is_named(marker, "marker") {
@@ -1193,6 +1355,9 @@ impl<'a> Reader<'a> {
         // The clips that are read of what it holds, by their places among those read.
         let mut own = vec![];
         for child in held {
+            if self.too_much.is_some() {
+                return;
+            }
             let lane = lane_of(child);
             let lies = at.plus(time_of(child, "offset").minus(start));
             // Its picture and its sound are of itself, whatever lane they are written on;
@@ -1208,7 +1373,7 @@ impl<'a> Reader<'a> {
                 Scope {
                     lane: scope.lane.saturating_add(lane),
                     warp: None,
-                    ..scope.clone()
+                    ..*scope
                 }
             };
             let before = self.placed.len();
@@ -1218,7 +1383,11 @@ impl<'a> Reader<'a> {
             }
         }
         self.settle(node, (at, start), &own);
-        // The name of the clip is the name of what it holds of a file, which has none.
+        // The name of the clip is the name of what it holds of a file, which has none. It is
+        // copied twice for each.
+        if !self.takes(0, (2 * name.len()).saturating_mul(own.len())) {
+            return;
+        }
         for index in own {
             let clip = &mut self.placed[index].clip;
             let of_media = matches!(clip.content, Content::Media { .. });
@@ -1238,9 +1407,14 @@ impl<'a> Reader<'a> {
         scope: &Scope,
     ) {
         let name = node.attribute("name").unwrap_or("");
-        let spine = node
+        let media = node
             .attribute("ref")
-            .and_then(|id| self.resources.get(id).copied())
+            .and_then(|id| self.resources.get(id).copied());
+        // It is gone through again for each clip that is cut from it.
+        if !self.takes(0, media.map_or(0, |media| media.range().len())) {
+            return;
+        }
+        let spine = media
             .and_then(|media| child(media, "sequence"))
             .and_then(|sequence| child(sequence, "spine"));
         let Some(spine) = spine else {
@@ -1345,6 +1519,9 @@ impl<'a> Reader<'a> {
                 .map_or_else(|| format!("Angle {}", index + 1), str::to_owned);
             let items: Vec<Xml<'a>> = angle.children().filter(|item| is_story(*item)).collect();
             self.storyline(&items, begins.negated(), &scope);
+            if self.too_much.is_some() {
+                break;
+            }
             let read = self.tracks();
             // A marker of an angle has no place in the project.
             self.joins.clear();
@@ -1475,6 +1652,11 @@ impl<'a> Reader<'a> {
         let heard = pick("audio")
             .filter(|angle| angle.audio.is_some())
             .map(|angle| angle.id.clone());
+        // What is said of the multicam clip is copied for the clip, as that of a file is.
+        let angles = [&seen, &heard].map(|angle| angle.as_ref().map_or(0, String::len));
+        if !self.takes(0, 4 * (of_multicam.len() + angles[0] + angles[1])) {
+            return;
+        }
         let (video, audio) = Self::enabled(node, scope);
         let (video, audio) = (video && seen.is_some(), audio && heard.is_some());
         if length <= 0 || (!video && !audio) {
@@ -1537,7 +1719,7 @@ impl<'a> Reader<'a> {
                 composite,
                 ..made.clone()
             };
-            self.placed.push(Placed {
+            self.put(Placed {
                 class: Class::Video,
                 lane: scope.lane,
                 role: String::new(),
@@ -1553,7 +1735,7 @@ impl<'a> Reader<'a> {
                 level: Self::level_of(node, &place, begun, None),
                 ..made
             };
-            self.placed.push(Placed {
+            self.put(Placed {
                 class: Class::Audio,
                 lane: scope.lane,
                 role: String::new(),
@@ -1576,10 +1758,17 @@ impl<'a> Reader<'a> {
         scope: &Scope,
     ) {
         let name = node.attribute("name").unwrap_or("");
-        let angles: Vec<Xml<'a>> = node
+        let media = node
             .attribute("ref")
-            .and_then(|id| self.resources.get(id).copied())
-            .and_then(|media| child(media, "multicam"))
+            .and_then(|id| self.resources.get(id).copied());
+        let multicam = media.and_then(|media| child(media, "multicam"));
+        // What they hold is gone through again for each clip, though not what is within that.
+        let held = [media, multicam].into_iter().flatten();
+        let held = held.flat_map(|node| node.children()).count();
+        if !self.takes(0, held * std::mem::size_of::<Xml<'a>>()) {
+            return;
+        }
+        let angles: Vec<Xml<'a>> = multicam
             .map(|multicam| children(multicam, "mc-angle").collect())
             .unwrap_or_default();
         if angles.is_empty() || scope.depth >= DEEPEST {
@@ -1617,6 +1806,10 @@ impl<'a> Reader<'a> {
         let (video, audio) = Self::enabled(node, scope);
         let window = Some(within((at, at.plus(lasts)), scope.window));
         let read = |reader: &mut Self, angle: Xml<'a>, video: bool, audio: bool| {
+            // It is gone through again for each clip that shows it.
+            if !reader.takes(0, angle.range().len()) {
+                return;
+            }
             let inside = Scope {
                 lane: scope.lane,
                 window,
@@ -1643,6 +1836,11 @@ impl<'a> Reader<'a> {
     /// its `offset` says, and each transition over the cut of the two clips about it.
     fn storyline(&mut self, items: &[Xml<'a>], zero: Seconds, scope: &Scope) {
         let rate = self.rate;
+        // Where they lie is kept while each of them is read, with all that it holds.
+        let kept = items.len() * std::mem::size_of::<(Xml<'a>, Seconds, Seconds)>();
+        if !self.takes(0, kept) {
+            return;
+        }
         let lying: Vec<(Xml<'a>, Seconds, Seconds)> = items
             .iter()
             .map(|item| {
@@ -1653,15 +1851,25 @@ impl<'a> Reader<'a> {
                 )
             })
             .collect();
-        let is_item = |entry: &&(Xml<'a>, Seconds, Seconds)| !is_named(entry.0, "transition");
+        let is_join = |entry: &(Xml<'a>, Seconds, Seconds)| is_named(entry.0, "transition");
+        // The item before a transition, and the place of the one after it: each is found once
+        // for all the transitions between the two, however many there are.
+        let (mut left, mut next) = (None, 0_usize);
         for (index, (item, at, lasts)) in lying.iter().enumerate() {
             if !is_named(*item, "transition") {
                 self.element(*item, *at, scope);
+                left = lying.get(index);
                 continue;
             }
-            let left = lying[..index].iter().rev().find(is_item);
-            let right = lying[index + 1..].iter().find(is_item);
-            let cut = match (left, right) {
+            self.load.clips += 1;
+            if !self.takes(1, item.range().len()) {
+                return;
+            }
+            next = next.max(index + 1);
+            while lying.get(next).is_some_and(is_join) {
+                next += 1;
+            }
+            let cut = match (left, lying.get(next)) {
                 (Some(left), Some(right))
                     if !is_named(left.0, "gap") && !is_named(right.0, "gap") =>
                 {
@@ -1699,6 +1907,16 @@ impl<'a> Reader<'a> {
     /// An element of a storyline, or one connected to an item of one, which begins at the
     /// time `at` of the timeline.
     fn element(&mut self, node: Xml<'a>, at: Seconds, scope: &Scope) {
+        // Its name is copied as that of a file is, and the points of a speed for each element
+        // that plays at it.
+        let name = node.attribute("name").map_or(0, str::len);
+        let points = scope.warp.as_ref().map_or(0, |warp| warp.points.len());
+        let copied = 3 * name + points * std::mem::size_of::<(Seconds, Seconds)>();
+        self.load.deep += 1;
+        if !self.takes(1, node.range().len() + copied) {
+            self.load.deep -= 1;
+            return;
+        }
         let start = time_of(node, "start");
         let lasts = time_of(node, "duration");
         let lies = (at, start, lasts);
@@ -1757,6 +1975,7 @@ impl<'a> Reader<'a> {
             "transition" => {}
             _ => self.passed_over(node),
         }
+        self.load.deep -= 1;
     }
 
     /// The tracks of what was read: the picture of each lane from the lowest up, the sound
@@ -1892,12 +2111,12 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// The timeline of a file, read by its elements alone.
+/// The timeline of a file, read by its elements alone, of which there may be `most`.
 #[allow(
     clippy::too_many_lines,
     reason = "the parts of a file, one after another"
 )]
-fn standard(root: Xml<'_>) -> Result<Timeline, FcpxmlError> {
+fn standard(root: Xml<'_>, most: Load) -> Result<Timeline, FcpxmlError> {
     let mut resources = BTreeMap::new();
     let mut compounds = vec![];
     for list in children(root, "resources") {
@@ -2022,6 +2241,9 @@ fn standard(root: Xml<'_>) -> Result<Timeline, FcpxmlError> {
         named: [0; 3],
         multicams: vec![],
         made: BTreeMap::new(),
+        most,
+        load: Load::default(),
+        too_much: None,
     };
     // The primary storyline counts from the time of its first item, whatever the timecode
     // that the timeline starts at.
@@ -2041,7 +2263,13 @@ fn standard(root: Xml<'_>) -> Result<Timeline, FcpxmlError> {
     };
     reader.others(spine);
     reader.storyline(&items, first.negated(), &scope);
+    // Before the tracks are made, which takes time by the square of the clips, and after
+    // them, whose notes are counted too.
+    reader.held()?;
     let tracks = reader.tracks();
+    // The media of each multicam clip are looked for among them all.
+    reader.takes(0, reader.multicams.len().saturating_mul(reader.media.len()));
+    reader.held()?;
     let mut markers = std::mem::take(&mut reader.markers);
     markers.sort_by_key(|marker| marker.at);
     // The multicam clips that a clip is cut from, each with the media of its own clips.
@@ -2111,15 +2339,11 @@ fn standard(root: Xml<'_>) -> Result<Timeline, FcpxmlError> {
 /// of an `.fcpxmld` (see the module).
 ///
 /// # Errors
-/// The text is not XML, the XML is not FCPXML, or it has no storyline to read.
+/// The text is not XML, the XML is not FCPXML, it has no storyline to read, or it is not safe
+/// to parse the text or to read what its clips hold.
 pub fn import(text: &str) -> Result<Timeline, FcpxmlError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let options = roxmltree::ParsingOptions {
-        allow_dtd: true,
-        ..roxmltree::ParsingOptions::default()
-    };
-    let document = roxmltree::Document::parse_with_options(text, options)
-        .map_err(|error| FcpxmlError::Xml(error.to_string()))?;
+    let document = xml::parsed(text, FcpxmlError::TooMuch, FcpxmlError::Xml)?;
     let root = document.root_element();
     if name_of(root) != "fcpxml" {
         return Err(FcpxmlError::NotFcpxml(name_of(root).to_owned()));
@@ -2140,7 +2364,7 @@ pub fn import(text: &str) -> Result<Timeline, FcpxmlError> {
         }
         changed = true;
     }
-    let mut timeline = standard(root)?;
+    let mut timeline = standard(root, MOST)?;
     if changed {
         timeline.notes.push(Note {
             kind: NoteKind::Unknown,
@@ -2819,5 +3043,473 @@ mod tests {
         assert_eq!(timeline.tracks, Vec::<Track>::new());
         assert_eq!(kinds(&timeline), ["unknown"]);
         assert!(timeline.notes[0].reason.contains("FCPXML 2.0"));
+    }
+
+    /// A file of 25 frames a second whose storyline is `items`, with `resources` beside its
+    /// format, `r1`, and a file that has a picture, `r2`.
+    fn file(resources: &str, items: &str) -> String {
+        format!(
+            "<!DOCTYPE fcpxml><fcpxml version=\"1.10\"><resources>\
+             <format id=\"r1\" frameDuration=\"1/25s\"/>\
+             <asset id=\"r2\" name=\"A\" src=\"file:///a.mov\" hasVideo=\"1\" format=\"r1\"/>\
+             {resources}</resources><project name=\"P\"><sequence format=\"r1\">\
+             <spine>{items}</spine></sequence></project></fcpxml>"
+        )
+    }
+
+    /// `inside` within `times` elements, each opened by `open` and closed by `close`.
+    fn nested(times: usize, open: &str, inside: &str, close: &str) -> String {
+        format!("{}{inside}{}", open.repeat(times), close.repeat(times))
+    }
+
+    /// What is read of `text` by its elements, of which there may be `most`.
+    fn read(text: &str, most: Load) -> Result<Timeline, FcpxmlError> {
+        let document = xml::parsed(text, FcpxmlError::TooMuch, FcpxmlError::Xml)?;
+        standard(document.root_element(), most)
+    }
+
+    /// Why a file is refused that has too much to read.
+    fn why(read: Result<Timeline, FcpxmlError>) -> String {
+        match read {
+            Err(FcpxmlError::TooMuch(why)) => why,
+            other => panic!("it has not too much to read: {other:?}"),
+        }
+    }
+
+    /// A clip of the file `r2`, of a second.
+    const CLIP: &str = "<asset-clip ref=\"r2\" duration=\"1s\"/>";
+
+    /// What opens a gap that something is connected to.
+    const GAP: &str = "<gap duration=\"1s\">";
+
+    #[test]
+    fn a_text_that_would_end_the_engine_is_refused_before_it_is_parsed() {
+        let deep = "it has more than 256 elements within one another";
+        for (open, close) in [("<a>", "</a>"), (GAP, "</gap>")] {
+            let text = nested(100_000, open, "", close);
+            assert_eq!(why(import(&text)), deep, "{open}");
+            assert_eq!(why(import(&file("", &text))), deep, "{open}");
+        }
+        // Entities would be written out as often as they are named.
+        let declares = "<!DOCTYPE fcpxml [<!ENTITY a \"b\"><!ENTITY c \"&a;&a;\">]>\
+            <fcpxml version=\"1.10\"><import-options>&c;&c;</import-options></fcpxml>";
+        assert!(why(import(declares)).contains("declares entities"));
+    }
+
+    #[test]
+    fn what_a_file_of_the_studio_says_of_entities_declares_none() {
+        let mut timeline = cut();
+        timeline.notes.clear();
+        timeline.markers = vec![Marker {
+            at: 12,
+            length: 0,
+            color: "BLUE".into(),
+            name: "<!DOCTYPE a [<!ENTITY b \"c\">]><a>".into(),
+            note: "--> ]]> &b; <![CDATA[ <? </fcpxml>".into(),
+        }];
+        // It is in the comment of the file as it is, and escaped in its elements.
+        let text = export(&timeline).text;
+        assert!(text.contains("<!ENTITY"));
+        assert_eq!(import(&text).unwrap(), timeline);
+        let changed = text.replace("name=\"Gap\"", "name=\"Room\"");
+        assert_eq!(
+            import(&changed).unwrap().markers[0].name,
+            timeline.markers[0].name
+        );
+    }
+
+    #[test]
+    fn elements_are_read_so_deep_within_one_another_whatever_clips_hold_them() {
+        let deep = "it has more than 64 elements to read within one another";
+        // One connected to another, to a clip that is the last.
+        let connected = |gaps: usize| file("", &nested(gaps, GAP, CLIP, "</gap>"));
+        assert_eq!(import(&connected(63)).unwrap().tracks.len(), 1);
+        assert_eq!(why(import(&connected(64))), deep);
+        assert_eq!(why(import(&connected(200))), deep);
+        // Each compound clip is the last of ten that are connected within the one before:
+        // eleven more elements, though none of them is deep in the text.
+        let compound = |count: usize| {
+            let made: Vec<String> = (1..=count)
+                .map(|index| {
+                    let next = format!("<ref-clip ref=\"c{}\" duration=\"1s\"/>", index + 1);
+                    let last = if index == count { CLIP } else { next.as_str() };
+                    format!(
+                        "<media id=\"c{index}\"><sequence><spine>{}</spine></sequence></media>",
+                        nested(10, GAP, last, "</gap>")
+                    )
+                })
+                .collect();
+            file(&made.concat(), "<ref-clip ref=\"c1\" duration=\"1s\"/>")
+        };
+        assert_eq!(import(&compound(5)).unwrap().tracks.len(), 1);
+        assert_eq!(why(import(&compound(6))), deep);
+        // Those that take the most of the stack, which holds as many of them as may be read:
+        // clips of a multicam clip that are connected to one another, each on a track of its
+        // own, as they lie over one another.
+        let cams = format!(
+            "<media id=\"m\"><multicam format=\"r1\"><mc-angle>{CLIP}</mc-angle></multicam></media>"
+        );
+        let angles = |clips: usize| {
+            let open = "<mc-clip ref=\"m\" duration=\"1s\">";
+            file(&cams, &nested(clips, open, CLIP, "</mc-clip>"))
+        };
+        assert_eq!(import(&angles(63)).unwrap().tracks.len(), 64);
+        assert_eq!(why(import(&angles(64))), deep);
+    }
+
+    #[test]
+    fn clips_that_hold_one_another_many_times_over_are_refused_in_good_time() {
+        // Ten clips of a compound clip that holds ten clips of itself: there are 10^16 of them
+        // before they lie too deep.
+        let ring = |clips: usize, clip: &str| {
+            let media = format!(
+                "<media id=\"c\"><sequence><spine>{}</spine></sequence></media>",
+                clip.repeat(clips)
+            );
+            file(&media, clip)
+        };
+        let clip = "<ref-clip ref=\"c\" duration=\"1s\"/>";
+        let few = Load {
+            elements: 1000,
+            ..MOST
+        };
+        assert_eq!(
+            why(read(&ring(10, clip), few)),
+            "it has more than 1000 elements to read, each as often as a clip that holds it is \
+             used"
+        );
+        // Of longer clips the bytes are too many first: each has a comment of 64 KB.
+        let long = format!(
+            "<ref-clip ref=\"c\" duration=\"1s\"><!--{}--></ref-clip>",
+            "x".repeat(1 << 16)
+        );
+        assert_eq!(
+            why(import(&ring(10, &long))),
+            "it has more than 1073741824 bytes to read, each as often as a clip that holds it \
+             is used"
+        );
+        // One that holds itself once is read until it lies too deep, which is noted.
+        let once = import(&ring(1, clip)).unwrap();
+        assert!(once
+            .notes
+            .iter()
+            .any(|note| note.reason.contains("too deep")));
+        // There may be fewer clips and transitions than elements that are read for them.
+        let few = Load { clips: 100, ..MOST };
+        let clips = |count: usize| file("", &CLIP.repeat(count));
+        assert!(read(&clips(100), few).is_ok());
+        let joins = |count: usize| file("", &"<transition/>".repeat(count));
+        assert!(read(&joins(100), few).is_ok());
+        for text in [clips(101), joins(101)] {
+            assert_eq!(
+                why(read(&text, few)),
+                "it has more than 100 clips and transitions, each as often as a clip that holds \
+                 it is used"
+            );
+        }
+        let gaps = file("", &"<gap/>".repeat(1000));
+        assert!(read(&gaps, few).is_ok());
+    }
+
+    /// The resource `c`, whose storyline is `items`, and which a compound clip is cut from.
+    fn compound(items: &str) -> String {
+        format!("<media id=\"c\"><sequence><spine>{items}</spine></sequence></media>")
+    }
+
+    #[test]
+    fn what_there_is_to_note_is_counted_as_often_as_a_clip_that_holds_it_is_used() {
+        let few = Load { notes: 100, ..MOST };
+        let more = "it has more than 100 things to note, each as often as a clip that holds it \
+                    is used";
+        let effects = |count: usize| format!("{GAP}{}</gap>", "<filter-video/>".repeat(count));
+        let noted = read(&file("", &effects(100)), few).unwrap();
+        assert_eq!(noted.notes.len(), 100);
+        assert_eq!(why(read(&file("", &effects(101)), few)), more);
+        // Nine effects for each clip of a compound clip, and that it is laid flat.
+        let used = |times: usize| {
+            file(
+                &compound(&effects(9)),
+                &"<ref-clip ref=\"c\"/>".repeat(times),
+            )
+        };
+        assert_eq!(read(&used(10), few).unwrap().notes.len(), 100);
+        assert_eq!(why(read(&used(11), few)), more);
+        // What is noted says less than what else is read may, as it is held several times over.
+        let few = Load {
+            bytes: 1 << 17,
+            ..MOST
+        };
+        let named = |long: usize| {
+            let (name, effects) = ("x".repeat(long), "<filter-video/>".repeat(100));
+            file("", &format!("<gap name=\"{name}\">{effects}</gap>"))
+        };
+        assert!(read(&named(1), few).is_ok());
+        assert!(why(read(&named(100), few)).starts_with("it has more than 131072 bytes"));
+    }
+
+    #[test]
+    fn markers_keys_and_speed_points_are_counted_as_often_as_a_clip_that_holds_them_is_used() {
+        let few = Load {
+            points: 100,
+            ..MOST
+        };
+        let more = "it has more than 100 markers, keys and speed points, each as often as a \
+                    clip that holds it is used";
+        // Each is a clip that has so many of them.
+        let clips: [Long; 3] = [
+            |count| {
+                let markers = "<marker/>".repeat(count);
+                format!("<title duration=\"1s\">{markers}</title>")
+            },
+            // Where its picture is has two keys for each: how far it is to the right, and down.
+            |count| {
+                let keys = "<keyframe time=\"0s\" value=\"1 1\"/>".repeat(count / 2);
+                format!(
+                    "<title duration=\"1s\"><adjust-transform><param name=\"position\">{keys}\
+                     </param></adjust-transform></title>"
+                )
+            },
+            // It goes faster with each second.
+            |count| {
+                let points: Vec<String> = (0..=count)
+                    .map(|at| format!("<timept time=\"{at}s\" value=\"{}s\"/>", at * at))
+                    .collect();
+                format!(
+                    "<asset-clip ref=\"r2\" duration=\"{count}s\"><timeMap>{}</timeMap>\
+                     </asset-clip>",
+                    points.concat()
+                )
+            },
+        ];
+        for (index, clip) in clips.iter().enumerate() {
+            assert!(read(&file("", &clip(100)), few).is_ok(), "{index}");
+            assert_eq!(why(read(&file("", &clip(102)), few)), more, "{index}");
+            // Half as many for each clip of a compound clip.
+            let used = |times: usize| {
+                let clips = "<ref-clip ref=\"c\" duration=\"50s\"/>".repeat(times);
+                file(&compound(&clip(50)), &clips)
+            };
+            assert!(read(&used(2), few).is_ok(), "{index}");
+            assert_eq!(why(read(&used(3), few)), more, "{index}");
+        }
+    }
+
+    #[test]
+    fn what_is_looked_through_for_each_of_many_things_is_counted() {
+        // There is too much only with what is looked through: the rest of each file is less.
+        let few = Load {
+            bytes: 1 << 17,
+            ..MOST
+        };
+        let too_much = "it has more than 131072 bytes to read";
+        // The clips that a compound clip holds, for each marker of it.
+        let marked = |count: usize| {
+            let markers = "<marker/>".repeat(count);
+            file(
+                &compound(&CLIP.repeat(300)),
+                &format!("<ref-clip ref=\"c\" duration=\"1s\">{markers}</ref-clip>"),
+            )
+        };
+        assert!(read(&marked(100), few).is_ok());
+        assert!(why(read(&marked(500), few)).starts_with(too_much));
+        // The media of the file, for each multicam clip of it.
+        let beside = |count: usize| {
+            let cam = |id: usize| {
+                format!(
+                    "<media id=\"m{id}\"><multicam><mc-angle>{CLIP}</mc-angle></multicam></media>"
+                )
+            };
+            let asset = |id: usize| format!("<asset id=\"a{id}\" hasVideo=\"1\"/>");
+            let clip = |id: usize| format!("<mc-clip ref=\"m{id}\" duration=\"1s\"/>");
+            let shown = |id: usize| format!("<video ref=\"a{id}\"/>");
+            let resources: Vec<String> = (0..150).map(cam).chain((0..count).map(asset)).collect();
+            let items: Vec<String> = (0..150).map(clip).chain((0..count).map(shown)).collect();
+            file(&resources.concat(), &items.concat())
+        };
+        assert!(read(&beside(10), few).is_ok());
+        assert!(why(read(&beside(500), few)).starts_with(too_much));
+    }
+
+    #[test]
+    fn of_what_is_connected_to_a_picture_only_its_sound_plays_at_its_speed() {
+        // A clip at half its speed holds its picture, which its sound and another clip are
+        // connected to.
+        let asset = "<asset id=\"r3\" hasVideo=\"1\" hasAudio=\"1\" format=\"r1\"/>";
+        let timeline = read(
+            &file(
+                asset,
+                "<clip duration=\"2s\"><timeMap><timept time=\"0s\" value=\"0s\"/>\
+                 <timept time=\"2s\" value=\"1s\"/></timeMap><video ref=\"r3\" duration=\"1s\">\
+                 <audio ref=\"r3\" lane=\"-1\" duration=\"1s\"/>\
+                 <asset-clip ref=\"r2\" lane=\"1\" duration=\"1s\"/></video></clip>",
+            ),
+            MOST,
+        )
+        .unwrap();
+        let played: Vec<_> = timeline
+            .tracks
+            .iter()
+            .map(|track| {
+                let clip = clips(track)[0];
+                (track.id.as_str(), clip.length, clip.timing.clone())
+            })
+            .collect();
+        let half = Timing::Constant(SignedSpeed { num: 1, den: 2 });
+        assert_eq!(
+            played,
+            [
+                ("V1", 50, half.clone()),
+                ("V2", 25, Timing::AS_SOURCE),
+                ("A1", 50, half),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_transition_is_over_the_cut_of_the_two_items_about_it_whatever_others_are_between() {
+        let clip = |at: u32| format!("<asset-clip ref=\"r2\" offset=\"{at}s\" duration=\"1s\"/>");
+        let join = |name: &str, at: &str| {
+            format!("<transition name=\"{name}\" offset=\"{at}\" duration=\"2/5s\"/>")
+        };
+        let items = [
+            join("a", "0s"),
+            clip(0),
+            join("b", "4/5s"),
+            join("c", "9/10s"),
+            clip(1),
+            "<gap offset=\"2s\" duration=\"1s\"/>".to_owned(),
+            join("d", "14/5s"),
+            clip(3),
+            join("e", "19/5s"),
+        ];
+        let timeline = read(&file("", &items.concat()), MOST).unwrap();
+        assert_eq!(
+            row(&timeline.tracks[0]),
+            ["clip 25", "transition 5+5", "clip 25", "gap 25", "clip 25"]
+        );
+        // Those that have no clip on one side, and then the second of the two over one cut.
+        let faded = |name: &str| {
+            format!(
+                "the transition {name} lies at the head or the tail of a clip, which is a fade: \
+                 it is not read"
+            )
+        };
+        let left_out = "the transition c is between no two clips that were read: it is left out";
+        let noted: Vec<&str> = timeline
+            .notes
+            .iter()
+            .map(|note| note.reason.as_str())
+            .collect();
+        assert_eq!(
+            noted,
+            [faded("a"), faded("d"), faded("e"), left_out.to_owned()]
+        );
+    }
+
+    #[test]
+    fn a_time_of_the_source_is_on_the_line_of_the_two_points_about_it() {
+        let at = |time: i128| Seconds::new(time, 1);
+        // The source goes on at twice its speed, jumps, stands still and goes back.
+        let points =
+            [(0, 0), (2, 4), (2, 10), (4, 10), (8, 2)].map(|(time, of)| (at(time), at(of)));
+        let found = [-1, 0, 1, 2, 3, 4, 6, 8, 10].map(|time| path_at(&points, at(time)));
+        assert_eq!(found, [-2, 0, 2, 4, 10, 10, 6, 2, -2].map(at));
+        assert_eq!(path_at(&points[..2], at(5)), at(10));
+        assert_eq!(path_at(&points[3..4], at(5)), at(10));
+        assert_eq!(path_at(&[], at(5)), Seconds::ZERO);
+    }
+
+    /// A text that says something as long as a number, or as many things.
+    type Long = fn(usize) -> String;
+
+    #[test]
+    fn what_is_said_once_is_not_kept_without_an_end() {
+        // Each has a hundred things that what is said is copied for, or says so many things
+        // that each take more to keep than it is written in. None is 100 KB long.
+        let files: [Long; 10] = [
+            // The name of a file, for clips that have none.
+            |long| {
+                let (name, clip) = ("x".repeat(long), "<video ref=\"r3\" duration=\"1s\"/>");
+                let asset = format!("<asset id=\"r3\" name=\"{name}\" hasVideo=\"1\"/>");
+                file(&asset, &clip.repeat(100))
+            },
+            // Its path, for the multicam clips that it is in.
+            |long| {
+                let path = "x".repeat(long);
+                let asset = format!("<asset id=\"r3\" src=\"{path}\" hasVideo=\"1\"/>");
+                file(&asset, &"<video ref=\"r3\" duration=\"1s\"/>".repeat(100))
+            },
+            // The name of a clip, for what it holds,
+            |long| {
+                let (name, held) = ("x".repeat(long), "<video ref=\"r2\" duration=\"1s\"/>");
+                let held = held.repeat(100);
+                file(
+                    "",
+                    &format!("<clip name=\"{name}\" duration=\"1s\">{held}</clip>"),
+                )
+            },
+            // and for the notes of its effects.
+            |long| {
+                let (name, effects) = ("x".repeat(long), "<filter-video/>".repeat(100));
+                let clip = "asset-clip ref=\"r2\" duration=\"1s\"";
+                file(
+                    "",
+                    &format!("<{clip} name=\"{name}\">{effects}</asset-clip>"),
+                )
+            },
+            // The name of a multicam clip, and of its angle.
+            |long| {
+                let name = "x".repeat(long);
+                let cams = format!(
+                    "<media id=\"m\" name=\"{name}\"><multicam><mc-angle>{CLIP}</mc-angle>\
+                     </multicam></media>"
+                );
+                file(&cams, &"<mc-clip ref=\"m\" duration=\"1s\"/>".repeat(100))
+            },
+            |long| {
+                let name = "x".repeat(long);
+                let cams = format!(
+                    "<media id=\"m\"><multicam><mc-angle angleID=\"{name}\">{CLIP}</mc-angle>\
+                     </multicam></media>"
+                );
+                file(&cams, &"<mc-clip ref=\"m\" duration=\"1s\"/>".repeat(100))
+            },
+            // The points of a speed, for what plays at it.
+            |long| {
+                let points = "<timept time=\"0s\" value=\"0s\"/>".repeat(long);
+                let held = "<video ref=\"r2\" duration=\"1s\"/>".repeat(100);
+                file(
+                    "",
+                    &format!("<clip duration=\"1s\"><timeMap>{points}</timeMap>{held}</clip>"),
+                )
+            },
+            // What a multicam clip holds, for each clip of it.
+            |long| {
+                let held = "<a/>".repeat(long);
+                let cams = format!(
+                    "<media id=\"m\"><multicam>{held}<mc-angle>{CLIP}</mc-angle></multicam></media>"
+                );
+                file(&cams, &"<mc-clip ref=\"m\" duration=\"1s\"/>".repeat(100))
+            },
+            // Markers, and where the items of a storyline lie.
+            |long| {
+                let markers = "<marker/>".repeat(long);
+                file("", &format!("{GAP}{markers}</gap>"))
+            },
+            |long| file("", &"<gap/>".repeat(long)),
+        ];
+        let few = Load {
+            bytes: 1 << 17,
+            ..MOST
+        };
+        for (index, made) in files.iter().enumerate() {
+            let (short, long) = (made(1), made(2000));
+            assert!(long.len() < 100_000, "{index}: {}", long.len());
+            assert!(read(&short, few).is_ok(), "{index}");
+            assert!(
+                why(read(&long, few)).starts_with("it has more than 131072 bytes to read"),
+                "{index}"
+            );
+        }
     }
 }

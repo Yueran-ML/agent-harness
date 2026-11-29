@@ -132,15 +132,17 @@ impl Harness {
         let commit = lock(&self.sink.commits).pop_front().expect("a commit");
         let revision = tools::commit::run(&self.parts, commit).unwrap();
         let project = self.parts.state.blocking_lock().snapshot();
+        let mut turn = Turn::default();
         self.worker
-            .take(Order::Project(project, revision), &mut Turn::default());
+            .take(Order::Project(project, revision), &mut turn);
         self.worker.take(
             Order::Tool(ToolOrder::Committed {
                 binding: 7,
                 revision: Some(revision),
             }),
-            &mut Turn::default(),
+            &mut turn,
         );
+        self.worker.finish(turn);
     }
 
     fn options(&mut self, options: &Value) {

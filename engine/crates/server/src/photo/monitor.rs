@@ -1899,16 +1899,22 @@ impl Worker {
     /// Resume only after both persistence and the corresponding project have arrived. The
     /// queued pointers retain their pressure and path while the old staged pixels are freed.
     fn continue_stroke(&mut self, turn: &mut Turn) {
-        self.settle_pending();
         let ready = self.bound.as_ref().is_some_and(|bound| {
             bound.continuation.as_ref().is_some_and(|next| {
                 next.revision
                     .is_some_and(|revision| self.revision >= revision)
                     && !next.pointers.is_empty()
-                    && bound.store.staged_bytes() < self.most_staged
             })
         });
         if !ready {
+            return;
+        }
+        self.settle_pending();
+        if self
+            .bound
+            .as_ref()
+            .is_some_and(|bound| bound.store.staged_bytes() >= self.most_staged)
+        {
             return;
         }
         let mut next = self
@@ -1916,7 +1922,6 @@ impl Worker {
             .as_mut()
             .and_then(|bound| bound.continuation.take())
             .expect("ready above");
-        self.settle_pending();
         let first = next.pointers.front().expect("not empty above").1;
         let released_here = matches!(first.kind, PointerKind::Up | PointerKind::Cancel)
             && first.picture == next.boundary.picture;

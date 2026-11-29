@@ -7,7 +7,10 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
-from columbina.video.editing import _timeline  # pyright: ignore[reportPrivateUsage]
+from columbina.video.editing import (
+    _timeline,  # pyright: ignore[reportPrivateUsage]
+    files_read,
+)
 from columbina.video.engine import Engine, EngineError
 
 LOUDNESS_TOLERANCE = 0.3
@@ -139,16 +142,14 @@ async def apply_mix(
                 "unlock the selected audio tracks before changing their faders", "locked"
             )
         targets = [{"track": owner["id"]} for owner in owners]
-    used = {
-        clip["source"]["media"]
+    sounding = (
+        clip
         for track in selected["tracks"]
         if track["kind"] == "audio"
         for clip in track.get("clips", [])
-        if clip["source"].get("kind") == "media"
-    }
-    for item in project["media"]:
-        if item["id"] in used:
-            check(item["path"])
+    )
+    for path in files_read(project, sounding):
+        check(path)
     params: dict[str, Any] = {"timeline": selected["id"], "revision": revision, "targets": targets}
     if standard is not None:
         params["standard"] = standard

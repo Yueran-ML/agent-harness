@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from columbina.video.editing import Subtitles, chosen_subtitles
+from columbina.video.editing import Subtitles, chosen_subtitles, files_read
 from columbina.video.engine import (
     Engine,
     PresetSettings,
@@ -142,14 +142,9 @@ def _named(presets: Sequence[RenderPreset], wanted: str) -> RenderPreset:
 
 
 def media_of(project: Mapping[str, Any], timeline: Mapping[str, Any]) -> list[str]:
-    """The files of the media that the clips of a timeline are of, which its export reads."""
-    used = {
-        clip["source"]["media"]
-        for track in timeline.get("tracks", [])
-        for clip in track.get("clips", [])
-        if clip["source"].get("kind") == "media"
-    }
-    return [str(item["path"]) for item in project.get("media", []) if item["id"] in used]
+    """The files of the media that a timeline shows and plays, which its export reads."""
+    clips = (clip for track in timeline.get("tracks", []) for clip in track.get("clips", []))
+    return files_read(project, clips)
 
 
 def _file_name(name: str | None, extension: str) -> str:

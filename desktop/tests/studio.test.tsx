@@ -217,13 +217,21 @@ describe('the media pool', () => {
     fireEvent.click(one('menu-make-proxy'));
     await settle();
     // The menu lists the LUTs too, as it opens.
-    expect(engine.asked().filter(([method]) => method === 'media.make_proxy'))
-      .toEqual([['media.make_proxy', { media: 'm1' }], ['media.make_proxy', { media: 'm5' }]]);
+    const asked = () => engine.asked().filter(([method]) => method === 'media.make_proxy');
+    expect(asked()).toEqual([['media.make_proxy', { media: 'm1' }], ['media.make_proxy', { media: 'm5' }]]);
     // The others have one, or no moving pictures: there is none to ask for.
     fireEvent.click(item('m2'));
     fireEvent.click(item('m4'), { shiftKey: true });
     fireEvent.contextMenu(item('m3'), { clientX: 40, clientY: 40 });
     expect((one('menu-make-proxy') as HTMLButtonElement).disabled).toBe(true);
+    // One that is given its proxy while the menu is open is not asked for.
+    fireEvent.click(item('m1'));
+    fireEvent.click(item('m5'), { shiftKey: true });
+    fireEvent.contextMenu(item('m3'), { clientX: 40, clientY: 40 });
+    engine.notify('project.changed', { revision: 1, by: 'engine', made_by: 'engine', next_id: 10, done: [{ op: 'set_proxy', media: 'm1', proxy }] });
+    fireEvent.click(one('menu-make-proxy'));
+    await settle();
+    expect(asked().slice(2)).toEqual([['media.make_proxy', { media: 'm5' }]]);
   });
 
   it('imports media through the dialog of the system, and says why it could not', async () => {

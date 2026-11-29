@@ -238,8 +238,12 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
     return [...audio.filter(item => item.id !== details?.id), ...audio.filter(item => item.id === details?.id)];
   };
   const attributeTargets = (items: readonly Media[]) => items.filter(item => item.facts.audio || item.facts.video && !item.facts.video.still);
-  // Those with moving pictures and no proxy, whatever was told of one: that it is queued may have been told before the page was there.
-  const withoutProxy = (items: readonly Media[]) => items.filter(item => item.facts.video && !item.facts.video.still && !item.proxy);
+  // Of these, those with moving pictures and no proxy as the project is now, since one may be made while the menu is open, whatever
+  // was told of one: that it is queued may have been told before the page was there.
+  const withoutProxy = (items: readonly Media[]) => {
+    const ids = new Set(items.map(item => item.id));
+    return (media ?? []).filter(item => ids.has(item.id) && item.facts.video && !item.facts.video.still && !item.proxy);
+  };
   const openAudio = (items: readonly Media[]) => setAudioOpened({ session, ids: attributeTargets(items).map(item => item.id) });
   const openedMedia = useMemo(() => {
     if (audioOpened === null || media === null) return [];

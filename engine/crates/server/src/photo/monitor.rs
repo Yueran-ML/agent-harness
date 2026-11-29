@@ -351,9 +351,10 @@ impl Monitor {
     /// uncropped or compared, and give what it shows then, once it is drawn.
     ///
     /// # Errors
-    /// The photo is not there (`-32602`), its picture cannot be read (`-32002`) or drawn
-    /// (`-32004`): nothing is shown then; or the monitor has stopped; or the photo has no
-    /// version that it is to be compared with (`-32602`, `version`).
+    /// The photo is not there (`-32602`), or has no version to compare with (`-32602`,
+    /// `version`): the request is refused and the photo shown before stays. Its picture
+    /// cannot be read (`-32002`) or drawn (`-32004`): nothing is shown then; or the monitor
+    /// has stopped.
     pub async fn show_as(
         &self,
         photo: Option<String>,

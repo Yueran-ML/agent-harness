@@ -3650,8 +3650,8 @@ view shows, when the view shows it made 16384 long (an export draws it whole). `
 `true`, while the picture shown is a draft (below), and `missing_luts` lists the LUTs of the
 grade and of the project's Lookup Tables that cannot be read, as the state of the timeline
 monitor lists those of its timeline. A photo that is not there is refused (`-32602`, `{"reason":
-"missing", "photo": id}`), and one whose picture cannot be read as `media.thumbnail` refuses
-media (`-32002`); nothing is shown then. A photo taken away from the project is shown no more:
+"missing", "photo": id}`); the photo shown before stays. One whose picture cannot be read is
+refused as `media.thumbnail` refuses media (`-32002`); nothing is shown then. A photo taken away from the project is shown no more:
 the monitor shows its timeline again. `-32601` in a headless engine.
 
 **Uncropped, to be cropped.** `viewer.photo {"photo": "p1", "uncropped": true}` shows the

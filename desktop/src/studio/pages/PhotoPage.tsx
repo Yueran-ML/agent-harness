@@ -655,7 +655,7 @@ function PhotoSession({
     </section>
     <PhotoInspector tab={tab} onTab={setTab} bridge={bridge} session={session} revision={revision} look={currentLook} photo={currentPhoto}
       media={currentMedia} picture={currentPicture} mediaById={mediaById} chosen={targets} reader={reader} onEdit={send} onApply={apply}
-      onProblem={refused} layer={chosenLayer} onOpenInColor={onOpenInColor} tool={tool} jobs={jobs} />
+      onProblem={refused} layer={chosenLayer} onLayer={setLayer} onOpenInColor={onOpenInColor} tool={tool} jobs={jobs} />
     <Filmstrip photos={inAlbum} media={mediaById} thumbnails={stripThumbnails} chosen={chosenSet} current={current} session={session}
       dragged={dragged} onPick={pick} onOpen={openPhoto} onDropPhotos={shownAlbumOf === null ? undefined : dropOnStrip} describedBy={keysHint} />
     {partsDialog !== null && <SettingsDialog kind={partsDialog.kind} parts={partsDialog.parts}

@@ -174,6 +174,8 @@ pub enum Changed {
     Nothing,
     /// Only what it draws changed.
     Marks,
+    /// The face selected on the picture, or none after clicking outside it or resetting.
+    Face(Option<String>),
     /// What the photo shows changed: the look to show and the rectangles of the picture that
     /// changed (picture pixels: left, top, width and height).
     Pending {

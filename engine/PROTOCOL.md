@@ -4281,8 +4281,12 @@ photo.tool {"photo", "tool": {"kind", "layer"?, "target"?: "pixels" | "mask", "n
 photo.tool.set {"binding", "options"}                 → {}       (the options given changed, the others kept)
 photo.tool.action {"binding", "action": "cancel" | "commit" | "clear_source" | "reset"}  → {"phase"}
 notification photo.tool.state {"binding", "photo", "kind", "phase": "idle" | "stroke" | "committing" | "done" | "refused" | "ended",
-  "revision"?, "reason"?, "layer"?, "source"?: [x, y], "selection"?: true | false, "face"?: id, "job"?: id}
+  "revision"?, "reason"?, "layer"?, "source"?: [x, y], "selection"?: true | false, "face"?: id | null, "job"?: id}
 ```
+
+The faces tool tells `face` when a face is clicked, and `null` when the selection is cleared
+by clicking outside the faces, resetting, cancelling, or replacing the analysis without that face.
+This only selects the face in the Beauty tab; it changes no project or undo history.
 
 `layer` is the layer that a tool works on, `target` its pixels or its mask for the brush, the
 eraser, the fill and the gradient, and `name` the name of a layer that the tool makes, in the
@@ -10665,7 +10669,7 @@ real ids. For example:
 | `automation.written` | `{"timeline", "punch", "lanes", "revision", "failed": [...]}`: a pass of the recording of automation, or a Punch In, written, to every connection (see Recording automation) |
 | `audio.analysis` | `{job, state: "running", done, total}` (seconds of sound measured, at most 4 a second), then `{job, state: "done", method, ...}`, `{job, state: "failed", message}` or `{job, state: "cancelled"}`: how an `audio.analyze`, `audio.normalize`, `audio.level_profile`, `audio.level_match` or `audio.noise_learn` goes and ends, to every connection (see Meters, loudness and the analysis of sound) |
 | `sync.analysis` | `{job, state: "running", read, files, matched, pairs, done, total}` (at most 4 a second), then `{job, state: "done", method, ...}`, `{job, state: "failed", message, ...}` or `{job, state: "cancelled"}`: how a sync by sound of `multicam.create`, `timeline.auto_align` or `media.auto_sync_audio` goes and ends, to every connection (see Sync by sound as a job) |
-| `photo.tool.state` | `{"binding", "photo", "kind", "phase": "idle" \| "stroke" \| "committing" \| "done" \| "refused" \| "ended", "revision"?, "reason"?, "layer"?, "source"?: [x, y], "selection"?: true \| false, "face"?: "f1", "job"?: "pj3"}`: how a tool of the Photo page that is bound stands, to the connection that bound it only (see Tools on photos) |
+| `photo.tool.state` | `{"binding", "photo", "kind", "phase": "idle" \| "stroke" \| "committing" \| "done" \| "refused" \| "ended", "revision"?, "reason"?, "layer"?, "source"?: [x, y], "selection"?: true \| false, "face"?: "f1" \| null, "job"?: "pj3"}`: how a tool of the Photo page that is bound stands, to the connection that bound it only (see Tools on photos) |
 | `photo.job.progress` | `{"job", "photo", "kind", "stage", "share"}`: how a job on a photo goes, from its stage `queued`, `share` 0 to 1, to the connection that asked it (see Jobs on photos) |
 | `photo.job.finished` | `{"job", "photo", "kind", "outcome": "done" \| "cancelled" \| "failed", "revision"?, "reason"?, "message"?, "result"?}`: how a job on a photo ended, to the connection that asked it (see Jobs on photos) |
 | `ai.changed` | `{}`: what `ai.models` answers has changed; call it again (see Inference) |

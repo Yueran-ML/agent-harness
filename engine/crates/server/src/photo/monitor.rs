@@ -1806,6 +1806,15 @@ impl Worker {
         match changed {
             Changed::Nothing => {}
             Changed::Marks => turn.marks = true,
+            Changed::Face(face) => {
+                if let Some(bound) = &self.bound {
+                    bound.sink.state(
+                        bound.binding,
+                        json!({"phase": bound.phase.name(), "face": face}),
+                    );
+                }
+                turn.marks = true;
+            }
             Changed::Pending { look, dirty, tint } => self.pend(look, dirty, tint, turn),
             Changed::Commit(commit) => self.commit(commit, turn),
             Changed::Job { kind, params, name } => self.job(kind, params, name, turn),

@@ -237,6 +237,95 @@ fn bits(floats: &[f32]) -> Vec<u32> {
 }
 
 #[test]
+fn a_face_clicked_through_the_monitor_is_told_to_the_page_and_cleared_without_an_edit() {
+    use crate::photo::stack::beauty::samples;
+    use columbina_model::beauty::{Beauty, Style};
+    use columbina_model::layers::{Hash, LayerContent};
+
+    if columbina_compose::gpu_for_tests().is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = photo_project(&dir.path().join("still.png"), (64, 48), |_, _| [128; 3]);
+    let store = Arc::new(Store::in_memory());
+    let mut analysis = samples::analysis((64, 48), vec![samples::face("f1", [32.0, 24.0], 20.0)]);
+    analysis.key = crate::photo::store::analysis_key(&project, "p1").unwrap();
+    let beauty = Beauty {
+        analysis: Some(Hash(
+            store
+                .put_analysis(&serde_json::to_vec(&analysis).unwrap())
+                .unwrap()
+                .hex(),
+        )),
+        ..Beauty::styled(Style::Natural, 0.0)
+    };
+    let mut layer = columbina_model::layers::Layer::grade();
+    layer.id = "y1".into();
+    layer.content = LayerContent::Beauty(Box::new(beauty));
+    project.photos[0].current_mut().unwrap().layers =
+        vec![layer, columbina_model::layers::Layer::grade()];
+    let project = Arc::new(project);
+    let (mut worker, _orders) = worker(dir.path(), None);
+    worker.photo = Some("p1".into());
+    worker.project = Some(Arc::clone(&project));
+    let heard = Arc::new(Heard::default());
+    let mut turn = Turn::default();
+    worker
+        .bind(
+            7,
+            "p1",
+            ToolSpec {
+                kind: "faces".into(),
+                layer: None,
+                paint: Paint::Pixels,
+                name: None,
+                options: json!({}),
+            },
+            Arc::new(Sink {
+                heard: Arc::clone(&heard),
+            }),
+            Arc::clone(&store),
+            &mut turn,
+        )
+        .unwrap();
+    let clicked = Pointer {
+        picture: Some((32.0, 24.0)),
+        ..pointer(PointerKind::Down, 32.0)
+    };
+    worker.pointer(1, clicked, &mut turn);
+    assert_eq!(
+        heard.states().last(),
+        Some(&(7, json!({"phase": "idle", "face": "f1"})))
+    );
+    worker.pointer(
+        1,
+        Pointer {
+            picture: Some((2.0, 2.0)),
+            ..clicked
+        },
+        &mut turn,
+    );
+    assert_eq!(
+        heard.states().last(),
+        Some(&(7, json!({"phase": "idle", "face": null})))
+    );
+    worker.pointer(1, clicked, &mut turn);
+    worker
+        .ask(7, &mut turn, |tool, context| {
+            tool.action(context, Action::Reset)
+        })
+        .unwrap();
+    assert_eq!(
+        heard.states().last(),
+        Some(&(7, json!({"phase": "idle", "face": null})))
+    );
+    assert_eq!(heard.commits(), Vec::<(u64, u64)>::new());
+    assert!(Arc::ptr_eq(worker.project.as_ref().unwrap(), &project));
+    assert!(worker.pended.is_none());
+    assert!(!store.staging());
+}
+
+#[test]
 fn what_is_told_of_a_photo_says_that_pixels_are_missing_only_where_some_are() {
     let told = Told {
         photo: Some("p1".into()),

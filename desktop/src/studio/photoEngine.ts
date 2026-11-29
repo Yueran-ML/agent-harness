@@ -145,7 +145,7 @@ export interface PhotoToolState {
   layer?: string;
   source?: [x: number, y: number];
   selection?: boolean;
-  face?: string;
+  face?: string | null;
   job?: string;
 }
 

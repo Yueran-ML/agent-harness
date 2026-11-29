@@ -1129,6 +1129,26 @@ describe('the tools of the Photo page', () => {
 });
 
 describe('the inspector', () => {
+  it('binds mask painting from both Beauty erase buttons through the real Photo page', async () => {
+    const made = photo('p1', 'm1');
+    made.versions[0].layers = [
+      { id: 'y2', name: 'Beauty', content: { kind: 'beauty', style: 'natural', strength: 1, smoothing: 0.5, texture: 1, brighten: 0.15, eyes: 0.25, teeth: 0.3, blemishes: 'red' } },
+      { id: 'y3', name: 'Reshape', content: { kind: 'reshape', style: 'natural', strength: 1, eyes: 0.2, face: 0.2, chin: 0, body: 0, legs: 0 } },
+      { id: 'grade', content: { kind: 'grade' } },
+    ];
+    const engine = await mount(projectOf({ photos: [made] }));
+    fireEvent.click(one('inspector-tab-beauty'));
+    await settle();
+    for (const [action, layer] of [['beauty-erase', 'y2'], ['beauty-erase-deformation', 'y3']]) {
+      expect(button(action).disabled).toBe(false);
+      fireEvent.click(one(action));
+      await settle();
+      expect(calls(engine.bridge, 'photo.tool').at(-1)).toMatchObject({ photo: 'p1', tool: { kind: 'brush', layer, target: 'mask', options: { colour: [0, 0, 0] } } });
+      expect(one(action).getAttribute('aria-pressed')).toBe('true');
+    }
+    expect(calls(engine.bridge, 'transaction.apply')).toEqual([]);
+  });
+
   it('has the tabs Raw, Photo, Beauty, Effects and File, Raw saying that a JPEG has nothing to develop, Photo its sliders, Beauty and Effects their own', async () => {
     await mount();
     const tabs = within(one('photo-inspector')).getAllByRole('tab');

@@ -16,7 +16,8 @@
 //! ```text
 //! head     8  "COLJRNL1"
 //!          4  the schema of the operations in the records (that of the project)
-//!         32  the SHA-256 of the snapshot that the records were done to, as its file holds it
+//!         32  the digest of the snapshot that the records were done to: the SHA-256 of its
+//!             file, with the carriage return before each newline left out ([`digest`])
 //!          8  the first 8 bytes of the SHA-256 of the 44 bytes before
 //! record   4  the length of what it holds, in bytes
 //!          8  its number: 1 for the first record of the file, and one more for each after
@@ -81,7 +82,8 @@ pub const JOURNAL_TMP: &str = "project.journal.tmp";
 /// could not be done to the project again, before it is cut off there as the project is opened.
 pub const JOURNAL_REFUSED: &str = "project.journal.refused";
 
-/// The SHA-256 of the file of a project: what tells a snapshot from every other.
+/// The digest of the file of a project ([`digest`]): what tells a snapshot from every other,
+/// whichever line ends its file has.
 pub type Digest = [u8; 32];
 
 /// What a journal begins with.
@@ -93,11 +95,32 @@ const HEAD: usize = 52;
 /// The bytes of a record before what it holds.
 const FRAME: usize = 20;
 
-/// The digest of the file of a project, given all that the file holds.
+/// The digest of the file of a project, given all that the file holds: its SHA-256, with the
+/// carriage return before each newline left out, and no other.
+///
+/// Git for Windows, as it is set up by default, checks a text file out with `\r\n` for each
+/// `\n` of it, and leaves a binary one, such as the journal, as it is. No newline is in a
+/// string of JSON but as an escape, so the file is the same snapshot either way, and its
+/// journal is read beside both. The engine writes no carriage return: the digest of a file that
+/// it wrote is the SHA-256 of all of it.
 #[must_use]
 pub fn digest(bytes: &[u8]) -> Digest {
+    let mut hasher = Sha256::new();
+    // Where the bytes begin that the hasher was not given yet.
+    let mut from = 0;
+    // A file that the engine wrote has none to leave out, which a quick pass tells. In any
+    // other, one pass finds them all, however many there are.
+    if bytes.contains(&b'\r') {
+        for (at, pair) in bytes.windows(2).enumerate() {
+            if pair == b"\r\n" {
+                hasher.update(&bytes[from..at]);
+                from = at + 1;
+            }
+        }
+    }
+    hasher.update(&bytes[from..]);
     let mut digest = [0; 32];
-    digest.copy_from_slice(Sha256::digest(bytes).as_slice());
+    digest.copy_from_slice(hasher.finalize().as_slice());
     digest
 }
 
@@ -221,22 +244,28 @@ pub fn entry(next_id: u64, done: &[Op]) -> Result<Vec<u8>, serde_json::Error> {
 
 impl Entry {
     /// Do to `project` what the record tells, all of it or none: the project is given the
-    /// `next_id` of the record first, so that the ids in the operations are taken as ids that
-    /// the engine made, and the operations are done as a step is done again.
+    /// `next_id` of the record first, where that is not lower than its own, so that the ids in
+    /// the operations are taken as ids that the engine made, and the operations are done as a
+    /// step is done again.
     ///
     /// # Errors
     /// An operation is refused, which those that the engine did to the same project are not.
-    /// The project is then as it was.
+    /// The project is then as it was, unless what takes an operation back is refused too, by a
+    /// fault of the model: what that operation did is then left.
     pub fn replay(self, project: &mut Project) -> Result<(), OpError> {
         let before = project.next_id;
-        project.next_id = self.next_id;
+        // It never goes back, and no record of the engine gives a lower one. With one that is not
+        // above the ids of the project, a thing that is taken away could not be put back: not as
+        // this record or a later one is taken back, nor by an undo once the project is open.
+        project.next_id = self.next_id.max(before);
         let mut inverses = Vec::with_capacity(self.done.len());
         for op in self.done {
             match apply_done(project, op) {
                 Ok((_, inverse)) => inverses.push(inverse),
                 Err(error) => {
                     // Taken back last first, as an undo takes a step back. Each was just done
-                    // to this project, so none of them is refused.
+                    // to this project, so none of them is refused, unless by a fault of the
+                    // model.
                     for inverse in inverses.into_iter().rev() {
                         let _ = apply_done(project, inverse);
                     }
@@ -288,9 +317,10 @@ fn replay(project: &mut Project, records: &[Record<'_>]) -> usize {
 /// the snapshot, or none where there is no such file, or where the journal holds no record
 /// ([`held`]) and the digest was not taken for it.
 ///
-/// Gives the snapshot that records may be added for: `snapshot` itself, or none where the
-/// project is to be written whole before any record is kept of it, as it is where there is no
-/// snapshot, and where the journal holds more than was done and could not be cut.
+/// Gives how many whole records there were, done or not, and the snapshot that records may be
+/// added for: `snapshot` itself, or none where the project is to be written whole before any
+/// record is kept of it, as it is where there is no snapshot, and where the journal holds more
+/// than was done and could not be cut.
 ///
 /// - A journal that is not there, or is of another snapshot, does nothing.
 /// - What follows the whole records, a record that was being written when the engine ended, is
@@ -306,28 +336,28 @@ pub(crate) fn recover(
     dir: &Path,
     snapshot: Option<Digest>,
     project: &mut Project,
-) -> Result<Option<Digest>, StoreError> {
+) -> Result<(usize, Option<Digest>), StoreError> {
     let tmp = dir.join(JOURNAL_TMP);
     if fs::symlink_metadata(&tmp).is_ok_and(|meta| meta.is_file()) {
         // The next save writes over it anyway, so it does not matter if this fails.
         let _ = fs::remove_file(&tmp);
     }
     let Some(base) = snapshot else {
-        return Ok(None);
+        return Ok((0, None));
     };
     let path = dir.join(JOURNAL_FILE);
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Some(base)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((0, Some(base))),
         Err(source) => return Err(StoreError::Read { path, source }),
     };
     let Some(records) = records(&bytes, &base) else {
-        return Ok(Some(base));
+        return Ok((0, Some(base)));
     };
     let done = replay(project, &records);
     let whole = done.checked_sub(1).map_or(HEAD, |last| records[last].end);
     if whole == bytes.len() {
-        return Ok(Some(base));
+        return Ok((records.len(), Some(base)));
     }
     if done < records.len() {
         let _ = fs::copy(&path, dir.join(JOURNAL_REFUSED));
@@ -335,7 +365,7 @@ pub(crate) fn recover(
     // Where it cannot be cut, no record is added to it: the project is written whole at its
     // first change, and this journal is then of another snapshot. Until then, opening the
     // directory again does what was done here.
-    Ok(cut(&path, whole).is_ok().then_some(base))
+    Ok((records.len(), cut(&path, whole).is_ok().then_some(base)))
 }
 
 /// Cut the journal at `path` off after its first `length` bytes, and flush it.

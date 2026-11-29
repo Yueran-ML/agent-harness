@@ -1,96 +1,383 @@
-//! What the engine takes away from a project as it opens it, made to the project read straight
-//! from the bytes of its file (see `Store::open_with`): what [`proxy::owned_only`] makes to the
-//! JSON of a project that is read from its JSON. The two make the same change, so that a project
-//! is opened as the same project whichever way it is read.
+//! What the engine takes away from a project as it opens it (see `Store::open_with`): of the
+//! files that it makes of media, the proxies and the scaled files (Super Scale), each that the
+//! project names and that is not where the engine keeps them. The engine reads such a file in
+//! place of its media, and deletes it once it makes another: a project written by hand or by
+//! another program, or a journal beside it, cannot have it do so to a file elsewhere.
+//!
+//! [`owned_files_only_json`] makes the change to the JSON of a project that is read from its
+//! JSON, and [`owned_files_only`] makes it to a project that is read straight from the bytes of
+//! its file. The two make the same change, so that a project is opened as the same project
+//! whichever way it is read. The records of the journal, which are then done to the project,
+//! may name such files too, and one that is refused may leave a part of what it did: where
+//! there was any whole record, done or refused, [`owned_files_only`] makes the change once more.
+//!
+//! The records that are added after that were made on a project without those files, and until
+//! the project is written whole, each opening does them to one that has them. They do the same
+//! to both: no operation is refused because media has a proxy or a scaled file, or has none,
+//! and none does anything else differently for it. An operation that sets one, or that takes
+//! media away, gives the one that was there back in its inverse, which is let go once the
+//! record is done. And where media is checked again, its proxy and its scaled file are checked
+//! by what each says alone, as they were when they were set or read.
 
 use std::path::Path;
 
 use columbina_model::Project;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::log::log;
 use crate::proxy;
+use crate::video_ai::made::super_scale;
+use crate::video_ai::scaled_file;
 
-/// Take away from `project`, before it is checked, every proxy that is not where the engine
-/// keeps them, in `dir`, the directory of the proxies of the project; and log each, as
-/// [`proxy::owned_only`] takes it away from the JSON of a project and logs it.
-pub fn owned_proxies_only(project: &mut Project, dir: &Path) {
-    for media in &mut project.media {
-        let Some(proxy) = &media.proxy else {
+/// Take away from the JSON of a project, before it is read as a project, every proxy
+/// ([`proxy::owned_only`]) and every scaled file ([`scaled_file`]) that is not where the engine
+/// keeps them, in `dir`, the directory of the project; and log each. One that names no path, or
+/// one that is not absolute, which the project could not be read with, is taken away too.
+pub fn owned_files_only_json(project: &mut Value, dir: &Path) {
+    proxy::owned_only(project, &proxy::proxy_dir(dir));
+    let generated = dir.join(super_scale::FOLDER);
+    let Some(media) = project.get_mut("media").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for media in media {
+        let id = media.get("id").cloned().unwrap_or_default();
+        let Some(scaled) = media
+            .get_mut("ai")
+            .and_then(|ai| ai.get_mut("scaled"))
+            .filter(|scaled| !scaled.is_null())
+        else {
             continue;
         };
-        if proxy::owned(dir, Path::new(&proxy.path)) {
+        let path = scaled.get("path").and_then(Value::as_str);
+        let owned = id
+            .as_str()
+            .zip(path)
+            .is_some_and(|(id, path)| scaled_file(&generated, Some(id), Path::new(path)));
+        if owned {
             continue;
         }
-        let path = proxy.path.clone();
-        media.proxy = None;
-        log(
-            "proxy_dropped",
-            &json!({
-                "media": media.id,
-                "path": path,
-                "message": "the proxy is not in the directory of the proxies of the project",
-            }),
-        );
+        let path = path.map(str::to_owned);
+        *scaled = Value::Null;
+        log_scaled(&id, path.as_deref());
     }
+}
+
+/// Take away from `project`, before it is checked or after the records of its journal, what
+/// [`owned_files_only_json`] takes away from the JSON of a project, and log each as it does.
+/// `dir` is the directory of the project.
+pub fn owned_files_only(project: &mut Project, dir: &Path) {
+    let proxies = proxy::proxy_dir(dir);
+    let generated = dir.join(super_scale::FOLDER);
+    for media in &mut project.media {
+        if let Some(proxy) = &media.proxy {
+            if !proxy::owned(&proxies, Path::new(&proxy.path)) {
+                let path = proxy.path.clone();
+                media.proxy = None;
+                log(
+                    "proxy_dropped",
+                    &json!({
+                        "media": media.id,
+                        "path": path,
+                        "message": "the proxy is not in the directory of the proxies of the project",
+                    }),
+                );
+            }
+        }
+        if let Some(scaled) = &media.ai.scaled {
+            if !scaled_file(&generated, Some(media.id.as_str()), Path::new(&scaled.path)) {
+                let path = scaled.path.clone();
+                media.ai.scaled = None;
+                log_scaled(&json!(media.id), Some(path.as_str()));
+            }
+        }
+    }
+}
+
+/// Log that the scaled file at `path` was taken away from the media `id`.
+fn log_scaled(id: &Value, path: Option<&str>) {
+    log(
+        "scaled_dropped",
+        &json!({
+            "media": id,
+            "path": path,
+            "message": "it is not a scaled file of the media in the project's generated folder",
+        }),
+    );
 }
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::Proxy;
-    use columbina_store::{Store, PROJECT_FILE};
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    use columbina_model::super_scale::{Scaled, SuperScale};
+    use columbina_model::{History, Media, Op, Proxy};
+    use columbina_store::{Saver, Store, JOURNAL_FILE, PROJECT_FILE};
 
     use super::*;
 
-    /// A proxy at `path` of the media of the sample.
-    fn proxy(path: &Path) -> Proxy {
+    /// The directory of a project, with the folders where the engine keeps the proxies and the
+    /// scaled files, and one where it keeps neither.
+    struct Folders {
+        root: tempfile::TempDir,
+        proxies: PathBuf,
+        generated: PathBuf,
+        elsewhere: PathBuf,
+    }
+
+    impl Folders {
+        fn new() -> Folders {
+            let root = tempfile::tempdir().unwrap();
+            let proxies = proxy::proxy_dir(root.path());
+            let generated = root.path().join(super_scale::FOLDER);
+            let elsewhere = root.path().join("elsewhere");
+            for folder in [&proxies, &generated, &elsewhere] {
+                std::fs::create_dir_all(folder).unwrap();
+            }
+            Folders {
+                root,
+                proxies,
+                generated,
+                elsewhere,
+            }
+        }
+
+        /// The project, opened as the engine opens it.
+        fn open(&self) -> Project {
+            let dir = self.root.path();
+            let (_, project) = Store::open_with(
+                dir,
+                |project| owned_files_only_json(project, dir),
+                |project| owned_files_only(project, dir),
+            )
+            .unwrap();
+            project
+        }
+    }
+
+    /// A proxy of the media `id` in `folder`, named as the engine names it.
+    fn proxy(folder: &Path, id: &str) -> Proxy {
+        let path = folder.join(format!("{id}-0123456789ab.mov"));
         Proxy {
             path: path.to_str().unwrap().to_owned(),
             width: 960,
             height: 540,
             codec: "prores".to_owned(),
-            digest_of_source: Project::sample().media[0].identity.digest.clone(),
+            digest_of_source: "0".repeat(64),
+        }
+    }
+
+    /// A scaled file of the media `id` in `folder`, named as the engine names it.
+    fn scaled(folder: &Path, id: &str) -> Scaled {
+        let path = folder.join(format!("{id}-ss2-0123456789ab.mov"));
+        Scaled {
+            path: path.to_str().unwrap().to_owned(),
+            width: 3840,
+            height: 2160,
+            codec: "prores".to_owned(),
+            digest_of_source: "0".repeat(64),
+            settings: "0123456789abcdef0123456789abcdef".to_owned(),
+        }
+    }
+
+    /// The media of the sample as `id`, with a Super Scale, and the proxy and the scaled file
+    /// given.
+    fn media(id: &str, proxy: Option<Proxy>, scaled: Option<Scaled>) -> Media {
+        let mut media = Media::clone(&Project::sample().media[0]);
+        media.id = id.to_owned();
+        media.proxy = proxy;
+        media.ai.super_scale = Some(SuperScale::new(2));
+        media.ai.scaled = scaled;
+        media
+    }
+
+    /// The bytes of `project` in the two ways that a project is read: as the engine writes it,
+    /// `schema` first, which is read straight; and from a `Value`, its keys in order, so that
+    /// `schema` is not first and it is read from its JSON.
+    fn both_ways(project: &Project) -> [Vec<u8>; 2] {
+        let value = serde_json::to_value(project).unwrap();
+        [
+            serde_json::to_vec_pretty(project).unwrap(),
+            serde_json::to_vec_pretty(&value).unwrap(),
+        ]
+    }
+
+    /// Whether each media of `project` has a proxy, and whether it has a scaled file.
+    fn held(project: &Project) -> Vec<(bool, bool)> {
+        project
+            .media
+            .iter()
+            .map(|media| (media.proxy.is_some(), media.ai.scaled.is_some()))
+            .collect()
+    }
+
+    #[test]
+    fn a_project_opened_straight_or_from_its_json_keeps_only_the_files_of_its_own() {
+        let folders = Folders::new();
+        let (proxies, generated) = (&folders.proxies, &folders.generated);
+        let elsewhere = &folders.elsewhere;
+        // Each scaled file named below by its whole path is there, but that of m7: each other
+        // that is taken away is so for where it lies, or for the media that it is named by.
+        for folder in [generated, elsewhere] {
+            for id in ["m1", "m3", "m4", "m5"] {
+                std::fs::write(scaled(folder, id).path, b"scaled").unwrap();
+            }
+        }
+        let mut project = Project::sample();
+        // Above the numbers of the ids below, so that it is opened as it is written.
+        project.next_id = 100;
+        project.media = vec![
+            // Both the engine's own.
+            media(
+                "m1",
+                Some(proxy(proxies, "m1")),
+                Some(scaled(generated, "m1")),
+            )
+            .into(),
+            // Both at paths that are not absolute, with which the project could not be read.
+            media(
+                "m2",
+                Some(proxy(Path::new("cache/proxies"), "m2")),
+                Some(scaled(Path::new("generated"), "m2")),
+            )
+            .into(),
+            // Both elsewhere, and each alone.
+            media(
+                "m3",
+                Some(proxy(elsewhere, "m3")),
+                Some(scaled(elsewhere, "m3")),
+            )
+            .into(),
+            media(
+                "m4",
+                Some(proxy(proxies, "m4")),
+                Some(scaled(elsewhere, "m4")),
+            )
+            .into(),
+            media(
+                "m5",
+                Some(proxy(elsewhere, "m5")),
+                Some(scaled(generated, "m5")),
+            )
+            .into(),
+            // A scaled file of other media, and one that is gone.
+            media("m6", None, Some(scaled(generated, "m1"))).into(),
+            media("m7", None, Some(scaled(generated, "m7"))).into(),
+        ];
+        let kept = [
+            (true, true),
+            (false, false),
+            (false, false),
+            (true, false),
+            (false, true),
+            (false, false),
+            (false, false),
+        ];
+        // Nothing else of the project is changed.
+        let mut expected = project.clone();
+        for (media, (proxy, scaled)) in expected.media.iter_mut().zip(kept) {
+            if !proxy {
+                media.proxy = None;
+            }
+            if !scaled {
+                media.ai.scaled = None;
+            }
+        }
+
+        for bytes in both_ways(&project) {
+            std::fs::write(folders.root.path().join(PROJECT_FILE), bytes).unwrap();
+            let opened = folders.open();
+            assert_eq!(held(&opened), kept);
+            assert_eq!(opened, expected);
         }
     }
 
     #[test]
-    fn a_project_opened_straight_or_from_its_json_keeps_only_the_proxies_of_its_own() {
-        let root = tempfile::tempdir().unwrap();
-        let proxies = proxy::proxy_dir(root.path());
-        std::fs::create_dir_all(&proxies).unwrap();
-        let elsewhere = root.path().join("elsewhere");
-        std::fs::create_dir_all(&elsewhere).unwrap();
-        let mut project = Project::sample();
-        let mut second = project.media[0].clone();
-        second.id = "m2".to_owned();
-        let mut third = project.media[0].clone();
-        third.id = "m3".to_owned();
-        project.media[0].proxy = Some(proxy(&proxies.join("m1-0123456789ab.mov")));
-        second.proxy = Some(proxy(Path::new("cache/proxies/m2-0123456789ab.mov")));
-        third.proxy = Some(proxy(&elsewhere.join("m3-0123456789ab.mov")));
-        project.media.extend([second, third]);
-
-        // As the engine writes it, `schema` first: read straight.
-        let straight = serde_json::to_vec_pretty(&project).unwrap();
-        // From a `Value`, its keys in order: `schema` is not first, and it is read from its JSON.
-        let as_json = serde_json::to_vec_pretty(&serde_json::to_value(&project).unwrap()).unwrap();
-        let mut opened = Vec::new();
-        for bytes in [straight, as_json] {
-            std::fs::write(root.path().join(PROJECT_FILE), bytes).unwrap();
-            let (_, read) = Store::open_with(
-                root.path(),
-                |value| proxy::owned_only(value, &proxies),
-                |project| owned_proxies_only(project, &proxies),
+    fn a_scaled_file_that_names_no_path_does_not_keep_a_project_from_being_opened() {
+        let folders = Folders::new();
+        for scaled in [json!({}), json!({ "path": 5 }), json!("m1.mov")] {
+            let mut value = serde_json::to_value(Project::sample()).unwrap();
+            value["media"][0]["ai"] = json!({ "scaled": scaled });
+            std::fs::write(
+                folders.root.path().join(PROJECT_FILE),
+                serde_json::to_vec_pretty(&value).unwrap(),
             )
             .unwrap();
-            opened.push(read);
+            assert_eq!(folders.open(), Project::sample(), "{scaled}");
         }
-        assert_eq!(opened[0], opened[1]);
-        let kept: Vec<bool> = opened[0]
-            .media
-            .iter()
-            .map(|media| media.proxy.is_some())
-            .collect();
-        assert_eq!(kept, [true, false, false]);
+    }
+
+    /// Write `bytes` as the project of `dir`, with a journal beside it that holds a record of
+    /// each of `ops`, as an engine that ended suddenly leaves the two. The saver that is given
+    /// writes the project whole when it is dropped.
+    fn left(dir: &Path, bytes: &[u8], ops: &[Op]) -> Saver {
+        std::fs::write(dir.join(PROJECT_FILE), bytes).unwrap();
+        // With a journal beside it, though one that holds nothing yet, a project is not written
+        // whole at its first change: that is kept by a record, as those after it are.
+        std::fs::write(dir.join(JOURNAL_FILE), b"").unwrap();
+        let (store, project) = Store::open(dir).unwrap();
+        let saver = Saver::with_period(store, Duration::from_millis(1), |_| {}).unwrap();
+        let mut history = History::new(project);
+        for op in ops {
+            let applied = history.apply(vec![op.clone()], "agent").unwrap();
+            saver.committed(history.snapshot(), applied.next_id, &applied.done);
+        }
+        assert!(saver.settle(), "the records were not kept");
+        assert_eq!(saver.saves(), 0, "the project was written whole");
+        saver
+    }
+
+    #[test]
+    fn a_file_elsewhere_that_a_record_of_the_journal_names_is_taken_away_after_it_is_done() {
+        let folders = Folders::new();
+        let (proxies, generated) = (&folders.proxies, &folders.generated);
+        let elsewhere = &folders.elsewhere;
+        for (folder, id) in [(generated, "m1"), (elsewhere, "m2"), (elsewhere, "new")] {
+            std::fs::write(scaled(folder, id).path, b"scaled").unwrap();
+        }
+        let set_proxy = |folder: &Path, id: &str| Op::SetProxy {
+            media: id.to_owned(),
+            proxy: Some(proxy(folder, id)),
+        };
+        let set_scaled = |folder: &Path, id: &str| Op::SetMediaAi {
+            id: id.to_owned(),
+            transcript: None,
+            people: None,
+            sound: None,
+            beats: None,
+            super_scale: None,
+            scaled: Some(Some(scaled(folder, id))),
+        };
+        let ops = vec![
+            set_proxy(proxies, "m1"),
+            set_scaled(generated, "m1"),
+            set_proxy(elsewhere, "m2"),
+            set_scaled(elsewhere, "m2"),
+            Op::AddMedia {
+                media: media(
+                    "new",
+                    Some(proxy(elsewhere, "new")),
+                    Some(scaled(elsewhere, "new")),
+                ),
+                index: None,
+            },
+        ];
+        let mut project = Project::sample();
+        project.media.push(media("m2", None, None).into());
+
+        for bytes in both_ways(&project) {
+            let saver = left(folders.root.path(), &bytes, &ops);
+            // Every record is done to the project.
+            let (_, done) = Store::open(folders.root.path()).unwrap();
+            assert_eq!(held(&done), [(true, true); 3]);
+            // And then what is elsewhere is taken away, and what is the engine's own is kept.
+            let opened = folders.open();
+            assert_eq!(
+                held(&opened),
+                [(true, true), (false, false), (false, false)]
+            );
+            assert_eq!(opened.media[0], done.media[0]);
+            drop(saver);
+        }
     }
 }

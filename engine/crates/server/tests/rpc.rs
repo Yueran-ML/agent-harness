@@ -1326,6 +1326,45 @@ async fn a_proxy_at_a_path_that_is_not_absolute_is_dropped_and_the_project_is_re
 }
 
 #[tokio::test]
+async fn a_scaled_file_is_kept_in_the_generated_folder_of_the_project_and_dropped_elsewhere() {
+    let dir = project_dir();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let generated = dir.path().join("generated");
+    std::fs::create_dir(&generated).unwrap();
+    let mut sample = columbina_model::Project::sample();
+    let mut second = sample.media[0].clone();
+    second.id = "m2".into();
+    sample.media.push(second);
+    let folders = [generated.as_path(), elsewhere.path()];
+    for (media, folder) in sample.media.iter_mut().zip(folders) {
+        let path = folder.join(format!("{}-ss2-0123456789ab.mov", media.id));
+        std::fs::write(&path, b"scaled").unwrap();
+        media.ai.scaled = Some(columbina_model::super_scale::Scaled {
+            path: path.to_str().unwrap().to_owned(),
+            width: 3840,
+            height: 2160,
+            codec: "prores".to_owned(),
+            digest_of_source: "0".repeat(64),
+            settings: "0".repeat(32),
+        });
+    }
+    std::fs::write(
+        dir.path().join("project.json"),
+        serde_json::to_vec_pretty(&sample).unwrap(),
+    )
+    .unwrap();
+    let engine = engine(dir.path(), &["--headless", "--no-proxies"]).await;
+    let mut agent = engine.client("agent").await;
+    let read = project(&mut agent).await;
+    let kept = serde_json::to_value(&sample.media[0].ai).unwrap();
+    assert_eq!(read["project"]["media"][0]["ai"], kept, "{read}");
+    assert_eq!(read["project"]["media"][1].get("ai"), None, "{read}");
+    let dropped = logged_at_least(&engine, "scaled_dropped", 1).await;
+    assert_eq!(dropped.len(), 1, "{dropped:?}");
+    assert_eq!(dropped[0]["media"], "m2", "{dropped:?}");
+}
+
+#[tokio::test]
 async fn a_headless_engine_ends_once_no_one_has_been_connected_for_a_while() {
     let dir = project_dir();
     let engine = engine(dir.path(), &["--headless", "--idle-seconds", "1"]).await;

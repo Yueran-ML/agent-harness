@@ -583,7 +583,8 @@ pub fn write_whole(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
     if path.as_os_str().as_encoded_bytes().contains(&0) {
         return Err(refused("the path holds a NUL"));
     }
-    let parent = path
+    let place = in_full(path)?;
+    let parent = place
         .parent()
         .ok_or_else(|| refused("the path is not of a file in a folder"))?;
     let mut file = tempfile::Builder::new()
@@ -593,11 +594,33 @@ pub fn write_whole(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
     file.write_all(bytes)?;
     file.as_file().sync_all()?;
     if replace {
-        file.persist(path)?;
+        file.persist(&place)?;
     } else {
-        file.persist_noclobber(path)?;
+        file.persist_noclobber(&place)?;
     }
     Ok(())
+}
+
+/// `path` in full, and on Windows after `\\?\` (`\\?\UNC\` where it is of a share), without
+/// which its calls take no path of 260 characters or more. The library of Rust gives them a long
+/// path so; `tempfile`, which puts a file in its place by such a call, gives the path as it is.
+/// No name is joined to a folder: one such as `c:x`, of a stream, would replace the folder.
+fn in_full(path: &Path) -> io::Result<PathBuf> {
+    let full = std::path::absolute(path)?;
+    if cfg!(windows) {
+        if let Some(text) = full.to_str() {
+            if text.as_bytes().get(1) == Some(&b':') {
+                return Ok(PathBuf::from(format!(r"\\?\{text}")));
+            }
+            if let Some(rest) = text.strip_prefix(r"\\") {
+                // One that begins with `\\?\` already, or with the `\\.\` of a device, stays so.
+                if !rest.starts_with(['?', '.']) {
+                    return Ok(PathBuf::from(format!(r"\\?\UNC\{rest}")));
+                }
+            }
+        }
+    }
+    Ok(full)
 }
 
 /// The name that a corrector gives to the LUT at `path`: relative to the first root it is in,
@@ -1062,6 +1085,38 @@ mod tests {
             .collect();
         left.sort();
         assert_eq!(left, ["cut.otio", "folder"]);
+    }
+
+    #[test]
+    fn a_file_is_written_where_its_path_or_that_of_the_file_beside_it_is_long() {
+        let dir = tempfile::tempdir().unwrap();
+        // Windows takes a path of up to 259 characters as it is. In the first folder that of the
+        // file is shorter (250) and that of the file beside it longer (264), in the second both
+        // are longer.
+        let room = 240 - dir.path().as_os_str().len();
+        for name in ["d".repeat(room), "e".repeat(240)] {
+            let folder = dir.path().join(name);
+            fs::create_dir(&folder).unwrap();
+            let path = folder.join("cut.otio");
+            write_whole(&path, b"old", false).unwrap();
+            let there = write_whole(&path, b"new", false).unwrap_err();
+            assert_eq!(there.kind(), io::ErrorKind::AlreadyExists);
+            write_whole(&path, b"new", true).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"new");
+        }
+        // In full it is still the path of the same file, or of the same stream (that of a file
+        // `c`); one after `\\?\` already, and one of a device, stay as they are.
+        if cfg!(windows) {
+            for (path, full) in [
+                (r"C:\a\..\b/cut.otio. ", r"\\?\C:\b\cut.otio"),
+                (r"C:\b\c:cut.otio", r"\\?\C:\b\c:cut.otio"),
+                (r"\\server\b\cut.otio", r"\\?\UNC\server\b\cut.otio"),
+                (r"\\?\C:\b\cut.otio", r"\\?\C:\b\cut.otio"),
+                (r"\\.\C:\b\cut.otio", r"\\.\C:\b\cut.otio"),
+            ] {
+                assert_eq!(in_full(Path::new(path)).unwrap(), PathBuf::from(full));
+            }
+        }
     }
 
     /// A project of one timeline whose clip of colour has `grade`, and a photo `p1` whose current

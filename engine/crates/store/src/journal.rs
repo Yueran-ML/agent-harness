@@ -249,7 +249,8 @@ impl Entry {
     ///
     /// # Errors
     /// An operation is refused, which those that the engine did to the same project are not.
-    /// The project is then as it was.
+    /// The project is then as it was, unless what takes an operation back is refused too, by a
+    /// fault of the model: what that operation did is then left.
     pub fn replay(self, project: &mut Project) -> Result<(), OpError> {
         let before = project.next_id;
         project.next_id = self.next_id;
@@ -258,8 +259,12 @@ impl Entry {
             match apply_done(project, op) {
                 Ok((_, inverse)) => inverses.push(inverse),
                 Err(error) => {
-                    // Taken back last first, as an undo takes a step back. Each was just done
-                    // to this project, so none of them is refused.
+                    // Taken back last first, as an undo takes a step back. A record that the
+                    // engine did not write may give a `next_id` below ids that the project had,
+                    // which would then be refused as they are put back. Each operation was just
+                    // done to this project, so nothing else is refused, unless by a fault of
+                    // the model.
+                    project.next_id = project.next_id.max(before);
                     for inverse in inverses.into_iter().rev() {
                         let _ = apply_done(project, inverse);
                     }

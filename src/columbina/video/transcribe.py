@@ -355,24 +355,24 @@ def _subtitles_of(project: Mapping[str, Any], timeline: str | None, track: str) 
     return str(on.get("id"))
 
 
-def _listened_to(project: Mapping[str, Any], timeline: str) -> list[Path]:
-    """The files that the engine may listen to as it makes the subtitles of a timeline.
+async def _untranscribed(engine: Engine, timeline: str) -> list[Path]:
+    """The files that the engine would transcribe to make the subtitles of a timeline.
 
-    Those of the media of the clips that are on, of the tracks of sound that are on: the job
-    ``subtitles`` transcribes each that has no transcript that can be read, even where the
-    project names one, and listens to the pauses of all for music where YAMNet is installed. It
-    passes over the clips that are cut from a track of another timeline.
+    Those of the media of the clips that ``timeline.transcript`` tells as pending: the job
+    ``subtitles`` finds the same clips, and reads the transcripts in the same way. One that the
+    project names counts only where it is of the file of its media and can be read.
     """
-    heard = {
+    pending = set((await engine.timeline_transcript(timeline))["pending"])
+    _, project = await engine.project()
+    unheard = {
         clip["source"].get("media")
         for one in project.get("timelines", [])
         if one.get("id") == timeline
         for track in one.get("tracks", [])
-        if track.get("kind") == "audio" and track.get("enabled", True)
         for clip in track.get("clips", [])
-        if clip.get("enabled", True)
+        if clip["id"] in pending
     }
-    return [Path(item["path"]) for item in project.get("media", []) if item["id"] in heard]
+    return [Path(item["path"]) for item in project.get("media", []) if item["id"] in unheard]
 
 
 async def engine_transcribed(
@@ -408,9 +408,9 @@ async def engine_transcribed(
         timeline: The timeline of ``subtitles``.
         subtitles: A subtitle track whose subtitles are made anew.
         told: What is called with each ``video.job.progress`` of the jobs, as it comes.
-        check: What is called with each file that a job may listen to, before the job is asked,
-            and raises where it may not be read: that of the media and, with ``subtitles``,
-            those that the timeline plays, before the first job and again before the second.
+        check: What is called with each file to transcribe before the job is asked, and raises
+            where it may not be read: that of the media and, with ``subtitles``, those that
+            would be transcribed for them, before the first job and again before the second.
 
     Returns:
         The receipt: the media, ``by`` the engine, what made the transcript (``engine``), its
@@ -431,7 +431,7 @@ async def engine_transcribed(
         raise TranscriptionError(f"media {media} has no sound")
     on = None if subtitles is None else _subtitles_of(project, timeline, subtitles)
     if on is not None and check is not None:
-        for file in _listened_to(project, on):
+        for file in await _untranscribed(engine, on):
             check(file)
     job: dict[str, Any] = {"kind": "transcribe", "media": media}
     if language:
@@ -457,8 +457,7 @@ async def engine_transcribed(
     if on is not None:
         if check is not None:
             # Transcription may take minutes: another client may have changed the timeline.
-            _, project = await engine.project()
-            for file in _listened_to(project, on):
+            for file in await _untranscribed(engine, on):
                 check(file)
         asked = {"kind": "subtitles", "timeline": on, "track": subtitles}
         cued = await engine.video_job(asked, progress=told)

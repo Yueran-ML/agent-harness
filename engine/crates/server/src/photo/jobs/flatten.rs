@@ -1,19 +1,23 @@
 //! The job `flatten` (photo spec §11): the layers shown below the grade layer put together with
 //! the background into one pixel layer at the bottom of the stack, as Photoshop's Flatten Image.
 //!
-//! The new layer holds zone L whole (`stack::composite_until` below the grade layer, §7.9c): the
+//! The new layer holds zone L whole (`stack::composite_complete` below the grade layer): the
 //! picture that the version starts from and every layer shown below the grade layer, done as the
 //! photo draws them, over all of the picture, square by square of 4096 of its pixels (the stack
 //! reads as far about each square as its layers read), its tiles stored as each square is done.
 //! It is named as whoever asked names it (`name`, in their language), else `Flattened`, and is
 //! marked `generated` where a pixel layer put into it was. The layers put into it are taken away,
 //! and the hidden ones below the grade layer with them unless `discard_hidden` is false; the
-//! grade layer and those above it are kept as they are.
+//! grade layer and those above it are kept as they are. A draw leaves out what cannot be read of a
+//! layer; here it would be lost with the layer, so the job fails (`missing_pixels`) and changes
+//! nothing.
 //!
 //! A reshape layer whose legs grow the picture (§6.7) is kept: what it does to the eyes, the face,
 //! the chin and the body is put into the new layer, but the rows that its legs add are no bitmap
 //! of the picture's size, and taking it away would change the photo's size and refuse a crop that
-//! reaches into them. So a shown one is kept with its legs alone, and a hidden one as it is.
+//! reaches into them. So a shown one is kept with its legs alone, and a hidden one as it is. A
+//! reshape layer that moves nothing, its legs aside, adds nothing to the new layer: it is not put
+//! together, and its analysis is not read.
 //!
 //! The outcome is one transaction (one step): the reshape layer kept with its legs alone where it
 //! changes, the layers taken away, and the new layer added at the bottom, named `$flattened`,
@@ -214,6 +218,40 @@ fn flattened(
     Ok(set)
 }
 
+/// Zone L of photo `photo` of `project`, whose current version is `look`, below its layer `until`
+/// over `rect` of its picture, put together with a drawer that `lend` lends. A reshape layer that
+/// moves nothing is left out, so that its analysis, which it needs nothing of, is not read.
+///
+/// # Errors
+/// Its picture cannot be read or a layer cannot be drawn; or something of a layer cannot be read
+/// (`missing_pixels`).
+fn zone_l<L: Lend>(
+    mut lend: L,
+    store: &Store,
+    project: &Project,
+    photo: &str,
+    look: &Look,
+    until: usize,
+    rect: Rect,
+) -> Result<Plane<[f32; 4]>, Fault> {
+    let mut put = look.clone();
+    for layer in &mut put.layers {
+        if let LayerContent::Reshape(reshape) = &layer.content {
+            layer.visible &= stack::reshape::moves(reshape);
+        }
+    }
+    lend.lend(|drawer| {
+        let mut below = StackParts {
+            store,
+            drawer,
+            project,
+            photo,
+            look: &put,
+        };
+        stack::composite_complete(&mut below, until, rect, 0)
+    })
+}
+
 /// Whether photo `photo` of `project` is as the flatten of `plan` read it from `read`, the look
 /// that it was: the same version current, its grade layer where it was, the same layers below it,
 /// and the same picture below them (its media, camera raw and lens corrections).
@@ -291,20 +329,9 @@ pub fn run(
     let store = parts.pixels.as_ref();
     let picture = picture_of(parts.prober.library(), project, photo)?;
     let set = {
-        let mut lend = parts.prober.as_ref();
+        let lend = parts.prober.as_ref();
         let until = plan.grade;
-        let mut composite = |rect: Rect| {
-            lend.lend(|drawer| {
-                let mut below = StackParts {
-                    store,
-                    drawer,
-                    project,
-                    photo,
-                    look,
-                };
-                stack::composite_until(&mut below, until, rect, 0)
-            })
-        };
+        let mut composite = |rect: Rect| zone_l(lend, store, project, photo, look, until, rect);
         let cancel = &context.cancel;
         let progress = &mut *context.progress;
         let mut told = |share: f64| {
@@ -335,13 +362,16 @@ mod tests {
 
     use std::collections::BTreeMap;
 
-    use columbina_model::beauty::Style;
-    use columbina_model::layers::GRADE_LAYER;
+    use columbina_model::beauty::{Beauty, ReshapeItem, Style};
+    use columbina_model::layers::{Mask, GRADE_LAYER};
+    use columbina_model::photo_analysis::{Analysis, Parts};
     use columbina_model::{History, Media, Photo};
-    use columbina_pixels::{read_rgba, write_rgba};
+    use columbina_pixels::{read_rgba, write_field, write_rgba, Digest};
 
     use super::*;
     use crate::photo::jobs::merge::rect_of;
+    use crate::photo::stack::beauty::samples;
+    use crate::photo::store::analysis_key;
 
     const SAME: f32 = 2e-3;
 
@@ -408,6 +438,26 @@ mod tests {
         let base = TileSet::new(Format::Rgba16f, plane.width, plane.height, 1);
         let set = write_rgba(store, &base, (0, 0), plane, true).unwrap();
         Hash(store.put_set(&set).unwrap().hex())
+    }
+
+    /// The analysis of the picture of photo `p1` of `project` (40 × 30 pixels, one face) put in
+    /// `store`, the masks of its parts not there.
+    fn analysis_without_masks(store: &Store, project: &Project) -> Hash {
+        let gone = hash("34");
+        let analysis = Analysis {
+            key: analysis_key(project, "p1").unwrap(),
+            parts: Some(Parts {
+                background: gone.clone(),
+                hair: gone.clone(),
+                body_skin: gone.clone(),
+                face_skin: gone.clone(),
+                clothes: gone.clone(),
+                others: gone,
+            }),
+            ..samples::analysis((40, 30), vec![samples::face("f1", [20.0, 15.0], 60.0)])
+        };
+        let json = serde_json::to_vec(&analysis).unwrap();
+        Hash(store.put_analysis(&json).unwrap().hex())
     }
 
     /// A project with a still of [`PICTURE`] pixels, its media `m9`, and a photo `p1` of it
@@ -701,19 +751,7 @@ mod tests {
             vec![pixel_layer("y1", red, false), grade_layer()];
         let look = project.photos[0].current().unwrap();
         let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
-        let mut lend = &mut drawer;
-        let mut composite = |rect: Rect| {
-            lend.lend(|drawer| {
-                let mut parts = StackParts {
-                    store: &store,
-                    drawer,
-                    project: &project,
-                    photo: "p1",
-                    look,
-                };
-                stack::composite_until(&mut parts, 1, rect, 0)
-            })
-        };
+        let mut composite = |rect: Rect| zone_l(&mut drawer, &store, &project, "p1", look, 1, rect);
         let zone = composite(whole((40, 30))).unwrap();
         let set = flattened(&store, (40, 30), &mut composite, &mut |_| false).unwrap();
         let flat = read_rgba(&store, &set, whole((40, 30)), 0).unwrap();
@@ -725,5 +763,139 @@ mod tests {
             .fold(0.0_f32, f32::max);
         assert!(worst < SAME, "{worst}");
         assert_eq!((set.width, set.height), (40, 30));
+    }
+
+    #[test]
+    fn a_flatten_fails_as_missing_pixels_where_something_of_a_layer_cannot_be_read() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        crate::photo::tests::png(&path, 40, 30, |_, _| [90, 120, 160]);
+        let store = Store::in_memory();
+        let red = stored(&store, &Plane::new(40, 30, [0.5, 0.0, 0.0, 0.5]));
+        // A set that is there, of a tile that is not.
+        let torn =
+            TileSet::new(Format::Rgba16f, 40, 30, 1).with([(0, 0, Some(Digest::of(b"no tile")))]);
+        let torn = Hash(store.stage_set(torn).hex());
+        let masked = Layer {
+            mask: Some(Mask {
+                pixels: hash("cd"),
+                enabled: true,
+            }),
+            ..pixel_layer("y2", red.clone(), false)
+        };
+        let warp = LayerContent::Liquify {
+            field: hash("ef"),
+            freeze: None,
+        };
+        let mut project = crate::photo::tests::project(&path, (40, 30), 0, false);
+        let analysis = analysis_without_masks(&store, &project);
+        let beauty = |of: Beauty| layer("y2", LayerContent::Beauty(Box::new(of)));
+        let reshape = |of: Reshape| layer("y2", LayerContent::Reshape(Box::new(of)));
+        let shaped = |analysis: Hash| Reshape {
+            analysis: Some(analysis),
+            ..Reshape::styled(Style::Natural, 1.0)
+        };
+        let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
+        let mut flat = |layer: Layer| {
+            project.photos[0].current_mut().unwrap().layers =
+                vec![pixel_layer("y1", red.clone(), false), layer, grade_layer()];
+            let look = project.photos[0].current().unwrap();
+            let mut composite =
+                |rect: Rect| zone_l(&mut drawer, &store, &project, "p1", look, 2, rect);
+            flattened(&store, (40, 30), &mut composite, &mut |_| false)
+        };
+        for unread in [
+            pixel_layer("y2", hash("ab"), false),
+            pixel_layer("y2", torn, false),
+            masked,
+            layer("y2", warp),
+            reshape(shaped(hash("12"))),
+            reshape(shaped(analysis.clone())),
+            beauty(Beauty {
+                analysis: Some(analysis.clone()),
+                ..Beauty::styled(Style::Natural, 1.0)
+            }),
+        ] {
+            let failed = flat(unread.clone()).unwrap_err();
+            assert_eq!(failed.reason, "missing_pixels", "{unread:?}");
+        }
+        // A mask that a draw does without and says nothing of is named, and its layer.
+        let said = flat(reshape(shaped(analysis.clone()))).unwrap_err().message;
+        assert!(said.contains("layer y2"), "{said}");
+        assert!(said.contains(&hash("34").0), "{said}");
+        // What is not put together is not read: a hidden layer, the analysis of one that only
+        // stretches the legs, and the masks of one that gives no face an item.
+        let legs = Reshape {
+            band: Some([5.0, 25.0]),
+            legs: 1.0,
+            edited: vec![ReshapeItem::Legs],
+            ..legs_alone(&shaped(hash("12")))
+        };
+        assert!(legs.grow() > 0);
+        for unneeded in [
+            hidden(pixel_layer("y2", hash("ab"), false)),
+            reshape(legs),
+            beauty(samples::plain(Some(analysis))),
+        ] {
+            flat(unneeded).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_flatten_reads_again_what_was_missing_when_its_drawer_drew_before() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        crate::photo::tests::png(&path, 40, 30, |x, _| {
+            [u8::try_from(x * 6).unwrap(), 90, 160]
+        });
+        // A field that shows at each pixel what is 8 pixels to its right, its tile not there yet;
+        // and an analysis (of another picture) that is not there yet.
+        let (store, elsewhere) = (Store::in_memory(), Store::in_memory());
+        let base = TileSet::over_picture(Format::Rg16f, (40, 30), 4);
+        let right = Plane::new(base.width, base.height, [8.0_f32, 0.0]);
+        let field = write_field(&elsewhere, &base, (0, 0), &right, true).unwrap();
+        let tile = elsewhere.tile(&field.tiles[0].2).unwrap();
+        let warp = LayerContent::Liquify {
+            field: Hash(store.stage_set(field).hex()),
+            freeze: None,
+        };
+        let analysis = serde_json::to_vec(&samples::analysis((40, 30), vec![])).unwrap();
+        let reshape = Reshape {
+            analysis: Some(Hash(Digest::of(&analysis).hex())),
+            ..Reshape::styled(Style::Natural, 1.0)
+        };
+        let mut project = crate::photo::tests::project(&path, (40, 30), 0, false);
+        project.photos[0].current_mut().unwrap().layers = vec![
+            layer("y1", warp),
+            layer("y2", LayerContent::Reshape(Box::new(reshape))),
+            grade_layer(),
+        ];
+        let look = project.photos[0].current().unwrap();
+        let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
+        let mut parts = StackParts {
+            store: &store,
+            drawer: &mut drawer,
+            project: &project,
+            photo: "p1",
+            look,
+        };
+        let plain = stack::composite_until(&mut parts, 2, whole((40, 30)), 0).unwrap();
+        store.put_tile(&tile).unwrap();
+        store.put_analysis(&analysis).unwrap();
+        let mut composite = |rect: Rect| zone_l(&mut drawer, &store, &project, "p1", look, 2, rect);
+        let set = flattened(&store, (40, 30), &mut composite, &mut |_| false).unwrap();
+        let flat = read_rgba(&store, &set, whole((40, 30)), 0).unwrap();
+        for x in [2, 10, 30] {
+            let (got, wanted) = (flat.at(x, 15)[0], plain.at(x + 8, 15)[0]);
+            assert!((got - wanted).abs() < SAME, "at {x}: {got}, not {wanted}");
+        }
+        // The picture that is moved is another at each of them.
+        assert!((plain.at(10, 15)[0] - plain.at(18, 15)[0]).abs() > SAME);
     }
 }

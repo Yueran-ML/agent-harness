@@ -160,7 +160,8 @@ static ANALYSES: Mutex<Vec<(Hash, Arc<Analysis>)>> = Mutex::new(Vec::new());
 
 /// Do beauty layer `layer` to `c`, the composite below it over `rect` (picture pixels at
 /// `level`); whether it changed anything. A layer of no analysis, of one that cannot be read, or
-/// of one of another picture than the version's now changes nothing.
+/// of one of another picture than the version's now changes nothing. `missing` is set where the
+/// composite below it is made again and something of the layers below cannot be read.
 ///
 /// # Errors
 /// The composite below the layer about a face that `rect` does not hold whole cannot be made.
@@ -170,6 +171,7 @@ pub fn apply(
     c: &mut Plane<[f32; 4]>,
     rect: Rect,
     level: u32,
+    missing: &mut bool,
 ) -> Result<bool, Fault> {
     let Some(analysis) = layer
         .analysis
@@ -186,7 +188,12 @@ pub fn apply(
         analysis: &analysis,
         key: key.as_deref(),
     };
-    let mut below = |wanted: Rect, at: u32| super::composite_until(&mut *parts, until, wanted, at);
+    let mut below = |wanted: Rect, at: u32| {
+        super::composited(&mut *parts, until, wanted, at).map(|(made, lost)| {
+            *missing |= lost;
+            made
+        })
+    };
     beautify(&of, layer, c, rect, level, &mut below)
 }
 
@@ -456,6 +463,19 @@ fn items(
     if values.teeth > 0.0 && open(shapes.face) && !masks.covered {
         let mouth = unit_of(&raster::feather(&shapes.polygon(&mesh::INNER_LIPS), 1.0));
         tone::white_teeth(lab, &mouth, values.teeth as f32, cap);
+    }
+}
+
+/// The masks of `analysis` that beauty layer `layer` is done by, as `Masks` reads them: none
+/// where it gives no face an item (a spot is healed without them).
+#[must_use]
+pub(super) fn masks<'a>(analysis: &'a Analysis, layer: &Beauty) -> Vec<&'a Hash> {
+    let given = units(analysis, layer)
+        .iter()
+        .any(|unit| unit.values.is_some());
+    match &analysis.parts {
+        Some(parts) if given => vec![&parts.face_skin, &parts.body_skin, &parts.hair],
+        _ => Vec::new(),
     }
 }
 

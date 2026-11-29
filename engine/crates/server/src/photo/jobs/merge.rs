@@ -1,12 +1,13 @@
 //! The job `merge` (photo spec §11): a layer merged down into the pixel layer below it, as
 //! Photoshop's Merge Down. The lower layer's pixels become what the upper layer does to them
-//! alone (`stack::apply_layers` of the lower's pixels and the upper, §7.9c): a pixel layer laid
+//! alone (`stack::apply_complete` of the lower's pixels and the upper): a pixel layer laid
 //! over them by its mask, opacity and blend; an adjustment, smoothing or beauty layer done to them;
 //! a liquify or reshape layer warping them. What lies below the lower layer is no longer done by
 //! the upper. The lower layer keeps its name, mask, opacity and blend, and is marked `generated`
 //! where either layer was; the upper is taken away. Both lie on the same side of the grade layer,
 //! the lower is a pixel layer, and neither is locked. The upper is done whether or not it is
-//! shown, as `stack::apply_layers` does it.
+//! shown, as `stack::apply_complete` does it. A draw leaves out what cannot be read of a layer;
+//! here it would be lost, so the job fails (`missing_pixels`, `pixels`) and changes nothing.
 //!
 //! The work is done over the part of the picture that the upper changes, by squares of 4096 of
 //! its pixels (`SQUARE`), each read with as many pixels about it as the upper reads about each
@@ -630,17 +631,17 @@ trait Doer {
     /// premultiplied, of its size.
     ///
     /// # Errors
-    /// The picture cannot be read or drawn.
+    /// The picture cannot be read or drawn, or the lower cannot be read whole.
     fn resampled(&mut self, rect: Rect) -> Result<Plane<[f32; 4]>, Fault>;
 
     /// The upper layer done to `base`, the lower's pixels over `rect`.
     ///
     /// # Errors
-    /// The picture cannot be read or drawn, or the upper cannot be done.
+    /// The picture cannot be read or drawn, or the upper cannot be read whole or done.
     fn applied(&mut self, base: Plane<[f32; 4]>, rect: Rect) -> Result<Plane<[f32; 4]>, Fault>;
 }
 
-/// The merge of two layers of a version done by its stack (`stack::apply_layers`), with a
+/// The merge of two layers of a version done by its stack (`stack::apply_complete`), with a
 /// drawer lent.
 struct OnStack<'a, L: Lend> {
     lend: L,
@@ -667,7 +668,7 @@ impl<L: Lend> Doer for OnStack<'_, L> {
                 look,
             };
             let nothing = Plane::new(width, height, [0.0_f32; 4]);
-            stack::apply_layers(&mut parts, nothing, &[lower], rect, 0)
+            stack::apply_complete(&mut parts, nothing, &[lower], rect, 0)
         })
     }
 
@@ -682,7 +683,7 @@ impl<L: Lend> Doer for OnStack<'_, L> {
                 photo,
                 look,
             };
-            stack::apply_layers(&mut parts, base, &[upper], rect, 0)
+            stack::apply_complete(&mut parts, base, &[upper], rect, 0)
         })
     }
 }
@@ -895,11 +896,16 @@ mod tests {
     //! | `0.01` | the least red of the grey that the adjustment makes of the red of sRGB (some 0.037 by the sums: 0.2126 of the codes of sRGB, made linear); of the red of Rec.2020, beyond the gamut of sRGB, it made −0.0698 at the first run | 0.01 |
     //! | `0.1` | how much bluer than red the background left blue is | 0.1 |
 
+    use columbina_model::beauty::{Beauty, Spot};
     use columbina_model::grade::{Grade, Kind, Link, Node, NodeKind, Param};
+    use columbina_model::layers::Mask;
+    use columbina_model::photo_analysis::Analysis;
     use columbina_model::{History, Media, Op, Photo};
-    use columbina_pixels::{read_rgba, write_rgba};
+    use columbina_pixels::{read_rgba, write_field, write_rgba};
 
     use super::*;
+    use crate::photo::stack::beauty::samples;
+    use crate::photo::store::analysis_key;
 
     const SAME: f32 = 1e-3;
     const GREY: f32 = 0.02;
@@ -1379,6 +1385,32 @@ mod tests {
         stack::composite_until(&mut parts, until, whole(picture), 0).unwrap()
     }
 
+    /// What the merge of `plan` of the current version of photo `p1` of `project` makes, by the
+    /// stack drawn with `drawer`, as the job makes it.
+    fn merged_on_stack(
+        store: &Store,
+        drawer: &mut Drawer,
+        project: &Project,
+        plan: &Plan,
+        picture: (u32, u32),
+    ) -> Result<Option<(TileSet, Affine)>, JobFailure> {
+        let look = project.photos[0].current().unwrap();
+        let area = area_of(store, plan, picture)?;
+        let mut doer = OnStack {
+            lend: drawer,
+            store,
+            project,
+            photo: "p1",
+            look,
+            lower: plain(&plan.lower),
+            upper: &plan.upper,
+        };
+        let margin = margin_of(&mut doer, look, &plan.upper, picture)?;
+        merged(store, plan, area, picture, margin, &mut doer, &mut |_| {
+            false
+        })
+    }
+
     /// The project of `project` with its layer `upper` merged down by the stack drawn with
     /// `drawer`, as the job merges it.
     fn merged_down(
@@ -1390,22 +1422,9 @@ mod tests {
     ) -> Project {
         let look = project.photos[0].current().unwrap();
         let plan = Plan::of(look, 0, upper).unwrap();
-        let area = area_of(store, &plan, picture).unwrap();
-        let mut doer = OnStack {
-            lend: drawer,
-            store,
-            project,
-            photo: "p1",
-            look,
-            lower: plain(&plan.lower),
-            upper: &plan.upper,
-        };
-        let margin = margin_of(&mut doer, look, &plan.upper, picture).unwrap();
-        let (set, transform) = merged(store, &plan, area, picture, margin, &mut doer, &mut |_| {
-            false
-        })
-        .unwrap()
-        .unwrap();
+        let (set, transform) = merged_on_stack(store, drawer, project, &plan, picture)
+            .unwrap()
+            .unwrap();
         let content = LayerContent::Pixel {
             pixels: Hash(store.put_set(&set).unwrap().hex()),
             transform,
@@ -1500,5 +1519,117 @@ mod tests {
         assert!(grey(after.at(5, 5)), "{:?}", after.at(5, 5));
         let beside = after.at(30, 5);
         assert!(beside[2] > beside[0] + 0.1, "{beside:?}");
+    }
+
+    #[test]
+    fn a_merge_fails_as_missing_pixels_where_something_of_either_layer_cannot_be_read() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        crate::photo::tests::png(&path, 40, 30, |_, _| [128, 128, 128]);
+        let still = crate::photo::tests::project(&path, (40, 30), 0, false);
+        let store = Store::in_memory();
+        let there = stored(&store, &Plane::new(40, 30, GREEN));
+        let gone = Hash("ab".repeat(32));
+        // A set that is there, of a tile that is not.
+        let torn =
+            TileSet::new(Format::Rgba16f, 40, 30, 1).with([(0, 0, Some(Digest::of(b"no tile")))]);
+        let torn = Hash(store.stage_set(torn).hex());
+        let lower = pixel_layer("y1", there.clone(), Affine::IDENTITY);
+        let upper = pixel_layer("y2", there, Affine::IDENTITY);
+        let masked = Layer {
+            mask: Some(Mask {
+                pixels: gone.clone(),
+                enabled: true,
+            }),
+            ..upper.clone()
+        };
+        let warp = |field: Hash| {
+            layer(
+                "y2",
+                LayerContent::Liquify {
+                    field,
+                    freeze: None,
+                },
+            )
+        };
+        // Turned by a quarter, a lower layer is resampled into the picture by the stack.
+        let turned = Affine([0.0, 1.0, -1.0, 0.0, 40.0, 0.0]);
+        let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
+        let mut merge = |stack: &[Layer; 2]| {
+            let project = with_layers(&still, [&stack[..], &[grade_layer()]].concat());
+            let plan = Plan::of(project.photos[0].current().unwrap(), 0, "y2").unwrap();
+            merged_on_stack(&store, &mut drawer, &project, &plan, (40, 30))
+        };
+        for stack in [
+            [
+                lower.clone(),
+                pixel_layer("y2", torn.clone(), Affine::IDENTITY),
+            ],
+            [lower.clone(), masked],
+            [lower.clone(), warp(gone.clone())],
+            [pixel_layer("y1", gone, turned), upper.clone()],
+            [pixel_layer("y1", torn, turned), upper],
+        ] {
+            let failed = merge(&stack).unwrap_err();
+            assert_eq!(failed.reason, "missing_pixels", "{stack:?}");
+        }
+        // A tile that comes later is read by the drawer that did not find it.
+        let elsewhere = Store::in_memory();
+        let base = TileSet::over_picture(Format::Rg16f, (40, 30), 4);
+        let right = Plane::new(base.width, base.height, [8.0_f32, 0.0]);
+        let field = write_field(&elsewhere, &base, (0, 0), &right, true).unwrap();
+        let tile = elsewhere.tile(&field.tiles[0].2).unwrap();
+        let late = [lower, warp(Hash(store.stage_set(field).hex()))];
+        let failed = merge(&late).unwrap_err();
+        assert_eq!(failed.reason, "missing_pixels");
+        store.put_tile(&tile).unwrap();
+        assert!(merge(&late).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_merge_of_a_beauty_layer_fails_as_missing_pixels_where_what_it_heals_from_cannot_be_read() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        crate::photo::tests::png(&path, 40, 30, |_, _| [128, 128, 128]);
+        let still = crate::photo::tests::project(&path, (40, 30), 0, false);
+        let store = Store::in_memory();
+        let there = stored(&store, &Plane::new(40, 30, GREEN));
+        // The lower layer lies in a corner, and what is about the spot reaches past it: there all
+        // that lies below the beauty layer is put together again, the lowest layer with it.
+        let lower = stored(&store, &Plane::new(8, 8, BLUE));
+        let analysis = Analysis {
+            key: analysis_key(&still, "p1").unwrap(),
+            ..samples::analysis((40, 30), vec![])
+        };
+        let json = serde_json::to_vec(&analysis).unwrap();
+        let beauty = Beauty {
+            spots: vec![Spot {
+                x: 8.0,
+                y: 8.0,
+                radius: 2.0,
+            }],
+            ..samples::plain(Some(Hash(store.put_analysis(&json).unwrap().hex())))
+        };
+        let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
+        let mut merge = |lowest: Hash| {
+            let stack = vec![
+                pixel_layer("y1", lowest, Affine::IDENTITY),
+                pixel_layer("y2", lower.clone(), Affine::IDENTITY),
+                layer("y3", LayerContent::Beauty(Box::new(beauty.clone()))),
+                grade_layer(),
+            ];
+            let project = with_layers(&still, stack);
+            let plan = Plan::of(project.photos[0].current().unwrap(), 0, "y3").unwrap();
+            merged_on_stack(&store, &mut drawer, &project, &plan, (40, 30))
+        };
+        assert!(merge(there).unwrap().is_some());
+        let failed = merge(Hash("ab".repeat(32))).unwrap_err();
+        assert_eq!(failed.reason, "missing_pixels");
     }
 }

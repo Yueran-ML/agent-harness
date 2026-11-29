@@ -10,11 +10,13 @@
 //! A tile or a set that cannot be read (deleted by hand, unreadable) is drawn as its set's fill:
 //! a tile left out of a pixel layer is transparent, of a mask its fill, of a field no
 //! displacement; a set left out altogether is a transparent layer, no mask, no warp. Each is
-//! told to the draw (`missing`), which says so in `Drawn::missing_pixels`.
+//! told to the draw (`missing`), which says so in `Drawn::missing_pixels`. A field and the key of
+//! an analysis are kept as they were read, with what was missing, until they are let go of
+//! (`StackCache::forget_lost`).
 //!
 //! The reach of a warp ([`super::reach`]) is told by the look alone, but how far a field
-//! displaces is in its tiles: so the largest displacement of each field read is remembered here,
-//! by its hash, for every drawer of the engine ([`known_reach`]).
+//! displaces is in its tiles: so the largest displacement of each field is remembered here, by
+//! its hash, each time that it is used, for every drawer of the engine ([`known_reach`]).
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -36,9 +38,9 @@ const ANALYSES_KEPT: usize = 64;
 /// How many reaches of warps are remembered, those found last.
 const REACHES_KEPT: usize = 256;
 
-/// A field read whole, by the digest of its set: the field, and whether a tile of it could not
-/// be read (and is no displacement).
-type KeptField = (Digest, Arc<Field>, bool);
+/// A field read whole, by the digest of its set: the field, the length of its longest
+/// displacement, and whether a tile of it could not be read (and is no displacement).
+type KeptField = (Digest, Arc<Field>, f64, bool);
 
 /// What the stack of a drawer keeps between draws.
 #[derive(Debug, Default)]
@@ -60,6 +62,13 @@ pub(super) fn size_of(rect: Rect) -> (u32, u32) {
 }
 
 impl StackCache {
+    /// Let go of what is kept as not read (a field, a tile of which was not there; an analysis),
+    /// so that it is read again: it may be there by now.
+    pub(super) fn forget_lost(&mut self) {
+        self.fields.retain(|(_, _, _, lost)| !lost);
+        self.analyses.retain(|(_, key)| key.is_some());
+    }
+
     /// Log once that `what` of `hash` could not be read, and tell the draw.
     fn lost(&mut self, hash: &str, what: &str, missing: &mut bool) {
         *missing = true;
@@ -171,12 +180,15 @@ impl StackCache {
         if let Some(at) = self
             .fields
             .iter()
-            .position(|(kept, _, _)| Some(*kept) == digest)
+            .position(|(kept, _, _, _)| Some(*kept) == digest)
         {
             let kept = self.fields.remove(at);
             let field = Arc::clone(&kept.1);
-            if kept.2 {
+            if kept.3 {
                 self.lost(&hash.0, "tile", missing);
+            } else {
+                // It may be remembered no more, or as a drawer that lacked a tile of it found it.
+                remember_reach(&field_key(hash), kept.2);
             }
             self.fields.push(kept);
             return Some(field);
@@ -189,15 +201,17 @@ impl StackCache {
             y1: i64::from(set.height),
         };
         let mut lost = false;
-        let data = self.tolerant(&set, &mut lost, |set| read_field(store, set, whole))?;
+        let data = self.tolerant(&set, &mut lost, |set| read_field(store, set, whole));
         *missing |= lost;
+        let data = data?;
         let field = Arc::new(Field {
             cell: cell_of(set.cell),
             data,
         });
-        remember_reach(&field_key(hash), largest(&field));
+        let reach = largest(&field);
+        remember_reach(&field_key(hash), reach);
         if let Some(digest) = digest {
-            self.fields.push((digest, Arc::clone(&field), lost));
+            self.fields.push((digest, Arc::clone(&field), reach, lost));
             if self.fields.len() > FIELDS_KEPT {
                 self.fields.remove(0);
             }
@@ -237,6 +251,24 @@ impl StackCache {
         }
         key
     }
+}
+
+/// Whether the mask of an analysis that `hash` names can be read from `store` as the layers read
+/// one: a set of `r8`, of cells of more than a pixel, with all its tiles, which are of `r8` too.
+#[must_use]
+pub(super) fn readable(store: &Store, hash: &Hash) -> bool {
+    let of_r8 = |digest: &Digest| {
+        store
+            .tile(digest)
+            .is_ok_and(|tile| tile.format() == Format::R8)
+    };
+    Digest::parse(&hash.0)
+        .and_then(|digest| store.set(&digest).ok())
+        .is_some_and(|set| {
+            set.format == Format::R8
+                && set.cell > 1
+                && set.tiles.iter().all(|placed| of_r8(&placed.2))
+        })
 }
 
 /// The key that the compact JSON of an analysis names (`Analysis::key`).

@@ -12,7 +12,8 @@
 //!
 //! `<hh>` is the first two digits of the hash. A `pixels` folder (or a folder in it) that is a
 //! link or a junction is refused, as the Gallery refuses one (`server/src/gallery.rs`,
-//! `own_dir`), the more so as the garbage deletes files here. A file is written into `.part`,
+//! `own_dir`), the more so as the garbage deletes files here. Where `pixels` itself is refused,
+//! the store of the project takes no write ([`Store::refusing`]). A file is written into `.part`,
 //! synced, renamed into its place and marked read-only; nothing is ever rewritten. A file whose
 //! content does not hash to its name is taken for missing, and told of.
 //!
@@ -269,9 +270,12 @@ type Files = HashMap<(Kind, Digest), Arc<Vec<u8>>>;
 
 /// The pixel store of a project: one per engine (photo spec §5.4).
 pub struct Store {
-    /// `<project>/pixels`; none of a store in memory, whose files are in `memory`.
+    /// `<project>/pixels`; none of a store in memory, whose files are in `memory`, nor of one
+    /// that refuses, which has no files.
     root: Option<PathBuf>,
     memory: Mutex<Files>,
+    /// Why nothing is written into it, of a store that refuses ([`Store::refusing`]).
+    refused: Option<String>,
     state: Mutex<State>,
     /// The index of analyses, read at its first use.
     index: Mutex<Option<BTreeMap<String, Digest>>>,
@@ -289,10 +293,10 @@ impl fmt::Debug for Store {
     }
 }
 
-/// The error of a folder that is a link or a junction, not a folder of the project's own.
+/// The error of a link, a junction or a file where a folder of the project's own has to be.
 fn linked(dir: &Path) -> PixelsError {
     PixelsError::Io(io::Error::other(format!(
-        "{} is a link or a junction, not a folder of the project's own",
+        "{} is a link, a junction or a file, not a folder of the project's own",
         dir.display()
     )))
 }
@@ -427,10 +431,28 @@ impl Store {
         Store::made(None)
     }
 
+    /// The store of a project whose `pixels` cannot be used, `why` being what [`Store::open`]
+    /// failed with. It has no folder and no files: all is missing but what is staged, which is
+    /// kept in memory as any store keeps it, and every write fails with `why`, so that nothing is
+    /// named that is not on the disk.
+    #[must_use]
+    pub fn refusing(why: &PixelsError) -> Store {
+        let why = match why {
+            // Without the words of `PixelsError::Io`, which each write that fails says again.
+            PixelsError::Io(error) => error.to_string(),
+            other => other.to_string(),
+        };
+        Store {
+            refused: Some(why),
+            ..Store::made(None)
+        }
+    }
+
     fn made(root: Option<PathBuf>) -> Store {
         Store {
             root,
             memory: Mutex::new(HashMap::new()),
+            refused: None,
             state: Mutex::new(State {
                 staged_tiles: HashMap::new(),
                 staged_sets: HashMap::new(),
@@ -456,14 +478,14 @@ impl Store {
         self
     }
 
-    /// Its folder, `<project>/pixels`; none of a store in memory.
+    /// Its folder, `<project>/pixels`; none of a store in memory, nor of one that refuses.
     #[must_use]
     pub fn root(&self) -> Option<&Path> {
         self.root.as_deref()
     }
 
-    /// Where the file of `digest` of `kind` is, whether or not it is there; none of a store in
-    /// memory.
+    /// Where the file of `digest` of `kind` is, whether or not it is there; none of a store of
+    /// no folder.
     #[must_use]
     pub fn path_of(&self, kind: Kind, digest: &Digest) -> Option<PathBuf> {
         self.root.as_deref().map(|root| file_of(root, kind, digest))
@@ -531,6 +553,17 @@ impl Store {
         }
     }
 
+    /// That the store takes writes: all but one that refuses do ([`Store::refusing`]).
+    ///
+    /// # Errors
+    /// [`PixelsError::Io`], saying why it refuses.
+    pub fn takes_writes(&self) -> Result<(), PixelsError> {
+        if let Some(why) = &self.refused {
+            return Err(PixelsError::Io(io::Error::other(why.clone())));
+        }
+        Ok(())
+    }
+
     /// `dir` made where it is not there, and checked to be a folder of the store's own.
     fn own(&self, dir: &Path) -> Result<(), PixelsError> {
         if self.state().checked.contains(dir) {
@@ -574,6 +607,7 @@ impl Store {
         trusted: bool,
         bytes: impl FnOnce() -> Vec<u8>,
     ) -> Result<(), PixelsError> {
+        self.takes_writes()?;
         let Some(root) = &self.root else {
             self.memory()
                 .entry((kind, *digest))
@@ -717,6 +751,8 @@ impl Store {
     /// stored; [`PixelsError::Io`]: a file cannot be written.
     pub fn put_set(&self, set: &TileSet) -> Result<Digest, PixelsError> {
         set.check()?;
+        // First, so that a store that refuses says why, not that it has none of the tiles.
+        self.takes_writes()?;
         for placed in &set.tiles {
             if placed.2.is_provisional() {
                 return Err(PixelsError::Format(format!(
@@ -973,8 +1009,8 @@ impl Store {
     /// digests named by the project as it was opened and as it is, and by the steps that can be
     /// undone and redone), everything [`Store::touched`], the analyses that the index names,
     /// and what each kept set and analysis names, followed. Nothing is deleted while anything is
-    /// staged, nor of a store in memory. Files that are not the store's, links and folders that
-    /// are links are left as they are.
+    /// staged, nor of a store of no folder. Files that are not the store's, links and folders
+    /// that are links are left as they are.
     ///
     /// # Errors
     /// A set or an analysis that is kept and is there cannot be read (nothing is deleted then);
@@ -1168,13 +1204,14 @@ impl AnalysisIndex<'_> {
     ///
     /// # Errors
     /// [`PixelsError::Format`]: the digest is provisional; [`PixelsError::Io`]: the index
-    /// cannot be written (it is kept in memory all the same).
+    /// cannot be written (it is kept in memory all the same, but by a store that refuses).
     pub fn put(&self, key: &str, digest: &Digest) -> Result<(), PixelsError> {
         if digest.is_provisional() {
             return Err(PixelsError::Format(format!(
                 "the provisional digest {digest} is never put into the index of analyses"
             )));
         }
+        self.store.takes_writes()?;
         self.store.with_index(|map| {
             map.insert(key.to_owned(), *digest);
             self.store.write_index(map)

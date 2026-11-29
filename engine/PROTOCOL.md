@@ -4142,7 +4142,10 @@ writes the empty set that a new pixel layer, a liquify layer or a mask starts fr
 picture of the current version (of a pixel layer and of a mask of the picture's size, cell 1; of
 a field and of a freeze mask of the corner samples of cell 4; `fill` of `r8` only, 255 for a mask
 that shows everything), and answers its `hash`, `width`, `height` and `cell`; the client then
-sends `add_layer` or `set_layer` with it. Files that nothing names any more are deleted once a
+sends `add_layer` or `set_layer` with it. Files that nothing names any more stay: a
+`project.json` that is missing or older (a checkout of git, a copy put back), or a folder that a
+sync has brought only in part, names too little, and what is deleted for that cannot be had back.
+Only where the variable `COLUMBINA_PIXELS_GARBAGE` of the engine is `1` are they deleted, once a
 start of the engine, a minute after the project is opened, while no job runs and no stroke is
 under way: kept are the hashes that the project names as it was opened and as it is then, those
 of every step that can be undone or redone, and those that the store wrote, read or held in this
@@ -4158,9 +4161,11 @@ is that of the version that the operation puts it in, as the transaction leaves 
 photo or a version added, a version chosen, the still of a version set earlier in the same
 transaction count): the size of its still as it is stored, read once of each file, or what the
 facts of its media say where the still cannot be read; where its media is not in the project
-yet, only the format and the cell are checked. A `pixels` folder that is a link or a junction is
-not used: the engine then keeps the pixels of the session in memory alone, and logs it. The
-analysis of a picture is kept by the **key** of the picture: the SHA-256, in hexadecimal, of the
+yet, only the format and the cell are checked. A `pixels` that is a link, a junction or a file is
+neither read nor written: the engine logs it, and makes no analysis of its own. What the project
+names there is missing, and whatever would write there (`photo.empty`, a selection, a stroke, a
+job, a transcript) fails, saying why in its `message`: nothing is named that was not written.
+The analysis of a picture is kept by the **key** of the picture: the SHA-256, in hexadecimal, of the
 compact JSON `{"media", "raw", "lens", "upright", "shown", "models"}` of the version, in that
 order: the digest of the identity of the media that it starts from, its camera raw settings and
 its lens corrections (or `null`), how the media puts the picture upright (`[quarters, mirror]`,
@@ -4430,7 +4435,11 @@ already it answers `{}`, and a job that was never asked is refused (`-32602` `mi
 connection ends, the job that it asked that runs is cancelled and those that wait are let go,
 told to nobody. The engine's own jobs are asked by none and told to nobody, one of a photo and
 its fields at a time, what they change the engine's own; and no job starts while the garbage of
-the pixel store is collected.
+the pixel store is collected. `merge` and `flatten` fail with the reason `missing_pixels` or
+`pixels`, and nothing is applied, where something that they would put together (the pixels, the
+mask or the field of a layer, its analysis, or a mask of the analysis that it uses), or that a
+beauty layer merged down reads below it, cannot be read: a photo is drawn without it, but what
+they write would lack it for good. Of an analysis or its mask, the `message` names the layer.
 
 ### Effects of photos
 
@@ -5509,7 +5518,8 @@ person given them, `null` for Untag.
 `people.reset` (Reset Face Database) takes every person from the media that name one
 (`set_media_ai {people: []}`), then every person and the library from the project
 (`set_project_ai {people: [], faces: null}`); one step, none where there is nothing to take away.
-The library stays in the pixel store while a step names it, so that an undo brings it back.
+The library stays in the pixel store (see The pixel store of a project), so that an undo brings
+it back.
 
 | refused | when |
 |---|---|

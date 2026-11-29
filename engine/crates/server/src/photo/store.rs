@@ -2,7 +2,7 @@
 //! the project ([`open`]); the checks of the pixels that the operations of a client's transaction
 //! name, before it is applied ([`check_transaction`], §5.5); the key of the analysis of the
 //! picture of a version ([`analysis_key`], §13.2.4); and the garbage, collected once a start of
-//! the engine ([`start_garbage`], §5.6).
+//! the engine, only where it is asked for ([`start_garbage`], §5.6).
 //!
 //! # The checks
 //!
@@ -22,6 +22,11 @@
 //!
 //! # The garbage
 //!
+//! It runs only where the variable `COLUMBINA_PIXELS_GARBAGE` is `1`. Else the files that nothing
+//! names any more stay, and `pixels` only grows: a `project.json` that is missing or older (a
+//! checkout of git, a copy put back), or a folder that a sync has brought only in part, names too
+//! little, and what the garbage deletes for that cannot be had back.
+//!
 //! Content addressing makes a file written in an older session come back unchanged, so the
 //! garbage keeps all that this session may name: what the project as it was opened and as it is
 //! then name, what every step that can be undone or redone names, and every digest that the store
@@ -31,6 +36,7 @@
 //! of its sets and the sets of its analyses, and deletes the rest that is older than the start.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, SystemTime};
@@ -52,7 +58,12 @@ use crate::log::log;
 use crate::rpc::{self, Fault};
 use crate::session::Engine;
 
-/// How long after the project is opened the garbage of its store is collected (photo spec §5.6).
+/// The variable that asks for the garbage of the store, where it is `1`. The module says why the
+/// garbage is off otherwise.
+pub const GARBAGE_VARIABLE: &str = "COLUMBINA_PIXELS_GARBAGE";
+
+/// How long after the project is opened the garbage of its store is collected (photo spec §5.6),
+/// where it is asked for.
 pub const GARBAGE_AFTER: Duration = Duration::from_mins(1);
 
 /// How long the garbage waits again while a job runs or a stroke is staged.
@@ -62,9 +73,10 @@ const GARBAGE_AGAIN: Duration = Duration::from_secs(5);
 const SIZES_KEPT: usize = 1024;
 
 /// The pixel store of the project in `project`: in its folder (`pixels/`, made at its first
-/// write); in memory where there is no such folder (as in the tests), or where its `pixels`
-/// cannot be used (a link that leads out of the project), which is logged. What the store tells
-/// goes to the log of the engine, which never waits for stderr.
+/// write); in memory where `project` is no folder (as in the tests). A `pixels` that cannot be
+/// used (a link, a junction or a file) is logged, and neither read nor written: every write then
+/// fails with the reason ([`Store::refusing`]), so that nothing is named as if it were kept. What
+/// the store tells goes to the log of the engine, which never waits for stderr.
 #[must_use]
 pub fn open(project: &Path) -> Store {
     if !project.is_dir() {
@@ -80,7 +92,7 @@ pub fn open(project: &Path) -> Store {
                     "message": error.to_string(),
                 }),
             );
-            Store::in_memory().with_log(log)
+            Store::refusing(&error).with_log(log)
         }
     }
 }
@@ -604,7 +616,7 @@ pub fn keep_named(text: &[u8], into: &mut HashSet<Digest>) {
 ///
 /// # Errors
 /// A project cannot be written as JSON, or what [`Store::collect`] fails with (nothing is
-/// deleted where a set or an analysis that is kept cannot be read).
+/// deleted where a set or an analysis that is kept and is there cannot be read).
 pub fn collect_garbage(
     store: &Store,
     opened: &Project,
@@ -674,13 +686,19 @@ impl Garbage {
     }
 }
 
-/// Collect the garbage of a session on a thread of its own, once its time has come; nothing of a
-/// store in memory.
+/// Whether the garbage is asked for, `value` being that of [`GARBAGE_VARIABLE`]: by `1` alone.
+fn asked(value: Option<&OsStr>) -> bool {
+    value.is_some_and(|value| value == "1")
+}
+
+/// Collect the garbage of a session on a thread of its own, once its time has come; nothing
+/// where [`GARBAGE_VARIABLE`] does not ask for it, nor of a store of no folder.
 pub fn start_garbage(garbage: Garbage) {
-    if garbage
-        .store
-        .upgrade()
-        .is_none_or(|store| store.root().is_none())
+    if !asked(std::env::var_os(GARBAGE_VARIABLE).as_deref())
+        || garbage
+            .store
+            .upgrade()
+            .is_none_or(|store| store.root().is_none())
     {
         return;
     }
@@ -701,6 +719,7 @@ mod tests {
     //! a guess: sizes, counts and reasons are exact.
 
     use std::collections::{BTreeMap, HashSet};
+    use std::ffi::OsStr;
     use std::path::Path;
     use std::time::{Duration, SystemTime};
 
@@ -708,11 +727,12 @@ mod tests {
     use columbina_model::lens::{Lens, Transform};
     use columbina_model::raw::{CameraRaw, RawValue};
     use columbina_model::{Composite, Look, Op, Project};
-    use columbina_pixels::{Digest, Format, Kind, Store, TileSet};
+    use columbina_pixels::{Digest, Format, Kind, PixelsError, Store, Tile, TileSet};
     use serde_json::{json, Value};
 
     use super::{
-        analysis_key, check_named, collect_garbage, keep_named, named_by, open, Named, Source,
+        analysis_key, asked, check_named, collect_garbage, keep_named, named_by, open, Named,
+        Source,
     };
     use crate::rpc::Fault;
 
@@ -796,6 +816,85 @@ mod tests {
             .join(format!("{digest}.json"));
         assert!(file.is_file(), "{}", file.display());
         assert_eq!(open(&dir.path().join("not a folder")).root(), None);
+    }
+
+    /// That the store of the project in `project`, whose `pixels` cannot be used, takes no write,
+    /// each failing with what the store could not be opened for, and that an operation that names
+    /// what was not written is refused.
+    #[track_caller]
+    fn takes_no_write(project: &Path) {
+        let why = Store::open(project).unwrap_err().to_string();
+        let store = open(project);
+        assert_eq!(store.root(), None);
+        let tile = Tile::filled(Format::R8, 7);
+        let set = TileSet::new(Format::R8, 64, 48, 1);
+        let of_a_tile = |digest: Digest| set.with([(0, 0, Some(digest))]);
+        let staged = store.stage_set(of_a_tile(store.stage_tile(tile.clone())));
+        let writes = [
+            store.put_tile(&tile),
+            store.put_set(&set),
+            store.put_set(&of_a_tile(tile.digest())),
+            store.put_analysis(b"{}"),
+            store.persist_set(&staged),
+        ];
+        for written in writes {
+            let error = written.unwrap_err();
+            assert!(matches!(error, PixelsError::Io(_)), "{error:?}");
+            assert_eq!(error.to_string(), why);
+        }
+        let analysis = Digest::of(b"{}");
+        let indexed = store.analysis_index().put("key", &analysis);
+        assert_eq!(indexed.unwrap_err().to_string(), why);
+        assert_eq!(store.analysis_index().get("key"), None);
+        // Nothing of it is there; only what is staged, which no operation may name.
+        assert!(!store.has(Kind::Tile, &tile.digest()));
+        assert!(!store.has(Kind::Set, &set.digest()));
+        assert!(!store.has(Kind::Analysis, &analysis));
+        assert!(store.has(Kind::Set, &staged));
+        for named in [set.digest(), staged] {
+            let op = selection_of(&Hash(named.hex()));
+            let refused = checked(&store, &photographed(), &[op]).unwrap_err();
+            assert_eq!(reason(&refused), "missing_pixels");
+        }
+    }
+
+    #[test]
+    fn a_pixels_that_is_a_file_is_left_as_it_is_and_every_write_fails_with_the_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        // What git checks a link out as where it makes no links.
+        let file = dir.path().join("pixels");
+        std::fs::write(&file, "../elsewhere").unwrap();
+        takes_no_write(dir.path());
+        assert_eq!(std::fs::read(&file).unwrap(), b"../elsewhere");
+    }
+
+    #[test]
+    fn a_pixels_that_is_a_link_is_neither_read_nor_written_and_every_write_fails_with_the_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let there = Store::open(outside.path())
+            .unwrap()
+            .put_set(&TileSet::new(Format::R8, 3, 2, 1))
+            .unwrap();
+        let elsewhere = outside.path().join("pixels");
+        let link = dir.path().join("pixels");
+        #[cfg(windows)]
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&elsewhere)
+            .output()
+            .is_ok_and(|output| output.status.success());
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&elsewhere, &link).is_ok();
+        assert!(made, "the link is made");
+        takes_no_write(dir.path());
+        assert!(!open(dir.path()).has(Kind::Set, &there));
+        // Beyond the link there is what there was, and nothing more.
+        let beyond = Store::open(outside.path()).unwrap();
+        assert!(beyond.has(Kind::Set, &there));
+        assert!(!elsewhere.join("tiles").exists());
+        assert!(!elsewhere.join("analyses").exists());
     }
 
     #[test]
@@ -971,6 +1070,15 @@ mod tests {
         let mut kept = HashSet::new();
         keep_named(text.as_bytes(), &mut kept);
         assert_eq!(kept, HashSet::from([Digest::parse(&digest).unwrap()]));
+    }
+
+    #[test]
+    fn the_garbage_is_off_unless_its_variable_is_1() {
+        assert!(!asked(None));
+        for other in ["", "0", "1 ", "11", "true", "on"] {
+            assert!(!asked(Some(OsStr::new(other))), "{other:?}");
+        }
+        assert!(asked(Some(OsStr::new("1"))));
     }
 
     #[test]

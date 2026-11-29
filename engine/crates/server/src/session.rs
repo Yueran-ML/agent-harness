@@ -352,8 +352,8 @@ impl Engine {
     ) -> Engine {
         let proxies = Proxies::new(proxy_setup, Path::new(&project));
         // The pixel store of the project, what runs the models and the jobs on photos (photo spec
-        // §5, §11, §12); and when the engine started, before which the garbage of the store may
-        // delete what nothing keeps.
+        // §5, §11, §12); and when the engine started: the garbage of the store, where it is asked
+        // for, deletes nothing written since.
         let started = std::time::SystemTime::now();
         let pixels = Arc::new(crate::photo::store::open(Path::new(&project)));
         let ai = Arc::new(columbina_infer::Runtime::new(
@@ -576,8 +576,9 @@ impl Engine {
             },
         );
         let streams = facts::Reader::start(&state, limits);
-        // The files of the pixel store that nothing of this session names, a minute after the
-        // project is opened (photo spec §5.6).
+        // Delete the files of the pixel store that nothing of this session names, a minute after
+        // the project is opened (photo spec §5.6): only where `COLUMBINA_PIXELS_GARBAGE` is `1`,
+        // since a project that is missing, older or only partly synced names too little.
         crate::photo::store::start_garbage(crate::photo::store::Garbage {
             store: Arc::downgrade(&pixels),
             jobs: Arc::downgrade(&photo_jobs),

@@ -2,10 +2,11 @@
 //! stored turned are found through the tiles at their places in the picture as it is stored,
 //! named by their width, the narrow one no subject; an analysis is stored by the key of its
 //! picture, its masks first, and another version of that picture takes it; a change of the lens
-//! gives another key and wants the photo analysed again, one job per photo and key at a time; a
-//! pasted beauty layer is wanted and takes its analysis as no step, a locked one too; an analysis
-//! of the same picture is kept unless forced; `photo.analysis` answers in output pixels with the
-//! band of each person; the outlines are the ovals of the faces.
+//! gives another key and wants the photo analysed again, one job per photo and key at a time, and
+//! none where the pixel store takes no writes; a pasted beauty layer is wanted and takes its
+//! analysis as no step, a locked one too; an analysis of the same picture is kept unless forced;
+//! `photo.analysis` answers in output pixels with the band of each person; the outlines are the
+//! ovals of the faces.
 //!
 //! Every model is a fake here, and nothing runs ONNX Runtime: `BlazeFace` finds the white regions
 //! of what it is given that do not touch the edge of the picture inside its letterbox (a face cut
@@ -37,7 +38,7 @@ use columbina_model::layers::{Affine, Hash, Layer, LayerContent};
 use columbina_model::lens::Lens;
 use columbina_model::photo_analysis::{mesh, pose, Analysis, Face, Person, ANALYSIS_VERSION};
 use columbina_model::{Frame, History, Look, Op, Project};
-use columbina_pixels::{Digest, Format, Plane, Rect, Store};
+use columbina_pixels::{Digest, Format, PixelsError, Plane, Rect, Store};
 use serde_json::{json, Value};
 
 use super::cache::{self, Made};
@@ -747,6 +748,30 @@ fn a_change_of_the_lens_gives_another_key_and_wants_the_photo_analysed_again_onc
         .jobs
         .ask_internal("p1", "analyze", json!({ "key": new_key }));
     assert_eq!(queued, "pj1");
+}
+
+#[test]
+fn no_analysis_is_asked_for_where_the_pixel_store_takes_no_writes() {
+    let mut project = photo_project((64, 48));
+    project.photos[0].current_mut().unwrap().layers =
+        vec![beauty_layer("y1", None, false), grade_layer()];
+    let project = Arc::new(project);
+    let done = [Op::SetPhotoLens {
+        photo: "p1".into(),
+        lens: None,
+    }];
+    assert_eq!(wanted(&project, &done).len(), 1);
+    // The id of a job of other fields, asked next, tells whether one was asked before it.
+    let next = |pixels: Store| {
+        let hooks = Hooks {
+            jobs: Arc::new(Jobs::new()),
+            pixels: Arc::new(pixels),
+        };
+        after(&hooks, &project, &done);
+        hooks.jobs.ask_internal("p1", "analyze", json!({}))
+    };
+    assert_eq!(next(Store::in_memory()), "pj2");
+    assert_eq!(next(Store::refusing(&PixelsError::Outside)), "pj1");
 }
 
 #[test]

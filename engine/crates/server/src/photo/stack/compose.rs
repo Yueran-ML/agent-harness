@@ -63,12 +63,14 @@ pub(super) trait Doing {
         shape: Shape,
     ) -> Result<Option<Plane<[f32; 4]>>, Fault>;
 
-    /// Do beauty layer `beauty` to `c` over `place`; whether it changed anything.
+    /// Do beauty layer `beauty` to `c` over `place`; whether it changed anything. `missing` is set
+    /// where it puts the layers below it together again and something of them cannot be read.
     fn beauty(
         &mut self,
         beauty: &Beauty,
         c: &mut Plane<[f32; 4]>,
         place: Place,
+        missing: &mut bool,
     ) -> Result<bool, Fault>;
 
     /// The field of reshape layer `reshape` over the whole picture, where it moves anything.
@@ -362,7 +364,7 @@ fn done(
                 return Ok(c);
             }
             let mut result = c.clone();
-            if doing.beauty(beauty, &mut result, place)? {
+            if doing.beauty(beauty, &mut result, place, &mut run.missing)? {
                 mix(&mut c, &result, &shares, mode);
             }
             Ok(c)
@@ -372,7 +374,11 @@ fn done(
             let fits = run.fits(doing, reshape.analysis.as_ref());
             let reshaped = if fits { doing.reshape(reshape)? } else { None };
             let Some(reshaped) = reshaped else {
-                cache::remember_reach(&key, 0.0);
+                // One that does not fit here may fit for another drawer or another version, whose
+                // warp reaches as far as was found.
+                if fits || reshape.analysis.is_none() {
+                    cache::remember_reach(&key, 0.0);
+                }
                 return Ok(c);
             };
             cache::remember_reach(&key, cache::largest(&reshaped.field));

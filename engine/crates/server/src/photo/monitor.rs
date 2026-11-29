@@ -51,6 +51,7 @@
 
 mod frames;
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -511,6 +512,8 @@ struct Worker {
     revision: u64,
     /// The tool bound on the photo shown, if one is (photo spec §7.9b).
     bound: Option<Bound>,
+    /// The staging budget checked between pointer samples; tests use a small value.
+    most_staged: u64,
     /// The pending look of a tool, while it shows one (photo spec §6.8, §7.6).
     pended: Option<Pended>,
     /// A number that grows with every pending look made (`ToolContext::serial`).
@@ -580,6 +583,19 @@ struct Bound {
     landed: u64,
     /// The cursor last shown over the view for it.
     cursor: Option<Cursor>,
+    /// A budget commit must land before more pixels are staged. Pointer samples wait here.
+    continuation: Option<Continuation>,
+    /// A job-ended stroke (Remove) ignores further dragging until the button is released.
+    ended_at_budget: bool,
+}
+
+/// The boundary of a stroke split by the staging budget, and the input received while it lands.
+struct Continuation {
+    instance: u64,
+    boundary: Pointer,
+    handed: u64,
+    revision: Option<u64>,
+    pointers: VecDeque<(u64, Pointer)>,
 }
 
 /// The pending look of a tool (photo spec §6.8), and what of it is yet to be drawn.
@@ -717,6 +733,7 @@ impl Worker {
             compared: Vec::new(),
             revision: 0,
             bound: None,
+            most_staged: columbina_pixels::MOST_STAGED,
             pended: None,
             serial: 0,
             store: None,
@@ -860,6 +877,7 @@ impl Worker {
                 turn.frozen.push(reply);
             }
         }
+        self.continue_stroke(turn);
         true
     }
 
@@ -1714,6 +1732,8 @@ impl Worker {
             handed: 0,
             landed: 0,
             cursor: None,
+            continuation: None,
+            ended_at_budget: false,
         });
         turn.marks = true;
         Ok(json!({ "binding": binding, "kind": kind }))
@@ -1750,6 +1770,12 @@ impl Worker {
     /// (photo spec §7.4) and given to it, on the photo shown as it is. A stroke begun while the
     /// one before is applied is the tool's at once: it lays it on that one's result.
     fn pointer(&mut self, instance: u64, pointer: Pointer, turn: &mut Turn) {
+        self.pointer_sample(instance, pointer, turn, true);
+    }
+
+    /// Deliver a sample. The synthetic down at a split is checked with the next real sample,
+    /// so a budget smaller than one dab cannot repeatedly commit that same boundary forever.
+    fn pointer_sample(&mut self, instance: u64, pointer: Pointer, turn: &mut Turn, budget: bool) {
         let given = self.as_it_is()
             && pointer.picture.is_some()
             && pointer.kind != PointerKind::Wheel
@@ -1758,6 +1784,22 @@ impl Worker {
         let Some(bound) = self.bound.as_mut().filter(|_| given) else {
             return;
         };
+        if let Some(continuation) = &mut bound.continuation {
+            continuation.pointers.push_back((instance, pointer));
+            self.continue_stroke(turn);
+            return;
+        }
+        if bound.ended_at_budget {
+            if matches!(
+                pointer.kind,
+                PointerKind::Up | PointerKind::Cancel | PointerKind::Down
+            ) {
+                bound.ended_at_budget = false;
+            }
+            if pointer.kind != PointerKind::Down {
+                return;
+            }
+        }
         if pointer.kind == PointerKind::Down && bound.down.is_none() {
             bound.down = Some(revision);
         }
@@ -1778,6 +1820,92 @@ impl Worker {
         }
         if matches!(pointer.kind, PointerKind::Up | PointerKind::Cancel) {
             self.released();
+        } else if budget {
+            self.limit_stroke(instance, pointer, turn);
+        }
+    }
+
+    /// End the current stroke once its staged pixels reach the budget. No tool implements its
+    /// own limit: lifting the pen produces either a commit, or a single job that ends the drag.
+    fn limit_stroke(&mut self, instance: u64, pointer: Pointer, turn: &mut Turn) {
+        let over = self.bound.as_ref().is_some_and(|bound| {
+            bound.phase == Phase::Stroke && bound.store.staged_bytes() >= self.most_staged
+        });
+        if !over {
+            return;
+        }
+        let target = self
+            .bound
+            .as_ref()
+            .and_then(|bound| bound.spec.layer.clone());
+        let up = Pointer {
+            kind: PointerKind::Up,
+            button: Some(columbina_view::Button::Left),
+            buttons: 0,
+            ..pointer
+        };
+        let changed = self.with_tool(Some(&up), |tool, context| {
+            let event = tools::input::event_of(&up, context, target.as_deref());
+            tool.pointer(context, &event)
+        });
+        match changed {
+            Ok(Ok(changed)) => {
+                if let Some(bound) = &mut self.bound {
+                    if matches!(changed, Changed::Commit(_)) {
+                        bound.continuation = Some(Continuation {
+                            instance,
+                            boundary: pointer,
+                            handed: bound.handed + 1,
+                            revision: None,
+                            pointers: VecDeque::new(),
+                        });
+                    } else {
+                        bound.ended_at_budget = true;
+                    }
+                }
+                self.changed(changed, turn);
+            }
+            Ok(Err(refused)) => self.refused(&refused, turn),
+            Err(error) => self.refused(&refusal(&error), turn),
+        }
+    }
+
+    /// Resume only after both persistence and the corresponding project have arrived. The
+    /// queued pointers retain their pressure and path while the old staged pixels are freed.
+    fn continue_stroke(&mut self, turn: &mut Turn) {
+        let ready = self.bound.as_ref().is_some_and(|bound| {
+            bound.continuation.as_ref().is_some_and(|next| {
+                next.revision
+                    .is_some_and(|revision| self.revision >= revision)
+                    && !next.pointers.is_empty()
+                    && bound.store.staged_bytes() < self.most_staged
+            })
+        });
+        if !ready {
+            return;
+        }
+        let mut next = self
+            .bound
+            .as_mut()
+            .and_then(|bound| bound.continuation.take())
+            .expect("ready above");
+        self.settle_pending();
+        let first = next.pointers.front().expect("not empty above").1;
+        let released_here = matches!(first.kind, PointerKind::Up | PointerKind::Cancel)
+            && first.picture == next.boundary.picture;
+        if released_here {
+            next.pointers.pop_front();
+        } else if first.kind != PointerKind::Down {
+            let down = Pointer {
+                kind: PointerKind::Down,
+                button: Some(columbina_view::Button::Left),
+                buttons: 1,
+                ..next.boundary
+            };
+            self.pointer_sample(next.instance, down, turn, false);
+        }
+        for (instance, pointer) in next.pointers {
+            self.pointer(instance, pointer, turn);
         }
     }
 
@@ -1939,6 +2067,10 @@ impl Worker {
     /// Esc: the stroke under way and its pending look are let go, and nothing is applied (photo
     /// spec §7.6 step 4; the tool let go of what it staged).
     fn cancelled(&mut self, turn: &mut Turn) {
+        if let Some(bound) = &mut self.bound {
+            bound.continuation = None;
+            bound.ended_at_budget = false;
+        }
         let Some(bound) = self
             .bound
             .as_mut()
@@ -1979,6 +2111,15 @@ impl Worker {
             .filter(|bound| bound.binding == binding)
             .map(|bound| {
                 bound.landed += 1;
+                if let Some(next) = &mut bound.continuation {
+                    if next.handed == bound.landed {
+                        if let Some(revision) = revision {
+                            next.revision = Some(revision);
+                        } else {
+                            bound.continuation = None;
+                        }
+                    }
+                }
                 if bound.phase == Phase::Committing && bound.landed >= bound.handed {
                     bound.phase = Phase::Idle;
                 }
@@ -2577,6 +2718,10 @@ fn of_photo(grade: &GradeTarget, photo: &str) -> bool {
 #[cfg(test)]
 #[path = "monitor_tests.rs"]
 mod monitor_tests;
+
+#[cfg(test)]
+#[path = "monitor_budget_tests.rs"]
+mod monitor_budget_tests;
 
 #[cfg(test)]
 mod tests {

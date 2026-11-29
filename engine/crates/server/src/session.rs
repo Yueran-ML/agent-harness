@@ -3810,6 +3810,14 @@ impl State {
         &self.history
     }
 
+    /// Undo a photo tool's applied step in tests that exercise the monitor without a session.
+    pub(crate) fn undo_for_tests(&mut self) {
+        self.history
+            .undo("desktop")
+            .expect("a step to undo")
+            .unwrap();
+    }
+
     /// A connection of the agent that said hello as `id`, for the tests of what is told to
     /// every connection (`crate::video_ai::jobs`): where what it is sent is read.
     pub(crate) fn listen_for_tests(&mut self, id: u64) -> queue::Receiver {

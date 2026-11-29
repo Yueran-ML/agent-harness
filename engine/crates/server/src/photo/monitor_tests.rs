@@ -36,7 +36,7 @@ const PART_FROM_WHOLE: f32 = 2e-3;
 
 /// A project with a still of `width` × `height` at `path` (its media `m9`), each pixel what
 /// `pixel` gives, and a photo `p1` of it.
-fn photo_project(
+pub(super) fn photo_project(
     path: &Path,
     (width, height): (u32, u32),
     pixel: impl Fn(u32, u32) -> [u8; 3],
@@ -76,7 +76,7 @@ fn desaturated() -> Grade {
 
 /// The worker of a photo monitor that no view is attached to, its LUTs looked for in `dir`, that
 /// gives the view `page` back as the page's own marks; and what sends it orders.
-fn worker(dir: &Path, page: Option<Arc<Marks>>) -> (Worker, mpsc::Sender<Order>) {
+pub(super) fn worker(dir: &Path, page: Option<Arc<Marks>>) -> (Worker, mpsc::Sender<Order>) {
     let (orders, inbox) = mpsc::channel();
     let graphics = Graphics::new();
     let parts = Parts {
@@ -199,6 +199,8 @@ fn bind_plain(worker: &mut Worker, binding: u64, heard: &Arc<Heard>) {
         handed: 0,
         landed: 0,
         cursor: None,
+        continuation: None,
+        ended_at_budget: false,
     });
 }
 
@@ -212,7 +214,7 @@ fn nothing_applied() -> Commit {
 }
 
 /// The left button pressed, the pointer moved with it held, or released, at `x` of the grid.
-fn pointer(kind: PointerKind, x: f64) -> Pointer {
+pub(super) fn pointer(kind: PointerKind, x: f64) -> Pointer {
     Pointer {
         kind,
         button: (kind != PointerKind::Move).then_some(Button::Left),

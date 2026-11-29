@@ -133,6 +133,10 @@ jobs:
       RUST_BACKTRACE: "1"
       # The OpenColorIO that columbina-ocio links, as engine/crates/ocio/ci/build-ocio.ps1 knows it.
       OCIO_VERSION: "2.6.0"
+      # The Little CMS that the tests of columbina-media compare with: lcms2-sys compiles its own
+      # source, and links none that pkg-config finds. The pkg-config of the runner comes with
+      # Strawberry Perl, whose libraries are for MinGW, not MSVC.
+      LCMS2_STATIC: "1"
     steps:
       - uses: actions/checkout@v7
 

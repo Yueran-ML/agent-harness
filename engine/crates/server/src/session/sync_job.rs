@@ -7,7 +7,7 @@
 //! with what the method made, `failed` with why, or `cancelled`, when nothing was made.
 //! `sync.cancel {job}` stops one.
 //!
-//! The features of the sound of each media ([`columbina_sync::features`]) are kept under the
+//! The features of the sound of each media ([`columbina_sync::features()`]) are kept under the
 //! cache of the project, `cache/sync/<id>-<digest>.csyf`, named by the identity of the media as
 //! its waveform is: a second sync reads none of the sound but the short windows that measure a
 //! pair to the sample ([`columbina_sync::windows`]).
@@ -317,7 +317,7 @@ pub(super) fn matched(
 }
 
 /// The lag of a pair to the sample, about what its features found, from windows of its sound
-/// as [`columbina_sync::fine`] measures sound in memory; none where no window measured
+/// as [`columbina_sync::fine()`] measures sound in memory; none where no window measured
 /// anything.
 fn refined(
     heard: &mut dyn Heard,

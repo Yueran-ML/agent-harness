@@ -2,7 +2,7 @@
 //! match rules, shown beside the bins, and which collections the engine makes by themselves
 //! (Automatic Smart Bins: one for each named person, each sound category and each sound label).
 //! A smart bin holds no media: which media falls in it is worked out from its rules each time
-//! ([`matches`]).
+//! ([`matches()`]).
 
 use serde::{Deserialize, Serialize};
 

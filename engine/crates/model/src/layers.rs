@@ -8,7 +8,8 @@
 //!   tab and the Color page), exactly one in every stack that is not empty. It is never locked,
 //!   has no mask, is opaque and Normal, and may be hidden.
 //! - **Pixel layers**: pixels painted or pasted, a set of tiles of the project's pixel store named
-//!   by its [`Hash`], placed on the picture by an affine map. Only they lie above the grade layer.
+//!   by its [`Hash`](struct@Hash), placed on the picture by an affine map. Only they lie above
+//!   the grade layer.
 //! - **Adjustment layers**: a grade done to what is below them, edited as the grade of
 //!   [`crate::grade::Target::Layer`]: no keys, no tracked window, and a node of the Photo tab may
 //!   be its first.

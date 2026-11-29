@@ -9,7 +9,7 @@
 //! - `photo.preset_thumbnails`: small pictures of a photo with presets of the Photo page on it,
 //!   for the cards of its Presets panel ([`preset_thumbnails`]);
 //! - `view.sample` of a photo: the mean of a few pixels about a point of it, in its pixels, drawn
-//!   apart at its own size, and at a node of its grade ([`sample`]);
+//!   apart at its own size, and at a node of its grade ([`sample`](fn@sample));
 //! - `scopes.statistics` of a photo: its figures, drawn apart, at a node of its grade too
 //!   ([`statistics`]).
 

@@ -1,4 +1,4 @@
-//! The developing of a mosaic on the graphics card: the stages of [`crate::develop`] and of
+//! The developing of a mosaic on the graphics card: the stages of [`mod@crate::develop`] and of
 //! [`crate::demosaic`] as passes of `develop.wgsl`, held to the processor's by the tests of
 //! `tests/card.rs`.
 //!

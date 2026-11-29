@@ -7,8 +7,8 @@
 //! - [`size`]: the size written, and the scale that the photo is drawn at to make it.
 //! - [`pixels`]: the photo drawn in bands of tiles, in linear BT.2020, and made the size written
 //!   without seams.
-//! - [`write`]: the file, written as its rows are made, its colours made those of its space
-//!   (`columbina_media::photo::Converter`).
+//! - [`write`](mod@write): the file, written as its rows are made, its colours made those of
+//!   its space (`columbina_media::photo::Converter`).
 //! - [`metadata`] and [`ifd`]: its EXIF and XMP, and, where it is asked to mark retouched
 //!   photos (`retouched_flag`), how its version was made.
 //! - [`names`]: the name of its file, and how it is kept from what is there.

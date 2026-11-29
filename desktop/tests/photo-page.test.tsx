@@ -1052,6 +1052,25 @@ describe('before and after', () => {
 });
 
 describe('the tools of the Photo page', () => {
+  it.each([en, zhCN, ja])('starts skin smoothing from the real page and shows its job in the selected language', async (words) => {
+    const engine = await mount(projectOf(), words);
+    press('m', { code: 'KeyM' });
+    await settle();
+    expect(one('ai-skin').textContent).toBe(words.label.studio.photoJobs['Skin smoothing']);
+    fireEvent.click(one('ai-skin'));
+    await settle();
+    expect(calls(engine.bridge, 'photo.job').at(-1)).toEqual({ photo: 'p1', job: { kind: 'skin' }, name: words.label.studio.photoJobs['Skin smoothing'] });
+    fireEvent.click(one('photo-menu'));
+    fireEvent.click(screen.getByRole('menuitem', { name: words.label.studio.photoJobs['Skin smoothing'] }));
+    await settle();
+    expect(calls(engine.bridge, 'photo.job')).toHaveLength(2);
+    await engine.event({ kind: 'notification', session: 1, method: 'photo.job.progress', params: { job: 'pj1', photo: 'p1', kind: 'skin', stage: 'queued', share: 0 } });
+    expect(one('photo-job-kind').textContent).toBe(words.label.studio.photoJobs['Skin smoothing']);
+    await engine.event({ kind: 'notification', session: 1, method: 'photo.job.finished', params: { job: 'pj1', photo: 'p1', kind: 'skin', outcome: 'failed', reason: 'model' } });
+    await settle();
+    expect(document.body.textContent).toContain(words.hint.studio.photoJobs['A model that this needs is not installed.']);
+  });
+
   it('have their bar beside the view and their options above it while a photo is edited, none in the LightBox or while cropping', async () => {
     await mount();
     expect(one('photo-viewer').contains(one('photo-tool-bar'))).toBe(true);

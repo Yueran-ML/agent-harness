@@ -122,7 +122,8 @@ def files_read(project: Mapping[str, Any], clips: Iterable[Mapping[str, Any]]) -
 
     Those of their own media and, of a clip that is cut from a track of another timeline
     (``nested``, a clip of a multicam clip), those of the clips of that track alone: the
-    engine reads none of the other angles for it.
+    engine reads none of the other angles for it. With the file of media comes the one that
+    Super Scale made of it, where the project names one: an export reads its picture from that.
     """
     timelines: dict[str, Any] = {one["id"]: one for one in project.get("timelines", [])}
     used: set[str] = set()
@@ -140,7 +141,14 @@ def files_read(project: Mapping[str, Any], clips: Iterable[Mapping[str, Any]]) -
             for track in timelines.get(inside[0], {}).get("tracks", []):
                 if track["id"] == inside[1]:
                     ahead.extend(track.get("clips", []))
-    return [str(item["path"]) for item in project.get("media", []) if item["id"] in used]
+    files: list[str] = []
+    for item in project.get("media", []):
+        if item["id"] in used:
+            files.append(str(item["path"]))
+            scaled = (item.get("ai") or {}).get("scaled")
+            if scaled is not None:
+                files.append(str(scaled["path"]))
+    return files
 
 
 def _missing(message: str) -> EngineError:

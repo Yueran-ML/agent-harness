@@ -108,6 +108,8 @@ def test_the_render_tools_are_given_and_say_what_they_take() -> None:
     assert (asked["wait_seconds"]["default"], asked["wait_seconds"]["maximum"]) == (600, 3600)
     for word in ("Deliver page", "wait_seconds", "timed_out", "replace", "busy"):
         assert word in queue.schema.description, word
+    # A job that was taken out cannot be put back, and most that may not start are the user's.
+    assert "remove it only if they ask" in queue.schema.description
     assert render["codec"]["enum"] == ["h264", "hevc", "prores", "av1", "dnxhr"]
     assert {"preset", "range", "audio", "sound_only", "subtitles", "replace"} <= set(render)
     # What is not given is left out, and is not null: a model is not told of null.

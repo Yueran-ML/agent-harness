@@ -281,7 +281,7 @@ async def test_loudness_checks_media_read_permission(
     ],
     ids=["a main", "a clip", "a fader", "a duck"],
 )
-async def test_the_media_of_the_angle_that_a_multicam_clip_plays_is_checked_and_of_no_other(
+async def test_the_media_of_the_angle_that_a_multicam_clip_plays_is_checked_and_no_other_file(
     studio: tuple[Desk, Fake], tmp_path: Path, tool: str, asked: dict[str, Any]
 ) -> None:
     desk, fake = studio
@@ -302,6 +302,8 @@ async def test_the_media_of_the_angle_that_a_multicam_clip_plays_is_checked_and_
     ]
     fake.project["timelines"].append({**timeline, "id": "t2", "tracks": angles})
     fake.project["media"].append({"id": "m2", "path": str(tmp_path / "outside.wav")})
+    # So is the file that Super Scale made of m1, which only an export reads.
+    fake.project["media"][0]["ai"] = {"scaled": {"path": str(tmp_path / "scaled.mov")}}
     fake.sound_found = {"results": []}
 
     failed = await desk.call(tool, timeline="t1", **asked)

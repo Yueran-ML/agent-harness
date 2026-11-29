@@ -35,8 +35,8 @@ use columbina_pixels::{Format, Plane, Rect, Store, TileSet};
 use serde_json::{json, Value};
 
 use super::merge::{
-    cancelled, cleaned, current, failed, failure, picture_of, pixels_failure, share_of, squares,
-    whole, Lend, WRITING_SHARE,
+    cancelled, cleaned, current, failed, failure, picture_of, pixels_failure, rect_of, share_of,
+    squares, whole, Lend, WRITING_SHARE,
 };
 use super::{JobContext, JobFailure, JobOutcome};
 use crate::photo::stack::{self, StackParts};
@@ -191,8 +191,9 @@ fn made(name: &str, pixels: Hash, generated: bool) -> Layer {
 
 /// Zone L of all of a picture of `picture` pixels (`composite` gives it over a rectangle of the
 /// picture), square by square, written into one set of a pixel layer whose tiles are stored in
-/// `store`. `told` is told the share done before each square, and says whether the job was
-/// cancelled.
+/// `store`. One pixel of it is put together first: that reads the fields of the warps, so that how
+/// far about a square they reach is known. `told` is told the share done before each square, and
+/// says whether the job was cancelled.
 ///
 /// # Errors
 /// A square cannot be put together or written, or the job was cancelled.
@@ -202,6 +203,7 @@ fn flattened(
     composite: &mut dyn FnMut(Rect) -> Result<Plane<[f32; 4]>, Fault>,
     told: &mut dyn FnMut(f64) -> bool,
 ) -> Result<TileSet, JobFailure> {
+    composite(rect_of(0, 0, 1, 1)).map_err(|fault| failure(&fault))?;
     let mut set = TileSet::new(Format::Rgba16f, picture.0, picture.1, 1);
     let each = squares(whole(picture));
     let count = each.len();
@@ -360,7 +362,6 @@ mod tests {
     use columbina_pixels::{read_rgba, write_field, write_rgba, Digest};
 
     use super::*;
-    use crate::photo::jobs::merge::rect_of;
     use crate::photo::stack::beauty::samples;
     use crate::photo::store::analysis_key;
 
@@ -705,7 +706,15 @@ mod tests {
             Ok(Plane::new(width, height, [red, 0.5, 0.0, 1.0]))
         };
         let set = flattened(&store, picture, &mut composite, &mut |_| false).unwrap();
-        assert_eq!(asked, [rect_of(0, 0, 4096, 8), rect_of(4096, 0, 5000, 8)]);
+        // A pixel first, which reads the fields of the warps.
+        assert_eq!(
+            asked,
+            [
+                rect_of(0, 0, 1, 1),
+                rect_of(0, 0, 4096, 8),
+                rect_of(4096, 0, 5000, 8)
+            ]
+        );
         assert_eq!((set.width, set.height), picture);
         let read = read_rgba(&store, &set, whole(picture), 0).unwrap();
         assert!((read.at(10, 3)[0] - 0.25).abs() < 1e-6);

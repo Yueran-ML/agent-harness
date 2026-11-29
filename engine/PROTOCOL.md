@@ -10674,13 +10674,13 @@ come from anyone who commits to it; and any client may send transactions. So:
   deletion the same is checked again, and only a file (not a link) is deleted; anything else is
   left as it is (logged `proxy_not_deleted`).
 - **So are the files that Super Scale makes.** The engine reads the `scaled` file of media in
-  place of the media, and deletes it once it has made another. It is therefore only ever a file
-  that is there, `<media id>-ss<factor>-<12 hex>.mov`, directly in `<project>/generated`,
-  compared as the system finds the paths. `set_media_ai` (or `add_media`) with another path is
-  refused (`out_of_range` `scaled`); a project whose `project.json` or `project.journal` names
-  one is opened without it (logged `scaled_dropped`). Before each deletion this is checked
-  again, and that neither the file nor the folder is a link or a junction; anything else is left
-  as it is (logged `scaled_not_deleted`).
+  place of the media, and deletes it once it has made another. One is therefore taken only where
+  it is there and is a file `<media id>-ss<factor>-<12 hex>.mov` directly in
+  `<project>/generated`, compared as the system finds the paths. `set_media_ai` (or `add_media`)
+  with another is refused (`out_of_range` `scaled`); a project whose `project.json` or
+  `project.journal` names another is opened without it (logged `scaled_dropped`). Before each
+  deletion this is checked again, and that neither the file nor the folder is a link or a
+  junction; anything else is left as it is (logged `scaled_not_deleted`).
 - **The library of LUTs is listed within its roots.** `luts.list` reads the names of folders
   and files only under the folder of the project and the folders of the library, and the
   contents of the `.cube` files listed there (to tell their kind, never written). It does not go through a link or a junction, neither one that the `folder` asked for

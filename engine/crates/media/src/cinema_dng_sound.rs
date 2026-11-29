@@ -25,7 +25,7 @@
 //!
 //! The source of `CinemaDNG` gives it as the sound of its clip ([`crate::raw::RawClip::audio`]),
 //! read from the WAV by libav with its own channels and at its own rate: whoever hears media of
-//! camera raw ([`crate::raw_audio`]: the playback, an export, the waveforms, the sync of sound)
+//! camera raw (`crate::raw_audio`: the playback, an export, the waveforms, the sync of sound)
 //! hears it so, and changes its rate and its channels there as it does for every clip of camera
 //! raw. Its sample `s` is the sample `s + lead` of the WAV: silence where the WAV has none (before
 //! it starts), and it ends with the WAV or with the last frame, whichever is first. Whoever opens

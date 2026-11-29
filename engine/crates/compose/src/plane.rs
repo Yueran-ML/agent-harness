@@ -5,7 +5,7 @@
 //!
 //! An operation names its planes ([`crate::ColorOp::planes`]) and reads them as `$U0`, `$U1`, …
 //! (`texture_2d<f32>`, sampled with `$S`); the compositor puts each on the card once, by its
-//! [`Plane::id`], and keeps the last [`KEPT`] it bound ([`Uploads`]), so that a plane given again
+//! [`Plane::id`], and keeps the last [`KEPT`] it bound (`Uploads`), so that a plane given again
 //! at the next frame, or by the next layer, is not sent to the card again.
 
 use std::sync::{Arc, OnceLock};

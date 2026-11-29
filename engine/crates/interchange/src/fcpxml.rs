@@ -33,7 +33,7 @@
 //! # What is written of a clip
 //!
 //! - **Times** are whole counts of a part of a second (`1001/30000s`), exactly, and never
-//!   decimal numbers ([`Seconds`]). The place of an item on the timeline (`offset`) counts
+//!   decimal numbers (`Seconds`). The place of an item on the timeline (`offset`) counts
 //!   from the timecode that the timeline starts at (`tcStart`); where a clip begins in its
 //!   source (`start`) counts from the timecode of the first frame of its file (the `start` of
 //!   its `asset`).

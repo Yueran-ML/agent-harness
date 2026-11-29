@@ -55,7 +55,7 @@
 //! 11. **Saturation** (±100): the Primaries' Saturation, `x + (x - Y) s / 100`: −100 grey.
 //!
 //! Every step at 0 is left out, the identity to the bit; and a node whose every slider is at 0
-//! is no step at all ([`super::graph`] makes it a pass), so that it changes nothing, to the bit.
+//! is no step at all (`super::graph` makes it a pass), so that it changes nothing, to the bit.
 //! The constants are ours, to be set against Lightroom and `DaVinci` 21.
 //!
 //! # Neighbourhoods

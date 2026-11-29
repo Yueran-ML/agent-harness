@@ -47,7 +47,7 @@
 //! A frame of lossless JPEG cannot be decoded in parts at once, so that frames are decoded side
 //! by side: as a frame is asked for, the [`AHEAD`] after it are decoded on threads of their own,
 //! each with a `LibRaw` of its own, no more of them at once in the whole engine than half the
-//! processors ([`workers`]). A clip keeps the [`KEPT`] frames that are nearest the last asked.
+//! processors (`workers`). A clip keeps the [`KEPT`] frames that are nearest the last asked.
 //!
 //! # Developing and its settings
 //!
@@ -1115,12 +1115,12 @@ impl RawSource for CinemaDng {
         }
     }
 
-    /// What [`heard`] finds: no frame is decoded for the sound.
+    /// What `heard` finds: no frame is decoded for the sound.
     fn probe_sound(&self, path: &Path) -> Result<RawFacts, MediaError> {
         heard(path).map(|(facts, _)| facts)
     }
 
-    /// A clip of the sound of [`heard`] alone, which gives no frame.
+    /// A clip of the sound of `heard` alone, which gives no frame.
     fn open_sound(&self, path: &Path) -> Result<Box<dyn RawClip>, MediaError> {
         let (facts, beside) = heard(path)?;
         Ok(Box::new(SoundClip {

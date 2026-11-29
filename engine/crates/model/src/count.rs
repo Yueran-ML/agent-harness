@@ -6,7 +6,7 @@
 //! are empty functions, a project is copied by the derived `Clone` as it always was, and
 //! nothing here is public. With it, each count is kept twice: for the thread that the thing
 //! happened on, so that tests that run side by side on threads of their own do not see one
-//! another ([`here`]), and for all threads together ([`everywhere`]), for what is copied on a
+//! another (`here`), and for all threads together (`everywhere`), for what is copied on a
 //! thread that the test did not start.
 //!
 //! Counts do not depend on how busy the machine is, which is why the benchmarks of large

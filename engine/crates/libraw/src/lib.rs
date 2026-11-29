@@ -22,7 +22,7 @@
 //! `LibRaw` where it is larger than [`MOST_FILE_BYTES`]. `LibRaw` is told to hold no more than
 //! [`MOST_RAW_MEGABYTES`] of samples, and what it says of the size of the sensor is refused
 //! before it unpacks anything where a side is more than [`MOST_SIDE`] sites or the whole more
-//! than [`MOST_SITES`] ([`check_size`]). Every code that it gives back is read, and one that is
+//! than [`MOST_SITES`] (`check_size`). Every code that it gives back is read, and one that is
 //! not success refuses the file; an error in the data that it reads past (it tells of it and
 //! goes on) refuses it too ([`LibRawError::Data`]). Each read makes a `LibRaw` object of its
 //! own, on the thread that reads, and closes it before it returns, whatever happened: nothing

@@ -2273,7 +2273,7 @@ impl Grade {
     /// the output of `then` into the output. Their nodes are of other ids. Where nothing went
     /// into the output of this one, nothing goes into what the source went into in `then`. The
     /// nodes of `then` that lie somewhere of their own are moved right of those of this one (see
-    /// [`right_of`]). What Append Node Graph makes (p. 3290), and a preset of the Photo page
+    /// `right_of`). What Append Node Graph makes (p. 3290), and a preset of the Photo page
     /// puts after a photo's grade.
     #[must_use]
     pub fn chained(self, then: &Grade) -> Grade {

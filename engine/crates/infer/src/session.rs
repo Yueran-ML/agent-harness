@@ -10,7 +10,7 @@
 //!   the runtime (`run`). A thread watches its [`Cancel`] while it runs and terminates it once
 //!   the cancel is set (`Watcher`): a run so terminated is [`InferError::Cancelled`].
 //! - An entry whose files name devices is judged for one device: its files of that device and
-//!   of none ([`entry_state`]).
+//!   of none (`entry_state`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Read as _};

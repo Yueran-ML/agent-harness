@@ -492,10 +492,10 @@ fn fall_seconds(fall: &[f64]) -> Option<f64> {
 
 /// How long the room of a sound rings, blind (see the module): of `cells`, its energy in cells of
 /// 10 ms, and `speech`, which cells are speech. Each fall from a peak of speech (see the constants
-/// above) gives a time of 60 dB; the RT60 is the lower third of them, of [`LEAST_FALLS`] or more,
+/// above) gives a time of 60 dB; the RT60 is the lower third of them, of `LEAST_FALLS` or more,
 /// held to 0.05–5 s: a fall is never quicker than the room, but speech that trails off makes some
 /// slower. None where there are fewer, or the levels from the floor (the tenth of them) to the
-/// median of speech span less than [`LEAST_RANGE_DB`].
+/// median of speech span less than `LEAST_RANGE_DB`.
 #[must_use]
 pub fn rt60(cells: &[f64], speech: &[bool]) -> Option<f64> {
     let levels: Vec<f64> = cells.iter().map(|&energy| level_of(energy)).collect();

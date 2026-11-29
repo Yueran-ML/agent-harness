@@ -89,7 +89,7 @@ impl Line {
 
 /// The lines of `grey` (its values 0 for black to 1 for white: the picture with its lens
 /// corrected and no Transform) that Upright weighs: those that `columbina_warp::lines::detect`
-/// finds at least [`LEAST_LINE`] of its long side long, but those that come within [`REACH`]
+/// finds at least [`LEAST_LINE`] of its long side long, but those that come within `REACH`
 /// pixels of a pixel that `opaque` (of its size; 0 for a pixel of nothing) says is of nothing.
 #[must_use]
 pub fn lines_of(grey: &Plane<f32>, opaque: Option<&Plane<u8>>) -> Vec<Segment> {

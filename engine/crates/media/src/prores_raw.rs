@@ -673,7 +673,7 @@ fn xy_of(uv: [f64; 2]) -> [f64; 2] {
 
 /// The chromaticity (x, y) of a white of a colour temperature and a tint: on the locus of Planck
 /// ([`planckian`]) at the temperature, moved across it in CIE 1960 (u, v) by the tint over
-/// [`TINT_SCALE`], a positive tint to the side of green (a white that is greener, which the
+/// `TINT_SCALE`, a positive tint to the side of green (a white that is greener, which the
 /// picture is made more magenta to make neutral). Our own scale, after no one's.
 #[must_use]
 pub fn white_of(temperature: f64, tint: f64) -> [f64; 2] {

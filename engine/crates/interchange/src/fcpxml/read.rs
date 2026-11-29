@@ -551,9 +551,10 @@ impl<'a> Reader<'a> {
     fn held(&mut self) -> Result<(), FcpxmlError> {
         // The last clip that was made is counted too.
         self.takes(0, 0);
-        self.too_much.map_or(Ok(()), |refused| {
-            Err(FcpxmlError::TooMuch(refused.to_string()))
-        })
+        if let Some(refused) = self.too_much {
+            return Err(FcpxmlError::TooMuch(refused.to_string()));
+        }
+        Ok(())
     }
 
     fn note(&mut self, kind: NoteKind, reason: String) {

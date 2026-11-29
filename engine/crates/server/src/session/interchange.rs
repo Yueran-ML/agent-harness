@@ -5,8 +5,8 @@
 //! OTIO, as FCPXML, as the EDL of one track of picture (with the CDLs of its clips, where they
 //! are asked for), as the EDL of its markers or a list of them in CSV, or as the CDLs of the
 //! clips of a track alone, in a `.cdl` or a `.ccc`. The text is answered, or written to the
-//! file that is named, with what
-//! the file does not carry. The CDL of a clip is that of the Primaries of its first corrector
+//! file that is named (whole, and never over the project's media or proxies), with what the
+//! file does not carry. The CDL of a clip is that of the Primaries of its first corrector
 //! (`cdl::from_grade`), in the working space that the engine grades in: the luma of the
 //! project's timeline space and its "Use S-curve for contrast".
 //!
@@ -525,6 +525,12 @@ fn written(project: &Project, asked: &Export) -> Result<Written, Fault> {
     })
 }
 
+/// The refusal of a file to write that is there, and is not to be replaced.
+fn is_there(path: &Path) -> Fault {
+    Fault::new(rpc::REFUSED, format!("{} is there", path.display()))
+        .with_data(json!({"reason": "exists", "path": path}))
+}
+
 /// `timeline.export`.
 async fn export(
     engine: &Engine,
@@ -542,6 +548,13 @@ async fn export(
     // Written, and put where it is asked for, on a thread of its own.
     let made = tokio::task::spawn_blocking(move || {
         let mut written = written(&project, &asked)?;
+        // A file that may not be written over is refused before a LUT is written.
+        if let Some(path) = &path {
+            crate::render::output::not_a_source(path, &project)?;
+            if path.exists() && !asked.replace {
+                return Err(is_there(path));
+            }
+        }
         let mut luts = None;
         if let Some(folder) = &folder {
             let (baked, told) = luts_of(&project, &dir, &places, &asked, folder)?;
@@ -557,12 +570,12 @@ async fn export(
         }
         match path {
             Some(path) => {
-                if path.exists() && !asked.replace {
-                    let message = format!("{} is there", path.display());
-                    let data = json!({"reason": "exists", "path": path});
-                    return Err(Fault::new(rpc::REFUSED, message).with_data(data));
-                }
-                std::fs::write(&path, written.text.as_bytes()).map_err(|error| {
+                let text = written.text.as_bytes();
+                crate::lut_export::write_whole(&path, text, asked.replace).map_err(|error| {
+                    // Made there since it was looked for.
+                    if error.kind() == std::io::ErrorKind::AlreadyExists {
+                        return is_there(&path);
+                    }
                     let message = format!("cannot write {}: {error}", path.display());
                     let data = json!({
                         "reason": "write", "path": path, "message": error.to_string(),

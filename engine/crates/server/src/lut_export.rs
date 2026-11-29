@@ -34,7 +34,7 @@
 //! written whole beside its place and then put there, so that no one reads half of it.
 
 use std::fs;
-use std::io::Write as _;
+use std::io::{self, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -556,35 +556,48 @@ fn same_file(a: &Path, b: &Path) -> bool {
     identity(a) == identity(b)
 }
 
-/// Write `bytes` to `path` whole: into a file of its own beside it, then put in its place
-/// (over a file there only where `replace` says so).
+/// Write the `bytes` of a LUT to `path`, as `write_whole` does.
 fn write(path: &Path, bytes: &[u8], replace: bool) -> Result<(), Fault> {
-    let failed = |message: String| {
-        Fault::new(rpc::REFUSED, message.clone())
-            .with_data(json!({"reason": "write", "path": path, "message": message}))
-    };
-    let parent = path.parent().expect("a file in a folder");
-    let mut file = tempfile::Builder::new()
-        .prefix(".columbina-lut-")
-        .suffix(".part")
-        .tempfile_in(parent)
-        .map_err(|error| failed(error.to_string()))?;
-    file.write_all(bytes)
-        .and_then(|()| file.as_file().sync_all())
-        .map_err(|error| failed(error.to_string()))?;
-    let kept = if replace {
-        file.persist(path).map(|_| ())
-    } else {
-        file.persist_noclobber(path).map(|_| ())
-    };
-    kept.map_err(|error| {
-        if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+    write_whole(path, bytes, replace).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
             Fault::new(rpc::REFUSED, "the LUT is there already")
                 .with_data(json!({"reason": "exists", "path": path}))
         } else {
-            failed(error.error.to_string())
+            let message = error.to_string();
+            Fault::new(rpc::REFUSED, message.clone())
+                .with_data(json!({"reason": "write", "path": path, "message": message}))
         }
     })
+}
+
+/// Write `bytes` to `path` whole: into a file of its own beside it, then put in its place
+/// (over a file there only where `replace` says so). Where it fails, a file that was there is
+/// as it was, and the one beside it is taken away. `timeline.export` writes its file so too.
+///
+/// # Errors
+/// A file is there and `replace` does not say so (`AlreadyExists`); or it cannot be written.
+pub fn write_whole(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
+    let refused = |why: &str| io::Error::new(io::ErrorKind::InvalidInput, why);
+    // The file is put in its place by a call of the system, which on Windows ends the path at a
+    // NUL: it would be put over another file than the one that was checked.
+    if path.as_os_str().as_encoded_bytes().contains(&0) {
+        return Err(refused("the path holds a NUL"));
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| refused("the path is not of a file in a folder"))?;
+    let mut file = tempfile::Builder::new()
+        .prefix(".columbina-")
+        .suffix(".part")
+        .tempfile_in(parent)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    if replace {
+        file.persist(path)?;
+    } else {
+        file.persist_noclobber(path)?;
+    }
+    Ok(())
 }
 
 /// The name that a corrector gives to the LUT at `path`: relative to the first root it is in,
@@ -1008,6 +1021,47 @@ mod tests {
             assert!(made.status.success());
             assert_eq!(reason(try_at("out/a.cube", false)), "path");
         }
+    }
+
+    #[test]
+    fn a_file_is_replaced_whole_where_that_is_asked_for_and_else_left_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cut.otio");
+        write_whole(&path, b"old", false).unwrap();
+        let there = write_whole(&path, b"new", false).unwrap_err();
+        assert_eq!(there.kind(), io::ErrorKind::AlreadyExists);
+        // Not by a path that Windows would end at its NUL either; and a root is no file.
+        let cut_short = PathBuf::from(format!("{}\0.edl", path.display()));
+        for path in [cut_short.as_path(), Path::new("/")] {
+            let refused = write_whole(path, b"new", true).unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::InvalidInput, "{path:?}");
+        }
+        // It cannot be put over a folder, nor on Windows over a file that another program has
+        // open and lets others write but not delete, which a write in its place would change.
+        let folder = dir.path().join("folder");
+        fs::create_dir(&folder).unwrap();
+        assert!(write_whole(&folder, b"new", true).is_err());
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let held = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1 | 2)
+                .open(&path)
+                .unwrap();
+            assert!(write_whole(&path, b"new", true).is_err());
+            drop(held);
+        }
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        write_whole(&path, b"new", true).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        // Nothing is left of what was written beside it.
+        let mut left: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["cut.otio", "folder"]);
     }
 
     /// A project of one timeline whose clip of colour has `grade`, and a photo `p1` whose current

@@ -1625,8 +1625,10 @@ track of picture where none is named. `luts` in the answer lists what was writte
 name of the LUT of each clip; a clip whose grade cannot be baked, or whose LUT is there and is
 not to be replaced, has a note with why, and the others are written.
 
-With `path`, which is absolute, the text is written there and the path is answered; a file
-that is there is written over only with `replace`. Without it, the text is answered. `notes`
+With `path`, which is absolute, the text is written there and the path is answered. It is
+written beside its place and then moved there, so that nothing reads half of it; where that
+fails, a file that was there is as it was. A file is replaced only with `replace`, and never
+one that the project names as media or a proxy. Without `path`, the text is answered. `notes`
 is what the file does not carry of the timeline, and `beyond` what the project has that is
 not exchanged by any of them (the grades, the compositions, the mixer). A note is
 `{"kind": "transition", "place": {"timeline": true} | {"track": "V1"} | {"track": "V1", "item":
@@ -1672,8 +1674,10 @@ one written before there were multicam clips.
 It is refused, as `invalid_params`, for a timeline that is not there or whose rate has no
 timecode (`timeline`), a timeline with no track of picture (`track`), a track that is not one of
 picture (`edl`), a path that is not absolute (`relative`) and a folder of `luts` that is not
-there (`not_a_folder`); as `refused` for a file that is there (`exists`); and as `cannot_read`
-for a file that cannot be written (`write`).
+there (`not_a_folder`); as `refused` for a file that is there (`exists`) and, with `replace`
+too, for one that the project names as media or a proxy (`source`, with `path` and `media`),
+which are both looked for before a LUT is written; and as `cannot_read` for a file that cannot
+be written (`write`), as one whose path holds a NUL cannot.
 
 ### `timeline.import`
 
@@ -10686,6 +10690,8 @@ commits to it; and any client may send transactions. So:
   holds a NUL, at which Windows would end it before its `.cube`, is refused. `timeline.export`
   writes each of its LUTs so too, directly in the folder that the client names: the name of
   the timeline and the id of the clip, which may be any text, are cleaned before they name it.
+  Its own file is written at the absolute path that the client names, never over a file that
+  the project names as media or a proxy, and over another only with `replace`.
 - **The Gallery is the engine's own.** Its folders are `<project>/gallery` and the folder of the
   PowerGrades (see The Gallery), which the engine makes; it does not use one that is a link or a
   junction (nor `stills` in it), and reads, writes and deletes only `gallery.json` and the files

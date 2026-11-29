@@ -32,9 +32,10 @@ pub(crate) fn identity(path: &Path) -> PathBuf {
     }
 }
 
-/// Refuse an output that is a file the export reads: the media of the snapshot, or a proxy of
-/// it. Writing over a source while it is decoded would lose the source and the export alike.
-pub(super) fn not_a_source(path: &Path, project: &columbina_model::Project) -> Result<(), Fault> {
+/// Refuse an output that is a file the project reads: the media of the snapshot, or a proxy of
+/// it. Writing over a source would lose it, and an export that decodes it meanwhile as well. The
+/// file of `timeline.export`, which decodes nothing, is refused so too.
+pub(crate) fn not_a_source(path: &Path, project: &columbina_model::Project) -> Result<(), Fault> {
     let output = identity(path);
     for media in &project.media {
         let proxy = media.proxy.as_ref().map(|proxy| Path::new(&proxy.path));

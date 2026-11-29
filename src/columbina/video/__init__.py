@@ -2148,9 +2148,11 @@ _RENDER_QUEUE = (
     "job writes it. start (ids, or every waiting job) and wait follow the run for "
     "wait_seconds at most and report each job (status, output, result or error) with a "
     "summary; timed_out: the run goes on, so wait again or stop. Where a job may not start "
-    "none does, and it is named: remove it, or start the others by ids. stop cancels the job "
-    "that renders and leaves the others waiting. retry makes ended jobs wait again; remove "
-    "takes jobs out. While a run goes on video_render is refused as busy; editing is not."
+    "none does, and it is named: start the others by ids. A job that you did not add is the "
+    "user's, who can start it on the Deliver page: remove it only if they ask. stop cancels "
+    "the job that renders and leaves the others waiting. retry makes ended jobs wait again; "
+    "remove takes jobs out. While a run goes on video_render is refused as busy; editing is "
+    "not."
 )
 
 _EDIT = """Edit the shared timeline with DaVinci-style commands, one atomic batch and undo step.

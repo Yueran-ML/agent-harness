@@ -658,7 +658,11 @@ async def test_a_lut_is_exported_to_a_whole_path_only_where_the_session_may_writ
         return {"path": params["path"], "size": params["size"], "nodes": [], "ignored": []}
 
     setattr(fake, "grade_export_lut", export)  # noqa: B010
-    outside = {str(tmp_path / "look.cube"): "OUTSIDE_WORKING_DIRECTORY"}
+    outside = {
+        str(tmp_path / "look.cube"): "OUTSIDE_WORKING_DIRECTORY",
+        # In the project folder it is given its name alone, as below.
+        str(fake.directory / "look.cube"): "PROTECTED",
+    }
     if os.name == "nt":
         # Whole paths to the engine; of the first, is_absolute of Python 3.11 says that it is not.
         outside["\\\\?\\Volume{0}\\look.cube"] = "INVALID_PATH"

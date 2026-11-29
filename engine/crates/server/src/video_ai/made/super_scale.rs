@@ -5,7 +5,7 @@
 //! - **What is in force** is the model's (`columbina_model::super_scale::in_force`): the media's
 //!   own Super Scale, else the project's Output Scaling. What a scaled file is made by is digested
 //!   here ([`settings_digest`]: the Super Scale in force, the model's id and version), and a file
-//!   is current ([`current`]) where its record in the media (`ai.scaled`) holds that digest and
+//!   is current ([`made_by`]) where its record in the media (`ai.scaled`) holds that digest and
 //!   the digest of the identity of the media it was made of.
 //! - **The job** `super_scale {media}` reads every picture of the original as its file holds it
 //!   (`media_io::Frames::native`, `coded`), makes it larger by the model at the strength of noise

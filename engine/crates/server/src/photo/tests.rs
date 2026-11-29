@@ -105,6 +105,7 @@ mod detail {
         let Some(gpu) = columbina_compose::gpu_for_tests() else {
             return;
         };
+        eprintln!("photo detail adapter: {} ({})", gpu.name(), gpu.backend());
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("detail.png");
         png(&path, 96, 64, |x, y| {

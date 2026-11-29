@@ -4,7 +4,7 @@
 //! decoded and given as mosaics; and a raw still probed and developed as a photograph. What
 //! needs the files of cameras is ignored, and says what it would check.
 //!
-//! None of these has run yet: they were written without a build (2026-11-24).
+//! None of these has run yet: they were written without a build (2026-11-24 and 2026-11-29).
 
 use std::path::{Path, PathBuf};
 

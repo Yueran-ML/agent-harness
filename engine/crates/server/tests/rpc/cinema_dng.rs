@@ -5,8 +5,7 @@
 //! thumbnail that an older engine cached not shown, and a sequence with gaps told of them at
 //! import, with the WAV beside its frames as its sound.
 //!
-//! None of these has run yet: they were written without a build (2026-11-24, the last
-//! 2026-11-27).
+//! None of these has run yet: they were written without a build (2026-11-24 to 2026-11-29).
 
 use std::path::Path;
 

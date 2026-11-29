@@ -1,7 +1,9 @@
 //! The pictures of camera raw read apart from the pool: made small pictures of bytes for whoever
-//! reads their pixels, and a still named by its path read by `LibRaw` as its file says.
+//! reads their pixels, a still named by its path read by `LibRaw` as its file says, and a DNG
+//! taken in as a still of TIFF refused.
 //!
-//! None of these has run yet: they were written without a build (2026-11-25).
+//! None of these has run yet: they were written without a build (2026-11-25, the last
+//! 2026-11-29).
 
 use std::path::Path;
 

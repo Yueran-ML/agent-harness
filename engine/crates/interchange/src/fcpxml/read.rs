@@ -282,22 +282,17 @@ fn time_map(node: Xml<'_>) -> Option<(Vec<(Seconds, Seconds)>, bool)> {
     (!points.is_empty()).then_some((points, eased))
 }
 
-/// The time of the source at the time `at`, along `points`: on the straight line between
-/// the two points about it, and on the line of the nearest two beyond the first and the
-/// last.
+/// The time of the source at the time `at`, along `points`, which are in the order of their
+/// times: on the straight line between the two points about it, and on the line of the
+/// nearest two beyond the first and the last. They are looked through by halves, since each
+/// key of a clip is found so, however many of both a clip has.
 fn path_at(points: &[(Seconds, Seconds)], at: Seconds) -> Seconds {
     match points {
         [] => Seconds::ZERO,
         [only] => only.1,
-        [first, second, ..] => {
-            let mut about = (*first, *second);
-            for pair in points.windows(2) {
-                about = (pair[0], pair[1]);
-                if at <= pair[1].0 {
-                    break;
-                }
-            }
-            let (from, to) = about;
+        [_, between @ .., _] => {
+            let next = 1 + between.partition_point(|point| point.0 < at);
+            let (from, to) = (points[next - 1], points[next]);
             match at.minus(from.0).over(to.0.minus(from.0)) {
                 Some(part) => from.1.plus(to.1.minus(from.1).times(part)),
                 None => from.1,
@@ -1700,10 +1695,17 @@ impl<'a> Reader<'a> {
         scope: &Scope,
     ) {
         let name = node.attribute("name").unwrap_or("");
-        let angles: Vec<Xml<'a>> = node
+        let media = node
             .attribute("ref")
-            .and_then(|id| self.resources.get(id).copied())
-            .and_then(|media| child(media, "multicam"))
+            .and_then(|id| self.resources.get(id).copied());
+        let multicam = media.and_then(|media| child(media, "multicam"));
+        // What they hold is gone through again for each clip, though not what is within that.
+        let held = [media, multicam].into_iter().flatten();
+        let held = held.flat_map(|node| node.children()).count();
+        if !self.takes(0, held * std::mem::size_of::<Xml<'a>>()) {
+            return;
+        }
+        let angles: Vec<Xml<'a>> = multicam
             .map(|multicam| children(multicam, "mc-angle").collect())
             .unwrap_or_default();
         if angles.is_empty() || scope.depth >= DEEPEST {
@@ -3138,6 +3140,19 @@ mod tests {
         assert!(read(&gaps, few).is_ok());
     }
 
+    #[test]
+    fn a_time_of_the_source_is_on_the_line_of_the_two_points_about_it() {
+        let at = |time: i128| Seconds::new(time, 1);
+        // The source goes on at twice its speed, jumps, stands still and goes back.
+        let points =
+            [(0, 0), (2, 4), (2, 10), (4, 10), (8, 2)].map(|(time, of)| (at(time), at(of)));
+        let found = [-1, 0, 1, 2, 3, 4, 6, 8, 10].map(|time| path_at(&points, at(time)));
+        assert_eq!(found, [-2, 0, 2, 4, 10, 10, 6, 2, -2].map(at));
+        assert_eq!(path_at(&points[..2], at(5)), at(10));
+        assert_eq!(path_at(&points[3..4], at(5)), at(10));
+        assert_eq!(path_at(&[], at(5)), Seconds::ZERO);
+    }
+
     /// A file that says something as long as a number.
     type Long = fn(usize) -> String;
 
@@ -3145,7 +3160,7 @@ mod tests {
     fn what_is_said_once_is_not_kept_without_an_end() {
         // Each has a hundred things that what is said is copied for, or says so many things
         // that each take more to keep than it is written in. None is 100 KB long.
-        let files: [Long; 9] = [
+        let files: [Long; 10] = [
             // The name of a file, for clips that have none.
             |long| {
                 let (name, clip) = ("x".repeat(long), "<video ref=\"r3\" duration=\"1s\"/>");
@@ -3201,6 +3216,14 @@ mod tests {
                     "",
                     &format!("<clip duration=\"1s\"><timeMap>{points}</timeMap>{held}</clip>"),
                 )
+            },
+            // What a multicam clip holds, for each clip of it.
+            |long| {
+                let held = "<a/>".repeat(long);
+                let cams = format!(
+                    "<media id=\"m\"><multicam>{held}<mc-angle>{CLIP}</mc-angle></multicam></media>"
+                );
+                file(&cams, &"<mc-clip ref=\"m\" duration=\"1s\"/>".repeat(100))
             },
             // Markers, and where the items of a storyline lie.
             |long| {

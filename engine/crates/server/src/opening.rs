@@ -7,8 +7,9 @@
 //! [`owned_files_only_json`] makes the change to the JSON of a project that is read from its
 //! JSON, and [`owned_files_only`] makes it to a project that is read straight from the bytes of
 //! its file. The two make the same change, so that a project is opened as the same project
-//! whichever way it is read. Where records of the journal are then done to the project, which
-//! may name such files too, [`owned_files_only`] makes the change once more.
+//! whichever way it is read. The records of the journal, which are then done to the project,
+//! may name such files too, and one that is refused may leave a part of what it did: where
+//! there was any whole record, done or refused, [`owned_files_only`] makes the change once more.
 //!
 //! The records that are added after that were made on a project without those files, and until
 //! the project is written whole, each opening does them to one that has them. They do the same
@@ -61,9 +62,9 @@ pub fn owned_files_only_json(project: &mut Value, dir: &Path) {
     }
 }
 
-/// Take away from `project`, before it is checked or once records of its journal were done to
-/// it, what [`owned_files_only_json`] takes away from the JSON of a project, and log each as it
-/// does. `dir` is the directory of the project.
+/// Take away from `project`, before it is checked or after the records of its journal, what
+/// [`owned_files_only_json`] takes away from the JSON of a project, and log each as it does.
+/// `dir` is the directory of the project.
 pub fn owned_files_only(project: &mut Project, dir: &Path) {
     let proxies = proxy::proxy_dir(dir);
     let generated = dir.join(super_scale::FOLDER);

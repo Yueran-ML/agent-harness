@@ -213,18 +213,19 @@ impl Store {
     /// hand or by another program, before that could make the project one that cannot be read.
     /// `prepare` makes the change to the JSON of the file, where the project is read from it,
     /// and `prepare_read` makes the same change to the project, where it is read straight from
-    /// the bytes of the file (see [`Project::from_slice_with`]): one of them is called, once, or
-    /// neither where there is no file. The two must make the same change, so that a project is
-    /// opened as the same project whichever way it is read.
+    /// the bytes of the file (see [`Project::from_slice_with`]): as the file is read, one of
+    /// them is called, once, or neither where there is no file. The two must make the same
+    /// change, so that a project is opened as the same project whichever way it is read.
     ///
-    /// Records of the journal may put back what was taken away. So where any were done to the
-    /// project, `prepare_read` is called on it after the last of them, whichever way it was
-    /// read, and it is not checked again. No record tells of this change: the records that are
-    /// added later were made on the changed project, and until the project is written whole,
-    /// each opening does them to the project as it was before the change, and changes it only
-    /// after them. So the change may only take away what nothing else of the project depends
-    /// on, and what makes no difference to any operation: to whether it is refused, or to what
-    /// else it does.
+    /// Records of the journal may put back what was taken away, even one that is refused: a
+    /// part of what it did is left where what takes that back is refused too. So where there
+    /// was any whole record, done or refused, `prepare_read` is called on the project after
+    /// them, whichever way it was read, and it is not checked again. No record tells of this
+    /// change: the records that are added later were made on the changed project, and until
+    /// the project is written whole, each opening does them to the project as it was before the
+    /// change, and changes it only after them. So the change may only take away what nothing
+    /// else of the project depends on, and what makes no difference to any operation: to
+    /// whether it is refused, or to what else it does.
     ///
     /// # Errors
     /// As [`Store::open`].
@@ -251,12 +252,13 @@ impl Store {
             store.keep_old(schema, &bytes)?;
         }
         // A journal of no record is not read: it holds nothing to do to the project.
-        let (done, recovered) = journal::recover(
+        let (records, recovered) = journal::recover(
             &store.dir,
             snapshot.filter(|_| held == Held::Records),
             &mut project,
         )?;
-        if done > 0 {
+        // Done or not: one that was refused may have left a part of what it did.
+        if records > 0 {
             prepare_read(&mut project);
         }
         let base = match (held, recovered) {

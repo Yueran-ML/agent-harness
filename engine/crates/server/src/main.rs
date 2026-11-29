@@ -385,8 +385,8 @@ fn start(options: &Options, dir: &Path, address: &Address) -> Ending {
     plugins::install();
     // A proxy or a scaled file that is not where the engine keeps them is not taken: the engine
     // reads, and deletes, only its own. It is taken away before the project is read, so that one
-    // at a path that is not absolute does not keep the project from being read, and again once
-    // records of the journal are done to it, which may name one too.
+    // at a path that is not absolute does not keep the project from being read, and again after
+    // the records of the journal, which may name one too.
     let opened = Store::open_with(
         dir,
         |project| opening::owned_files_only_json(project, dir),

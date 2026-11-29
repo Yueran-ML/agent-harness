@@ -316,10 +316,10 @@ fn replay(project: &mut Project, records: &[Record<'_>]) -> usize {
 /// the snapshot, or none where there is no such file, or where the journal holds no record
 /// ([`held`]) and the digest was not taken for it.
 ///
-/// Gives how many records were done, and the snapshot that records may be added for: `snapshot`
-/// itself, or none where the project is to be written whole before any record is kept of it, as
-/// it is where there is no snapshot, and where the journal holds more than was done and could
-/// not be cut.
+/// Gives how many whole records there were, done or not, and the snapshot that records may be
+/// added for: `snapshot` itself, or none where the project is to be written whole before any
+/// record is kept of it, as it is where there is no snapshot, and where the journal holds more
+/// than was done and could not be cut.
 ///
 /// - A journal that is not there, or is of another snapshot, does nothing.
 /// - What follows the whole records, a record that was being written when the engine ended, is
@@ -356,7 +356,7 @@ pub(crate) fn recover(
     let done = replay(project, &records);
     let whole = done.checked_sub(1).map_or(HEAD, |last| records[last].end);
     if whole == bytes.len() {
-        return Ok((done, Some(base)));
+        return Ok((records.len(), Some(base)));
     }
     if done < records.len() {
         let _ = fs::copy(&path, dir.join(JOURNAL_REFUSED));
@@ -364,7 +364,7 @@ pub(crate) fn recover(
     // Where it cannot be cut, no record is added to it: the project is written whole at its
     // first change, and this journal is then of another snapshot. Until then, opening the
     // directory again does what was done here.
-    Ok((done, cut(&path, whole).is_ok().then_some(base)))
+    Ok((records.len(), cut(&path, whole).is_ok().then_some(base)))
 }
 
 /// Cut the journal at `path` off after its first `length` bytes, and flush it.

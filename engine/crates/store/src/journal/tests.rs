@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use columbina_model::samples::bounds::Bounds;
 use columbina_model::samples::large::{Size, Spec};
 use columbina_model::samples::session::{session, Step};
+use columbina_model::super_scale::SuperScale;
 use columbina_model::{Applied, Change, Clip, History, Time};
 use serde_json::json;
 
@@ -532,16 +533,21 @@ fn op(written: serde_json::Value) -> Op {
     serde_json::from_value(written).unwrap()
 }
 
+/// A scaled file of m1 in `folder`, as a client writes it.
+fn scaled_file(folder: &str) -> serde_json::Value {
+    json!({
+        "path": format!("{folder}/m1-ss2.mov"), "width": 3840, "height": 2160, "codec": "prores",
+        "digest_of_source": "0".repeat(64), "settings": "0".repeat(32),
+    })
+}
+
 /// The operations that set the proxy and the scaled file of m1, each in `folder`.
 fn set_files(folder: &str) -> Vec<Op> {
     let proxy = json!({
         "path": format!("{folder}/m1.mov"), "width": 960, "height": 540, "codec": "prores",
         "digest_of_source": "0".repeat(64),
     });
-    let scaled = json!({
-        "path": format!("{folder}/m1-ss2.mov"), "width": 3840, "height": 2160, "codec": "prores",
-        "digest_of_source": "0".repeat(64), "settings": "0".repeat(32),
-    });
+    let scaled = scaled_file(folder);
     vec![
         op(json!({ "op": "set_proxy", "media": "m1", "proxy": proxy })),
         op(json!({ "op": "set_media_ai", "id": "m1", "scaled": scaled })),
@@ -609,7 +615,34 @@ fn what_is_taken_away_as_a_project_is_opened_is_taken_away_again_after_its_recor
 }
 
 #[test]
-fn a_project_that_no_record_is_done_to_is_changed_only_as_its_file_is_read() {
+fn what_a_refused_record_leaves_is_taken_away_too() {
+    let (dir, store) = saved();
+    let mut project = Project::sample();
+    project.media[0].ai.super_scale = Some(SuperScale::new(2));
+    store.save(&project).unwrap();
+    // There is no m9. What takes back the operation before that is refused too: it gives m1
+    // its Super Scale again, which media with settings of camera raw may not have.
+    let scaled = scaled_file("/elsewhere");
+    let refused = Entry {
+        next_id: project.next_id,
+        done: vec![
+            op(json!({ "op": "set_media_raw", "id": "m1", "raw": { "exposure": 1.0 } })),
+            op(json!({ "op": "set_media_ai", "id": "m1", "super_scale": null, "scaled": scaled })),
+            op(json!({ "op": "remove_media", "id": "m9" })),
+        ],
+    };
+    let record = serde_json::to_vec(&refused).unwrap();
+    journal_of(&store).append(&[record]).unwrap();
+
+    let (_, opened, calls) = open_own(dir.path());
+
+    assert_eq!(opened.media[0].ai.scaled, None);
+    assert_eq!(calls, (0, 2));
+    assert!(dir.path().join(JOURNAL_REFUSED).exists());
+}
+
+#[test]
+fn a_project_without_a_whole_record_of_its_own_is_changed_only_as_its_file_is_read() {
     let (dir, store) = saved();
     let begun = fs::read(store.journal_path()).unwrap();
     let mut history = History::new(Project::sample());

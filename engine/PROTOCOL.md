@@ -721,8 +721,12 @@ cannot be opened or decoded is `-32002`, with `path`, `reason` and `message` as 
   assert success. An error is consumed by the next query, and a further query can retry (for
   example after an offline file is restored). Shutdown cancels queued jobs and stops decoding
   at the next audio block.
-- **Caches.** PNG files live in `cache/thumbs/<media>-<digest12>-<frame>-<height>.png`;
-  waveforms in `cache/waveforms/<media>-<digest12>.bin`, and that of a stream in
+- **Caches.** PNG files live in `cache/thumbs/<media>-<digest12>-<frame>-<height>.png`; before
+  `.png` come `-<width>x<height>` of a still (as it is stored), `-r<rotation>` of a picture that
+  is turned (`-r<rotation>m` of one that is mirrored), and `-dev1` of camera raw that the engine
+  develops itself (`prores_raw`, `cinemadng`, `camera_raw`): a thumbnail of it without that mark
+  is an older engine's, which drew ProRes RAW in wrong colours, and is not read. Waveforms live
+  in `cache/waveforms/<media>-<digest12>.bin`, and that of a stream in
   `<media>-<digest12>-s<stream>.bin`; chunk `c` of a waveform in its name with `-part<c>`
   before `.bin` (`<media>-<digest12>-s1-part7.bin`), in the same format. The digest is the existing imported
   identity, not a newly computed hash. Punctuation in media ids is percent-encoded in filenames.
@@ -12271,7 +12275,7 @@ most; the media's `path` is its first frame, `facts.video.codec` is `cinemadng` 
 `cinema-dng`. A number between the first and the last that no file has is a gap, shown as the
 frame before it (`said.metadata` of `raw.get` tells them: `missing_count`, and `missing_frames`
 the first five runs, `3-4, 9`; `media.import` tells them in `gaps`); a sequence of which more
-than half is missing,
+than half is missing, or of more than ten million frames (the missing ones among them),
 a single DNG (a photograph, refused with `unsupported`), a folder of more than one sequence, and
 a DNG behind other than a Bayer pattern of red, green and blue (X-Trans), of three colours a
 pixel, of floats, or whose samples are compressed as lossy JPEG, Deflate, JPEG XL or VC-5 (the
@@ -12315,7 +12319,11 @@ card and on the processor alike: its `half` tier is a pixel of each three by thr
 third of its width and of its height (as its `sizes` say), and its whole size (on the Photo
 page, and at `full` whatever the setting `debayer` says) is green weighed over four directions,
 then red and blue by their differences from it. A frame of CinemaDNG behind X-Trans is refused
-(`unsupported`).
+(`unsupported`). A still that the source of CinemaDNG would read by the name of its file (a
+`.dng` that an older engine took in as a picture of TIFF) is refused as a single DNG is
+(`unsupported`) wherever its picture is read but on the Photo page, and no frame numbered beside
+it is shown in its place; the Photo page develops its file as a raw still, and taken in again
+with `stills` it is one.
 
 **How frames are read.** The timeline monitor and an export read camera raw through the same
 readers as every other media. A developed frame is kept by its media, the number of the frame,

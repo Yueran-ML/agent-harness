@@ -11,8 +11,9 @@
 //! one file; the others are found from it by their names, never by the order that a folder is
 //! listed in. A number that no file has between the first and the last is a gap: the frame
 //! there is the one before it (or, before the first that is there, after it). A sequence of
-//! which more than half is missing is refused, as is a single DNG, which is a photograph
-//! ([`crate::raw_still`]), and a folder that holds more than one sequence.
+//! which more than half is missing, or of more than ten million frames (the missing ones among
+//! them), is refused, as is a single DNG, which is a photograph ([`crate::raw_still`]), and a
+//! folder that holds more than one sequence.
 //!
 //! Its identity is its own ([`Sequence::identity`]): the bytes of all its frames, the latest
 //! time that one of its ends was written, and a digest of how many frames it has, the numbers of
@@ -116,6 +117,10 @@ pub const KEPT: usize = 10;
 /// How many runs of missing frames are told: the first few.
 pub const TOLD_RANGES: usize = 5;
 
+/// The most frames from the first to the last of a sequence, the missing ones among them: more
+/// than four days at 24 a second. Numbers farther apart are not of one clip.
+const MOST_FRAMES: u64 = 10_000_000;
+
 /// The rate of a clip that is opened while its file says none: what its frames are numbered
 /// by does not depend on it, and the media's own rate is what the user gave as it was taken in.
 const NO_RATE: Rate = Rate { num: 24, den: 1 };
@@ -150,8 +155,9 @@ pub struct Sequence {
     pub bytes: u64,
 }
 
-/// The refusal of a single DNG as a clip.
-fn single() -> MediaError {
+/// The refusal of a single DNG as a clip: it is a photograph, and no sequence of `CinemaDNG`.
+#[must_use]
+pub fn single() -> MediaError {
     MediaError::Unsupported(
         "it is a single DNG, which is a photograph and not a clip of CinemaDNG: import it on \
          the Photo page"
@@ -210,7 +216,8 @@ impl Sequence {
     /// # Errors
     /// The folder cannot be read; a DNG that has no number in its name, or is the only one of
     /// its sequence, is a photograph; a folder holds more than one sequence; more than half of
-    /// the frames of the sequence are missing.
+    /// the frames of the sequence are missing, or it has more than ten million (the missing ones
+    /// among them).
     pub fn of_path(path: &Path) -> Result<Option<Sequence>, MediaError> {
         if path.is_dir() {
             return Self::of_folder(path);
@@ -305,9 +312,18 @@ impl Sequence {
         if first == last {
             return Err(single());
         }
-        let count = last - first + 1;
+        // A name may say any number of 64 bits: nothing is reckoned here that can overflow, and
+        // the missing numbers are listed only once they are known to be few enough.
+        let after_first = last - first;
+        if after_first >= MOST_FRAMES {
+            return Err(MediaError::Unsupported(format!(
+                "its frames are numbered too far apart: from {first} to {last} there are more \
+                 than {MOST_FRAMES}"
+            )));
+        }
+        let count = after_first + 1;
         let missing_count = count - numbers.len() as u64;
-        if missing_count * 2 > count {
+        if missing_count > count / 2 {
             return Err(MediaError::Unsupported(format!(
                 "its frames are numbered too far apart: {missing_count} of the {count} from \
                  {first} to {last} are missing"

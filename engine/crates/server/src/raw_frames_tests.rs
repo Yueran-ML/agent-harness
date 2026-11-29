@@ -1,7 +1,9 @@
 //! The pictures of camera raw read apart from the pool: made small pictures of bytes for whoever
-//! reads their pixels, and a still named by its path read by `LibRaw` as its file says.
+//! reads their pixels, a still named by its path read by `LibRaw` as its file says, and a DNG
+//! taken in as a still of TIFF refused.
 //!
-//! None of these has run yet: they were written without a build (2026-11-25).
+//! None of these has run yet: they were written without a build (2026-11-25, the last
+//! 2026-11-29).
 
 use std::path::Path;
 
@@ -115,4 +117,44 @@ fn a_dng_named_by_its_path_is_a_still_of_libraw_given_as_a_mosaic_at_its_whole_s
         })
         .count();
     assert_eq!(apart, 0, "the bound of 2 is a guess until it is run");
+}
+
+#[test]
+fn a_dng_taken_in_as_a_still_of_tiff_is_refused_and_not_read_as_the_first_of_its_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes = Dng::plain(40, 30).bytes();
+    for number in 1..=3 {
+        std::fs::write(dir.path().join(format!("IMG_{number:04}.dng")), &bytes).unwrap();
+    }
+    // As an engine that read a DNG with libav took in the second.
+    let mut media = Media::clone(&Project::sample().media[0]);
+    media.path = dir
+        .path()
+        .join("IMG_0002.dng")
+        .to_string_lossy()
+        .into_owned();
+    let video = media
+        .facts
+        .video
+        .as_mut()
+        .expect("the sample has a picture");
+    video.codec = "tiff".into();
+    video.still = true;
+    let Some(Err(error)) = RawFrames::of_media(None, &media, "", None, false) else {
+        panic!("a still is no frame of CinemaDNG");
+    };
+    assert_eq!(error.reason(), "unsupported");
+    assert!(error.to_string().contains("Photo page"), "{error}");
+    // Media of the same file that is no still is the sequence of the three.
+    let video = media
+        .facts
+        .video
+        .as_mut()
+        .expect("the sample has a picture");
+    video.still = false;
+    let frames = RawFrames::of_media(None, &media, "", None, false)
+        .expect("a DNG is camera raw")
+        .unwrap();
+    assert_eq!(frames.facts().source, columbina_media::cinema_dng::ID);
+    assert_eq!(frames.last(), 2);
 }

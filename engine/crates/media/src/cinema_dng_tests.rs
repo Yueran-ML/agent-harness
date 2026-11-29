@@ -4,7 +4,7 @@
 //! decoded and given as mosaics; and a raw still probed and developed as a photograph. What
 //! needs the files of cameras is ignored, and says what it would check.
 //!
-//! None of these has run yet: they were written without a build (2026-11-24).
+//! None of these has run yet: they were written without a build (2026-11-24 and 2026-11-29).
 
 use std::path::{Path, PathBuf};
 
@@ -102,6 +102,28 @@ fn a_single_dng_and_a_sequence_mostly_missing_are_refused() {
     let first = write_sequence(sparse.path(), &frame(), &[1, 10]);
     let error = Sequence::of_path(&first).unwrap_err();
     assert!(error.to_string().contains("too far apart"), "{error}");
+}
+
+#[test]
+fn two_numbers_too_far_apart_for_a_clip_are_refused_before_what_is_missing_is_counted() {
+    // Of the first pair, twice what is missing is 2 to the power of 64; of the second, how many
+    // there are from one to the other is that; the third pair is one number too far apart.
+    for (first, last) in [(1, (1_u64 << 63) + 2), (0, u64::MAX), (1, MOST_FRAMES + 1)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_sequence(dir.path(), &frame(), &[first, last]);
+        // Named by a frame of it, or by its folder.
+        for named in [path.as_path(), dir.path()] {
+            let error = Sequence::of_path(named).unwrap_err();
+            assert_eq!(error.reason(), "unsupported");
+            let said = format!("from {first} to {last} there are more than 10000000");
+            assert!(error.to_string().ends_with(&said), "{error}");
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_sequence(dir.path(), &frame(), &[1, MOST_FRAMES]);
+    let error = Sequence::of_path(&path).unwrap_err();
+    let said = "9999998 of the 10000000 from 1 to 10000000 are missing";
+    assert!(error.to_string().ends_with(said), "{error}");
 }
 
 #[test]

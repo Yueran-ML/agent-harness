@@ -1,18 +1,18 @@
 //! `CinemaDNG` and the raw files of cameras through the real engine, read with `LibRaw`, of DNGs
 //! that the tests write (`columbina_libraw::synthetic`): a folder of frames taken in as one
 //! media, a sequence that says no rate taken in only with the rate given, a single DNG refused
-//! as a clip and taken in as a still where stills are asked for, their sources told of, and a
-//! sequence with gaps told of them at import, with the WAV beside its frames as its sound.
+//! as a clip and taken in as a still where stills are asked for, their sources told of, a
+//! thumbnail that an older engine cached not shown, and a sequence with gaps told of them at
+//! import, with the WAV beside its frames as its sound.
 //!
-//! None of these has run yet: they were written without a build (2026-11-24, the last
-//! 2026-11-27).
+//! None of these has run yet: they were written without a build (2026-11-24 to 2026-11-29).
 
 use std::path::Path;
 
 use columbina_media::columbina_libraw::synthetic::Dng;
 use serde_json::{json, Value};
 
-use super::{project_dir, start, Engine, Started};
+use super::{project_dir, start, thumbnail_pixels, Engine, Started};
 
 /// An engine on `dir` that makes no proxies.
 async fn engine_on(dir: &Path) -> Engine {
@@ -146,6 +146,63 @@ async fn a_single_dng_is_no_clip_and_is_a_still_where_stills_are_asked_for() {
         .filter_map(|source| source["id"].as_str())
         .collect();
     assert_eq!(ids, ["prores-raw", "cinema-dng", "camera-raw"]);
+}
+
+/// A PNG of 32 × 24 pixels as thumbnails are cached (R'G'B'A of 8 bits), every byte of them 0:
+/// transparent, as no thumbnail that the engine draws is.
+fn transparent() -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, 32, 24);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .and_then(|mut writer| writer.write_image_data(&[0; 32 * 24 * 4]))
+        .unwrap();
+    bytes
+}
+
+#[tokio::test]
+async fn a_thumbnail_of_cinema_dng_cached_by_an_older_engine_is_not_shown_and_both_are_cleaned() {
+    let dir = project_dir();
+    let engine = engine_on(dir.path()).await;
+    let mut desktop = engine.client("desktop").await;
+    let clip = dir.path().join("A001");
+    std::fs::create_dir(&clip).unwrap();
+    frames(&clip, Some((24, 1)), &[1, 2, 3]);
+    desktop
+        .result("media.import", Some(json!({ "paths": [clip] })))
+        .await;
+    let media = media_of(&mut desktop).await;
+    let digest = &media[0]["identity"]["digest"].as_str().unwrap()[..12];
+    // Cached under the name that had no mark of what the engine develops.
+    let thumbs = dir.path().join("cache").join("thumbs");
+    std::fs::create_dir_all(&thumbs).unwrap();
+    let old = format!("m1-{digest}-0-24.png");
+    std::fs::write(thumbs.join(&old), transparent()).unwrap();
+    let asked = json!({ "media": "m1", "frame": 0, "height": 24 });
+    let drawn = desktop.result("media.thumbnail", Some(asked.clone())).await;
+    let (width, height, pixels) = thumbnail_pixels(&drawn);
+    assert_eq!((width, height), (32, 24));
+    let opaque = |pixel: &[u8; 4]| pixel[3] == 255;
+    assert!(pixels.as_chunks::<4>().0.iter().all(opaque));
+    // It is cached beside the old one, under its own name, and read from there.
+    let listed = || {
+        let mut names: Vec<String> = std::fs::read_dir(&thumbs)
+            .unwrap()
+            .map(|file| file.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(listed(), [format!("m1-{digest}-0-24-dev1.png"), old]);
+    let again = desktop.result("media.thumbnail", Some(asked)).await;
+    assert_eq!(again, drawn);
+    let cleaned = desktop
+        .result("cache.clean", Some(json!({ "what": "analysis" })))
+        .await;
+    assert_eq!(cleaned["used"]["thumbnails"], 0, "{cleaned}");
+    assert_eq!(listed(), [] as [String; 0]);
 }
 
 /// Write a WAV of `samples` samples of mono 16-bit PCM at 48 kHz, silent, as `path`.

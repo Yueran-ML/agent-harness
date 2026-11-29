@@ -110,7 +110,8 @@ impl RawFrames {
     ///
     /// # Errors
     /// The plugin that reads it cannot be used ([`MediaError::NeedsPlugin`]), or failed; the
-    /// file cannot be opened; or the clip is developed in no pixels.
+    /// media is a still that is not read ([`camera_raw::no_still`]); the file cannot be opened;
+    /// or the clip is developed in no pixels.
     #[must_use]
     pub fn of_media(
         project: Option<&Project>,
@@ -123,6 +124,9 @@ impl RawFrames {
             Ok(source) => source,
             Err(error) => return Some(Err(error)),
         };
+        if let Err(error) = camera_raw::no_still(media, &source) {
+            return Some(Err(error));
+        }
         let settings = camera_raw::in_force(project, media, clip, source.id());
         let mirrored = media.facts.video.as_ref().is_some_and(|video| video.mirror);
         Some(Self::open(

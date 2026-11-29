@@ -184,6 +184,22 @@ pub fn needed(known: raw::KnownRaw, problem: Option<String>) -> MediaError {
     }
 }
 
+/// Refuse media that is a still where `source`, which reads its file, is that of `CinemaDNG`. A
+/// sequence of `CinemaDNG` is never a still, and a DNG taken in as one is read by its codec, as
+/// the raw file of a camera ([`columbina_media::raw_still`]): such media is a DNG that an engine
+/// which did not read `CinemaDNG` yet took in as a picture of TIFF, and in its place the source
+/// would give the first frame of the files that are numbered beside it.
+///
+/// # Errors
+/// It is such media: the refusal of a single DNG ([`columbina_media::cinema_dng::single`]).
+pub fn no_still(media: &Media, source: &Arc<dyn RawSource>) -> Result<(), MediaError> {
+    let still = media.facts.video.as_ref().is_some_and(|video| video.still);
+    if still && source.id() == columbina_media::cinema_dng::ID {
+        return Err(columbina_media::cinema_dng::single());
+    }
+    Ok(())
+}
+
 /// A clip of camera raw that is open.
 struct Open {
     media: String,
@@ -390,7 +406,8 @@ impl Raws {
     ///
     /// # Errors
     /// The plugin that reads the file cannot be used ([`MediaError::NeedsPlugin`]) or failed
-    /// ([`MediaError::Plugin`]); the media has no picture; or the frame cannot be developed.
+    /// ([`MediaError::Plugin`]); the media has no picture, or is a still that is not read
+    /// ([`no_still`]); or the frame cannot be developed.
     pub fn picture(
         &self,
         project: Option<&Project>,
@@ -424,6 +441,7 @@ impl Raws {
         shown: Option<(u32, u32)>,
     ) -> Result<Read, MediaError> {
         let video = media.facts.video.as_ref().ok_or(MediaError::NoVideo)?;
+        no_still(media, source)?;
         let open = self.open(media, source)?;
         let facts = open.facts();
         let frame = if video.still {

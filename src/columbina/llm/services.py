@@ -217,8 +217,8 @@ PRESETS: tuple[Service, ...] = (
 )
 """The services that are known by name, in the order in which they are listed.
 
-A user may already have given the name of a new one to a service of their own, which
-``_ONCE_FREE`` of :mod:`columbina.apps.setup` leaves to them.
+A user may already have given the name of a new one to a service of their own. It stays theirs
+where the name is in ``_ONCE_FREE`` of :mod:`columbina.apps.setup`.
 """
 
 

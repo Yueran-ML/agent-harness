@@ -250,9 +250,9 @@ def _known(name: str, chosen: Chosen) -> Service | None:
     """Return the service that is known by a name, or ``None`` if the name means none of them.
 
     A user may have added a service of their own under a name that was known
-    only later. At an address of its own it is still theirs: it is not talked
-    to as the one that is known is, and it is not sent the key of that one,
-    which the variable of that one may hold.
+    only later. At an address of its own it is still theirs. It is not talked
+    to as the one that is known, and the key that the variable of that one
+    holds is not sent to it.
     """
     known, said = preset(name), chosen.services.get(name)
     if known is None or said is None or name not in _ONCE_FREE:

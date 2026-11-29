@@ -3,8 +3,9 @@
 <!--
 For maintainers (this comment is not shipped: electron/engine-bundle.mjs drops it).
 Do not tag desktop-v* for public release until FFmpeg is built from pinned sources with complete
-notices (see plans): the BtbN build that is bundled now is the latest of its day, and the
-libraries that it links into the DLLs have no notices of their own here yet.
+notices (see plans): CI bundles BtbN's build of 2026-10-31, whose SHA-256 is pinned
+(.github/scripts/ffmpeg.sh) but whose sources are not, and the libraries that it links into the
+DLLs have no notices of their own here yet.
 -->
 
 The engine of the studio, `columbina-engine.exe`, is part of Columbina and is under its MIT

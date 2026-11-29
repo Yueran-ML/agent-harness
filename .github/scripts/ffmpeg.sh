@@ -3,8 +3,12 @@
 # follow through GITHUB_ENV and GITHUB_PATH. ffmpeg-next 9.1 is for FFmpeg 9 (libavcodec 63),
 # and the FFmpeg of Ubuntu is older, so it is not taken.
 #
-# Linux and Windows: two builds of BtbN (github.com/BtbN/FFmpeg-Builds), each checked against
-# the checksums of the release it is taken from.
+# Linux and Windows: two builds of BtbN, from the release of 2026-10-31, each checked against its
+# SHA-256 below. The release "latest" is not used: it has only the newest branches, and 9.0 was
+# taken out of it on 2026-11-27. In November 2026 the repository also moved from BtbN to a new
+# organisation, FFmpeg-Builds, with no public notice that we could find. These files were uploaded
+# before that organisation existed and have not changed since. The last release of each month is
+# kept for two years.
 #   - The LGPL shared build, which the engine is built with and linked against: FFMPEG_DIR, and
 #     its libraries where the loader looks (LD_LIBRARY_PATH; on Windows PATH, for the DLLs).
 #     Its ffmpeg makes the proxies of an engine built with it.
@@ -19,34 +23,46 @@
 # the GPL build, for what makes the media of a test, and for nothing else.
 set -euo pipefail
 
-base="${COLUMBINA_BTBN_URL:-https://github.com/BtbN/FFmpeg-Builds/releases/download/latest}"
+release=autobuild-2026-10-31-12-59
+build=ffmpeg-n9.0.2-39-g7adfbe40dc
+base="${COLUMBINA_BTBN_URL:-https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/$release}"
 root="$RUNNER_TEMP/ffmpeg"
+
+# The SHA-256 of the archive of a build, named <platform>-<flavor>.
+sha256_of() {
+  case "$1" in
+    win64-lgpl-shared) echo e907b01fa4783913151237e37df2a10fa97d99a1598a021bf59d4ae62ffed4c0 ;;
+    win64-gpl) echo 693f3e224bc184b40524a62ca47526cfebaf2504414021b92fe75f677ad868b9 ;;
+    linux64-lgpl-shared) echo 5a58e2dffad4835ee3418939f2676d6898489f8e047299f5f62ee0da3f8dd5dc ;;
+    linux64-gpl) echo 73e29a56974ae5a651133a04584c7483b21afe941e17dc91d79814a758b608d3 ;;
+    *)
+      echo "::error::the SHA-256 of $1 is not known" >&2
+      return 1
+      ;;
+  esac
+}
 
 # A path as the system has it: on Windows D:\a\_temp\ffmpeg, not /d/a/_temp/ffmpeg.
 native() {
   if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
 }
 
-# Unpack ffmpeg-n9.0-latest-<platform>-<flavor>-9.0 of the release into $root/<flavor>.
+# Unpack $build-<platform>-<flavor>-9.0 of the release into $root/<flavor>.
 fetch() {
-  local flavor=$1 name file attempt
-  name="ffmpeg-n9.0-latest-$platform-$flavor-9.0"
+  local flavor=$1 name file sha256 attempt
+  name="$build-$platform-$flavor-9.0"
   file="$name.$archive"
-  # The release is made anew each day: checksums and an asset read while it is replaced may
-  # not agree, and are read again a little later.
+  sha256="$(sha256_of "$platform-$flavor")"
+  # A download that is cut short or does not match is tried again a little later. The name is
+  # given without its folder: sha256sum -c reads a backslash, as a path of Windows has, as an
+  # escape.
   for attempt in 1 2 3; do
-    if curl -fsSL --retry 5 --retry-all-errors -o "$root/checksums.sha256" "$base/checksums.sha256" \
-      && curl -fsSL --retry 5 --retry-all-errors -o "$root/$file" "$base/$file" \
-      && (
-        cd "$root"
-        awk -v file="$file" '{ name = $2; sub(/^\*/, "", name) } name == file' \
-          checksums.sha256 > "$file.sha256"
-        test -s "$file.sha256" && sha256sum -c "$file.sha256"
-      ); then
+    if curl -fsSL --retry 5 --retry-all-errors -o "$root/$file" "$base/$file" \
+      && (cd "$root" && echo "$sha256  $file" | sha256sum -c -); then
       break
     fi
     if [ "$attempt" = 3 ]; then
-      echo "::error::$file of BtbN could not be downloaded, or its sha256 is not that of checksums.sha256"
+      echo "::error::$file could not be downloaded from $base, or its sha256 is not $sha256"
       exit 1
     fi
     sleep 60
@@ -63,7 +79,7 @@ fetch() {
   esac
   rm -rf "${root:?}/$flavor"
   mv "$root/$name" "$root/$flavor"
-  rm -f "$root/$file" "$root/$file.sha256"
+  rm -f "$root/$file"
 }
 
 mkdir -p "$root"

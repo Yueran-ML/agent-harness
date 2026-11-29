@@ -190,8 +190,9 @@ jobs:
 
   # ##########################################################################################
   # DO NOT TAG desktop-v* FOR PUBLIC RELEASE until FFmpeg is built from pinned sources with
-  # complete notices (see plans). The package of Windows brings the BtbN build of the day, and
-  # the libraries that it links into the DLLs of FFmpeg have no notices of their own in it yet.
+  # complete notices (see plans). The package of Windows brings BtbN's build of 2026-10-31, whose
+  # SHA-256 is pinned but whose sources are not, and the libraries that it links into the DLLs of
+  # FFmpeg have no notices of their own in it yet.
   # ##########################################################################################
   release:
     name: Publish the release

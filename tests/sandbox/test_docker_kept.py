@@ -2131,6 +2131,8 @@ async def test_a_command_gets_its_input_and_the_variables_that_the_config_names(
 async def test_what_asks_the_engine_gets_no_secret_of_this_program(
     provider: Docker, engine: Engine, session: Session, work: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The drawing suite can name its adapter in the same prefix the stand-in records.
+    monkeypatch.delenv("COLUMBINA_TEST_ADAPTER", raising=False)
     monkeypatch.setenv("COLUMBINA_TEST_TOKEN", "a-secret")
     monkeypatch.setenv("COLUMBINA_TEST_PLAIN", "no-secret")
 

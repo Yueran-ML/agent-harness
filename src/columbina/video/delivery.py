@@ -424,7 +424,13 @@ class Deliverer:
             for picture in pictures:
                 self.check(picture, "read")
             return
-        # The engine opens the picture of a watermark to say what the job would write.
+        written: object = job.settings.get("path")
+        if not isinstance(written, str) or not written:
+            raise DeliveryError(f"job {job.id} does not say which file it writes")
+        # To say what the job would write, the engine looks into the folder of its path, which
+        # may be on another machine, and opens the picture of a watermark: both are asked for
+        # first. Every file of the job is in that folder.
+        self.check(str(Path(written).parent), "write")
         watermark = _watermark(job)
         if watermark is not None:
             self.check(watermark, "read")

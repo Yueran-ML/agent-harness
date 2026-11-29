@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from columbina.video import Videos
     from columbina.video.engine import PhotoAnalysis, PhotoJobFinished, PhotoLook
 
-__all__ = ["MOST_LOOKS", "JobError", "PhotoError", "tools_of"]
+__all__ = ["MOST_LOOKS", "JobError", "PhotoError", "photo_files", "tools_of"]
 
 MOST_LOOKS = 6
 """How many times ``photo_look`` asks the engine at most for a picture that a model takes."""
@@ -496,6 +496,25 @@ def _media_of(project: Mapping[str, Any], id: object) -> dict[str, Any]:
             None,
         )
     )
+
+
+def photo_files(project: Mapping[str, Any], photos: Sequence[str]) -> list[str]:
+    """The files that an export of photos reads.
+
+    The file of the media of each photo and, where its current version starts from other
+    media, the file of that.
+
+    Raises:
+        PhotoError: There is no such photo, or it has no current version.
+    """
+    files: list[str] = []
+    for id in photos:
+        photo = _photo_in(project, id)
+        for media in {photo.get("media"), _look_of(photo).get("media")}:
+            path = _media_of(project, media).get("path")
+            if isinstance(path, str) and path:
+                files.append(path)
+    return files
 
 
 def _upright(project: Mapping[str, Any], photo: Mapping[str, Any]) -> tuple[int, int]:
@@ -1508,12 +1527,8 @@ async def _exported(
     write, checked before.
     """
     _, project = await engine.project()
-    for id in args.photos:
-        photo = _photo_in(project, id)
-        for media in {photo.get("media"), _look_of(photo).get("media")}:
-            path = _media_of(project, media).get("path")
-            if isinstance(path, str) and path:
-                check(path, "read")
+    for file in photo_files(project, args.photos):
+        check(file, "read")
     settings: dict[str, Any] = {
         "photos": list(args.photos),
         "folder": str(folder),

@@ -1465,10 +1465,13 @@ async def _queued(
 
     The editor is held while the queue is asked and changed, and let go while a run is
     followed: the run is the engine's, and the timeline may be worked on meanwhile. A run is
-    started only if the session may write every file of its jobs, whoever added them.
+    started only if the session may write every file of its jobs and read what they read,
+    whoever added them. Their settings say which these are, as the engine renders them, and not
+    the ``files`` and ``output`` that they are listed with.
 
     Raises:
-        DeliveryError: ``retry`` or ``remove`` name no job, or ``add`` has none.
+        DeliveryError: ``retry`` or ``remove`` name no job, ``add`` has none, or what a job to
+            start would write or read cannot be told.
     """
 
     def check(file: str, kind: Literal["read", "write"]) -> Path:
@@ -1511,11 +1514,22 @@ async def _queued(
             return {"removed": await engine.remove_queued_renders(args.ids)}
         if args.action == "start":
             queue = await engine.render_queue()
-            for job in queue.jobs:
-                if job.status == "queued" and (not args.ids or job.id in args.ids):
-                    for file in job.files or ((job.output,) if job.output else ()):
-                        check(file, "write")
-            following = await engine.start_render_queue(args.ids or None)
+            waiting = [
+                job
+                for job in queue.jobs
+                if job.status == "queued" and (not args.ids or job.id in args.ids)
+            ]
+            if not waiting and not args.ids:
+                # As the engine refuses it: asked to start every job, it would start one that
+                # another client adds meanwhile, unchecked.
+                raise EngineError(
+                    "no job of the render queue waits", code=-32001, data={"reason": "empty"}
+                )
+            _, project = await engine.project()
+            for job in waiting:
+                await deliverer.startable(job, project)
+            # By their ids. The engine starts none where one that is named does not wait.
+            following = await engine.start_render_queue(args.ids or [job.id for job in waiting])
         else:
             following = await engine.follow_render_queue()
     started: dict[str, Any] = {"started": list(following.jobs)} if args.action == "start" else {}

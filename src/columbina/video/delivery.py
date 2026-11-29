@@ -5,7 +5,8 @@
 Render presets): nothing of their table is kept here. Every file that an export or a job would
 write is asked of the engine (``render.files``, ``render.queue.name``) and handed to ``check``
 before anything is rendered or queued, so that the file rules of the session decide about each
-of them, as they decide about the file of ``video_render``.
+of them, as they decide about the file of ``video_render``. A job that waits is checked again
+before it is started, whoever added it, and by its settings alone (:meth:`Deliverer.startable`).
 """
 
 import asyncio
@@ -14,7 +15,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from columbina.video.editing import Subtitles, chosen_subtitles, files_read
+from columbina.video.editing import (
+    Subtitles,
+    _timeline,  # pyright: ignore[reportPrivateUsage]
+    chosen_subtitles,
+    files_read,
+)
 from columbina.video.engine import (
     Engine,
     PresetSettings,
@@ -24,6 +30,7 @@ from columbina.video.engine import (
     RenderPreset,
     RenderQueue,
 )
+from columbina.video.photo_tools import PhotoError, photo_files
 
 __all__ = [
     "Asked",
@@ -53,6 +60,10 @@ _RESULT = ("encoder", "fallback", "bytes", "frames", "message", "normalization",
 
 class DeliveryError(Exception):
     """What is wrong with what an export or the queue was asked, said so as to be put right."""
+
+
+def _object(value: object) -> Mapping[str, Any]:
+    return cast("Mapping[str, Any]", value) if isinstance(value, Mapping) else {}
 
 
 def sound_extension(codec: str | None) -> str:
@@ -341,6 +352,53 @@ class Deliverer:
         if warnings:
             said["warnings"] = warnings
         return said
+
+    async def startable(self, job: RenderJob, project: Mapping[str, Any]) -> None:
+        """Check what a job that waits would write and read if it started now, whoever added it.
+
+        The engine renders a job by its settings, and so it is checked by them, and by the
+        timeline or the photos of ``project`` that they name. The ``files`` and the ``output``
+        that it is listed with are read from ``renders.json`` as they are, whatever its settings
+        say, and are not looked at. The names are made anew as a job starts, in the folder that
+        its settings name.
+
+        Raises:
+            DeliveryError: What the job would write or read cannot be told.
+            EngineError: The engine refused its settings, or its timeline is not there.
+            ToolFailure: The session may not write a file of it, or read what it reads.
+        """
+        if job.kind == "photos":
+            folder: object = job.settings.get("folder")
+            photos: object = job.settings.get("photos")
+            if not isinstance(folder, str) or not folder or not isinstance(photos, list):
+                raise DeliveryError(f"job {job.id} does not say which photos it writes, or where")
+            self.check(folder, "write")
+            try:
+                pictures = photo_files(project, cast("list[str]", photos))
+            except PhotoError as error:
+                raise DeliveryError(f"job {job.id}: {error}") from None
+            for picture in pictures:
+                self.check(picture, "read")
+            return
+        # The engine opens the picture of a watermark to say what the job would write.
+        mark = _object(_object(job.settings.get("burn_in")).get("watermark"))
+        image: object = mark.get("image")
+        if isinstance(image, str):
+            self.check(image, "read")
+        found = await self.engine.render_job_name(
+            job.settings, preset=job.preset, utc_offset=job.utc_offset, job=job.id
+        )
+        files: object = found.get("files")
+        if not isinstance(files, list) or not files:
+            raise DeliveryError(f"the engine does not say what job {job.id} would write")
+        for file in (Path(str(one)) for one in cast("list[object]", files)):
+            self.check(str(file), "write")
+            if file.suffix.lower() == ".mp4":
+                # The hardware fallback can publish a MOV in the place of the MP4.
+                self.check(str(file.with_suffix(".mov")), "write")
+        timeline = _timeline(project, str(job.settings.get("timeline")))
+        for media in media_of(project, timeline):
+            self.check(media, "read")
 
     async def waited(
         self,

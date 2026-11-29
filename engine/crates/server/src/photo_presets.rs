@@ -798,6 +798,7 @@ pub fn apply_edit(preset: &Saved, photos: &[String], amount: f64) -> Value {
 
 /// `photo_presets.list`, `.save`, `.duplicate`, `.rename`, `.delete`, `.apply`, `.export` and
 /// `.import`.
+#[allow(clippy::too_many_lines, reason = "an arm a method")]
 pub async fn call(
     engine: &Engine,
     connection: &Connection,

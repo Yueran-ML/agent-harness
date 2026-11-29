@@ -2139,8 +2139,8 @@ mod tests {
                 told(note);
                 let _ = sender.send(note.state);
             }),
-            made: Box::new(|_, _| Made::Gone),
-            twin: Box::new(|_| None),
+            made: Box::new(|_: &str, _: &Proxy| Made::Gone),
+            twin: Box::new(|_: &str| None),
         };
         let inner = Arc::clone(proxies.inner.as_ref().unwrap());
         (std::thread::spawn(move || run(&inner, &hooks)), states)

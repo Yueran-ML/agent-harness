@@ -271,6 +271,52 @@ async def test_loudness_checks_media_read_permission(
     assert not fake.sounds
 
 
+@pytest.mark.parametrize(
+    ("tool", "asked"),
+    [
+        ("video_loudness", {"action": "measure", "target": "main"}),
+        ("video_loudness", {"action": "measure", "target": "clip", "ids": ["c1"]}),
+        ("video_loudness", {"action": "apply", "target": "track_fader", "ids": ["A1"]}),
+        ("video_duck", {"music": ["A2"], "dialogue": "A1"}),
+    ],
+    ids=["a main", "a clip", "a fader", "a duck"],
+)
+async def test_the_media_of_the_angle_that_a_multicam_clip_plays_is_checked_and_no_other_file(
+    studio: tuple[Desk, Fake], tmp_path: Path, tool: str, asked: dict[str, Any]
+) -> None:
+    desk, fake = studio
+    timeline = fake.project["timelines"][0]
+    clip = timeline["tracks"][0]["clips"][0]
+    begins = {"ticks": 0, "scale": 25600}
+    source = {"kind": "nested", "timeline": "t2", "track": "A2", "in": begins}
+    clip.update(start=0, length=100, source=source)
+    timeline["tracks"].append({"id": "A2", "kind": "audio", "clips": []})
+    # The angle A1 of the multicam clip t2 is of m1, in the workspace; A2 is of m2, outside it.
+    angles = [
+        {
+            "id": f"A{n}",
+            "kind": "audio",
+            "clips": [{"id": f"k{n}", "source": {"kind": "media", "media": f"m{n}"}}],
+        }
+        for n in (1, 2)
+    ]
+    fake.project["timelines"].append({**timeline, "id": "t2", "tracks": angles})
+    fake.project["media"].append({"id": "m2", "path": str(tmp_path / "outside.wav")})
+    # So is the file that Super Scale made of m1, which only an export reads.
+    fake.project["media"][0]["ai"] = {"scaled": {"path": str(tmp_path / "scaled.mov")}}
+    fake.sound_found = {"results": []}
+
+    failed = await desk.call(tool, timeline="t1", **asked)
+
+    assert failed.error is not None
+    assert failed.error.code == "OUTSIDE_WORKING_DIRECTORY"
+    assert not fake.sounds
+    # Once it plays the other angle, the engine is asked, whatever the tool makes of the answer.
+    clip["source"]["track"] = "A1"
+    await desk.call(tool, timeline="t1", **asked)
+    assert fake.sounds
+
+
 async def test_loudness_is_long_and_uses_studio_permissions(
     studio: tuple[Desk, Fake], ctx: Context
 ) -> None:

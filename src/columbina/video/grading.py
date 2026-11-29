@@ -1350,6 +1350,8 @@ class Grader:
         readable: The path that a LUT named by an absolute path is at, where the session may
             read it, or ``None``.
         lut_path: The same, raising what the session's rules say where it may not.
+        cube_path: The path that a LUT is exported to, where the session may write it, raising
+            what its rules say where it may not.
     """
 
     def __init__(
@@ -1357,10 +1359,12 @@ class Grader:
         engine: Engine,
         readable: Callable[[str], Path | None],
         lut_path: Callable[[str], Path],
+        cube_path: Callable[[str], Path],
     ) -> None:
         self.engine = engine
         self._readable = readable
         self._lut_path = lut_path
+        self._cube_path = cube_path
 
     async def _applied(self, build: Build) -> tuple[Applied, dict[str, Any]]:
         """Send what ``build`` works out, at the revision that it was worked out from."""
@@ -1708,13 +1712,22 @@ class Grader:
         size: Literal[17, 33, 65],
         path: str | None,
     ) -> dict[str, Any]:
-        """Bake a grade, or a node of it, into a ``.cube`` at ``path``; say what was baked."""
+        """Bake a grade, or a node of it, into a ``.cube`` at ``path``; say what was baked.
+
+        A name in the project folder is the engine's to check. Any other path, which begins with
+        a drive or a root, is one that the session may write.
+        """
         if given is None:
             raise GradeError("export needs the grade to bake")
         if not path:
             raise GradeError(
-                "export needs path: a .cube name in the project folder, or an absolute path"
+                "export needs path: a .cube name in the project folder, or an absolute path "
+                "outside it"
             )
+        # Not is_absolute: in Python 3.11 it is false of a path that names a volume by its id,
+        # which the engine writes to.
+        if Path(path).anchor:
+            path = str(self._cube_path(path))
         _, project = await self.engine.project()
         target = target_of(given, project, timeline)
         id = None if node is None else node_of(grade_at(project, target), target, node)

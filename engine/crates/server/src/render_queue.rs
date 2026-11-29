@@ -910,7 +910,10 @@ impl Queue {
             now: (self.clock)() + i64::from(offset) * 60,
         };
         let found = self.check(Kind::Timeline, &asked, runner.as_deref())?;
-        let way = Queue::in_the_way(&self.lock().table, &found, request.job.as_deref());
+        // The files of the other jobs may be on a machine that does not answer: the queue is not
+        // held while they are looked for, or the job that renders would wait for it too.
+        let table = self.lock().table.clone();
+        let way = Queue::in_the_way(&table, &found, request.job.as_deref());
         let mut said = json!({
             "name": found.path.file_name().map(|name| name.to_string_lossy().into_owned()),
             "path": found.path.to_string_lossy(),

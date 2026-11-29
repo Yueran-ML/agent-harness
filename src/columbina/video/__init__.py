@@ -14,6 +14,7 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
@@ -912,7 +913,10 @@ class _GradeLut(_Graded):
     size: Literal[17, 33, 65] = Field(default=33, description="export: points on an edge.")
     path: str | None = Field(
         default=None,
-        description="export: where the .cube goes: a name in the project folder, or absolute.",
+        description=(
+            "export: where the .cube goes: a name in the project folder, or an absolute path "
+            "outside it."
+        ),
     )
 
 
@@ -1465,12 +1469,16 @@ async def _queued(
 
     The editor is held while the queue is asked and changed, and let go while a run is
     followed: the run is the engine's, and the timeline may be worked on meanwhile. A run is
-    started only if the session may write every file of its jobs, whoever added them.
+    started only if the session may write every file of its jobs and read what they read,
+    whoever added them. Their settings say which these are, as the engine renders them, and not
+    the ``files`` and ``output`` that they are listed with.
 
     Raises:
-        DeliveryError: ``retry`` or ``remove`` name no job, or ``add`` has none.
+        DeliveryError: ``retry`` or ``remove`` name no job, ``add`` has none, or what a job to
+            start would write or read cannot be told.
     """
 
+    @cache  # Several jobs are often of one timeline, and read the same media.
     def check(file: str, kind: Literal["read", "write"]) -> Path:
         return videos.checked(run, tool, file, kind)
 
@@ -1510,12 +1518,7 @@ async def _queued(
         if args.action == "remove":
             return {"removed": await engine.remove_queued_renders(args.ids)}
         if args.action == "start":
-            queue = await engine.render_queue()
-            for job in queue.jobs:
-                if job.status == "queued" and (not args.ids or job.id in args.ids):
-                    for file in job.files or ((job.output,) if job.output else ()):
-                        check(file, "write")
-            following = await engine.start_render_queue(args.ids or None)
+            following = await deliverer.started(args.ids)
         else:
             following = await engine.follow_render_queue()
     started: dict[str, Any] = {"started": list(following.jobs)} if args.action == "start" else {}
@@ -1649,6 +1652,7 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                                 timeline=args.timeline,
                                 subtitles=args.subtitles,
                                 told=ai_tools.told_of(videos, run, editor.directory),
+                                check=lambda source: videos.checked(run, tool, str(source), "read"),
                             )
                         except EngineError as error:
                             raise ai_tools.failure_of(error) from None
@@ -1816,6 +1820,7 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                         editor.engine,
                         readable,
                         lambda path: videos.checked(run, tool, path, "read"),
+                        lambda path: videos.checked(run, tool, path, "write"),
                     )
                     try:
                         return receipt(await _graded(args, grader))
@@ -2142,9 +2147,12 @@ _RENDER_QUEUE = (
     "timeline, its file named in folder; refused where a file exists (replace) or another "
     "job writes it. start (ids, or every waiting job) and wait follow the run for "
     "wait_seconds at most and report each job (status, output, result or error) with a "
-    "summary; timed_out: the run goes on, so wait again or stop. stop cancels the job that "
-    "renders and leaves the others waiting. retry makes ended jobs wait again; remove takes "
-    "jobs out. While a run goes on video_render is refused as busy; editing is not."
+    "summary; timed_out: the run goes on, so wait again or stop. Where a job may not start "
+    "none does, and it is named: start the others by ids. A job that you did not add is the "
+    "user's, who can start it on the Deliver page: remove it only if they ask. stop cancels "
+    "the job that renders and leaves the others waiting. retry makes ended jobs wait again; "
+    "remove takes jobs out. While a run goes on video_render is refused as busy; editing is "
+    "not."
 )
 
 _EDIT = """Edit the shared timeline with DaVinci-style commands, one atomic batch and undo step.
@@ -2310,12 +2318,13 @@ the media's name again). set_timeline start_timecode:{frame:90000,drop_frame:fal
 timecode of frame 0, counted at the timeline rate rounded (25 fps: 90000 is 01:00:00:00);
 drop_frame only at 29.97/59.94 (01:00:00;00 is frame 107892 at 29.97). A timeline you add
 starts at 01:00:00:00 unless add_timeline says start_timecode. Timeline frames stay 0-based.
-A clip may be cut from a track of another timeline (the base of multicam): its source is
-{kind:"nested",timeline:"t2",track:"v1",in:{ticks:0,scale:25}} (in: a place in that timeline
-from its first frame; the track is of the kind of the clip's track; a timeline never shows
-itself); such a clip is kept and checked, and not yet drawn or played. To switch its angle,
-{op:"set_clip",timeline:"t1",id:"c1",source:{...its source, track:"v2"}} cuts it from another
-track of the same timeline at the same place.
+A clip may be cut from a track of another timeline that is a multicam clip: its source is
+{kind:"nested",timeline:"t2",track:"v1",in:{ticks:0,scale:25600}} (in: a place in that timeline
+from its first frame, in a scale of 1024 times that timeline's rate num, 25600 at 25 fps; the
+track is of the kind of the clip's track; a timeline never shows itself); such a clip is drawn
+and played, its sound only at 100% forward, where both timelines have the same sample rate. To
+switch its angle, {op:"set_clip",timeline:"t1",id:"c1",source:{...its source, track:"v2"}} cuts
+it from another track of the same timeline at the same place.
 Camera raw settings are values by the ids that the plugin of the file gives them:
 {op:"set_media_raw",id:"m1",raw:{exposure:0.5}} for every clip of a media and
 {op:"set_raw_default",source:"blackmagic-raw",raw:{iso:400}} for every file of a plugin (raw:

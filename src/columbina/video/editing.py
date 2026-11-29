@@ -9,7 +9,7 @@ import contextlib
 import json
 import re
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -31,7 +31,15 @@ from columbina.video.project import ProjectError, identity_of, written
 from columbina.video.transcribe import Transcriber, TranscriptionError, transcript_of
 from columbina.video.transcript import Transcript
 
-__all__ = ["Editor", "Subtitles", "chosen_subtitles", "receipt", "safe_name", "sidecars"]
+__all__ = [
+    "Editor",
+    "Subtitles",
+    "chosen_subtitles",
+    "files_read",
+    "receipt",
+    "safe_name",
+    "sidecars",
+]
 
 Subtitles = Literal["visible", "all"] | Sequence[str]
 """The subtitle tracks that an export writes as SRT: ``visible``, the one that the timeline
@@ -107,6 +115,43 @@ def _label(text: str) -> str:
         for one in text[:80]
     ).strip(". ")
     return name or "subtitles"
+
+
+def files_read(
+    project: Mapping[str, Any], clips: Iterable[Mapping[str, Any]], *, pictures: bool = True
+) -> list[str]:
+    """The files of the media that clips show or play, which the engine reads for them.
+
+    Those of their own media and, of a clip that is cut from a track of another timeline
+    (``nested``, a clip of a multicam clip), those of the clips of that track alone: the
+    engine reads none of the other angles for it. With ``pictures``, the file of media comes
+    with the one that Super Scale made of it, where the project names one: an export reads its
+    picture from that, and what only listens never reads it.
+    """
+    timelines: dict[str, Any] = {one["id"]: one for one in project.get("timelines", [])}
+    used: set[str] = set()
+    followed: set[tuple[str, str]] = set()
+    ahead = list(clips)
+    while ahead:
+        source = ahead.pop()["source"]
+        if source.get("kind") == "media":
+            used.add(source["media"])
+        elif source.get("kind") == "nested":
+            inside = (source["timeline"], source["track"])
+            if inside in followed:
+                continue
+            followed.add(inside)
+            for track in timelines.get(inside[0], {}).get("tracks", []):
+                if track["id"] == inside[1]:
+                    ahead.extend(track.get("clips", []))
+    files: list[str] = []
+    for item in project.get("media", []):
+        if item["id"] in used:
+            files.append(str(item["path"]))
+            scaled = cast("Mapping[str, Any]", item.get("ai") or {}).get("scaled")
+            if pictures and scaled is not None:
+                files.append(str(scaled["path"]))
+    return files
 
 
 def _missing(message: str) -> EngineError:

@@ -8,7 +8,10 @@ from typing import Any, cast
 
 from columbina.video import words
 from columbina.video.duck_keys import UnsupportedCurveError, gain_keys
-from columbina.video.editing import _timeline  # pyright: ignore[reportPrivateUsage]
+from columbina.video.editing import (
+    _timeline,  # pyright: ignore[reportPrivateUsage]
+    files_read,
+)
 from columbina.video.edits import Rate
 from columbina.video.engine import Engine, EngineError
 from columbina.video.span import placed, runs_showing
@@ -157,15 +160,9 @@ class Duck:
                     "lane explicitly before replacing Track FX settings.",
                     "automation",
                 )
-        used = {
-            clip["source"]["media"]
-            for track in tracks.values()
-            for clip in track.get("clips", [])
-            if clip["source"].get("kind") == "media"
-        }
-        for item in project["media"]:
-            if item["id"] in used:
-                self.check(item["path"])
+        sounding = (clip for track in tracks.values() for clip in track.get("clips", []))
+        for path in files_read(project, sounding, pictures=False):
+            self.check(path)
         intervals = scores[dialogue][1]
         if mode == "keyframes" and not intervals:
             return {

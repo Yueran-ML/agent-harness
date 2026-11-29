@@ -5,7 +5,8 @@
 Render presets): nothing of their table is kept here. Every file that an export or a job would
 write is asked of the engine (``render.files``, ``render.queue.name``) and handed to ``check``
 before anything is rendered or queued, so that the file rules of the session decide about each
-of them, as they decide about the file of ``video_render``.
+of them, as they decide about the file of ``video_render``. A job that waits is checked again
+before it is started, whoever added it, and by its settings alone (:meth:`Deliverer.startable`).
 """
 
 import asyncio
@@ -14,9 +15,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from columbina.video.editing import Subtitles, chosen_subtitles
+from columbina.tools import ToolFailure
+from columbina.video.editing import (
+    Subtitles,
+    _timeline,  # pyright: ignore[reportPrivateUsage]
+    chosen_subtitles,
+    files_read,
+)
 from columbina.video.engine import (
     Engine,
+    EngineError,
     PresetSettings,
     Progress,
     QueueRun,
@@ -24,6 +32,7 @@ from columbina.video.engine import (
     RenderPreset,
     RenderQueue,
 )
+from columbina.video.photo_tools import PhotoError, photo_files
 
 __all__ = [
     "Asked",
@@ -142,14 +151,26 @@ def _named(presets: Sequence[RenderPreset], wanted: str) -> RenderPreset:
 
 
 def media_of(project: Mapping[str, Any], timeline: Mapping[str, Any]) -> list[str]:
-    """The files of the media that the clips of a timeline are of, which its export reads."""
-    used = {
-        clip["source"]["media"]
-        for track in timeline.get("tracks", [])
-        for clip in track.get("clips", [])
-        if clip["source"].get("kind") == "media"
-    }
-    return [str(item["path"]) for item in project.get("media", []) if item["id"] in used]
+    """The files of the media that a timeline shows and plays, which its export reads."""
+    clips = (clip for track in timeline.get("tracks", []) for clip in track.get("clips", []))
+    return files_read(project, clips)
+
+
+def _watermark(job: RenderJob) -> str | None:
+    """The file of the picture that a job burns in as its watermark, if its settings name one.
+
+    Raises:
+        DeliveryError: They do not name their fields there. The engine reads an array as the
+            fields of an object in their order, so one could name a picture too.
+    """
+    part: object = job.settings
+    for key in ("burn_in", "watermark", "image"):
+        if not isinstance(part, Mapping):
+            raise DeliveryError(f"the burn_in of job {job.id} does not name its fields")
+        part = cast("Mapping[str, Any]", part).get(key)
+        if part is None:
+            return None
+    return str(part)
 
 
 def _file_name(name: str | None, extension: str) -> str:
@@ -214,6 +235,35 @@ def queue_told(queue: RenderQueue, only: Collection[str] | None = None) -> dict[
     if queue.set_aside is not None:
         said["set_aside"] = queue.set_aside
     return said
+
+
+def _to_start(queue: RenderQueue, ids: Sequence[str]) -> list[RenderJob]:
+    """The jobs that a start of ``ids`` is of: every job that waits, where none is named.
+
+    What does not wait is refused here, as the engine refuses it. The engine is only asked once
+    the jobs are checked, and would start one that another client adds or retries meanwhile.
+
+    Raises:
+        EngineError: No job waits (``empty``), or one that is named is not there (``missing``)
+            or does not wait (``not_queued``).
+    """
+    if not ids:
+        waiting = [job for job in queue.jobs if job.status == "queued"]
+        if not waiting:
+            message = "no job of the render queue waits"
+            raise EngineError(message, code=-32001, data={"reason": "empty"})
+        return waiting
+    named: list[RenderJob] = []
+    for id in ids:
+        job = queue.job(id)
+        if job is None:
+            message = f"there is no job {id} in the render queue"
+            raise EngineError(message, code=-32602, data={"reason": "missing"})
+        if job.status != "queued":
+            message = f"job {id} does not wait in the queue"
+            raise EngineError(message, code=-32001, data={"reason": "not_queued"})
+        named.append(job)
+    return named
 
 
 @dataclass(frozen=True)
@@ -346,6 +396,97 @@ class Deliverer:
         if warnings:
             said["warnings"] = warnings
         return said
+
+    async def startable(self, job: RenderJob, project: Mapping[str, Any]) -> None:
+        """Check what a job that waits would write and read if it started now, whoever added it.
+
+        The engine renders a job by its settings, and so it is checked by them, and by the
+        timeline or the photos of ``project`` that they name. The ``files`` and the ``output``
+        that it is listed with are not looked at: an engine that starts takes them from
+        ``renders.json`` as they are written there, whatever the settings say. The names are
+        made anew as a job starts, in the folder that its settings name.
+
+        Raises:
+            DeliveryError: What the job would write or read cannot be told.
+            EngineError: The engine refused its settings, or its timeline is not there.
+            ToolFailure: The session may not write a file of it, or read what it reads.
+        """
+        if job.kind == "photos":
+            folder: object = job.settings.get("folder")
+            photos: object = job.settings.get("photos")
+            if not isinstance(folder, str) or not folder or not isinstance(photos, list):
+                raise DeliveryError(f"job {job.id} does not say which photos it writes, or where")
+            self.check(folder, "write")
+            try:
+                pictures = photo_files(project, cast("list[str]", photos))
+            except PhotoError as error:
+                raise DeliveryError(f"job {job.id}: {error}") from None
+            for picture in pictures:
+                self.check(picture, "read")
+            return
+        written: object = job.settings.get("path")
+        if not isinstance(written, str) or not written:
+            raise DeliveryError(f"job {job.id} does not say which file it writes")
+        # To say what the job would write, the engine looks into the folder of its path, which
+        # may be on another machine, and opens the picture of a watermark: both are asked for
+        # first. Every file of the job is in that folder.
+        self.check(str(Path(written).parent), "write")
+        watermark = _watermark(job)
+        if watermark is not None:
+            self.check(watermark, "read")
+        found = await self.engine.render_job_name(
+            job.settings, preset=job.preset, utc_offset=job.utc_offset, job=job.id
+        )
+        files: object = found.get("files")
+        if not isinstance(files, list) or not files:
+            raise DeliveryError(f"the engine does not say what job {job.id} would write")
+        for file in (Path(str(one)) for one in cast("list[object]", files)):
+            self.check(str(file), "write")
+            if file.suffix.lower() == ".mp4":
+                # The hardware fallback can publish a MOV in the place of the MP4.
+                self.check(str(file.with_suffix(".mov")), "write")
+        timeline = _timeline(project, str(job.settings.get("timeline")))
+        for media in media_of(project, timeline):
+            self.check(media, "read")
+
+    async def started(self, ids: Sequence[str]) -> QueueRun:
+        """Start a run of the jobs ``ids`` of the queue, or of every job that waits.
+
+        Each is checked first (:meth:`startable`): where one may not be started none is, and the
+        refusal says which. They are started by their ids, and so no job that was not checked.
+        Where none is named, those that no longer wait by then are left out: the run that goes
+        on came to them, or another client took them away.
+
+        Raises:
+            DeliveryError: What a job would write or read cannot be told.
+            EngineError: What is named does not wait, or nothing does; or the engine refused the
+                settings of a job, or its timeline is not there.
+            ToolFailure: The session may not write a file of a job, or read what it reads.
+        """
+        starting = _to_start(await self.engine.render_queue(), ids)
+        _, project = await self.engine.project()
+        for job in starting:
+            # A refusal names the file or the setting that is wrong, and not the job.
+            try:
+                await self.startable(job, project)
+            except EngineError as error:
+                message = f"job {job.id}: {error}"
+                raise EngineError(message, code=error.code, data=error.data) from None
+            except ToolFailure as error:
+                raise ToolFailure(f"job {job.id}: {error}", code=error.code) from None
+        checked = [job.id for job in starting]
+        while True:
+            try:
+                return await self.engine.start_render_queue(checked)
+            except EngineError as error:
+                if ids or (error.data or {}).get("reason") not in ("missing", "not_queued"):
+                    raise
+                refused = error
+            waiting = {job.id for job in _to_start(await self.engine.render_queue(), ())}
+            left = [id for id in checked if id in waiting]
+            if not left or left == checked:
+                raise refused
+            checked = left
 
     async def waited(
         self,

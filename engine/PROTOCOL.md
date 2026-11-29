@@ -895,7 +895,8 @@ after it as a record at the end of `project.journal` beside it (the `done` and `
 ends, once the journal holds more than 64 MiB or 50 000 records, and once nothing has changed
 for 5 minutes; the journal then begins again. Opening a project reads `project.json` and does
 the whole records of the journal to it: a record at the end that was not written whole is
-dropped, and a journal of another `project.json` is not read. So a program that reads
+dropped, and a journal of another `project.json` is not read (with `\r\n` for each `\n`, as
+git for Windows checks it out by default, it is no other). So a program that reads
 `project.json` alone, without the engine, may read a project that is older than the one that
 the engine opens; a copy of a project is both files.
 Within schema 6 a timeline may have `start_timecode` and `markers`, a clip `name` and `markers`,

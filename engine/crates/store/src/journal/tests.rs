@@ -300,6 +300,73 @@ fn a_journal_of_another_snapshot_or_of_another_schema_is_not_read() {
     assert_eq!(fs::read(store.journal_path()).unwrap(), foreign);
 }
 
+/// The SHA-256 of `bytes`, of all of them.
+fn sha256(bytes: &[u8]) -> Digest {
+    let mut sum = [0; 32];
+    sum.copy_from_slice(&<Sha256 as sha2::Digest>::digest(bytes));
+    sum
+}
+
+#[test]
+fn the_digest_leaves_out_the_carriage_return_before_each_newline_and_no_other() {
+    // A file as the engine writes it, and as git for Windows checks it out.
+    let file = pretty(&Project::sample());
+    let checked_out = String::from_utf8(file.clone())
+        .unwrap()
+        .replace('\n', "\r\n");
+    assert_eq!(digest(&file), sha256(&file));
+    assert_eq!(digest(checked_out.as_bytes()), digest(&file));
+    // However many there are.
+    let many = "a\r\n".repeat(100_000);
+    let plain = "a\n".repeat(100_000);
+    assert_eq!(digest(many.as_bytes()), sha256(plain.as_bytes()));
+    // What a file holds, and what its digest is the SHA-256 of.
+    for (held, taken) in [
+        ("", ""),
+        ("a\nb", "a\nb"),
+        ("a\r\nb", "a\nb"),
+        ("\r\n\r\n", "\n\n"),
+        // One with no newline after it counts: alone, at the end, after a newline, and before
+        // one that has a newline after it.
+        ("a\rb", "a\rb"),
+        ("\r", "\r"),
+        ("a\r\nb\r", "a\nb\r"),
+        ("a\n\rb", "a\n\rb"),
+        ("a\r\r\nb", "a\r\nb"),
+    ] {
+        assert_eq!(
+            digest(held.as_bytes()),
+            sha256(taken.as_bytes()),
+            "{held:?}"
+        );
+    }
+}
+
+#[test]
+fn a_journal_is_read_beside_its_snapshot_whose_line_ends_git_changed() {
+    let (dir, store) = saved();
+    let file = fs::read_to_string(store.project_path()).unwrap();
+    let mut history = History::new(Project::sample());
+    let revisions = edit(&mut history);
+    journal_of(&store).append(&payloads(&revisions)).unwrap();
+
+    // Checked out with `\r\n`: no record is lost, and more are added after them.
+    fs::write(store.project_path(), file.replace('\n', "\r\n")).unwrap();
+    let (opened, project) = Store::open(dir.path()).unwrap();
+    assert_eq!(&project, history.project());
+    assert_eq!(opened.base(), store.base());
+    let next = history.apply(vec![insert("V1", 700, 10)], "agent").unwrap();
+    let mut journal = journal_of(&opened);
+    assert_eq!(journal.records(), wide(STEPS));
+    journal.append(&payloads(&[next])).unwrap();
+
+    // And with `\n` again: nor is the one that was added beside `\r\n`.
+    fs::write(store.project_path(), file).unwrap();
+    let (opened, project) = Store::open(dir.path()).unwrap();
+    assert_eq!(&project, history.project());
+    assert_eq!(journal_of(&opened).records(), wide(STEPS) + 1);
+}
+
 #[test]
 fn the_engine_may_end_at_any_step_of_a_save_and_the_project_that_was_kept_last_is_opened() {
     let (dir, store) = saved();

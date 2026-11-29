@@ -16,7 +16,8 @@
 //! ```text
 //! head     8  "COLJRNL1"
 //!          4  the schema of the operations in the records (that of the project)
-//!         32  the SHA-256 of the snapshot that the records were done to, as its file holds it
+//!         32  the digest of the snapshot that the records were done to: the SHA-256 of its
+//!             file, with the carriage return before each newline left out ([`digest`])
 //!          8  the first 8 bytes of the SHA-256 of the 44 bytes before
 //! record   4  the length of what it holds, in bytes
 //!          8  its number: 1 for the first record of the file, and one more for each after
@@ -81,7 +82,8 @@ pub const JOURNAL_TMP: &str = "project.journal.tmp";
 /// could not be done to the project again, before it is cut off there as the project is opened.
 pub const JOURNAL_REFUSED: &str = "project.journal.refused";
 
-/// The SHA-256 of the file of a project: what tells a snapshot from every other.
+/// The digest of the file of a project ([`digest`]): what tells a snapshot from every other,
+/// whichever line ends its file has.
 pub type Digest = [u8; 32];
 
 /// What a journal begins with.
@@ -93,11 +95,32 @@ const HEAD: usize = 52;
 /// The bytes of a record before what it holds.
 const FRAME: usize = 20;
 
-/// The digest of the file of a project, given all that the file holds.
+/// The digest of the file of a project, given all that the file holds: its SHA-256, with the
+/// carriage return before each newline left out, and no other.
+///
+/// Git for Windows, as it is set up by default, checks a text file out with `\r\n` for each
+/// `\n` of it, and leaves a binary one, such as the journal, as it is. No newline is in a
+/// string of JSON but as an escape, so the file is the same snapshot either way, and its
+/// journal is read beside both. The engine writes no carriage return: the digest of a file that
+/// it wrote is the SHA-256 of all of it.
 #[must_use]
 pub fn digest(bytes: &[u8]) -> Digest {
+    let mut hasher = Sha256::new();
+    // Where the bytes begin that the hasher was not given yet.
+    let mut from = 0;
+    // A file that the engine wrote has none to leave out, which a quick pass tells. In any
+    // other, one pass finds them all, however many there are.
+    if bytes.contains(&b'\r') {
+        for (at, pair) in bytes.windows(2).enumerate() {
+            if pair == b"\r\n" {
+                hasher.update(&bytes[from..at]);
+                from = at + 1;
+            }
+        }
+    }
+    hasher.update(&bytes[from..]);
     let mut digest = [0; 32];
-    digest.copy_from_slice(Sha256::digest(bytes).as_slice());
+    digest.copy_from_slice(hasher.finalize().as_slice());
     digest
 }
 

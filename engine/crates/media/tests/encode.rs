@@ -1295,8 +1295,23 @@ fn media_foundation_writes_h264_and_hevc_of_8_bits_where_windows_has_it() {
         }
     }
     eprintln!("Media Foundation wrote {wrote:?}");
+    if cfg!(windows) && !has_media_foundation() {
+        eprintln!("skipped: this Windows has no Media Foundation, and so no H.264 of its own");
+        return;
+    }
     // Windows has its H.264 of its own.
     assert!(wrote.contains(&Codec::H264) || !cfg!(windows));
+}
+
+/// Whether Windows has Media Foundation itself: the library that libav loads it from, which the
+/// editions without media (an N edition without the Media Feature Pack, a server without the
+/// feature) do not have.
+fn has_media_foundation() -> bool {
+    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    Path::new(&windows)
+        .join("System32")
+        .join("mfplat.dll")
+        .is_file()
 }
 
 #[test]

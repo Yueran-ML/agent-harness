@@ -202,6 +202,30 @@ describe('the media pool', () => {
     expect(said('m3')).toBe('Proxy queued');
   });
 
+  it('asks, from the menu of the media chosen, for the proxies of those with moving pictures and no proxy', async () => {
+    const proxy = { path: 'C:\\film\\.columbina\\studio\\cache\\proxies\\m2-000000000000.mov', width: 1920, height: 1080, codec: 'hevc', digest_of_source: '0'.repeat(64) };
+    const engine = engineWith(projectOf(
+      mediaOf('m1'), { ...mediaOf('m2'), proxy }, mediaOf('m3', { video: null }), mediaOf('m4', { video: { still: true } }), mediaOf('m5'),
+    ));
+    await studio(engine);
+    // The proxy of one waits; that of the other does too, and the page was told nothing of it.
+    engine.notify('media.proxy', { media: 'm1', state: 'queued' });
+    fireEvent.click(item('m1'));
+    fireEvent.click(item('m5'), { shiftKey: true });
+    fireEvent.contextMenu(item('m3'), { clientX: 40, clientY: 40 });
+    expect(one('menu-make-proxy').getAttribute('aria-label')).toBe('Generate Proxy Media');
+    fireEvent.click(one('menu-make-proxy'));
+    await settle();
+    // The menu lists the LUTs too, as it opens.
+    expect(engine.asked().filter(([method]) => method === 'media.make_proxy'))
+      .toEqual([['media.make_proxy', { media: 'm1' }], ['media.make_proxy', { media: 'm5' }]]);
+    // The others have one, or no moving pictures: there is none to ask for.
+    fireEvent.click(item('m2'));
+    fireEvent.click(item('m4'), { shiftKey: true });
+    fireEvent.contextMenu(item('m3'), { clientX: 40, clientY: 40 });
+    expect((one('menu-make-proxy') as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('imports media through the dialog of the system, and says why it could not', async () => {
     const engine = engineWith(projectOf());
     await studio(engine);

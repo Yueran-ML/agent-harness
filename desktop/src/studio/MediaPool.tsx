@@ -238,6 +238,8 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
     return [...audio.filter(item => item.id !== details?.id), ...audio.filter(item => item.id === details?.id)];
   };
   const attributeTargets = (items: readonly Media[]) => items.filter(item => item.facts.audio || item.facts.video && !item.facts.video.still);
+  // Those with moving pictures and no proxy, whatever was told of one: that it is queued may have been told before the page was there.
+  const withoutProxy = (items: readonly Media[]) => items.filter(item => item.facts.video && !item.facts.video.still && !item.proxy);
   const openAudio = (items: readonly Media[]) => setAudioOpened({ session, ids: attributeTargets(items).map(item => item.id) });
   const openedMedia = useMemo(() => {
     if (audioOpened === null || media === null) return [];
@@ -267,6 +269,8 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
       { library: listedLuts.library, favorites: favoriteLuts, words: words.label.studio.colorPage.lutPanel }),
       { id: 'clip-attributes', label: t('Clip Attributes'), disabled: !attributeTargets(menuOf.of).length, run: () => openAudio(menuOf.of) },
       { id: 'refresh-media', label: labels.refresh, run: () => void refresh(menuOf.of) },
+      { id: 'make-proxy', label: labels.makeProxy, disabled: !withoutProxy(menuOf.of).length,
+        run: () => withoutProxy(menuOf.of).forEach(each => onMakeAgain(each.id)) },
       { id: 'make-multicam', label: mt('Create New Multicam Clip Using Selected Clips'), run: () => setMaking({ session, of: menuOf.of }) },
       { id: 'auto-sync-audio', label: mt('Auto Sync Audio'), disabled: menuOf.of.length < 2, run: () => setSyncing({ session, of: menuOf.of }) }, ...aiMenu,
       ...timelinesMenu],

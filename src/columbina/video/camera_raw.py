@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from typing import Any, Literal
 
 from columbina.video import grading
-from columbina.video.engine import Engine
+from columbina.video.engine import Engine, EngineError
 
 __all__ = ["Action", "Level", "RawError", "Value", "run"]
 
@@ -132,13 +132,19 @@ async def _media_of(
     """The media whose settings ``raw`` changes: the one named, or else that of the clip.
 
     Raises:
-        RawError: ``raw`` sets a setting, and the media is not camera raw: from such media
-            settings are only taken away.
+        RawError: ``raw`` sets a setting, and there is no such media, or it is not camera raw:
+            from media that is not, settings are only taken away.
     """
     sets = any(value is not None for value in raw.values())
     if media is not None and not sets:
         return media
-    said = await engine.raw_get(clip=clip if media is None else None, media=media)
+    try:
+        said = await engine.raw_get(clip=clip if media is None else None, media=media)
+    except EngineError as error:
+        # Asked of media, raw.get refuses its params only where there is none of that id.
+        if media is None or error.code != -32602:
+            raise
+        raise RawError(f"there is no media {media}; video_info lists the media") from None
     if sets and not said["raw"]:
         raise _not_raw(said)
     return str(said["media"])

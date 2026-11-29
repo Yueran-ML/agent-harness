@@ -224,6 +224,8 @@ async def test_what_does_not_go_together_is_refused_before_anything_is_sent(
         ({"action": "set", "level": "clip", "media": "m1", "raw": {"iso": 1}}, "takes a clip"),
         ({"action": "set", "level": "project", "raw": {"iso": 1}}, "takes source"),
         ({"action": "set", "clip": "c9", "raw": {"iso": 1}}, "there is no clip c9"),
+        ({"action": "set", "media": "m9", "raw": {"iso": 1}}, "no media m9; video_info lists"),
+        ({"action": "set", "media": "m9", "raw": {"iso": None}}, "no media m9; video_info lists"),
     ]
     for asked, why in cases:
         refused = await desk.call("video_camera_raw", **asked)

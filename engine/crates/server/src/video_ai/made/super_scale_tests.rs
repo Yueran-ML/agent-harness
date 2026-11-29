@@ -670,7 +670,7 @@ fn a_file_that_cannot_fit_is_refused_before_anything_is_written_and_one_that_may
     // A `.part` that may not be deleted, not being in `generated/`, is left where the file is
     // refused, and its room is free where the file is begun, as it is written over.
     let beside = dir.path().join(path.file_name().unwrap());
-    std::fs::write(part_of(&beside), [0; 1000]).unwrap();
+    std::fs::write(part_of(&beside), [0_u8; 1000]).unwrap();
     let why = |free: u64| why_not(&parts, &project, &beside, &[free], true);
     assert_eq!(why(FREE_BYTES + least - 1001), Some("disk_space"));
     assert!(part_of(&beside).is_file());

@@ -452,7 +452,7 @@ fn a_frame_that_is_cancelled_ends_at_once_and_its_plugin_goes_on() {
 
 #[test]
 fn a_plugin_that_crashes_fails_its_frames_and_is_started_again_after_its_wait() {
-    // A wait that a busy machine does not outlast before the frame that is to fail within it.
+    // Long, so that the frame that is to fail within it does so on a busy machine too.
     let wait = Duration::from_secs(2);
     let fake = fake_with(&["--crash-at", "5", "--once", "once"], |launch| {
         launch.backoff.first = wait;

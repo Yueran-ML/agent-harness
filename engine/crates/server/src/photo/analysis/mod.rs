@@ -596,8 +596,12 @@ pub fn wanted(project: &Arc<Project>, done: &[Op]) -> Vec<(String, String)> {
 /// told to nobody) with the key that it is for: one per photo and key at a time, since the queue
 /// gives the one that waits or runs already of the same photo, kind and fields
 /// (`Jobs::ask_internal`). It never blocks and never locks `State`: it only queues jobs, whose
-/// queue has a lock of its own.
+/// queue has a lock of its own. Nothing is asked where the pixel store takes no writes: an
+/// analysis that cannot be stored would be made again at every revision.
 pub fn after(hooks: &Hooks, project: &Arc<Project>, done: &[Op]) {
+    if hooks.pixels.takes_writes().is_err() {
+        return;
+    }
     for (photo, key) in wanted(project, done) {
         hooks
             .jobs

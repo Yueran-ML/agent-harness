@@ -557,7 +557,7 @@ impl Store {
     ///
     /// # Errors
     /// [`PixelsError::Io`], saying why it refuses.
-    fn takes_writes(&self) -> Result<(), PixelsError> {
+    pub fn takes_writes(&self) -> Result<(), PixelsError> {
         if let Some(why) = &self.refused {
             return Err(PixelsError::Io(io::Error::other(why.clone())));
         }

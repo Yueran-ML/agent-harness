@@ -4144,7 +4144,8 @@ facts of its media say where the still cannot be read; where its media is not in
 yet, only the format and the cell are checked. A `pixels` that is a link, a junction or a file is
 neither read nor written, and the engine logs it: what the project names there is missing, and
 whatever would write there (`photo.empty`, a selection, a stroke, a job, a transcript) fails,
-saying why in its `message`, so that the project never names what is not kept. The
+saying why in its `message`, so that the project never names what is not kept; and the engine
+asks for no analysis of its own. The
 analysis of a picture is kept by the **key** of the picture: the SHA-256, in hexadecimal, of the
 compact JSON `{"media", "raw", "lens", "upright", "shown", "models"}` of the version, in that
 order: the digest of the identity of the media that it starts from, its camera raw settings and

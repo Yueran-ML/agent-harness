@@ -1100,10 +1100,10 @@ impl Inner {
     /// deleting the chunk files of the series not being written does it, the least recently read
     /// first; whether there is that room now.
     ///
-    /// `to_write`: the room is for a chunk to be written. None is then deleted where deleting
-    /// them all would not make that room, or where the volume does not say what is free. Without
-    /// it, they are deleted even where that is not enough, and where the volume does not say what
-    /// is free, only `within` is kept to.
+    /// `to_write`: the room is for a chunk to be written. No chunk file is then deleted where
+    /// deleting all of those would not make that room, or where the volume does not say what is
+    /// free. Without it, they are deleted even where that is not enough, and where the volume
+    /// does not say what is free, only `within` is kept to.
     fn trim(&self, within: u64, more: u64, to_write: bool) -> bool {
         let Some(root) = self.root(false) else {
             return true;

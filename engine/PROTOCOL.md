@@ -4813,9 +4813,9 @@ it changed nothing); `cancelled`, with the reason `cancelled`; or `failed`, with
 changed so that what it read is not as it was (nothing is applied), `refused` where the project
 refuses what it would apply (the refusal in `result`), `not_yet` for a kind that is not built yet,
 `failed` where it broke down, and the reasons of its kind (`no_media`, `no_speech`,
-`no_transcript`, `no_beats`, `language`; below). A kind that did its work in another way than
-asked says so in `reason` of an ending `done`: `vda_cpu`, the Better depth made by the model of
-Faster on the processor (see Depth Map and Relight).
+`no_transcript`, `no_beats`, `language`, `disk_space`; below). A kind that did its work in
+another way than asked says so in `reason` of an ending `done`: `vda_cpu`, the Better depth made
+by the model of Faster on the processor (see Depth Map and Relight).
 
 **Kinds.** `target`, of a kind that works on a node, is `{"grade": target, "node": id}` for a
 corrector of a clip's grade (a grade target as Grades names one), or
@@ -4978,8 +4978,8 @@ words of a subtitle (see Operations).
   `scaled` is the engine's own record of the file that the job `super_scale` made, which it sets
   as a change of its own (no step), as it sets a proxy; given by a client, or with media that
   `add_media` adds, it is refused unless its `path` is a file of `<project>/generated/` named as
-  that job names its files, `<media id>-ss<factor>-<12 hex>.mov` (`out_of_range` `scaled`). Every
-  other field is a step.
+  that job names its files, `<media id>-ss<factor>-<12 hex>.mov`, and ends in that name, not in
+  that of a link to the file (`out_of_range` `scaled`). Every other field is a step.
 - `set_clip_ai`: `motion` only of a clip of a track of picture (`out_of_range` `motion`); `sound`
   of any clip.
 - `set_project_ai` sets each list whole: a person whom media names stays among the people, named
@@ -5794,15 +5794,41 @@ its width and half its height; else none. A still, a title and media of sound al
 media of camera raw is refused it (`out_of_range` `super_scale`). The job `super_scale` (`{media}`)
 upscales every picture of the original by Real-ESRGAN (general, its noise reduction at `noise`),
 mixed with a Lanczos upscale by Sharpness, into a ProRes 422 HQ file of `<project>/generated/`,
-named `<media id>-ss<factor>-<12 hex>.mov` (no sound), and records it as the engine's own change,
-`set_media_ai {scaled}` (no step); the file of an older one is deleted once the new one is
-recorded, and only where it is a file of `<project>/generated/` named so. The engine asks it itself
-for each media whose Super Scale in force has no current file. While the file is current (made of
-the media's identity by the settings in force) it is read in place of the original, the same frames
-at the media's rate, and the clip is laid out as its media is; while it is not, the original is
-read and scaled as any picture is, provisional. An export asks for each file that its range needs
-before its first frame and waits for it, telling `render.progress` with `"stage": "super_scale"`;
-a job that fails fails the export.
+named `<media id>-ss<factor>-<12 hex>.mov` (no sound; the same name with `.part` after it until it
+is whole), and records it as the engine's own change, `set_media_ai {scaled}` (no step). The
+engine asks it itself for each media whose Super Scale in force has no current file. While the
+file is current (made of the media's identity by the settings in force) it is read in place of the
+original, the same frames at the media's rate, and the clip is laid out as its media is; while it
+is not, the original is read and scaled as any picture is, provisional. An export asks for each
+file that its range needs before its first frame and waits for it, telling `render.progress` with
+`"stage": "super_scale"`; a job that fails fails the export.
+
+The job keeps 20 GiB free on the volume of `generated/`. Before it writes anything, and every 64
+frames as it writes, it looks at what is free, and fails with the reason `disk_space`, its `.part`
+deleted, where less than that would be left beside the least that the frames still to be written
+take: a byte for every 128 pixels, as ProRes takes at least. Pictures of much detail take more than
+50 times as much, but what a file takes is known only as it is made, and one that would fit is
+never refused. What the `.part` of a job that failed so held, with the least that the frames left
+take, is the least that the whole file takes: until the engine ends, that file (of the same media
+and settings) is begun again only where there is room for as much. Where the volume does not say
+what is free, the job goes on.
+
+Besides the `.part` that a job wrote itself, the engine deletes a file of Super Scale only where it
+is a file, not a link, directly in the project's own `generated/` (no link or junction either), is
+named as above, and no media of the project names it: the `scaled` and the `path` of none ends in
+its name, whatever the case of the letters. So goes the file of an older `scaled` once the new one
+is recorded, and that of a job that ended `stale` or `refused`, or `cancelled` once it had put the
+file in place (cancelled before, it leaves a file that is there as it is); one that an undo or a
+redo may name again is left. As a project is opened, once its journal is done to it and before a
+video job can start, every such file that is left goes, and every `.part` of one (logged
+`scaled_deleted`): the history is not kept from one engine to the next, so that no undo or redo can
+name them again. But a whole file stays where `project.json` or `project.journal`, as it is on the
+disk, says its name, whatever the case of the letters, or is there and cannot be read: a `scaled`
+that was taken away as the project was opened, as where it is opened by another path than when the
+file was recorded, is in them until the project is written whole, and names its file again once its
+`path` leads there. Once the project was written whole without it, the file goes the next time that
+the project is opened. A project of no media, as one whose `project.json` is missing is opened,
+tells nothing of its files, and none goes.
 
 **UltraNR** (Motion Effects, Spatial NR, pp. 3446–3451): a corrector's `motion`, honoured on the
 node of a clip's grade that the grade's source goes into first (the corrector whose RGB input 0 is

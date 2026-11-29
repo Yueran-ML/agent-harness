@@ -62,9 +62,10 @@ const GARBAGE_AGAIN: Duration = Duration::from_secs(5);
 const SIZES_KEPT: usize = 1024;
 
 /// The pixel store of the project in `project`: in its folder (`pixels/`, made at its first
-/// write); in memory where there is no such folder (as in the tests), or where its `pixels`
-/// cannot be used (a link that leads out of the project), which is logged. What the store tells
-/// goes to the log of the engine, which never waits for stderr.
+/// write); in memory where `project` is no folder (as in the tests). A `pixels` that cannot be
+/// used (a link, a junction or a file) is logged, and neither read nor written: every write then
+/// fails with the reason ([`Store::refusing`]), so that nothing is named as if it were kept. What
+/// the store tells goes to the log of the engine, which never waits for stderr.
 #[must_use]
 pub fn open(project: &Path) -> Store {
     if !project.is_dir() {
@@ -80,7 +81,7 @@ pub fn open(project: &Path) -> Store {
                     "message": error.to_string(),
                 }),
             );
-            Store::in_memory().with_log(log)
+            Store::refusing(&error).with_log(log)
         }
     }
 }
@@ -708,7 +709,7 @@ mod tests {
     use columbina_model::lens::{Lens, Transform};
     use columbina_model::raw::{CameraRaw, RawValue};
     use columbina_model::{Composite, Look, Op, Project};
-    use columbina_pixels::{Digest, Format, Kind, Store, TileSet};
+    use columbina_pixels::{Digest, Format, Kind, PixelsError, Store, Tile, TileSet};
     use serde_json::{json, Value};
 
     use super::{
@@ -815,6 +816,85 @@ mod tests {
         look_of(&mut developed).raw = Some(CameraRaw(raw));
         assert_ne!(key(&developed), plain);
         assert_eq!(analysis_key(&project, "p9"), None);
+    }
+
+    /// That the store of the project in `project`, whose `pixels` cannot be used, takes no write,
+    /// each failing with what the store could not be opened for, and that an operation that names
+    /// what was not written is refused.
+    #[track_caller]
+    fn takes_no_write(project: &Path) {
+        let why = Store::open(project).unwrap_err().to_string();
+        let store = open(project);
+        assert_eq!(store.root(), None);
+        let tile = Tile::filled(Format::R8, 7);
+        let set = TileSet::new(Format::R8, 64, 48, 1);
+        let of_a_tile = |digest: Digest| set.with([(0, 0, Some(digest))]);
+        let staged = store.stage_set(of_a_tile(store.stage_tile(tile.clone())));
+        let writes = [
+            store.put_tile(&tile),
+            store.put_set(&set),
+            store.put_set(&of_a_tile(tile.digest())),
+            store.put_analysis(b"{}"),
+            store.persist_set(&staged),
+        ];
+        for written in writes {
+            let error = written.unwrap_err();
+            assert!(matches!(error, PixelsError::Io(_)), "{error:?}");
+            assert_eq!(error.to_string(), why);
+        }
+        let analysis = Digest::of(b"{}");
+        let indexed = store.analysis_index().put("key", &analysis);
+        assert_eq!(indexed.unwrap_err().to_string(), why);
+        assert_eq!(store.analysis_index().get("key"), None);
+        // Nothing of it is there; only what is staged, which no operation may name.
+        assert!(!store.has(Kind::Tile, &tile.digest()));
+        assert!(!store.has(Kind::Set, &set.digest()));
+        assert!(!store.has(Kind::Analysis, &analysis));
+        assert!(store.has(Kind::Set, &staged));
+        for named in [set.digest(), staged] {
+            let op = selection_of(&Hash(named.hex()));
+            let refused = checked(&store, &photographed(), &[op]).unwrap_err();
+            assert_eq!(reason(&refused), "missing_pixels");
+        }
+    }
+
+    #[test]
+    fn a_pixels_that_is_a_file_is_left_as_it_is_and_every_write_fails_with_the_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        // What git checks a link out as where it makes no links.
+        let file = dir.path().join("pixels");
+        std::fs::write(&file, "../elsewhere").unwrap();
+        takes_no_write(dir.path());
+        assert_eq!(std::fs::read(&file).unwrap(), b"../elsewhere");
+    }
+
+    #[test]
+    fn a_pixels_that_is_a_link_is_neither_read_nor_written_and_every_write_fails_with_the_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let there = Store::open(outside.path())
+            .unwrap()
+            .put_set(&TileSet::new(Format::R8, 3, 2, 1))
+            .unwrap();
+        let elsewhere = outside.path().join("pixels");
+        let link = dir.path().join("pixels");
+        #[cfg(windows)]
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&elsewhere)
+            .output()
+            .is_ok_and(|output| output.status.success());
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&elsewhere, &link).is_ok();
+        assert!(made, "the link is made");
+        takes_no_write(dir.path());
+        assert!(!open(dir.path()).has(Kind::Set, &there));
+        // Beyond the link there is what there was, and nothing more.
+        let beyond = Store::open(outside.path()).unwrap();
+        assert!(beyond.has(Kind::Set, &there));
+        assert!(!elsewhere.join("tiles").exists());
+        assert!(!elsewhere.join("analyses").exists());
     }
 
     #[test]

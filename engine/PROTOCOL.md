@@ -5785,7 +5785,8 @@ is recorded, and that of a job that ended `stale` or `refused`, or `cancelled` o
 whole; one that an undo or a redo may name again is left. As a project is opened, once its journal
 is done to it and before a video job can start, every such file that is left goes, and every
 `.part` of one (logged `scaled_deleted`): the history is not kept from one engine to the next, so
-that nothing can name them again.
+that nothing can name them again. A project of no media, as one whose `project.json` is missing is
+opened, tells nothing of its files, and none goes.
 
 **UltraNR** (Motion Effects, Spatial NR, pp. 3446–3451): a corrector's `motion`, honoured on the
 node of a clip's grade that the grade's source goes into first (the corrector whose RGB input 0 is

@@ -403,8 +403,12 @@ fn left_over(folder: &Path, project: &Project, path: &Path) -> bool {
 /// and the files that nothing names any more. Called as the project is opened, with `project`
 /// as it was opened and its journal replayed, and before any video job can start. Nothing can
 /// name one of them again: the history of a project is not kept from one engine to the next, and
-/// no other engine has the project open, as this one holds its lock.
+/// no other engine has the project open, as this one holds its lock. A project of no media tells
+/// nothing of them, and none is deleted: so is one opened whose file is missing.
 pub(crate) fn sweep(folder: &Path, project: &Project) {
+    if project.media.is_empty() {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(folder.join(FOLDER)) else {
         return;
     };
@@ -793,15 +797,16 @@ fn least_bytes(frames: i64, width: u32, height: u32) -> u64 {
 }
 
 /// That the volume of `folder`, as `volume` tells, has [`FREE_BYTES`] free beside the `more`
-/// bytes that are still to be written into it at least. Where it does not say what is free, it
-/// is taken to have them.
+/// bytes that are still to be written into it at least, the `over` bytes of what is written over
+/// first free too. Where it does not say what is free, it is taken to have them.
 ///
 /// # Errors
 /// It has not ([`NO_ROOM`]).
-fn room_for(volume: &dyn Volume, folder: &Path, more: u64) -> Result<(), JobFailure> {
+fn room_for(volume: &dyn Volume, folder: &Path, over: u64, more: u64) -> Result<(), JobFailure> {
     let Ok(free) = volume.free_bytes(folder) else {
         return Ok(());
     };
+    let free = free.saturating_add(over);
     if free >= FREE_BYTES.saturating_add(more) {
         return Ok(());
     }
@@ -976,14 +981,16 @@ fn make_file(
         )));
     }
     let part = part_of(path);
-    // What a job that did not end left of it goes first, and the room that it took is free.
+    // What a job that did not end left of it goes first. Where it may not be deleted, or cannot
+    // be, it is written over: either way, its room is free for the file.
     if left_over(&context.parts.project, project, &part) {
         let _ = std::fs::remove_file(&part);
     }
+    let over = std::fs::metadata(&part).map_or(0, |meta| meta.len());
     let folder = path.parent().unwrap_or(path);
     let file = (path.to_path_buf(), media.identity.digest.clone());
     let left = least_bytes(count, width, height);
-    room_for(volume, folder, left.max(least_found(&file)))?;
+    room_for(volume, folder, over, left.max(least_found(&file)))?;
     let settings = VideoSettings {
         codec: Codec::ProRes,
         width,
@@ -1069,7 +1076,7 @@ fn make_frames(
         if number % ROOM_EVERY == 0 {
             let (width, height) = (making.frame.width, making.frame.height);
             making.left = least_bytes(making.count - number, width, height);
-            room_for(making.volume, making.folder, making.left)?;
+            room_for(making.volume, making.folder, 0, making.left)?;
         }
         let began = Instant::now();
         match making.frames.native(number) {

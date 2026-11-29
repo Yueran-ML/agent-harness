@@ -534,18 +534,23 @@ impl Volume for Says {
 
 #[test]
 fn there_is_room_where_20_gib_are_free_beside_the_least_to_write_or_the_volume_does_not_say() {
-    let why = |free: &[u64], more: u64| {
-        room_for(&Says(Mutex::new(free.to_vec())), Path::new(FOLDER), more)
+    let why = |free: &[u64], over: u64, more: u64| {
+        let volume = Says(Mutex::new(free.to_vec()));
+        room_for(&volume, Path::new(FOLDER), over, more)
             .err()
             .map(|failure| failure.reason)
     };
     assert_eq!(FREE_BYTES, 20 << 30);
-    assert_eq!(why(&[FREE_BYTES], 0), None);
-    assert_eq!(why(&[FREE_BYTES - 1], 0), Some("disk_space"));
-    assert_eq!(why(&[FREE_BYTES + 1000], 1000), None);
-    assert_eq!(why(&[FREE_BYTES + 999], 1000), Some("disk_space"));
-    assert_eq!(why(&[u64::MAX - 1], u64::MAX), Some("disk_space"));
-    assert_eq!(why(&[], u64::MAX), None);
+    assert_eq!(why(&[FREE_BYTES], 0, 0), None);
+    assert_eq!(why(&[FREE_BYTES - 1], 0, 0), Some("disk_space"));
+    assert_eq!(why(&[FREE_BYTES + 1000], 0, 1000), None);
+    assert_eq!(why(&[FREE_BYTES + 999], 0, 1000), Some("disk_space"));
+    assert_eq!(why(&[u64::MAX - 1], 0, u64::MAX), Some("disk_space"));
+    assert_eq!(why(&[], 0, u64::MAX), None);
+    // What is written over first is free too.
+    assert_eq!(why(&[FREE_BYTES - 1000], 2000, 1000), None);
+    assert_eq!(why(&[FREE_BYTES - 1001], 2000, 1000), Some("disk_space"));
+    assert_eq!(why(&[u64::MAX], u64::MAX, u64::MAX), None);
     // A byte for 128 pixels of each frame, however many they are.
     assert_eq!(least_bytes(25, 1280, 720), 180_000);
     assert_eq!(least_bytes(0, 1280, 720), 0);
@@ -662,6 +667,14 @@ fn a_file_that_cannot_fit_is_refused_before_anything_is_written_and_one_that_may
         assert_eq!(why(free), Some("yielded"), "{free:?}");
         assert_eq!(names_in(&generated), [] as [String; 0]);
     }
+    // A `.part` that may not be deleted, not being in `generated/`, is left where the file is
+    // refused, and its room is free where the file is begun, as it is written over.
+    let beside = dir.path().join(path.file_name().unwrap());
+    std::fs::write(part_of(&beside), [0; 1000]).unwrap();
+    let why = |free: u64| why_not(&parts, &project, &beside, &[free], true);
+    assert_eq!(why(FREE_BYTES + least - 1001), Some("disk_space"));
+    assert!(part_of(&beside).is_file());
+    assert_eq!(why(FREE_BYTES + least - 1000), Some("yielded"));
 }
 
 #[test]
@@ -772,6 +785,10 @@ fn as_a_project_is_opened_what_jobs_left_and_no_media_names_is_deleted_and_nothi
     }
     kept.sort_unstable();
 
+    // A project of no media, as one whose file is missing is opened, tells nothing of them.
+    let all = names_in(&generated);
+    sweep(dir.path(), &Project::new());
+    assert_eq!(names_in(&generated), all);
     sweep(dir.path(), &project);
     assert_eq!(names_in(&generated), kept);
     assert!(beside.is_file());

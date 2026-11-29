@@ -12,7 +12,7 @@
 //! the hips (23, 24), `f(s) = w(|s − 0.65| / 0.45)`; each upper arm from its shoulder to its
 //! elbow (11–13, 12–14) and each thigh from its hip to its knee (23–25, 24–26),
 //! `f(s) = w(|s − 0.5| / 0.5)`, and only where both of its keypoints are visible (0.5 and up).
-//! `m` is the protection of the background ([`protect`](super::protect)): 1 in the person's mask
+//! `m` is the protection of the background ([`protect`]): 1 in the person's mask
 //! (the pose's mask where the multiclass model finds no background), `w(r/μ)` at `r` outside it
 //! with μ a quarter of the shoulders' width, 0 in other people's masks. The five bones' fields
 //! are summed, each held to the cap of the nearest face (§13.3).

@@ -1,5 +1,5 @@
 //! The automatic reshaping of a reshape layer (BE2, §13.3 and §13.4): its field over the whole
-//! picture, at cells of [`CELL`](crate::CELL) picture pixels (corner samples), made from the
+//! picture, at cells of [`CELL`] picture pixels (corner samples), made from the
 //! points of an analysis and the values of its sliders, and the rows of its longer legs
 //! ([`legs`]).
 //!
@@ -19,7 +19,7 @@
 //!   the nearest other oval) and fades out before other people's masks;
 //! - a face whose lower half is covered (face skin over less than half of it: a mask, a hand)
 //!   gets no slimming and no chin;
-//! - where its determinant would fall below [`LEAST`](crate::LEAST), the whole of a face's (or
+//! - where its determinant would fall below [`LEAST`], the whole of a face's (or
 //!   the body's) field is scaled down until it does not;
 //! - no point moves by more than [`CAP`] of the width of the face nearest it.
 
@@ -350,7 +350,7 @@ impl Pictures for Grey {
 /// The field of a reshape layer and what was done.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reshaped {
-    /// The field over the whole picture, cells of [`CELL`](crate::CELL) picture pixels.
+    /// The field over the whole picture, cells of [`CELL`] picture pixels.
     pub field: Field,
     /// The straight lines about the body that its warp bends by more than 1 % of their length
     /// (the hint "the background bends", `ReshapeField.bent`).

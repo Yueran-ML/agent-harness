@@ -1161,12 +1161,14 @@ fn a_file_of_super_scale_is_taken_only_from_the_projects_generated_folder() {
         check_scaled(&set(&generated.join(name)), dir.path()),
         Ok(())
     );
-    let refused: [PathBuf; 5] = [
+    let refused: [PathBuf; 6] = [
         other.join(name),
         generated.join("..").join("other").join(name),
         generated.join("m2-ss2-0123456789ab.mov"),
         generated.join("m1-ss2-ffffffffffff.mov"),
         PathBuf::from("generated").join(name),
+        // Windows leaves the last dot out, and finds the file by another name than its own.
+        generated.join(format!("{name}.")),
     ];
     for path in refused {
         let fault = check_scaled(&set(&path), dir.path()).unwrap_err();
@@ -1216,6 +1218,84 @@ fn media_added_with_a_file_of_super_scale_is_refused_unless_the_file_is_one_of_g
             (json!("out_of_range"), json!("scaled"), json!(0)),
             "{id} {path:?}"
         );
+    }
+}
+
+/// The file that the jobs of [`scaler`] put in place.
+const SCALED: &str = "m1-ss2-0123456789ab.mov";
+
+/// A job `super_scale` that puts [`SCALED`] in place in the `generated/` of its project, whole,
+/// and gives its record for the media `media`: what it read is as it was where `fits`, and it is
+/// cancelled as it ends where `cancelled`.
+fn scaler(media: &'static str, fits: bool, cancelled: bool) -> Runner {
+    runner(move |context: &mut VideoJobContext<'_>, _: &Value| {
+        let generated = context.parts.project.join("generated");
+        let path = generated.join(SCALED);
+        std::fs::create_dir_all(&generated).unwrap();
+        std::fs::write(&path, b"made").unwrap();
+        if cancelled {
+            context.cancel.cancel();
+        }
+        Ok(JobOutcome {
+            changes: vec![json!({"op": "set_media_ai", "id": media, "scaled": scaled(&path)})],
+            check: Box::new(move |_: &Project| fits),
+            result: json!({ "path": path }),
+            unrecorded: true,
+        })
+    })
+}
+
+#[test]
+fn the_file_of_a_super_scale_that_is_not_applied_is_deleted_and_one_that_is_recorded_stays() {
+    for (run, outcome, reason, stays) in [
+        // The project changed meanwhile; it has no such media; the job was cancelled once the
+        // file was whole; and the record is the project's.
+        (scaler("m1", false, false), "failed", json!("stale"), false),
+        (
+            scaler("gone", true, false),
+            "failed",
+            json!("refused"),
+            false,
+        ),
+        (
+            scaler("m1", true, true),
+            "cancelled",
+            json!("cancelled"),
+            false,
+        ),
+        (scaler("m1", true, false), "done", Value::Null, true),
+    ] {
+        let bench = bench(run, cpu(), no_trim(), no_wants());
+        let file = bench.parts.project.join("generated").join(SCALED);
+        bench.ask(json!({"kind": "super_scale", "media": "m1"}));
+        let ended = bench.told.finished(1);
+        assert_eq!(ended[0]["outcome"], outcome);
+        assert_eq!(ended[0]["reason"], reason);
+        assert_eq!(file.is_file(), stays, "{outcome} {reason}");
+    }
+}
+
+#[test]
+fn a_file_of_super_scale_that_a_record_names_or_an_undo_may_name_stays_though_not_applied() {
+    for run in [scaler("m1", false, false), scaler("m1", true, true)] {
+        let bench = bench(run, cpu(), no_trim(), no_wants());
+        let file = bench.parts.project.join("generated").join(SCALED);
+        // Recorded by a step; then no longer, by another, which an undo takes back.
+        for (count, record) in [(1, scaled(&file)), (2, Value::Null)] {
+            bench
+                .parts
+                .state
+                .blocking_lock()
+                .apply_for(
+                    Kind::Agent,
+                    vec![json!({"op": "set_media_ai", "id": "m1", "scaled": record})],
+                )
+                .unwrap();
+            bench.ask(json!({"kind": "super_scale", "media": "m1"}));
+            let ended = bench.told.finished(count);
+            assert_ne!(ended[count - 1]["outcome"], "done");
+            assert!(file.is_file(), "{count}");
+        }
     }
 }
 

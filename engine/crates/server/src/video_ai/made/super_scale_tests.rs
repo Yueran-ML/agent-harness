@@ -1,7 +1,8 @@
 //! The tests of Super Scale (video spec §10.4): what a scaled file is made by and named, which
-//! record is current and which file is read, which file is ever deleted, the mix by Sharpness,
-//! Lanczos and the frames of 4:2:2, what the project and an export want, and an export that asks
-//! and waits on jobs that stand in for the model's, with no model, card or file of media.
+//! record is current and which file is read, which file is ever deleted and when, the mix by
+//! Sharpness, Lanczos and the frames of 4:2:2, what the project and an export want, an export
+//! that asks and waits on jobs that stand in for the model's, and the room of the volume that a
+//! file is made on, with no model or card; two of those of the room read a film.
 //!
 //! Guessed bounds (each a guess until the verification pass runs them):
 //!
@@ -14,8 +15,10 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use columbina_model::super_scale::{OutputScale, OutputSuperScale};
+use columbina_model::Rate;
 
 use super::*;
+use crate::test_media::Sample;
 use crate::video_ai::jobs::VideoJobs;
 
 /// Whether `a` and `b` are within `tolerance` of each other.
@@ -511,4 +514,384 @@ fn the_job_refuses_fields_it_does_not_take_and_media_that_is_not_there() {
         .unwrap(),
         [] as [(Id, SeriesId); 0]
     );
+}
+
+/// A volume that says that it has these bytes free: the first of them the first time that it is
+/// asked, and so on, and the last of them from then on. Of none, it does not say.
+struct Says(Mutex<Vec<u64>>);
+
+impl Volume for Says {
+    fn free_bytes(&self, _dir: &Path) -> std::io::Result<u64> {
+        let mut free = self.0.lock().unwrap();
+        if free.len() > 1 {
+            return Ok(free.remove(0));
+        }
+        free.first()
+            .copied()
+            .ok_or_else(|| std::io::Error::other("the volume does not say"))
+    }
+}
+
+#[test]
+fn there_is_room_where_20_gib_are_free_beside_the_least_to_write_or_the_volume_does_not_say() {
+    let why = |free: &[u64], more: u64| {
+        room_for(&Says(Mutex::new(free.to_vec())), Path::new(FOLDER), more)
+            .err()
+            .map(|failure| failure.reason)
+    };
+    assert_eq!(FREE_BYTES, 20 << 30);
+    assert_eq!(why(&[FREE_BYTES], 0), None);
+    assert_eq!(why(&[FREE_BYTES - 1], 0), Some("disk_space"));
+    assert_eq!(why(&[FREE_BYTES + 1000], 1000), None);
+    assert_eq!(why(&[FREE_BYTES + 999], 1000), Some("disk_space"));
+    assert_eq!(why(&[u64::MAX - 1], u64::MAX), Some("disk_space"));
+    assert_eq!(why(&[], u64::MAX), None);
+    // A byte for 128 pixels of each frame, however many they are.
+    assert_eq!(least_bytes(25, 1280, 720), 180_000);
+    assert_eq!(least_bytes(0, 1280, 720), 0);
+    assert_eq!(least_bytes(i64::MAX, 3840, 2160), u64::MAX / 128);
+}
+
+#[test]
+fn the_plainest_film_takes_the_least_that_is_asked_for_and_far_less_than_hq_aims_at() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("black.mov");
+    let (frames, width, height) = (10, 1280, 720);
+    let settings = VideoSettings {
+        codec: Codec::ProRes,
+        width,
+        height,
+        rate: Rate { num: 25, den: 1 },
+        bits: 10,
+        quality: Quality::High,
+    };
+    let options = VideoOptions {
+        prores: Some(ProResProfile::Hq),
+        ..VideoOptions::default()
+    };
+    let mut writer =
+        Writer::create_with(&path, settings, None, &ColorTags::default(), &options).unwrap();
+    let mut frame = frame_422(width, height);
+    for number in 0..frames {
+        frame.frame = number;
+        writer.video_native(&frame).unwrap();
+    }
+    writer.finish().unwrap();
+    let bytes = std::fs::metadata(&path).unwrap().len();
+    let least = least_bytes(frames, width, height);
+    assert!(bytes >= least, "{bytes} of at least {least}");
+    // Where what HQ aims at, 57 times the least, had to be free, it would be refused and fit.
+    assert!(bytes < 10 * least, "{bytes} against {least}");
+}
+
+/// The sample project, its media a film of 640 × 360; none where the film cannot be made.
+fn filmed() -> Option<Project> {
+    let film = crate::test_media::media(Sample::Bt709Limited)?;
+    let mut project = Project::sample();
+    project.media[0].path = film.path.to_string_lossy().into_owned();
+    project.media[0].facts = columbina_media::probe(&film.path).unwrap();
+    Some(project)
+}
+
+/// The parts of the tests of a project in `dir`, whose video jobs run nothing.
+fn parts_in(dir: &Path, runtime: &tokio::runtime::Runtime) -> Arc<VideoParts> {
+    let playing = Arc::new(AtomicBool::new(false));
+    VideoParts::for_tests(dir, Arc::new(VideoJobs::new()), runtime, &playing)
+}
+
+/// The names of what is in `folder`, in order.
+fn names_in(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Why the file at `path` of a Super Scale of 2 of m1 of `project` is not made where its volume
+/// says `free` ([`Says`]); none where it is made. Where `gives_way`, its job gives way before its
+/// first frame, so that it runs no model.
+fn why_not(
+    parts: &Arc<VideoParts>,
+    project: &Project,
+    path: &Path,
+    free: &[u64],
+    gives_way: bool,
+) -> Option<&'static str> {
+    let mut progress = |_: Progress| {};
+    let should_yield = || gives_way;
+    let mut context =
+        VideoJobContext::for_tests("vj1", KIND, Arc::clone(parts), &mut progress, &should_yield);
+    let (scale, volume) = (SuperScale::new(2), Says(Mutex::new(free.to_vec())));
+    make_file(
+        &mut context,
+        project,
+        &project.media[0],
+        &scale,
+        path,
+        &volume,
+    )
+    .err()
+    .map(|failure| failure.reason)
+}
+
+#[test]
+fn a_file_that_cannot_fit_is_refused_before_anything_is_written_and_one_that_may_fit_is_begun() {
+    let Some(project) = filmed() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let parts = parts_in(dir.path(), &runtime);
+    let generated = dir.path().join(FOLDER);
+    std::fs::create_dir(&generated).unwrap();
+    let path = generated.join(file_name("m1", 2, &digest_of(2)).unwrap());
+    let media = &project.media[0];
+    let film = Frames::open(&project, media, original_want(media)).unwrap();
+    let least = least_bytes(film.frames(), 1280, 720);
+    assert_ne!(least, 0);
+    let why = |free: &[u64]| why_not(&parts, &project, &path, free, true);
+    // What a job that did not end left of the file is deleted all the same.
+    std::fs::write(part_of(&path), b"left").unwrap();
+    assert_eq!(why(&[FREE_BYTES + least - 1]), Some("disk_space"));
+    assert_eq!(names_in(&generated), [] as [String; 0]);
+    // Begun, also where the volume does not say what is free; its `.part` goes as it gives way.
+    for free in [&[FREE_BYTES + least][..], &[]] {
+        assert_eq!(why(free), Some("yielded"), "{free:?}");
+        assert_eq!(names_in(&generated), [] as [String; 0]);
+    }
+}
+
+#[test]
+fn a_job_whose_volume_fills_fails_and_its_file_is_begun_again_only_with_room_for_what_it_held() {
+    let Some(project) = filmed() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let parts = parts_in(dir.path(), &runtime);
+    let generated = dir.path().join(FOLDER);
+    std::fs::create_dir(&generated).unwrap();
+    let path = generated.join(file_name("m1", 2, &digest_of(2)).unwrap());
+    let file = (path.clone(), project.media[0].identity.digest.clone());
+    let known = || {
+        let stopped = STOPPED_AT.lock().unwrap_or_else(PoisonError::into_inner);
+        stopped.contains_key(&file)
+    };
+    // Refused before it is begun, a file tells nothing of what it takes.
+    let full = [FREE_BYTES - 1];
+    let refused = why_not(&parts, &project, &path, &full, false);
+    assert_eq!((refused, known()), (Some("disk_space"), false));
+    // Room as it is begun, and none as its first frame is to be written.
+    let filling = [u64::MAX, FREE_BYTES - 1];
+    let failed = why_not(&parts, &project, &path, &filling, false);
+    assert_eq!((failed, known()), (Some("disk_space"), true));
+    assert_eq!(names_in(&generated), [] as [String; 0]);
+    // The most that it held counts, whatever it held later.
+    let held = 1 << 40;
+    stopped(file.clone(), held);
+    stopped(file.clone(), 1);
+    let why = |project: &Project, free: u64| why_not(&parts, project, &path, &[free], true);
+    assert_eq!(why(&project, FREE_BYTES + held - 1), Some("disk_space"));
+    assert_eq!(why(&project, FREE_BYTES + held), Some("yielded"));
+    // Of media of another file, which its path does not tell, it counts for nothing.
+    let mut other = project.clone();
+    other.media[0].identity.digest = "1".repeat(64);
+    assert_eq!(why(&other, FREE_BYTES + held - 1), Some("yielded"));
+}
+
+/// A link at `link` to the file `target`: whether it could be made, as not every account of
+/// Windows may make one.
+fn linked(target: &Path, link: &Path) -> bool {
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(target, link);
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link);
+    made.is_ok()
+}
+
+#[test]
+fn as_a_project_is_opened_what_jobs_left_and_no_media_names_is_deleted_and_nothing_else() {
+    let dir = tempfile::tempdir().unwrap();
+    let generated = dir.path().join(FOLDER);
+    let mut project = Project::sample();
+    // With no such folder, there is nothing to delete.
+    sweep(dir.path(), &project);
+    std::fs::create_dir(&generated).unwrap();
+
+    let recorded = |path: &str| Some(record(path, &"0".repeat(64), &digest_of(2)));
+    let mut second = project.media[0].clone();
+    let mut third = project.media[0].clone();
+    // m1 names its scaled file where it is. m2 names one of a project that was moved since, in
+    // other letters. m3 is of a scaled file itself, as another system names it.
+    let first = generated.join("m1-ss2-0123456789ab.mov");
+    project.media[0].ai.scaled = recorded(first.to_str().unwrap());
+    second.id = "m2".into();
+    second.ai.scaled = recorded(r"D:\moved\generated\M2-SS2-0123456789AB.MOV");
+    third.id = "m3".into();
+    third.path = "/mnt/moved/generated/m3-ss2-0123456789ab.mov".into();
+    project.media.extend([second, third]);
+
+    let mut kept = vec![
+        "m1-ss2-0123456789ab.mov",
+        "m2-ss2-0123456789ab.mov",
+        "m3-ss2-0123456789ab.mov",
+        // None of these is named as the job names its files, or the `.part` of one.
+        "m4-ss2-0123456789ab.mov.part.part",
+        "m4-ss2-ABCDEFABCDEF.mov",
+        "m4-ss5-0123456789ab.mov",
+        "p1-x2-0123456789ab.png",
+        "talk.mov",
+        "talk.mov.part",
+    ];
+    let left = [
+        "m1-ss2-0123456789ab.mov.part",
+        "m1-ss3-0123456789ab.mov",
+        "m4-ss4-0123456789ab.mov.part",
+        "gone-ss2-0123456789ab.mov",
+    ];
+    for name in kept.iter().chain(&left) {
+        std::fs::write(generated.join(name), b"a file").unwrap();
+    }
+    // A folder of such a name, a link of such a name to a file, and a file beside the folder.
+    let folder = "m5-ss2-0123456789ab.mov";
+    std::fs::create_dir(generated.join(folder)).unwrap();
+    kept.push(folder);
+    let beside = dir.path().join("m6-ss2-0123456789ab.mov");
+    std::fs::write(&beside, b"a file").unwrap();
+    let link = "m6-ss2-0123456789ab.mov";
+    if linked(&beside, &generated.join(link)) {
+        kept.push(link);
+    }
+    kept.sort_unstable();
+
+    sweep(dir.path(), &project);
+    assert_eq!(names_in(&generated), kept);
+    assert!(beside.is_file());
+}
+
+#[test]
+fn nothing_is_deleted_where_generated_is_a_link_to_another_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let names = ["m1-ss2-0123456789ab.mov", "m1-ss2-0123456789ab.mov.part"];
+    for name in names {
+        std::fs::write(elsewhere.path().join(name), b"a file").unwrap();
+    }
+    let link = dir.path().join(FOLDER);
+    #[cfg(windows)]
+    let made = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&link)
+        .arg(elsewhere.path())
+        .output()
+        .is_ok_and(|output| output.status.success());
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(elsewhere.path(), &link).is_ok();
+    assert!(made, "the link is made");
+    assert_eq!(names_in(&link), names);
+    sweep(dir.path(), &Project::sample());
+    assert!(!delete(dir.path(), "m1", &link.join(names[0])));
+    assert_eq!(names_in(elsewhere.path()), names);
+    let _ = std::fs::remove_dir(&link);
+}
+
+/// The change that has m1 name `scaled` as the file that Super Scale made of it.
+fn set_scaled(scaled: &Value) -> Value {
+    json!({"op": "set_media_ai", "id": "m1", "scaled": scaled})
+}
+
+/// The change that adds media `film` whose own file is the one at `path`.
+fn taken_in(path: &str) -> Value {
+    let mut film = serde_json::to_value(&*Project::sample().media[0]).unwrap();
+    film["id"] = json!("film");
+    film["path"] = json!(path);
+    json!({"op": "add_media", "media": film})
+}
+
+/// Make each of `changes` to the project of `parts`: each a step of the desktop, or a change of
+/// the engine's own, which is none.
+fn change(parts: &VideoParts, changes: &[Value], steps: bool) {
+    let mut state = parts.state.blocking_lock();
+    for change in changes {
+        let change = change.clone();
+        if steps {
+            state.apply_for(Kind::Desktop, vec![change]).unwrap();
+        } else {
+            let op: Op = serde_json::from_value(change).unwrap();
+            state.apply_engine_own(vec![op]).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_file_whose_record_was_not_given_is_deleted_unless_media_names_it_or_a_step_may_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let generated = dir.path().join(FOLDER);
+    std::fs::create_dir(&generated).unwrap();
+    let path = generated.join(file_name("m1", 2, &digest_of(2)).unwrap());
+    let text = path.to_str().unwrap();
+    let job = json!({"kind": KIND, "media": "m1"});
+    // Whether the file is left once these changes were made, each a step or none.
+    let left = |changes: &[Value], steps: bool| {
+        let parts = parts_in(dir.path(), &runtime);
+        change(&parts, changes, steps);
+        std::fs::write(&path, b"made").unwrap();
+        dropped(&parts, &job, &json!({ "path": text }));
+        path.is_file()
+    };
+    assert!(!left(&[], true));
+    let scaled = serde_json::to_value(record(text, &"0".repeat(64), &digest_of(2))).unwrap();
+    let (given, taken) = (set_scaled(&scaled), set_scaled(&Value::Null));
+    // Named by a record, and by one that an undo gives back.
+    assert!(left(std::slice::from_ref(&given), false));
+    assert!(left(&[given.clone(), taken.clone()], true));
+    // Once it is taken away by what is no step, nothing names it.
+    assert!(!left(&[given, taken], false));
+    // As the file of media itself, and of media that an undo adds again.
+    let (added, removed) = (taken_in(text), json!({"op": "remove_media", "id": "film"}));
+    assert!(left(std::slice::from_ref(&added), false));
+    assert!(left(&[added.clone(), removed.clone()], true));
+    assert!(!left(&[added, removed], false));
+    // With no file told, nothing is deleted.
+    let parts = parts_in(dir.path(), &runtime);
+    std::fs::write(&path, b"made").unwrap();
+    dropped(&parts, &job, &json!({ "path": null }));
+    assert!(path.is_file());
+}
+
+#[test]
+fn the_file_of_the_record_before_is_deleted_as_another_is_recorded_unless_something_names_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let generated = dir.path().join(FOLDER);
+    std::fs::create_dir(&generated).unwrap();
+    let [before, after] =
+        [2, 3].map(|factor| generated.join(file_name("m1", factor, &digest_of(factor)).unwrap()));
+    let [old, new] = [(&before, 2), (&after, 3)].map(|(path, factor)| {
+        let scaled = record(path.to_str().unwrap(), &"0".repeat(64), &digest_of(factor));
+        set_scaled(&serde_json::to_value(scaled).unwrap())
+    });
+    let scale = json!({"op": "set_media_ai", "id": "m1", "super_scale": SuperScale::new(3)});
+    // The old file is named by nothing else; by media whose own file it is; and by a step.
+    for (other, step, left) in [
+        (None, false, false),
+        (Some(taken_in(before.to_str().unwrap())), false, true),
+        (None, true, true),
+    ] {
+        let parts = parts_in(dir.path(), &runtime);
+        for path in [&before, &after] {
+            std::fs::write(path, b"made").unwrap();
+        }
+        change(&parts, std::slice::from_ref(&old), step);
+        change(&parts, other.as_slice(), false);
+        change(&parts, std::slice::from_ref(&scale), false);
+        let project = parts.state.blocking_lock().snapshot();
+        change(&parts, std::slice::from_ref(&new), false);
+        committed(&parts, &project, &json!({"kind": KIND, "media": "m1"}));
+        assert_eq!(before.is_file(), left, "{other:?} {step}");
+        assert!(after.is_file());
+    }
 }

@@ -107,6 +107,9 @@ mod planar_tracking;
 #[path = "rpc/stabilizing.rs"]
 mod stabilizing;
 
+#[path = "rpc/super_scale.rs"]
+mod super_scale;
+
 #[path = "rpc/processor_curves.rs"]
 mod processor_curves;
 #[path = "rpc/protocol.rs"]

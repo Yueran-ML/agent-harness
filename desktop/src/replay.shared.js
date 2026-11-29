@@ -16,6 +16,31 @@ const skills = [
   { name: 'house-style', description: 'How this project names things and writes its comments.', user_invocable: false, model_invocable: true },
 ];
 
+const workflowScript = 'META = {"name": "demo-review", "description": "Review the recorded example"}\nreturn None';
+function workflowSample(run_id, status, started_at) {
+  const done = status === 'completed';
+  return {
+    run_id, session_id: 'recorded-deepseek-fix', call_id: null,
+    name: 'demo-review', description: 'A recorded workflow example', status,
+    held: null, detail: null, started_at, ended_at: done ? started_at + 1000 : null,
+    phases: [{ title: 'Agents', detail: '', total: 1, done: done ? 1 : 0, running: done ? 0 : 1, failed: 0, queued: 0 }],
+    counts: { queued: 0, running: done ? 0 : 1, waiting: 0, held: 0, done: done ? 1 : 0, failed: 0, skipped: 0, stopped: 0, cached: 0, interrupted: 0 },
+    agents: 1, usage: { ...usage }, spent: {}, unpriced: [], caps: { USD: 20 },
+    chain_spent: {}, task_spent: {}, task_caps: { USD: 20 },
+    fallback: { limit: 1000000, chain_used: 0, task_used: 0, unknown: false },
+    budget: { total: null, spent: 0 }, log: [], here: true,
+    resumed_from: null, resumed_by: null, script: 'demo/run/script.py',
+  };
+}
+
+function workflowRows(run) {
+  return [{ key: 'v1:demo#1', index: 1, label: 'Review', phase: null,
+    state: run.status === 'completed' ? 'done' : 'running', model: 'demo', session_id: null,
+    cwd: null, worktree: null, steps: 1, calls: 0, tool: null, doing: null,
+    queued_at: run.started_at, started_at: run.started_at, ended_at: run.ended_at,
+    usage: { ...usage }, spent: {}, result: run.status === 'completed' ? 'Done' : null, why: null }];
+}
+
 /** An in-memory protocol peer shared by the browser preview and the stdio process.
  * Model/tool output is a real recorded run; approval and compaction are synthetic.
  * Nothing here executes commands, accesses model providers, or writes a project.
@@ -30,6 +55,11 @@ export function createReplayService(output, options = {}) {
     modified_ms: stored.at(-1).time, turn: 1,
   });
   let initialized = false;
+  const workflowRuns = [
+    workflowSample('wr-20261128T072211-a1b2c3d4', 'running', 1764314531000),
+    workflowSample('wr-20261128T072210-a1b2c3d5', 'completed', 1764314530000),
+  ];
+  let workflowCounter = 0;
   let closed = false;
   let current = null;
   let sessionCounter = 0;
@@ -246,10 +276,30 @@ export function createReplayService(output, options = {}) {
       if (initialized) { fail(id, 1000, 'The service has already been initialized.'); return; }
       if (!Number.isInteger(params.protocol) || params.protocol < 1) { fail(id, -32602, 'This protocol version is not supported.'); return; }
       initialized = true;
-      reply(id, { protocol: 1, server: { name: 'columbina-replay', version: '0.1.0' }, cwd, commands: copy(commands) }); return;
+      reply(id, { protocol: 1, server: { name: 'columbina-replay', version: '0.1.0' }, cwd, commands: copy(commands), features: ['workflows'] }); return;
     }
     if (!initialized) { fail(id, 1000, 'Initialize the service first.'); return; }
     if (method === 'shutdown') { cancel(); reply(id, {}); closed = true; options.onShutdown?.(); return; }
+    if (method === 'workflow/list') { reply(id, { runs: copy(workflowRuns) }); return; }
+    if (method === 'workflow/watch') {
+      reply(id, {});
+      const run = workflowRuns[0];
+      if (Array.isArray(params.run_ids) && params.run_ids.includes(run.run_id)) {
+        emit({ jsonrpc: '2.0', method: 'workflow.update', params: { run: copy(run), agents: workflowRows(run) } });
+      }
+      return;
+    }
+    if (method === 'workflow/get') {
+      const run = workflowRuns.find(value => value.run_id === params.run_id);
+      if (!run) { fail(id, 1006, 'There is no such run.'); return; }
+      reply(id, { run: copy(run), agents: workflowRows(run), log: [], script: workflowScript, args: null }); return;
+    }
+    if (method === 'workflow/resume') {
+      reply(id, { run_id: `wr-20261128T072212-${(++workflowCounter).toString(16).padStart(8, '0')}` }); return;
+    }
+    if (['workflow/stop', 'workflow/pause', 'workflow/continue', 'workflow/skip'].includes(method)) {
+      reply(id, {}); return;
+    }
     if (method === 'session/list') {
       reply(id, { sessions: [...sessions.values()].sort((a, b) => b.modified_ms - a.modified_ms).map((session) => {
         const first = session.events.find((event) => event.type === 'user/message' && event.data.source === 'user');

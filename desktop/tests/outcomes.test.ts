@@ -350,6 +350,7 @@ describe('why a request to the model failed', () => {
     // The code alone does not say whether a key is missing or was refused. See below.
     AUTH: ['keyProblem', 'openModelSettings'],
     QUOTA: ['quota', 'openModelSettings'],
+    USAGE_LIMIT: ['usageLimit', 'openModelSettings'],
     RATE_LIMIT: ['rateLimit', 'retry'],
     CONTEXT_WINDOW_EXCEEDED: ['contextTooLong', 'compact'],
     CONTENT_FILTER: ['contentFilter', 'none'],

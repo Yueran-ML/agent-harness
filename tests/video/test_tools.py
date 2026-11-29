@@ -1039,6 +1039,17 @@ def test_the_tool_tells_what_the_edits_of_speed_points_do() -> None:
     assert "set_speed is refused (retimed) on such a clip until reset_speed" in told
 
 
+def test_the_tool_tells_that_the_blade_cuts_subtitles_too_and_what_the_halves_say() -> None:
+    tools = columbina.video.tools_of(Videos(Config(), None))
+    (tool,) = [one for one in tools if one.name == "video_edit"]
+    told = " ".join(tool.schema.description.split())
+    for said in (
+        "without tracks it also cuts the subtitles of every unlocked subtitle track",
+        "a cue without timed words keeps its whole text in both halves",
+    ):
+        assert said in told, said
+
+
 async def test_info_tells_markers_names_and_timecodes(studio: tuple[Desk, Fake]) -> None:
     """What a project is exchanged with other editors by, as ``video_info`` tells it."""
     from support.studio import clip_of, timeline_of, track_of

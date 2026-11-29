@@ -1422,13 +1422,11 @@ fn held_to(revision: Option<u64>, state: &State) -> Result<(), Fault> {
     }
 }
 
-/// The transcript `digest` of `pixels`, where it is a transcript of this version.
+/// The transcript `digest` of `pixels`, where it is a transcript of this version: read as
+/// `timeline.transcript` reads it, so that the clips that it tells as pending are those whose
+/// media the job transcribes.
 fn transcript_at(pixels: &Store, digest: &str) -> Option<Transcript> {
-    analyses::get::<Transcript>(pixels, digest)
-        .ok()
-        .filter(|transcript| {
-            transcript.version == TRANSCRIPT_VERSION && transcript.kind == "transcript"
-        })
+    analyses::get_of(pixels, digest, "transcript", TRANSCRIPT_VERSION).ok()
 }
 
 /// The timeline `id` of `project`.
@@ -1909,6 +1907,24 @@ mod tests {
         assert_eq!(pending(&project, (0, i64::MAX)), ["m1"]);
         project.media[0].ai.transcript = Some(reference(&"0".repeat(64)));
         assert_eq!(pending(&project, (0, i64::MAX)), [] as [Id; 0]);
+    }
+
+    #[test]
+    fn a_transcript_that_says_a_field_twice_is_read_by_the_job_as_by_timeline_transcript() {
+        let pixels = Store::in_memory();
+        let read = |json: &str| {
+            let digest = pixels.put_analysis(json.as_bytes()).unwrap();
+            transcript_at(&pixels, &digest.hex())
+        };
+        let subtitles = [parsed(0, 1000, "Hello.")];
+        let transcript = imported(&subtitles, &"0".repeat(64), "en", &by_spaces);
+        let once = serde_json::to_string(&transcript).unwrap();
+        assert_eq!(read(&once).as_ref(), Some(&transcript));
+        // Both read what the field says last: if the job could not read it, it would transcribe
+        // media of which `timeline.transcript` tells no clip as pending.
+        let twice = once.replacen('{', r#"{"kind":"voices","#, 1);
+        assert_eq!(read(&twice).as_ref(), Some(&transcript));
+        assert_eq!(read(&once.replacen("transcript", "voices", 1)), None);
     }
 
     #[test]

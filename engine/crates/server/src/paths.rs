@@ -3,9 +3,10 @@
 use std::path::PathBuf;
 
 /// A path that Windows writes as `\\?\C:\…` or `\\?\UNC\server\…`, as `std::fs::canonicalize`
-/// gives it, written as `C:\…` or `\\server\…`, as other programs write it. It is for a path
-/// that is told: Explorer opens none that begins with `\\?\`. A path that is compared or
-/// checked stays canonical.
+/// gives it, written as `C:\…` or `\\server\…`, as other programs write it. The directory of the
+/// project is written so, and the address of the engine is made of that (`PROTOCOL.md`); and so
+/// is a path that is told: Explorer opens none that begins with `\\?\`. A path that an export
+/// compares, checks or writes to stays canonical.
 #[must_use]
 pub fn plain(path: PathBuf) -> PathBuf {
     if cfg!(windows) {

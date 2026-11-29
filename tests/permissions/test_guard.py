@@ -1,13 +1,14 @@
 """The permissions at work: a guard before every call, and a restriction on every file."""
 
+import asyncio
 import json
 import logging
-from dataclasses import dataclass, field, replace
+from dataclasses import FrozenInstanceError, dataclass, field, fields, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, PrivateAttr
 
 import columbina.approval
 import columbina.fs
@@ -22,10 +23,14 @@ from columbina.kernel import Context
 from columbina.llm import ToolCallBlock
 from columbina.permissions import PERMISSIONS, PRESETS, PROJECT_FILE, Permissions
 from columbina.permissions.commands import split_bash
+from columbina.plan import PlanModeEvent
+from columbina.project_policy import ORIGINS, ProjectOrigins
 from columbina.sandbox import SANDBOX, Sandbox, Strength
 from columbina.session import SESSIONS, Session, Sessions, TurnStartEvent
 from columbina.tools import TOOLS, Tool, ToolFailure, ToolOutcome, ToolRun, Tools
+from support.git_repos import apart, git, needs_git
 from support.links import link_directory
+from support.loop import Harness
 from support.processes import python
 from support.sandboxes import Holding
 
@@ -1174,3 +1179,302 @@ async def test_what_the_permissions_registered_leaves_with_them(
     assert "permissions" not in fs.restrictions
     assert "permissions" not in tools.guards
     assert ctx.get(PERMISSIONS) is None
+
+
+@pytest.mark.parametrize(
+    ("deny", "ask", "allow", "grant", "consent", "code", "questions", "consulted"),
+    [
+        (True, True, True, True, True, "DENIED", 0, 0),
+        (False, True, True, True, True, "APPROVAL_UNAVAILABLE", 1, 0),
+        (False, False, True, True, True, None, 0, 0),
+        (False, False, False, True, True, None, 0, 0),
+        (False, False, False, False, True, None, 0, 1),
+        (False, False, False, False, False, "APPROVAL_UNAVAILABLE", 1, 1),
+    ],
+)
+async def test_asks_first_authority_is_ordered(
+    ctx: Context,
+    tmp_path: Path,
+    deny: bool,
+    ask: bool,
+    allow: bool,
+    grant: bool,
+    consent: bool,
+    code: str | None,
+    questions: int,
+    consulted: int,
+) -> None:
+    at = await bench(
+        ctx,
+        tmp_path,
+        deny=["workflow"] if deny else [],
+        ask=["workflow"] if ask else [],
+        allow=["workflow"] if allow else [],
+    )
+    original = at.tools.registry["note"]
+    at.tools.add(ctx, replace(original, name="workflow", asks_first="A workflow starts agents."))
+    seen: list[str | None] = []
+
+    def mode(invocation: columbina.tools.Invocation) -> bool:
+        seen.append(invocation.target)
+        return consent
+
+    at.permissions.consents.add(ctx, "mode", mode)
+    if grant:
+        assert at.permissions.standing(at.session, "workflow", "one") == "any call of workflow"
+        at.permissions.grant(at.session, "workflow", "one")
+        assert at.permissions.granted(at.session) == (("workflow", None),)
+    assert await at.code("workflow") == code
+    assert len(at.asked) == questions
+    assert len(seen) == consulted
+
+
+async def test_failed_consent_is_a_failed_check(ctx: Context, tmp_path: Path) -> None:
+    at = await bench(ctx, tmp_path)
+
+    async def run(args: NoteArgs, run: ToolRun) -> str:
+        pytest.fail("failed consent executed")
+
+    def broken(invocation: columbina.tools.Invocation) -> bool:
+        raise ValueError("broken consent")
+
+    at.tools.add(ctx, Tool("workflow", "Workflow", NoteArgs, run, asks_first="starts agents"))
+    at.permissions.consents.add(ctx, "broken", broken)
+    assert await at.code("workflow") == "CHECK_FAILED"
+    assert at.asked == []
+    # Ordinary tools never consult this registry.
+    assert await at.code("note") is None
+
+
+class PreparedArgs(BaseModel):
+    path: str
+    _source: str = PrivateAttr(default="")
+
+
+@pytest.mark.parametrize(
+    ("source", "deny", "expected"),
+    [
+        (b"original", False, None),
+        (b"original", True, "DENIED"),
+        (b"\xff", False, "UTF8"),
+        (b"123456789", False, "TOO_LARGE"),
+        (None, False, "MISSING"),
+    ],
+)
+async def test_first_call_prepares_policy_and_reads_a_frozen_source(
+    ctx: Context,
+    tmp_path: Path,
+    source: bytes | None,
+    deny: bool,
+    expected: str | None,
+) -> None:
+    at = await bench(ctx, tmp_path, deny=["read(script.py)"] if deny else [])
+    path = at.work / "script.py"
+    if source is not None:
+        path.write_bytes(source)
+    assert at.permissions.rules(at.session) is None
+    seen: list[str | None] = []
+
+    async def prepare(args: PreparedArgs, run: ToolRun) -> str:
+        assert await at.permissions.prepare(run.session, run.cwd) is not None
+        access = Access(
+            run.session, run.cwd, at.fs.locate(run.session, run.cwd, args.path), "read", "workflow"
+        )
+        permit = at.fs.permit(access)
+
+        def read_source() -> str:
+            try:
+                with permit.open() as opened:
+                    raw = opened.file.read(9)
+            except OSError:
+                raise ToolFailure("No script", code="MISSING") from None
+            if len(raw) > 8:
+                raise ToolFailure("Script too large", code="TOO_LARGE")
+            try:
+                return raw.decode("utf-8")
+            except UnicodeDecodeError:
+                raise ToolFailure("Script is not UTF-8", code="UTF8") from None
+
+        args._source = await asyncio.to_thread(read_source)
+        return "script: " + args._source
+
+    def consent(invocation: columbina.tools.Invocation) -> bool:
+        seen.append(invocation.target)
+        path.write_text("changed", encoding="utf-8")
+        return True
+
+    async def run(args: PreparedArgs, run: ToolRun) -> str:
+        assert run.target == "script: original"
+        return args._source
+
+    at.tools.add(
+        ctx,
+        Tool(
+            "workflow",
+            "Workflow",
+            PreparedArgs,
+            run,
+            asks_first="starts agents",
+            prepare_target=prepare,
+        ),
+    )
+    at.permissions.consents.add(ctx, "mode", consent)
+    outcome = await at.call("workflow", path="script.py")
+    assert (None if outcome.error is None else outcome.error.code) == expected
+    if expected is None:
+        assert outcome.text == "original"
+        assert seen == ["script: original"]
+    else:
+        assert seen == []
+
+
+async def test_shared_policy_replaces_child_rules_and_unreadable_refuses(
+    ctx: Context,
+    tmp_path: Path,
+) -> None:
+    at = await bench(ctx, tmp_path, deny=["write"])
+    child = at.sessions.create(ctx, at.work)
+    at.put(PROJECT_FILE, "deny: [read(secret)]\nallow: [read]\n")
+    rules = await at.permissions.share(child, at.work)
+    assert rules is not None
+    assert [str(rule) for rule in rules.deny] == ["write", "read(secret)"]
+    assert rules.allow == ()
+    at.put(PROJECT_FILE, "deny: [")
+    assert await at.permissions.share(child, at.work) is None
+    refusal = at.permissions.restricts(
+        Access(child, at.work, locate(at.work, "ok"), "read", "read")
+    )
+    assert refusal is not None
+    assert refusal.code == "RULES_UNREADABLE"
+
+
+async def test_lease_is_immutable_current_parent_relative_and_survives_parent_close(
+    ctx: Context,
+    tmp_path: Path,
+) -> None:
+    at = await bench(ctx, tmp_path)
+    at.put(PROJECT_FILE, "deny: [read(old)]\n")
+    await at.permissions.prepare(at.session, at.work)
+    at.put(PROJECT_FILE, "deny: [read(secret)]\nask: [read(review)]\n")
+    at.sessions.declare(ctx, PlanModeEvent)
+    at.session.append(PlanModeEvent(on=True))
+    lease = await at.permissions.lease(at.session)
+    assert lease.parent_session_id == at.session.id
+    assert lease.plan is True
+    assert lease.sandbox == "workspace-write"
+    assert [field.name for field in fields(lease)] == [
+        "parent_session_id",
+        "origins",
+        "sandbox",
+        "plan",
+        "rules",
+    ]
+    with pytest.raises(FrozenInstanceError):
+        lease.plan = False
+    child_cwd = at.work / "child"
+    child_cwd.mkdir()
+    child = at.sessions.create(ctx, child_cwd)
+    at.session.close()
+    for target, allowed in [
+        ("../secret/a", False),
+        ("../review/a", False),
+        ("../old/a", True),
+        ("../ok", True),
+        ("../../outside", False),
+    ]:
+        access = Access(child, child_cwd, locate(child_cwd, target), "read", "grep", named=True)
+        assert (Permissions.judge_lease(lease, access) is None) == allowed
+    access = Access(child, child_cwd, locate(child_cwd, "../ok"), "write", "write")
+    assert Permissions.judge_lease(lease, access) is not None
+    outside = replace(access, kind="read", where=locate(child_cwd, "../../outside"))
+    assert Permissions.judge_lease(replace(lease, sandbox="danger-full-access"), outside) is None
+    assert Permissions.judge_lease(replace(lease, sandbox="read-only"), outside) is not None
+
+
+async def test_lease_refuses_unknown_restrictions_and_missing_directory(
+    ctx: Context, tmp_path: Path
+) -> None:
+    at = await bench(ctx, tmp_path)
+    with pytest.raises(ToolFailure) as absent:
+        await at.permissions.lease(at.session)
+    assert absent.value.code == "POLICY_UNAVAILABLE"
+    await at.permissions.prepare(at.session, at.work)
+    at.fs.restrictions.add(ctx, "third-party", lambda access: None)
+    with pytest.raises(ToolFailure) as unknown:
+        await at.permissions.lease(at.session)
+    assert unknown.value.code == "POLICY_UNAVAILABLE"
+
+
+async def test_lease_preserves_registered_origins_and_refuses_unreadable_rules(
+    ctx: Context, tmp_path: Path
+) -> None:
+    at = await bench(ctx, tmp_path)
+    origins = ProjectOrigins(at.work, tmp_path, tmp_path, tmp_path / "mapped")
+    remove = ORIGINS.install(at.session, origins)
+    try:
+        lease = await at.permissions.lease(at.session)
+        assert lease.origins is origins
+        at.put(PROJECT_FILE, "deny: [")
+        with pytest.raises(ToolFailure) as unreadable:
+            await at.permissions.lease(at.session)
+        assert unreadable.value.code == "RULES_UNREADABLE"
+    finally:
+        remove()
+
+
+@needs_git
+async def test_lease_records_the_real_common_root_of_a_linked_worktree(
+    ctx: Context,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    apart(monkeypatch, tmp_path)
+    at = await bench(ctx, tmp_path)
+    git(at.work, "init")
+    git(at.work, "commit", "--allow-empty", "-m", "base")
+    linked = tmp_path / "linked"
+    git(at.work, "worktree", "add", "-b", "linked", str(linked))
+    parent = at.sessions.create(ctx, linked)
+    await at.permissions.prepare(parent, linked)
+    lease = await at.permissions.lease(parent)
+    assert lease.origins.parent_top == linked.resolve()
+    assert lease.origins.common_top == at.work.resolve()
+
+
+async def test_policy_lease_refuses_invalid_target_and_unknown_sandbox(
+    ctx: Context, tmp_path: Path
+) -> None:
+    at = await bench(ctx, tmp_path)
+    await at.permissions.prepare(at.session, at.work)
+    lease = await at.permissions.lease(at.session)
+    child = at.sessions.create(ctx, at.work)
+    access = Access(child, at.work, locate(at.work, "ok"), "read", "read")
+    unknown = replace(lease, sandbox=cast("columbina.sandbox.Mode", "unknown"))
+    assert Permissions.judge_lease(unknown, access) == "The captured sandbox mode is not known."
+    malformed = replace(access, where=replace(access.where, written="\0"))
+    assert Permissions.judge_lease(lease, malformed) is not None
+
+
+async def test_policy_lease_never_asks_other_fs_grants(ctx: Context, tmp_path: Path) -> None:
+    at = await bench(ctx, tmp_path)
+    await at.permissions.prepare(at.session, at.work)
+    lease = await at.permissions.lease(at.session)
+
+    def grant(access: Access) -> bool:
+        pytest.fail("lease judgment recursed through a grant")
+
+    at.fs.grants.add(ctx, "unexpected", grant)
+    access = Access(at.session, at.work, locate(at.work, "../outside"), "read", "read")
+    assert Permissions.judge_lease(lease, access) is not None
+
+
+async def test_lease_uses_live_agent_cwd_before_its_first_tool(harness: Harness) -> None:
+    for plugin in (columbina.fs, columbina.sandbox, columbina.approval, columbina.permissions):
+        await harness.ctx.plugin(plugin)
+    unrelated = await harness.agent(session_id="other")
+    parent = await harness.agent(session_id="parent")
+    permissions = harness.ctx.use(PERMISSIONS)
+    assert permissions.rules(parent.session) is None
+    lease = await permissions.lease(parent.session)
+    assert lease.origins.parent_cwd == parent.cwd.resolve()
+    assert lease.parent_session_id != unrelated.id

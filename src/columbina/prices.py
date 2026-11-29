@@ -34,15 +34,17 @@ import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, cast
+from typing import ClassVar, Literal, cast
 from weakref import WeakKeyDictionary
 
 from pydantic import BaseModel, Field, ValidationError
 
 from columbina import plain_yaml
+from columbina.data import Data
 from columbina.kernel import Context, ServiceKey
 from columbina.llm import Usage
 from columbina.session import (
+    SESSIONS,
     AsideEvent,
     AssistantAttemptEvent,
     AssistantMessageEvent,
@@ -58,17 +60,21 @@ __all__ = [
     "PRICES",
     "SPENDING",
     "Config",
+    "Money",
     "Price",
     "Prices",
     "PricesError",
     "Spending",
     "Spent",
+    "SpentElsewhereEvent",
     "apply",
+    "inject",
     "name",
     "spent",
 ]
 
 name = "prices"
+inject = (SESSIONS,)
 
 logger = logging.getLogger("columbina.prices")
 
@@ -269,6 +275,23 @@ class Prices:
         return None
 
 
+class Money(Data):
+    """An amount already priced in its own currency."""
+
+    currency: str
+    amount: float
+
+
+class SpentElsewhereEvent(EventData):
+    """Actual spending attributed here, before its matching token-only aside."""
+
+    event_type: ClassVar[str] = "request/spent"
+    ignorable: ClassVar[bool] = True
+    purpose: str
+    amounts: tuple[Money, ...]
+    unpriced: tuple[str, ...] = ()
+
+
 @dataclass(slots=True)
 class Spent:
     """What the requests of a session cost.
@@ -303,10 +326,23 @@ class _Kept:
     folded: int = 0
     model: tuple[str, str] | None = None
     spent: Spent = field(default_factory=Spent)
+    priced_elsewhere: set[str] = field(default_factory=set[str])
 
 
 def _fold(kept: _Kept, event: SessionEvent[EventData], prices: Prices) -> None:
     data = event.data
+    if isinstance(data, SpentElsewhereEvent):
+        for amount in data.amounts:
+            money = kept.spent.money
+            money[amount.currency] = money.get(amount.currency, 0.0) + amount.amount
+        for model in data.unpriced:
+            if model not in kept.spent.unpriced:
+                kept.spent.unpriced.append(model)
+        kept.priced_elsewhere.add(data.purpose)
+        return
+    if isinstance(data, AsideEvent) and data.purpose in kept.priced_elsewhere:
+        kept.priced_elsewhere.remove(data.purpose)
+        return
     if isinstance(data, RequestHeaderEvent):
         kept.model = (data.config.provider, data.config.model)
         return
@@ -377,6 +413,7 @@ class Config(BaseModel):
 
 def apply(ctx: Context, config: Config) -> None:
     """Provide what the requests of open sessions cost."""
+    ctx.use(SESSIONS).declare(ctx, SpentElsewhereEvent)
     prices = Prices()
     if config.home is not None:
         try:

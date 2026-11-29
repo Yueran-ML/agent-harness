@@ -781,7 +781,7 @@ class LoopAgent(Agent):
         await self._restore_context()
         draft = RequestDraft(self, turn, step, attempt, self.spec.model)
         config = await self._heard(REQUEST, self.ctx.waterfall(REQUEST, draft, _as_drafted))
-        schemas = self._tools.schemas(self.spec.tools)
+        schemas = self._tools.schemas(self.spec.tools, self.spec.tool_schemas)
         header = _HEADER.of(session)
         if header is None or header.config != config or header.tools != schemas:
             session.append(RequestHeaderEvent(config=config, tools=schemas))

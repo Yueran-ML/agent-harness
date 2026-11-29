@@ -463,3 +463,22 @@ def test_the_first_kind_is_listed_however_long_its_line_is() -> None:
 
 def test_no_kinds_make_no_list() -> None:
     assert catalog([], 10_000) is None
+
+
+async def test_a_framer_replaces_the_builtin_delegated_message(harness: Harness) -> None:
+    await loaded(harness)
+    subagents = harness.ctx.use(columbina.subagents.SUBAGENTS)
+    seen: list[int] = []
+
+    def frames(agent: Agent) -> bool:
+        seen.append(agent.session.delegation_depth)
+        return agent.session.delegation_depth > 0
+
+    subagents.framers.add(harness.ctx, "workflow", frames)
+    parent = await harness.agent(
+        hands_over(("Count.", None)), Reply(text="Three."), Reply(text="Done.")
+    )
+    await turn(parent)
+    assert context("delegated", DELEGATED) not in harness.model.requests[1].messages
+    assert 1 in seen
+    assert 0 not in seen

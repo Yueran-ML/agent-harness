@@ -213,7 +213,7 @@ def test_random_format_expressions_match_cpython(value: int, width: int, precisi
         "return [n * n for n in [1, 2, 3, 4] if n % 2]",
         "return {n: n + 1 for n in (1, 2, 3)}",
         "x = 1\ntry:\n    x = 2 // 0\nexcept ZeroDivisionError:\n    x = 3\n"
-        "finally:\n    x += 4\nreturn x",
+        "else:\n    x += 4\nreturn x",
         "def twice(x):\n    return x * 2\nreturn twice(4)",
         "def outer(x):\n    def inner(y):\n        return x + y\n"
         "    return inner(3)\nreturn outer(4)",

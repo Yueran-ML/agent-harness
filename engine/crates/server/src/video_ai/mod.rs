@@ -187,10 +187,16 @@ fn scaled_file(generated: &Path, media: Option<&str>, path: &Path) -> bool {
     let (Ok(file), Ok(folder)) = (path.canonicalize(), generated.canonicalize()) else {
         return false;
     };
+    // The path itself ends in that name, not in that of a link to the file or in its short name
+    // of Windows: what deletes these files tells by that name whether media names one.
+    let says = |name: &str| {
+        path.to_str()
+            .is_some_and(|path| made::super_scale::called(path, name))
+    };
     let named = file
         .file_name()
         .and_then(OsStr::to_str)
-        .is_some_and(|name| scaled_name(name, media));
+        .is_some_and(|name| scaled_name(name, media) && says(name));
     named && file.parent() == Some(folder.as_path()) && file.is_file()
 }
 

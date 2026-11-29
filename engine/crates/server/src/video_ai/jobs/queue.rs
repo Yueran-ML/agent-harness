@@ -34,6 +34,7 @@ use crate::photo::jobs::{JobFailure, JobOutcome};
 use crate::rpc::Fault;
 use crate::session::Kind;
 use crate::video_ai::fill;
+use crate::video_ai::made::super_scale;
 use crate::video_ai::VideoParts;
 
 /// How long the threads of the queue wait for something to do before they look again whether the
@@ -595,6 +596,10 @@ impl VideoJobs {
         let cancelled = context.cancelled();
         drop(context);
         if cancelled {
+            // Cancelled once it had done all its work, of which nothing is applied.
+            if let Ok(Ok(outcome)) = &returned {
+                not_applied(parts, job, &outcome.result);
+            }
             return Ended::Cancelled;
         }
         match returned {
@@ -923,9 +928,18 @@ fn named(result: Value, names: &BTreeMap<String, String>) -> Value {
     }
 }
 
+/// Nothing of what `job` gave with its `result` was applied to the project: the file that Super
+/// Scale put in place goes, where nothing names it, for which the state is taken. What every
+/// other kind makes is kept in its series, or is nowhere but in what it changes.
+fn not_applied(parts: &VideoParts, job: &Queued, result: &Value) {
+    if job.kind == super_scale::KIND {
+        super_scale::dropped(parts, &job.params, result);
+    }
+}
+
 /// Apply what `job` changes, where what it read is as it was (video spec §7.5): as one
 /// transaction of the client whose it is (the desktop's, of the engine's own), or as the engine's
-/// own change, which is no step.
+/// own change, which is no step. Where it is not applied, see [`not_applied`].
 fn commit(parts: &VideoParts, job: &Queued, outcome: JobOutcome) -> Ended {
     let JobOutcome {
         changes,
@@ -937,6 +951,8 @@ fn commit(parts: &VideoParts, job: &Queued, outcome: JobOutcome) -> Ended {
     let mut state = parts.state.blocking_lock();
     let project = state.snapshot();
     if !check(project.as_ref()) {
+        drop(state);
+        not_applied(parts, job, &result);
         return Ended::Failed(JobFailure::new(
             "stale",
             "the project changed while the job ran, and nothing of it was applied",
@@ -956,8 +972,10 @@ fn commit(parts: &VideoParts, job: &Queued, outcome: JobOutcome) -> Ended {
         state.apply_for_named(asker, changes)
     };
     drop(state);
-    if applied.is_ok() && job.kind == "super_scale" {
-        crate::video_ai::made::super_scale::committed(parts, &project, &job.params);
+    if applied.is_err() {
+        not_applied(parts, job, &result);
+    } else if job.kind == super_scale::KIND {
+        super_scale::committed(parts, &project, &job.params);
     }
     match applied {
         Ok((revision, names)) => Ended::Done {

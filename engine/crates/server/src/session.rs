@@ -555,6 +555,9 @@ impl Engine {
                 hub: Some(cache_hub),
             }));
         }
+        // The files that Super Scale left and that nothing names are deleted before a video job
+        // can start: each waits for the parts of video AI (`Engine::video_parts`).
+        crate::video_ai::made::super_scale::sweep(Path::new(&project), &project_now);
         proxies.start(
             &project_now,
             proxy::Hooks {
@@ -1748,6 +1751,11 @@ impl State {
     /// The project as it is now, by the pointer that it is shared by.
     pub(crate) fn snapshot(&self) -> Arc<Project> {
         self.history.snapshot()
+    }
+
+    /// All that an undo or a redo may put back into the project ([`History::steps`]).
+    pub(crate) fn steps(&self) -> impl Iterator<Item = &Op> {
+        self.history.steps()
     }
 
     /// The revision that the project is at.

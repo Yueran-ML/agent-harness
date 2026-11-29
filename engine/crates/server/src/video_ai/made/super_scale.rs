@@ -15,12 +15,24 @@
 //!   frame, no sound) by the media crate's encoder, into
 //!   `<project>/generated/<media id>-ss<factor>-<12 hex>.mov` (a `.part` of it renamed once it is
 //!   whole); then records it as the engine's own change (`set_media_ai {scaled}`, no step). A side
-//!   that the factor makes odd is made even by its last column or row once more. The file of the
-//!   record before is deleted once the new one is committed, where that record is not the current one
-//!   of the project then, and only where its path lies in the project's `generated/` and is named
-//!   as the job names its files, checked just before ([`committed`]), whatever a project file says.
+//!   that the factor makes odd is made even by its last column or row once more.
 //!   The job tells its estimate of the time left from its first 8 pictures. A scaled file has no
 //!   checkpoint: a job of the engine's own that gives way starts over when it is asked again.
+//! - **Room** ([`room_for`]): [`FREE_BYTES`] are kept free on the volume of `generated/`, as the
+//!   caches keep them, beside the least that what is left to be written takes
+//!   ([`least_bytes`]): no file is refused that would fit. The job looks before it writes
+//!   anything and every [`ROOM_EVERY`] frames as it writes, and fails as `disk_space`, its
+//!   `.part` deleted. What that held is less than the whole file takes: the file is not begun
+//!   again without room for as much ([`STOPPED_AT`]), so that a job that is asked again after
+//!   each revision does not write it all again in vain. Where the volume does not say what is
+//!   free, the job goes on.
+//! - **Deleting**: a file is deleted only where it is one, no link, directly in the project's own
+//!   `generated/` ([`in_generated`]), is named as the job names its files, whatever a project
+//!   file says, and no media of the project names it ([`named_in`]). That is the file of the
+//!   record before, once the new one is committed ([`committed`]), and a file that the job put in
+//!   place and whose record the project was not given ([`dropped`]), each left where an undo or
+//!   a redo may name it again ([`let_go`]); and whatever is left then, and each `.part`, as the
+//!   project is opened by the next engine, whose history is empty ([`sweep`]).
 //! - **Reading** (`play::sources`): where Super Scale is in force, current and its file there,
 //!   the readers read the scaled file in place of the media's ([`reading`]); where it is in force
 //!   and not made, the media's, said to be a stand-in (`Read::scaled_pending`).
@@ -38,11 +50,13 @@
               the parts of their chroma are named alike but for what they are of"
 )]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
+use columbina_cache::{Volume, FREE_BYTES};
 use columbina_infer::models::frames::esrgan_general;
 use columbina_infer::models::Run;
 use columbina_infer::{Cancel, InferError, Input, Runtime};
@@ -52,7 +66,7 @@ use columbina_media::{
 };
 use columbina_model::resolve::{Content, Layer};
 use columbina_model::super_scale::{in_force, in_force_all, Scaled, SuperScale};
-use columbina_model::{ColorRange, Id, Media, Project, Timeline, TrackKind};
+use columbina_model::{ColorRange, Id, Media, Op, Project, Timeline, TrackKind};
 use columbina_pixels::Plane;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -64,11 +78,12 @@ use super::ultra_nr::{
 };
 use crate::photo::jobs::{JobFailure, JobOutcome};
 use crate::rpc::Fault;
-use crate::session::Kind;
+use crate::session::{Kind, State};
 use crate::video_ai::jobs::{Lane, Progress, VideoJobContext};
 use crate::video_ai::media_io::{self, Frames};
 use crate::video_ai::store::SeriesId;
-use crate::video_ai::{Hooks, VideoParts};
+use crate::video_ai::{scaled_name, Hooks, VideoParts};
+use crate::volume::SystemVolume;
 
 /// The model that makes pictures larger, as the registry names it (§8.2).
 pub const MODEL: &str = "realesr_general_x4v3";
@@ -99,6 +114,26 @@ const STEPS: usize = 5;
 
 /// How many pictures the estimate of the time left waits for (§10.4).
 const ESTIMATED_AFTER: usize = 8;
+
+/// What the temporary name of a scaled file adds to its name ([`part_of`]).
+const PART: &str = ".part";
+
+/// Why a job fails for which its volume has no room ([`room_for`]).
+const NO_ROOM: &str = "disk_space";
+
+/// How many frames are encoded from one look at the room of the volume to the next.
+const ROOM_EVERY: i64 = 64;
+
+/// The most pixels of `ProRes` 422 that share a byte, however plain the picture is: a slice of 8
+/// macroblocks, 2048 pixels, has 6 bytes of header, 2 that say its size, and at least a bit for
+/// each of its 64 blocks (SMPTE RDD 36), and a smaller slice has more for its pixels.
+const PIXELS_A_BYTE: u64 = 128;
+
+/// What the `.part`s of the scaled files that there was no room for held as their jobs stopped,
+/// in bytes, by the path of the file and the digest of the identity of its media: each file
+/// takes more than that whole, so it is not begun again without room for as much. Kept while
+/// the process runs.
+static STOPPED_AT: Mutex<BTreeMap<(PathBuf, String), u64>> = Mutex::new(BTreeMap::new());
 
 /// The stages that the job tells (`video.job.progress`), which the page has words for.
 const READING: &str = "reading_frames";
@@ -227,24 +262,27 @@ pub fn named_as_made(name: &str, media: &str) -> bool {
 }
 
 /// Whether `path` is a scaled file of the media `media` that the job made in the project at
-/// `project`, as the system finds it just now: absolute, with no `.` or `..`; a file, not a link;
-/// directly in `<project>/generated/`, which is the project's own folder of that name (no link or
-/// junction leads out of it); and named as the job names its files ([`named_as_made`]).
+/// `project`, as the system finds it just now: a file of the project's `generated/`
+/// ([`in_generated`]), named as the job names its files ([`named_as_made`]).
 #[must_use]
 pub fn deletable(project: &Path, media: &str, path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| named_as_made(name, media))
+        && in_generated(project, path)
+}
+
+/// Whether `path` is a file, not a link, in the `generated/` of the project at `project`, as the
+/// system finds it just now: absolute, with no `.` or `..`; and directly in
+/// `<project>/generated/`, which is the project's own folder of that name (no link or junction
+/// leads out of it).
+fn in_generated(project: &Path, path: &Path) -> bool {
     if !path.is_absolute()
         || path
             .components()
             .any(|part| matches!(part, Component::ParentDir | Component::CurDir))
+        || !std::fs::symlink_metadata(path).is_ok_and(|found| found.is_file())
     {
-        return false;
-    }
-    let named = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| named_as_made(name, media));
-    let file = std::fs::symlink_metadata(path).is_ok_and(|found| found.is_file());
-    if !(named && file) {
         return false;
     }
     let canonical = |path: &Path| path.canonicalize().ok();
@@ -277,7 +315,109 @@ pub fn delete(project: &Path, media: &str, path: &Path) -> bool {
     std::fs::remove_file(path).is_ok()
 }
 
-/// Remove the previous scaled file only after the queue has committed its replacement.
+/// Whether the file at `path`, as a project says it, is called `name`: whatever its folder (the
+/// project may have been moved, or be opened by another path to it), and whatever the case of
+/// its letters, which Windows and macOS do not tell apart. A record is taken only where it says
+/// the name of its file (`video_ai::check_transaction`).
+pub(crate) fn called(path: &str, name: &str) -> bool {
+    path.rsplit(['/', '\\'])
+        .next()
+        .is_some_and(|last| last.eq_ignore_ascii_case(name))
+}
+
+/// Whether `media` names a file called `name` ([`called`]): as the scaled file of its record, or
+/// as its own file, where a scaled file was itself taken in as media.
+fn names(media: &Media, name: &str) -> bool {
+    called(&media.path, name)
+        || media
+            .ai
+            .scaled
+            .as_ref()
+            .is_some_and(|scaled| called(&scaled.path, name))
+}
+
+/// Whether media of `project` names a file called `name` ([`names`]).
+fn named_in(project: &Project, name: &str) -> bool {
+    project.media.iter().any(|media| names(media, name))
+}
+
+/// Whether `op`, of a step that can be undone or redone, has media name a file called `name`
+/// ([`names`]): it adds such media (as the undo of its removal does), or sets such a record. No
+/// other operation holds the path of a file that media names but its proxy's, which is not one
+/// of `generated/`.
+fn names_again(op: &Op, name: &str) -> bool {
+    match op {
+        Op::AddMedia { media, .. } => names(media, name),
+        Op::SetMediaAi {
+            scaled: Some(Some(scaled)),
+            ..
+        } => called(&scaled.path, name),
+        _ => false,
+    }
+}
+
+/// Delete the scaled file at `path` of the media `media` of the project at `project`
+/// ([`delete`]), where no media of the project as `state` holds it names it, and no undo or redo
+/// can have media name it again. One that is named, or may be, is left as it is: [`sweep`] looks
+/// at it as the project is opened next. The state is held meanwhile, so that nothing comes to
+/// name the file before it is deleted.
+fn let_go(project: &Path, state: &State, media: &str, path: &Path) {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return;
+    };
+    if !named_in(&state.snapshot(), name) && !state.steps().any(|op| names_again(op, name)) {
+        delete(project, media, path);
+    }
+}
+
+/// Delete the file that a job of `params` put in place, the `path` of its `result`, where its
+/// record was not given to the project: the project changed while the job ran or refused the
+/// record, or the job was cancelled once the file was whole. A file that something names all
+/// the same is left ([`let_go`]), as that of a record that is current, which a job that had
+/// nothing to make gives as its result. The state is taken meanwhile.
+pub(crate) fn dropped(parts: &VideoParts, params: &Value, result: &Value) {
+    if let (Some(media), Some(path)) = (
+        params.get("media").and_then(Value::as_str),
+        result.get("path").and_then(Value::as_str),
+    ) {
+        let state = parts.state.blocking_lock();
+        let_go(&parts.project, &state, media, Path::new(path));
+    }
+}
+
+/// Whether the file at `path` is one that a job left in the `generated/` of the project in the
+/// folder `folder`, and that may be deleted: it is named as the job names its files
+/// ([`scaled_name`]), or as the `.part` of one; no media of `project` names it ([`named_in`]);
+/// and it is a file of that `generated/` ([`in_generated`], asked just before it is deleted).
+fn left_over(folder: &Path, project: &Project, path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            scaled_name(name.strip_suffix(PART).unwrap_or(name), None) && !named_in(project, name)
+        })
+        && in_generated(folder, path)
+}
+
+/// Delete what the jobs of engines that ended left in the `generated/` of the project in the
+/// folder `folder` ([`left_over`]): the `.part` of a job that the end of its engine cut short,
+/// and the files that nothing names any more. Called as the project is opened, with `project`
+/// as it was opened and its journal replayed, and before any video job can start. Nothing can
+/// name one of them again: the history of a project is not kept from one engine to the next, and
+/// no other engine has the project open, as this one holds its lock.
+pub(crate) fn sweep(folder: &Path, project: &Project) {
+    let Ok(entries) = std::fs::read_dir(folder.join(FOLDER)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if left_over(folder, project, &path) && std::fs::remove_file(&path).is_ok() {
+            crate::log::log("scaled_deleted", &json!({ "path": path.to_string_lossy() }));
+        }
+    }
+}
+
+/// Remove the previous scaled file only after the queue has committed its replacement, where
+/// nothing names it any more ([`let_go`]).
 pub(crate) fn committed(parts: &VideoParts, before: &Project, params: &Value) {
     let Some(id) = params.get("media").and_then(Value::as_str) else {
         return;
@@ -296,7 +436,7 @@ pub(crate) fn committed(parts: &VideoParts, before: &Project, params: &Value) {
                 .is_some_and(|scaled| scaled.path != old.path)
     });
     if replaced {
-        delete(&parts.project, id, Path::new(&old.path));
+        let_go(&parts.project, &state, id, Path::new(&old.path));
     }
     drop(state);
 }
@@ -643,8 +783,40 @@ fn failure(message: impl Into<String>) -> JobFailure {
     JobFailure::new("failed", message)
 }
 
+/// The least bytes that `frames` pictures of `width` × `height` take in a scaled file, whatever
+/// is in them: one for [`PIXELS_A_BYTE`] pixels. HQ aims at far more (about 0.44 byte a pixel
+/// of a large picture), but a plain picture takes far less than that, and what a file takes
+/// is known only as it is made: to ask for more than this before would refuse files that fit.
+fn least_bytes(frames: i64, width: u32, height: u32) -> u64 {
+    let pixels = u64::from(width) * u64::from(height);
+    u64::try_from(frames).unwrap_or(0).saturating_mul(pixels) / PIXELS_A_BYTE
+}
+
+/// That the volume of `folder`, as `volume` tells, has [`FREE_BYTES`] free beside the `more`
+/// bytes that are still to be written into it at least. Where it does not say what is free, it
+/// is taken to have them.
+///
+/// # Errors
+/// It has not ([`NO_ROOM`]).
+fn room_for(volume: &dyn Volume, folder: &Path, more: u64) -> Result<(), JobFailure> {
+    let Ok(free) = volume.free_bytes(folder) else {
+        return Ok(());
+    };
+    if free >= FREE_BYTES.saturating_add(more) {
+        return Ok(());
+    }
+    Err(JobFailure::new(
+        NO_ROOM,
+        format!(
+            "{free} bytes are free on the volume of {}, where {FREE_BYTES} are kept free and the \
+             scaled file takes at least {more} more",
+            folder.display()
+        ),
+    ))
+}
+
 /// What a scaled file is being made of and into: the frames of the media, the Super Scale, the
-/// encoder and its frame, and the sizes.
+/// encoder and its frame, the sizes, and where its room is looked at.
 struct Making<'a> {
     frames: Frames,
     scale: &'a SuperScale,
@@ -654,6 +826,9 @@ struct Making<'a> {
     picture: (u32, u32),
     /// How many frames are made.
     count: i64,
+    /// What tells how much of the volume of `folder`, which the file is written into, is free.
+    volume: &'a dyn Volume,
+    folder: &'a Path,
 }
 
 /// What the job made: the file, and its size.
@@ -666,7 +841,7 @@ struct MadeFile {
 /// The temporary name of the scaled file at `path`, renamed to it once it is whole.
 fn part_of(path: &Path) -> PathBuf {
     let mut part = path.as_os_str().to_owned();
-    part.push(".part");
+    part.push(PART);
     PathBuf::from(part)
 }
 
@@ -676,9 +851,10 @@ fn part_of(path: &Path) -> PathBuf {
 /// # Errors
 /// Fields that it does not take (`job_fields`); media that is not there (`missing`), or has no
 /// Super Scale in force or an id that may not name a file (`params`); the model not installed or
-/// failing (`model`); the job cancelled (`cancelled`), or, of the engine's own, asked to give way
-/// (`yielded`: a scaled file has no checkpoint, and is made again from its start); a picture, a
-/// file or a folder that cannot be read or written (`failed`).
+/// failing (`model`); no room for the file on its volume (`disk_space`); the job cancelled
+/// (`cancelled`), or, of the engine's own, asked to give way (`yielded`: a scaled file has no
+/// checkpoint, and is made again from its start); a picture, a file or a folder that cannot be
+/// read or written (`failed`).
 pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutcome, JobFailure> {
     let asked = asked_of(params)?;
     let project = context.parts.state.blocking_lock().snapshot();
@@ -711,7 +887,8 @@ pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutco
         .map_err(|error| failure(format!("the folder of scaled files: {error}")))?;
     std::fs::create_dir_all(&folder)
         .map_err(|error| failure(format!("{}: {error}", folder.display())))?;
-    let made = make_file(context, &project, media, &scale, &folder.join(name))?;
+    let path = folder.join(name);
+    let made = make_file(context, &project, media, &scale, &path, &SystemVolume)?;
     let scaled = Scaled {
         path: made
             .path
@@ -743,8 +920,23 @@ fn still_wanted(project: &Project, id: &str, digest: &str, settings: &str) -> bo
     })
 }
 
+/// The most that the `.part` of `file` (its path, and the digest of the identity of its media)
+/// held as a job of it stopped for want of room ([`STOPPED_AT`]): 0 where none did.
+fn stopped_at(file: &(PathBuf, String)) -> u64 {
+    let stopped = STOPPED_AT.lock().unwrap_or_else(PoisonError::into_inner);
+    stopped.get(file).copied().unwrap_or(0)
+}
+
+/// A job of `file` stopped for want of room as its `.part` held `bytes` ([`stopped_at`]).
+fn stopped(file: (PathBuf, String), bytes: u64) {
+    let mut stopped = STOPPED_AT.lock().unwrap_or_else(PoisonError::into_inner);
+    let most = stopped.entry(file).or_default();
+    *most = bytes.max(*most);
+}
+
 /// Make the scaled file of `media` by `scale` at `path`: a `.part` of it written frame after
-/// frame, renamed to it once whole; the `.part` deleted where it fails.
+/// frame, renamed to it once whole; the `.part` deleted where it fails. Nothing is written
+/// where its volume, as `volume` tells, has no room for the least that it takes.
 ///
 /// # Errors
 /// As [`run`].
@@ -754,6 +946,7 @@ fn make_file(
     media: &Media,
     scale: &SuperScale,
     path: &Path,
+    volume: &dyn Volume,
 ) -> Result<MadeFile, JobFailure> {
     let video = media.facts.video.as_ref().ok_or_else(|| {
         JobFailure::new("params", format!("the media {} has no picture", media.id))
@@ -779,6 +972,14 @@ fn make_file(
         )));
     }
     let part = part_of(path);
+    // What a job that did not end left of it goes first, and the room that it took is free.
+    if left_over(&context.parts.project, project, &part) {
+        let _ = std::fs::remove_file(&part);
+    }
+    let folder = path.parent().unwrap_or(path);
+    let file = (path.to_path_buf(), media.identity.digest.clone());
+    let least = least_bytes(count, width, height).max(stopped_at(&file));
+    room_for(volume, folder, least)?;
     let settings = VideoSettings {
         codec: Codec::ProRes,
         width,
@@ -800,6 +1001,8 @@ fn make_file(
         frame: frame_422(width, height),
         picture: (video.width, video.height),
         count,
+        volume,
+        folder,
     };
     let frames_made = make_frames(context, &mut making);
     // The encoder is let go here, finished or not, so that the `.part` may be deleted.
@@ -823,6 +1026,9 @@ fn make_file(
             ))
         })
     }) {
+        if error.reason == NO_ROOM {
+            stopped(file, std::fs::metadata(&part).map_or(0, |meta| meta.len()));
+        }
         let _ = std::fs::remove_file(&part);
         return Err(error);
     }
@@ -838,7 +1044,8 @@ fn make_file(
 ///
 /// # Errors
 /// As [`run`]: the first picture cannot be read (`failed`), the model fails (`model`), the job
-/// is cancelled or gives way, or a frame cannot be encoded (`failed`).
+/// is cancelled or gives way, there is no room for what is left (`disk_space`, looked at every
+/// [`ROOM_EVERY`] frames), or a frame cannot be encoded (`failed`).
 fn make_frames(
     context: &mut VideoJobContext<'_>,
     making: &mut Making<'_>,
@@ -852,6 +1059,11 @@ fn make_frames(
         }
         if context.should_yield() {
             return Err(yielded());
+        }
+        if number % ROOM_EVERY == 0 {
+            let (width, height) = (making.frame.width, making.frame.height);
+            let least = least_bytes(making.count - number, width, height);
+            room_for(making.volume, making.folder, least)?;
         }
         let began = Instant::now();
         match making.frames.native(number) {

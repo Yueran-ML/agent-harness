@@ -223,7 +223,7 @@ fn flattened(
 /// Its picture cannot be read or a layer cannot be drawn; or something of a layer cannot be read
 /// (`missing_pixels`).
 fn zone_l<L: Lend>(
-    lend: &mut L,
+    mut lend: L,
     store: &Store,
     project: &Project,
     photo: &str,
@@ -320,10 +320,9 @@ pub fn run(
     let store = parts.pixels.as_ref();
     let picture = picture_of(parts.prober.library(), project, photo)?;
     let set = {
-        let mut lend = parts.prober.as_ref();
+        let lend = parts.prober.as_ref();
         let until = plan.grade;
-        let mut composite =
-            |rect: Rect| zone_l(&mut lend, store, project, photo, look, until, rect);
+        let mut composite = |rect: Rect| zone_l(lend, store, project, photo, look, until, rect);
         let cancel = &context.cancel;
         let progress = &mut *context.progress;
         let mut told = |share: f64| {
@@ -720,8 +719,7 @@ mod tests {
             vec![pixel_layer("y1", red, false), grade_layer()];
         let look = project.photos[0].current().unwrap();
         let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
-        let mut lend = &mut drawer;
-        let mut composite = |rect: Rect| zone_l(&mut lend, &store, &project, "p1", look, 1, rect);
+        let mut composite = |rect: Rect| zone_l(&mut drawer, &store, &project, "p1", look, 1, rect);
         let zone = composite(whole((40, 30))).unwrap();
         let set = flattened(&store, (40, 30), &mut composite, &mut |_| false).unwrap();
         let flat = read_rgba(&store, &set, whole((40, 30)), 0).unwrap();
@@ -770,9 +768,8 @@ mod tests {
             project.photos[0].current_mut().unwrap().layers =
                 vec![pixel_layer("y1", red.clone(), false), layer, grade_layer()];
             let look = project.photos[0].current().unwrap();
-            let mut lend = &mut drawer;
             let mut composite =
-                |rect: Rect| zone_l(&mut lend, &store, &project, "p1", look, 2, rect);
+                |rect: Rect| zone_l(&mut drawer, &store, &project, "p1", look, 2, rect);
             flattened(&store, (40, 30), &mut composite, &mut |_| false)
         };
         for unread in [

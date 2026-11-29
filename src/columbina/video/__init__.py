@@ -14,6 +14,7 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
@@ -1477,6 +1478,7 @@ async def _queued(
             start would write or read cannot be told.
     """
 
+    @cache  # Several jobs are often of one timeline, and read the same media.
     def check(file: str, kind: Literal["read", "write"]) -> Path:
         return videos.checked(run, tool, file, kind)
 
@@ -1516,12 +1518,7 @@ async def _queued(
         if args.action == "remove":
             return {"removed": await engine.remove_queued_renders(args.ids)}
         if args.action == "start":
-            starting = delivery.to_start(await engine.render_queue(), args.ids)
-            _, project = await engine.project()
-            for job in starting:
-                await deliverer.startable(job, project)
-            # By their ids, and so no job that was not checked.
-            following = await engine.start_render_queue([job.id for job in starting])
+            following = await deliverer.started(args.ids)
         else:
             following = await engine.follow_render_queue()
     started: dict[str, Any] = {"started": list(following.jobs)} if args.action == "start" else {}
@@ -2150,9 +2147,10 @@ _RENDER_QUEUE = (
     "timeline, its file named in folder; refused where a file exists (replace) or another "
     "job writes it. start (ids, or every waiting job) and wait follow the run for "
     "wait_seconds at most and report each job (status, output, result or error) with a "
-    "summary; timed_out: the run goes on, so wait again or stop. stop cancels the job that "
-    "renders and leaves the others waiting. retry makes ended jobs wait again; remove takes "
-    "jobs out. While a run goes on video_render is refused as busy; editing is not."
+    "summary; timed_out: the run goes on, so wait again or stop. Where a job may not start "
+    "none does, and it is named: remove it, or start the others by ids. stop cancels the job "
+    "that renders and leaves the others waiting. retry makes ended jobs wait again; remove "
+    "takes jobs out. While a run goes on video_render is refused as busy; editing is not."
 )
 
 _EDIT = """Edit the shared timeline with DaVinci-style commands, one atomic batch and undo step.

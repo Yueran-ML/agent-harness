@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
+from columbina.tools import ToolFailure
 from columbina.video.editing import (
     Subtitles,
     _timeline,  # pyright: ignore[reportPrivateUsage]
@@ -44,7 +45,6 @@ __all__ = [
     "presets_told",
     "queue_told",
     "sound_extension",
-    "to_start",
 ]
 
 Check = Callable[[str, Literal["read", "write"]], Path]
@@ -237,7 +237,7 @@ def queue_told(queue: RenderQueue, only: Collection[str] | None = None) -> dict[
     return said
 
 
-def to_start(queue: RenderQueue, ids: Sequence[str]) -> list[RenderJob]:
+def _to_start(queue: RenderQueue, ids: Sequence[str]) -> list[RenderJob]:
     """The jobs that a start of ``ids`` is of: every job that waits, where none is named.
 
     What does not wait is refused here, as the engine refuses it. The engine is only asked once
@@ -448,6 +448,45 @@ class Deliverer:
         timeline = _timeline(project, str(job.settings.get("timeline")))
         for media in media_of(project, timeline):
             self.check(media, "read")
+
+    async def started(self, ids: Sequence[str]) -> QueueRun:
+        """Start a run of the jobs ``ids`` of the queue, or of every job that waits.
+
+        Each is checked first (:meth:`startable`): where one may not be started none is, and the
+        refusal says which. They are started by their ids, and so no job that was not checked.
+        Where none is named, those that no longer wait by then are left out: the run that goes
+        on came to them, or another client took them away.
+
+        Raises:
+            DeliveryError: What a job would write or read cannot be told.
+            EngineError: What is named does not wait, or nothing does; or the engine refused the
+                settings of a job, or its timeline is not there.
+            ToolFailure: The session may not write a file of a job, or read what it reads.
+        """
+        starting = _to_start(await self.engine.render_queue(), ids)
+        _, project = await self.engine.project()
+        for job in starting:
+            # A refusal names the file or the setting that is wrong, and not the job.
+            try:
+                await self.startable(job, project)
+            except EngineError as error:
+                message = f"job {job.id}: {error}"
+                raise EngineError(message, code=error.code, data=error.data) from None
+            except ToolFailure as error:
+                raise ToolFailure(f"job {job.id}: {error}", code=error.code) from None
+        checked = [job.id for job in starting]
+        while True:
+            try:
+                return await self.engine.start_render_queue(checked)
+            except EngineError as error:
+                if ids or (error.data or {}).get("reason") not in ("missing", "not_queued"):
+                    raise
+                refused = error
+            waiting = {job.id for job in _to_start(await self.engine.render_queue(), ())}
+            left = [id for id in checked if id in waiting]
+            if not left or left == checked:
+                raise refused
+            checked = left
 
     async def waited(
         self,

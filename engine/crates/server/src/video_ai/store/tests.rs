@@ -18,8 +18,9 @@ use crate::rpc;
 
 // The bounds of these tests that are guesses, to be confirmed by their first run:
 
-/// How long `Stores::prefetch` may take to return: it only queues what it is asked.
-const PREFETCH_RETURNS: Duration = Duration::from_millis(250);
+/// How long `Stores::prefetch` may take to return, on a busy machine too: it only queues what it
+/// is asked, and starts the reading thread.
+const PREFETCH_RETURNS: Duration = Duration::from_secs(2);
 
 /// How long the reading thread may take to read a few small items into memory.
 const PREFETCH_READS: Duration = Duration::from_secs(10);

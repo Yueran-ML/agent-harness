@@ -20,9 +20,9 @@
 //!   its fill.
 //!
 //! What tools and jobs call ([`StackParts`], [`composite_until`], [`apply_layers`], [`reach`],
-//! [`legs`]) is the spec's §7.9c. They leave out what cannot be read, as a draw does; the jobs that
-//! take away the layers that they put together call [`composite_complete`] and
-//! [`apply_complete`], which fail there.
+//! [`legs`]) is the spec's §7.9c. What cannot be read is left out there, as in a draw; the jobs
+//! that take away the layers that they put together call [`composite_complete`] and
+//! [`apply_complete`], which fail instead.
 
 mod above;
 mod adjust;

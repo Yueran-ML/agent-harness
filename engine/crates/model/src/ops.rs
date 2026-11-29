@@ -1141,7 +1141,8 @@ pub enum Op {
         raw: Option<crate::raw::CameraRaw>,
     },
     /// Set what media sets of the developing of its camera raw, for every clip of it that
-    /// does not set the same itself: its settings, whole.
+    /// does not set the same itself: its settings, whole. Media that has a Super Scale of its
+    /// own, as no camera raw has, is refused them (`out_of_range`, `super_scale`).
     SetMediaRaw {
         /// The media.
         id: Id,

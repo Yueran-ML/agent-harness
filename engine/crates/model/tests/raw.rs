@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use columbina_model::raw::{in_force, levels, CameraRaw, RawLevel, RawValue, MOST_SETTINGS};
+use columbina_model::super_scale::SuperScale;
 use columbina_model::{apply, Op, OpError, Project};
 
 /// Settings of the pairs given.
@@ -280,4 +281,46 @@ fn settings_that_cannot_be_kept_are_refused_and_the_project_is_left_as_it_was() 
         "{error}"
     );
     assert_eq!(project, before);
+}
+
+#[test]
+fn media_is_refused_settings_only_while_it_has_a_super_scale_of_its_own() {
+    let (mut project, _, _, media) = sample();
+    let set_scale = |super_scale: Option<SuperScale>| Op::SetMediaAi {
+        id: media.clone(),
+        transcript: None,
+        people: None,
+        sound: None,
+        beats: None,
+        super_scale: Some(super_scale),
+        scaled: None,
+    };
+    let set_raw = |raw: Option<CameraRaw>| Op::SetMediaRaw {
+        id: media.clone(),
+        raw,
+    };
+    let brighter = settings(&[("exposure", RawValue::Number(0.5))]);
+    apply(&mut project, set_scale(Some(SuperScale::new(2)))).unwrap();
+    let before = project.clone();
+    // A project whose media had both would not be read again.
+    let error = apply(&mut project, set_raw(Some(brighter.clone()))).unwrap_err();
+    assert_eq!(
+        error,
+        OpError::OutOfRange {
+            what: "super_scale"
+        }
+    );
+    assert_eq!(project, before);
+    // Null, and settings of nothing, are taken as of any media.
+    for none in [None, Some(CameraRaw::default())] {
+        apply(&mut project, set_raw(none)).unwrap();
+        assert_eq!(project, before);
+    }
+    project.validate().unwrap();
+    // Once its Super Scale is taken away, the same settings are taken.
+    apply(&mut project, set_scale(None)).unwrap();
+    apply(&mut project, set_raw(Some(brighter.clone()))).unwrap();
+    project.validate().unwrap();
+    let of_media = project.media.iter().find(|m| m.id == media).unwrap();
+    assert_eq!(of_media.raw, Some(brighter));
 }

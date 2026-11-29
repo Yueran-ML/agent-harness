@@ -12200,6 +12200,10 @@ its options), are sent to it; any other is kept in the project and not sent.
 - At most 256 settings at a place; an id is 1 to 64 of `a`-`z`, `0`-`9`, `_` and `-`. Else the
   operation is refused with `out_of_range` and `what` `raw` (or `raw_source`, of the id of a
   source).
+- `set_media_raw` of any settings is refused with `out_of_range` and `what` `super_scale` for
+  media that has a Super Scale of its own (`ai.super_scale`, see Super Scale and UltraNR), as
+  `set_media_ai` is of a Super Scale for media that has settings: a project whose media had both
+  would not be opened. `null`, and an object of nothing, are always taken.
 - **The sidecar of a file** (a file beside it that its plugin reads and writes, as the
   `.sidecar` of Blackmagic RAW) holds what its **media** sets, and nothing else: it lies beside
   the file and speaks for the file, while what a clip sets is of that clip alone (two clips of

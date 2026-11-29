@@ -3,14 +3,14 @@
 //!
 //! The one time of these tests is [`SHORT`], the quiet time: short, so that they do not wait
 //! long, and long beside what twenty calls take, so that a burst of them is over before it
-//! has passed. It is a guess until the tests are run on a machine that is busy.
+//! has passed, on a machine that is busy too.
 
 use serde_json::{json, Value};
 
 use super::*;
 
 /// The quiet time of the tests.
-const SHORT: Duration = Duration::from_millis(200);
+const SHORT: Duration = Duration::from_secs(1);
 
 /// What was written: the file, and the settings, in the order that they were written in.
 type Written = Arc<Mutex<Vec<(PathBuf, CameraRaw)>>>;

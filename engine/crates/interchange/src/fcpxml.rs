@@ -1745,6 +1745,7 @@ pub(crate) mod tests {
     }
 
     fn parsed(text: &str) -> roxmltree::Document<'_> {
+        columbina_model::xml::check(text).expect("the XML written by the studio passes the scan");
         let options = roxmltree::ParsingOptions {
             allow_dtd: true,
             ..roxmltree::ParsingOptions::default()

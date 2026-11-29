@@ -155,10 +155,10 @@ fn after<'t>(text: &'t str, end: &str) -> &'t str {
 /// what follows its name or its `<`. `value` is told what stands before each of its values,
 /// and may refuse it. Brackets outside its values are refused: they are those of a DOCTYPE
 /// that declares something, and no tag of XML has them.
-fn ended<'t>(
-    mut text: &'t str,
+fn ended(
+    mut text: &str,
     mut value: impl FnMut(&str) -> Result<(), Refused>,
-) -> Result<(&'t str, &'t str), Refused> {
+) -> Result<(&str, &str), Refused> {
     while let Some(at) = text.find(['>', '[', '"', '\'']) {
         let (before, next) = (&text[..at], &text[at + 1..]);
         match &text[at..=at] {

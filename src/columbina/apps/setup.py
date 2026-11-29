@@ -813,7 +813,8 @@ def _meant(name: str, address: str | None, before: Chosen, show: Show) -> Servic
         )
     if not _encrypted(place):
         show(_NOT_ENCRYPTED)
-    own = of_ones_own(name, place)
+    # As it will be once it is stored: at the address that is known, it is the one that is known.
+    own = service_named(name, Chosen(services={name: Own(base_url=place)}))
     if there is None:
         return own
     # It is the service that is there, at another address. What is known of its model stays.

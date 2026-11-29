@@ -12,7 +12,7 @@ from columbina.apps import setup
 from columbina.apps.setup import Chosen, Own, SetupError, chosen, forget, service_named
 from columbina.llm import credentials
 from columbina.llm.credentials import CredentialsError, Kept, keep
-from columbina.llm.services import PRESETS, Service
+from columbina.llm.services import PRESETS, Service, adapter_config
 from support.vault import Memory
 
 KEY = "sk-test-0123456789"
@@ -1818,6 +1818,21 @@ def test_a_document_gives_a_service_of_ones_own_another_address(home: Path, name
     assert read.chosen.services == {
         name: Own(base_url="https://models.example.test/v1", model="tiny", context_window=32768)
     }
+
+
+def test_a_document_that_gives_the_address_that_is_known_means_the_service_that_is_known(
+    home: Path,
+) -> None:
+    by_hand(home, MINE.replace("mine", "google"))
+    google = next(service for service in PRESETS if service.name == "google")
+    sent = document(service="google", base_url=google.base_url, model=google.model)
+
+    read = setup.given(home, {"COLUMBINA_API_KEY": KEY}, sent, unheard)
+
+    # It is checked, and said to want a key, as the one that it is once it is stored.
+    assert service_named("google", read.chosen) == google
+    assert adapter_config(read.service, "", {}) == adapter_config(google, "", {})
+    assert read.without_a_key
 
 
 def test_a_key_that_was_stored_for_the_address_before_is_none_for_the_new_address(

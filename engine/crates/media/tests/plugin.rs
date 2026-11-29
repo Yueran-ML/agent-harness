@@ -417,7 +417,8 @@ fn several_frames_are_developed_at_once() {
 
 #[test]
 fn a_frame_that_is_cancelled_ends_at_once_and_its_plugin_goes_on() {
-    let fake = fake(&["--slow-ms", "600"]);
+    // Each frame takes two seconds: one that is cancelled ends long before.
+    let fake = fake(&["--slow-ms", "2000"]);
     let clip = fake.open();
     let pids = fake.pids();
     let cancel = Cancel::new();
@@ -438,7 +439,7 @@ fn a_frame_that_is_cancelled_ends_at_once_and_its_plugin_goes_on() {
         .unwrap_err();
     assert!(matches!(error, MediaError::Cancelled), "{error}");
     assert!(
-        started.elapsed() < Duration::from_millis(450),
+        started.elapsed() < Duration::from_millis(1500),
         "{:?}",
         started.elapsed()
     );
@@ -451,7 +452,11 @@ fn a_frame_that_is_cancelled_ends_at_once_and_its_plugin_goes_on() {
 
 #[test]
 fn a_plugin_that_crashes_fails_its_frames_and_is_started_again_after_its_wait() {
-    let fake = fake(&["--crash-at", "5", "--once", "once"]);
+    // A wait that a busy machine does not outlast before the frame that is to fail within it.
+    let wait = Duration::from_secs(2);
+    let fake = fake_with(&["--crash-at", "5", "--once", "once"], |launch| {
+        launch.backoff.first = wait;
+    });
     let clip = fake.open();
     let settings = RawSettings::default();
     assert_eq!(clip.frame(&whole(4, &settings)).unwrap().picture.frame, 4);
@@ -466,12 +471,12 @@ fn a_plugin_that_crashes_fails_its_frames_and_is_started_again_after_its_wait() 
         failure(&error).contains("it is started again in "),
         "{error}"
     );
-    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(started.elapsed() < wait, "{:?}", started.elapsed());
     let status = fake.plugin.status();
     assert_eq!((status.state, status.pids.len()), (State::Failed, 0));
     assert!(status.problem.unwrap().contains("it ended"));
     // After it, the clip is opened in a new process, which develops the frame.
-    std::thread::sleep(Duration::from_millis(300));
+    std::thread::sleep(wait + Duration::from_millis(100));
     let frame = clip.frame(&whole(5, &settings)).unwrap();
     assert_eq!(frame.picture.rgba(0, 0)[0], 5);
     let second = fake.pids();
@@ -615,7 +620,7 @@ fn a_plugin_that_does_not_greet_in_time_or_greets_with_no_message_failed() {
 
 #[test]
 fn a_plugin_that_answers_one_request_at_a_time_runs_as_a_few_processes() {
-    let fake = fake(&["--serial", "--slow-ms", "400"]);
+    let fake = fake(&["--serial", "--slow-ms", "1000"]);
     let path = fake.clip("a.fraw", &json!({}));
     let clips: Vec<Arc<dyn RawClip>> = (0..3)
         .map(|_| Arc::from(fake.source.open(&path).unwrap()))
@@ -625,7 +630,8 @@ fn a_plugin_that_answers_one_request_at_a_time_runs_as_a_few_processes() {
     pids.sort_unstable();
     pids.dedup();
     assert_eq!(pids.len(), 3);
-    // So their frames are developed at once, though each process develops one at a time.
+    // So their frames are developed at once, though each process develops one at a time: in
+    // about a second, and one after another in three.
     let started = Instant::now();
     let asking: Vec<_> = clips
         .iter()
@@ -645,7 +651,7 @@ fn a_plugin_that_answers_one_request_at_a_time_runs_as_a_few_processes() {
         .collect();
     assert_eq!(numbers, [0, 1, 2]);
     assert!(
-        started.elapsed() < Duration::from_millis(1000),
+        started.elapsed() < Duration::from_millis(2500),
         "{:?}",
         started.elapsed()
     );

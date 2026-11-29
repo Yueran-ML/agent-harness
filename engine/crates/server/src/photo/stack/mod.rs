@@ -20,7 +20,9 @@
 //!   its fill.
 //!
 //! What tools and jobs call ([`StackParts`], [`composite_until`], [`apply_layers`], [`reach`],
-//! [`legs`]) is the spec's §7.9c.
+//! [`legs`]) is the spec's §7.9c. They leave out what cannot be read, as a draw does; the jobs that
+//! take away the layers that they put together call [`composite_complete`] and
+//! [`apply_complete`], which fail there.
 
 mod above;
 mod adjust;
@@ -46,6 +48,7 @@ use columbina_model::layers::{Layer, LayerContent};
 use columbina_model::{Look, Project};
 use columbina_pixels::{Plane, Rect, Store};
 use columbina_warp::reshape::legs::Rows;
+use serde_json::json;
 
 pub use above::{layer_of, Above};
 pub use cache::StackCache;
@@ -55,7 +58,7 @@ use super::draw::{pad_of, photo_of, upright_of};
 use super::geometry::Dihedral;
 use super::still::Wanted;
 use super::Drawer;
-use crate::rpc::Fault;
+use crate::rpc::{self, Fault};
 use compose::{Doing, Place, Run};
 
 /// The rows of the frame that the reach of a neighbourhood is said in.
@@ -695,8 +698,9 @@ fn units_of(shape: Shape, level: u32) -> f32 {
 
 /// The zone-L composite of the background and `look.layers[..until]` (the grade layer excluded;
 /// a visible layer each as §6.2 says) over `rect` (picture pixels at `level`), premultiplied linear
-/// Rec.2020, not stretched by the legs: what retouching samples, what flatten writes, what AI
-/// reads. Where `rect` reaches beyond the picture, the pixels of its edge are repeated.
+/// Rec.2020, not stretched by the legs: what retouching samples, what AI reads. What cannot be
+/// read of the layers is left out, as a draw leaves it out. Where `rect` reaches beyond the
+/// picture, the pixels of its edge are repeated.
 ///
 /// # Errors
 /// There is no such photo, its picture cannot be read, or an adjustment layer cannot be drawn.
@@ -706,6 +710,49 @@ pub fn composite_until(
     rect: Rect,
     level: u32,
 ) -> Result<Plane<[f32; 4]>, Fault> {
+    composited(parts, until, rect, level).map(|(composite, _)| composite)
+}
+
+/// As [`composite_until`], where all of the layers can be read: what flatten writes, which takes
+/// them away.
+///
+/// # Errors
+/// As [`composite_until`]; or a tile, a set or an analysis of the layers cannot be read
+/// (`missing_pixels`).
+pub fn composite_complete(
+    parts: &mut StackParts<'_>,
+    until: usize,
+    rect: Rect,
+    level: u32,
+) -> Result<Plane<[f32; 4]>, Fault> {
+    composited(parts, until, rect, level).and_then(complete)
+}
+
+/// `made`, put together of layers, where nothing of them was `missing`.
+///
+/// # Errors
+/// Something was (`missing_pixels`).
+fn complete((made, missing): (Plane<[f32; 4]>, bool)) -> Result<Plane<[f32; 4]>, Fault> {
+    if missing {
+        return Err(Fault::new(
+            rpc::CANNOT_READ,
+            "some of the layers cannot be read whole, and what cannot be read would be lost",
+        )
+        .with_data(json!({"reason": "missing_pixels"})));
+    }
+    Ok(made)
+}
+
+/// What [`composite_until`] makes, and whether a tile, a set or an analysis could not be read.
+///
+/// # Errors
+/// As [`composite_until`].
+fn composited(
+    parts: &mut StackParts<'_>,
+    until: usize,
+    rect: Rect,
+    level: u32,
+) -> Result<(Plane<[f32; 4]>, bool), Fault> {
     let look = parts.look;
     let layers: Vec<&Layer> = look
         .layers
@@ -728,29 +775,24 @@ pub fn composite_until(
     let base = background(parts, made, level)?;
     let store = parts.store;
     let mut cache = parts.drawer.take_stack();
-    let composite = {
+    let (composite, missing) = {
         let mut run = Run::new(store, &mut cache, shape);
         let place = Place { rect: made, level };
-        compose::layers(&mut run, parts, &layers, base, place)
+        let composite = compose::layers(&mut run, parts, &layers, base, place);
+        (composite, run.missing)
     };
     parts.drawer.put_stack(cache);
-    Ok(compose::cut(&composite?, made, rect))
+    Ok((compose::cut(&composite?, made, rect), missing))
 }
 
 /// `layers` done in order over `base` (§6.2: a pixel layer composited over it by its blend, mask
 /// and opacity; an adjust, smooth or beauty layer done to it; a warp warping it), over `rect`
-/// (picture pixels at `level`, `base` of its size), whether or not they are shown: what merge down
-/// writes into the lower layer. A warp or a neighbourhood reads `base` alone, its edge repeated.
+/// (picture pixels at `level`, `base` of its size), whether or not they are shown: what retouching
+/// samples of one layer. What cannot be read of them is left out, as a draw leaves it out. A warp
+/// or a neighbourhood reads `base` alone, its edge repeated.
 ///
 /// # Errors
 /// There is no such photo, its picture cannot be read, or an adjustment layer cannot be drawn.
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "the merge of layers (a job of the next wave) calls it"
-    )
-)]
 pub fn apply_layers(
     parts: &mut StackParts<'_>,
     base: Plane<[f32; 4]>,
@@ -758,13 +800,44 @@ pub fn apply_layers(
     rect: Rect,
     level: u32,
 ) -> Result<Plane<[f32; 4]>, Fault> {
+    applied(parts, base, layers, rect, level).map(|(done, _)| done)
+}
+
+/// As [`apply_layers`], where all of the layers can be read: what merge down writes into the lower
+/// layer, the upper taken away.
+///
+/// # Errors
+/// As [`apply_layers`]; or a tile, a set or an analysis of the layers cannot be read
+/// (`missing_pixels`).
+pub fn apply_complete(
+    parts: &mut StackParts<'_>,
+    base: Plane<[f32; 4]>,
+    layers: &[&Layer],
+    rect: Rect,
+    level: u32,
+) -> Result<Plane<[f32; 4]>, Fault> {
+    applied(parts, base, layers, rect, level).and_then(complete)
+}
+
+/// What [`apply_layers`] makes, and whether a tile, a set or an analysis could not be read.
+///
+/// # Errors
+/// As [`apply_layers`].
+fn applied(
+    parts: &mut StackParts<'_>,
+    base: Plane<[f32; 4]>,
+    layers: &[&Layer],
+    rect: Rect,
+    level: u32,
+) -> Result<(Plane<[f32; 4]>, bool), Fault> {
     let shape = shape_of(parts, level)?;
     let store = parts.store;
     let mut cache = parts.drawer.take_stack();
-    let done = {
+    let (done, missing) = {
         let mut run = Run::new(store, &mut cache, shape);
-        compose::layers(&mut run, parts, layers, base, Place { rect, level })
+        let done = compose::layers(&mut run, parts, layers, base, Place { rect, level });
+        (done, run.missing)
     };
     parts.drawer.put_stack(cache);
-    done
+    Ok((done?, missing))
 }

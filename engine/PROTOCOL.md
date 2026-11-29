@@ -4415,7 +4415,10 @@ already it answers `{}`, and a job that was never asked is refused (`-32602` `mi
 connection ends, the job that it asked that runs is cancelled and those that wait are let go,
 told to nobody. The engine's own jobs are asked by none and told to nobody, one of a photo and
 its fields at a time, what they change the engine's own; and no job starts while the garbage of
-the pixel store is collected.
+the pixel store is collected. `merge` and `flatten` fail with the reason `missing_pixels` or
+`pixels`, and nothing is applied, where something that they would put together (the pixels, the
+mask, the field or the analysis of a layer) cannot be read: a photo is drawn without it, but they
+would lose it.
 
 ### Effects of photos
 

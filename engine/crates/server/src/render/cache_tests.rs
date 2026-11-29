@@ -20,8 +20,9 @@
 //! Bounds, in one place: how long an export through [`Renders`] is waited for ([`WAITED`], a
 //! guess until run); how far apart a clip drawn through an intermediate picture may be from the
 //! same drawn directly, in any channel of any pixel, where the clip is shown at the size it is
-//! fitted to ([`MOST_APART`]), and where it is shown at half that size, in any pixel and in the
-//! mean ([`MOST_APART_SMALLER`], [`MEAN_APART_SMALLER`]), measured by the route test below.
+//! fitted to ([`MOST_APART`], and [`MOST_APART_IN_SOFTWARE`] on the software adapter), and where
+//! it is shown at half that size, in any pixel and in the mean ([`MOST_APART_SMALLER`],
+//! [`MEAN_APART_SMALLER`]), measured by the route test below.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -65,6 +66,16 @@ const WAITED: Duration = Duration::from_mins(1);
 /// shown at the size it is fitted to. Measured at the first run (the test prints it): a step of
 /// a half float below 1, 1/2048, of camera raw and of Optical Flow alike.
 const MOST_APART: f32 = 2.0 / 1024.0;
+
+/// The same on the software adapter of the system, whose sampler blends a texel that is sampled
+/// at its centre with those beside it by a step of its weights, which are of 8 bits: up to a
+/// 256th of what the texels differ by, across and down. The intermediate picture is laid on the
+/// canvas by that sampler, and the picture drawn directly is not. Measured with WARP
+/// (`d3d10warp.dll` 10.0.26100.9818): 0.0034179688 of Optical Flow, which is 1.08 such steps to
+/// the texel on the left, and 0.001953125 of camera raw, where a card gives 1/2048 of both; the
+/// means are at most 2.4e-4. At half the size the two adapters are nearly alike: 0.15820313 at
+/// most on both, the means of red 0.00640297 in software and 0.00640514 on a card.
+const MOST_APART_IN_SOFTWARE: f32 = 2.0 / 256.0;
 
 /// The same of a clip shown at half the size it is fitted to. Both paths now use the picture
 /// tent filter, but the composition is first drawn at its fitted size and filtered again when
@@ -1202,12 +1213,17 @@ fn the_route_through_an_intermediate_picture_moves_the_pixels_of_a_clip_little_a
         return;
     }
     let exports = Exports::new();
+    let fitted_most = if exports.graphics.gpu().unwrap().is_software() {
+        MOST_APART_IN_SOFTWARE
+    } else {
+        MOST_APART
+    };
     let folder = tempfile::tempdir().unwrap();
     let mut cases = vec![Measured {
         what: "camera raw",
         project: camera_raw(folder.path()),
         frames: 0..3,
-        most: MOST_APART,
+        most: fitted_most,
         mean: None,
     }];
     if let Some(flow) = flowing() {
@@ -1217,7 +1233,7 @@ fn the_route_through_an_intermediate_picture_moves_the_pixels_of_a_clip_little_a
             what: "Optical Flow at the size it is fitted to",
             project: fitted,
             frames: 0..6,
-            most: MOST_APART,
+            most: fitted_most,
             mean: None,
         });
         cases.push(Measured {

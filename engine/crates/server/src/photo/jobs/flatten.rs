@@ -15,7 +15,9 @@
 //! A reshape layer whose legs grow the picture (§6.7) is kept: what it does to the eyes, the face,
 //! the chin and the body is put into the new layer, but the rows that its legs add are no bitmap
 //! of the picture's size, and taking it away would change the photo's size and refuse a crop that
-//! reaches into them. So a shown one is kept with its legs alone, and a hidden one as it is.
+//! reaches into them. So a shown one is kept with its legs alone, and a hidden one as it is. A
+//! reshape layer that moves nothing, its legs aside, adds nothing to the new layer: it is not put
+//! together, and its analysis is not read.
 //!
 //! The outcome is one transaction (one step): the reshape layer kept with its legs alone where it
 //! changes, the layers taken away, and the new layer added at the bottom, named `$flattened`,
@@ -219,7 +221,8 @@ fn flattened(
 }
 
 /// Zone L of photo `photo` of `project`, whose current version is `look`, below its layer `until`
-/// over `rect` of its picture, put together with a drawer that `lend` lends.
+/// over `rect` of its picture, put together with a drawer that `lend` lends. A reshape layer that
+/// moves nothing is left out, so that its analysis, which it needs nothing of, is not read.
 ///
 /// # Errors
 /// Its picture cannot be read or a layer cannot be drawn; or something of a layer cannot be read
@@ -233,13 +236,19 @@ fn zone_l<L: Lend>(
     until: usize,
     rect: Rect,
 ) -> Result<Plane<[f32; 4]>, Fault> {
+    let mut put = look.clone();
+    for layer in &mut put.layers {
+        if let LayerContent::Reshape(reshape) = &layer.content {
+            layer.visible &= stack::reshape::moves(reshape);
+        }
+    }
     lend.lend(|drawer| {
         let mut below = StackParts {
             store,
             drawer,
             project,
             photo,
-            look,
+            look: &put,
         };
         stack::composite_complete(&mut below, until, rect, 0)
     })
@@ -355,7 +364,7 @@ mod tests {
 
     use std::collections::BTreeMap;
 
-    use columbina_model::beauty::{Beauty, Style};
+    use columbina_model::beauty::{Beauty, ReshapeItem, Style};
     use columbina_model::layers::{Mask, GRADE_LAYER};
     use columbina_model::photo_analysis::{Analysis, Parts};
     use columbina_model::{History, Media, Photo};
@@ -822,10 +831,18 @@ mod tests {
             let failed = flat(unread.clone()).unwrap_err();
             assert_eq!(failed.reason, "missing_pixels", "{unread:?}");
         }
-        // What is not put together is not read: a hidden layer, and the masks of one that gives
-        // no face an item.
+        // What is not put together is not read: a hidden layer, the analysis of one that only
+        // stretches the legs, and the masks of one that gives no face an item.
+        let legs = Reshape {
+            band: Some([5.0, 25.0]),
+            legs: 1.0,
+            edited: vec![ReshapeItem::Legs],
+            ..legs_alone(&shaped(hash("12")))
+        };
+        assert!(legs.grow() > 0);
         for unneeded in [
             hidden(pixel_layer("y2", hash("ab"), false)),
+            reshape(legs),
             beauty(samples::plain(Some(analysis))),
         ] {
             flat(unneeded).unwrap();

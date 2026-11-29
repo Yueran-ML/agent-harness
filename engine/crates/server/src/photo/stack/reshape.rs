@@ -140,7 +140,8 @@ pub(crate) fn reshaped(
 
 /// Whether `layer` reshapes anything that is a field: its eyes, its face, its chin or its body,
 /// or a face's own eyes, slimming or chin.
-fn moves(layer: &Reshape) -> bool {
+#[must_use]
+pub(crate) fn moves(layer: &Reshape) -> bool {
     let set = |value: f64| value.abs() > 0.0;
     set(layer.eyes)
         || set(layer.face)

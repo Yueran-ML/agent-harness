@@ -912,7 +912,10 @@ class _GradeLut(_Graded):
     size: Literal[17, 33, 65] = Field(default=33, description="export: points on an edge.")
     path: str | None = Field(
         default=None,
-        description="export: where the .cube goes: a name in the project folder, or absolute.",
+        description=(
+            "export: where the .cube goes: a name in the project folder, or an absolute path "
+            "outside it."
+        ),
     )
 
 

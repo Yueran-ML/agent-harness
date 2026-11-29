@@ -799,25 +799,6 @@ mod tests {
         assert_eq!(open(&dir.path().join("not a folder")).root(), None);
     }
 
-    #[test]
-    fn the_key_of_an_analysis_is_that_of_the_picture_and_changes_with_its_lens_and_raw() {
-        let project = photographed();
-        let plain = key(&project);
-        assert_eq!(plain.len(), 64);
-        assert_eq!(key(&project.clone()), plain);
-        let mut lensed = project.clone();
-        look_of(&mut lensed).lens = Some(Lens {
-            manual_distortion: 10.0,
-            ..Lens::default()
-        });
-        assert_ne!(key(&lensed), plain);
-        let mut developed = project.clone();
-        let raw = BTreeMap::from([("exposure".to_owned(), RawValue::Number(1.0))]);
-        look_of(&mut developed).raw = Some(CameraRaw(raw));
-        assert_ne!(key(&developed), plain);
-        assert_eq!(analysis_key(&project, "p9"), None);
-    }
-
     /// That the store of the project in `project`, whose `pixels` cannot be used, takes no write,
     /// each failing with what the store could not be opened for, and that an operation that names
     /// what was not written is refused.
@@ -895,6 +876,25 @@ mod tests {
         assert!(beyond.has(Kind::Set, &there));
         assert!(!elsewhere.join("tiles").exists());
         assert!(!elsewhere.join("analyses").exists());
+    }
+
+    #[test]
+    fn the_key_of_an_analysis_is_that_of_the_picture_and_changes_with_its_lens_and_raw() {
+        let project = photographed();
+        let plain = key(&project);
+        assert_eq!(plain.len(), 64);
+        assert_eq!(key(&project.clone()), plain);
+        let mut lensed = project.clone();
+        look_of(&mut lensed).lens = Some(Lens {
+            manual_distortion: 10.0,
+            ..Lens::default()
+        });
+        assert_ne!(key(&lensed), plain);
+        let mut developed = project.clone();
+        let raw = BTreeMap::from([("exposure".to_owned(), RawValue::Number(1.0))]);
+        look_of(&mut developed).raw = Some(CameraRaw(raw));
+        assert_ne!(key(&developed), plain);
+        assert_eq!(analysis_key(&project, "p9"), None);
     }
 
     #[test]

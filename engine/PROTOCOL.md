@@ -1760,7 +1760,8 @@ An FCPXML is refused as `not_a_timeline`. Its text is parsed only where it has a
 namespaces and 256 pieces of CDATA in a row, and where its DOCTYPE has no brackets, which
 entities are declared within. What a compound clip holds is read again wherever the clip is
 used. Counted as often as they are read, there are at most 1 000 000 elements of storylines,
-100 000 clips and transitions, and 1 GiB, and at most 64 elements within one another.
+100 000 clips and transitions, 1 000 000 markers, keys and speed points, 100 000 notes, and
+1 GiB, and at most 64 elements within one another.
 
 It is refused as `invalid_params` for a name of nothing (`name`); as `cannot_read` for a file
 that cannot be read (`read`) or that is no timeline of its format (`not_a_timeline`); and as

@@ -65,10 +65,11 @@
 //!
 //! The text is parsed only where that is safe (see [`columbina_model::xml`]). How long it is
 //! does not say how much there is to read of it: what a compound clip holds is read again
-//! wherever the clip is used, so that a small file may hold more than is ever read, and what
-//! is said of one thing may be copied for many. Both are counted as they are read (`Load`).
-//! Once there is more than `MOST` of anything, nothing more is read, and the file is refused
-//! with what there is too much of ([`FcpxmlError::TooMuch`]).
+//! wherever the clip is used, so that a small file may hold more than is ever read; what is
+//! said of one thing may be copied for many; and one thing may be looked for among many. All
+//! of that is counted as the file is read (`Load`). Once there is more than `MOST` of
+//! anything, nothing more is read, and the file is refused with what there is too much of
+//! ([`FcpxmlError::TooMuch`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -145,8 +146,13 @@ struct Load {
     elements: usize,
     /// Those of them that are transitions, and the clips that are made of them.
     clips: usize,
+    /// The markers, and the keys and the speed points of those clips.
+    points: usize,
+    /// What is noted of them.
+    notes: usize,
     /// The bytes that they are written in, as often, and with them those that are kept or
-    /// copied for them beyond what they are written in.
+    /// copied for them beyond what they are written in. A thing that is looked for among
+    /// others counts as a byte for each of those.
     bytes: usize,
     /// The elements that are read within one another at once, through whatever clips hold
     /// them.
@@ -160,6 +166,10 @@ struct Load {
 /// compound clip holds. The clips and the transitions are what the tracks are made of, which
 /// takes time by the square of them; the largest film of the benchmarks has some 20 000.
 ///
+/// An import makes JSON of what is read, in which a marker, a key, a speed point or a note
+/// takes some 1 KB, however little of the file it is written in. That film has some 100 000
+/// keys.
+///
 /// An `mc-clip` that is connected to another takes the most of the stack: 18 KB in a debug
 /// build, and 8 KB in a release build, of the 2 MiB that a thread has. So 64 of them take
 /// little more than half of it. As many compound clips within one another as may be
@@ -167,6 +177,8 @@ struct Load {
 const MOST: Load = Load {
     elements: 1_000_000,
     clips: 100_000,
+    points: 1_000_000,
+    notes: 100_000,
     bytes: 1 << 30,
     deep: 64,
 };
@@ -535,6 +547,16 @@ impl<'a> Reader<'a> {
                 "clips and transitions, each as often as a clip that holds it is used",
             ),
             (
+                load.points,
+                most.points,
+                "markers, keys and speed points, each as often as a clip that holds it is used",
+            ),
+            (
+                load.notes,
+                most.notes,
+                "things to note, each as often as a clip that holds it is used",
+            ),
+            (
                 load.bytes,
                 most.bytes,
                 "bytes to read, each as often as a clip that holds it is used",
@@ -558,7 +580,10 @@ impl<'a> Reader<'a> {
     }
 
     fn note(&mut self, kind: NoteKind, reason: String) {
-        if self.takes(0, std::mem::size_of::<Note>() + reason.len()) {
+        self.load.notes += 1;
+        // The import and its answer hold what it says several times over, as notes, as JSON
+        // and as text.
+        if self.takes(0, std::mem::size_of::<Note>() + 16 * reason.len()) {
             self.notes.push(Note {
                 kind,
                 place: Place::Timeline,
@@ -572,6 +597,25 @@ impl<'a> Reader<'a> {
         self.named[kind] += 1;
         self.load.clips += usize::from(kind == 0);
         format!("{letter}{}", self.named[kind])
+    }
+
+    /// Put a clip among those that were read. Its keys and its speed points are counted here,
+    /// and its markers as they are read.
+    fn put(&mut self, placed: Placed) {
+        let clip = &placed.clip;
+        let keys: usize = clip
+            .transform
+            .iter()
+            .flat_map(|set| [&set.x, &set.y, &set.scale, &set.rotation, &set.opacity])
+            .chain(&clip.level)
+            .map(|setting| setting.keys.len())
+            .sum();
+        let speeds = match &clip.timing {
+            Timing::Variable(points) => points.len(),
+            _ => 0,
+        };
+        self.load.points += keys + speeds;
+        self.placed.push(placed);
     }
 
     /// Note an element that is not read, once for each name.
@@ -690,6 +734,7 @@ impl<'a> Reader<'a> {
 
     /// A marker as it is exchanged, at frame `at`.
     fn marker(&mut self, marker: Xml<'_>, at: i64) -> Marker {
+        self.load.points += 1;
         // It may take more than it is written in.
         self.takes(0, std::mem::size_of::<Marker>());
         let frames = time_of(marker, "duration").frames(self.rate);
@@ -724,6 +769,9 @@ impl<'a> Reader<'a> {
             .children()
             .filter(|child| is_named(*child, "marker") || is_named(*child, "chapter-marker"));
         for marker in marks {
+            if self.too_much.is_some() {
+                break;
+            }
             let lies = at.plus(time_of(marker, "start").minus(start));
             let frame = lies.frames(self.rate);
             if of_clip && is_named(marker, "marker") {
@@ -1068,7 +1116,7 @@ impl<'a> Reader<'a> {
                 composite,
                 ..made.clone()
             };
-            self.placed.push(Placed {
+            self.put(Placed {
                 class: Class::Video,
                 lane: scope.lane,
                 role: String::new(),
@@ -1084,7 +1132,7 @@ impl<'a> Reader<'a> {
                 level: Self::level_of(node, &place, begun, scale),
                 ..made
             };
-            self.placed.push(Placed {
+            self.put(Placed {
                 class: Class::Audio,
                 lane: scope.lane,
                 role: String::new(),
@@ -1139,7 +1187,7 @@ impl<'a> Reader<'a> {
             let (transform, crop, composite) = self.picture_of(node, &place, begun, None);
             (clip.transform, clip.crop, clip.composite) = (transform, crop, composite);
         }
-        self.placed.push(Placed {
+        self.put(Placed {
             class,
             lane: scope.lane,
             role: node.attribute("role").unwrap_or("").to_owned(),
@@ -1164,14 +1212,18 @@ impl<'a> Reader<'a> {
     fn anchored(&mut self, node: Xml<'a>, (at, start): (Seconds, Seconds), scope: &Scope) {
         let connected: Vec<Xml<'a>> = node.children().filter(|child| is_story(*child)).collect();
         for child in connected {
+            if self.too_much.is_some() {
+                return;
+            }
             let lies = at.plus(time_of(child, "offset").minus(start));
             // The sound that a picture holds, and the picture that a sound does, are of the
-            // clip that holds them both, and play at its speed.
+            // clip that holds them both, and play at its speed. Its points are copied for
+            // those alone: `element` counts them.
             let of_one = matches!(name_of(child), "audio" | "video");
             let inner = Scope {
                 lane: scope.lane.saturating_add(lane_of(child)),
-                warp: scope.warp.clone().filter(|_| of_one),
-                ..scope.clone()
+                warp: scope.warp.as_ref().filter(|_| of_one).cloned(),
+                ..*scope
             };
             self.element(child, lies, &inner);
         }
@@ -1188,7 +1240,14 @@ impl<'a> Reader<'a> {
             .children()
             .filter(|child| is_named(*child, "marker") || is_named(*child, "chapter-marker"))
             .collect();
+        // Each marker is looked for among all those clips.
+        if !self.takes(0, marks.len().saturating_mul(own.len())) {
+            return;
+        }
         for marker in marks {
+            if self.too_much.is_some() {
+                return;
+            }
             let frame = at.plus(time_of(marker, "start").minus(start)).frames(rate);
             let made = self.marker(marker, frame);
             if !is_named(marker, "marker") {
@@ -1296,6 +1355,9 @@ impl<'a> Reader<'a> {
         // The clips that are read of what it holds, by their places among those read.
         let mut own = vec![];
         for child in held {
+            if self.too_much.is_some() {
+                return;
+            }
             let lane = lane_of(child);
             let lies = at.plus(time_of(child, "offset").minus(start));
             // Its picture and its sound are of itself, whatever lane they are written on;
@@ -1311,7 +1373,7 @@ impl<'a> Reader<'a> {
                 Scope {
                     lane: scope.lane.saturating_add(lane),
                     warp: None,
-                    ..scope.clone()
+                    ..*scope
                 }
             };
             let before = self.placed.len();
@@ -1657,7 +1719,7 @@ impl<'a> Reader<'a> {
                 composite,
                 ..made.clone()
             };
-            self.placed.push(Placed {
+            self.put(Placed {
                 class: Class::Video,
                 lane: scope.lane,
                 role: String::new(),
@@ -1673,7 +1735,7 @@ impl<'a> Reader<'a> {
                 level: Self::level_of(node, &place, begun, None),
                 ..made
             };
-            self.placed.push(Placed {
+            self.put(Placed {
                 class: Class::Audio,
                 lane: scope.lane,
                 role: String::new(),
@@ -1789,19 +1851,25 @@ impl<'a> Reader<'a> {
                 )
             })
             .collect();
-        let is_item = |entry: &&(Xml<'a>, Seconds, Seconds)| !is_named(entry.0, "transition");
+        let is_join = |entry: &(Xml<'a>, Seconds, Seconds)| is_named(entry.0, "transition");
+        // The item before a transition, and the place of the one after it: each is found once
+        // for all the transitions between the two, however many there are.
+        let (mut left, mut next) = (None, 0_usize);
         for (index, (item, at, lasts)) in lying.iter().enumerate() {
             if !is_named(*item, "transition") {
                 self.element(*item, *at, scope);
+                left = lying.get(index);
                 continue;
             }
             self.load.clips += 1;
             if !self.takes(1, item.range().len()) {
                 return;
             }
-            let left = lying[..index].iter().rev().find(is_item);
-            let right = lying[index + 1..].iter().find(is_item);
-            let cut = match (left, right) {
+            next = next.max(index + 1);
+            while lying.get(next).is_some_and(is_join) {
+                next += 1;
+            }
+            let cut = match (left, lying.get(next)) {
                 (Some(left), Some(right))
                     if !is_named(left.0, "gap") && !is_named(right.0, "gap") =>
                 {
@@ -2199,6 +2267,8 @@ fn standard(root: Xml<'_>, most: Load) -> Result<Timeline, FcpxmlError> {
     // them, whose notes are counted too.
     reader.held()?;
     let tracks = reader.tracks();
+    // The media of each multicam clip are looked for among them all.
+    reader.takes(0, reader.multicams.len().saturating_mul(reader.media.len()));
     reader.held()?;
     let mut markers = std::mem::take(&mut reader.markers);
     markers.sort_by_key(|marker| marker.at);
@@ -3141,6 +3211,201 @@ mod tests {
         assert!(read(&gaps, few).is_ok());
     }
 
+    /// The resource `c`, whose storyline is `items`, and which a compound clip is cut from.
+    fn compound(items: &str) -> String {
+        format!("<media id=\"c\"><sequence><spine>{items}</spine></sequence></media>")
+    }
+
+    #[test]
+    fn what_there_is_to_note_is_counted_as_often_as_a_clip_that_holds_it_is_used() {
+        let few = Load { notes: 100, ..MOST };
+        let more = "it has more than 100 things to note, each as often as a clip that holds it \
+                    is used";
+        let effects = |count: usize| format!("{GAP}{}</gap>", "<filter-video/>".repeat(count));
+        let noted = read(&file("", &effects(100)), few).unwrap();
+        assert_eq!(noted.notes.len(), 100);
+        assert_eq!(why(read(&file("", &effects(101)), few)), more);
+        // Nine effects for each clip of a compound clip, and that it is laid flat.
+        let used = |times: usize| {
+            file(
+                &compound(&effects(9)),
+                &"<ref-clip ref=\"c\"/>".repeat(times),
+            )
+        };
+        assert_eq!(read(&used(10), few).unwrap().notes.len(), 100);
+        assert_eq!(why(read(&used(11), few)), more);
+        // What is noted says less than what else is read may, as it is held several times over.
+        let few = Load {
+            bytes: 1 << 17,
+            ..MOST
+        };
+        let named = |long: usize| {
+            let (name, effects) = ("x".repeat(long), "<filter-video/>".repeat(100));
+            file("", &format!("<gap name=\"{name}\">{effects}</gap>"))
+        };
+        assert!(read(&named(1), few).is_ok());
+        assert!(why(read(&named(100), few)).starts_with("it has more than 131072 bytes"));
+    }
+
+    #[test]
+    fn markers_keys_and_speed_points_are_counted_as_often_as_a_clip_that_holds_them_is_used() {
+        let few = Load {
+            points: 100,
+            ..MOST
+        };
+        let more = "it has more than 100 markers, keys and speed points, each as often as a \
+                    clip that holds it is used";
+        // Each is a clip that has so many of them.
+        let clips: [Long; 3] = [
+            |count| {
+                let markers = "<marker/>".repeat(count);
+                format!("<title duration=\"1s\">{markers}</title>")
+            },
+            // Where its picture is has two keys for each: how far it is to the right, and down.
+            |count| {
+                let keys = "<keyframe time=\"0s\" value=\"1 1\"/>".repeat(count / 2);
+                format!(
+                    "<title duration=\"1s\"><adjust-transform><param name=\"position\">{keys}\
+                     </param></adjust-transform></title>"
+                )
+            },
+            // It goes faster with each second.
+            |count| {
+                let points: Vec<String> = (0..=count)
+                    .map(|at| format!("<timept time=\"{at}s\" value=\"{}s\"/>", at * at))
+                    .collect();
+                format!(
+                    "<asset-clip ref=\"r2\" duration=\"{count}s\"><timeMap>{}</timeMap>\
+                     </asset-clip>",
+                    points.concat()
+                )
+            },
+        ];
+        for (index, clip) in clips.iter().enumerate() {
+            assert!(read(&file("", &clip(100)), few).is_ok(), "{index}");
+            assert_eq!(why(read(&file("", &clip(102)), few)), more, "{index}");
+            // Half as many for each clip of a compound clip.
+            let used = |times: usize| {
+                let clips = "<ref-clip ref=\"c\" duration=\"50s\"/>".repeat(times);
+                file(&compound(&clip(50)), &clips)
+            };
+            assert!(read(&used(2), few).is_ok(), "{index}");
+            assert_eq!(why(read(&used(3), few)), more, "{index}");
+        }
+    }
+
+    #[test]
+    fn what_is_looked_through_for_each_of_many_things_is_counted() {
+        // There is too much only with what is looked through: the rest of each file is less.
+        let few = Load {
+            bytes: 1 << 17,
+            ..MOST
+        };
+        let too_much = "it has more than 131072 bytes to read";
+        // The clips that a compound clip holds, for each marker of it.
+        let marked = |count: usize| {
+            let markers = "<marker/>".repeat(count);
+            file(
+                &compound(&CLIP.repeat(300)),
+                &format!("<ref-clip ref=\"c\" duration=\"1s\">{markers}</ref-clip>"),
+            )
+        };
+        assert!(read(&marked(100), few).is_ok());
+        assert!(why(read(&marked(500), few)).starts_with(too_much));
+        // The media of the file, for each multicam clip of it.
+        let beside = |count: usize| {
+            let cam = |id: usize| {
+                format!(
+                    "<media id=\"m{id}\"><multicam><mc-angle>{CLIP}</mc-angle></multicam></media>"
+                )
+            };
+            let asset = |id: usize| format!("<asset id=\"a{id}\" hasVideo=\"1\"/>");
+            let clip = |id: usize| format!("<mc-clip ref=\"m{id}\" duration=\"1s\"/>");
+            let shown = |id: usize| format!("<video ref=\"a{id}\"/>");
+            let resources: Vec<String> = (0..150).map(cam).chain((0..count).map(asset)).collect();
+            let items: Vec<String> = (0..150).map(clip).chain((0..count).map(shown)).collect();
+            file(&resources.concat(), &items.concat())
+        };
+        assert!(read(&beside(10), few).is_ok());
+        assert!(why(read(&beside(500), few)).starts_with(too_much));
+    }
+
+    #[test]
+    fn of_what_is_connected_to_a_picture_only_its_sound_plays_at_its_speed() {
+        // A clip at half its speed holds its picture, which its sound and another clip are
+        // connected to.
+        let asset = "<asset id=\"r3\" hasVideo=\"1\" hasAudio=\"1\" format=\"r1\"/>";
+        let timeline = read(
+            &file(
+                asset,
+                "<clip duration=\"2s\"><timeMap><timept time=\"0s\" value=\"0s\"/>\
+                 <timept time=\"2s\" value=\"1s\"/></timeMap><video ref=\"r3\" duration=\"1s\">\
+                 <audio ref=\"r3\" lane=\"-1\" duration=\"1s\"/>\
+                 <asset-clip ref=\"r2\" lane=\"1\" duration=\"1s\"/></video></clip>",
+            ),
+            MOST,
+        )
+        .unwrap();
+        let played: Vec<_> = timeline
+            .tracks
+            .iter()
+            .map(|track| {
+                let clip = clips(track)[0];
+                (track.id.as_str(), clip.length, clip.timing.clone())
+            })
+            .collect();
+        let half = Timing::Constant(SignedSpeed { num: 1, den: 2 });
+        assert_eq!(
+            played,
+            [
+                ("V1", 50, half.clone()),
+                ("V2", 25, Timing::AS_SOURCE),
+                ("A1", 50, half),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_transition_is_over_the_cut_of_the_two_items_about_it_whatever_others_are_between() {
+        let clip = |at: u32| format!("<asset-clip ref=\"r2\" offset=\"{at}s\" duration=\"1s\"/>");
+        let join = |name: &str, at: &str| {
+            format!("<transition name=\"{name}\" offset=\"{at}\" duration=\"2/5s\"/>")
+        };
+        let items = [
+            join("a", "0s"),
+            clip(0),
+            join("b", "4/5s"),
+            join("c", "9/10s"),
+            clip(1),
+            "<gap offset=\"2s\" duration=\"1s\"/>".to_owned(),
+            join("d", "14/5s"),
+            clip(3),
+            join("e", "19/5s"),
+        ];
+        let timeline = read(&file("", &items.concat()), MOST).unwrap();
+        assert_eq!(
+            row(&timeline.tracks[0]),
+            ["clip 25", "transition 5+5", "clip 25", "gap 25", "clip 25"]
+        );
+        // Those that have no clip on one side, and then the second of the two over one cut.
+        let faded = |name: &str| {
+            format!(
+                "the transition {name} lies at the head or the tail of a clip, which is a fade: \
+                 it is not read"
+            )
+        };
+        let left_out = "the transition c is between no two clips that were read: it is left out";
+        let noted: Vec<&str> = timeline
+            .notes
+            .iter()
+            .map(|note| note.reason.as_str())
+            .collect();
+        assert_eq!(
+            noted,
+            [faded("a"), faded("d"), faded("e"), left_out.to_owned()]
+        );
+    }
+
     #[test]
     fn a_time_of_the_source_is_on_the_line_of_the_two_points_about_it() {
         let at = |time: i128| Seconds::new(time, 1);
@@ -3154,7 +3419,7 @@ mod tests {
         assert_eq!(path_at(&[], at(5)), Seconds::ZERO);
     }
 
-    /// A file that says something as long as a number.
+    /// A text that says something as long as a number, or as many things.
     type Long = fn(usize) -> String;
 
     #[test]

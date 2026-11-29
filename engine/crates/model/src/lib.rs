@@ -41,6 +41,7 @@ pub mod sync_bin;
 pub mod time;
 pub mod timecode;
 pub mod upgrade;
+pub mod xml;
 
 // The AI features of video: what media, clips and the project hold of them, and their analyses.
 pub mod ai;

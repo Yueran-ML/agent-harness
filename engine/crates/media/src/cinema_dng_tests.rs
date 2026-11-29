@@ -106,8 +106,8 @@ fn a_single_dng_and_a_sequence_mostly_missing_are_refused() {
 
 #[test]
 fn two_numbers_too_far_apart_for_a_clip_are_refused_before_what_is_missing_is_counted() {
-    // Twice what is missing between the first two, and how many the second two are from the
-    // first to the last, are 2 to the power of 64; the last two are one too many apart.
+    // Of the first pair, twice what is missing is 2 to the power of 64; of the second, how many
+    // there are from one to the other is that; the third pair is one number too far apart.
     for (first, last) in [(1, (1_u64 << 63) + 2), (0, u64::MAX), (1, MOST_FRAMES + 1)] {
         let dir = tempfile::tempdir().unwrap();
         let path = write_sequence(dir.path(), &frame(), &[first, last]);

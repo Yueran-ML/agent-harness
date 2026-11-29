@@ -131,6 +131,9 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
+      # The lines of a backtrace, and no more: with all that a debugger needs, the tests of the
+      # server alone take some 7 GB of memory to link, of the runner's 16.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
       # The OpenColorIO that columbina-ocio links, as engine/crates/ocio/ci/build-ocio.ps1 knows it.
       OCIO_VERSION: "2.6.0"
       # The Little CMS that the tests of columbina-media compare with: lcms2-sys compiles its own

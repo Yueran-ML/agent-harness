@@ -207,13 +207,16 @@ fn a_brush_split_at_the_budget_resumes_and_both_sides_undo_as_separate_steps() {
     run.pointer(PointerKind::Move, f64::from(TILE) + 8.5);
     assert_eq!(lock(&run.sink.commits).len(), 1);
     let held = run.parts.pixels.staged_bytes();
+    eprintln!(
+        "stroke budget: {} bytes; split at {held} bytes",
+        run.worker.most_staged
+    );
     run.pointer(PointerKind::Move, f64::from(TILE) + 40.5);
     assert_eq!(
         run.parts.pixels.staged_bytes(),
         held,
         "no new staging before persistence"
     );
-    run.worker.most_staged = columbina_pixels::MOST_STAGED;
     run.land();
     run.pointer(PointerKind::Up, f64::from(TILE) + 40.5);
     assert_eq!(lock(&run.sink.commits).len(), 1);

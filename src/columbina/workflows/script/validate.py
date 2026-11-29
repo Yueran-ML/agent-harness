@@ -1,0 +1,365 @@
+"""Read the bounded Python subset without compiling or executing a script."""
+
+import ast
+import re
+from dataclasses import dataclass, replace
+
+from .errors import CATCHABLE, NOWHERE, Problem, ScriptInvalid, Where, where_of
+from .meta import Meta, meta_of
+from .syntax import EXPRESSIONS, GLOBALS, MAX_NESTING, OTHER_NODES, REFUSED_NAMES, STATEMENTS
+
+MAX_SOURCE = 256 * 1024
+_FSTRING = (
+    "write this f-string as Python 3.11 reads it: use the other kind of quotes inside the "
+    "braces, and no backslash or comment there."
+)
+_HANDLER = (
+    "write except Exception: (or a name such as KeyError), without as: "
+    "what an error says is in the log of the run."
+)
+_RAISE = 'raise WorkflowError("what went wrong").'
+_ASYNC_CALLS = frozenset({"agent", "parallel", "pipeline", "workflow"})
+_QUOTE = re.compile("^[rRuUbBfF]*('''|\"\"\"|'|\")")
+_ALLOWED = STATEMENTS | EXPRESSIONS | OTHER_NODES
+_REFUSED_NODES: dict[type[ast.AST], str] = {
+    ast.Import: "import is not there: a workflow script has no modules. To read JSON use "
+    "parse_json(text), to write it to_json(value).",
+    ast.ImportFrom: "import is not there: a workflow script has no modules. To read JSON use "
+    "parse_json(text), to write it to_json(value).",
+    ast.ClassDef: "class is not there: use dicts for records and functions for behaviour.",
+    ast.With: "with is not there.",
+    ast.AsyncWith: "with is not there.",
+    ast.AsyncFor: "async for is not there: await parallel([...]) or pipeline(...) instead.",
+    ast.Global: "global and nonlocal are not there: return a value, or change a list or dict "
+    "that the function was given.",
+    ast.Nonlocal: "global and nonlocal are not there: return a value, or change a list or dict "
+    "that the function was given.",
+    ast.Yield: "generators are not there: build a list.",
+    ast.YieldFrom: "generators are not there: build a list.",
+    ast.Match: "match is not there: use if and elif.",
+    ast.TryStar: _HANDLER,
+    ast.AnnAssign: "annotations and decorators are not there.",
+    ast.Set: REFUSED_NAMES["set"],
+    ast.SetComp: REFUSED_NAMES["set"],
+    ast.MatMult: "the operator @ is not there.",
+}
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Script:
+    """Checked source, its syntax tree and hints for the consent preview."""
+
+    source: str
+    path: str
+    tree: ast.Module
+    meta: Meta
+    models: tuple[str, ...]
+    isolates: bool
+    dynamic_models: bool = False
+    dynamic_isolation: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _Context:
+    can_await: bool = True
+    loops: int = 0
+    handlers: int = 0
+    handler_type: bool = False
+
+
+_TOP = _Context()
+
+
+def _identity_constant(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and (node.value is None or type(node.value) is bool)
+
+
+class _Check:
+    def __init__(self, tree: ast.Module, source: str, meta: Meta | None) -> None:
+        self.source = source
+        self.problems: list[Problem] = []
+        self.bound: set[str] = set()
+        self.async_names: set[str] = set(_ASYNC_CALLS)
+        self.models: list[str] = []
+        self.isolates = False
+        self.dynamic_models = False
+        self.dynamic_isolation = False
+        if meta is not None:
+            for phase in meta.phases:
+                if phase.model is not None and phase.model not in self.models:
+                    self.models.append(phase.model)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                self.bound.add(node.id)
+            elif isinstance(node, ast.arg):
+                self.bound.add(node.arg)
+            elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                self.bound.add(node.name)
+                if isinstance(node, ast.AsyncFunctionDef):
+                    self.async_names.add(node.name)
+
+    def problem(self, node: ast.AST, message: str) -> None:
+        self.problems.append(Problem(where_of(node), message))
+
+    def target(self, node: ast.expr, *, sequence: bool = True, star: bool = False) -> None:
+        if isinstance(node, ast.Name | ast.Subscript):
+            return
+        if isinstance(node, ast.Tuple | ast.List) and sequence:
+            if sum(isinstance(item, ast.Starred) for item in node.elts) > 1:
+                self.problem(node, "an assignment has at most one starred target at each level.")
+            for item in node.elts:
+                self.target(item, star=True)
+        elif isinstance(node, ast.Starred) and star:
+            self.target(node.value)
+        elif isinstance(node, ast.Attribute):
+            self.problem(node, "values have no attributes to set: use a dict.")
+        else:
+            self.problem(node, "assign to a name, an item, or a list or tuple of those.")
+
+    def arguments(self, node: ast.arguments) -> None:
+        args = [*node.posonlyargs, *node.args, *node.kwonlyargs]
+        if node.vararg is not None:
+            args.append(node.vararg)
+        if node.kwarg is not None:
+            args.append(node.kwarg)
+        names: set[str] = set()
+        for arg in args:
+            if arg.annotation is not None:
+                self.problem(arg, "annotations and decorators are not there.")
+            if arg.arg in names:
+                self.problem(arg, f"the parameter {arg.arg} is named more than once.")
+            names.add(arg.arg)
+
+    def handler(self, node: ast.ExceptHandler) -> None:
+        if node.name is not None or node.type is None:
+            self.problem(node, _HANDLER)
+        if node.type is None:
+            return
+        kinds = node.type.elts if isinstance(node.type, ast.Tuple) else [node.type]
+        for kind in kinds:
+            if not isinstance(kind, ast.Name) or kind.id not in CATCHABLE:
+                name = kind.id if isinstance(kind, ast.Name) else ast.unparse(kind)
+                self.problem(
+                    kind,
+                    f"{name} is no error that a script can catch. It catches: "
+                    f"{', '.join(sorted(CATCHABLE))}.",
+                )
+
+    def call(self, node: ast.Call, parent: ast.AST | None) -> None:
+        keywords: set[str] = set()
+        for keyword in node.keywords:
+            if keyword.arg is not None:
+                if keyword.arg in keywords:
+                    self.problem(keyword, f"the keyword {keyword.arg} is given more than once.")
+                keywords.add(keyword.arg)
+        if not isinstance(node.func, ast.Name):
+            return
+        name = node.func.id
+        if name == "WorkflowError" and not (isinstance(parent, ast.Raise) and parent.exc is node):
+            self.problem(node, "WorkflowError is only used in raise: " + _RAISE)
+        if name == "parallel" and node.args and isinstance(node.args[0], ast.List | ast.Tuple):
+            for item in node.args[0].elts:
+                if isinstance(item, ast.Await):
+                    self.problem(
+                        item, "parallel takes agent(...) without await: it awaits them together."
+                    )
+        if name != "agent":
+            return
+        for keyword in node.keywords:
+            if keyword.arg is None:
+                self.dynamic_models = self.dynamic_isolation = True
+            elif keyword.arg == "model":
+                if isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str):
+                    if keyword.value.value not in self.models:
+                        self.models.append(keyword.value.value)
+                elif not (isinstance(keyword.value, ast.Constant) and keyword.value.value is None):
+                    self.dynamic_models = True
+            elif keyword.arg == "isolation":
+                if isinstance(keyword.value, ast.Constant):
+                    self.isolates |= keyword.value.value == "worktree"
+                else:
+                    self.dynamic_isolation = True
+
+    def fstring(self, node: ast.JoinedStr) -> None:
+        segment = ast.get_source_segment(self.source, node) or ""
+        match = _QUOTE.match(segment)
+        if match is None:
+            return
+        quote = match[1]
+        for value in node.values:
+            if not isinstance(value, ast.FormattedValue):
+                continue
+            field = ast.get_source_segment(self.source, value.value) or ""
+            if (
+                quote in field
+                or "\\" in field
+                or "#" in field
+                or (len(quote) == 1 and ("\n" in field or "\r" in field))
+            ):
+                self.problem(value.value, _FSTRING)
+
+    def check(self, node: ast.AST, context: _Context, parent: ast.AST | None) -> None:
+        if isinstance(node, ast.Constant):
+            if not isinstance(node.value, str | int | float | bool | type(None)):
+                self.problem(node, "bytes, complex numbers and the ellipsis are not there.")
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            if node.id not in self.bound and node.id not in GLOBALS and not context.handler_type:
+                self.problem(node, REFUSED_NAMES.get(node.id, f"{node.id} is not defined."))
+            if node.id == "agent" and not (isinstance(parent, ast.Call) and parent.func is node):
+                # Passing the callable through a variable hides its eventual keyword arguments.
+                self.dynamic_models = self.dynamic_isolation = True
+            if (
+                node.id == "WorkflowError"
+                and node.id not in self.bound
+                and not (isinstance(parent, ast.Call) and parent.func is node)
+            ):
+                self.problem(node, "WorkflowError is only used in raise: " + _RAISE)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                self.target(target)
+        elif isinstance(node, ast.AugAssign):
+            self.target(node.target, sequence=False)
+        elif isinstance(node, ast.For | ast.comprehension):
+            self.target(node.target)
+            if isinstance(node, ast.comprehension) and node.is_async:
+                self.problem(node.target, _REFUSED_NODES[ast.AsyncFor])
+        elif isinstance(node, ast.Starred):
+            if not isinstance(parent, ast.List | ast.Tuple | ast.Call):
+                self.problem(node, "a starred value belongs in a call, list, tuple or assignment.")
+        elif isinstance(node, ast.Delete):
+            for target in node.targets:
+                if not isinstance(target, ast.Subscript):
+                    self.problem(target, "del removes an item: del items[i] or del table[key].")
+                    if isinstance(target, ast.Attribute):
+                        self.problem(target, "values have no attributes to set: use a dict.")
+        elif isinstance(node, ast.Break | ast.Continue):
+            if not context.loops:
+                self.problem(node, "break and continue belong in a loop.")
+        elif isinstance(node, ast.Await):
+            if not context.can_await:
+                self.problem(
+                    node, "await only in async def or at the top level: make it async def."
+                )
+        elif isinstance(node, ast.Try):
+            if node.finalbody:
+                self.problem(
+                    node,
+                    "finally is not there: a stopped run stops at once and runs no code after it.",
+                )
+        elif isinstance(node, ast.ExceptHandler):
+            self.handler(node)
+        elif isinstance(node, ast.Raise):
+            exc = node.exc
+            valid = (
+                isinstance(exc, ast.Call)
+                and isinstance(exc.func, ast.Name)
+                and exc.func.id == "WorkflowError"
+                and len(exc.args) == 1
+                and not isinstance(exc.args[0], ast.Starred)
+                and not exc.keywords
+            )
+            if (
+                node.cause is not None
+                or (exc is None and not context.handlers)
+                or (exc is not None and not valid)
+            ):
+                self.problem(node, _RAISE)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            if node.decorator_list or node.returns is not None:
+                self.problem(node, "annotations and decorators are not there.")
+            if getattr(node, "type_params", ()):
+                self.problem(node, "type parameters are not there.")
+        elif isinstance(node, ast.arguments):
+            self.arguments(node)
+        elif isinstance(node, ast.Compare):
+            left = node.left
+            for op, right in zip(node.ops, node.comparators, strict=True):
+                if isinstance(op, ast.Is | ast.IsNot) and not (
+                    _identity_constant(left) or _identity_constant(right)
+                ):
+                    self.problem(node, "is compares only with None, True or False: use ==.")
+                left = right
+        elif isinstance(node, ast.Call):
+            self.call(node, parent)
+        elif isinstance(node, ast.JoinedStr):
+            self.fstring(node)
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            func = node.value.func
+            if isinstance(func, ast.Name) and func.id in self.async_names:
+                self.problem(
+                    node,
+                    f"the result of {func.id}(...) is never awaited, so it does not "
+                    f"run: write await {func.id}(...), or hand it to parallel(...) "
+                    "or start(...).",
+                )
+
+    def visit(
+        self, node: ast.AST, depth: int = 0, context: _Context = _TOP, parent: ast.AST | None = None
+    ) -> None:
+        depth += isinstance(node, ast.stmt | ast.expr)
+        if depth > MAX_NESTING:
+            self.problem(node, f"this is nested more deeply than {MAX_NESTING} levels.")
+            return
+        if type(node) not in _ALLOWED:
+            message = _REFUSED_NODES.get(type(node), f"{type(node).__name__} is not there.")
+            self.problem(node if where_of(node) != NOWHERE or parent is None else parent, message)
+        self.check(node, context, parent)
+        for field, value in ast.iter_fields(node):
+            children = value if isinstance(value, list) else [value]
+            for child in children:
+                if not isinstance(child, ast.AST):
+                    continue
+                following = context
+                if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+                    if field == "body":
+                        following = _Context(can_await=isinstance(node, ast.AsyncFunctionDef))
+                elif isinstance(node, ast.For | ast.While) and field == "body":
+                    following = replace(context, loops=context.loops + 1)
+                elif isinstance(node, ast.ExceptHandler):
+                    following = replace(
+                        context, handlers=context.handlers + 1, handler_type=field == "type"
+                    )
+                self.visit(child, depth, following, node)
+
+
+def parsed(source: str, *, path: str = "<script>") -> Script:
+    """Read, check and return a script. Raises ScriptInvalid with every problem."""
+    try:
+        size = len(source.encode("utf-8"))
+    except UnicodeEncodeError as error:
+        prefix = source[: error.start]
+        where = Where(prefix.count("\n") + 1, len(prefix.rsplit("\n", 1)[-1]) + 1)
+        raise ScriptInvalid([Problem(where, "the script is not UTF-8.")]) from error
+    if size > MAX_SOURCE:
+        raise ScriptInvalid([Problem(NOWHERE, "the script is longer than 256 KiB.")])
+    try:
+        tree = ast.parse(source, filename=path, mode="exec", feature_version=(3, 11))
+    except SyntaxError as error:
+        message = error.msg
+        if message.startswith("f-string"):
+            message = _FSTRING
+        raise ScriptInvalid(
+            [Problem(Where(error.lineno or 0, error.offset or 0), message)]
+        ) from error
+    except RecursionError as error:
+        raise ScriptInvalid(
+            [Problem(NOWHERE, f"this is nested more deeply than {MAX_NESTING} levels.")]
+        ) from error
+    meta, problems = meta_of(tree, source)
+    check = _Check(tree, source, meta)
+    check.visit(tree)
+    problems.extend(check.problems)
+    if problems:
+        problems.sort(key=lambda problem: (problem.where.line, problem.where.column))
+        raise ScriptInvalid(problems)
+    assert meta is not None
+    return Script(
+        source,
+        path,
+        tree,
+        meta,
+        tuple(check.models),
+        check.isolates,
+        check.dynamic_models,
+        check.dynamic_isolation,
+    )

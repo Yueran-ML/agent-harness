@@ -7,6 +7,9 @@ reasoning there is, and the agent that the user talks to is told to work as a te
 to hand the parts that stand alone to subagents that work side by side, and to have one of
 them review the result before it answers.
 
+With the workflows plugin, ``ultra`` instead enables ultracode. Its workflow instructions
+are in ``columbina.workflows.mode``; without that plugin the team instructions stay as here.
+
 Which levels a service offers goes by how its requests say how much to reason, which is the
 reasoning style of its adapter. A service of the style of DeepSeek takes all of them. One of
 the style of Anthropic takes all but ``off``: not every model of Claude lets its thinking be
@@ -36,7 +39,7 @@ desktop application show nothing of it.
 """
 
 from collections.abc import Awaitable, Callable
-from typing import Literal, get_args
+from typing import Literal, Protocol, get_args, runtime_checkable
 
 from columbina.agent import CONTEXT_PREFIX, Agent, ContextSource
 from columbina.kernel import Context
@@ -49,6 +52,7 @@ __all__ = [
     "SOURCE",
     "ULTRA",
     "Effort",
+    "EffortHolder",
     "Reasoning",
     "Style",
     "effort_named",
@@ -71,6 +75,15 @@ Style = Literal["deepseek", "anthropic", "openai", "none"]
 
 EFFORTS: tuple[Effort, ...] = get_args(Effort)
 """Every level, the least first."""
+
+
+@runtime_checkable
+class EffortHolder(Protocol):
+    """A frontend that remembers each conversation's chosen effort."""
+
+    def effort_for(self, agent: Agent) -> Effort | None:
+        """The chosen level for this conversation, or None when this holder holds none."""
+        ...
 
 
 def style_of(ctx: Context, provider: str) -> Style:
@@ -123,6 +136,8 @@ def effort_named(
         rest: What follows the command: nothing, or the level that is chosen.
     """
     named = rest.strip().lower()
+    if named == "ultracode" and "ultra" in levels:
+        named = "ultra"
     if not named:
         said = f"The effort is {effort}. This service offers {_listed(levels)}."
         return None, f"{said} Another level is chosen with /effort LEVEL."

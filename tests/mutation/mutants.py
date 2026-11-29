@@ -24476,6 +24476,12 @@ _GITHUB_TOOLS = (
 )
 
 _EFFORT = (
+    mutant(
+        "ultracode alias is ignored",
+        EFFORT_APP,
+        '    if named == "ultracode" and "ultra" in levels:\n        named = "ultra"\n',
+        "",
+    ),
     # The levels, and what each asks of a service.
     mutant(
         "every service offers every level",

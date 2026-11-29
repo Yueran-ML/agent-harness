@@ -537,6 +537,35 @@ fn a_job_is_refused_for_what_it_cannot_be() {
 }
 
 #[test]
+fn the_output_of_a_job_of_photos_is_its_folder_as_other_programs_write_it() {
+    let bench = Bench::new();
+    {
+        let mut project = bench.project.lock().unwrap();
+        let media = project.0.media[0].id.clone();
+        let photo = columbina_model::Photo::new("p1", media);
+        project.0.photos.push(photo.into());
+    }
+    // On Windows this is `\\?\C:\…`, which Explorer does not open.
+    let canonical = fs::canonicalize(bench.dir.path().join("out")).unwrap();
+    let folder = plain(canonical.clone()).to_string_lossy().into_owned();
+    assert!(!folder.starts_with(r"\\?\"), "{folder}");
+    let settings = json!({"photos": ["p1"], "folder": canonical, "format": "jpeg"});
+    let added = bench
+        .queue
+        .add(request(
+            json!({"jobs": [{"kind": "photos", "settings": settings}]}),
+        ))
+        .unwrap();
+    assert_eq!(added[0].output.as_deref(), Some(folder.as_str()));
+    // And as it starts, from its settings, which stay as they were given.
+    bench.queue.start(None).unwrap();
+    let export = bench.export(1);
+    assert_eq!(export.kind, Kind::Photos);
+    assert_eq!(export.settings["folder"], json!(canonical));
+    assert_eq!(bench.job("job-1").output, Some(folder));
+}
+
+#[test]
 fn the_queue_renders_its_jobs_one_at_a_time_in_their_order() {
     let bench = Bench::new();
     bench

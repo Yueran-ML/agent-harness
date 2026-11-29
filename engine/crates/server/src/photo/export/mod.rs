@@ -45,6 +45,7 @@ use super::draw::{self, Drawer};
 use super::still::Library;
 use crate::gpu::Graphics;
 use crate::grading::LutPlaces;
+use crate::paths::plain;
 use crate::play::Notify;
 use crate::probe::drawing;
 use crate::rpc::Fault;
@@ -222,7 +223,8 @@ impl Settings {
 /// An export of photos, checked before it starts.
 pub struct Plan {
     pub photos: Vec<String>,
-    /// Where the files go: a directory that is there, as the system names it.
+    /// Where the files go: a directory that is there, as the system names it (canonical;
+    /// it is told as `plain` writes it).
     pub folder: PathBuf,
     pub settings: Settings,
     /// The files of the media of the project and of their proxies, which are never written.
@@ -298,7 +300,7 @@ impl Exported {
     fn json(&self, photo: &str) -> Value {
         let mut file = json!({
             "photo": photo,
-            "path": self.path,
+            "path": plain(self.path.clone()),
             "width": self.size.0,
             "height": self.size.1,
         });
@@ -469,6 +471,7 @@ pub fn export_one(
 struct Teller {
     notify: Notify,
     job: String,
+    /// The folder of the export, as it is told.
     folder: PathBuf,
     count: usize,
     done: usize,
@@ -607,7 +610,7 @@ impl Job {
         let mut teller = Teller {
             notify,
             job,
-            folder: plan.folder.clone(),
+            folder: plain(plan.folder.clone()),
             count,
             done: 0,
             failed: 0,

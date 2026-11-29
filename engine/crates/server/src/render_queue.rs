@@ -55,6 +55,7 @@ use serde_json::value::RawValue;
 use serde_json::{json, Map, Value};
 
 use crate::log::log;
+use crate::paths::plain;
 use crate::render::output::identity;
 use crate::render::Renders;
 use crate::rpc::{self, Fault};
@@ -813,9 +814,10 @@ impl Queue {
             serde_json::from_value(Value::Object(asked.settings.clone()))
                 .map_err(|error| not_settings("photo.export", &error))?;
         let plan = crate::photo::export::Plan::new(asked.project, &request, &self.dir)?;
+        let folder = plain(plan.folder);
         Ok(Checked {
-            path: plan.folder.clone(),
-            output: plan.folder,
+            path: folder.clone(),
+            output: folder,
             files: Vec::new(),
             settings: asked.settings.clone(),
             variables: Vec::new(),
@@ -1537,12 +1539,12 @@ impl Queue {
                 fs::symlink_metadata(path).is_ok()
             });
         }
-        let folder = PathBuf::from(
+        let folder = plain(PathBuf::from(
             job.settings
                 .get("folder")
                 .and_then(Value::as_str)
                 .unwrap_or_default(),
-        );
+        ));
         Ok(Checked {
             path: folder.clone(),
             output: folder,

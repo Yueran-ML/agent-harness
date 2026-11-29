@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 use tempfile::{NamedTempFile, TempPath};
 
+use crate::paths::plain;
 use crate::render::output::identity;
 use crate::rpc::{self, Fault};
 
@@ -253,14 +254,15 @@ impl Names {
                 return Ok((path, number));
             }
         }
+        let folder = plain(self.folder.clone());
         Err(Fault::new(
             rpc::REFUSED,
             format!(
                 "no name of {base}{suffix}.{extension} is free in {}",
-                self.folder.display()
+                folder.display()
             ),
         )
-        .with_data(json!({"reason": "exists", "path": self.folder.join(Self::file_name(base, suffix, 1, extension))})))
+        .with_data(json!({"reason": "exists", "path": folder.join(Self::file_name(base, suffix, 1, extension))})))
     }
 
     /// A file to write a photo into, in the folder where it goes.
@@ -319,6 +321,7 @@ impl Names {
 /// The refusal of a file that cannot be written.
 #[must_use]
 pub fn write_failed(path: &Path, error: &io::Error) -> Fault {
+    let path = plain(path.to_owned());
     Fault::new(
         rpc::REFUSED,
         format!("{} cannot be written: {error}", path.display()),

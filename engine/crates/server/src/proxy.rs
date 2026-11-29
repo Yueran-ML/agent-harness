@@ -1004,11 +1004,12 @@ fn run(inner: &Inner, hooks: &Hooks) {
             }
         } else {
             let needed = check(inner, &job);
-            let failed_before = needed.then(|| inner.failure(&job.digest)).flatten();
             let mut jobs = lock(&inner.jobs);
             let asked = jobs.ended();
             if needed && !cancelled.load(Ordering::Acquire) && !jobs.closing {
-                if let Some(why) = failed_before {
+                // Read in this hold of the lock: a client that asks forgets it first, and only
+                // then looks for its media among the jobs.
+                if let Some(why) = inner.failure(&job.digest) {
                     drop(jobs);
                     let message = format!(
                         "it could not be made before, and is not tried again until \
@@ -2156,14 +2157,28 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn what_needs_a_proxy_is_found_whatever_the_permit_says_and_waits_unless_asked_for_meanwhile() {
-        let dir = std::env::temp_dir().join(format!("columbina-found-{}", std::process::id()));
-        // Camera raw: whether it needs a proxy is looked up in what the maker knows of its
-        // media, which the test holds, so that the check is still under way.
+    /// A project whose media is camera raw: whether it needs a proxy is looked up in what the
+    /// maker knows of its media, which a test holds, so that the check is still under way.
+    fn of_camera_raw() -> Project {
         let mut project = Project::sample();
         project.media[0].path = "C:/media/A001.dng".into();
         project.media[0].read_by = Some("cinema-dng".into());
+        project
+    }
+
+    /// Wait until the maker has taken a job.
+    fn until_taken(inner: &Inner) {
+        let deadline = Instant::now() + SOON;
+        while lock(&inner.jobs).running.is_none() {
+            assert!(Instant::now() < deadline, "none is taken");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn what_needs_a_proxy_is_found_whatever_the_permit_says_and_waits_unless_asked_for_meanwhile() {
+        let dir = std::env::temp_dir().join(format!("columbina-found-{}", std::process::id()));
+        let project = of_camera_raw();
         let media = &project.media[0];
         for asked in [false, true] {
             let proxies = Proxies::new(&Setup::default(), &dir);
@@ -2174,11 +2189,7 @@ mod tests {
             lock(&inner.jobs).queue.extend(Job::of(media));
             let held = lock(&inner.raws);
             let (maker, states) = making(&proxies, |_: &Note| {});
-            let deadline = Instant::now() + SOON;
-            while lock(&inner.jobs).running.is_none() {
-                assert!(Instant::now() < deadline, "it is not looked at");
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            until_taken(inner);
             stop_unasked(inner, &lock(&inner.jobs));
             if asked {
                 assert!(proxies.retry(media));
@@ -2201,6 +2212,36 @@ mod tests {
             proxies.stop();
             maker.join().unwrap();
         }
+    }
+
+    #[test]
+    fn a_failure_that_a_client_forgets_as_the_check_ends_does_not_keep_the_proxy_from_the_queue() {
+        let dir = std::env::temp_dir().join(format!("columbina-forgot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let project = of_camera_raw();
+        let media = &project.media[0];
+        let proxies = Proxies::new(&Setup::default(), &dir);
+        let inner = proxies.inner.as_ref().unwrap();
+        // Nothing said by a desktop: what is found to need a proxy waits.
+        proxies.gate(Permit::new());
+        inner.set_failure(&media.identity.digest, Some("no encoder made it"));
+        *lock(&inner.raws) = raw::known(&project);
+        lock(&inner.jobs).queue.extend(Job::of(media));
+        let held = lock(&inner.raws);
+        let (maker, states) = making(&proxies, |_: &Note| {});
+        until_taken(inner);
+        // The check ends while the test has the jobs, for which the maker waits. Before it has
+        // them, a client that asks forgets the failure, and finds its media being looked at.
+        let jobs = lock(&inner.jobs);
+        drop(held);
+        std::thread::sleep(Duration::from_millis(100));
+        inner.set_failure(&media.identity.digest, None);
+        assert!(jobs.running.is_some());
+        drop(jobs);
+        assert_eq!(next_states(&states, 1), ["queued"]);
+        proxies.stop();
+        maker.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

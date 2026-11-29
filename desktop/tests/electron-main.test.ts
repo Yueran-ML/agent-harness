@@ -104,6 +104,8 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   const absent = new Set<string>();
   // The files that lie where a folder is looked for. By every other path that is not gone, a folder is there.
   const plainFiles = new Set<string>();
+  // Where the links lead, by their paths. No other path is one.
+  const leads = new Map<string, string>();
   // What a folder lists, by its path, where a test says; any other lists nothing.
   const listed = new Map<string, string[]>();
   // Whether the application starts with the system, as the system keeps it.
@@ -420,6 +422,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     },
     // The disk itself, where an archive is a file.
     'original-fs': {
+      realpathSync: (value: string) => leads.get(path.resolve(value)) ?? path.resolve(value),
       statSync: (value: string) => {
         if (gone.has(path.resolve(value))) throw missing(value);
         return { isDirectory: () => !plainFiles.has(path.resolve(value)) };
@@ -566,7 +569,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     // Do once what the shell does again and again every so many milliseconds.
     again: (ms: number) => { for (const one of [...repeated.values()]) if (one.ms === ms) one.act(); },
     handlers, invoke, select, app, window, windows, event, unrelated, children, spawn, realpathSync, mkdirSync, disk, drive, file, sent,
-    dialog, files, gone, absent, plainFiles, listed, preferences, writeFileSync, notifications, Notification: TestNotification, system: world, net,
+    dialog, files, gone, absent, plainFiles, leads, listed, preferences, writeFileSync, notifications, Notification: TestNotification, system: world, net,
     partitions, trays, pictures,
     setups, setup, keyWindow, asKeyWindow, feishuWindow, asFeishuWindow, wecomWindow, asWecomWindow, menu, logins, signIns, bots,
     lineReaders, engines, migrations, themeDisk, themeFs, themeWatches,
@@ -5796,11 +5799,14 @@ describe('the engine of the studio', () => {
     await openIn(shell);
     const [main] = connections(shell);
     // By the first two paths a file is there, and no folder, though the `fs` of Electron takes the second, an archive, for one. By
-    // the others Node finds a folder, and Windows something else: it leaves out the dots and blanks at the end of a name.
+    // the next three Node finds a folder, and Windows something else: it leaves out the dots and blanks at the end of a name. The
+    // last two are links, to the archive and to a folder of such a name.
     const script = path.resolve('/exports/Holiday.cmd');
     const archive = path.resolve('/exports/Holiday.asar');
+    const links = [path.resolve('/exports/first'), path.resolve('/exports/second')];
     shell.plainFiles.add(script).add(archive);
-    const outputs = [script, archive, `${script}.`, `${script} `, path.join(path.resolve('/exports/trip.'), 'Holiday.cmd')];
+    shell.leads.set(links[0], archive).set(links[1], `${script}.`);
+    const outputs = [script, archive, `${script}.`, `${script} `, path.join(path.resolve('/exports/trip.'), 'Holiday.cmd'), ...links];
     shell.engines.servers.get(main.address)!.answers.set('render.queue.list', () => ({ result: { running: false, serial: 1, jobs: outputs.flatMap((output, at) => [
       { id: `clips-${at}`, kind: 'timeline', status: 'cancelled', settings: { mode: 'clips' }, output, result: { written: [path.join(output, 'Cut_c1_001.mov')] } },
       { id: `photos-${at}`, kind: 'photos', status: 'cancelled', settings: {}, output },
@@ -5816,6 +5822,24 @@ describe('the engine of the studio', () => {
       expect(shell.system.showItemInFolder.mock.calls, output).toEqual([[output], [output]]);
     }
     expect(shell.system.openPath).not.toHaveBeenCalled();
+  });
+
+  it('opens for a job of the queue the folder that a link leads to, and never the link, which may be a file to the system', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    const [main] = connections(shell);
+    const link = path.resolve('/exports/Holiday.py');
+    const folder = path.resolve('/films/Holiday');
+    shell.leads.set(link, folder);
+    shell.engines.servers.get(main.address)!.answers.set('render.queue.list', () => ({ result: { running: false, serial: 1, jobs: [
+      { id: 'job-1', kind: 'timeline', status: 'done', settings: { mode: 'clips' }, output: link },
+      { id: 'job-2', kind: 'timeline', status: 'cancelled', settings: { mode: 'clips' }, result: { written: [path.join(link, 'Cut_c1_001.mov')] } },
+      { id: 'job-3', kind: 'photos', status: 'cancelled', settings: {}, output: link },
+      { id: 'job-4', kind: 'photos', status: 'done', settings: {}, output: link, result: { path: link } },
+    ] } }));
+    for (const job of ['job-1', 'job-2', 'job-3', 'job-4']) expect(await shell.invoke('engine-queue-reveal', { job }), job).toBe(true);
+    expect(shell.system.openPath.mock.calls).toEqual([[folder], [folder], [folder], [folder]]);
+    expect(shell.system.showItemInFolder).not.toHaveBeenCalled();
   });
 
   it('imports render presets only from a file chosen in the dialog, and exports them where Save As says', async () => {
@@ -6088,6 +6112,12 @@ describe('the engine of the studio', () => {
     expect(shell.system.showItemInFolder.mock.calls).toEqual([[chosen]]);
     expect(shell.system.openPath.mock.calls.length).toBe(folders);
     shell.plainFiles.delete(chosen);
+    // Where a link has, the folder that it leads to is opened.
+    const led = path.resolve('/films/trip');
+    shell.leads.set(chosen, led);
+    expect(await shell.invoke('engine-reveal', { job: 'render-5' })).toBe(true);
+    expect(shell.system.openPath).toHaveBeenLastCalledWith(led);
+    shell.leads.delete(chosen);
     // The next opens where this one went; where no folder is chosen, the engine is asked nothing.
     shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
     const asked = main.written.length;

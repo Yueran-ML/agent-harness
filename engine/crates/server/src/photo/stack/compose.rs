@@ -374,7 +374,11 @@ fn done(
             let fits = run.fits(doing, reshape.analysis.as_ref());
             let reshaped = if fits { doing.reshape(reshape)? } else { None };
             let Some(reshaped) = reshaped else {
-                cache::remember_reach(&key, 0.0);
+                // One that does not fit here may fit for another drawer or another version, whose
+                // warp reaches as far as was found.
+                if fits || reshape.analysis.is_none() {
+                    cache::remember_reach(&key, 0.0);
+                }
                 return Ok(c);
             };
             cache::remember_reach(&key, cache::largest(&reshaped.field));

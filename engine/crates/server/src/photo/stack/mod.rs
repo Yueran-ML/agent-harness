@@ -715,7 +715,8 @@ pub fn composite_until(
 }
 
 /// As [`composite_until`], where all of the layers can be read: what flatten writes, which takes
-/// them away.
+/// them away. It reads as far about `rect` as the fields of its warps displace, so that a part of
+/// the picture is that part of the whole.
 ///
 /// # Errors
 /// As [`composite_until`]; or a tile, a set or an analysis of the layers, or a mask of such an
@@ -728,6 +729,15 @@ pub fn composite_complete(
 ) -> Result<Plane<[f32; 4]>, Fault> {
     let layers = shown_until(parts.look, until);
     look_again(parts, &layers)?;
+    // The warps alone are done to one pixel first, which reads their fields and remembers how far
+    // each reaches: that may be forgotten by now, or be what a drawer that lacked a tile found.
+    let warps: Vec<&Layer> = layers
+        .iter()
+        .copied()
+        .filter(|layer| layer.content.is_warp())
+        .collect();
+    let pixel = Plane::new(1, 1, [0.0_f32; 4]);
+    applied(parts, pixel, &warps, Rect::of_size(1, 1), level)?;
     composited(parts, until, rect, level).and_then(complete)
 }
 

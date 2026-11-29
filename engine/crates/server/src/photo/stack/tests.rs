@@ -1,11 +1,14 @@
 //! The stack held to the spec on the processor (§6.2–§6.7, §6.10), with no card: the blends are
 //! the maths of the composite modes, a mask of 0 and a hidden layer leave what is below them, what
-//! cannot be read is told, and read again only once it is let go of, a warp is lessened by its
+//! cannot be read is told, and read again only once it is let go of, a mask of an analysis can be
+//! read only as the layers read one, how far a warp reaches is remembered each time that its field
+//! is used, and left as it is by a reshape layer that does not fit, a warp is lessened by its
 //! opacity and its mask, a move by whole pixels lands exactly, smoothing of no strength changes
 //! nothing, an adjustment of no node is left out, a part of the stack drawn alone is that part of
 //! the whole, a mask of the picture's size has no seam at its right edge at a coarse level, the
 //! legs stretch what is below the grade layer alike and grow the picture, and a picture for a
-//! model is upright with an affine back to the picture.
+//! model is upright with an affine back to the picture. With a card alone, for its drawer: a part
+//! that flatten writes holds what its warps take from beyond it.
 //!
 //! The bounds that are guesses until the tests are run, in one place:
 //!
@@ -34,7 +37,7 @@ use columbina_pixels::{
 use super::cache::{self, StackCache};
 use super::compose::{self, Doing, Place, Run};
 use super::reshape::ReshapeField;
-use super::{canvas_size, layer_of, legs, Above, Shape, Zone};
+use super::{canvas_size, composite_complete, layer_of, legs, Above, Shape, StackParts, Zone};
 use crate::photo::geometry::{Dihedral, Placed};
 use crate::rpc::Fault;
 
@@ -411,6 +414,100 @@ fn a_mask_of_an_analysis_can_be_read_only_as_the_layers_read_one() {
         assert!(!readable(set.clone()), "{set:?}");
     }
     assert!(!cache::readable(&store, &Hash("ab".repeat(32))));
+}
+
+#[test]
+fn how_far_a_field_reaches_is_remembered_each_time_that_it_is_used() {
+    let store = Store::in_memory();
+    let field = field_of(&store, &Plane::new(5, 5, [31.0_f32, 0.0]));
+    let key = cache::field_key(&field);
+    let (mut kept, mut missing) = (StackCache::default(), false);
+    // As it is read and as it is kept, each after a drawer that lacked its tile.
+    for _ in 0..2 {
+        cache::remember_reach(&key, 0.0);
+        assert!(kept.field(&store, &field, &mut missing).is_some());
+        assert_eq!(cache::known_reach(&key), Some(31.0));
+    }
+    assert!(!missing);
+}
+
+#[test]
+fn a_reshape_layer_that_does_not_fit_leaves_how_far_it_is_known_to_reach() {
+    let store = Store::in_memory();
+    let (width, height) = (16, 16);
+    let below = ramp(width, height);
+    // Of an analysis that is not there, and of one of another picture.
+    let another = store.put_analysis(br#"{"key":"another"}"#).unwrap();
+    for (analysis, unread) in [("56".repeat(32), true), (another.hex(), false)] {
+        let reshape = Reshape {
+            analysis: Some(Hash(analysis)),
+            ..Reshape::styled(Style::Natural, 0.37)
+        };
+        let key = cache::reshape_key(&reshape);
+        let warp = layer("y1", LayerContent::Reshape(Box::new(reshape)));
+        // Not known; and then as another drawer, or a draw of another version, found it.
+        for known in [None, Some(40.0)] {
+            if let Some(reach) = known {
+                cache::remember_reach(&key, reach);
+            }
+            let (made, missing) = done(
+                &store,
+                &mut Bare::default(),
+                &[&warp],
+                below.clone(),
+                whole(width, height),
+            );
+            assert_eq!(made, below);
+            assert_eq!(missing, unread);
+            assert_eq!(cache::known_reach(&key), known);
+        }
+    }
+}
+
+#[test]
+fn a_part_that_flatten_writes_holds_what_its_warps_take_from_beyond_it() {
+    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("still.png");
+    let (width, height) = (160, 20);
+    crate::photo::tests::png(&path, width, height, |x, _| {
+        [u8::try_from(x).unwrap(), 90, 160]
+    });
+    // A field that shows at each pixel what is 37 pixels to its right: further than a field that
+    // was never read is taken to reach in a picture as small.
+    let store = Store::in_memory();
+    let corners = (width.div_ceil(4) + 1, height.div_ceil(4) + 1);
+    let field = field_of(&store, &Plane::new(corners.0, corners.1, [37.0_f32, 0.0]));
+    let key = cache::field_key(&field);
+    let warp = LayerContent::Liquify {
+        field,
+        freeze: None,
+    };
+    let mut project = crate::photo::tests::project(&path, (width, height), 0, false);
+    project.photos[0].current_mut().unwrap().layers = vec![layer("y1", warp), grade_layer()];
+    let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
+    let mut parts = StackParts {
+        store: &store,
+        drawer: &mut drawer,
+        project: &project,
+        photo: "p1",
+        look: project.photos[0].current().unwrap(),
+    };
+    let all = whole(width, height).rect;
+    let left = Rect { x1: 80, ..all };
+    let plain = composite_complete(&mut parts, 0, all, 0).unwrap();
+    // Never read; and then kept by the drawer, after another drawer that lacked its tile.
+    assert_eq!(cache::known_reach(&key), None);
+    for _ in 0..2 {
+        let part = composite_complete(&mut parts, 1, left, 0).unwrap();
+        for x in [0, 40, 79] {
+            let (got, wanted) = (part.at(x, 10)[0], plain.at(x + 37, 10)[0]);
+            assert!((got - wanted).abs() < 4e-3, "at {x}: {got}, not {wanted}");
+        }
+        cache::remember_reach(&key, 0.0);
+    }
 }
 
 #[test]

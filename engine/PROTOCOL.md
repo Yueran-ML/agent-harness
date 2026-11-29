@@ -12512,8 +12512,8 @@ reads a few packets of it at most); its proxy waits to be started while it is no
 made goes on while the user works (it is at a low priority of the system), and is stopped, to be
 made again from its start, when the window leaves the front, the user is away, the desktop stops
 telling, or the work is paused: it is told `queued` again. A proxy asked for
-(`media.make_proxy`), while it waits or while it is being made, is made at once and to its end
-all the same; where it was being stopped, it is made again at once.
+(`media.make_proxy`) is made at once and to its end all the same, also one that waits or is
+being made as it is asked for; one that is being stopped then is made again at once.
 
 **Room.** The cache folder of a project (`<project>/cache`) holds the entries of the render
 cache (`render`), the proxies (`proxies`), the thumbnails (`thumbs`) and the waveforms

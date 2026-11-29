@@ -520,7 +520,7 @@ struct Jobs {
 }
 
 impl Jobs {
-    /// Nothing is being done any more: whether a client asked for what was, before it was taken
+    /// The job being done has ended. Gives whether a client asked for it, before it was taken
     /// or since.
     fn ended(&mut self) -> bool {
         self.running.take().is_some_and(|running| running.asked)
@@ -826,9 +826,8 @@ impl Proxies {
         if let Some(job) = jobs.queue.iter_mut().find(|job| job.media == media.id) {
             job.asked = true;
         }
-        let running = jobs.running.as_mut();
-        if let Some(running) = running.filter(|running| running.media == media.id) {
-            running.asked = true;
+        if let Some(running) = &mut jobs.running {
+            running.asked |= running.media == media.id;
         }
         inner.wake.notify_all();
         true
@@ -1022,7 +1021,9 @@ fn run(inner: &Inner, hooks: &Hooks) {
                     (hooks.notify)(&Note::failed(&job.media, 0.0, message));
                     continue;
                 }
-                // Making it waits for the permit, unless a client asked for it, meanwhile too.
+                // Making it waits for the permit, unless a client asked for it, before the
+                // check or during it. It is queued in this hold of the lock, so that a client
+                // that asks from now on finds it.
                 jobs.queue.push_back(Job {
                     checked: true,
                     asked,

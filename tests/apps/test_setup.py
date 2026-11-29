@@ -12,7 +12,7 @@ from columbina.apps import setup
 from columbina.apps.setup import Chosen, Own, SetupError, chosen, forget, service_named
 from columbina.llm import credentials
 from columbina.llm.credentials import CredentialsError, Kept, keep
-from columbina.llm.services import PRESETS, Service
+from columbina.llm.services import PRESETS, Service, adapter_config
 from support.vault import Memory
 
 KEY = "sk-test-0123456789"
@@ -928,6 +928,37 @@ def test_a_service_of_ones_own_is_what_was_said_of_it() -> None:
     )
 
 
+def test_a_service_that_was_added_under_a_name_that_is_known_now_stays_ones_own() -> None:
+    google = next(service for service in PRESETS if service.name == "google")
+    gateway = "https://gateway.example.test/v1"
+
+    def with_said(name: str, **said: object) -> Service:
+        return service_named(name, Chosen(services={name: Own.model_validate(said)}))
+
+    # The name of Google was free before. What was added under it may ask for no key, is not
+    # sent the key of Gemini, and is not talked to as Gemini is.
+    assert with_said("google", base_url=gateway, model="tiny", effort="low") == Service(
+        name="google",
+        title=gateway,
+        base_url=gateway,
+        key_env="COLUMBINA_API_KEY",
+        key_required=False,
+        model="tiny",
+        effort="low",
+    )
+    with pytest.raises(SetupError) as refused:
+        service_named("nowhere", Chosen(services={"google": Own(base_url=gateway)}))
+    assert str(refused.value).count("google") == 1
+    # Without an address of its own, or at the one that is known, it is the one that is known.
+    assert with_said("google") == google
+    assert with_said("google", base_url="") == google
+    assert with_said("google", base_url=google.base_url, model=google.model) == google
+    assert with_said("google", base_url=f"{google.base_url}/").key_env == google.key_env
+    # Any other listed service that is given another address, such as a proxy, is still that one.
+    own = {one.name for one in PRESETS if with_said(one.name, base_url=gateway).title == gateway}
+    assert own == {"google"}
+
+
 def test_a_name_that_no_service_has_is_refused_with_the_names_that_there_are() -> None:
     there = Chosen(
         services={
@@ -1380,6 +1411,24 @@ def test_a_program_is_told_which_service_is_in_use_and_what_was_said_of_each(hom
     }
 
 
+def test_a_service_that_was_added_under_a_name_that_is_known_now_is_told_as_ones_own(
+    home: Path,
+) -> None:
+    by_hand(home, MINE.replace("mine", "google"))
+    the_rest = [one for one in services() if one["name"] != "google"]
+    there = added("google", "http://localhost:8000/v1", model="tiny", context_window=32768)
+
+    # A key in the variable of Gemini is none of its own.
+    assert setup.listed(home, {"GEMINI_API_KEY": KEY}) == {
+        "use": "google",
+        "services": [*the_rest, there],
+    }
+    assert setup.listed(home, {"COLUMBINA_API_KEY": KEY})["services"] == [
+        *the_rest,
+        there | {"key": "environment"},
+    ]
+
+
 def test_a_service_in_use_that_is_none_is_none_to_a_program_either(home: Path) -> None:
     by_hand(home, "use: gone\n")
 
@@ -1755,9 +1804,10 @@ def test_the_size_of_a_window_that_a_document_gives_is_written_down_where_one_is
     )
 
 
-def test_a_document_gives_a_service_of_ones_own_another_address(home: Path) -> None:
-    by_hand(home, MINE)
-    sent = document(service="mine", base_url="https://models.example.test/v1", model="tiny")
+@pytest.mark.parametrize("name", ["mine", "google"], ids=["a free name", "a name known since"])
+def test_a_document_gives_a_service_of_ones_own_another_address(home: Path, name: str) -> None:
+    by_hand(home, MINE.replace("mine", name))
+    sent = document(service=name, base_url="https://models.example.test/v1", model="tiny")
 
     read = setup.given(home, {}, sent, unheard)
 
@@ -1767,8 +1817,23 @@ def test_a_document_gives_a_service_of_ones_own_another_address(home: Path) -> N
     )
     # What was said of the size of the window was said of this model, and stays.
     assert read.chosen.services == {
-        "mine": Own(base_url="https://models.example.test/v1", model="tiny", context_window=32768)
+        name: Own(base_url="https://models.example.test/v1", model="tiny", context_window=32768)
     }
+
+
+def test_a_document_that_gives_the_address_that_is_known_means_the_service_that_is_known(
+    home: Path,
+) -> None:
+    by_hand(home, MINE.replace("mine", "google"))
+    google = next(service for service in PRESETS if service.name == "google")
+    sent = document(service="google", base_url=google.base_url, model=google.model)
+
+    read = setup.given(home, {"COLUMBINA_API_KEY": KEY}, sent, unheard)
+
+    # It is checked, and said to want a key, as the one that it is once it is stored.
+    assert service_named("google", read.chosen) == google
+    assert adapter_config(read.service, "", {}) == adapter_config(google, "", {})
+    assert read.without_a_key
 
 
 def test_a_key_that_was_stored_for_the_address_before_is_none_for_the_new_address(

@@ -3708,10 +3708,23 @@ class Engine:
             ``media_outside_bins``.
 
         Raises:
-            EngineError: The engine answered what the protocol does not say.
+            EngineError: The engine is older than this agent and does not know the method
+                (``-32601``), which the text says, or it answered what the protocol does not say.
         """
         method = "project.summary"
-        said = await self._call(method)
+        try:
+            said = await self._call(method)
+        except EngineError as error:
+            # Said of this method alone: a new engine answers others so too, where it is headless.
+            if error.code != -32601:
+                raise
+            raise EngineError(
+                "the engine that has this project open is older than this agent (it has no "
+                f"{method}): build engine/ of the repository again, or update the desktop "
+                "application that has the project open",
+                code=error.code,
+                data=error.data,
+            ) from None
         _ = _whole(said, "revision")
         if not isinstance(said.get("counts"), dict):
             raise _unexpected(method)

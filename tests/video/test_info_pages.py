@@ -605,6 +605,21 @@ async def test_what_does_not_go_with_a_page_is_refused_with_what_is_allowed(
     assert result(await desk.call("video_info", items="clips", timeline="t2"))["total"] == 0
 
 
+async def test_the_model_is_told_that_the_engine_is_too_old_and_what_to_do(
+    studio: tuple[Desk, Fake],
+) -> None:
+    desk, fake = studio
+    fake.refusals["project.summary"] = {
+        "code": -32601,
+        "message": "there is no method project.summary",
+    }
+    for refused in (await desk.call("video_info"), await desk.call("video_info", items="clips")):
+        assert refused.error is not None, refused.text
+        assert refused.error.code == "VIDEO_ENGINE"
+        for said in ("older than this agent", "build engine/", "update the desktop application"):
+            assert said in refused.text, refused.text
+
+
 def test_a_page_is_cut_where_it_is_asked_and_says_what_remains() -> None:
     assert overview.PAGE <= overview.PAGE_MOST
     asked = overview.Asked(items="clips", limit=overview.PAGE_MOST, offset=3)

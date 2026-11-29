@@ -149,6 +149,8 @@ _NOT_A_KEY = (
 _UNREACHABLE = "If the service is reached through a proxy, see that the proxy is on"
 _BY_DEFAULT = PRESETS[0].name
 """The service that a profile talks to where nothing was chosen: the first that is known by name."""
+_ONCE_FREE = frozenset({"google"})
+"""The names that a user may have given a service of their own before they were known here."""
 _NOT_ENCRYPTED = (
     "This address is not encrypted. The key and the conversation cross the network as they are."
 )
@@ -172,7 +174,8 @@ class Own(BaseModel):
     Attributes:
         base_url: Its address. A service that is not known by name has one.
             For one that is known, it stands in the place of the address
-            that is known.
+            that is known. Where users could take the name before it was
+            known, another address says that the service is one of their own.
         model: The model to use.
         context_window: How many tokens that model takes, if the user said.
         effort: How hard the model is to think, if the user chose that.
@@ -243,18 +246,35 @@ def _reason(error: OSError | UnicodeDecodeError) -> str:
     return "it is not text in UTF-8"
 
 
+def _known(name: str, chosen: Chosen) -> Service | None:
+    """Return the service that is known by a name, or ``None`` if the name means none of them.
+
+    A user may have added a service of their own under a name that was known
+    only later. At an address of its own it is still theirs. It is not talked
+    to as the one that is known, and the key that the variable of that one
+    holds is not sent to it.
+    """
+    known, said = preset(name), chosen.services.get(name)
+    if known is None or said is None or name not in _ONCE_FREE:
+        return known
+    # An address that was written by hand may end with a slash.
+    address = (said.base_url or known.base_url).rstrip("/")
+    return known if address == known.base_url else None
+
+
 def _own(chosen: Chosen) -> list[Service]:
     """Return the services that the user added, in the order of their names."""
     return [
         service_named(name, chosen)
         for name, said in sorted(chosen.services.items())
-        if preset(name) is None and said.base_url is not None
+        if _known(name, chosen) is None and said.base_url is not None
     ]
 
 
 def _all(chosen: Chosen) -> list[Service]:
     """Return every service, in the order in which a list shows them."""
-    return [service_named(service.name, chosen) for service in PRESETS] + _own(chosen)
+    known = [service.name for service in PRESETS if _known(service.name, chosen) is not None]
+    return [service_named(name, chosen) for name in known] + _own(chosen)
 
 
 def service_named(name: str, chosen: Chosen) -> Service:
@@ -268,10 +288,10 @@ def service_named(name: str, chosen: Chosen) -> Service:
     Raises:
         SetupError: There is no service of this name.
     """
-    known, said = preset(name), chosen.services.get(name)
+    known, said = _known(name, chosen), chosen.services.get(name)
     if known is None:
         if said is None or said.base_url is None:
-            names = ", ".join(service.name for service in (*PRESETS, *_own(chosen)))
+            names = ", ".join(service.name for service in _all(chosen))
             raise SetupError(
                 f"there is no service {name!r}. The services are: {names}. Another one is "
                 "added with 'columbina setup'"
@@ -386,14 +406,14 @@ def _key_in_a_word(service: Service, keys: Mapping[str, str], env: Mapping[str, 
 
 
 def _told_of(
-    service: Service, keys: Mapping[str, str], env: Mapping[str, str]
+    service: Service, chosen: Chosen, keys: Mapping[str, str], env: Mapping[str, str]
 ) -> dict[str, object]:
     """Return what a program is told of one service, see :func:`listed`."""
     return {
         "name": service.name,
         "title": service.title,
         "base_url": service.base_url,
-        "own": preset(service.name) is None,
+        "own": _known(service.name, chosen) is None,
         "model": service.model,
         "context_window": service.context_window,
         "key_env": service.key_env,
@@ -445,7 +465,7 @@ def listed(home: Path, env: Mapping[str, str]) -> dict[str, object]:
     names = {service.name for service in services}
     return {
         "use": before.use if before.use in names else None,
-        "services": [_told_of(service, keys, env) for service in services],
+        "services": [_told_of(service, before, keys, env) for service in services],
     }
 
 
@@ -622,7 +642,7 @@ def _answers(
             chosen of that before.
     """
     said = before.services.get(service.name)
-    if preset(service.name) is None:
+    if _known(service.name, before) is None:
         address = service.base_url
     else:
         # The address of a service that is known is written down only where the user changed it.
@@ -776,7 +796,7 @@ def _meant(name: str, address: str | None, before: Chosen, show: Show) -> Servic
                 "gives no address to add one by"
             )
         return there
-    if preset(name) is not None:
+    if _known(name, before) is not None:
         raise SetupError(
             "the document gives an address for a service that is known by name, and the "
             "address of such a service is not changed this way"
@@ -795,7 +815,8 @@ def _meant(name: str, address: str | None, before: Chosen, show: Show) -> Servic
         )
     if not _encrypted(place):
         show(_NOT_ENCRYPTED)
-    own = of_ones_own(name, place)
+    # As it will be once it is stored: at the address that is known, it is the one that is known.
+    own = service_named(name, Chosen(services={name: Own(base_url=place)}))
     if there is None:
         return own
     # It is the service that is there, at another address. What is known of its model stays.

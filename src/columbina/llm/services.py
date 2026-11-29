@@ -87,6 +87,8 @@ class Service:
             them do. Empty where ``pictures`` says it of all.
         tool_call_fields: Whether what it writes into a tool call besides the
             fields of the protocol has to come back with that call.
+        listed_prefix: What it may write before the id of a model in its
+            list, where a request takes the id alone. Empty for nothing.
     """
 
     name: str
@@ -107,6 +109,7 @@ class Service:
     pictures: bool = False
     pictures_only: tuple[str, ...] = ()
     tool_call_fields: bool = False
+    listed_prefix: str = ""
 
 
 PRESETS: tuple[Service, ...] = (
@@ -166,6 +169,8 @@ PRESETS: tuple[Service, ...] = (
         pictures=True,
         # A call carries the signature of the thinking that made it, which has to come back.
         tool_call_fields=True,
+        # It may list a model as models/ID, the name of its own protocol.
+        listed_prefix="models/",
     ),
     Service(
         name="openrouter",
@@ -210,7 +215,11 @@ PRESETS: tuple[Service, ...] = (
         key_required=False,
     ),
 )
-"""The services that are known by name, in the order in which they are listed."""
+"""The services that are known by name, in the order in which they are listed.
+
+A user may already have given the name of a new one to a service of their own. It stays theirs
+where the name is in ``_ONCE_FREE`` of :mod:`columbina.apps.setup`.
+"""
 
 
 def preset(name: str) -> Service | None:
@@ -296,6 +305,8 @@ def adapter_config(service: Service, keys: str, env: Mapping[str, str]) -> dict[
         config["pictures_only"] = list(service.pictures_only)
     if service.tool_call_fields:
         config["tool_call_fields"] = True
+    if service.listed_prefix:
+        config["listed_prefix"] = service.listed_prefix
     # What another address takes, such as one that answers as Anthropic does, is not known.
     if service.drops_unbound_thinking and base_url == service.base_url:
         config["drop_unbound_thinking"] = True

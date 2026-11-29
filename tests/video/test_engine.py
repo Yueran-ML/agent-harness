@@ -406,6 +406,33 @@ async def test_a_refusal_keeps_what_the_engine_said_of_it(tmp_path: Path) -> Non
         assert (odd.value.code, odd.value.data) == (UNEXPECTED, None)
 
 
+async def test_an_engine_that_has_no_summary_of_a_project_is_said_to_be_too_old(
+    tmp_path: Path,
+) -> None:
+    async with served(tmp_path / "film") as fake, await attached(tmp_path / "film") as connected:
+        unknown = {"code": -32601, "message": "there is no method project.summary"}
+        fake.refusals["project.summary"] = unknown
+        with pytest.raises(EngineError) as old:
+            await connected.project_summary()
+        fake.refusals["project.summary"] = {**unknown, "data": {"reason": "method"}}
+        with pytest.raises(EngineError, match="older than this agent") as more:
+            await connected.project_summary()
+        # What is refused for another reason is told as it was.
+        fake.refusals["project.summary"] = {"code": -32602, "message": "not now"}
+        with pytest.raises(EngineError) as other:
+            await connected.project_summary()
+
+        assert str(old.value) == (
+            "the engine that has this project open is older than this agent (it has no "
+            "project.summary): build engine/ of the repository again, or update the desktop "
+            "application that has the project open"
+        )
+        # The code, and what came with it, stay as the engine said them.
+        assert (old.value.code, old.value.data) == (-32601, None)
+        assert (more.value.code, more.value.data) == (-32601, {"reason": "method"})
+        assert (str(other.value), other.value.code) == ("not now", -32602)
+
+
 async def test_a_request_that_the_engine_cannot_read_is_not_sent(tmp_path: Path) -> None:
     async with served(tmp_path / "film") as fake:
         connected = await attached(tmp_path / "film")

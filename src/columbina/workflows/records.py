@@ -329,6 +329,14 @@ class NoticeRecord(DiskRecord):
     delivered: bool
 
 
+class IsolationRecord(DiskRecord):
+    """Cumulative checkout consumption, carried into every successor run."""
+
+    calls: int = Field(default=0, ge=0)
+    copied_bytes: int = Field(default=0, ge=0)
+    kept: tuple[WorktreeLine, ...] = ()
+
+
 class FallbackRecord(DiskRecord):
     """The last durable allowance snapshot shown in a run summary."""
 
@@ -393,6 +401,7 @@ class RunRecord(DiskRecord):
     counts: CountsRecord = CountsRecord()
     agents: tuple[AgentRecord, ...] = ()
     kept: tuple[KeptRecord, ...] = ()
+    isolation: IsolationRecord = IsolationRecord()
     log_tail: tuple[str, ...] = ()
     returned: bool = False
     notice: NoticeRecord | None = None

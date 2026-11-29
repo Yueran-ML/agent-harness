@@ -29,9 +29,9 @@
 //! so that the LUT is listed by `luts.list` and can be put on a node by that name; or an
 //! absolute path that the user chose (a file dialog of the desktop), as `render.start` takes,
 //! whose folder must be there and not in the project's cache, and which is no file of the
-//! project's media. Either is a `.cube`; an existing file is replaced only where `replace` says
-//! so, and only a file. It is written whole beside its place and then put there, so that no one
-//! reads half of it.
+//! project's media. Either is a `.cube`, and holds no NUL, which would end it before its
+//! `.cube`; an existing file is replaced only where `replace` says so, and only a file. It is
+//! written whole beside its place and then put there, so that no one reads half of it.
 
 use std::fs;
 use std::io::Write as _;
@@ -472,11 +472,15 @@ fn destination(path: &str, dir: &Path, project: &Project, replace: bool) -> Resu
     if !extension.eq_ignore_ascii_case("cube") || given.file_stem().is_none() {
         return Err(bad("a LUT is written as a .cube".into()));
     }
+    // Windows ends a path at a NUL, and would leave out the `.cube` after it.
+    if path.contains('\0') {
+        return Err(bad("the path of a LUT holds no NUL".into()));
+    }
     let full = if given.is_absolute() {
         given.to_path_buf()
     } else {
         // A name of plain names within the folder of the project, through no link.
-        if path.contains(':') || path.contains('\0') {
+        if path.contains(':') {
             return Err(bad("a name of a LUT is of plain names".into()));
         }
         let mut full = dir.to_path_buf();
@@ -951,6 +955,7 @@ mod tests {
             "nowhere/a.cube",
             "C:a.cube",
             ".cube",
+            "a.txt\0.cube",
         ] {
             assert_eq!(reason(try_at(path, false)), "path", "{path}");
         }
@@ -959,6 +964,18 @@ mod tests {
         let lost = outside.path().join("no").join("a.cube");
         assert_eq!(reason(try_at(lost.to_str().unwrap(), false)), "path");
         assert_eq!(reason(try_at(media.to_str().unwrap(), true)), "source");
+        // An absolute path that Windows would end at its NUL names no `.cube`, but a file of
+        // another kind, or the media itself.
+        let text = outside.path().join("look.txt");
+        for file in [&text, &media] {
+            let cut_short = format!("{}\0.cube", file.display());
+            for replace in [false, true] {
+                let refused = try_at(&cut_short, replace);
+                assert_eq!(reason(refused), "path", "{cut_short:?}");
+            }
+        }
+        assert!(!text.exists());
+        assert_eq!(fs::read(&media).unwrap(), b"not a film");
         // Into a folder of the project, and into one that the user chose.
         assert_eq!(
             try_at("luts/look.cube", false).unwrap()["name"],

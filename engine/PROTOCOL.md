@@ -1616,7 +1616,9 @@ each graded clip that is written goes with the file as a LUT: a `.cube` of 33 po
 `grade.export_lut` bakes the grade of a clip (at the first frame of the clip, with what that
 method leaves out of a LUT left out), in `folder`, which is absolute and is there. Each is named
 by the timeline and the clip, `<name of the timeline>.<id of the clip>.cube`, with every
-character of the name that is neither a letter nor a digit of ASCII nor `-` written as `_`. The
+character of the name and of the id that is neither a letter nor a digit of ASCII nor `-`
+written as `_`, so that neither leads out of `folder`. Where that gives clips one name, in any
+case of its letters, each but the first has a number before `.cube` (`Cut.a_b-2.cube`). The
 clips are those of the track of an EDL or of CDLs, and else those of `track`, or of every
 track of picture where none is named. `luts` in the answer lists what was written,
 `{"track": "V1", "clip": "c7", "path": "<file>"}` each, and a note of the kind `grade` says the
@@ -8573,9 +8575,9 @@ history; a headless engine has it too.
   folder of LUTs of the project, so that `luts.list` lists it and a corrector's `lut` may name it
   by that name. Or an absolute path, which the user chose (a dialog of the desktop), as
   `render.start` takes one: its folder there already and not in the project's cache, and no
-  file of the media of the project or its proxy. Either ends in `.cube` (any case). It is
-  written beside its place and then moved there, so that nothing reads half of it; a file there
-  is replaced only with `replace: true`, and only a file.
+  file of the media of the project or its proxy. Either ends in `.cube` (any case) and holds no
+  NUL. It is written beside its place and then moved there, so that nothing reads half of it; a
+  file there is replaced only with `replace: true`, and only a file.
 - **Answer**: `path` (the file, absolute), `name` (what a corrector's `lut` names it by: relative
   to the root of LUTs it lies in, with `/`, else the path), `size`, `nodes` (those baked, in the
   order of the grade) and `ignored`.
@@ -10680,7 +10682,10 @@ commits to it; and any client may send transactions. So:
   within the folder of the project (plain names, through no link or junction, not into
   `cache`), or at an absolute path that the client names, as an export of a timeline is, its
   folder there already and not the project's cache, and never over a file of the project's
-  media or proxies, a folder or a link; over another file only with `replace`.
+  media or proxies, a folder or a link; over another file only with `replace`. A path that
+  holds a NUL, at which Windows would end it before its `.cube`, is refused. `timeline.export`
+  writes each of its LUTs so too, directly in the folder that the client names: the name of
+  the timeline and the id of the clip, which may be any text, are cleaned before they name it.
 - **The Gallery is the engine's own.** Its folders are `<project>/gallery` and the folder of the
   PowerGrades (see The Gallery), which the engine makes; it does not use one that is a link or a
   junction (nor `stills` in it), and reads, writes and deletes only `gallery.json` and the files

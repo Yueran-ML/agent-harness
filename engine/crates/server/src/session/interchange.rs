@@ -32,7 +32,7 @@
 //! other format lays it; an FCPXML with multicam clips is imported with one multicam clip of
 //! the project for each (`$multicam1`, …), before the timeline, in the same transaction.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -323,8 +323,9 @@ fn cdls_of(
     Ok((cdls, notes))
 }
 
-/// The name of a timeline as a part of the name of a file: what is neither a letter nor a
-/// digit of ASCII is `_`, as the ids of the CDLs of an EDL are written.
+/// The name of a timeline, or the id of a clip, as a part of the name of a file: what is
+/// neither a letter nor a digit of ASCII nor `-` is `_`, as the ids of the CDLs of an EDL are
+/// written. Either may be any text: written so, it leads out of no folder.
 fn plain_name(name: &str) -> String {
     name.chars()
         .map(|c| {
@@ -338,10 +339,11 @@ fn plain_name(name: &str) -> String {
 }
 
 /// Bake the grade of each graded clip of the timeline that `asked` names into a cube of 33
-/// points in `folder`, named by the timeline and the clip (`Cut.c7.cube`): of the track of an
-/// EDL or of CDLs, and else of every track of picture. Each is baked as `grade.export_lut`
-/// bakes the grade of a clip, at its first frame. What was written, and a note for each:
-/// one that cannot be baked is noted with why, and the others are written.
+/// points in `folder`, named by the timeline and the clip (`Cut.c7.cube`), and by a number
+/// where another has that name (`Cut.a_b-2.cube`): of the track of an EDL or of CDLs, and else
+/// of every track of picture. Each is baked as `grade.export_lut` bakes the grade of a clip, at
+/// its first frame. What was written, and a note for each: one that cannot be baked is noted
+/// with why, and the others are written.
 fn luts_of(
     project: &Project,
     dir: &Path,
@@ -374,9 +376,18 @@ fn luts_of(
             usize::MAX
         })
         .collect();
+    // The names that are given, in lower case, as one that differs in case alone is the same
+    // file on Windows.
+    let mut given = BTreeSet::new();
     for track in tracks {
         for clip in track.clips.iter().filter(|clip| !clip.grade.is_empty()) {
-            let name = format!("{}.{}.cube", plain_name(&timeline.name), clip.id);
+            let stem = format!("{}.{}", plain_name(&timeline.name), plain_name(&clip.id));
+            let mut name = format!("{stem}.cube");
+            let mut number = 2;
+            while !given.insert(name.to_ascii_lowercase()) {
+                name = format!("{stem}-{number}.cube");
+                number += 1;
+            }
             let place = Place::Item {
                 track: track.id.clone(),
                 item: clip.id.clone(),
@@ -1126,5 +1137,61 @@ mod tests {
         let params = r#"{"timeline":"t1","format":"marker_csv"}"#;
         let asked: Export = serde_json::from_str(params).unwrap();
         assert_eq!(asked.format, Format::MarkerCsv);
+    }
+
+    #[test]
+    fn each_clip_has_a_lut_of_its_own_in_the_folder_whatever_its_id_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("luts");
+        std::fs::create_dir(&folder).unwrap();
+        // As they are, the first two lead out of the folder, the second on Windows to a file
+        // that is no `.cube`, and the last three are one name once they are cleaned.
+        let ids = ["x/../../look", "x/../../look\0", "a/b", "a_b", "A_B"];
+        let names = [
+            "Timeline_1.x_______look.cube",
+            "Timeline_1.x_______look_.cube",
+            "Timeline_1.a_b.cube",
+            "Timeline_1.a_b-2.cube",
+            "Timeline_1.A_B-3.cube",
+        ];
+        let mut project = Project::sample();
+        let mut primaries = Primaries::default();
+        primaries.gain.r = Param::Fixed(1.25);
+        let mut graded = columbina_model::Clip::clone(&project.timelines[0].tracks[0].clips[0]);
+        graded.grade = grade_of(&primaries);
+        graded.length = 10;
+        let clips = (0..).zip(ids).map(|(place, id)| columbina_model::Clip {
+            id: id.to_owned(),
+            start: place * 10,
+            ..graded.clone()
+        });
+        project.timelines[0].tracks[0].clips = columbina_model::shared::shared(clips);
+        let asked = Export {
+            timeline: "t1".into(),
+            format: Format::Otio,
+            track: None,
+            cdl: None,
+            path: None,
+            replace: true,
+            luts: None,
+            flatten: false,
+        };
+        let places = LutPlaces::new(dir.path());
+        let (written, _) = luts_of(&project, dir.path(), &places, &asked, &folder).unwrap();
+        let wanted: Vec<_> = ids
+            .iter()
+            .zip(names)
+            .map(|(id, name)| json!({"track": "V1", "clip": id, "path": folder.join(name)}))
+            .collect();
+        assert_eq!(written, wanted);
+        // They are there, none written over another, and nothing is beside the folder.
+        let listed = |folder: &Path| -> BTreeSet<String> {
+            let entries = std::fs::read_dir(folder).unwrap();
+            entries
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect()
+        };
+        assert_eq!(listed(&folder), BTreeSet::from(names.map(str::to_owned)));
+        assert_eq!(listed(dir.path()), BTreeSet::from(["luts".to_owned()]));
     }
 }

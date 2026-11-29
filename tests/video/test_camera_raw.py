@@ -138,6 +138,41 @@ async def test_a_clip_at_the_level_of_media_sets_its_media_for_every_clip_of_it(
     assert told["settings"]["levels"] == {"exposure": "media"}
 
 
+async def test_media_that_is_not_camera_raw_is_given_no_setting_and_only_rid_of_those_it_has(
+    studio: tuple[Desk, Fake],
+) -> None:
+    desk, fake = studio
+    # It has settings, which another client may have set.
+    fake.project["media"][2]["raw"] = {"exposure": 0.5, "tint": 2.0}
+    sent = len(fake.transactions)
+    cases: list[dict[str, Any]] = [
+        {"media": "m3", "raw": {"iso": 400}},
+        {"media": "m3", "raw": {"iso": 400}, "whole": True},
+        {"media": "m3", "raw": {"highlight_recovery": False, "tint": None}},
+        {"clip": "c3", "level": "media", "raw": {"iso": 400}},
+    ]
+    for asked in cases:
+        refused = await desk.call("video_camera_raw", action="set", **asked)
+        assert refused.error is not None, asked
+        assert refused.error.code == "VIDEO_RAW", (asked, refused.text)
+        assert "media m3 is not camera raw" in refused.text, (asked, refused.text)
+    assert len(fake.transactions) == sent
+    # One setting is taken away from it, and all of them, by the media or by a clip of it.
+    result(await desk.call("video_camera_raw", action="set", media="m3", raw={"tint": None}))
+    assert fake.transactions[-1] == [{"op": "set_media_raw", "id": "m3", "raw": {"exposure": 0.5}}]
+    result(
+        await desk.call(
+            "video_camera_raw", action="set", clip="c3", level="media", raw={}, whole=True
+        )
+    )
+    assert fake.transactions[-1] == [{"op": "set_media_raw", "id": "m3", "raw": None}]
+    assert "raw" not in fake.project["media"][2]
+    # Media whose plugin is not installed is camera raw all the same.
+    told = result(await desk.call("video_camera_raw", action="set", media="m2", raw={"iso": 400}))
+    assert fake.transactions[-1] == [{"op": "set_media_raw", "id": "m2", "raw": {"iso": 400.0}}]
+    assert (told["level"], told["media"], told["raw"]) == ("media", "m2", True)
+
+
 async def test_the_default_of_a_plugin_is_set_by_its_id_or_by_media_that_it_reads(
     studio: tuple[Desk, Fake],
 ) -> None:
@@ -189,6 +224,8 @@ async def test_what_does_not_go_together_is_refused_before_anything_is_sent(
         ({"action": "set", "level": "clip", "media": "m1", "raw": {"iso": 1}}, "takes a clip"),
         ({"action": "set", "level": "project", "raw": {"iso": 1}}, "takes source"),
         ({"action": "set", "clip": "c9", "raw": {"iso": 1}}, "there is no clip c9"),
+        ({"action": "set", "media": "m9", "raw": {"iso": 1}}, "no media m9; video_info lists"),
+        ({"action": "set", "media": "m9", "raw": {"iso": None}}, "no media m9; video_info lists"),
     ]
     for asked, why in cases:
         refused = await desk.call("video_camera_raw", **asked)

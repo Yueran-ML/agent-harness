@@ -38,7 +38,8 @@ pub(super) fn set_clip(
     })
 }
 
-/// Set what media sets of the developing of its camera raw.
+/// Set what media sets of the developing of its camera raw. Media that has a Super Scale of its
+/// own is refused settings (`super_scale`); they may be taken away from any media.
 pub(super) fn set_media(
     project: &mut Project,
     id: &str,
@@ -50,6 +51,13 @@ pub(super) fn set_media(
         .iter_mut()
         .find(|media| media.id == id)
         .ok_or_else(|| missing("media", id))?;
+    // Camera raw has no Super Scale (`crate::super_scale::scalable`): a project whose media had
+    // both would not be read again.
+    if raw.is_some() && media.ai.super_scale.is_some() {
+        return Err(OpError::OutOfRange {
+            what: "super_scale",
+        });
+    }
     let old = std::mem::replace(&mut media.raw, raw);
     Ok(Op::SetMediaRaw {
         id: id.into(),

@@ -24,9 +24,6 @@
 //!   costs more than a share of a frame ([`SHARE_OF_A_FRAME`]), or more than half its cells are
 //!   late, it steps down ([`Pace`]): drawn every second frame and read so, then at half its size,
 //!   then every third frame; and back up once it has kept up for [`CALM`] draws.
-//!
-//! The bounds of the tests below are guesses until they are run: `QUICK` (how long a grid that
-//! waits for nothing takes to be laid out with no card).
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -86,10 +83,6 @@ const ACTIVE: Rgba = Rgba([224, 48, 48, 255]);
 /// The words of the names of the angles, and the box behind them.
 const NAME: Rgba = Rgba([255, 255, 255, 255]);
 const NAME_BOX: Rgba = Rgba([0, 0, 0, 160]);
-
-/// How long a grid that waits for nothing may take to be laid out, in the tests: a guess.
-#[cfg(test)]
-const QUICK: Duration = Duration::from_millis(50);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -1131,8 +1124,10 @@ mod tests {
     #[test]
     fn a_slow_angle_is_not_waited_for_while_playing_and_the_grid_steps_down_where_it_cannot_keep_up(
     ) {
-        // The angles are of media that is never read in time (there is no file): while playing,
-        // the grid lays itself out without waiting for them, each cell counted late.
+        // The clips of one angle are of media whose proxy cannot be read, and its reader is held
+        // as it tells so: no picture of it comes before the grid is laid out, and a grid that
+        // waited for one would take `SETTLE`. While playing it does not wait, and the cell is
+        // counted late.
         let mut project = (*project(4, 0)).clone();
         let place = project.timelines.len() - 2;
         for clip in &mut project.timelines[place].tracks[1].clips {
@@ -1144,11 +1139,26 @@ mod tests {
                 },
             };
         }
+        let media = &mut project.media[0];
+        media.proxy = Some(columbina_model::Proxy {
+            path: "C:/media/no-such-proxy.mp4".into(),
+            width: 1920,
+            height: 1080,
+            codec: "h264".into(),
+            digest_of_source: media.identity.digest.clone(),
+        });
         let project = Arc::new(project);
         let mut grid = grid(2);
+        let telling = Arc::new(Mutex::new(()));
+        grid.sources = Sources::new(Hardware::Off, {
+            let telling = Arc::clone(&telling);
+            Arc::new(move |_, _| drop(lock(&telling)))
+        });
+        let held = lock(&telling);
         let begun = Instant::now();
         let laid = grid.lay_out(&moment(&project, 30, true), false);
-        assert!(begun.elapsed() < QUICK, "took {:?}", begun.elapsed());
+        assert!(begun.elapsed() < SETTLE, "took {:?}", begun.elapsed());
+        drop(held);
         assert_eq!(laid.told.late, 1);
         // The three angles of colour are drawn; the slow one has no picture yet.
         assert_eq!(colours(&laid.scene).len(), 3);
@@ -1185,7 +1195,7 @@ mod tests {
         // Frame 31 is not drawn at level 1 while playing: the grid does nothing, at once.
         let begun = Instant::now();
         grid.draw(&Graphics::new(), &moment(&project, 31, true));
-        assert!(begun.elapsed() < QUICK);
+        assert!(begun.elapsed() < SETTLE, "took {:?}", begun.elapsed());
         assert_eq!(grid.told, None);
     }
 }

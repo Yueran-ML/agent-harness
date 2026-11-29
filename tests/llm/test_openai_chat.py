@@ -875,6 +875,7 @@ GEMINI = Config(
     base_url="https://api.example.test",
     api_key_env="TEST_KEY",
     tool_call_fields=True,
+    listed_prefix="models/",
 )
 GEMINI_MODEL = CallConfig(provider="google", model="gemini-test")
 SIGNED: dict[str, JsonValue] = {"google": {"thought_signature": "c2lnbmVk"}}
@@ -1949,9 +1950,19 @@ async def test_a_model_that_the_list_names_as_gemini_does_is_given_by_its_id(
     ctx: Context, llm: Llm
 ) -> None:
     # The Gemini API names its models models/ID, and a request takes the ID.
-    adapter = connect(ctx, llm, Service(listing("models/gemini-test", "deepseek-test")))
+    adapter = connect(ctx, llm, Service(listing("models/gemini-test", "gemini-other")), GEMINI)
 
-    assert await adapter.models() == ["gemini-test", "deepseek-test"]
+    assert await adapter.models() == ["gemini-test", "gemini-other"]
+
+
+async def test_an_id_that_begins_like_the_names_of_gemini_stays_whole_at_another_service(
+    ctx: Context, llm: Llm
+) -> None:
+    # A server that was started with the path of a model has that path for its id, in a request
+    # as in the list.
+    adapter = connect(ctx, llm, Service(listing("models/Qwen3-8B", "deepseek-test")))
+
+    assert await adapter.models() == ["models/Qwen3-8B", "deepseek-test"]
 
 
 async def test_the_list_may_take_half_a_minute_to_arrive(ctx: Context, llm: Llm) -> None:

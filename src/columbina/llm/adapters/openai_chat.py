@@ -147,6 +147,10 @@ class Config(BaseModel):
             in the next request, as it came. Gemini puts the signature of its
             thinking there, and refuses a request that leaves it out of a
             call of the turn in progress.
+        listed_prefix: What the service may write before the id of a model in
+            its list, where a request takes the id alone. It is taken off the
+            ids that are listed. Gemini may write ``models/``, the way its
+            own protocol names a model.
     """
 
     provider: str
@@ -162,6 +166,7 @@ class Config(BaseModel):
     pictures: bool = False
     pictures_only: tuple[str, ...] = ()
     tool_call_fields: bool = False
+    listed_prefix: str = ""
 
 
 class _Function(BaseModel):
@@ -671,9 +676,7 @@ def _listed(content: bytes) -> list[str]:
                 code="MALFORMED_RESPONSE",
             )
         ) from None
-    # The Gemini API names a model models/ID in its own protocol, and a request here takes the
-    # ID alone, which is what the list gives where it gives the name.
-    return [model.id.removeprefix("models/") for model in listing.data]
+    return [model.id for model in listing.data]
 
 
 class OpenAIChat:
@@ -752,7 +755,7 @@ class OpenAIChat:
             raise LlmError(failure)
 
     async def models(self) -> list[str]:
-        """Return the ids of the models that the service lists.
+        """Return the ids of the models that the service lists, as a request takes them.
 
         The list is asked for with the key, as a reply is. So an answer says
         that the service is there, and that it takes the key if it is one
@@ -762,7 +765,8 @@ class OpenAIChat:
             LlmError: The key is missing, the service could not be reached or
                 refused, or what it answered is no list of models.
         """
-        return await self._got("models", _listed)
+        ids = await self._got("models", _listed)
+        return [id.removeprefix(self._config.listed_prefix) for id in ids]
 
     async def balance(self) -> Balance:
         """Return how much money the account of the key has left, as a service of DeepSeek says.

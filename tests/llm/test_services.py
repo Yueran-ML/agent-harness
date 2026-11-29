@@ -268,8 +268,11 @@ def test_google_is_asked_for_back_what_it_wrote_into_its_tool_calls() -> None:
         "reasoning_style": "openai",
         "pictures": True,
         "tool_call_fields": True,
+        "listed_prefix": "models/",
     }
     assert {service.name for service in PRESETS if service.tool_call_fields} == {"google"}
+    # Nothing is taken off the ids that any other service lists.
+    assert {service.name for service in PRESETS if service.listed_prefix} == {"google"}
 
 
 def test_the_variable_of_a_service_may_name_another_address() -> None:

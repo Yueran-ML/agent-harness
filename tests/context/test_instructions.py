@@ -12,6 +12,7 @@ from columbina.agent import Agent
 from columbina.context import instructions, runtime
 from columbina.fs import bound
 from columbina.llm.adapters.scripted import Reply
+from columbina.project_policy import ProjectOrigins
 from columbina.session import TurnEndEvent, UserMessageEvent
 from support.links import link_directory, link_file
 from support.loop import SYSTEM, Harness, context, idle, user
@@ -702,3 +703,89 @@ async def test_an_agent_that_talks_with_strangers_is_not_given_the_file_of_the_u
     await turn(agent, "Say hello.")
 
     assert given(agent) == [told("==> AGENTS.md <==\nAnswer the group briefly.")]
+
+
+async def test_an_isolated_child_reads_current_parent_instructions_in_their_original_order(
+    harness: Harness, tmp_path: Path
+) -> None:
+    parent_top = tmp_path / "parent"
+    parent_cwd = parent_top / "src" / "pkg"
+    child_top = tmp_path / "child"
+    child_cwd = child_top / "src" / "pkg"
+    mine = tmp_path / "home" / "AGENTS.md"
+    put(parent_top / ".git", "gitdir: ../common/.git/worktrees/parent\n")
+    put(child_top / ".git", "gitdir: ../common/.git/worktrees/child\n")
+    put(mine, "For the user.")
+    put(parent_top / "AGENTS.md", "Current parent root.")
+    put(parent_top / "src" / "AGENTS.md", "Current parent sources.")
+    put(parent_cwd / "AGENTS.md", "Uncommitted parent package.")
+    put(child_cwd / "AGENTS.md", "The child's writable instructions must not be read.")
+    put(tmp_path / "common" / "AGENTS.md", "Shared storage is not the parent checkout.")
+    await harness.ctx.plugin(instructions, {"user_file": mine})
+    parent = await harness.agent(session_id="parent", cwd=parent_cwd)
+    child = await harness.agents.create(
+        harness.ctx,
+        harness.spec(cwd=child_cwd),
+        session_id="child",
+        parent=parent.id,
+        delegation_depth=1,
+    )
+    origin = ProjectOrigins(parent_cwd, parent_top, tmp_path / "common", child_cwd)
+    child.ctx.effect(lambda: instructions.ORIGINS.install(child.session, origin))
+    await parent.close()
+    harness.model.add(Reply(text="First."), Reply(text="Second."))
+
+    await turn(child, "Read the source files.")
+    put(parent_cwd / "AGENTS.md", "Changed while the child runs.")
+    await turn(child, "Go on.")
+
+    first = told(
+        f"==> {mine} <==\nFor the user.",
+        "==> ../../AGENTS.md <==\nCurrent parent root.",
+        "==> ../AGENTS.md <==\nCurrent parent sources.",
+        "==> AGENTS.md <==\nUncommitted parent package.",
+    )
+    second = first.replace("Uncommitted parent package.", "Changed while the child runs.")
+    assert given(child) == [first, instead(second)]
+    assert child.cwd == child_cwd
+    await child.close()
+    assert instructions.ORIGINS.get(child.session) is None
+
+
+async def test_removing_policy_origins_restores_the_childs_own_instruction_lookup(
+    harness: Harness, tmp_path: Path
+) -> None:
+    parent = tmp_path / "parent"
+    put(parent / "AGENTS.md", "From the parent.")
+    put(harness.cwd / "AGENTS.md", "From here.")
+    agent = await agent_with(harness, Reply(text="One."), Reply(text="Two."))
+    origin = ProjectOrigins(parent, parent, parent, harness.cwd)
+    remove = instructions.ORIGINS.install(agent.session, origin)
+    try:
+        await turn(agent, "First.")
+    finally:
+        remove()
+
+    await turn(agent, "Second.")
+
+    assert given(agent) == [
+        told("==> AGENTS.md <==\nFrom the parent."),
+        instead(told("==> AGENTS.md <==\nFrom here.")),
+    ]
+
+
+async def test_parent_instruction_links_keep_the_existing_no_follow_rule(
+    harness: Harness, tmp_path: Path
+) -> None:
+    parent = tmp_path / "parent"
+    parent.mkdir()
+    secret = tmp_path / "outside.md"
+    put(secret, "This must not reach the child.")
+    link_file(parent / "AGENTS.md", secret)
+    agent = await agent_with(harness)
+    origin = ProjectOrigins(parent, parent, parent, harness.cwd)
+    agent.ctx.effect(lambda: instructions.ORIGINS.install(agent.session, origin))
+
+    await turn(agent, "Read the instructions.")
+
+    assert given(agent) == [LINK.format("AGENTS.md")]

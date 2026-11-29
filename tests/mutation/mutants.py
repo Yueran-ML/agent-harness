@@ -15177,7 +15177,7 @@ _HOOKS = (
     mutant(
         "the hook files are read once for a session and never again",
         HOOKS_PLUGIN,
-        "        loaded = None if anew else self._loaded.get(session)\n",
+        "        loaded = None if anew or origin is not None else self._loaded.get(session)\n",
         "        loaded = self._loaded.get(session)\n",
     ),
     mutant(

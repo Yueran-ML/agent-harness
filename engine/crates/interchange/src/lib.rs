@@ -28,6 +28,7 @@ pub mod ir;
 pub mod otio;
 pub mod timecode;
 pub mod to_model;
+mod xml;
 
 /// The text of a file that a timeline was written as, and what the file does not carry of it.
 #[derive(Clone, Debug, PartialEq, Eq)]

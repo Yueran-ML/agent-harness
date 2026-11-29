@@ -28,6 +28,7 @@ import {
 } from '../src/studio/photo/library';
 import { Studio, studioPages } from '../src/studio/Studio';
 import { createMockEngine } from '../src/mock';
+import type { AiModels } from '../src/studio/photoEngine';
 import { likeABrowser } from './mounted';
 
 let frames: FrameRequestCallback[];
@@ -103,6 +104,7 @@ function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<Media
   const unread = (photo: string) => ({ code: -32002, message: `the picture of ${photo} cannot be read`, data: { reason: 'not_found' } });
   const versionOf = (photo: string) => (project.photos ?? []).find(each => each.id === photo)?.version ?? 0;
   let revision = 0;
+  let jobs = 0;
   let refusal: Record<string, unknown> | null = null;
   let importing: Media[] = [];
   const past: Project[] = [];
@@ -155,6 +157,14 @@ function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<Media
         return { ok: true, result: { id, ...said } };
       }
       if (method === 'transport.state') return { ok: true, result: params?.monitor === 'timeline' ? { ...state, monitor: 'timeline' } : { ...state, monitor: 'source', media: null } };
+      if (method === 'photo.job') return { ok: true, result: { job: `pj${++jobs}` } };
+      if (method === 'ai.models') {
+        const listed: AiModels = {
+          runtime: { available: false, device: null, wanted: 'cpu', loaded: null, gpu: { installed: false, version: null }, memory: { models: 0 } },
+          runtimes: [], models: [],
+        };
+        return { ok: true, result: listed };
+      }
       if (method === 'photo.tool') {
         const tool = params?.tool as { kind: string } | null | undefined;
         return { ok: true, result: tool ? { binding: ++bound, kind: tool.kind } : { binding: null, kind: null } };
@@ -1064,10 +1074,12 @@ describe('the tools of the Photo page', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: words.label.studio.photoJobs['Skin smoothing'] }));
     await settle();
     expect(calls(engine.bridge, 'photo.job')).toHaveLength(2);
-    await engine.event({ kind: 'notification', session: 1, method: 'photo.job.progress', params: { job: 'pj1', photo: 'p1', kind: 'skin', stage: 'queued', share: 0 } });
-    expect(one('photo-job-kind').textContent).toBe(words.label.studio.photoJobs['Skin smoothing']);
-    await engine.event({ kind: 'notification', session: 1, method: 'photo.job.finished', params: { job: 'pj1', photo: 'p1', kind: 'skin', outcome: 'failed', reason: 'model' } });
+    await act(async () => { await engine.event({ kind: 'notification', session: 1, method: 'photo.job.progress', params: { job: 'pj1', photo: 'p1', kind: 'skin', stage: 'queued', share: 0 } }); });
+    expect(marked('photo-job-kind').map(each => each.textContent)).toEqual(Array(2).fill(words.label.studio.photoJobs['Skin smoothing']));
+    await act(async () => { await engine.event({ kind: 'notification', session: 1, method: 'photo.job.finished', params: { job: 'pj1', photo: 'p1', kind: 'skin', outcome: 'failed', reason: 'model' } }); });
     await settle();
+    expect(calls(engine.bridge, 'ai.models')).toHaveLength(1);
+    expect(marked('ai-runtime')).toHaveLength(1);
     expect(document.body.textContent).toContain(words.hint.studio.photoJobs['A model that this needs is not installed.']);
   });
 

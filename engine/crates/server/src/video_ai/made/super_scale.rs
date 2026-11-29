@@ -176,6 +176,7 @@ fn made_by(scale: &SuperScale, media: &Media) -> bool {
 /// Whether `media.ai.scaled` is the file of the Super Scale in force (its `settings` and
 /// `digest_of_source` match).
 #[must_use]
+#[cfg(test)]
 pub fn current(project: &Project, media: &Media) -> bool {
     in_force(project, media).is_some_and(|scale| made_by(&scale, media))
 }
@@ -241,6 +242,7 @@ pub fn file_name(media: &str, factor: u8, settings: &str) -> Option<String> {
 
 /// Whether `name` is that of a scaled file of the media `media`, as [`file_name`] names them.
 #[must_use]
+#[cfg(test)]
 pub fn named_as_made(name: &str, media: &str) -> bool {
     let Some(rest) = name
         .strip_prefix(media)

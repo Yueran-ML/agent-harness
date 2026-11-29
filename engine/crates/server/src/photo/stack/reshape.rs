@@ -116,13 +116,10 @@ pub fn field(
 
 /// Reuse the drawing cache, or prepare its field once from the existing analysis.
 fn prepared(parts: &StackParts<'_>, layer: &Reshape) -> Option<Arc<ReshapeField>> {
-    let Some(analysis) = layer
+    let analysis = layer
         .analysis
         .as_ref()
-        .and_then(|hash| analysis_of(parts.store, hash))
-    else {
-        return None;
-    };
+        .and_then(|hash| analysis_of(parts.store, hash))?;
     let key = crate::photo::store::analysis_key(parts.project, parts.photo);
     if key.as_deref() != Some(analysis.key.as_str()) {
         return None;

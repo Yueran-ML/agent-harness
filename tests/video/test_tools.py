@@ -1039,6 +1039,17 @@ def test_the_tool_tells_what_the_edits_of_speed_points_do() -> None:
     assert "set_speed is refused (retimed) on such a clip until reset_speed" in told
 
 
+def test_the_tool_tells_a_clip_of_a_multicam_clip_as_the_engine_takes_it() -> None:
+    tools = columbina.video.tools_of(Videos(Config(), None))
+    (tool,) = [one for one in tools if one.name == "video_edit"]
+    told = " ".join(tool.schema.description.split())
+    assert "a track of another timeline that is a multicam clip" in told
+    # Each frame of that timeline is 1024 parts: of one of 25 frames a second, 25600 a second.
+    assert "in:{ticks:0,scale:25600}" in told
+    assert "such a clip is drawn and played" in told
+    assert "not yet drawn" not in told
+
+
 async def test_info_tells_markers_names_and_timecodes(studio: tuple[Desk, Fake]) -> None:
     """What a project is exchanged with other editors by, as ``video_info`` tells it."""
     from support.studio import clip_of, timeline_of, track_of

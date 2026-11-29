@@ -480,6 +480,57 @@ async def test_video_transcribe_by_the_engine_makes_a_subtitle_track_anew_from_a
     assert len(jobs_of(fake)) == asked
 
 
+async def test_video_transcribe_by_the_engine_checks_the_media_and_those_its_subtitles_play(
+    studio: tuple[Desk, Fake], tmp_path: Path
+) -> None:
+    desk, fake = studio
+    installed(fake, "whisper_large_v3_turbo")
+    # The interview, which V1 shows and A1 plays, is outside the workspace. A transcript that the
+    # project names may be one that the engine cannot read, and then makes anew.
+    fake.project["media"][0]["path"] = str(tmp_path / "interview.mov")
+    heard(fake, "m1", SAID)
+    for asked in ({"media": "m1"}, {"media": "m2", "subtitles": "S1"}):
+        refused = await desk.call("video_transcribe", **asked)
+        assert refused.error is not None, asked
+        assert refused.error.code == "OUTSIDE_WORKING_DIRECTORY", asked
+    assert jobs_of(fake) == []
+    # The music in the workspace is transcribed alone, and the subtitles are made where nothing
+    # plays the interview: its track is off, its clip is off, or is one of a multicam clip.
+    result(await desk.call("video_transcribe", media="m2"))
+    playing = track_in(fake, "A1")
+    (clip,) = playing["clips"]
+    nested = {"kind": "nested", "timeline": "t2", "track": "A1", "in": {"ticks": 0, "scale": 25600}}
+    for one, change in (
+        (playing, {"enabled": False}),
+        (clip, {"enabled": False}),
+        (clip, {"source": nested}),
+    ):
+        before = dict(one)
+        one.update(change)
+        told = result(await desk.call("video_transcribe", media="m2", subtitles="S1"))
+        assert (told["track"], told["cues"]) == ("S1", 1), change
+        one.update(before)
+
+
+async def test_what_the_subtitles_play_is_checked_again_once_the_media_is_transcribed(
+    studio: tuple[Desk, Fake], tmp_path: Path
+) -> None:
+    desk, fake = studio
+    installed(fake, "whisper_large_v3_turbo")
+
+    def put() -> None:
+        far = media_of("m3", "Far", "d" * 64, tmp_path / "far.wav", picture=False)
+        fake.project["media"].append(far)
+        track_in(fake, "A2")["clips"].append(clip_of("c9", 250, 50, media="m3"))
+
+    # As the first job runs, another client puts a recording outside the workspace on A2.
+    fake.then["video.job"] = put
+    refused = await desk.call("video_transcribe", media="m1", subtitles="S1")
+    assert refused.error is not None
+    assert refused.error.code == "OUTSIDE_WORKING_DIRECTORY"
+    assert [job["kind"] for job in jobs_of(fake)] == ["transcribe"]
+
+
 async def test_a_transcription_whose_model_is_missing_names_the_model_to_install(
     studio: tuple[Desk, Fake],
 ) -> None:

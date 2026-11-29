@@ -647,6 +647,35 @@ async def test_a_lut_that_does_not_parse_is_listed_with_why_and_not_set(
     ]
 
 
+async def test_a_lut_is_exported_to_a_whole_path_only_where_the_session_may_write_it(
+    studio: tuple[Desk, Fake], tmp_path: Path
+) -> None:
+    desk, fake = studio
+    asked: list[str] = []
+
+    def export(_asking: object, params: dict[str, Any]) -> dict[str, Any]:
+        asked.append(params["path"])
+        return {"path": params["path"], "size": params["size"], "nodes": [], "ignored": []}
+
+    setattr(fake, "grade_export_lut", export)  # noqa: B010
+    outside = {str(tmp_path / "look.cube"): "OUTSIDE_WORKING_DIRECTORY"}
+    if os.name == "nt":
+        # Whole paths to the engine; of the first, is_absolute of Python 3.11 says that it is not.
+        outside["\\\\?\\Volume{0}\\look.cube"] = "INVALID_PATH"
+        outside["\\\\localhost\\share\\look.cube"] = "INVALID_PATH"
+    for path, code in outside.items():
+        refused = await desk.call("video_grade_lut", action="export", grade="c2", path=path)
+        assert refused.error is not None, path
+        assert refused.error.code == code, path
+    assert asked == []
+    inside = desk.work / "look.cube"
+    result(await desk.call("video_grade_lut", action="export", grade="c2", path=str(inside)))
+    assert [Path(path) for path in asked] == [inside]
+    # A name in the project folder is given to the engine as it is, which checks it.
+    result(await desk.call("video_grade_lut", action="export", grade="c2", path="looks/a.cube"))
+    assert asked[1:] == ["looks/a.cube"]
+
+
 async def test_a_group_is_made_with_its_clips_and_a_pre_grade_in_one_step(
     studio: tuple[Desk, Fake],
 ) -> None:

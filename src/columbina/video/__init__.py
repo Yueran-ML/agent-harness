@@ -1663,6 +1663,7 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                                 timeline=args.timeline,
                                 subtitles=args.subtitles,
                                 told=ai_tools.told_of(videos, run, editor.directory),
+                                check=lambda source: videos.checked(run, tool, str(source), "read"),
                             )
                         except EngineError as error:
                             raise ai_tools.failure_of(error) from None

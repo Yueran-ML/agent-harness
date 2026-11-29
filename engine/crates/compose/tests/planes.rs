@@ -17,8 +17,8 @@ use columbina_compose::grade::effects::{Codes, EffectCode, PlaneKind};
 use columbina_compose::grade::{evaluate, GradeOptions, NoLuts, Prepared};
 use columbina_compose::plane::{Plane, PlaneFormat};
 use columbina_compose::{
-    gpu_for_tests, Compositor, Gpu, LayerColor, Preference, Scene, SceneLayer, Source, Stage,
-    Target, Transform,
+    card_for_tests, gpu_for_tests, Compositor, Gpu, LayerColor, Preference, Scene, SceneLayer,
+    Source, Stage, Target, Transform,
 };
 use columbina_model::grade::ai::{DepthMap, MagicMask, MaskClick, MaskObject, NodeEffect};
 use columbina_model::grade::{Corrector, Grade, Link, Node, NodeKind, Port, OUTPUT, SOURCE};
@@ -54,6 +54,29 @@ fn mask_code(_: &MagicMask, _: f64) -> EffectCode {
     EffectCode {
         body: "magic_key = textureSampleLevel($U0, $S, pos, 0.0).r;",
         planes: vec![PlaneKind::Mask],
+        ..EffectCode::default()
+    }
+}
+
+/// The planes that [`mask_of_five_code`] reads.
+const FIVE: [PlaneKind; 5] = [
+    PlaneKind::Mask,
+    PlaneKind::Depth,
+    PlaneKind::Normals,
+    PlaneKind::Fill,
+    PlaneKind::FaceRegions,
+];
+
+/// A Magic Mask whose matte is the product of five planes at the pixel: it keys nothing where
+/// one of them is not bound.
+fn mask_of_five_code(_: &MagicMask, _: f64) -> EffectCode {
+    EffectCode {
+        body: "magic_key = textureSampleLevel($U0, $S, pos, 0.0).r;\n\
+               magic_key *= textureSampleLevel($U1, $S, pos, 0.0).r;\n\
+               magic_key *= textureSampleLevel($U2, $S, pos, 0.0).r;\n\
+               magic_key *= textureSampleLevel($U3, $S, pos, 0.0).r;\n\
+               magic_key *= textureSampleLevel($U4, $S, pos, 0.0).r;",
+        planes: FIVE.to_vec(),
         ..EffectCode::default()
     }
 }
@@ -342,8 +365,65 @@ fn grades_without_magic_masks_or_effects_draw_as_they_did_to_the_bit() {
     assert_eq!(gpu.uncaught_errors(), (0, None));
 }
 
+/// Draw on `gpu` a grade of `count` nodes, each with a Magic Mask that the code `mask` makes of
+/// a plane of its own of each of `kinds`, and hold it to the processor's without the Magic
+/// Masks: every plane, a whole matte, is bound and read, and so every node corrects.
+fn assert_each_node_corrects(
+    gpu: &Arc<Gpu>,
+    count: usize,
+    mask_code: fn(&MagicMask, f64) -> EffectCode,
+    kinds: &[PlaneKind],
+) {
+    let mut compositor = Compositor::new(Arc::clone(gpu));
+    let ids: Vec<String> = (0..count).map(|n| format!("n{n}")).collect();
+    let masked = serial(
+        ids.iter()
+            .map(|id| node(id, 0.01, |c| c.magic_mask = Some(mask())))
+            .collect(),
+    );
+    let plain = serial(ids.iter().map(|id| node(id, 0.01, |_| {})).collect());
+    let planes: Vec<Arc<Plane>> = (100..)
+        .take(count * kinds.len())
+        .map(|id| matte(id, false))
+        .collect();
+    let codes = Codes {
+        mask: mask_code,
+        ..codes()
+    };
+    let prepared = Prepared::with_codes(&masked, &GradeOptions::default(), &NoLuts, codes);
+    let stage = Stage {
+        ops: prepared.ops_with(0.0, &|node, kind| {
+            let node = ids.iter().position(|id| id == node)?;
+            let kind = kinds.iter().position(|each| *each == kind)?;
+            Some(Arc::clone(&planes[node * kinds.len() + kind]))
+        }),
+    };
+    let pixels = drawn(gpu, &mut compositor, stage);
+    let corrected = evaluate(&plain, 0.0, &GradeOptions::default(), GREY);
+    for x in 0..SIDE as usize {
+        assert_near(
+            at(&pixels, x),
+            corrected,
+            &format!("{count} Magic Masks of {} planes", kinds.len()),
+        );
+    }
+    assert_eq!(compositor.planes_uploaded(), planes.len() as u64);
+    assert_eq!(gpu.uncaught_errors(), (0, None));
+}
+
 #[test]
-fn a_grade_of_twenty_magic_mask_nodes_draws_on_the_software_adapter() {
+fn a_grade_of_twenty_magic_mask_nodes_draws_on_a_card() {
+    let Some(gpu) = card_for_tests() else { return };
+    assert_each_node_corrects(&gpu, 20, mask_code, &[PlaneKind::Mask]);
+}
+
+#[test]
+fn a_grade_binds_and_reads_twenty_planes_on_the_software_adapter() {
+    // The planes of twenty Magic Masks, more than the 16 textures that a stage may sample by
+    // default, are read by four nodes here. The compiler of WARP itself fails at a shader of
+    // some eight correctors, with Magic Masks or without: it writes beyond its memory, and the
+    // picture is wrong or the process ends (seen of d3d10warp.dll 10.0.26100.9818, of what FXC
+    // and DXC made, optimized or not). The test above draws the twenty nodes, on a card.
     let gpu = match Gpu::new(Preference::Software) {
         Ok(gpu) => gpu,
         Err(error) if cfg!(windows) => panic!("no WARP: {error}"),
@@ -352,28 +432,5 @@ fn a_grade_of_twenty_magic_mask_nodes_draws_on_the_software_adapter() {
             return;
         }
     };
-    let mut compositor = Compositor::new(Arc::clone(&gpu));
-    let ids: Vec<String> = (0..20).map(|n| format!("n{n}")).collect();
-    let masked = serial(
-        ids.iter()
-            .map(|id| node(id, 0.01, |c| c.magic_mask = Some(mask())))
-            .collect(),
-    );
-    let plain = serial(ids.iter().map(|id| node(id, 0.01, |_| {})).collect());
-    let planes: Vec<Arc<Plane>> = (0..20).map(|n| matte(100 + n, false)).collect();
-    let pixels = drawn(
-        &gpu,
-        &mut compositor,
-        stage_of(&masked, &|node, _| {
-            let at = ids.iter().position(|id| id == node)?;
-            Some(Arc::clone(&planes[at]))
-        }),
-    );
-    // Each node's whole matte is bound and read: every one of them corrects.
-    let corrected = evaluate(&plain, 0.0, &GradeOptions::default(), GREY);
-    for x in 0..SIDE as usize {
-        assert_near(at(&pixels, x), corrected, "twenty Magic Masks");
-    }
-    assert_eq!(compositor.planes_uploaded(), 20);
-    assert_eq!(gpu.uncaught_errors(), (0, None));
+    assert_each_node_corrects(&gpu, 4, mask_of_five_code, &FIVE);
 }

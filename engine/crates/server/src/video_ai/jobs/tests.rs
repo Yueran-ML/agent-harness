@@ -721,8 +721,14 @@ fn the_fill_asks_each_job_that_the_project_wants_once_and_looks_only_at_the_late
     handed.store(true, Ordering::SeqCst);
     until(|| looked.lock().unwrap().len() == 2);
     assert!(began.elapsed() >= fill::EVERY, "{:?}", began.elapsed());
-    assert_eq!(*looked.lock().unwrap(), [1001, 1003]);
-    // Wanted by both looks, each job waits once, as the engine's own (the permit allows none).
+    // The second look ends at once, and the fill rests: one handed meanwhile does not cut the
+    // rest short, and is looked at once it is over.
+    std::thread::sleep(fill::EVERY / 5);
+    fill::after(&hooks, &numbered(1004));
+    until(|| looked.lock().unwrap().len() == 3);
+    assert!(began.elapsed() >= fill::EVERY * 2, "{:?}", began.elapsed());
+    assert_eq!(*looked.lock().unwrap(), [1001, 1003, 1004]);
+    // Wanted by each look, each job waits once, as the engine's own (the permit allows none).
     let listed = bench.jobs.list();
     let media: Vec<&Value> = listed.iter().map(|job| &job["subject"]["media"]).collect();
     assert_eq!(media, [&json!("m1"), &json!("m2")]);

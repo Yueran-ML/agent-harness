@@ -2,6 +2,8 @@
 //! the EDL of its markers and the CDLs of its clips, as text and to a file; and read back from
 //! a file as one transaction, with what the project has found and what it has not left out.
 
+use std::path::Path;
+
 use serde_json::{json, Value};
 
 use super::{clip, engine, media, project, project_dir};
@@ -218,6 +220,94 @@ async fn a_timeline_is_written_as_the_files_of_other_editors_and_read_back_in_on
         .await;
     assert_eq!(refused["code"], -32602, "{refused}");
     assert_eq!(refused["data"]["reason"], "format", "{refused}");
+}
+
+/// The names of what is in the folder `dir`, in their order.
+fn listed(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+async fn an_export_replaces_a_file_whole_but_never_media_and_its_luts_stay_in_their_folder() {
+    let dir = project_dir();
+    let output = project_dir();
+    let film = output.path().join("a.mp4");
+    std::fs::write(&film, "a film").unwrap();
+    let luts = output.path().join("luts");
+    std::fs::create_dir(&luts).unwrap();
+    let engine = engine(dir.path(), &["--headless", "--idle-seconds", "1"]).await;
+    let mut agent = engine.client("agent").await;
+    // A graded clip of an id that, as it is, leads out of a folder: an id may be any text.
+    let id = "x/../../look";
+    let applied = agent
+        .apply(json!([
+            { "op": "add_media", "media": media("$m", film.to_str().unwrap()) },
+            { "op": "add_timeline", "timeline": timeline("$t") },
+            { "op": "insert_clip", "timeline": "$t", "track": "$v", "clip": clip(id, "$m", 0, 50) },
+        ]))
+        .await;
+    let names = &applied["names"];
+    let cut = names["$t"].as_str().unwrap().to_owned();
+    let grade = json!({ "level": "clip", "timeline": cut, "clip": id });
+    let node = serde_json::to_value(columbina_model::Node::corrector("$node")).unwrap();
+    agent
+        .apply(
+            json!([{ "op": "add_node", "grade": grade, "node": node, "links": [
+            { "from": "source", "to": "$node", "kind": "rgb", "input": 0 },
+            { "from": "$node", "to": "output", "kind": "rgb", "input": 0 }] }]),
+        )
+        .await;
+    let text = exported(&mut agent, &cut, "otio", json!({})).await["text"].clone();
+
+    // The media of the project is refused, with `replace` too, before a LUT is written.
+    for replace in [false, true] {
+        let params = json!({
+            "timeline": cut, "format": "otio", "path": film, "replace": replace,
+            "luts": { "folder": luts },
+        });
+        let refused = agent.error("timeline.export", Some(params)).await;
+        assert_eq!(refused["code"], -32001, "{refused}");
+        let source = json!({ "reason": "source", "path": film, "media": names["$m"] });
+        assert_eq!(refused["data"], source, "{refused}");
+    }
+    assert_eq!(listed(&luts), [] as [String; 0]);
+    // It is not written over by a path that Windows would end at its NUL either.
+    let cut_short = format!("{}\0.otio", film.display());
+    let params = json!({ "timeline": cut, "format": "otio", "path": cut_short, "replace": true });
+    let refused = agent.error("timeline.export", Some(params)).await;
+    assert_eq!(refused["code"], -32002, "{refused}");
+    assert_eq!(refused["data"]["reason"], "write", "{refused}");
+    assert_eq!(std::fs::read_to_string(&film).unwrap(), "a film");
+
+    // Nor is a LUT written where another file is there and is not to be replaced.
+    let target = output.path().join("cut.otio");
+    std::fs::write(&target, "what was there").unwrap();
+    let params = json!({
+        "timeline": cut, "format": "otio", "path": target, "luts": { "folder": luts },
+    });
+    let refused = agent.error("timeline.export", Some(params)).await;
+    assert_eq!(refused["code"], -32001, "{refused}");
+    assert_eq!(refused["data"]["reason"], "exists", "{refused}");
+    assert_eq!(listed(&luts), [] as [String; 0]);
+
+    // With `replace` it is replaced, and the LUT of the clip is in its folder; nothing is left
+    // of the writing of either, and nothing is made beside the folder.
+    let more = json!({ "path": target, "replace": true, "luts": { "folder": luts } });
+    let written = exported(&mut agent, &cut, "otio", more).await;
+    assert_eq!(written["path"], json!(target));
+    assert_eq!(json!(std::fs::read_to_string(&target).unwrap()), text);
+    let cube = "Cut.x_______look.cube";
+    assert_eq!(
+        written["luts"],
+        json!([{ "track": names["$v"], "clip": id, "path": luts.join(cube) }])
+    );
+    assert_eq!(listed(&luts), [cube]);
+    assert_eq!(listed(output.path()), ["a.mp4", "cut.otio", "luts"]);
 }
 
 /// The first clip of the first track of the timeline `id` of the project.

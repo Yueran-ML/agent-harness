@@ -29,12 +29,12 @@
 //! so that the LUT is listed by `luts.list` and can be put on a node by that name; or an
 //! absolute path that the user chose (a file dialog of the desktop), as `render.start` takes,
 //! whose folder must be there and not in the project's cache, and which is no file of the
-//! project's media. Either is a `.cube`; an existing file is replaced only where `replace` says
-//! so, and only a file. It is written whole beside its place and then put there, so that no one
-//! reads half of it.
+//! project's media. Either is a `.cube`, and holds no NUL, which would end it before its
+//! `.cube`; an existing file is replaced only where `replace` says so, and only a file. It is
+//! written whole beside its place and then put there, so that no one reads half of it.
 
 use std::fs;
-use std::io::Write as _;
+use std::io::{self, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -472,11 +472,15 @@ fn destination(path: &str, dir: &Path, project: &Project, replace: bool) -> Resu
     if !extension.eq_ignore_ascii_case("cube") || given.file_stem().is_none() {
         return Err(bad("a LUT is written as a .cube".into()));
     }
+    // Windows ends a path at a NUL, and would leave out the `.cube` after it.
+    if path.contains('\0') {
+        return Err(bad("the path of a LUT holds no NUL".into()));
+    }
     let full = if given.is_absolute() {
         given.to_path_buf()
     } else {
         // A name of plain names within the folder of the project, through no link.
-        if path.contains(':') || path.contains('\0') {
+        if path.contains(':') {
             return Err(bad("a name of a LUT is of plain names".into()));
         }
         let mut full = dir.to_path_buf();
@@ -552,35 +556,71 @@ fn same_file(a: &Path, b: &Path) -> bool {
     identity(a) == identity(b)
 }
 
-/// Write `bytes` to `path` whole: into a file of its own beside it, then put in its place
-/// (over a file there only where `replace` says so).
+/// Write the `bytes` of a LUT to `path`, as `write_whole` does.
 fn write(path: &Path, bytes: &[u8], replace: bool) -> Result<(), Fault> {
-    let failed = |message: String| {
-        Fault::new(rpc::REFUSED, message.clone())
-            .with_data(json!({"reason": "write", "path": path, "message": message}))
-    };
-    let parent = path.parent().expect("a file in a folder");
-    let mut file = tempfile::Builder::new()
-        .prefix(".columbina-lut-")
-        .suffix(".part")
-        .tempfile_in(parent)
-        .map_err(|error| failed(error.to_string()))?;
-    file.write_all(bytes)
-        .and_then(|()| file.as_file().sync_all())
-        .map_err(|error| failed(error.to_string()))?;
-    let kept = if replace {
-        file.persist(path).map(|_| ())
-    } else {
-        file.persist_noclobber(path).map(|_| ())
-    };
-    kept.map_err(|error| {
-        if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+    write_whole(path, bytes, replace).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
             Fault::new(rpc::REFUSED, "the LUT is there already")
                 .with_data(json!({"reason": "exists", "path": path}))
         } else {
-            failed(error.error.to_string())
+            let message = error.to_string();
+            Fault::new(rpc::REFUSED, message.clone())
+                .with_data(json!({"reason": "write", "path": path, "message": message}))
         }
     })
+}
+
+/// Write `bytes` to `path` whole: into a file of its own beside it, then put in its place
+/// (over a file there only where `replace` says so). Where it fails, a file that was there is
+/// as it was, and the one beside it is taken away. `timeline.export` writes its file so too.
+///
+/// # Errors
+/// A file is there and `replace` does not say so (`AlreadyExists`); or it cannot be written.
+pub fn write_whole(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
+    let refused = |why: &str| io::Error::new(io::ErrorKind::InvalidInput, why);
+    // The file is put in its place by a call of the system, which on Windows ends the path at a
+    // NUL: it would be put over another file than the one that was checked.
+    if path.as_os_str().as_encoded_bytes().contains(&0) {
+        return Err(refused("the path holds a NUL"));
+    }
+    let place = in_full(path)?;
+    let parent = place
+        .parent()
+        .ok_or_else(|| refused("the path is not of a file in a folder"))?;
+    let mut file = tempfile::Builder::new()
+        .prefix(".columbina-")
+        .suffix(".part")
+        .tempfile_in(parent)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    if replace {
+        file.persist(&place)?;
+    } else {
+        file.persist_noclobber(&place)?;
+    }
+    Ok(())
+}
+
+/// `path` in full, and on Windows after `\\?\` (`\\?\UNC\` where it is of a share), without
+/// which its calls take no path of 260 characters or more. The library of Rust gives them a long
+/// path so; `tempfile`, which puts a file in its place by such a call, gives the path as it is.
+/// No name is joined to a folder: one such as `c:x`, of a stream, would replace the folder.
+fn in_full(path: &Path) -> io::Result<PathBuf> {
+    let full = std::path::absolute(path)?;
+    if cfg!(windows) {
+        if let Some(text) = full.to_str() {
+            if text.as_bytes().get(1) == Some(&b':') {
+                return Ok(PathBuf::from(format!(r"\\?\{text}")));
+            }
+            if let Some(rest) = text.strip_prefix(r"\\") {
+                // One that begins with `\\?\` already, or with the `\\.\` of a device, stays so.
+                if !rest.starts_with(['?', '.']) {
+                    return Ok(PathBuf::from(format!(r"\\?\UNC\{rest}")));
+                }
+            }
+        }
+    }
+    Ok(full)
 }
 
 /// The name that a corrector gives to the LUT at `path`: relative to the first root it is in,
@@ -951,6 +991,7 @@ mod tests {
             "nowhere/a.cube",
             "C:a.cube",
             ".cube",
+            "a.txt\0.cube",
         ] {
             assert_eq!(reason(try_at(path, false)), "path", "{path}");
         }
@@ -959,6 +1000,18 @@ mod tests {
         let lost = outside.path().join("no").join("a.cube");
         assert_eq!(reason(try_at(lost.to_str().unwrap(), false)), "path");
         assert_eq!(reason(try_at(media.to_str().unwrap(), true)), "source");
+        // An absolute path that Windows would end at its NUL names no `.cube`, but a file of
+        // another kind, or the media itself.
+        let text = outside.path().join("look.txt");
+        for file in [&text, &media] {
+            let cut_short = format!("{}\0.cube", file.display());
+            for replace in [false, true] {
+                let refused = try_at(&cut_short, replace);
+                assert_eq!(reason(refused), "path", "{cut_short:?}");
+            }
+        }
+        assert!(!text.exists());
+        assert_eq!(fs::read(&media).unwrap(), b"not a film");
         // Into a folder of the project, and into one that the user chose.
         assert_eq!(
             try_at("luts/look.cube", false).unwrap()["name"],
@@ -990,6 +1043,79 @@ mod tests {
                 .unwrap();
             assert!(made.status.success());
             assert_eq!(reason(try_at("out/a.cube", false)), "path");
+        }
+    }
+
+    #[test]
+    fn a_file_is_replaced_whole_where_that_is_asked_for_and_else_left_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cut.otio");
+        write_whole(&path, b"old", false).unwrap();
+        let there = write_whole(&path, b"new", false).unwrap_err();
+        assert_eq!(there.kind(), io::ErrorKind::AlreadyExists);
+        // Not by a path that Windows would end at its NUL either; and a root is no file.
+        let cut_short = PathBuf::from(format!("{}\0.edl", path.display()));
+        for path in [cut_short.as_path(), Path::new("/")] {
+            let refused = write_whole(path, b"new", true).unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::InvalidInput, "{path:?}");
+        }
+        // It cannot be put over a folder, nor on Windows over a file that another program has
+        // open and lets others write but not delete, which a write in its place would change.
+        let folder = dir.path().join("folder");
+        fs::create_dir(&folder).unwrap();
+        assert!(write_whole(&folder, b"new", true).is_err());
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let held = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1 | 2)
+                .open(&path)
+                .unwrap();
+            assert!(write_whole(&path, b"new", true).is_err());
+            drop(held);
+        }
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        write_whole(&path, b"new", true).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        // Nothing is left of what was written beside it.
+        let mut left: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["cut.otio", "folder"]);
+    }
+
+    #[test]
+    fn a_file_is_written_where_its_path_or_that_of_the_file_beside_it_is_long() {
+        let dir = tempfile::tempdir().unwrap();
+        // Windows takes a path of up to 259 characters as it is. In the first folder that of the
+        // file is shorter (250) and that of the file beside it longer (264), in the second both
+        // are longer.
+        let room = 240 - dir.path().as_os_str().len();
+        for name in ["d".repeat(room), "e".repeat(240)] {
+            let folder = dir.path().join(name);
+            fs::create_dir(&folder).unwrap();
+            let path = folder.join("cut.otio");
+            write_whole(&path, b"old", false).unwrap();
+            let there = write_whole(&path, b"new", false).unwrap_err();
+            assert_eq!(there.kind(), io::ErrorKind::AlreadyExists);
+            write_whole(&path, b"new", true).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"new");
+        }
+        // In full it is still the path of the same file, or of the same stream (that of a file
+        // `c`); one after `\\?\` already, and one of a device, stay as they are.
+        if cfg!(windows) {
+            for (path, full) in [
+                (r"C:\a\..\b/cut.otio. ", r"\\?\C:\b\cut.otio"),
+                (r"C:\b\c:cut.otio", r"\\?\C:\b\c:cut.otio"),
+                (r"\\server\b\cut.otio", r"\\?\UNC\server\b\cut.otio"),
+                (r"\\?\C:\b\cut.otio", r"\\?\C:\b\cut.otio"),
+                (r"\\.\C:\b\cut.otio", r"\\.\C:\b\cut.otio"),
+            ] {
+                assert_eq!(in_full(Path::new(path)).unwrap(), PathBuf::from(full));
+            }
         }
     }
 

@@ -4210,7 +4210,8 @@ class Engine:
 
         Raises:
             EngineError: The timeline, its track or a path is refused (``-32602``), the file is
-                there without ``replace`` (``-32001``), or it cannot be written (``-32002``).
+                there without ``replace`` or is one that the project names as media or a proxy
+                (``-32001``), or it cannot be written (``-32002``).
         """
         method = "timeline.export"
         params: dict[str, Any] = {"timeline": timeline, "format": format}

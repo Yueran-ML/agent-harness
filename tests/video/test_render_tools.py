@@ -621,20 +621,21 @@ async def test_a_start_where_no_job_waits_is_refused_as_the_engine_refuses_it(
 ) -> None:
     desk, fake = studio
     await seeded(desk, fake)
-
-    empty = await desk.call("video_render_queue", action="start")
-    unknown = await desk.call("video_render_queue", action="start", ids=["job-1"])
     result(await desk.call("video_render_queue", action="add", jobs=[{"preset": "h264_master"}]))
     result(await desk.call("video_render_queue", action="start"))
-    over = await desk.call("video_render_queue", action="start")
-    done = await desk.call("video_render_queue", action="start", ids=["job-1"])
     engine = await engine_of(desk)
-    with pytest.raises(EngineError) as own:
-        await engine.start_render_queue()
+    starts: list[list[str]] = [[], ["job-9"], ["job-1"]]
+    codes: list[str] = []
 
-    assert (code_of(empty), code_of(over)) == ("VIDEO_EMPTY", "VIDEO_EMPTY")
-    assert str(own.value) in empty.text
-    assert (code_of(unknown), code_of(done)) == ("VIDEO_MISSING", "VIDEO_NOT_QUEUED")
+    for ids in starts:
+        refused = await desk.call("video_render_queue", action="start", ids=ids)
+        with pytest.raises(EngineError) as own:
+            await engine.start_render_queue(ids or None)
+        assert own.value.data is not None
+        assert code_of(refused) == f"VIDEO_{own.value.data['reason']}".upper()
+        codes.append(code_of(refused))
+
+    assert codes == ["VIDEO_EMPTY", "VIDEO_MISSING", "VIDEO_NOT_QUEUED"]
     assert [job["status"] for job in fake.queue_jobs] == ["done"]
 
 

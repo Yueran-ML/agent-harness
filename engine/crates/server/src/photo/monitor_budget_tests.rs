@@ -146,9 +146,7 @@ impl Harness {
     fn options(&mut self, options: &Value) {
         let mut turn = Turn::default();
         self.worker
-            .ask(7, &mut turn, |tool, context| {
-                tool.options(context, options)
-            })
+            .ask(7, &mut turn, |tool, context| tool.options(context, options))
             .unwrap();
         self.worker.finish(turn);
     }

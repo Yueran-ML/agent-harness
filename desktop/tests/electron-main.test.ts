@@ -399,9 +399,10 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
       constants: { COPYFILE_EXCL: 1 },
       existsSync: (file: string) => !absent.has(path.resolve(file)), mkdirSync, realpathSync,
       readdirSync: (folder: string) => [...(listed.get(path.resolve(folder)) ?? [])],
+      // The `fs` of Electron takes an archive, which is a file, for a folder.
       statSync: (value: string) => {
         if (gone.has(path.resolve(value))) throw missing(value);
-        return { isDirectory: () => !plainFiles.has(path.resolve(value)) };
+        return { isDirectory: () => value.endsWith('.asar') || !plainFiles.has(path.resolve(value)) };
       },
       readFileSync: (file: string) => {
         const text = files.get(path.resolve(file));
@@ -416,6 +417,13 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
         files.set(path.resolve(to), text);
       },
       createWriteStream: () => Object.assign(new EventEmitter(), { end: vi.fn(), write: vi.fn() }),
+    },
+    // The disk itself, where an archive is a file.
+    'original-fs': {
+      statSync: (value: string) => {
+        if (gone.has(path.resolve(value))) throw missing(value);
+        return { isDirectory: () => !plainFiles.has(path.resolve(value)) };
+      },
     },
     'node:fs/promises': disk,
     'node:path': path,
@@ -5787,11 +5795,12 @@ describe('the engine of the studio', () => {
     const shell = await shellHarness();
     await openIn(shell);
     const [main] = connections(shell);
-    // A file is there by the first path, and no folder. By the others Node finds a folder, and Windows something else: it leaves out
-    // the dots and blanks at the end of a name.
+    // By the first two paths a file is there, and no folder, though the `fs` of Electron takes the second, an archive, for one. By
+    // the others Node finds a folder, and Windows something else: it leaves out the dots and blanks at the end of a name.
     const script = path.resolve('/exports/Holiday.cmd');
-    shell.plainFiles.add(script);
-    const outputs = [script, `${script}.`, `${script} `, path.join(path.resolve('/exports/trip.'), 'Holiday.cmd')];
+    const archive = path.resolve('/exports/Holiday.asar');
+    shell.plainFiles.add(script).add(archive);
+    const outputs = [script, archive, `${script}.`, `${script} `, path.join(path.resolve('/exports/trip.'), 'Holiday.cmd')];
     shell.engines.servers.get(main.address)!.answers.set('render.queue.list', () => ({ result: { running: false, serial: 1, jobs: outputs.flatMap((output, at) => [
       { id: `clips-${at}`, kind: 'timeline', status: 'cancelled', settings: { mode: 'clips' }, output, result: { written: [path.join(output, 'Cut_c1_001.mov')] } },
       { id: `photos-${at}`, kind: 'photos', status: 'cancelled', settings: {}, output },

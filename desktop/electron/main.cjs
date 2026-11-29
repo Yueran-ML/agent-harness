@@ -5,6 +5,9 @@ const {
   constants, createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync,
 } = require('node:fs');
 const { copyFile, mkdir, open, readdir, realpath, stat, writeFile } = require('node:fs/promises');
+// The disk as it is. The `fs` of Electron takes an archive (`.asar`), which is a file, for a folder, and keeps to what it first
+// found there.
+const { statSync: statOnDisk } = require('original-fs');
 const path = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
 const { pathToFileURL, fileURLToPath } = require('node:url');
@@ -594,8 +597,9 @@ function remember(cwd) {
   preferences.recent = [cwd, ...others].slice(0, RECENT_MOST);
   keepPreferences();
 }
+/** Whether a folder is there: on the disk itself, where an archive (`.asar`) is a file. */
 function isFolder(folder) {
-  try { return statSync(folder).isDirectory(); } catch { return false; }
+  try { return statOnDisk(folder).isDirectory(); } catch { return false; }
 }
 /**
  * Whether `shell.openPath` would open a folder by this path. Anything else it opens as a double click does, which runs a program

@@ -1812,6 +1812,10 @@ impl Liquifier {
 }
 
 impl Tool for Liquifier {
+    fn settled(&mut self, context: &ToolContext<'_>) {
+        self.prune(context.look);
+    }
+
     fn pointer(
         &mut self,
         context: &mut ToolContext<'_>,

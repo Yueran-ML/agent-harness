@@ -263,6 +263,10 @@ impl ToolRefusal {
 
 /// A tool bound to the pointer of the timeline monitor, run on the photo monitor's thread.
 pub trait Tool: Send {
+    /// A committed pending look has been replaced by the project. Release previews that
+    /// only that look kept alive before the monitor checks the next stroke's budget.
+    fn settled(&mut self, _context: &ToolContext<'_>) {}
+
     /// What the tool does with a pointer of the view.
     ///
     /// # Errors

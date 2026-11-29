@@ -1899,6 +1899,7 @@ impl Worker {
     /// Resume only after both persistence and the corresponding project have arrived. The
     /// queued pointers retain their pressure and path while the old staged pixels are freed.
     fn continue_stroke(&mut self, turn: &mut Turn) {
+        self.settle_pending();
         let ready = self.bound.as_ref().is_some_and(|bound| {
             bound.continuation.as_ref().is_some_and(|next| {
                 next.revision
@@ -2182,6 +2183,9 @@ impl Worker {
             .is_some_and(|pended| pended.until.is_some_and(|until| revision >= until))
         {
             self.pended = None;
+            if self.bound.is_some() {
+                let _ = self.with_tool(None, |tool, context| tool.settled(context));
+            }
         }
     }
 

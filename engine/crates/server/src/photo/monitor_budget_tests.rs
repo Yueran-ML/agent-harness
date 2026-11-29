@@ -84,7 +84,7 @@ impl Harness {
                     options: if kind == "liquify" {
                         json!({"size": 2})
                     } else {
-                        json!({"size": 2, "hardness": 1, "colour": [1, 1, 1]})
+                        json!({"size": 2, "hardness": 1, "smoothing": 0, "colour": [1, 1, 1]})
                     },
                 },
                 sink.clone(),

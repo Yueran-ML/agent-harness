@@ -758,6 +758,10 @@ fn own_per_picture(transform: &Affine) -> f64 {
 }
 
 impl Tool for Brush {
+    fn settled(&mut self, context: &ToolContext<'_>) {
+        self.prune(context.look);
+    }
+
     fn pointer(
         &mut self,
         context: &mut ToolContext<'_>,

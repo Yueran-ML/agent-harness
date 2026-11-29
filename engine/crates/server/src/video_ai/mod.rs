@@ -180,7 +180,7 @@ fn given_id(id: &str) -> Option<&str> {
 /// where none is given): absolute, a file that lies, its path made canonical (no `..`, link or
 /// junction leading out of it), directly in `generated`, the project's `generated/` as the system
 /// finds it, and named as the job names its files ([`scaled_name`]).
-fn scaled_file(generated: &Path, media: Option<&str>, path: &Path) -> bool {
+pub(crate) fn scaled_file(generated: &Path, media: Option<&str>, path: &Path) -> bool {
     if !path.is_absolute() {
         return false;
     }

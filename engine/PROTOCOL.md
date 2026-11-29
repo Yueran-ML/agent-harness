@@ -1219,7 +1219,8 @@ written as it was before them, to the byte:
   `manual`), `beats: {digest, bpm, meter, model}` (an analysis of its beats; `bpm` 20 to 300,
   `meter` 3, 4 or 0), `super_scale: {factor, enhanced?, sharpness, noise}` (see Super Scale and
   UltraNR) and `scaled: {path, width, height, codec, digest_of_source, settings}`, the file that
-  Super Scale made of it, which the engine records as it records a proxy. A digest is 64
+  Super Scale made of it, which the engine records as it records a proxy, and which a project is
+  opened without where it is not of the engine's own (see Security). A digest is 64
   lowercase hexadecimal digits (`out_of_range` `transcript`, `beats`); a person that the project
   has not is `missing` `person`, one not named or named twice `out_of_range` `people`; a class out
   of its bounds `sound_class`; Super Scale is refused for a still, for media of sound alone and for
@@ -10668,10 +10669,18 @@ come from anyone who commits to it; and any client may send transactions. So:
   `A–Z a–z 0–9 - _`, the id of the media it was made for, or of other media of the same file)
   directly in `<project>/cache/proxies`, compared as the system finds the paths: no `..`, and
   neither `cache` nor `cache/proxies` a link or a junction to elsewhere. `set_proxy` (or
-  `add_media`) with another path is refused (`not_a_proxy_path`); a `project.json` that names one
-  is read without it (logged `proxy_dropped`). Before each deletion the same is checked again,
-  and only a file (not a link) is deleted; anything else is left as it is (logged
-  `proxy_not_deleted`).
+  `add_media`) with another path is refused (`not_a_proxy_path`); a project whose `project.json`
+  or `project.journal` names one is opened without it (logged `proxy_dropped`). Before each
+  deletion the same is checked again, and only a file (not a link) is deleted; anything else is
+  left as it is (logged `proxy_not_deleted`).
+- **So are the files that Super Scale makes.** The engine reads the `scaled` file of media in
+  place of the media, and deletes it once it has made another. It is therefore only ever a file
+  that is there, `<media id>-ss<factor>-<12 hex>.mov`, directly in `<project>/generated`,
+  compared as the system finds the paths. `set_media_ai` (or `add_media`) with another path is
+  refused (`out_of_range` `scaled`); a project whose `project.json` or `project.journal` names
+  one is opened without it (logged `scaled_dropped`). Before each deletion this is checked
+  again, and that neither the file nor the folder is a link or a junction; anything else is left
+  as it is (logged `scaled_not_deleted`).
 - **The library of LUTs is listed within its roots.** `luts.list` reads the names of folders
   and files only under the folder of the project and the folders of the library, and the
   contents of the `.cube` files listed there (to tell their kind, never written). It does not go through a link or a junction, neither one that the `folder` asked for

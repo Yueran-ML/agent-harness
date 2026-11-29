@@ -383,14 +383,14 @@ fn start(options: &Options, dir: &Path, address: &Address) -> Ending {
     }
     // The plugins that read camera raw, found before any file is read (see `plugins`).
     plugins::install();
-    // A proxy that is not where the engine keeps them is not taken: the engine reads, and
-    // deletes, only its own. It is taken away before the project is read, so that one at a path
-    // that is not absolute does not keep the project from being read.
-    let proxies = proxy::proxy_dir(dir);
+    // A proxy or a scaled file that is not where the engine keeps them is not taken: the engine
+    // reads, and deletes, only its own. It is taken away before the project is read, so that one
+    // at a path that is not absolute does not keep the project from being read, and again once
+    // records of the journal are done to it, which may name one too.
     let opened = Store::open_with(
         dir,
-        |project| proxy::owned_only(project, &proxies),
-        |project| opening::owned_proxies_only(project, &proxies),
+        |project| opening::owned_files_only_json(project, dir),
+        |project| opening::owned_files_only(project, dir),
     );
     let (store, project) = match opened {
         Ok(opened) => opened,

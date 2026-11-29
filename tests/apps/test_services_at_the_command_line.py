@@ -348,22 +348,26 @@ def test_what_was_stored_is_what_a_run_talks_to(dump: Dump, home: Path) -> None:
     assert frontend == {"provider": "openai", "model": "gpt-test", "context_window": 400000}
 
 
-def test_a_service_of_ones_own_is_talked_to_at_its_address(dump: Dump, home: Path) -> None:
+@pytest.mark.parametrize("name", ["mine", "google"], ids=["a free name", "a name known since"])
+def test_a_service_of_ones_own_is_talked_to_at_its_address(
+    dump: Dump, home: Path, name: str
+) -> None:
     chosen(
         home,
-        "use: mine\nservices:\n  mine:\n    base_url: http://10.0.0.5:8000/v1\n    model: tiny\n",
+        f"use: {name}\nservices:\n  {name}:\n    base_url: http://10.0.0.5:8000/v1\n"
+        "    model: tiny\n",
     )
 
     adapter, frontend = dump.model()
 
     assert adapter == {
-        "provider": "mine",
+        "provider": name,
         "base_url": "http://10.0.0.5:8000/v1",
         "api_key_env": "COLUMBINA_API_KEY",
         "api_key_file": KEYS,
         "api_key_required": False,
     }
-    assert frontend == {"provider": "mine", "model": "tiny"}
+    assert frontend == {"provider": name, "model": "tiny"}
 
 
 def test_the_command_line_and_the_variables_go_before_what_was_stored(

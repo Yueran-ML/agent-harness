@@ -210,7 +210,11 @@ PRESETS: tuple[Service, ...] = (
         key_required=False,
     ),
 )
-"""The services that are known by name, in the order in which they are listed."""
+"""The services that are known by name, in the order in which they are listed.
+
+A user may already have given the name of a new one to a service of their own, which
+``_ONCE_FREE`` of :mod:`columbina.apps.setup` leaves to them.
+"""
 
 
 def preset(name: str) -> Service | None:

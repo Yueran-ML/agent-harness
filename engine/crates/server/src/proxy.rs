@@ -508,7 +508,7 @@ struct Running {
     /// permit, and where it is queued again, it is as one that a client asked for.
     asked: bool,
     /// Whether it was stopped because the permit no longer allowed it: it is queued again, to
-    /// be made from its start once the permit allows it, or at once where a client asked for it.
+    /// be made from its start once the permit allows it, or next where a client asked for it.
     paused: Arc<AtomicBool>,
 }
 
@@ -813,9 +813,9 @@ impl Proxies {
 
     /// Make the proxy of media again, at the asking of a client
     /// (`media.make_proxy`): what is remembered of a proxy of its file that could not be made is
-    /// forgotten. Whatever the permit says, one that waits is made at once, one being made is
-    /// made to its end, and one that was being stopped is made again at once. Whether proxies
-    /// are made at all.
+    /// forgotten. Whatever the permit says, one that waits is made before those that no client
+    /// asked for, one being made is made to its end, and one that was being stopped is made
+    /// again next. Whether proxies are made at all.
     pub fn retry(&self, media: &Media) -> bool {
         let Some(inner) = &self.inner else {
             return false;
@@ -985,7 +985,7 @@ fn run(inner: &Inner, hooks: &Hooks) {
                 let mut jobs = lock(&inner.jobs);
                 let asked = jobs.ended();
                 // Stopped for the permit, and not made after all: made again from its start
-                // once the permit allows it, or at once where a client asked for it meanwhile.
+                // once the permit allows it, or next where a client asked for it meanwhile.
                 let again = paused.load(Ordering::Acquire) && note.state != "done" && !jobs.closing;
                 if again {
                     jobs.queue.push_front(Job {

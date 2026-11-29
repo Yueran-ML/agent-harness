@@ -54,7 +54,7 @@ import logging
 import time
 import weakref
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import ClassVar
 
@@ -96,6 +96,7 @@ from columbina.hooks.files import (
 from columbina.hooks.run import Result, Status, merged, payload, run
 from columbina.kernel import Context, Next
 from columbina.llm import TextBlock, UserMessage
+from columbina.project_policy import ORIGINS, ProjectOrigins
 from columbina.session import (
     SESSIONS,
     EventData,
@@ -120,6 +121,7 @@ from columbina.tools import (
 )
 
 __all__ = [
+    "ORIGINS",
     "PROJECT_FILE",
     "STOPPED_BY_A_HOOK",
     "Config",
@@ -222,6 +224,7 @@ class _Loaded:
 
     project: Path
     groups: Mapping[str, tuple[Group, ...]] = field(default_factory=dict[str, tuple[Group, ...]])
+    origin: ProjectOrigins | None = None
 
 
 def _text(message: UserMessage) -> str:
@@ -308,9 +311,14 @@ class _Bridge:
         return _Loaded(project, groups)
 
     async def _hooks(self, session: Session, cwd: Path, *, anew: bool) -> _Loaded:
-        loaded = None if anew else self._loaded.get(session)
-        if loaded is None:
-            loaded = self._loaded[session] = await asyncio.to_thread(self._read, cwd)
+        origin = ORIGINS.get(session)
+        # A delegated session may outlive its parent. Check the parent's current
+        # file and trust on each call, including changes made within a turn.
+        loaded = None if anew or origin is not None else self._loaded.get(session)
+        if loaded is None or loaded.origin is not origin:
+            policy_cwd = cwd if origin is None else origin.parent_cwd
+            read = await asyncio.to_thread(self._read, policy_cwd)
+            loaded = self._loaded[session] = replace(read, origin=origin)
         return loaded
 
     # Running them

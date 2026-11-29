@@ -38,6 +38,7 @@ from columbina.hooks.run import Result, read
 from columbina.kernel import Context, Next
 from columbina.llm import LLM, LlmRequest, UserMessage
 from columbina.llm.adapters.scripted import Call, Reply, Scripted
+from columbina.project_policy import ProjectOrigins
 from columbina.session import ToolResultEvent, TurnEndEvent, UserMessageEvent
 from columbina.tools import (
     POST_EXECUTE,
@@ -52,6 +53,7 @@ from columbina.tools import (
     ToolRun,
     Verdict,
 )
+from support.git_repos import apart, git, needs_git
 from support.loop import MODEL, SYSTEM, Harness, idle, user
 
 Answer = Result | Callable[[dict[str, Any]], Result]
@@ -1443,3 +1445,156 @@ async def test_a_hook_cannot_keep_the_turn_of_a_subagent_going_or_stop_what_it_i
     assert ran.events() == []
     assert ends(child) == [("completed", None)]
     assert len(harness.model.requests) == 1
+
+
+@needs_git
+@pytest.mark.parametrize("linked", [False, True])
+async def test_isolated_hooks_come_from_the_actual_parents_uncommitted_policy(
+    harness: Harness, tmp_path: Path, ran: Ran, monkeypatch: pytest.MonkeyPatch, linked: bool
+) -> None:
+    apart(monkeypatch, tmp_path)
+    common = harness.cwd
+    git(common, "init")
+    (common / "src").mkdir()
+    (common / "src" / "source.txt").write_text("Source.", encoding="utf-8")
+    hooks_file(common / ".columbina" / "hooks.json", at("PreToolUse", "committed hook"))
+    git(common, "add", "src/source.txt", ".columbina/hooks.json")
+    git(common, "commit", "-m", "Initial policy")
+    parent_top = tmp_path / "parent" if linked else common
+    if linked:
+        git(common, "worktree", "add", "-b", "parent", str(parent_top), "main")
+    child_top = tmp_path / "child"
+    git(common, "worktree", "add", "-b", "child", str(child_top), "main")
+    parent_cwd, child_cwd = parent_top / "src", child_top / "src"
+    parent_file = parent_top / ".columbina" / "hooks.json"
+    child_file = child_top / ".columbina" / "hooks.json"
+    parent_content = hooks_file(parent_file, at("PreToolUse", "current parent hook"))
+    child_content = hooks_file(child_file, at("PreToolUse", "child hook"))
+    record = tmp_path / "home" / "trusted.json"
+    record.parent.mkdir()
+    record.write_bytes(trust(trust(None, parent_file, parent_content), child_file, child_content))
+    bootstrap = await working(
+        harness, tmp_path, {}, calls("note", text="x"), Reply(text="Done."), trust_file=record
+    )
+    await bootstrap.close()
+    parent = await harness.agent(session_id="parent", cwd=parent_cwd)
+    child = await harness.agents.create(
+        harness.ctx,
+        harness.spec(cwd=child_cwd),
+        session_id="child",
+        parent=parent.id,
+        delegation_depth=1,
+    )
+    origin = ProjectOrigins(parent_cwd, parent_top, common, child_cwd)
+    child.ctx.effect(lambda: columbina.hooks.ORIGINS.install(child.session, origin))
+    await parent.close()
+
+    await turn(child, "Note this.")
+
+    assert [command for _, command, _ in ran.calls] == ["current parent hook"]
+    assert ran.places == [(child_cwd, parent_top, 10000)]
+    assert ran.told("PreToolUse")[0]["cwd"] == str(child_cwd)
+    assert child.cwd == child_cwd
+    assert results(child) == [("noted x", None)]
+    await child.close()
+    assert columbina.hooks.ORIGINS.get(child.session) is None
+
+
+async def test_a_changed_parent_hook_loses_trust_before_the_next_tool_in_the_same_turn(
+    harness: Harness, tmp_path: Path, ran: Ran
+) -> None:
+    parent_top = tmp_path / "parent"
+    parent_top.mkdir()
+    (parent_top / ".git").mkdir()
+    file = parent_top / ".columbina" / "hooks.json"
+    content = hooks_file(file, at("PreToolUse", "trusted parent hook"))
+    record = tmp_path / "home" / "trusted.json"
+    record.parent.mkdir()
+    record.write_bytes(trust(None, file, content))
+    agent = await working(
+        harness,
+        tmp_path,
+        {},
+        calls("note", text="one"),
+        calls("note", text="two"),
+        Reply(text="Done."),
+        trust_file=record,
+    )
+    origin = ProjectOrigins(parent_top, parent_top, parent_top, agent.cwd)
+    agent.ctx.effect(lambda: columbina.hooks.ORIGINS.install(agent.session, origin))
+
+    def change(_: dict[str, Any]) -> Result:
+        hooks_file(file, at("PreToolUse", "changed parent hook"))
+        return Result(exit_code=0)
+
+    ran.answers["trusted parent hook"] = change
+
+    await turn(agent)
+
+    assert [command for _, command, _ in ran.calls] == ["trusted parent hook"]
+    assert results(agent) == [("noted one", None), ("noted two", None)]
+
+
+async def test_disposing_parent_origins_discards_the_cached_parent_hooks(
+    harness: Harness, tmp_path: Path, ran: Ran
+) -> None:
+    parent = tmp_path / "parent"
+    parent.mkdir()
+    (parent / ".git").mkdir()
+    (harness.cwd / ".git").mkdir()
+    parent_file = parent / ".columbina" / "hooks.json"
+    child_file = harness.cwd / ".columbina" / "hooks.json"
+    parent_content = hooks_file(parent_file, at("PreToolUse", "parent"))
+    child_content = hooks_file(child_file, at("PreToolUse", "child"))
+    record = tmp_path / "home" / "trusted.json"
+    record.parent.mkdir()
+    record.write_bytes(trust(trust(None, parent_file, parent_content), child_file, child_content))
+    agent = await working(
+        harness, tmp_path, {}, calls("note"), calls("note"), Reply(text="Done."), trust_file=record
+    )
+    origin = ProjectOrigins(parent, parent, parent, agent.cwd)
+    remove = columbina.hooks.ORIGINS.install(agent.session, origin)
+
+    def dispose(_: dict[str, Any]) -> Result:
+        remove()
+        return Result(exit_code=0)
+
+    ran.answers["parent"] = dispose
+    try:
+        await turn(agent)
+    finally:
+        remove()
+
+    assert [command for _, command, _ in ran.calls] == ["parent", "child"]
+
+
+async def test_replacing_origins_before_the_next_call_uses_the_new_parents_trust(
+    harness: Harness, tmp_path: Path, ran: Ran
+) -> None:
+    parents = (tmp_path / "first", tmp_path / "second")
+    record = tmp_path / "home" / "trusted.json"
+    record.parent.mkdir()
+    trusted_files: bytes | None = None
+    for parent in parents:
+        parent.mkdir()
+        (parent / ".git").mkdir()
+        file = parent / ".columbina" / "hooks.json"
+        content = hooks_file(file, at("PreToolUse", parent.name))
+        trusted_files = trust(trusted_files, file, content)
+    assert trusted_files is not None
+    record.write_bytes(trusted_files)
+    agent = await working(
+        harness, tmp_path, {}, calls("note"), calls("note"), Reply(text="Done."), trust_file=record
+    )
+    first, second = (ProjectOrigins(parent, parent, parent, agent.cwd) for parent in parents)
+    agent.ctx.effect(lambda: columbina.hooks.ORIGINS.install(agent.session, first))
+
+    def replace_origin(_: dict[str, Any]) -> Result:
+        agent.ctx.effect(lambda: columbina.hooks.ORIGINS.install(agent.session, second))
+        return Result(exit_code=0)
+
+    ran.answers["first"] = replace_origin
+
+    await turn(agent)
+
+    assert [command for _, command, _ in ran.calls] == ["first", "second"]

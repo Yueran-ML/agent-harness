@@ -1513,23 +1513,12 @@ async def _queued(
         if args.action == "remove":
             return {"removed": await engine.remove_queued_renders(args.ids)}
         if args.action == "start":
-            queue = await engine.render_queue()
-            waiting = [
-                job
-                for job in queue.jobs
-                if job.status == "queued" and (not args.ids or job.id in args.ids)
-            ]
-            if not waiting and not args.ids:
-                # As the engine refuses it: asked to start every job, it would start one that
-                # another client adds meanwhile, unchecked.
-                raise EngineError(
-                    "no job of the render queue waits", code=-32001, data={"reason": "empty"}
-                )
+            starting = delivery.to_start(await engine.render_queue(), args.ids)
             _, project = await engine.project()
-            for job in waiting:
+            for job in starting:
                 await deliverer.startable(job, project)
-            # By their ids. The engine starts none where one that is named does not wait.
-            following = await engine.start_render_queue(args.ids or [job.id for job in waiting])
+            # By their ids, and so no job that was not checked.
+            following = await engine.start_render_queue([job.id for job in starting])
         else:
             following = await engine.follow_render_queue()
     started: dict[str, Any] = {"started": list(following.jobs)} if args.action == "start" else {}

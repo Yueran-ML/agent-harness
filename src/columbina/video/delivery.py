@@ -23,6 +23,7 @@ from columbina.video.editing import (
 )
 from columbina.video.engine import (
     Engine,
+    EngineError,
     PresetSettings,
     Progress,
     QueueRun,
@@ -43,6 +44,7 @@ __all__ = [
     "presets_told",
     "queue_told",
     "sound_extension",
+    "to_start",
 ]
 
 Check = Callable[[str, Literal["read", "write"]], Path]
@@ -233,6 +235,35 @@ def queue_told(queue: RenderQueue, only: Collection[str] | None = None) -> dict[
     if queue.set_aside is not None:
         said["set_aside"] = queue.set_aside
     return said
+
+
+def to_start(queue: RenderQueue, ids: Sequence[str]) -> list[RenderJob]:
+    """The jobs that a start of ``ids`` is of: every job that waits, where none is named.
+
+    What does not wait is refused here, as the engine refuses it. The engine is only asked once
+    the jobs are checked, and would start one that another client adds or retries meanwhile.
+
+    Raises:
+        EngineError: No job waits (``empty``), or one that is named is not there (``missing``)
+            or does not wait (``not_queued``).
+    """
+    if not ids:
+        waiting = [job for job in queue.jobs if job.status == "queued"]
+        if not waiting:
+            message = "no job of the render queue waits"
+            raise EngineError(message, code=-32001, data={"reason": "empty"})
+        return waiting
+    named: list[RenderJob] = []
+    for id in ids:
+        job = queue.job(id)
+        if job is None:
+            message = f"there is no job {id} in the render queue"
+            raise EngineError(message, code=-32602, data={"reason": "missing"})
+        if job.status != "queued":
+            message = f"job {id} does not wait in the queue"
+            raise EngineError(message, code=-32001, data={"reason": "not_queued"})
+        named.append(job)
+    return named
 
 
 @dataclass(frozen=True)

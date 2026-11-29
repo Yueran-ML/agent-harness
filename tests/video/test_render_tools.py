@@ -638,7 +638,7 @@ async def test_a_start_where_no_job_waits_is_refused_as_the_engine_refuses_it(
     assert [job["status"] for job in fake.queue_jobs] == ["done"]
 
 
-async def test_a_job_that_another_client_adds_once_the_jobs_were_checked_is_not_started_with_them(
+async def test_a_job_that_waits_only_once_the_queue_was_read_is_not_started(
     studio: tuple[Desk, Fake],
     tmp_path: Path,
 ) -> None:
@@ -657,17 +657,27 @@ async def test_a_job_that_another_client_adds_once_the_jobs_were_checked_is_not_
     def put() -> None:
         fake.queue_jobs.append(late)
 
+    # Another client adds a job while one that waits is checked.
     fake.then["render.queue.list"] = put
     ran = result(await desk.call("video_render_queue", action="start"))
     waiting = [job["id"] for job in fake.queue_jobs if job["status"] == "queued"]
-    # Nor is it where no job waited.
-    fake.queue_jobs.remove(late)
-    fake.then["render.queue.list"] = put
-    empty = await desk.call("video_render_queue", action="start")
+    # It adds one where none waits, and one of the id that is named.
+    starts: list[dict[str, Any]] = [{}, {"ids": ["job-2"]}]
+    refused: list[str] = []
+    for asked in starts:
+        fake.queue_jobs.remove(late)
+        fake.then["render.queue.list"] = put
+        refused.append(code_of(await desk.call("video_render_queue", action="start", **asked)))
+    # It retries one that is named.
+    late["status"] = "failed"
+    fake.then["render.queue.list"] = lambda: late.update(status="queued")
+    again = await desk.call("video_render_queue", action="start", ids=["job-2"])
 
     assert (ran["started"], ran["summary"]) == (["job-1"], {"done": 1})
     assert waiting == ["job-2"]
-    assert code_of(empty) == "VIDEO_EMPTY"
+    assert refused == ["VIDEO_EMPTY", "VIDEO_MISSING"]
+    assert code_of(again) == "VIDEO_NOT_QUEUED"
+    assert fake.asked.count("render.queue.start") == 1
     assert late["status"] == "queued"
     assert not Path(film).exists()
 

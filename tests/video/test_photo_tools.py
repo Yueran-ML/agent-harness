@@ -809,6 +809,25 @@ async def test_photos_are_exported_by_a_job_of_the_render_queue_into_a_folder_th
     assert len(fake.queue_added) == added
 
 
+async def test_a_photo_is_exported_only_where_its_media_and_its_version_s_may_be_read(
+    studio: tuple[Desk, Fake], tmp_path: Path
+) -> None:
+    desk, fake = studio
+    (own,) = fake.project["media"]
+    far = str(tmp_path / "far.jpg")
+    fake.project["media"].append({**own, "id": "m2", "path": far})
+    version = look_in(fake, "p2")
+    version["media"] = "m2"
+    of_the_version = await desk.call("photo_export", photos=["p2"])
+    del version["media"]
+    own["path"] = far
+    of_the_photo = await desk.call("photo_export", photos=["p2"])
+    for refused in (of_the_version, of_the_photo):
+        assert refused.error is not None
+        assert refused.error.code == "OUTSIDE_WORKING_DIRECTORY"
+    assert fake.queue_added == []
+
+
 async def test_a_look_is_a_picture_that_a_model_takes_asked_again_at_8_bits_and_then_smaller(
     studio: tuple[Desk, Fake], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -160,7 +160,7 @@ function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<Media
       if (method === 'photo.job') return { ok: true, result: { job: `pj${++jobs}` } };
       if (method === 'ai.models') {
         const listed: AiModels = {
-          runtime: { available: false, device: null, wanted: 'cpu', loaded: null, gpu: { installed: false, version: null }, memory: { models: 0 } },
+          runtime: { available: false, device: null, wanted: 'cpu', loaded: null, cpu: null, gpu: { installed: false, version: null }, memory: { models: 0 } },
           runtimes: [], models: [],
         };
         return { ok: true, result: listed };

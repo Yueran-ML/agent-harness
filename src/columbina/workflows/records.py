@@ -33,13 +33,13 @@ logger = logging.getLogger(__name__)
 RUN_ID: re.Pattern[str] = re.compile(r"wr-[0-9]{8}T[0-9]{6}-[0-9a-f]{8}\Z")
 
 
-class DiskRecord(BaseModel):
+class DiskRecord(BaseModel, frozen=True):
     """Keep known fields of newer records without admitting new authority or states."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
 
-class UsageRecord(DiskRecord):
+class UsageRecord(DiskRecord, frozen=True):
     """The four disjoint token counters."""
 
     input_tokens: int = 0
@@ -57,7 +57,7 @@ class UsageRecord(DiskRecord):
         return Usage(**self.model_dump())
 
 
-class CallRecord(DiskRecord):
+class CallRecord(DiskRecord, frozen=True):
     """A provider call config whose future fields can be read by older clients."""
 
     provider: str
@@ -80,7 +80,7 @@ class CallRecord(DiskRecord):
         return CallConfig(**self.model_dump())
 
 
-class MoneyRecord(DiskRecord):
+class MoneyRecord(DiskRecord, frozen=True):
     """An amount in one currency."""
 
     currency: str
@@ -98,7 +98,7 @@ class MoneyRecord(DiskRecord):
         return Money(currency=self.currency, amount=self.amount)
 
 
-class PhaseRecord(DiskRecord):
+class PhaseRecord(DiskRecord, frozen=True):
     """A phase declared in META or named while the script runs."""
 
     title: str
@@ -106,7 +106,7 @@ class PhaseRecord(DiskRecord):
     model: str | None = None
 
 
-class HeldRecord(DiskRecord):
+class HeldRecord(DiskRecord, frozen=True):
     """Why a run cannot continue yet."""
 
     why: HeldWhy
@@ -116,7 +116,7 @@ class HeldRecord(DiskRecord):
     code: str | None = None
 
 
-class SourceRecord(DiskRecord):
+class SourceRecord(DiskRecord, frozen=True):
     """The source and model choice authority of a script."""
 
     kind: Literal["inline", "file", "saved", "resumed"]
@@ -125,7 +125,7 @@ class SourceRecord(DiskRecord):
     may_choose_model: bool = False
 
 
-class OriginsRecord(DiskRecord):
+class OriginsRecord(DiskRecord, frozen=True):
     """Absolute policy origins, independent of a live parent session."""
 
     parent_cwd: str
@@ -150,7 +150,7 @@ class OriginsRecord(DiskRecord):
         )
 
 
-class RuleRecord(DiskRecord):
+class RuleRecord(DiskRecord, frozen=True):
     """One known tool rule; malformed rules cannot silently become grants."""
 
     tool: str
@@ -175,7 +175,7 @@ class RuleRecord(DiskRecord):
         return Rule(self.tool, self.pattern)
 
 
-class RulesRecord(DiskRecord):
+class RulesRecord(DiskRecord, frozen=True):
     """All three rule groups are required when authority is persisted."""
 
     deny: tuple[RuleRecord, ...]
@@ -191,7 +191,7 @@ class RulesRecord(DiskRecord):
         )
 
 
-class PolicyLeaseRecord(DiskRecord):
+class PolicyLeaseRecord(DiskRecord, frozen=True):
     """The known parent policy; missing authority requires a fresh parent lease."""
 
     parent_session_id: str = Field(min_length=1)
@@ -234,7 +234,7 @@ class PolicyLeaseRecord(DiskRecord):
         )
 
 
-class LimitsRecord(DiskRecord):
+class LimitsRecord(DiskRecord, frozen=True):
     """Limits fixed when a run starts."""
 
     concurrent: int
@@ -245,7 +245,7 @@ class LimitsRecord(DiskRecord):
     run_seconds: float
 
 
-class CountsRecord(DiskRecord):
+class CountsRecord(DiskRecord, frozen=True):
     """Counts displayed without opening every agent log."""
 
     queued: int = 0
@@ -260,7 +260,7 @@ class CountsRecord(DiskRecord):
     interrupted: int = 0
 
 
-class AgentRecord(DiskRecord):
+class AgentRecord(DiskRecord, frozen=True):
     """The persisted form of an agent row."""
 
     key: str
@@ -285,7 +285,7 @@ class AgentRecord(DiskRecord):
     why: str | None = None
 
 
-class KeptRecord(DiskRecord):
+class KeptRecord(DiskRecord, frozen=True):
     """An isolated checkout retained for its changes."""
 
     name: str
@@ -295,7 +295,7 @@ class KeptRecord(DiskRecord):
     key: str
 
 
-class WorktreeLine(DiskRecord):
+class WorktreeLine(DiskRecord, frozen=True):
     """Full checkout identity written at both agent start and agent end."""
 
     name: str
@@ -322,14 +322,14 @@ class WorktreeLine(DiskRecord):
         return WorktreeNote(self.name, self.branch, self.path, self.base, self.head, self.kept)
 
 
-class NoticeRecord(DiskRecord):
+class NoticeRecord(DiskRecord, frozen=True):
     """The notice still owed to the parent conversation."""
 
     text: str
     delivered: bool
 
 
-class IsolationRecord(DiskRecord):
+class IsolationRecord(DiskRecord, frozen=True):
     """Cumulative checkout consumption, carried into every successor run."""
 
     calls: int = Field(default=0, ge=0)
@@ -337,7 +337,7 @@ class IsolationRecord(DiskRecord):
     kept: tuple[WorktreeLine, ...] = ()
 
 
-class FallbackRecord(DiskRecord):
+class FallbackRecord(DiskRecord, frozen=True):
     """The last durable allowance snapshot shown in a run summary."""
 
     limit: int = 1_000_000
@@ -346,7 +346,7 @@ class FallbackRecord(DiskRecord):
     unknown: bool = False
 
 
-class RunRecord(DiskRecord):
+class RunRecord(DiskRecord, frozen=True):
     """A complete version-one run snapshot, with tolerant nested records."""
 
     v: Literal[1] = 1

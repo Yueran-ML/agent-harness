@@ -429,9 +429,7 @@ async def test_growth_checks_precede_allocation(
 
 
 async def test_fstring_combined_length_is_limited_when_each_field_fits() -> None:
-    run = interpreter(
-        "return f'{args}{args}'", values={"args": "a" * 30}, limits=Limits(string=40)
-    )
+    run = interpreter("return f'{args}{args}'", values={"args": "a" * 30}, limits=Limits(string=40))
     with pytest.raises(ScriptLimit) as failure:
         await run.run()
     assert failure.value.kind == "string"

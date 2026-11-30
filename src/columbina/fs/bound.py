@@ -642,9 +642,9 @@ class Directory:
     def child(self, name: str) -> Generator["Directory", None, None]:
         """Hold an existing child directory, refusing links before entering it."""
         status = self.status(name)
-        linked = _is_link(status)
-        if sys.platform == "win32":  # pragma: windows only
-            linked = linked or bool(status.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        linked = _is_link(status) or bool(
+            getattr(status, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        )
         if linked:
             raise MovedError(f"{self.path / name} is a link, not a child directory")
         if not stat.S_ISDIR(status.st_mode):

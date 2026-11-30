@@ -2,6 +2,7 @@
 
 import asyncio
 import threading
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Protocol, cast
@@ -320,6 +321,76 @@ async def test_cancelled_creation_waits_for_thread_and_persists_the_existing_che
     (note,) = service.usage.kept
     assert Path(note.path).is_dir()
     assert service.usage.calls == 1
+
+
+async def test_creation_failure_wins_when_cancellation_arrives_at_worker_completion(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = manager(tmp_path)
+    original_made = worktrees.made
+    original_thread = asyncio.to_thread
+    retained: list[worktrees.Worktree] = []
+
+    def failed_after_creation(
+        program: str,
+        cwd: Path,
+        task: str,
+        *,
+        base: str = "HEAD",
+        max_copied_bytes: int | None = None,
+        min_free_bytes: int = 0,
+    ) -> worktrees.Worktree:
+        result = original_made(
+            program,
+            cwd,
+            task,
+            base=base,
+            max_copied_bytes=max_copied_bytes,
+            min_free_bytes=min_free_bytes,
+        )
+        retained.append(result)
+        raise worktrees.WorktreeError("worker completed with a retained checkout", retained=result)
+
+    async def cancel_at_completion(function: Callable[[], object]) -> object:
+        try:
+            return await original_thread(function)
+        except worktrees.WorktreeError:
+            # The real worker has finished. Cancel its owner before this wrapper's
+            # completed task can wake the shield, reproducing the completion race.
+            operation.cancel()
+            raise
+
+    monkeypatch.setattr(worktrees, "made", failed_after_creation)
+    monkeypatch.setattr(asyncio, "to_thread", cancel_at_completion)
+    operation = asyncio.create_task(make(service, project))
+    with pytest.raises(IsolationError, match="worker completed with a retained checkout") as caught:
+        await operation
+    assert operation.cancelling() == 1
+    assert not operation.cancelled()
+    assert caught.value.note is not None
+    assert caught.value.note.kept
+    assert Path(caught.value.note.path) == retained[0].path
+    assert retained[0].path.is_dir()
+    assert service.usage.kept == (caught.value.note,)
+    assert service.usage.calls == 1
+    assert not (await service.repository(project)).locked()
+
+
+async def test_worker_cancellation_releases_locks_without_reserving_a_checkout(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = manager(tmp_path)
+
+    def cancelled_copy_estimate(program: str, cwd: Path) -> int:
+        raise asyncio.CancelledError("copy estimation cancelled")
+
+    monkeypatch.setattr(worktrees, "copy_size", cancelled_copy_estimate)
+    operation = asyncio.create_task(make(service, project))
+    with pytest.raises(asyncio.CancelledError):
+        await operation
+    assert operation.cancelled()
+    assert service.usage == IsolationUsage()
+    assert not (await service.repository(project)).locked()
 
 
 async def test_cancelled_removal_waits_for_cleanup_and_records_its_completion(

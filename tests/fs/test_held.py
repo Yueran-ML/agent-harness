@@ -278,7 +278,6 @@ def test_child_and_parent_handles_close_after_an_exception(tmp_path: Path) -> No
     root.rename(tmp_path / "released")
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows reparse attributes")
 def test_a_child_with_an_unknown_reparse_tag_is_not_entered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -302,6 +301,27 @@ def test_a_child_with_an_unknown_reparse_tag_is_not_entered(
         directory.child("child"),
     ):
         pytest.fail("an unknown reparse point was entered")
+
+
+def test_child_status_without_windows_attributes_still_checks_its_inode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    child = tmp_path / "child"
+    child.mkdir()
+    (child / "marker").write_bytes(b"same inode")
+    original_status = bound.Directory.status
+
+    def status(directory: bound.Directory, name: str) -> os.stat_result:
+        found = original_status(directory, name)
+        return cast(
+            os.stat_result,
+            SimpleNamespace(st_mode=found.st_mode, st_dev=found.st_dev, st_ino=found.st_ino),
+        )
+
+    monkeypatch.setattr(bound.Directory, "status", status)
+    with bound.held_directory(tmp_path) as directory, directory.child("child") as held:
+        assert os.path.samestat(held.stat(), child.stat())
+        assert held.read_bytes("marker", 100) == b"same inode"
 
 
 def test_streamed_replacement_keeps_metadata_from_the_open_source(tmp_path: Path) -> None:

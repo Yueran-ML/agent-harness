@@ -34,13 +34,13 @@ class Decision:
 
 
 class ScriptTask:
-    """A task of the script, with scheduling state private to its scheduler."""
+    """A script task whose future, waiting flag and joiners are owned by its scheduler."""
 
     def __init__(self, label: str) -> None:
         self._label = label
-        self._task: asyncio.Task[object] | None = None
-        self._waiting = False
-        self._joiners: list[ScriptTask] = []
+        self.future: asyncio.Task[object] | None = None
+        self.waiting = False
+        self.joiners: list[ScriptTask] = []
 
     @property
     def label(self) -> str:
@@ -50,7 +50,7 @@ class ScriptTask:
     @property
     def done(self) -> bool:
         """Whether the task returned, failed or was cancelled."""
-        return self._task is not None and self._task.done()
+        return self.future is not None and self.future.done()
 
 
 @dataclass(slots=True)
@@ -60,7 +60,7 @@ class _Call:
     future: asyncio.Future[AgentResult]
     result: AgentResult | None = None
     delivered: bool = False
-    waiters: list[ScriptTask] = field(default_factory=list)
+    waiters: list[ScriptTask] = field(default_factory=list[ScriptTask])
 
 
 def _result(line: EndedLine) -> AgentResult:
@@ -207,13 +207,13 @@ class Scheduler:
             assert call.result is not None
             return call.result
         current = self._current()
-        current._waiting = True
+        current.waiting = True
         call.waiters.append(current)
         self._changed.set()
         try:
             return await asyncio.shield(call.future)
         finally:
-            current._waiting = False
+            current.waiting = False
             call.waiters.remove(current)
             self._changed.set()
 
@@ -231,12 +231,12 @@ class Scheduler:
                 self._fatal = error
                 raise
             finally:
-                for waiter in handle._joiners:
-                    waiter._waiting = False
+                for waiter in handle.joiners:
+                    waiter.waiting = False
                 self._changed.set()
 
         task = asyncio.create_task(invoke(), name=label)
-        handle._task = task
+        handle.future = task
         self._tasks[task] = handle
 
         def finished(done: asyncio.Task[object]) -> None:
@@ -253,20 +253,20 @@ class Scheduler:
 
     async def join(self, task: ScriptTask) -> object:
         """Join a script task repeatedly, preserving both values and errors."""
-        actual = task._task
+        actual = task.future
         if actual is None or actual not in self._tasks:
             raise ScriptError("TypeError", "the task belongs to no script run")
         if actual.done():
             return actual.result()
         current = self._current()
-        current._waiting = True
-        task._joiners.append(current)
+        current.waiting = True
+        task.joiners.append(current)
         self._changed.set()
         try:
             return await asyncio.shield(actual)
         finally:
-            current._waiting = False
-            task._joiners.remove(current)
+            current.waiting = False
+            task.joiners.remove(current)
             self._changed.set()
 
     async def tick(self) -> None:
@@ -308,22 +308,22 @@ class Scheduler:
         self._output += call.result.usage.output_tokens
         call.delivered = True
         for waiter in call.waiters:
-            waiter._waiting = False
+            waiter.waiting = False
         call.future.set_result(call.result)
 
     async def run(self, main: Coroutine[Any, Any, object]) -> object:
         """Run the main script and deliver one result per fully blocked script turn."""
         self._driver = asyncio.current_task()
         first = self.spawn(main, label="main")
-        assert first._task is not None
+        assert first.future is not None
         try:
             while True:
                 self._changed.clear()
                 if self._fatal is not None:
                     raise self._fatal
                 if first.done:
-                    return first._task.result()
-                runnable = any(not task.done and not task._waiting for task in self._tasks.values())
+                    return first.future.result()
+                runnable = any(not task.done and not task.waiting for task in self._tasks.values())
                 if not runnable:
                     key = self._next()
                     if key is not None:

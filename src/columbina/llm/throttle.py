@@ -11,7 +11,7 @@ import asyncio
 import contextlib
 import time
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncGenerator, Callable, Generator
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Literal, Self
@@ -41,7 +41,7 @@ LANE: ContextVar[Lane] = ContextVar("columbina_lane", default="conversation")
 
 
 @contextlib.contextmanager
-def lane(name: Lane) -> Iterator[None]:
+def lane(name: Lane) -> Generator[None, None, None]:
     """Choose the lane for tasks created in this context, restoring it on exit."""
     token = LANE.set(name)
     try:
@@ -99,7 +99,7 @@ class _Service:
     refused: float
     in_flight: int = 0
     paused_until: float = 0.0
-    waiting: deque[object] = field(default_factory=deque)
+    waiting: deque[object] = field(default_factory=deque[object])
     changed: asyncio.Event = field(default_factory=asyncio.Event)
 
     def wake(self) -> None:
@@ -139,7 +139,7 @@ class Throttle:
                 pass
 
     @contextlib.asynccontextmanager
-    async def slot(self, request: LlmRequest) -> AsyncIterator[None]:
+    async def slot(self, request: LlmRequest) -> AsyncGenerator[None, None]:
         """Hold admission through stream consumption, including its finish."""
         service = self._service(request.config.provider)
         ticket = object()

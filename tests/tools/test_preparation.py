@@ -27,9 +27,16 @@ class Args(BaseModel):
     text: str = "written"
     _snapshot: str = PrivateAttr(default="")
 
+    @property
+    def snapshot(self) -> str:
+        return self._snapshot
+
+    def freeze(self, text: str) -> None:
+        self._snapshot = text
+
 
 async def echo(args: Args, run: ToolRun) -> str:
-    return args._snapshot or args.text
+    return args.snapshot or args.text
 
 
 def call(name: str = "prepared") -> ToolCallBlock:
@@ -71,7 +78,7 @@ async def test_preparation_precedes_hooks_and_guards_once(
 
     async def prepare(args: Args, run: ToolRun) -> str:
         seen.append("prepare")
-        args._snapshot = "frozen"
+        args.freeze("frozen")
         return "prepared target"
 
     async def hook(invocation: Invocation, proceed: Next[Invocation, Decision]) -> Decision:

@@ -449,8 +449,11 @@ async def test_release_cancels_a_server_still_starting(
 async def test_release_forgets_failed_roots(
     servers: Servers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    def missing(*args: object, **kwargs: object) -> None:
+        return None
+
     with monkeypatch.context() as patch:
-        patch.setattr("columbina.programs.found", lambda *args, **kwargs: None)
+        patch.setattr("columbina.programs.found", missing)
         assert await servers.of(tmp_path, tmp_path / "a.py") is None
     assert await servers.of(tmp_path, tmp_path / "a.py") is None
     await servers.release(tmp_path)

@@ -4,11 +4,11 @@ import asyncio
 import threading
 from dataclasses import replace
 from pathlib import Path
+from typing import Protocol, cast
 
 import pytest
 
 from columbina import worktrees
-from columbina.workflows import isolation
 from columbina.workflows.config import Config
 from columbina.workflows.isolation import Isolation, IsolationError, IsolationUsage
 from columbina.workflows.types import WorktreeNote
@@ -18,6 +18,10 @@ from support.links import link_directory
 pytestmark = needs_git
 RUN = "wr-20261130T120000-0123abcd"
 OTHER = "wr-20261130T120001-4567abcd"
+
+
+class GitCommand(Protocol):
+    def __call__(self, git: str, where: Path, *arguments: str) -> str: ...
 
 
 @pytest.fixture
@@ -35,7 +39,9 @@ def project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 def manager(tmp_path: Path, **limits: int) -> Isolation:
     return Isolation(lambda path: GIT).for_run(
-        RUN, Config(home=tmp_path, min_free_bytes=0, **limits), changed=lambda usage: None
+        RUN,
+        Config.model_validate({"home": tmp_path, "min_free_bytes": 0, **limits}),
+        changed=lambda usage: None,
     )
 
 
@@ -166,7 +172,7 @@ async def test_remove_retries_three_times_then_keeps_the_checkout(
         waits.append(seconds)
 
     monkeypatch.setattr(worktrees, "removed", removing)
-    monkeypatch.setattr(isolation.asyncio, "sleep", delay)
+    monkeypatch.setattr(asyncio, "sleep", delay)
     if failures == 4:
         with pytest.raises(IsolationError, match="the worktree could not be removed") as caught:
             await service.finished(note, message="work")
@@ -491,10 +497,10 @@ async def test_default_constructor_still_reserves_and_enforces_standard_limits(
     service = Isolation(lambda path: GIT)
     # No run-specific bind is required by older callers. A full restored counter
     # exercises the same default limit without starting sixty-four Git processes.
-    service._usage = IsolationUsage(64)
+    monkeypatch.setattr(service, "_usage", IsolationUsage(64))
     with pytest.raises(IsolationError, match="reached 64 isolated calls"):
         await service.made(project, "ordinary", "HEAD")
-    service._usage = IsolationUsage()
+    monkeypatch.setattr(service, "_usage", IsolationUsage())
     monkeypatch.setattr(service, "_minimum", 0)
     note = await service.made(project, "ordinary", git(project, "rev-parse", "HEAD"))
     assert service.usage.kept == (note,)
@@ -519,7 +525,7 @@ async def test_branch_cleanup_failure_does_not_record_a_deleted_checkout_as_reta
 ) -> None:
     service = manager(tmp_path)
     note = await make(service, project)
-    original = worktrees._git
+    original = cast("GitCommand", vars(worktrees)["_git"])
 
     def command(program: str, cwd: Path, *args: str) -> str:
         if args[:2] == ("branch", "-D"):

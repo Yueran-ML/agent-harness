@@ -138,7 +138,7 @@ class FakeContext:
         self.limits = limits
         self.directory = directory
         self.run_id = run_id
-        self.approvals = approvals
+        self.approvals: Literal["ask", "never"] = approvals
         self.logs: list[str] = []
         self.starts: list[tuple[str, str, Path, WorktreeNote | None, str]] = []
         self.holds: list[tuple[str, Held]] = []

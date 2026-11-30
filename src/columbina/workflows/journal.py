@@ -18,14 +18,14 @@ from .types import Outcome, RunStatus
 logger = logging.getLogger(__name__)
 
 
-class JournalLine(DiskRecord):
+class JournalLine(DiskRecord, frozen=True):
     """The common envelope, also sufficient for skipping future line types."""
 
     type: str
     at: int
 
 
-class BegunLine(JournalLine):
+class BegunLine(JournalLine, frozen=True):
     """The run owning this independent journal."""
 
     type: Literal["begun"] = "begun"
@@ -34,7 +34,7 @@ class BegunLine(JournalLine):
     resumed_from: str | None
 
 
-class IssuedLine(JournalLine):
+class IssuedLine(JournalLine, frozen=True):
     """A call in deterministic issue order."""
 
     type: Literal["issued"] = "issued"
@@ -45,7 +45,7 @@ class IssuedLine(JournalLine):
     cached: bool
 
 
-class StartedLine(JournalLine):
+class StartedLine(JournalLine, frozen=True):
     """The agent and full checkout identity, durable before side effects."""
 
     type: Literal["started"] = "started"
@@ -56,7 +56,7 @@ class StartedLine(JournalLine):
     model: str | None
 
 
-class EndedLine(JournalLine):
+class EndedLine(JournalLine, frozen=True):
     """The final or interrupted result of a call, including recorded cost."""
 
     type: Literal["ended"] = "ended"
@@ -75,7 +75,7 @@ class EndedLine(JournalLine):
     taken_from: str | None
 
 
-class DeliveredLine(JournalLine):
+class DeliveredLine(JournalLine, frozen=True):
     """A result handed to script code after syncing this line."""
 
     type: Literal["delivered"] = "delivered"
@@ -83,7 +83,7 @@ class DeliveredLine(JournalLine):
     order: int
 
 
-class FinishedLine(JournalLine):
+class FinishedLine(JournalLine, frozen=True):
     """The last recorded state of the run."""
 
     type: Literal["finished"] = "finished"

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import json
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -102,32 +101,43 @@ class _CopyFrame:
     first: bool = True
 
 
-def _json_copy(value: object, label: str) -> JsonValue:
-    """Copy JSON iteratively, charging every DAG occurrence and compact UTF-8 byte."""
-    budget = _Budget(label)
+def _json_copy(value: object, label: str, *, bounded: bool = True) -> JsonValue:
+    """Copy JSON iteratively; only schemas charge compact UTF-8 bytes against 64 KiB."""
+    budget = _Budget(label) if bounded else None
     active: set[int] = set()
+    copied: dict[int, JsonValue] = {}
     frames: list[_CopyFrame] = []
 
     def start(item: object) -> JsonValue:
         if item is None or type(item) in (bool, int, float, str):
-            budget.scalar(item)
+            if budget is not None:
+                budget.scalar(item)
             return cast("JsonValue", item)
         if type(item) not in (dict, list):
             raise ValueError(f"{label} must contain only JSON data")
-        identity = id(item)  # Only active-path container cycle detection; never a data identifier.
+        # Container identity detects cycles and reuses aliases within an answer snapshot;
+        # it is never a data identifier. Schemas still expand and charge every occurrence.
+        identity = id(item)
         if identity in active:
             raise ValueError(f"{label} contains a container cycle")
+        if budget is None and identity in copied:
+            return copied[identity]
         active.add(identity)
-        budget.add(2)
+        if budget is not None:
+            budget.add(2)
         if isinstance(item, dict):
             mapping = cast("dict[object, object]", item)
             target: dict[str, JsonValue] = {}
             entries = cast("Iterator[tuple[str | int, object]]", iter(mapping.items()))
             frames.append(_CopyFrame(item, entries, target))
+            if budget is None:
+                copied[identity] = target
             return target
         sequence = cast("list[object]", item)
         result: list[JsonValue] = []
         frames.append(_CopyFrame(item, iter(enumerate(sequence)), result))
+        if budget is None:
+            copied[identity] = result
         return result
 
     result = start(value)
@@ -139,14 +149,15 @@ def _json_copy(value: object, label: str) -> JsonValue:
             active.remove(id(frame.source))
             frames.pop()
             continue
-        if not frame.first:
+        if not frame.first and budget is not None:
             budget.add(1)
         frame.first = False
         if isinstance(frame.target, dict):
             if type(key) is not str:
                 raise ValueError(f"{label} must have string object keys")
-            budget.scalar(key)
-            budget.add(1)
+            if budget is not None:
+                budget.scalar(key)
+                budget.add(1)
             frame.target[key] = start(child)
         else:
             frame.target.append(start(child))
@@ -390,11 +401,13 @@ class StructuredAnswers:
             raise ToolFailure(
                 "structured_output belongs to agents of a workflow.", code="NOT_A_WORKFLOW_AGENT"
             )
-        self._answers[session_id] = copy.deepcopy(value)
+        self._answers[session_id] = _json_copy(value, "the answer", bounded=False)
 
     def answer(self, session_id: str) -> tuple[bool, JsonValue]:
         """Return whether an answer was taken and its snapshot, distinguishing absent from null."""
-        return session_id in self._answers, copy.deepcopy(self._answers.get(session_id))
+        return session_id in self._answers, _json_copy(
+            self._answers.get(session_id), "the answer", bounded=False
+        )
 
     def forget(self, session_id: str) -> None:
         """Release one session's registration and result; repeated cleanup is harmless."""

@@ -510,6 +510,102 @@ async def test_unregistered_or_other_session_cannot_submit(ctx: Context, tmp_pat
     assert direct.value.code == "NOT_A_WORKFLOW_AGENT"
 
 
+@pytest.mark.parametrize("depth", [400, 1500])
+@pytest.mark.parametrize("kind", ["list", "dict"])
+async def test_deep_open_property_answers_are_delivered_as_independent_snapshots(
+    depth: int, kind: str, ctx: Context, tmp_path: Path
+) -> None:
+    leaf: dict[str, JsonValue] = {"marker": "original"}
+    payload: JsonValue = leaf
+    for _ in range(depth):
+        payload = [payload] if kind == "list" else {"next": payload}
+    # Exercise the actual hidden tool's execution, independently of the argument parser's
+    # nesting limit, by putting plain JSON into an already constructed argument object.
+    args = JsonArguments({})
+    args.root["payload"] = payload
+    args.root["wide"] = "x" * 70_000
+    answers = StructuredAnswers()
+    answers.expect("child", shape())
+    run = invocation(ctx, tmp_path)
+    tool = answers.tool()
+    assert tool.hidden is True
+    assert await tool.execute(args, run) == "Your answer is taken."
+    assert run.concludes_turn
+    leaf["marker"] = "input changed"
+    args.root["wide"] = "input changed"
+
+    def copied_leaf(answer: JsonValue) -> dict[str, JsonValue]:
+        assert isinstance(answer, dict)
+        assert answer["wide"] == "x" * 70_000
+        current = answer["payload"]
+        for _ in range(depth):
+            if kind == "list":
+                assert isinstance(current, list)
+                current = current[0]
+            else:
+                assert isinstance(current, dict)
+                current = current["next"]
+        assert isinstance(current, dict)
+        return current
+
+    taken, first = answers.answer("child")
+    assert taken
+    first_leaf = copied_leaf(first)
+    assert first_leaf == {"marker": "original"}
+    first_leaf["marker"] = "returned snapshot changed"
+    taken, second = answers.answer("child")
+    assert taken
+    assert copied_leaf(second) == {"marker": "original"}
+    assert first is not second
+
+
+async def test_snapshot_failure_preserves_previous_answer_and_does_not_conclude(
+    ctx: Context, tmp_path: Path
+) -> None:
+    answers = StructuredAnswers()
+    answers.expect("child", shape())
+    answers.take("child", {"accepted": 1})
+    cycle: list[JsonValue] = []
+    cycle.append(cycle)
+    args = JsonArguments({})
+    args.root["payload"] = cycle
+    run = invocation(ctx, tmp_path)
+    with pytest.raises(ValueError, match="the answer contains a container cycle"):
+        await answers.tool().execute(args, run)
+    assert answers.answer("child") == (True, {"accepted": 1})
+    assert not run.concludes_turn
+
+
+async def test_answer_snapshot_reuses_internal_dag_aliases_without_sharing_input_containers(
+    ctx: Context, tmp_path: Path
+) -> None:
+    original: dict[str, JsonValue] = {"value": "original"}
+    payload: JsonValue = original
+    for _ in range(1000):
+        payload = [payload, payload]
+    args = JsonArguments({})
+    args.root["payload"] = payload
+    answers = StructuredAnswers()
+    answers.expect("child", shape())
+    run = invocation(ctx, tmp_path)
+    await answers.tool().execute(args, run)
+    assert run.concludes_turn
+    original["value"] = "input changed"
+    for _ in range(2):
+        taken, snapshot = answers.answer("child")
+        assert taken
+        assert isinstance(snapshot, dict)
+        current = snapshot["payload"]
+        for _ in range(1000):
+            assert isinstance(current, list)
+            assert current[0] is current[1]
+            current = current[0]
+        assert isinstance(current, dict)
+        assert current == {"value": "original"}
+        assert current is not original
+        current["value"] = "returned snapshot changed"
+
+
 @pytest.mark.parametrize("value", [{}, {"count": 0}, {"count": "2"}, {"count": 2, "extra": True}])
 async def test_wrong_shape_is_correctable_and_does_not_end_turn(
     value: dict[str, JsonValue], ctx: Context, tmp_path: Path

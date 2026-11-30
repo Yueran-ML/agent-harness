@@ -17,15 +17,26 @@ work cannot be merged, nothing changes. :func:`removed` takes a worktree away wi
 and its work with them.
 """
 
+from __future__ import annotations
+
+import fnmatch
+import json
 import os
 import re
 import shutil
+import stat
 import subprocess
+import sys
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
+from typing import cast
 
 from columbina import process
+from columbina.fs import bound
+from columbina.project import root_of
 
 __all__ = [
     "BRANCHES",
@@ -33,11 +44,19 @@ __all__ = [
     "PLACE",
     "Worktree",
     "WorktreeError",
+    "changed",
+    "committed",
+    "common_top",
+    "copy_size",
+    "head",
     "listed",
     "made",
     "merged",
     "named",
+    "registered",
+    "registered_root",
     "removed",
+    "unlinked",
 ]
 
 PLACE = Path(".columbina") / "worktrees"
@@ -60,7 +79,11 @@ _ELSEWHERE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")
 
 
 class WorktreeError(Exception):
-    """What was asked of a worktree cannot be done. The message says why, for a person."""
+    """What was asked of a worktree cannot be done; retained names any unfinished checkout."""
+
+    def __init__(self, message: str, *, retained: Worktree | None = None) -> None:
+        super().__init__(message)
+        self.retained = retained
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,12 +96,34 @@ class Worktree:
         branch: The branch that it is on.
         copied: What it was given of what git passes over, from the top of the project, when it
             was made. Empty for a worktree that was listed.
+        copied_bytes: Bytes actually copied during successful creation; zero when only listed.
     """
 
     name: str
     path: Path
     branch: str
     copied: tuple[str, ...] = ()
+    copied_bytes: int = 0
+
+
+def _unsafe_config(text: str) -> str | None:
+    """Name an effective Git setting that could launch another host program."""
+    for record in text.split("\0"):
+        key, _, value = record.partition("\n")
+        key = key.casefold()
+        if not value.strip():
+            continue
+        external = (
+            key in {"diff.external", "gpg.program"}
+            or (key.startswith("filter.") and key.endswith((".clean", ".smudge", ".process")))
+            or (key.startswith("merge.") and key.endswith(".driver"))
+            or (key.startswith("diff.") and key.endswith((".command", ".textconv")))
+            or (key.startswith("gpg.") and key.endswith(".program"))
+            or (key == "core.fsmonitor" and value.casefold() not in {"true", "false", "0", "1"})
+        )
+        if external:
+            return key
+    return None
 
 
 def _tried(git: str, where: Path, *arguments: str) -> tuple[bool, str, str]:
@@ -90,21 +135,56 @@ def _tried(git: str, where: Path, *arguments: str) -> tuple[bool, str, str]:
     env = {
         name: value
         for name, value in process.cleaned(os.environ).items()
-        if name.upper() not in _ELSEWHERE
+        if name.upper()
+        not in (*_ELSEWHERE, "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT")
+        and not name.upper().startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
     }
     try:
-        done = subprocess.run(
-            [git, *arguments],
-            cwd=where,
-            env={**env, "GIT_TERMINAL_PROMPT": "0"},
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-            stdin=subprocess.DEVNULL,
-            timeout=_SECONDS,
-        )
+        with tempfile.TemporaryDirectory(prefix="columbina-empty-hooks-") as hooks:
+            # This directory is created by us, never taken from the repository.
+            command = [
+                git,
+                "--no-pager",
+                "-c",
+                f"core.hooksPath={hooks}",
+                "-c",
+                "commit.gpgSign=false",
+                "-c",
+                "tag.gpgSign=false",
+                "-c",
+                "merge.verifySignatures=false",
+                "-c",
+                "core.fsmonitor=false",
+            ]
+
+            def invoke(parts: Sequence[str]) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    [*command, *parts],
+                    cwd=where,
+                    env={**env, "GIT_TERMINAL_PROMPT": "0", "GIT_MERGE_AUTOEDIT": "no"},
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    check=False,
+                    stdin=subprocess.DEVNULL,
+                    timeout=_SECONDS,
+                )
+
+            # Inspect the unmodified setting of fsmonitor too; the actual command above
+            # disables it even while the inspection is taking place.
+            settings = invoke(("config", "--null", "--list", "--includes"))
+            if settings.returncode != 0:
+                raise WorktreeError(
+                    "Git configuration cannot be inspected. Check its config files."
+                )
+            unsafe = _unsafe_config(settings.stdout)
+            if unsafe is not None:
+                raise WorktreeError(
+                    f"Automatic Git operations refuse {unsafe}, which can run a host program. "
+                    "Disable that setting for this repository before trying again."
+                )
+            done = invoke(arguments)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise WorktreeError(f"git could not be run: {error}") from None
     said = (done.stderr or done.stdout).strip().splitlines()
@@ -145,6 +225,177 @@ def _top(git: str, cwd: Path) -> Path:
     return common.parent
 
 
+def common_top(cwd: Path) -> Path:
+    """Return the common checkout root, or the project root when there is no Git repository.
+
+    This is metadata, never a choice of merge target. A linked checkout's own
+    root and HEAD still come from that checkout.
+    """
+    top = root_of(cwd.resolve())
+    marker = top / ".git"
+    if not os.path.lexists(marker):
+        return top
+    if not _plain(marker):
+        raise WorktreeError(f"{marker} is reached through a link")
+    if marker.is_dir():
+        return top
+    pointer, _ = _line(marker)
+    if not pointer.startswith("gitdir: "):
+        raise WorktreeError(f"{marker} is not a Git worktree pointer")
+    member = _absolute(top / pointer.removeprefix("gitdir: "))
+    if not _plain(member):
+        raise WorktreeError(f"{member} is reached through a link")
+    common, _ = _line(member / "commondir")
+    shared = _absolute(member / common)
+    if shared.name != ".git" or not _plain(shared) or not shared.is_dir():
+        raise WorktreeError(f"{member} does not name a common repository working root")
+    back, _ = _line(member / "gitdir")
+    if member.parent != shared / "worktrees" or _absolute(member / back) != marker:
+        raise WorktreeError(f"{top} does not have a matching common-repository registration")
+    return shared.parent
+
+
+def _checkout(git: str, cwd: Path) -> Path:
+    top = Path(_git(git, cwd, "rev-parse", "--show-toplevel")).resolve()
+    if common_top(top) != _top(git, top):
+        raise WorktreeError(f"{top} does not match its common repository")
+    return top
+
+
+def _absolute(path: Path) -> Path:
+    """Normalize dots without resolving a link before its lstat check."""
+    return Path(os.path.abspath(path))  # noqa: PTH100 - resolve would follow unchecked links.
+
+
+def _link(status: os.stat_result) -> bool:
+    if sys.platform == "win32":  # pragma: windows only
+        return bool(status.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    return stat.S_ISLNK(status.st_mode)  # pragma: posix only
+
+
+def _plain(path: Path) -> bool:
+    """Whether every existing component is an ordinary file or directory, without links."""
+    for piece in (*reversed(path.parents), path):
+        try:
+            status = piece.lstat()
+        except FileNotFoundError:
+            continue
+        if _link(status):
+            return False
+    return True
+
+
+def _identity(path: Path) -> tuple[int, int, int, int, int]:
+    status = path.lstat()
+    if _link(status):
+        raise WorktreeError(f"{path} is a link, not Git registration data")
+    return status.st_dev, status.st_ino, status.st_mtime_ns, status.st_ctime_ns, status.st_size
+
+
+def _line(path: Path) -> tuple[str, tuple[int, int, int, int, int]]:
+    identity = _identity(path)
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise WorktreeError(f"{path} is not a regular Git registration file")
+    file, _ = bound.open_for_reading(path)
+    with file:
+        raw = file.read(8193)
+    if len(raw) > 8192 or _identity(path) != identity:
+        raise WorktreeError(f"{path} changed or is too large for Git registration")
+    lines = raw.decode("utf-8").splitlines()
+    if len(lines) != 1:
+        raise WorktreeError(f"{path} is not one line of Git registration")
+    return lines[0], identity
+
+
+@lru_cache(maxsize=128)
+def _registered(
+    root: Path,
+    common_id: tuple[int, int, int, int, int],
+    pointer_id: tuple[int, int, int, int, int],
+    pointer: str,
+    member_id: tuple[int, int, int, int, int],
+    back_id: tuple[int, int, int, int, int],
+    back: str,
+) -> bool:
+    """Cache a registration only with the current identities and contents of both pointers."""
+    top = root.parent.parent.parent
+    written = pointer.removeprefix("gitdir: ")
+    member = _absolute(root / written)
+    return (
+        pointer.startswith("gitdir: ")
+        and member.parent == top / ".git" / "worktrees"
+        and _absolute(member / back) == root / ".git"
+    )
+
+
+def registered_root(cwd: Path) -> Path | None:
+    """Find the nearest registered task worktree ancestor, validating Git's pointers anew."""
+    cwd = _absolute(cwd)
+    try:
+        if not _plain(cwd):
+            return None
+        for root in (cwd, *cwd.parents):
+            if root.parent.name != "worktrees" or root.parent.parent.name != ".columbina":
+                continue
+            common = root.parent.parent.parent / ".git"
+            if not _plain(common) or not common.is_dir():
+                return None
+            pointer, pointer_id = _line(root / ".git")
+            if not pointer.startswith("gitdir: "):
+                return None
+            member = _absolute(root / pointer.removeprefix("gitdir: "))
+            if member.parent != common / "worktrees" or not _plain(member) or not member.is_dir():
+                return None
+            back, back_id = _line(member / "gitdir")
+            if _registered(
+                root, _identity(common), pointer_id, pointer, _identity(member), back_id, back
+            ):
+                return root
+            return None
+    except (OSError, UnicodeDecodeError, WorktreeError):
+        return None
+    return None
+
+
+def registered(root: Path) -> bool:
+    """Whether this directory is in a task worktree registered by the common repository."""
+    return registered_root(root) is not None
+
+
+def unlinked(path: Path) -> list[str]:
+    """Remove links within a worktree without entering them; refuse unknown Windows tags."""
+    path = _absolute(path)
+    if not _plain(path.parent):
+        raise WorktreeError(f"{path} has a link on the way to it")
+    removed: list[str] = []
+
+    def visit(here: Path) -> None:
+        status = here.lstat()
+        if _link(status):
+            if sys.platform == "win32":  # pragma: windows only
+                if status.st_reparse_tag not in (
+                    stat.IO_REPARSE_TAG_MOUNT_POINT,
+                    stat.IO_REPARSE_TAG_SYMLINK,
+                ):
+                    raise WorktreeError(f"{here} has an unknown reparse tag; it was not traversed")
+                if status.st_file_attributes & stat.FILE_ATTRIBUTE_DIRECTORY:
+                    here.rmdir()
+                else:
+                    here.unlink()
+            else:  # pragma: posix only
+                here.unlink()
+            removed.append(here.relative_to(path).as_posix())
+        elif stat.S_ISDIR(status.st_mode):
+            for child in sorted(here.iterdir()):
+                visit(child)
+
+    try:
+        visit(path)
+    except OSError as error:
+        raise WorktreeError(f"Links in {path} could not be removed: {error}") from None
+    return removed
+
+
 def named(name: str) -> str:
     """Return the name of a worktree for what the user calls a task.
 
@@ -162,6 +413,8 @@ def _passed_over(git: str, common: Path) -> None:
     exclude = common / "info" / "exclude"
     line = f"/{PLACE.as_posix()}/"
     try:
+        if not _plain(exclude):
+            raise WorktreeError(f"{exclude} is reached through a link and cannot be updated")
         there = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
         if line in there.splitlines():
             return
@@ -172,10 +425,36 @@ def _passed_over(git: str, common: Path) -> None:
         raise WorktreeError(f"git cannot be told to pass the worktrees over: {error}") from None
 
 
+def _matches(directory: Path, parts: tuple[str, ...]) -> list[Path]:
+    """Expand a relative glob without entering a link or protected Git/program data."""
+    if not parts:
+        return [directory]
+    if not _plain(directory):
+        raise WorktreeError(f"{directory} is a link and cannot be traversed for copies")
+    if not directory.is_dir():
+        return []
+    part, rest = parts[0], parts[1:]
+    found = _matches(directory, rest) if part == "**" else []
+    for child in sorted(directory.iterdir()):
+        if child.name in (".git", ".columbina"):
+            continue
+        status = child.lstat()
+        if part == "**":
+            if stat.S_ISDIR(status.st_mode) and not _link(status):
+                found.extend(_matches(child, parts))
+        elif fnmatch.fnmatchcase(child.name, part):
+            if rest and _link(status):
+                raise WorktreeError(f"{child} is a link and cannot be traversed for copies")
+            found.extend(_matches(child, rest))
+    return found
+
+
 def _included(git: str, top: Path) -> list[str]:
-    """Return what ``.worktreeinclude`` finds and git passes over, from the top of the project."""
+    """Return the ignored paths requested by the actual parent checkout."""
     listed = top / INCLUDE
     try:
+        if not _plain(listed):
+            raise WorktreeError(f"{INCLUDE} is a link and cannot be read")
         lines = listed.read_text(encoding="utf-8").splitlines() if listed.is_file() else []
     except (OSError, UnicodeDecodeError) as error:
         raise WorktreeError(f"{INCLUDE} cannot be read: {error}") from None
@@ -184,66 +463,226 @@ def _included(git: str, top: Path) -> list[str]:
         pattern = line.strip()
         if not pattern or pattern.startswith("#"):
             continue
-        try:
-            matches = sorted(top.glob(pattern))
-        except (ValueError, NotImplementedError) as error:
-            raise WorktreeError(f"{pattern!r} in {INCLUDE} is no pattern: {error}") from None
-        for match in matches:
+        parts = tuple(pattern.replace(chr(92), "/").split("/"))
+        if Path(pattern).is_absolute() or any(
+            part in ("", ".", "..") or ("**" in part and part != "**") for part in parts
+        ):
+            raise WorktreeError(f"{pattern!r} in {INCLUDE} is no pattern")
+        for match in _matches(top, parts):
             relative = match.relative_to(top).as_posix()
-            first = relative.split("/", 1)[0]
-            if first in (".git", PLACE.parts[0]) or relative in found:
-                continue
-            found.append(relative)
+            if relative != "." and relative not in found:
+                found.append(relative)
     if not found:
         return []
-    # git says nothing, and fails, where it passes none of them over.
     _, ignored, _ = _tried(git, top, "check-ignore", "--", *found)
     passed = set(ignored.splitlines())
     return [one for one in found if one in passed]
 
 
-def _copied(top: Path, into: Path, paths: Sequence[str]) -> None:
+def _copy_plan(top: Path, paths: Sequence[str]) -> dict[str, int | None]:
+    planned: dict[str, int | None] = {}
+
+    def include(path: Path) -> None:
+        relative = path.relative_to(top).as_posix()
+        if relative in planned:
+            return
+        status = path.lstat()
+        if _link(status):
+            raise WorktreeError(f"{relative} is a link and is not copied into a worktree")
+        if stat.S_ISDIR(status.st_mode):
+            planned[relative] = None
+            for child in sorted(path.iterdir()):
+                include(child)
+        elif stat.S_ISREG(status.st_mode):
+            planned[relative] = status.st_size
+        else:
+            raise WorktreeError(f"{relative} is not a regular file or directory")
+
     for relative in paths:
+        source = top / relative
+        if not _plain(source):
+            raise WorktreeError(f"{relative} has a link on the way and cannot be copied")
+        include(source)
+    return planned
+
+
+def copy_size(git: str, cwd: Path) -> int:
+    """Estimate bytes of ignored files to copy from this checkout, without following links."""
+    top = _checkout(git, cwd)
+    return sum(size or 0 for size in _copy_plan(top, _included(git, top)).values())
+
+
+def _copy_file(source: Path, target: Path, remaining: int | None, minimum: int) -> int:
+    copied = 0
+    file, _ = bound.open_for_reading(source)
+    with file, target.open("wb") as output:
+        while True:
+            chunk = file.read(
+                1024 * 1024 if remaining is None else min(1024 * 1024, remaining - copied + 1)
+            )
+            if not chunk:
+                break
+            if remaining is not None and copied + len(chunk) > remaining:
+                raise WorktreeError(f"Copying {source} exceeds the remaining {remaining} bytes")
+            if shutil.disk_usage(target.parent).free - len(chunk) < minimum:
+                raise WorktreeError(f"Copying {source} would leave fewer than {minimum} free bytes")
+            output.write(chunk)
+            copied += len(chunk)
+    shutil.copystat(source, target, follow_symlinks=False)
+    return copied
+
+
+def _parent_file(path: Path) -> Path:
+    if registered_root(path) != path:
+        raise WorktreeError(f"{path} no longer has its Git registration")
+    pointer, _ = _line(path / ".git")
+    member = _absolute(path / pointer.removeprefix("gitdir: "))
+    return member / "columbina-parent.json"
+
+
+def _record_parent(path: Path, parent: Path, branch: str, commit: str) -> None:
+    record = {
+        "parent_top": str(parent),
+        "branch": branch,
+        "head": commit,
+    }
+    _parent_file(path).write_text(json.dumps(record), encoding="utf-8")
+
+
+def _parent(path: Path) -> tuple[Path, str, str] | None:
+    file = _parent_file(path)
+    if not os.path.lexists(file):
+        return None
+    try:
+        text, _ = _line(file)
+        raw: object = json.loads(text)
+        if not isinstance(raw, dict):
+            raise ValueError("the record is not an object")
+        record = cast("dict[str, object]", raw)
+        top, branch, commit = record.get("parent_top"), record.get("branch"), record.get("head")
+        if not isinstance(top, str) or not Path(top).is_absolute():
+            raise ValueError("the parent checkout is not an absolute path")
+        if not isinstance(branch, str) or not isinstance(commit, str) or not commit:
+            raise ValueError("the parent's branch or commit is missing")
+        return Path(top), branch, commit
+    except (OSError, ValueError, WorktreeError) as error:
+        raise WorktreeError(f"The parent record of {path} cannot be read: {error}") from error
+
+
+def _copied(
+    top: Path, into: Path, paths: Sequence[str], *, limit: int | None = None, minimum: int = 0
+) -> int:
+    plan = _copy_plan(top, paths)
+    estimated = sum(size or 0 for size in plan.values())
+    if limit is not None and estimated > limit:
+        raise WorktreeError(
+            f"Copies of {', '.join(paths)} need {estimated} bytes; only {limit} remain"
+        )
+    copied = 0
+    for relative, size in plan.items():
         source, target = top / relative, into / relative
         try:
+            if not _plain(source) or not _plain(target):
+                raise WorktreeError(f"{relative} has become a link and was not copied")
             target.parent.mkdir(parents=True, exist_ok=True)
-            if source.is_dir():
-                shutil.copytree(source, target, dirs_exist_ok=True, symlinks=True)
+            if size is None:
+                target.mkdir(exist_ok=True)
             else:
-                shutil.copy2(source, target, follow_symlinks=False)
-        except OSError as error:
+                copied += _copy_file(
+                    source, target, None if limit is None else limit - copied, minimum
+                )
+        except (OSError, bound.MovedError, bound.NotAFileError) as error:
             raise WorktreeError(
                 f"{relative} could not be copied into the worktree: {error}"
             ) from None
+    return copied
 
 
-def made(git: str, cwd: Path, task: str) -> Worktree:
+def made(
+    git: str,
+    cwd: Path,
+    task: str,
+    *,
+    base: str = "HEAD",
+    max_copied_bytes: int | None = None,
+    min_free_bytes: int = 0,
+) -> Worktree:
     """Make a worktree for a task in the project of a directory.
 
     Args:
         git: The program git.
         cwd: A directory of the project.
         task: What the user calls the task. The worktree is named for it.
+        base: The commit of the actual parent checkout to start at.
+        max_copied_bytes: The remaining run allowance for ignored-file copies.
+        min_free_bytes: The bytes that copying must leave free on the destination disk.
 
     Raises:
-        WorktreeError: It cannot be made. Nothing is left of it then.
+        WorktreeError: It cannot be made. If cleanup fails too, retained names what remains.
     """
     name = named(task)
     common = _common(git, cwd)
     top = _top(git, cwd)
+    parent = _checkout(git, cwd)
+    if not _plain(parent / ".git"):
+        raise WorktreeError(f"The parent checkout {parent} has linked Git metadata")
     path = top / PLACE / name
-    if path.exists():
+    if os.path.lexists(path):
         raise WorktreeError(f"there is a worktree {name} already")
+    if not _plain(path):
+        raise WorktreeError(f"{path} has a link on the way and cannot hold a worktree")
     branch = BRANCHES + name
+    copying = _included(git, parent)
+    estimate = sum(size or 0 for size in _copy_plan(parent, copying).values())
+    if max_copied_bytes is not None and estimate > max_copied_bytes:
+        raise WorktreeError(
+            f"Copies of {', '.join(copying)} need {estimate} bytes; only {max_copied_bytes} remain"
+        )
+    free = shutil.disk_usage(top).free
+    if free - estimate < min_free_bytes:
+        raise WorktreeError(
+            f"{path} has {free} free bytes; copies need {estimate} and must leave {min_free_bytes}"
+        )
+    parent_branch = _git(git, parent, "branch", "--show-current")
+    parent_head = head(git, parent)
+    commit = _git(git, parent, "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}")
     _passed_over(git, common)
-    copying = _included(git, top)
-    _git(git, top, "worktree", "add", "--quiet", "-b", branch, str(path), "HEAD")
     try:
-        _copied(top, path, copying)
-    except WorktreeError:
-        removed(git, cwd, name, force=True)
+        _git(
+            git,
+            parent,
+            "worktree",
+            "add",
+            "--quiet",
+            "--no-checkout",
+            "-b",
+            branch,
+            str(path),
+            commit,
+        )
+        _registered.cache_clear()
+        # Branch-conditional includes can change configuration in this new checkout.
+        # Inspect that context before checkout can invoke any configured smudge filter.
+        _git(git, path, "checkout", "--quiet", "--force", branch)
+        _record_parent(path, parent, parent_branch, parent_head)
+        if shutil.disk_usage(path).free - estimate < min_free_bytes:
+            raise WorktreeError(f"Checkout at {path} leaves too little space for its copies")
+        copied = _copied(parent, path, copying, limit=max_copied_bytes, minimum=min_free_bytes)
+    except (OSError, WorktreeError) as error:
+        if os.path.lexists(path):
+            try:
+                removed(git, cwd, name, force=True)
+            except (OSError, WorktreeError) as cleanup:
+                if not os.path.lexists(path):
+                    raise WorktreeError(
+                        f"{error}; checkout removed but cleanup failed: {cleanup}"
+                    ) from error
+                raise WorktreeError(
+                    f"{error}; cleanup also failed: {cleanup}. The worktree is still at {path}",
+                    retained=Worktree(name, path, branch, tuple(copying), estimate),
+                ) from error
         raise
-    return Worktree(name, path, branch, tuple(copying))
+    return Worktree(name, path, branch, tuple(copying), copied)
 
 
 def listed(git: str, cwd: Path) -> list[Worktree]:
@@ -275,19 +714,61 @@ def _one(git: str, cwd: Path, name: str) -> tuple[Path, Worktree]:
     raise WorktreeError(f"there is no worktree {name}")
 
 
-def merged(git: str, cwd: Path, name: str) -> Worktree:
+def merged(git: str, cwd: Path, name: str, *, target: Path | None = None) -> Worktree:
     """Take the work of a worktree into the branch of the project, and take the worktree away.
+
+    The recorded actual parent is the target, even if cwd names the common checkout.
+    Older worktrees without parent metadata require an explicit target. Workflow callers
+    hold their common-repository lock throughout this operation.
 
     Raises:
         WorktreeError: It cannot be merged, and nothing was changed; or it was merged, and the
             worktree could not be taken away.
     """
-    top, worktree = _one(git, cwd, name)
-    if _git(git, worktree.path, "status", "--porcelain"):
-        _git(git, worktree.path, "add", "--all")
-        _git(git, worktree.path, "commit", "--quiet", "-m", f"The work of the task {name}")
-    if not _git(git, top, "branch", "--show-current"):
+    common_top, worktree = _one(git, cwd, name)
+    recorded = _parent(worktree.path)
+    if recorded is None and target is None:
+        raise WorktreeError(
+            f"The parent record of {name} is missing. Select the actual checkout explicitly "
+            "with --target <checkout> (target= in Python); no common-root target was guessed."
+        )
+    wanted = recorded[0] if recorded is not None else target
+    assert wanted is not None
+    if not _plain(wanted / ".git"):
+        raise WorktreeError(f"The parent checkout {wanted} has linked Git metadata")
+    top = _checkout(git, wanted)
+    if target is not None and _checkout(git, target) != top:
+        raise WorktreeError(f"The recorded parent checkout is {top}, not {target}.")
+    if _top(git, top) != common_top or top != wanted.resolve():
+        raise WorktreeError(f"{wanted} is not the recorded checkout of this common repository")
+    if top == worktree.path:
+        raise WorktreeError("The merge target is the worktree itself. Name the parent checkout.")
+    branch = _git(git, top, "branch", "--show-current")
+    before = head(git, top)
+    if not branch:
         raise WorktreeError("the project is on no branch, so the work has nowhere to go")
+    follows = (
+        recorded is None
+        or _tried(git, top, "merge-base", "--is-ancestor", "--", recorded[2], before)[0]
+    )
+    if recorded is not None and (branch != recorded[1] or not follows):
+        raise WorktreeError(
+            f"The branch or HEAD lineage of recorded parent {top} has changed; "
+            "the work was not merged."
+        )
+    if _git(git, top, "status", "--porcelain"):
+        raise WorktreeError(
+            f"the work of {name} was not merged: {top} has uncommitted changes. "
+            f"The worktree is still at {worktree.path}"
+        )
+    committed(git, worktree.path, f"The work of the task {name}")
+    if _git(git, top, "branch", "--show-current") != branch or head(git, top) != before:
+        raise WorktreeError(
+            f"The branch or HEAD of parent {top} changed during preparation; "
+            "the work was not merged."
+        )
+    if _git(git, top, "status", "--porcelain"):
+        raise WorktreeError(f"The parent checkout {top} changed during preparation; not merged.")
     done, _, said = _tried(git, top, "merge", "--no-edit", worktree.branch)
     if not done:
         if _tried(git, top, "rev-parse", "-q", "--verify", "MERGE_HEAD")[0]:
@@ -313,6 +794,37 @@ def removed(git: str, cwd: Path, name: str, *, force: bool = False) -> Worktree:
         WorktreeError: It cannot be taken away.
     """
     top, worktree = _one(git, cwd, name)
-    _git(git, top, "worktree", "remove", *(["--force"] if force else []), str(worktree.path))
+    if not registered(worktree.path):
+        raise WorktreeError(f"{worktree.path} no longer has its Git registration")
+    if not force and _git(git, worktree.path, "status", "--porcelain"):
+        raise WorktreeError("git failed: the worktree has uncommitted changes")
+    links = unlinked(worktree.path)
+    _git(
+        git, top, "worktree", "remove", *(["--force"] if force or links else []), str(worktree.path)
+    )
+    _registered.cache_clear()
     _git(git, top, "branch", "-D", worktree.branch)
     return worktree
+
+
+def committed(git: str, path: Path, message: str) -> str | None:
+    """Commit everything changed here using the user's identity, or return None when clean."""
+    if not _git(git, path, "status", "--porcelain"):
+        return None
+    _git(git, path, "add", "--all")
+    _git(git, path, "commit", "--no-verify", "--quiet", "-m", message)
+    return _git(git, path, "rev-parse", "HEAD")
+
+
+def head(git: str, path: Path) -> str:
+    """Return the current commit of this checkout."""
+    return _git(git, path, "rev-parse", "HEAD")
+
+
+def changed(git: str, path: Path, base: str) -> bool:
+    """Whether this checkout has uncommitted changes or a different HEAD from its base."""
+    if _git(git, path, "status", "--porcelain"):
+        return True
+    return _git(git, path, "rev-parse", "HEAD") != _git(
+        git, path, "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}"
+    )

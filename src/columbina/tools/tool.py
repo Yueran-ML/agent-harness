@@ -172,6 +172,13 @@ class Tool(Generic[ArgsT, ValueT]):
             it is. The parameters of such a tool are :class:`JsonArguments`,
             and its arguments are only checked for being an object. The
             schema is copied when the tool is made.
+        hidden: Whether only agents that explicitly name this tool can see it.
+        asks_first: Why to ask where no rule, session grant or consent allows it.
+        prepare_target: An asynchronous read/validation step before hooks and guards.
+            Keep prepared data on this call's arguments, such as a PrivateAttr;
+            do not keep an indefinite global cache keyed by call id. The owner of
+            a prepared snapshot releases its resources on rejection. The pending
+            call retains its invocation for result observers.
 
     Raises:
         ValueError: The name is not one that every provider accepts, the
@@ -193,6 +200,9 @@ class Tool(Generic[ArgsT, ValueT]):
     target: Callable[[ArgsT, ToolRun], str] | None = None
     paged: bool = False
     input_schema: Mapping[str, JsonValue] | None = None
+    hidden: bool = False
+    asks_first: str | None = None
+    prepare_target: Callable[[ArgsT, ToolRun], Awaitable[str]] | None = None
 
     def __post_init__(self) -> None:
         if self.effect not in get_args(Effect):

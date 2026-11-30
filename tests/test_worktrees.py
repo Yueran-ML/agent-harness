@@ -1,13 +1,20 @@
 """A working directory of its own for a task: a worktree of git, beside the project."""
 
-import shutil
+import json
+import os
+import stat
+import subprocess
+import sys
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 from columbina import worktrees
 from columbina.worktrees import PLACE, WorktreeError, listed, made, merged, named, removed
 from support.git_repos import GIT, apart, git, needs_git
+from support.links import link_directory, link_file, unlink_directory
 
 pytestmark = needs_git
 
@@ -155,7 +162,7 @@ def test_a_worktree_whose_files_cannot_be_copied_is_taken_away(
     def refused(*args: object, **more: object) -> None:
         raise OSError("the disk is full")
 
-    monkeypatch.setattr(shutil, "copy2", refused)
+    monkeypatch.setattr(worktrees, "_copy_file", refused)
 
     with pytest.raises(WorktreeError, match=r".env could not be copied into the worktree"):
         made(git_of(), project, "task")
@@ -201,10 +208,11 @@ def test_the_work_of_a_task_is_merged_into_the_project(project: Path) -> None:
 
 
 def test_work_that_conflicts_is_not_merged(project: Path) -> None:
-    worktree = made(git_of(), project, "task")
-    (worktree.path / "README.md").write_text("There.\n", encoding="utf-8")
+    base = git(project, "rev-parse", "HEAD")
     (project / "README.md").write_text("Here.\n", encoding="utf-8")
     git(project, "commit", "--quiet", "-am", "here")
+    worktree = made(git_of(), project, "task", base=base)
+    (worktree.path / "README.md").write_text("There.\n", encoding="utf-8")
 
     with pytest.raises(WorktreeError, match="it conflicts with the project"):
         merged(git_of(), project, "task")
@@ -257,3 +265,622 @@ def test_where_git_would_be_sent_elsewhere_it_is_not(
 
     assert made(git_of(), project, "task").path.exists()
     assert worktrees.listed(git_of(), project) != []
+
+
+def test_explicit_base_and_copies_belong_to_the_actual_linked_parent(
+    project: Path, tmp_path: Path
+) -> None:
+    initial = git(project, "rev-parse", "HEAD")
+    parent = tmp_path / "linked"
+    git(project, "worktree", "add", "--quiet", "-b", "linked-parent", str(parent))
+    (parent / "README.md").write_text("linked\n", encoding="utf-8")
+    (parent / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
+    git(parent, "add", "--all")
+    git(parent, "commit", "--quiet", "-m", "linked")
+    (parent / ".env").write_text("from linked\n", encoding="utf-8")
+    tree = made(git_of(), parent, "child", base=initial)
+    assert worktrees.common_top(parent) == project
+    assert tree.path == project / PLACE / "child"
+    assert git(tree.path, "rev-parse", "HEAD") == initial
+    assert (tree.path / ".env").read_text(encoding="utf-8") == "from linked\n"
+    assert tree.copied_bytes == len(b"from linked\n")
+    (tree.path / "result").write_text("result\n", encoding="utf-8")
+    merged(git_of(), project, "child")
+    assert (parent / "result").read_text(encoding="utf-8") == "result\n"
+    assert not (project / "result").exists()
+    assert (parent / "README.md").read_text(encoding="utf-8") == "linked\n"
+    assert git(project, "rev-parse", "HEAD") == initial
+
+
+def metadata(tree: worktrees.Worktree) -> Path:
+    pointer = (tree.path / ".git").read_text(encoding="utf-8").strip().removeprefix("gitdir: ")
+    return (tree.path / pointer).resolve()
+
+
+@pytest.mark.parametrize("change", ["rollback", "branch"])
+def test_parent_branch_and_head_lineage_must_still_match_creation(
+    project: Path, change: str
+) -> None:
+    earlier = git(project, "rev-parse", "HEAD")
+    git(project, "commit", "--quiet", "--allow-empty", "-m", "parent base")
+    tree = made(git_of(), project, "task")
+    (tree.path / "result").write_text("result", encoding="utf-8")
+    if change == "rollback":
+        # This isolated test repository has no changed files in the empty commit.
+        branch = git(project, "symbolic-ref", "HEAD")
+        git(project, "update-ref", branch, earlier)
+    else:
+        git(project, "checkout", "--quiet", "-b", "another")
+    with pytest.raises(WorktreeError, match=r"branch or HEAD.*has changed"):
+        merged(git_of(), project, "task", target=project)
+    assert tree.path.is_dir()
+    assert not (project / "result").exists()
+
+
+def test_sibling_worktrees_merge_in_sequence_after_the_parent_advances(project: Path) -> None:
+    first = made(git_of(), project, "first")
+    second = made(git_of(), project, "second")
+    (first.path / "one").write_text("first", encoding="utf-8")
+    (second.path / "two").write_text("second", encoding="utf-8")
+    git(project, "commit", "--quiet", "--allow-empty", "-m", "parent progress")
+    merged(git_of(), project, "first")
+    merged(git_of(), project, "second")
+    assert (project / "one").read_text(encoding="utf-8") == "first"
+    assert (project / "two").read_text(encoding="utf-8") == "second"
+    assert not first.path.exists()
+    assert not second.path.exists()
+
+
+def test_parent_state_is_captured_before_the_child_checkout_can_take_time(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = worktrees._git
+
+    def command(program: str, cwd: Path, *args: str) -> str:
+        result = original(program, cwd, *args)
+        if cwd != project and args[:1] == ("checkout",):
+            git(project, "checkout", "--quiet", "-b", "user-switched")
+        return result
+
+    monkeypatch.setattr(worktrees, "_git", command)
+    tree = made(git_of(), project, "task")
+    (tree.path / "result").write_text("result", encoding="utf-8")
+    with pytest.raises(WorktreeError, match=r"branch or HEAD.*has changed"):
+        merged(git_of(), project, "task")
+    assert git(project, "branch", "--show-current") == "user-switched"
+    assert not (project / "result").exists()
+
+
+def test_missing_parent_metadata_requires_an_explicit_real_checkout(project: Path) -> None:
+    tree = made(git_of(), project, "task")
+    (metadata(tree) / "columbina-parent.json").unlink()
+    (tree.path / "result").write_text("result", encoding="utf-8")
+    with pytest.raises(WorktreeError, match="Select the actual checkout explicitly"):
+        merged(git_of(), project, "task")
+    assert tree.path.is_dir()
+    merged(git_of(), project, "task", target=project)
+    assert (project / "result").read_text(encoding="utf-8") == "result"
+
+
+@pytest.mark.parametrize("raw", ["[]", "{}", '{"parent_top":"relative"}', "bad", '"string"'])
+def test_malformed_parent_metadata_never_falls_back_to_common_root(project: Path, raw: str) -> None:
+    tree = made(git_of(), project, "task")
+    (metadata(tree) / "columbina-parent.json").write_text(raw, encoding="utf-8")
+    with pytest.raises(WorktreeError, match=r"parent record.*cannot be read"):
+        merged(git_of(), project, "task", target=project)
+    assert tree.path.is_dir()
+
+
+def test_parent_record_needs_both_branch_and_head(project: Path) -> None:
+    tree = made(git_of(), project, "task")
+    (metadata(tree) / "columbina-parent.json").write_text(
+        json.dumps({"parent_top": str(project), "branch": 3, "head": ""}), encoding="utf-8"
+    )
+    with pytest.raises(WorktreeError, match="branch or commit is missing"):
+        merged(git_of(), project, "task")
+
+
+def test_an_explicit_target_cannot_override_a_recorded_linked_parent(
+    project: Path, tmp_path: Path
+) -> None:
+    parent = tmp_path / "linked"
+    git(project, "worktree", "add", "--quiet", "-b", "parent", str(parent))
+    made(git_of(), parent, "task")
+    with pytest.raises(WorktreeError, match="recorded parent checkout"):
+        merged(git_of(), project, "task", target=project)
+
+
+def test_an_explicit_target_cannot_name_another_repository_or_the_tree_itself(
+    project: Path, tmp_path: Path
+) -> None:
+    tree = made(git_of(), project, "task")
+    (metadata(tree) / "columbina-parent.json").unlink()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    git(elsewhere, "init", "--quiet")
+    git(elsewhere, "commit", "--quiet", "--allow-empty", "-m", "other")
+    with pytest.raises(WorktreeError, match="this common repository"):
+        merged(git_of(), project, "task", target=elsewhere)
+    with pytest.raises(WorktreeError, match="worktree itself"):
+        merged(git_of(), project, "task", target=tree.path)
+
+
+@pytest.mark.parametrize("change", ["head", "dirty"])
+def test_merge_rechecks_parent_after_committing_child(
+    project: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    tree = made(git_of(), project, "task")
+    (tree.path / "result").write_text("result", encoding="utf-8")
+    original = worktrees.committed
+
+    def commit(program: str, path: Path, message: str) -> str | None:
+        answer = original(program, path, message)
+        if change == "head":
+            git(project, "commit", "--quiet", "--allow-empty", "-m", "moved")
+        else:
+            (project / "user-file").write_text("mine", encoding="utf-8")
+        return answer
+
+    monkeypatch.setattr(worktrees, "committed", commit)
+    with pytest.raises(WorktreeError, match="changed during preparation"):
+        merged(git_of(), project, "task")
+    assert not (project / "result").exists()
+    assert tree.path.exists()
+
+
+def test_committed_and_changed_distinguish_clean_base_dirty_files_and_new_head(
+    project: Path,
+) -> None:
+    base = git(project, "rev-parse", "HEAD")
+    tree = made(git_of(), project, "task", base=base)
+    assert not worktrees.changed(git_of(), tree.path, base)
+    assert worktrees.committed(git_of(), tree.path, "nothing") is None
+    (tree.path / "README.md").unlink()
+    (tree.path / "added").write_text("added", encoding="utf-8")
+    assert worktrees.changed(git_of(), tree.path, base)
+    commit = worktrees.committed(git_of(), tree.path, "all changes")
+    assert commit == worktrees.head(git_of(), tree.path)
+    assert commit != base
+    assert worktrees.changed(git_of(), tree.path, base)
+    assert git(tree.path, "status", "--porcelain") == ""
+    assert "README.md" not in git(tree.path, "ls-files")
+
+
+def test_hooks_and_signing_are_disabled_for_every_automatic_git_command(
+    project: Path, tmp_path: Path
+) -> None:
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    marker = tmp_path / "hook-ran"
+    for name in ("pre-commit", "post-commit", "post-checkout", "post-merge", "pre-merge-commit"):
+        script = hooks / name
+        script.write_text(
+            f'#!/bin/sh\necho ran >> "{marker.as_posix()}"\nexit 1\n', encoding="utf-8"
+        )
+        script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    git(project, "config", "core.hooksPath", str(hooks))
+    git(project, "config", "commit.gpgSign", "true")
+    git(project, "config", "merge.verifySignatures", "true")
+    tree = made(git_of(), project, "task")
+    (tree.path / "new").write_text("new", encoding="utf-8")
+    assert worktrees.committed(git_of(), tree.path, "automatic") is not None
+    merged(git_of(), project, "task")
+    unused = made(git_of(), project, "unused")
+    removed(git_of(), project, "unused")
+    assert not unused.path.exists()
+    assert not marker.exists()
+    assert (project / "new").is_file()
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "filter.mine.clean",
+        "filter.mine.smudge",
+        "filter.mine.process",
+        "merge.mine.driver",
+        "diff.mine.command",
+        "diff.mine.textconv",
+        "diff.external",
+        "core.fsmonitor",
+        "gpg.program",
+        "gpg.ssh.program",
+    ],
+)
+def test_configured_host_programs_are_refused_before_any_checkout(
+    project: Path, tmp_path: Path, setting: str
+) -> None:
+    marker = tmp_path / "external-ran"
+    git(project, "config", setting, f"echo executed > {marker.as_posix()}")
+    with pytest.raises(WorktreeError, match=f"refuse {setting}"):
+        made(git_of(), project, "task")
+    assert not (project / PLACE / "task").exists()
+    assert not marker.exists()
+
+
+def test_git_config_environment_cannot_override_program_owned_options(
+    project: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "filter.mine.clean")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "must-not-run")
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "'core.hooksPath=hostile'")
+    monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path / "other"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "other-index"))
+    monkeypatch.setenv("GIT_COMMON_DIR", str(tmp_path / "other-common"))
+    assert made(git_of(), project, "task").path.is_dir()
+    assert not (tmp_path / "other-index").exists()
+
+
+def test_git_config_environment_cannot_hide_repository_programs(
+    project: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    empty = tmp_path / "empty-config"
+    empty.write_text("", encoding="utf-8")
+    git(project, "config", "filter.unsafe.smudge", "must-not-run")
+    monkeypatch.setenv("GIT_CONFIG", str(empty))
+    with pytest.raises(WorktreeError, match=r"refuse filter.unsafe.smudge"):
+        made(git_of(), project, "task")
+
+
+def test_new_branch_conditional_filters_are_checked_before_checkout(
+    project: Path, tmp_path: Path
+) -> None:
+    (project / ".gitattributes").write_text("*.md filter=bomb\n", encoding="utf-8")
+    git(project, "add", ".gitattributes")
+    git(project, "commit", "--quiet", "-m", "attributes")
+    marker = tmp_path / "filter-ran"
+    settings = tmp_path / "branch-config"
+    settings.write_text(
+        f'[filter "bomb"]\n smudge = "echo ran > \\"{marker.as_posix()}\\""\n',
+        encoding="utf-8",
+    )
+    git(project, "config", "includeIf.onbranch:columbina/*.path", str(settings))
+    with pytest.raises(WorktreeError, match=r"refuse filter.bomb.smudge"):
+        made(git_of(), project, "task")
+    assert not marker.exists()
+    assert not (project / PLACE / "task").exists()
+
+
+def test_bad_or_unreadable_git_configuration_is_actionable(project: Path) -> None:
+    (project / ".git" / "config").write_text("[broken", encoding="utf-8")
+    with pytest.raises(WorktreeError, match="configuration cannot be inspected"):
+        made(git_of(), project, "task")
+
+
+def test_timed_out_git_is_reported_without_a_partial_result(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def expired(*args: object, **kwargs: object) -> None:
+        raise subprocess.TimeoutExpired("git", 60)
+
+    monkeypatch.setattr(worktrees.subprocess, "run", expired)
+    with pytest.raises(WorktreeError, match="git could not be run"):
+        made(git_of(), project, "task")
+
+
+def test_builtin_and_empty_git_settings_do_not_count_as_external_commands() -> None:
+    assert (
+        worktrees._unsafe_config("core.fsmonitor\nfalse\0user.name\nTest\0filter.x.clean\n\0")
+        is None
+    )
+    assert worktrees._unsafe_config("Core.FsMonitor\nTRUE\0") is None
+
+
+def test_registered_worktree_and_subdirectories_are_revalidated_on_every_access(
+    project: Path,
+) -> None:
+    tree = made(git_of(), project, "task")
+    (tree.path / "sub").mkdir()
+    assert worktrees.registered(tree.path)
+    assert worktrees.registered_root(tree.path / "sub") == tree.path
+    marker = tree.path / ".git"
+    original = marker.read_bytes()
+    marker.unlink()
+    marker.write_bytes(b"gitdir: nowhere\n")
+    assert not worktrees.registered(tree.path)
+    marker.write_bytes(original)
+    assert worktrees.registered(tree.path)
+    back = metadata(tree) / "gitdir"
+    back.write_text(str(project / ".git"), encoding="utf-8")
+    assert not worktrees.registered(tree.path)
+
+
+@pytest.mark.parametrize("pointer", [b"", b"gitdir: a\nsecond\n", b"bad\n", b"\xff", b"x" * 8193])
+def test_invalid_git_registration_is_not_a_sandbox_exception(project: Path, pointer: bytes) -> None:
+    tree = made(git_of(), project, "task")
+    (tree.path / ".git").write_bytes(pointer)
+    assert not worktrees.registered(tree.path)
+
+
+def test_unregistered_shape_and_directory_pointer_are_refused(project: Path) -> None:
+    fake = project / PLACE / "fake"
+    fake.mkdir(parents=True)
+    assert not worktrees.registered(fake)
+    (fake / ".git").mkdir()
+    assert not worktrees.registered(fake)
+    assert not worktrees.registered(project)
+
+
+def test_registration_needs_a_direct_admin_child_and_exact_back_pointer(project: Path) -> None:
+    tree = made(git_of(), project, "task")
+    admin = metadata(tree)
+    extra = admin / "nested"
+    extra.mkdir()
+    (extra / "gitdir").write_text(str(tree.path / ".git"), encoding="utf-8")
+    (tree.path / ".git").write_text(f"gitdir: {extra}\n", encoding="utf-8")
+    assert not worktrees.registered(tree.path)
+
+
+def test_relative_registration_and_back_pointer_are_valid(project: Path) -> None:
+    tree = made(git_of(), project, "task")
+    admin = metadata(tree)
+    (tree.path / ".git").write_text(
+        f"gitdir: {os.path.relpath(admin, tree.path)}\n", encoding="utf-8"
+    )
+    (admin / "gitdir").write_text(os.path.relpath(tree.path / ".git", admin), encoding="utf-8")
+    assert worktrees.registered(tree.path)
+
+
+def test_link_on_the_way_to_a_worktree_or_its_admin_directory_is_refused(
+    project: Path, tmp_path: Path
+) -> None:
+    tree = made(git_of(), project, "task")
+    link = tmp_path / "project-link"
+    link_directory(link, project)
+    assert not worktrees.registered(link / PLACE / "task")
+    admin = metadata(tree)
+    original = admin.with_name(admin.name + "-original")
+    admin.rename(original)
+    link_directory(admin, original)
+    try:
+        assert not worktrees.registered(tree.path)
+    finally:
+        unlink_directory(admin)
+        original.rename(admin)
+
+
+def test_a_linked_git_pointer_file_cannot_grant_registration(project: Path, tmp_path: Path) -> None:
+    tree = made(git_of(), project, "task")
+    marker = tree.path / ".git"
+    saved = tmp_path / "pointer"
+    marker.rename(saved)
+    link_file(marker, saved)
+    assert not worktrees.registered(tree.path)
+
+
+def test_common_root_metadata_has_a_no_git_fallback_and_refuses_malformed_pointers(
+    project: Path, tmp_path: Path
+) -> None:
+    alone = tmp_path / "alone"
+    alone.mkdir()
+    assert worktrees.common_top(alone) == alone
+    assert worktrees.common_top(project / "node_modules") == project
+    tree = made(git_of(), project, "task")
+    admin = metadata(tree)
+    (admin / "commondir").write_text(str(tmp_path), encoding="utf-8")
+    with pytest.raises(WorktreeError, match="common repository working root"):
+        worktrees.common_top(tree.path)
+    (tree.path / ".git").write_text("not a pointer", encoding="utf-8")
+    with pytest.raises(WorktreeError, match="not a Git worktree pointer"):
+        worktrees.common_top(tree.path)
+
+
+def test_unlinked_removes_directory_links_without_touching_their_targets(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    (root / "sub").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep").write_text("outside", encoding="utf-8")
+    (root / "ordinary").write_text("inside", encoding="utf-8")
+    link_directory(root / "sub" / "linked", outside)
+    assert worktrees.unlinked(root) == ["sub/linked"]
+    assert (outside / "keep").read_text(encoding="utf-8") == "outside"
+    assert (root / "ordinary").read_text(encoding="utf-8") == "inside"
+    assert worktrees.unlinked(root) == []
+
+
+def test_unlinked_removes_file_and_dangling_links_without_touching_targets(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.write_text("outside", encoding="utf-8")
+    link_file(root / "file", outside)
+    link_file(root / "dangling", tmp_path / "missing")
+    assert worktrees.unlinked(root) == ["dangling", "file"]
+    assert outside.read_text(encoding="utf-8") == "outside"
+
+
+def test_unlinked_refuses_a_link_in_its_parent_and_reports_io_errors(tmp_path: Path) -> None:
+    original = tmp_path / "original"
+    (original / "child").mkdir(parents=True)
+    alias = tmp_path / "alias"
+    link_directory(alias, original)
+    with pytest.raises(WorktreeError, match="link on the way"):
+        worktrees.unlinked(alias / "child")
+    with pytest.raises(WorktreeError, match="could not be removed"):
+        worktrees.unlinked(tmp_path / "missing")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows reparse tags")
+def test_unknown_reparse_tags_are_never_traversed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    target = root / "unknown"
+    target.mkdir()
+    (target / "keep").write_text("must stay", encoding="utf-8")
+    original = Path.lstat
+
+    def status(path: Path) -> os.stat_result:
+        if path == target:
+            return cast(
+                os.stat_result,
+                SimpleNamespace(
+                    st_mode=stat.S_IFDIR,
+                    st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    | stat.FILE_ATTRIBUTE_DIRECTORY,
+                    st_reparse_tag=0x80000000,
+                ),
+            )
+        return original(path)
+
+    monkeypatch.setattr(Path, "lstat", status)
+    with pytest.raises(WorktreeError, match="unknown reparse tag"):
+        worktrees.unlinked(root)
+    assert (target / "keep").read_text(encoding="utf-8") == "must stay"
+
+
+def test_force_removal_unlinks_junctions_before_git_removes_the_tree(
+    project: Path, tmp_path: Path
+) -> None:
+    tree = made(git_of(), project, "task")
+    target = tmp_path / "keep"
+    target.mkdir()
+    (target / "data").write_text("precious", encoding="utf-8")
+    link_directory(tree.path / "linked", target)
+    removed(git_of(), project, "task", force=True)
+    assert (target / "data").read_text(encoding="utf-8") == "precious"
+
+
+def test_removal_revalidates_registration(project: Path) -> None:
+    tree = made(git_of(), project, "task")
+    (tree.path / ".git").write_text("gitdir: nowhere\n", encoding="utf-8")
+    with pytest.raises(WorktreeError, match="no longer has its Git registration"):
+        removed(git_of(), project, "task", force=True)
+    assert tree.path.is_dir()
+
+
+def test_copy_preflight_counts_each_file_once_and_globs_do_not_enter_links(project: Path) -> None:
+    (project / ".worktreeinclude").write_text(
+        "node_modules/**\nnode_modules/left/pad.js\nnode_modules/*/*.js\n", encoding="utf-8"
+    )
+    assert worktrees.copy_size(git_of(), project) == 4
+    tree = made(git_of(), project, "task", max_copied_bytes=4)
+    assert tree.copied_bytes == 4
+    assert (tree.path / "node_modules" / "left" / "pad.js").read_bytes() == b"pad\n"
+
+
+@pytest.mark.parametrize("pattern", ["../outside", "/absolute", "a//b", "./a", "a/**b", "a/"])
+def test_copy_patterns_cannot_escape_or_name_ambiguous_paths(project: Path, pattern: str) -> None:
+    (project / ".worktreeinclude").write_text(pattern, encoding="utf-8")
+    with pytest.raises(WorktreeError, match="is no pattern"):
+        made(git_of(), project, "task")
+
+
+def test_copy_limits_and_free_space_are_checked_before_creation(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (project / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
+    with pytest.raises(WorktreeError, match="need 6 bytes; only 5 remain"):
+        made(git_of(), project, "large", max_copied_bytes=5)
+    monkeypatch.setattr(worktrees.shutil, "disk_usage", lambda path: SimpleNamespace(free=9))
+    with pytest.raises(WorktreeError, match="must leave 4"):
+        made(git_of(), project, "full", min_free_bytes=4)
+    assert listed(git_of(), project) == []
+
+
+def test_checkout_growth_is_checked_before_copying_and_is_cleaned_up(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def space(path: Path) -> SimpleNamespace:
+        return SimpleNamespace(free=100 if path == project else 3)
+
+    monkeypatch.setattr(worktrees.shutil, "disk_usage", space)
+    with pytest.raises(WorktreeError, match="too little space"):
+        made(git_of(), project, "task", min_free_bytes=4)
+    assert listed(git_of(), project) == []
+
+
+def test_file_growth_during_copy_never_spends_more_than_reserved(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (project / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
+    original = worktrees._copy_file
+
+    def growing(source: Path, target: Path, remaining: int | None, minimum: int) -> int:
+        source.write_bytes(b"more than six bytes")
+        return original(source, target, remaining, minimum)
+
+    monkeypatch.setattr(worktrees, "_copy_file", growing)
+    with pytest.raises(WorktreeError, match="exceeds the remaining 6 bytes"):
+        made(git_of(), project, "task", max_copied_bytes=6)
+    assert listed(git_of(), project) == []
+
+
+def test_free_space_is_checked_for_each_copy_chunk(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (project / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
+    calls = 0
+
+    def space(path: Path) -> SimpleNamespace:
+        nonlocal calls
+        calls += 1
+        return SimpleNamespace(free=100 if calls <= 2 else 9)
+
+    monkeypatch.setattr(worktrees.shutil, "disk_usage", space)
+    with pytest.raises(WorktreeError, match="fewer than 4 free bytes"):
+        made(git_of(), project, "task", min_free_bytes=4)
+    assert listed(git_of(), project) == []
+
+
+def test_ignored_directory_links_are_not_copied_or_traversed(project: Path, tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "large").write_text("outside", encoding="utf-8")
+    link_directory(project / "node_modules" / "linked", outside)
+    for pattern in ("node_modules", "node_modules/linked/*"):
+        (project / ".worktreeinclude").write_text(pattern, encoding="utf-8")
+        with pytest.raises(WorktreeError, match="link"):
+            made(git_of(), project, "task")
+    assert (outside / "large").read_text(encoding="utf-8") == "outside"
+    assert listed(git_of(), project) == []
+
+
+def test_linked_include_file_is_never_read(project: Path, tmp_path: Path) -> None:
+    outside = tmp_path / "list"
+    outside.write_text(".env", encoding="utf-8")
+    link_file(project / ".worktreeinclude", outside)
+    with pytest.raises(WorktreeError, match="link and cannot be read"):
+        made(git_of(), project, "task")
+
+
+def test_partial_checkout_is_reported_if_its_cleanup_fails(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def copy_failed(*args: object, **kwargs: object) -> int:
+        raise WorktreeError("copy denied")
+
+    def cleanup_failed(*args: object, **kwargs: object) -> worktrees.Worktree:
+        raise WorktreeError("locked")
+
+    monkeypatch.setattr(worktrees, "_copied", copy_failed)
+    monkeypatch.setattr(worktrees, "removed", cleanup_failed)
+    with pytest.raises(WorktreeError, match="cleanup also failed") as caught:
+        made(git_of(), project, "task")
+    assert caught.value.retained is not None
+    assert caught.value.retained.path.is_dir()
+    assert caught.value.retained.name == "task"
+
+
+def test_creation_failure_reports_a_leftover_branch_without_a_phantom_worktree(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = worktrees._git
+
+    def command(program: str, cwd: Path, *args: str) -> str:
+        if args[:2] == ("branch", "-D"):
+            raise WorktreeError("branch is held open")
+        return original(program, cwd, *args)
+
+    def copy_failed(*args: object, **kwargs: object) -> int:
+        raise WorktreeError("copy failed")
+
+    monkeypatch.setattr(worktrees, "_git", command)
+    monkeypatch.setattr(worktrees, "_copied", copy_failed)
+    with pytest.raises(WorktreeError, match="checkout removed but cleanup failed") as caught:
+        made(git_of(), project, "task")
+    assert caught.value.retained is None
+    assert not (project / PLACE / "task").exists()

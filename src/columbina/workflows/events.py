@@ -1,0 +1,103 @@
+"""Workflow session events and the kernel's live notifications and questions."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from columbina.approval import ApprovalRequest
+from columbina.kernel import EmitEvent, SerialEvent
+from columbina.llm import Usage
+from columbina.prices import Money
+from columbina.session import EventData
+
+from .views import AgentRow, RunSummary
+
+
+class WorkflowStartedEvent(EventData):
+    """The parent has begun a workflow run."""
+
+    event_type = "workflow/started"
+    ignorable = True
+    call_id: str | None
+    run_id: str
+    name: str
+    description: str
+    script: str
+    resumed_from: str | None = None
+
+
+class WorkflowEndedEvent(EventData):
+    """The run has ended, with this run's usage delta and retained checkouts."""
+
+    event_type = "workflow/ended"
+    ignorable = True
+    run_id: str
+    name: str
+    status: str
+    detail: str | None
+    agents: int
+    done: int
+    failed: int
+    skipped: int
+    cached: int
+    duration_ms: int
+    usage: Usage
+    money: tuple[Money, ...]
+    unpriced: tuple[str, ...]
+    result: str | None
+    kept: tuple[str, ...]
+
+
+class WorkflowAgentEvent(EventData):
+    """Identify an agent's workflow before its first request."""
+
+    event_type = "workflow/agent"
+    ignorable = True
+    run_id: str
+    key: str
+    label: str
+    phase: str | None
+
+
+WORKFLOW_EVENTS: tuple[type[EventData], ...] = (
+    WorkflowStartedEvent,
+    WorkflowEndedEvent,
+    WorkflowAgentEvent,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RunUpdate:
+    """A coalesced summary and its current rows."""
+
+    summary: RunSummary
+    rows: tuple[AgentRow, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RunEnded:
+    """The final summary and the notice owed to the parent."""
+
+    summary: RunSummary
+    notice: str
+
+
+@dataclass(frozen=True, slots=True)
+class RunQuestion:
+    """An agent's original approval request and its workflow context."""
+
+    request: ApprovalRequest
+    run_id: str
+    run_name: str
+    parent_session_id: str
+    key: str
+    label: str
+    phase: str | None
+    run_standing: str | None
+
+
+RunAnswer = Literal["allowed-once", "allowed-for-run", "rejected"]
+WORKFLOW_UPDATE: EmitEvent[RunUpdate] = EmitEvent("workflows/update")
+WORKFLOW_ENDED: EmitEvent[RunEnded] = EmitEvent("workflows/ended")
+WORKFLOW_ASK: SerialEvent[RunQuestion, RunAnswer] = SerialEvent("workflows/ask")

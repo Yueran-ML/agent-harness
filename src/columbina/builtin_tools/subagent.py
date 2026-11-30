@@ -183,7 +183,11 @@ def apply(ctx: Context, config: Config) -> None:
         return said
 
     async def delegated(agent: Agent) -> str | None:
-        return _DELEGATED if agent.session.delegation_depth else None
+        if agent.session.delegation_depth == 0 or any(
+            framer(agent) for framer in subagents.framers.values()
+        ):
+            return None
+        return _DELEGATED
 
     ctx.use(TOOLS).add(ctx, subagent_tool(subagents, agents, config.timeout_seconds))
     # After what is told about the run, and before the skills.

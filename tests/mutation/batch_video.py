@@ -16,6 +16,7 @@ VIDEO_PLUGIN = "src/columbina/video/__init__.py"
 ENGINE = "src/columbina/video/engine.py"
 VIDEO_COMMAND = "src/columbina/apps/video_command.py"
 WORKTREES = "src/columbina/worktrees.py"
+ISOLATION = "src/columbina/workflows/isolation.py"
 WALK = "src/columbina/fs/walk.py"
 ACP = "src/columbina/apps/acp.py"
 
@@ -497,6 +498,56 @@ _VIDEO_COMMAND = (
 
 _WORKTREES = (
     mutant(
+        "a linked parent is silently replaced by the common checkout",
+        WORKTREES,
+        "    wanted = recorded[0] if recorded is not None else target",
+        "    wanted = common_top",
+    ),
+    mutant(
+        "a switched or rewritten parent is accepted as the merge target",
+        WORKTREES,
+        "    if recorded is not None and (branch != recorded[1] or not follows):",
+        "    if False:",
+    ),
+    mutant(
+        "a configured host program is permitted for automatic Git",
+        WORKTREES,
+        "            if unsafe is not None:",
+        "            if False:",
+    ),
+    mutant(
+        "ignored-file copies can exceed their reserved bytes",
+        WORKTREES,
+        "            if remaining is not None and copied + len(chunk) > remaining:",
+        "            if False:",
+    ),
+    mutant(
+        "the back pointer no longer ties registration to this checkout",
+        WORKTREES,
+        '        and _absolute(member / back) == root / ".git"',
+        "        and True",
+    ),
+    mutant(
+        "the isolated-call allowance is ignored",
+        ISOLATION,
+        "            if self._usage.calls >= self._calls:",
+        "            if False:",
+    ),
+    mutant(
+        "running agents reserve no retained-worktree capacity",
+        ISOLATION,
+        "            if len(self._usage.kept) >= self._kept:",
+        "            if False:",
+    ),
+    mutant(
+        "copied-byte usage is reset after cleanup",
+        ISOLATION,
+        "                self._usage, "
+        "kept=tuple(one for one in self._usage.kept if one.path != note.path)",
+        "                self._usage, copied_bytes=0, "
+        "kept=tuple(one for one in self._usage.kept if one.path != note.path)",
+    ),
+    mutant(
         "the worktrees are not passed over by git",
         WORKTREES,
         "    _passed_over(git, common)\n",
@@ -511,13 +562,14 @@ _WORKTREES = (
     mutant(
         "the history of the repository is copied into a worktree",
         WORKTREES,
-        '            if first in (".git", PLACE.parts[0]) or relative in found:',
-        "            if relative in found:",
+        '        if child.name in (".git", ".columbina"):',
+        "        if False:",
     ),
     mutant(
         "a worktree that is there is made again",
         WORKTREES,
-        '    if path.exists():\n        raise WorktreeError(f"there is a worktree {name} already")',
+        "    if os.path.lexists(path):\n"
+        '        raise WorktreeError(f"there is a worktree {name} already")',
         '    if False:\n        raise WorktreeError(f"there is a worktree {name} already")',
     ),
     mutant(
@@ -529,14 +581,14 @@ _WORKTREES = (
     mutant(
         "what was not committed is left out of a merge",
         WORKTREES,
-        '    if _git(git, worktree.path, "status", "--porcelain"):',
-        "    if False:",
+        '    committed(git, worktree.path, f"The work of the task {name}")\n',
+        "",
     ),
     mutant(
         "a worktree that cannot be filled is left behind",
         WORKTREES,
-        "    except WorktreeError:\n        removed(git, cwd, name, force=True)\n        raise",
-        "    except WorktreeError:\n        raise",
+        "                removed(git, cwd, name, force=True)\n",
+        "                pass\n",
     ),
     mutant(
         "the worktrees of other branches are listed",
@@ -631,6 +683,7 @@ VIDEO_SETS: dict[str, MutantSet] = {
     "worktrees": MutantSet(
         (
             "tests/test_worktrees.py",
+            "tests/workflows/test_isolation.py",
             "tests/apps/test_worktrees_command.py",
             "tests/fs/test_walk.py",
         ),

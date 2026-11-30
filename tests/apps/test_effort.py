@@ -130,6 +130,17 @@ def test_the_command_chooses_nothing_where_a_level_is_not_on_offer() -> None:
     )
 
 
+def test_ultracode_alias_is_case_insensitive_and_requires_ultra_on_offer() -> None:
+    assert effort_named("low", EFFORTS, " ULTRACODE ") == (
+        "ultra",
+        "The effort is ultra from the next request on.",
+    )
+    assert effort_named("low", ("default", "low"), "ultracode") == (
+        None,
+        "ultracode is no level of effort. This service offers default and low.",
+    )
+
+
 class _Plain:
     """A service that says nothing of how it is told to reason."""
 

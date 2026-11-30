@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import time
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from pydantic import BaseModel, JsonValue
@@ -257,6 +258,7 @@ class PendingCall:
         "_ctx",
         "_invocation",
         "_outcome",
+        "_prepared",
         "_timeout",
         "_tools",
         "_written",
@@ -284,6 +286,7 @@ class PendingCall:
         self._written = None if invocation is None else invocation.args.model_dump()
         self._timeout = timeout
         self._authorized = False
+        self._prepared = False
         self._outcome: ToolOutcome | None = None
 
     @property
@@ -319,6 +322,32 @@ class PendingCall:
         if self._authorized or self._outcome is not None or invocation is None:
             return
         if self._gone(invocation.tool) is not None:
+            return
+        try:
+            if not self._prepared and invocation.tool.prepare_target is not None:
+                if invocation.args.model_dump() != self._written:
+                    raise ToolFailure(
+                        "The arguments changed before preparation.", code="CHECK_FAILED"
+                    )
+                target = await cancellation.guard(
+                    invocation.tool.prepare_target(invocation.args, invocation.run)
+                )
+                if not isinstance(target, str):
+                    raise ToolFailure("The prepared target is no text.", code="CHECK_FAILED")
+                if invocation.args.model_dump() != self._written:
+                    raise ToolFailure("Preparation changed the arguments.", code="CHECK_FAILED")
+                run = invocation.run
+                aimed = ToolRun(run.call_id, run.cwd, run.session, target)
+                if run.concludes_turn:
+                    aimed.conclude_turn()
+                invocation = replace(invocation, run=aimed, target=target)
+                self._invocation = invocation
+                self._prepared = True
+        except ToolFailure as failure:
+            self._fail(failure.code, str(failure))
+            return
+        except Exception as error:
+            self._fail("CHECK_FAILED", f"The target could not be prepared: {_describe(error)}")
             return
         try:
             decision = cast(
@@ -538,18 +567,38 @@ class Tools:
         for tool in tools:
             self.registry.add(ctx, tool.name, tool)
 
-    def schemas(self, only: frozenset[str] | None = None) -> tuple[ToolSchema, ...]:
+    def schemas(
+        self,
+        only: frozenset[str] | None = None,
+        own: Mapping[str, Mapping[str, JsonValue]] | None = None,
+    ) -> tuple[ToolSchema, ...]:
         """Return what a model is told about the tools, in the order they were added.
 
         Args:
             only: The names of the tools that the caller may use, or ``None``
                 for all of them. The others are left out.
+            own: Parameter schemas used only in this listing, copied before use.
         """
-        return tuple(self.registry[name].schema for name in self._names(only))
+        return tuple(
+            self.registry[name].schema.model_copy(
+                update={"parameters": copy.deepcopy(dict(own[name]))}
+            )
+            if own is not None and name in own
+            else self.registry[name].schema
+            for name in self._names(only)
+        )
+
+    def visible(self) -> frozenset[str]:
+        """Return the tools offered when no explicit set was chosen."""
+        return frozenset(self._names(None))
 
     def _names(self, only: frozenset[str] | None) -> list[str]:
         """Return the names of the tools that a caller may use, in the order they were added."""
-        return [name for name in self.registry if only is None or name in only]
+        return [
+            name
+            for name, tool in self.registry.items()
+            if (not tool.hidden if only is None else name in only)
+        ]
 
     def begin(
         self,
@@ -572,7 +621,7 @@ class Tools:
                 for all of them. A tool that is not among them is not there
                 for this caller.
         """
-        tool = self.registry.get(call.name) if only is None or call.name in only else None
+        tool = self.registry.get(call.name) if call.name in self._names(only) else None
         if tool is None:
             names = ", ".join(self._names(only))
             known = f"The tools are: {names}." if names else "There are no tools."

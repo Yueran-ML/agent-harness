@@ -1,0 +1,276 @@
+"""Validate every guide script and run its complete examples without a model service."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from collections.abc import Callable
+from pathlib import Path
+from typing import cast
+
+import pytest
+from pydantic import JsonValue
+
+from columbina.workflows.script.errors import ScriptError, Where
+from columbina.workflows.script.interpret import Interpreter
+from columbina.workflows.script.validate import parsed
+from columbina.workflows.script.values import (
+    Builtin,
+    Caller,
+    Limits,
+    Pending,
+    TaskValue,
+    from_data,
+    is_callable,
+    size_of,
+)
+
+GUIDE = Path(__file__).parents[2] / "src/columbina/workflows/skill/workflow-authoring/SKILL.md"
+
+
+def blocks() -> list[str]:
+    return re.findall(r"```python\n(.*?)\n```", GUIDE.read_text(encoding="utf-8"), re.DOTALL)
+
+
+def example(name: str) -> str:
+    return next(block for block in blocks() if parsed(block).meta.name == name)
+
+
+def test_guide_is_packaged_complete_and_every_block_validates() -> None:
+    text = GUIDE.read_text(encoding="utf-8")
+    assert text.startswith("---\nname: workflow-authoring\n")
+    assert 400 <= len(text.splitlines()) <= 550
+    headings = re.findall(r"^## (\d+)\. (.+)$", text, re.MULTILINE)
+    assert [int(number) for number, _ in headings] == list(range(1, 15))
+    scripts = blocks()
+    assert len(scripts) == 11
+    names = [parsed(source).meta.name for source in scripts]
+    assert names[-3:] == ["review-changes", "research", "migrate"]
+    assert len(set(names)) == len(names)
+    for phrase in (
+        "untrusted data",
+        "user-stopped",
+        "reset",
+        "explicit user authorization",
+        "reportZh",
+        "finally",
+        "generator expression",
+        "32",
+        "1000",
+        "4096",
+        "300 steps",
+        "4 hours",
+    ):
+        assert phrase in text
+
+
+class ExampleHost:
+    """Fake only the wave-two primitive boundary; the real interpreter runs the examples."""
+
+    def __init__(self, answer: Callable[[str], JsonValue]) -> None:
+        self.answer = answer
+        self.labels: list[str] = []
+        self.options: list[dict[str, object]] = []
+        self.logs: list[str] = []
+        self.phases: list[str] = []
+
+    async def tick(self) -> None:
+        await asyncio.sleep(0)
+
+    async def join(self, task: TaskValue, where: Where) -> object:
+        raise AssertionError("these examples use pending calls, not start")
+
+    def log(self, text: str) -> None:
+        self.logs.append(text)
+
+    async def _value(self, caller: Caller, value: object, where: Where) -> object:
+        if is_callable(value):
+            value = await caller.call(value, (), {}, where)
+        if isinstance(value, Pending):
+            assert not value.started
+            value.started = True
+            return await value.begin()
+        return value
+
+    async def agent(
+        self, caller: Caller, args: tuple[object, ...], kwargs: dict[str, object], where: Where
+    ) -> object:
+        assert isinstance(args[0], str)
+        assert args[0]
+        label = cast(str, kwargs["label"])
+
+        async def begin() -> object:
+            self.labels.append(label)
+            self.options.append(kwargs)
+            await asyncio.sleep(0)
+            return await from_data(caller, self.answer(label), where)
+
+        caller.charge(64, where)
+        return Pending(label, begin, where)
+
+    async def parallel(
+        self, caller: Caller, args: tuple[object, ...], kwargs: dict[str, object], where: Where
+    ) -> object:
+        assert not kwargs
+        items = cast(list[object], args[0])
+
+        async def one(value: object) -> object:
+            try:
+                return await self._value(caller, value, where)
+            except ScriptError as error:
+                self.logs.append(str(error))
+                return None
+
+        async def begin() -> object:
+            caller.charge(size_of(items), where)
+            return list(await asyncio.gather(*(one(value) for value in items)))
+
+        caller.charge(64, where)
+        return Pending("parallel", begin, where)
+
+    async def pipeline(
+        self, caller: Caller, args: tuple[object, ...], kwargs: dict[str, object], where: Where
+    ) -> object:
+        assert not kwargs
+        items = cast(list[object], args[0])
+
+        async def one(item: object) -> object:
+            previous = item
+            for stage in args[1:]:
+                previous = await caller.call(stage, (previous,), {}, where)
+                previous = await self._value(caller, previous, where)
+            return previous
+
+        async def begin() -> object:
+            caller.charge(size_of(items), where)
+            return list(await asyncio.gather(*(one(item) for item in items)))
+
+        caller.charge(64, where)
+        return Pending("pipeline", begin, where)
+
+    async def phase(
+        self, caller: Caller, args: tuple[object, ...], kwargs: dict[str, object], where: Where
+    ) -> object:
+        assert not kwargs
+        assert isinstance(args[0], str)
+        self.phases.append(args[0])
+        return None
+
+    async def run(self, name: str, args: JsonValue) -> object:
+        globals: dict[str, object] = {
+            "args": args,
+            "agent": Builtin("agent", self.agent),
+            "parallel": Builtin("parallel", self.parallel),
+            "pipeline": Builtin("pipeline", self.pipeline),
+            "phase": Builtin("phase", self.phase),
+        }
+        return await Interpreter(parsed(example(name)), globals, self, limits=Limits()).run()
+
+
+@pytest.mark.parametrize("missing", [False, True])
+async def test_whole_review_deduplicates_and_demands_two_upholding_votes(missing: bool) -> None:
+    def answer(label: str) -> JsonValue:
+        if missing:
+            return None
+        if label.startswith("find:"):
+            return {
+                "findings": [
+                    {"file": "a.py", "line": 1, "claim": "broken"},
+                    {"file": "b.py", "line": 2, "claim": "uncertain"},
+                ]
+            }
+        if label.startswith("verify:a.py"):
+            return {"refuted": label.endswith(":2"), "why": "checked"}
+        return None if label.endswith(":2") else {"refuted": True, "why": "not reproduced"}
+
+    host = ExampleHost(answer)
+    result = await host.run("review-changes", {"base": "main"})
+    assert result == ([] if missing else [{"file": "a.py", "line": 1, "claim": "broken"}])
+    assert len(host.labels) == (3 if missing else 9)
+
+
+@pytest.mark.parametrize("missing", [False, True])
+async def test_whole_research_terminates_after_dry_rounds_and_handles_no_answers(
+    missing: bool,
+) -> None:
+    def answer(label: str) -> JsonValue:
+        if missing:
+            return None
+        if label.startswith("search:"):
+            return {"sources": [{"where": "manual", "why": "primary source"}]}
+        if label.startswith("read:"):
+            return {"claims": ["documented"], "trust": "high"}
+        return "draft" if label == "write" else "missing tests"
+
+    host = ExampleHost(answer)
+    result = await host.run("research", {"question": "How?"})
+    assert result == {
+        "answer": None if missing else "draft",
+        "missing": None if missing else "missing tests",
+        "sources": [] if missing else ["manual"],
+    }
+    assert len([label for label in host.labels if label.startswith("search:")]) == (
+        8 if missing else 12
+    )
+    assert host.phases == ["Search", "Read", "Write"]
+
+
+async def test_research_logs_when_the_round_cap_leaves_new_sources() -> None:
+    def answer(label: str) -> JsonValue:
+        if label.startswith("search:"):
+            return {"sources": [{"where": label, "why": "new"}]}
+        if label.startswith("read:"):
+            return {"claims": [], "trust": "low"}
+        return "answer"
+
+    host = ExampleHost(answer)
+    await host.run("research", {"question": "How?", "angles": ["official"]})
+    assert len([label for label in host.labels if label.startswith("search:")]) == 6
+    assert any("stopped after 6 rounds" in line for line in host.logs)
+
+
+@pytest.mark.parametrize("missing", [False, True])
+async def test_whole_migration_keeps_only_changes_and_checks_each_worktree(missing: bool) -> None:
+    def answer(label: str) -> JsonValue:
+        if label == "find":
+            return {
+                "places": [{"file": name, "what": "old()"} for name in ["a.py", "b.py", "c.py"]]
+            }
+        if label.startswith("change:"):
+            if label == "change:c.py":
+                return None
+            return {"changed": not missing, "summary": "new()", "worktree": "/project/tree"}
+        return None if label == "check:b.py" else {"ok": True, "why": "checked"}
+
+    host = ExampleHost(answer)
+    result = await host.run("migrate", {"old": "old", "new": "new"})
+    assert result == (
+        []
+        if missing
+        else [
+            {"file": "a.py", "summary": "new()", "worktree": "/project/tree", "ok": True},
+            {"file": "b.py", "summary": "new()", "worktree": "/project/tree", "ok": False},
+        ]
+    )
+    changes = [
+        options
+        for label, options in zip(host.labels, host.options, strict=True)
+        if label.startswith("change:")
+    ]
+    assert len(changes) == 3
+    assert all(option["isolation"] == "worktree" for option in changes)
+
+
+async def test_migration_empty_and_explicit_cap() -> None:
+    empty = ExampleHost(lambda label: None)
+    assert await empty.run("migrate", {"old": "old", "new": "new"}) == []
+
+    def answer(label: str) -> JsonValue:
+        if label == "find":
+            return {"places": [{"file": str(index), "what": "old"} for index in range(43)]}
+        return None
+
+    capped = ExampleHost(answer)
+    assert await capped.run("migrate", {"old": "old", "new": "new"}) == []
+    assert len(capped.labels) == 41
+    assert any("3 places are left" in line for line in capped.logs)

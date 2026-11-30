@@ -989,3 +989,29 @@ async def test_an_agent_that_talks_with_strangers_is_told_of_no_skill_and_reads_
     assert told(agent) == []
     # A skill opens what lies beside it to a session that was told of it, and this one was not.
     assert [code for _, code in results(agent)] == ["OUTSIDE_WORKING_DIRECTORY"]
+
+
+async def test_packaged_skills_are_last_and_follow_registry_lifetime(
+    harness: Harness, tmp_path: Path
+) -> None:
+    packaged = tmp_path / "packaged"
+    put(packaged, "unique", text="Plugin instructions.")
+    put(packaged, "shared", text="Packaged version.")
+    extra = tmp_path / "extra"
+    put(extra, "shared", text="User version.")
+    await harness.ctx.plugin(columbina.skills, {"extra": [str(extra)]})
+    skills = harness.ctx.use(SKILLS)
+    scope = harness.ctx.scope("packaged-skills")
+    skills.packaged.add(scope, "plugin", packaged)
+    agent = await harness.agent()
+    found = await skills.found(agent.session, agent.cwd)
+    assert found.skills["unique"].root == Root(packaged, "built in", own=True)
+    assert found.skills["shared"].root.path == extra
+    assert files.body(found.skills["unique"])[1] == "Plugin instructions."
+    access = Access(
+        agent.session, agent.cwd, locate(agent.cwd, str(packaged / "unique" / FILE)), "read", "read"
+    )
+    assert skills.grants(access)
+    await scope.fiber.dispose()
+    assert "unique" not in (await skills.found(agent.session, agent.cwd)).skills
+    assert not skills.grants(access)

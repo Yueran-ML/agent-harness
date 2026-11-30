@@ -207,7 +207,7 @@ class _CopyFrame:
     target: list[JsonValue] | dict[str, JsonValue]
 
 
-def _put(
+async def _put(
     caller: Caller,
     target: list[JsonValue] | dict[str, JsonValue],
     key: str | None,
@@ -216,16 +216,18 @@ def _put(
     *,
     root: bool,
 ) -> None:
+    if isinstance(target, dict):
+        # Imported at call time because operators use the conversion helpers in this module.
+        from .operators import mapping_set
+
+        await mapping_set(caller, cast(dict[object, object], target), key, value, where)
+        return
     if not root:
         # Charge slots as they are stored: a source list can grow while work yields.
         if len(target) >= caller.limits.items:
             raise ScriptLimit("items", str(caller.limits.items), where)
-        caller.charge(8 if isinstance(target, list) else 16, where)
-    if isinstance(target, list):
-        target.append(value)
-    else:
-        # Only a checked string key is passed for a dict frame.
-        target[cast(str, key)] = value
+        caller.charge(8, where)
+    target.append(value)
 
 
 def _next(entries: Iterator[tuple[object, object]], where: Where) -> tuple[object, object] | None:
@@ -254,13 +256,13 @@ async def _data(caller: Caller, value: object, where: Where) -> JsonValue:
             active.add(identity)
             if kind is dict:
                 copied: dict[str, JsonValue] = {}
-                _put(caller, target, key, copied, where, root=target is root)
+                await _put(caller, target, key, copied, where, root=target is root)
                 frames.append(
                     _CopyFrame(value, iter(cast(dict[object, object], value).items()), copied)
                 )
             else:
                 copied_list: list[JsonValue] = []
-                _put(caller, target, key, copied_list, where, root=target is root)
+                await _put(caller, target, key, copied_list, where, root=target is root)
                 frames.append(
                     _CopyFrame(value, iter(enumerate(cast(Sequence[object], value))), copied_list)
                 )
@@ -274,7 +276,7 @@ async def _data(caller: Caller, value: object, where: Where) -> JsonValue:
             caller.charge(size_of(value), where)
             if kind is str:
                 await _string_work(caller, cast(str, value), where)
-            _put(caller, target, key, scalar, where, root=target is root)
+            await _put(caller, target, key, scalar, where, root=target is root)
 
         while frames:
             frame = frames[-1]

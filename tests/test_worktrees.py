@@ -7,6 +7,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Generator, Iterator, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -1602,3 +1603,219 @@ def test_removal_rejects_pointer_bytes_changed_while_the_checkout_is_held(
     rewrite_pointer(tree.path / ".git", pointer)
     removed(git_of(), project, "task", force=True)
     assert not tree.path.exists()
+
+
+def test_creation_does_not_write_outside_excludes_after_the_info_directory_changes(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    info, saved = project / ".git" / "info", tmp_path / "saved-info"
+    exclude = info / "exclude"
+    before = exclude.read_bytes()
+    outside = tmp_path / "outside-info"
+    outside.mkdir()
+    sentinel = outside / "exclude"
+    sentinel.write_bytes(b"outside rules must survive\n")
+    plain = cast("Callable[[Path], bool]", vars(worktrees)["_plain"])
+    injected = False
+
+    def inspect(path: Path) -> bool:
+        nonlocal injected
+        result = plain(path)
+        if path == exclude and result and not injected:
+            injected = True
+            info.rename(saved)
+            link_directory(info, outside)
+        return result
+
+    monkeypatch.setattr(worktrees, "_plain", inspect)
+    try:
+        with pytest.raises(WorktreeError, match="cannot be told to pass the worktrees over"):
+            made(git_of(), project, "task")
+        assert injected
+        assert sentinel.read_bytes() == b"outside rules must survive\n"
+        assert sorted(path.name for path in outside.iterdir()) == ["exclude"]
+        assert (saved / "exclude").read_bytes() == before
+        assert not (project / PLACE / "task").exists()
+    finally:
+        if injected:
+            unlink_directory(info)
+            saved.rename(info)
+    assert "columbina/task" not in git(project, "branch", "--list")
+
+
+@pytest.mark.parametrize("race", ["changed", "appeared", "info_link", "write_failure"])
+def test_exclude_publication_preserves_concurrent_rules_and_never_writes_through_links(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, race: str
+) -> None:
+    info, saved = project / ".git" / "info", tmp_path / "saved-info"
+    exclude = info / "exclude"
+    before = b"*.old\r\n"
+    if race == "appeared":
+        exclude.unlink()
+    else:
+        exclude.write_bytes(before)
+    outside = tmp_path / "outside-info"
+    outside.mkdir()
+    sentinel = outside / "exclude"
+    sentinel.write_bytes(b"outside rules\n")
+    original_replace = bound.replace
+    injected = False
+
+    def partial_write(file: BinaryIO) -> None:
+        file.write(b"partial publication")
+        raise OSError("disk full before publication")
+
+    def publish(
+        path: Path,
+        data: bytes,
+        seen: tuple[int, int] | None,
+        given_up: threading.Event | None = None,
+    ) -> os.stat_result:
+        nonlocal injected
+        if path == exclude and not injected:
+            injected = True
+            if race in ("changed", "appeared"):
+                exclude.write_bytes(b"concurrent rules must survive\n")
+            elif race == "info_link":
+                info.rename(saved)
+                link_directory(info, outside)
+            else:
+                return bound.replace_stream(path, partial_write, seen, given_up)
+        return original_replace(path, data, seen, given_up)
+
+    monkeypatch.setattr(bound, "replace", publish)
+    try:
+        with pytest.raises(WorktreeError, match="cannot be told to pass the worktrees over"):
+            made(git_of(), project, "task")
+        assert injected
+        assert sentinel.read_bytes() == b"outside rules\n"
+        expected = b"concurrent rules must survive\n" if race in ("changed", "appeared") else before
+        actual = saved / "exclude" if race == "info_link" else exclude
+        assert actual.read_bytes() == expected
+        assert sorted(path.name for path in actual.parent.iterdir()) == ["exclude"]
+        assert sorted(path.name for path in outside.iterdir()) == ["exclude"]
+        assert not (project / PLACE / "task").exists()
+    finally:
+        if injected and race == "info_link":
+            unlink_directory(info)
+            saved.rename(info)
+    assert "columbina/task" not in git(project, "branch", "--list")
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_exclude_publication_preserves_text_newlines_and_creates_missing_info(
+    project: Path, existing: bool
+) -> None:
+    info = project / ".git" / "info"
+    exclude = info / "exclude"
+    if existing:
+        exclude.write_bytes(b"first\r\nsecond\rthird")
+        expected = "first\nsecond\nthird\n/.columbina/worktrees/\n"
+    else:
+        exclude.unlink()
+        info.rmdir()
+        expected = "/.columbina/worktrees/\n"
+    tree = made(git_of(), project, "task")
+    assert exclude.read_bytes() == expected.replace("\n", os.linesep).encode()
+    assert worktrees.registered(tree.path)
+
+
+def test_creation_does_not_write_an_external_parent_record_after_registration_changes(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    saved, outside = tmp_path / "saved-admin", tmp_path / "outside-admin"
+    outside.mkdir()
+    sentinel = outside / "columbina-parent.json"
+    sentinel.write_bytes(b"outside parent record must survive")
+    parent_file = cast("Callable[[Path], Path]", vars(worktrees)["_parent_file"])
+    replaced: Path | None = None
+
+    def record(path: Path) -> Path:
+        nonlocal replaced
+        file = parent_file(path)
+        if replaced is None:
+            replaced = file.parent
+            file.parent.rename(saved)
+            link_directory(file.parent, outside)
+        return file
+
+    monkeypatch.setattr(worktrees, "_parent_file", record)
+    try:
+        with pytest.raises(WorktreeError, match=r"parent record.*could not be written") as caught:
+            made(git_of(), project, "task")
+        assert replaced is not None
+        assert caught.value.retained is not None
+        assert caught.value.retained.path == project / PLACE / "task"
+        assert caught.value.retained.path.is_dir()
+        assert (saved / "gitdir").is_file()
+        assert not (saved / "columbina-parent.json").exists()
+        assert sentinel.read_bytes() == b"outside parent record must survive"
+        assert sorted(path.name for path in outside.iterdir()) == ["columbina-parent.json"]
+    finally:
+        if replaced is not None:
+            unlink_directory(replaced)
+            saved.rename(replaced)
+    removed(git_of(), project, "task", force=True)
+    assert sentinel.read_bytes() == b"outside parent record must survive"
+    assert listed(git_of(), project) == []
+
+
+def test_creation_refuses_a_parent_record_created_by_someone_else(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sentinel = tmp_path / "outside-parent-record"
+    sentinel.write_bytes(b"another creator's record must survive")
+    parent_file = cast("Callable[[Path], Path]", vars(worktrees)["_parent_file"])
+    injected = False
+
+    def record(path: Path) -> Path:
+        nonlocal injected
+        file = parent_file(path)
+        if not injected:
+            injected = True
+            file.hardlink_to(sentinel)
+        return file
+
+    monkeypatch.setattr(worktrees, "_parent_file", record)
+    with pytest.raises(WorktreeError, match=r"parent record.*could not be written") as caught:
+        made(git_of(), project, "task")
+    assert injected
+    assert caught.value.retained is None
+    assert sentinel.read_bytes() == b"another creator's record must survive"
+    assert not (project / PLACE / "task").exists()
+    assert listed(git_of(), project) == []
+    assert "columbina/task" not in git(project, "branch", "--list")
+
+
+def test_parent_record_publication_failure_cleans_up_the_new_worktree(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original_replace = bound.replace
+    injected = False
+
+    def partial_write(file: BinaryIO) -> None:
+        file.write(b"partial parent record")
+        raise OSError("disk full before publication")
+
+    def publish(
+        path: Path,
+        data: bytes,
+        seen: tuple[int, int] | None,
+        given_up: threading.Event | None = None,
+    ) -> os.stat_result:
+        nonlocal injected
+        if path.name == "columbina-parent.json":
+            injected = True
+            return bound.replace_stream(path, partial_write, seen, given_up)
+        return original_replace(path, data, seen, given_up)
+
+    monkeypatch.setattr(bound, "replace", publish)
+    with pytest.raises(
+        WorktreeError, match=r"parent record.*disk full before publication"
+    ) as caught:
+        made(git_of(), project, "task")
+    assert injected
+    assert caught.value.retained is None
+    assert listed(git_of(), project) == []
+    assert not (project / PLACE / "task").exists()
+    assert "columbina/task" not in git(project, "branch", "--list")

@@ -626,6 +626,18 @@ _WORKTREES = (
         "",
     ),
     mutant(
+        "exclude publication follows a replaced directory and ignores concurrent rules",
+        WORKTREES,
+        "        bound.replace(exclude, content, seen)\n",
+        "        exclude.write_bytes(content)\n",
+    ),
+    mutant(
+        "a parent record follows a replaced registration or overwrites a concurrent creator",
+        WORKTREES,
+        '        bound.replace(_parent_file(path), json.dumps(record).encode("utf-8"), None)\n',
+        '        _parent_file(path).write_text(json.dumps(record), encoding="utf-8")\n',
+    ),
+    mutant(
         "what the project lists is copied whether git passes it over or not",
         WORKTREES,
         "    return [one for one in found if one in passed]",

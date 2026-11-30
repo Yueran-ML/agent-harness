@@ -116,11 +116,17 @@ class Scheduler:
 
     def decide(self, key: str) -> Decision:
         """Apply replay-prefix rules before a call is issued."""
+        decision = self.preview(key)
+        if decision.diverges:
+            self._diverged = True
+        return decision
+
+    def preview(self, key: str) -> Decision:
+        """Check reuse without ending it for a call that admission may refuse."""
         if self._replay is None or self._diverged:
             return Decision(None, None, False)
         old = self._replay.calls.get(key)
         if old is None or (old.ended is not None and old.ended.outcome == "failed"):
-            self._diverged = True
             return Decision(None, None, True)
         if old.ended is not None and old.ended.outcome in {"done", "skipped"}:
             return Decision(old, None, False)
@@ -148,6 +154,8 @@ class Scheduler:
         )
         call = _Call(index, decision.cached is not None, asyncio.get_running_loop().create_future())
         self._calls[key] = call
+        if decision.diverges:
+            self._diverged = True
         if decision.cached is not None:
             ended = decision.cached.ended
             assert ended is not None

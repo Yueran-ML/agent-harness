@@ -18,7 +18,7 @@ from .types import Outcome, RunStatus
 logger = logging.getLogger(__name__)
 
 
-class JournalLine(DiskRecord):
+class JournalLine(DiskRecord, frozen=True):
     """The common envelope, also sufficient for skipping future line types."""
 
     type: str

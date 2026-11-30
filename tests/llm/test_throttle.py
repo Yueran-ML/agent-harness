@@ -229,7 +229,7 @@ async def test_gate_releases_an_early_close_and_cancellation(ctx: Context) -> No
         assert gate.state("fake").in_flight == 1
         if cancelled:
             await anext(iterator)
-            reading = asyncio.create_task(anext(iterator))
+            reading = asyncio.ensure_future(anext(iterator))
             await turns()
             reading.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -251,7 +251,7 @@ async def test_a_waiting_call_does_not_open_the_adapter_and_cancellation_removes
     async with gate.slot(REQUEST):
         with lane("workflow"):
             call = llm.call(REQUEST)
-            reading = asyncio.create_task(anext(aiter(call)))
+            reading = asyncio.ensure_future(anext(aiter(call)))
         await turns()
         assert not adapter.opened.is_set()
         reading.cancel()

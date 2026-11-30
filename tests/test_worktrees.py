@@ -1,12 +1,13 @@
 """A working directory of its own for a task: a worktree of git, beside the project."""
 
+import contextlib
 import json
 import os
 import shutil
 import stat
 import subprocess
 import sys
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import BinaryIO, Protocol, cast
@@ -46,6 +47,14 @@ copy_file = cast("Callable[[Path, Path, int | None, int], int]", vars(worktrees)
 copy_free = cast("Callable[[BinaryIO, Path], int]", vars(worktrees)["_copy_free"])
 
 
+def rewrite_pointer(path: Path, data: bytes) -> None:
+    # Git hides .git on Windows. Open the existing file, without CREATE_ALWAYS,
+    # so fault injection changes its contents while preserving its attributes.
+    with path.open("r+b") as file:
+        file.write(data)
+        file.truncate()
+
+
 @pytest.fixture
 def project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """A project with one commit, a file of secrets and installed packages that git passes over."""
@@ -57,9 +66,9 @@ def project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     (top / "README.md").write_text("Hello.\n", encoding="utf-8")
     git(top, "add", "--all")
     git(top, "commit", "--quiet", "-m", "first")
-    (top / ".env").write_text("KEY=1\n", encoding="utf-8")
+    (top / ".env").write_bytes(b"KEY=1\n")
     (top / "node_modules" / "left").mkdir(parents=True)
-    (top / "node_modules" / "left" / "pad.js").write_text("pad\n", encoding="utf-8")
+    (top / "node_modules" / "left" / "pad.js").write_bytes(b"pad\n")
     return top
 
 
@@ -304,7 +313,7 @@ def test_explicit_base_and_copies_belong_to_the_actual_linked_parent(
     (parent / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
     git(parent, "add", "--all")
     git(parent, "commit", "--quiet", "-m", "linked")
-    (parent / ".env").write_text("from linked\n", encoding="utf-8")
+    (parent / ".env").write_bytes(b"from linked\n")
     tree = made(git_of(), parent, "child", base=initial)
     assert worktrees.common_top(parent) == project
     assert tree.path == project / PLACE / "child"
@@ -613,7 +622,7 @@ def test_registered_worktree_and_subdirectories_are_revalidated_on_every_access(
 @pytest.mark.parametrize("pointer", [b"", b"gitdir: a\nsecond\n", b"bad\n", b"\xff", b"x" * 8193])
 def test_invalid_git_registration_is_not_a_sandbox_exception(project: Path, pointer: bytes) -> None:
     tree = made(git_of(), project, "task")
-    (tree.path / ".git").write_bytes(pointer)
+    rewrite_pointer(tree.path / ".git", pointer)
     assert not worktrees.registered(tree.path)
 
 
@@ -632,16 +641,14 @@ def test_registration_needs_a_direct_admin_child_and_exact_back_pointer(project:
     extra = admin / "nested"
     extra.mkdir()
     (extra / "gitdir").write_text(str(tree.path / ".git"), encoding="utf-8")
-    (tree.path / ".git").write_text(f"gitdir: {extra}\n", encoding="utf-8")
+    rewrite_pointer(tree.path / ".git", f"gitdir: {extra}\n".encode())
     assert not worktrees.registered(tree.path)
 
 
 def test_relative_registration_and_back_pointer_are_valid(project: Path) -> None:
     tree = made(git_of(), project, "task")
     admin = metadata(tree)
-    (tree.path / ".git").write_text(
-        f"gitdir: {os.path.relpath(admin, tree.path)}\n", encoding="utf-8"
-    )
+    rewrite_pointer(tree.path / ".git", f"gitdir: {os.path.relpath(admin, tree.path)}\n".encode())
     (admin / "gitdir").write_text(os.path.relpath(tree.path / ".git", admin), encoding="utf-8")
     assert worktrees.registered(tree.path)
 
@@ -685,7 +692,7 @@ def test_common_root_metadata_has_a_no_git_fallback_and_refuses_malformed_pointe
     (admin / "commondir").write_text(str(tmp_path), encoding="utf-8")
     with pytest.raises(WorktreeError, match="common repository working root"):
         worktrees.common_top(tree.path)
-    (tree.path / ".git").write_text("not a pointer", encoding="utf-8")
+    rewrite_pointer(tree.path / ".git", b"not a pointer")
     with pytest.raises(WorktreeError, match="not a Git worktree pointer"):
         worktrees.common_top(tree.path)
 
@@ -931,7 +938,7 @@ def test_a_copy_that_exceeds_its_live_limit_preserves_an_existing_target(tmp_pat
     assert sorted(path.name for path in tmp_path.iterdir()) == ["source", "target"]
 
 
-def test_force_removal_unlinks_junctions_before_git_removes_the_tree(
+def test_force_removal_unlinks_junctions_before_removing_the_tree(
     project: Path, tmp_path: Path
 ) -> None:
     tree = made(git_of(), project, "task")
@@ -943,7 +950,7 @@ def test_force_removal_unlinks_junctions_before_git_removes_the_tree(
     assert (target / "data").read_text(encoding="utf-8") == "precious"
 
 
-def test_git_removal_leaves_targets_of_links_created_after_the_cleanup(
+def test_removal_leaves_targets_of_links_created_after_the_cleanup(
     project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     tree = made(git_of(), project, "task")
@@ -952,26 +959,37 @@ def test_git_removal_leaves_targets_of_links_created_after_the_cleanup(
     sentinel = outside / "precious"
     sentinel.write_bytes(b"must survive Git removal")
     original = git_command
+    original_names = bound.Directory.names
     injected = False
 
     def command(program: str, cwd: Path, *args: str) -> str:
-        nonlocal injected
-        if args[:2] == ("worktree", "remove"):
-            assert not injected
-            injected = True
-            link_directory(tree.path / "late-link", outside)
+        assert args[:2] != ("worktree", "remove"), "Git must never recursively delete this tree"
         return original(program, cwd, *args)
 
+    def late_link(directory: bound.Directory) -> tuple[str, ...]:
+        nonlocal injected
+        names = original_names(directory)
+        if directory.path == tree.path and not injected:
+            injected = True
+            link_directory(tree.path / "late-link", outside)
+        return names
+
     monkeypatch.setattr(worktrees, "_git", command)
-    removed(git_of(), project, "task", force=True)
+    monkeypatch.setattr(bound.Directory, "names", late_link)
+    with pytest.raises(WorktreeError, match="could not be removed"):
+        removed(git_of(), project, "task", force=True)
     assert injected
+    assert sentinel.read_bytes() == b"must survive Git removal"
+    assert worktrees.registered(tree.path)
+    monkeypatch.setattr(bound.Directory, "names", original_names)
+    removed(git_of(), project, "task", force=True)
     assert sentinel.read_bytes() == b"must survive Git removal"
     assert not tree.path.exists()
 
 
 def test_removal_revalidates_registration(project: Path) -> None:
     tree = made(git_of(), project, "task")
-    (tree.path / ".git").write_text("gitdir: nowhere\n", encoding="utf-8")
+    rewrite_pointer(tree.path / ".git", b"gitdir: nowhere\n")
     with pytest.raises(WorktreeError, match="no longer has its Git registration"):
         removed(git_of(), project, "task", force=True)
     assert tree.path.is_dir()
@@ -1114,3 +1132,174 @@ def test_creation_failure_reports_a_leftover_branch_without_a_phantom_worktree(
         made(git_of(), project, "task")
     assert caught.value.retained is None
     assert not (project / PLACE / "task").exists()
+
+
+def test_removal_refuses_a_child_directory_replaced_after_inspection(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree = made(git_of(), project, "task")
+    child = tree.path / "subdir"
+    child.mkdir()
+    (child / "original").write_bytes(b"original")
+    replacement = tmp_path / "replacement"
+    replacement.mkdir()
+    (replacement / "precious").write_bytes(b"keep")
+    original_status = bound.Directory.status
+    changed = False
+
+    def status(parent: bound.Directory, name: str) -> os.stat_result:
+        nonlocal changed
+        found = original_status(parent, name)
+        if parent.path == tree.path and name == "subdir" and not changed:
+            changed = True
+            child.rename(tree.path / "subdir-original")
+            replacement.rename(child)
+        return found
+
+    monkeypatch.setattr(bound.Directory, "status", status)
+    with pytest.raises(WorktreeError, match="changed before removal"):
+        removed(git_of(), project, "task", force=True)
+    assert changed
+    assert (child / "precious").read_bytes() == b"keep"
+    assert (tree.path / "subdir-original" / "original").read_bytes() == b"original"
+    assert worktrees.registered(tree.path)
+
+
+@pytest.mark.parametrize("place", ["checkout", "admin"])
+def test_removal_refuses_a_replacement_root_without_writing_old_pointers_into_it(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, place: str
+) -> None:
+    tree = made(git_of(), project, "task")
+    admin = metadata(tree)
+    target = tree.path if place == "checkout" else admin
+    saved = tmp_path / "original-directory"
+    replacement = tmp_path / "replacement"
+    replacement.mkdir()
+    (replacement / "precious").write_bytes(b"keep")
+    original_child = bound.Directory.child
+    changed = False
+
+    @contextlib.contextmanager
+    def child(parent: bound.Directory, name: str) -> Generator[bound.Directory, None, None]:
+        nonlocal changed
+        if (
+            parent.path / name == target
+            and not changed
+            and (place == "checkout" or not tree.path.exists())
+        ):
+            changed = True
+            target.rename(saved)
+            replacement.rename(target)
+        with original_child(parent, name) as held:
+            yield held
+
+    monkeypatch.setattr(bound.Directory, "child", child)
+    with pytest.raises(WorktreeError, match="changed before removal"):
+        removed(git_of(), project, "task", force=True)
+    assert changed
+    assert (target / "precious").read_bytes() == b"keep"
+    assert sorted(path.name for path in target.iterdir()) == ["precious"]
+    assert (saved / (".git" if place == "checkout" else "commondir")).is_file()
+
+
+@pytest.mark.parametrize(
+    ("filename", "changed"),
+    [
+        ("HEAD", b"ref: refs/heads/columbina/other\n"),
+        ("gitdir", b"elsewhere/.git\n"),
+        ("commondir", b"../another-repository\n"),
+    ],
+)
+def test_removal_rechecks_all_admin_pointers_before_deleting_admin_contents(
+    project: Path, monkeypatch: pytest.MonkeyPatch, filename: str, changed: bytes
+) -> None:
+    tree = made(git_of(), project, "task")
+    other = made(git_of(), project, "other")
+    admin, other_admin = metadata(tree), metadata(other)
+    before = (admin / filename).read_bytes()
+    other_head = (other_admin / "HEAD").read_bytes()
+    original_names = bound.Directory.names
+    injected = False
+
+    def names(directory: bound.Directory) -> tuple[str, ...]:
+        nonlocal injected
+        result = original_names(directory)
+        if directory.path == tree.path and not injected:
+            injected = True
+            rewrite_pointer(admin / filename, changed)
+        return result
+
+    monkeypatch.setattr(bound.Directory, "names", names)
+    with pytest.raises(WorktreeError, match="changed before removal"):
+        removed(git_of(), project, "task", force=True)
+    assert injected
+    assert not tree.path.exists()
+    assert (admin / "index").is_file()
+    assert (admin / filename).read_bytes() == changed
+    assert (other_admin / "HEAD").read_bytes() == other_head
+    assert (other.path / "README.md").read_text(encoding="utf-8") == "Hello.\n"
+    rewrite_pointer(admin / filename, before)
+    monkeypatch.setattr(bound.Directory, "names", original_names)
+    removed(git_of(), project, "task", force=True)
+    assert listed(git_of(), project) == [other]
+
+
+def test_removal_refuses_admin_metadata_for_another_common_repository(project: Path) -> None:
+    tree = made(git_of(), project, "task")
+    admin = metadata(tree)
+    rewrite_pointer(admin / "commondir", b"../another-repository\n")
+    with pytest.raises(WorktreeError, match="no longer names the common repository"):
+        removed(git_of(), project, "task", force=True)
+    assert (tree.path / "README.md").read_text(encoding="utf-8") == "Hello.\n"
+    assert (admin / "index").is_file()
+
+
+def test_removal_preserves_a_locked_worktree_until_it_is_unlocked(project: Path) -> None:
+    tree = made(git_of(), project, "task")
+    git(project, "worktree", "lock", str(tree.path))
+    with pytest.raises(WorktreeError, match="locked worktree"):
+        removed(git_of(), project, "task", force=True)
+    assert (tree.path / "README.md").read_text(encoding="utf-8") == "Hello.\n"
+    assert worktrees.registered(tree.path)
+    git(project, "worktree", "unlock", str(tree.path))
+    removed(git_of(), project, "task", force=True)
+    assert not tree.path.exists()
+
+
+@pytest.mark.parametrize("place", ["checkout", "admin"])
+def test_removal_restores_required_pointers_after_final_directory_removal_fails(
+    project: Path, monkeypatch: pytest.MonkeyPatch, place: str
+) -> None:
+    tree = made(git_of(), project, "task")
+    other = made(git_of(), project, "other")
+    admin = metadata(tree)
+    target = tree.path if place == "checkout" else admin
+    pointers = {name: (admin / name).read_bytes() for name in ("HEAD", "gitdir", "commondir")}
+    checkout_pointer = (tree.path / ".git").read_bytes()
+    original_unlink = bound.Directory.unlink
+    failed = False
+
+    def unlink(parent: bound.Directory, name: str, *, directory: bool = False) -> None:
+        nonlocal failed
+        if parent.path / name == target and directory and not failed:
+            failed = True
+            raise PermissionError("busy removal")
+        original_unlink(parent, name, directory=directory)
+
+    monkeypatch.setattr(bound.Directory, "unlink", unlink)
+    with pytest.raises(WorktreeError, match="busy removal"):
+        removed(git_of(), project, "task", force=True)
+    assert failed
+    assert {name: (admin / name).read_bytes() for name in pointers} == pointers
+    if place == "checkout":
+        assert (tree.path / ".git").read_bytes() == checkout_pointer
+        assert worktrees.registered(tree.path)
+        assert worktrees.common_top(tree.path) == project
+    else:
+        assert not tree.path.exists()
+    assert (other.path / "README.md").read_text(encoding="utf-8") == "Hello.\n"
+    monkeypatch.setattr(bound.Directory, "unlink", original_unlink)
+    removed(git_of(), project, "task", force=True)
+    assert not tree.path.exists()
+    assert not admin.exists()
+    assert listed(git_of(), project) == [other]

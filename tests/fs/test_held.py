@@ -114,9 +114,9 @@ def test_directory_byte_operations_close_the_descriptor_if_stream_creation_fails
                 with pytest.raises(OSError, match="stream creation failed"):
                     directory.write_new("file", b"new")
         assert len(descriptors) == 1
-        with pytest.raises(OSError, match="Bad file descriptor") as closed:
+        with pytest.raises(OSError, match=rf"\[(?:Errno {errno.EBADF}|WinError 6)\]") as closed:
             os.fstat(descriptors[0])
-        assert closed.value.errno == errno.EBADF
+        assert closed.value.errno == errno.EBADF or getattr(closed.value, "winerror", None) == 6
         assert target.read_bytes() == (b"keep" if operation == "read" else b"")
         target.rename(tmp_path / "released")
 
@@ -139,7 +139,7 @@ def test_directory_write_new_never_overwrites_an_existing_entry(tmp_path: Path, 
         link_file(entry, outside)
     before = entry.lstat()
     with bound.held_directory(root) as directory:
-        with pytest.raises(FileExistsError):
+        with pytest.raises((FileExistsError, PermissionError)):
             directory.write_new("existing", b"replacement")
         assert directory.names() == ("existing",)
     assert os.path.samestat(before, entry.lstat())

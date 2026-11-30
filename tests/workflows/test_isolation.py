@@ -512,7 +512,10 @@ async def test_a_missing_registration_is_reported_from_repository_lookup(
 ) -> None:
     service = manager(tmp_path)
     note = await make(service, project)
-    (Path(note.path) / ".git").write_text("not git", encoding="utf-8")
+    # Preserve Git's hidden Windows file attribute while corrupting its contents.
+    with (Path(note.path) / ".git").open("r+b") as pointer:
+        pointer.write(b"not git")
+        pointer.truncate()
     with pytest.raises(IsolationError, match="not a Git worktree pointer"):
         await service.repository(Path(note.path))
     with pytest.raises(IsolationError, match="registered worktree named"):

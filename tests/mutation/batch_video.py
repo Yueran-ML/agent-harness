@@ -529,8 +529,7 @@ _WORKTREES = (
         "a child directory is released before its entries are used",
         "src/columbina/fs/bound.py",
         "            yield Directory(held)\n",
-        "            held.close()\n"
-        "            yield Directory(held)\n",
+        "            held.close()\n            yield Directory(held)\n",
     ),
     mutant(
         "a newly opened child may be a replacement inode",

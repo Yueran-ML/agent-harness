@@ -1250,6 +1250,13 @@ class PreparedArgs(BaseModel):
     path: str
     _source: str = PrivateAttr(default="")
 
+    @property
+    def source(self) -> str:
+        return self._source
+
+    def keep_source(self, source: str) -> None:
+        self._source = source
+
 
 @pytest.mark.parametrize(
     ("source", "deny", "expected"),
@@ -1295,8 +1302,8 @@ async def test_first_call_prepares_policy_and_reads_a_frozen_source(
             except UnicodeDecodeError:
                 raise ToolFailure("Script is not UTF-8", code="UTF8") from None
 
-        args._source = await asyncio.to_thread(read_source)
-        return "script: " + args._source
+        args.keep_source(await asyncio.to_thread(read_source))
+        return "script: " + args.source
 
     def consent(invocation: columbina.tools.Invocation) -> bool:
         seen.append(invocation.target)
@@ -1305,7 +1312,7 @@ async def test_first_call_prepares_policy_and_reads_a_frozen_source(
 
     async def run(args: PreparedArgs, run: ToolRun) -> str:
         assert run.target == "script: original"
-        return args._source
+        return args.source
 
     at.tools.add(
         ctx,
@@ -1370,7 +1377,7 @@ async def test_lease_is_immutable_current_parent_relative_and_survives_parent_cl
         "rules",
     ]
     with pytest.raises(FrozenInstanceError):
-        lease.plan = False
+        lease.__setattr__("plan", False)
     child_cwd = at.work / "child"
     child_cwd.mkdir()
     child = at.sessions.create(ctx, child_cwd)

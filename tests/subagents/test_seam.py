@@ -1028,7 +1028,7 @@ async def test_hidden_tools_and_workflow_are_not_handed_on(harness: Harness) -> 
     parent = await harness.agent()
     await subagents.run(parent, task())
     assert provider.orders[0].spec.tools == frozenset({"read"})
-    empty = await harness.agent(session_id="empty", tools=frozenset())
+    empty = await harness.agent(session_id="empty", tools=frozenset[str]())
     await subagents.run(empty, task(call_id="call-2"))
     assert provider.orders[1].spec.tools == frozenset()
 

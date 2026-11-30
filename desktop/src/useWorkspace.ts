@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { skillsOf } from './app/tell';
 import type {
-  ApprovalRequest, Hello, RpcMessage, ScheduleDone, SessionEvent, SessionStatus, SessionSummary, SkillSummary,
-  StreamNotification,
+  ApprovalRequest, ApprovalWithdrawn, Hello, RpcId, RpcMessage, ScheduleDone, SessionEvent, SessionStatus, SessionSummary, SkillSummary,
+  StreamNotification, WorkflowDetail, WorkflowDone, WorkflowRun, WorkflowUpdate,
 } from './protocol';
 import { emptyPreview, projectEvents, reduceChunk } from './state';
 import { createElectronTransport, RpcClient } from './transport';
@@ -10,8 +10,10 @@ import { HISTORY_PAGE } from './app/tell';
 import { listedOf, type Listed } from './key/form';
 import { createMockTransport } from './mock';
 import { isCommand } from './uiActions';
+import { emptyRuns, isLive, withDone, withListed, withUpdate, type PendingRunQuestion, type RunsState } from './app/workflows/runs';
 
 export interface PendingApproval extends ApprovalRequest { requestId: string | number }
+export interface WorkflowNotice { id: number; name: string; status: WorkflowRun['status'] }
 /**
  * What a command answered. The log does not hold it, so it is gone when the task is opened
  * again. `after` is the number of the last event that the log had when the answer came, and
@@ -27,6 +29,24 @@ export function useWorkspace() {
   const [status, setStatus] = useState<SessionStatus | null>(null);
   const [preview, setPreview] = useState(emptyPreview);
   const [approval, setApproval] = useState<PendingApproval | null>(null);
+  const approvalNow = useRef<PendingApproval | null>(null);
+  const [runs, setRuns] = useState<RunsState>(emptyRuns);
+  const [runQuestions, setRunQuestions] = useState<PendingRunQuestion[]>([]);
+  const [runDetail, setRunDetail] = useState<WorkflowDetail | null>(null);
+  const [runNotices, setRunNotices] = useState<WorkflowNotice[]>([]);
+  const noticeNumber = useRef(0);
+  const doneNoticed = useRef(new Set<string>());
+  const [askingToClose, setAskingToClose] = useState<'close' | 'project' | 'chat' | null>(null);
+  const runState = useRef(emptyRuns);
+  const questions = useRef<PendingRunQuestion[]>([]);
+  const workflows = useRef(false);
+  const runRevision = useRef(0);
+  const runChanged = useRef(new Map<string, number>());
+  const listAsked = useRef(0);
+  const detailAsked = useRef(0);
+  const confirmedClose = useRef(false);
+  const closingRuns = useRef(false);
+  const pendingNavigation = useRef<(() => Promise<void>) | null>(null);
   const [outputs, setOutputs] = useState<CommandOutput[]>([]);
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(!window.columbina);
@@ -81,6 +101,132 @@ export function useWorkspace() {
   const selectedDirectory = useRef<string | null>(null);
 
   const fail = useCallback((problem: unknown) => setError(problem instanceof Error ? problem.message : String(problem)), []);
+  const changeApproval = useCallback((next: PendingApproval | null) => {
+    approvalNow.current = next;
+    setApproval(next);
+  }, []);
+  const changeRuns = useCallback((next: RunsState) => {
+    runState.current = next;
+    setRuns(next);
+  }, []);
+  const changeQuestions = useCallback((next: PendingRunQuestion[]) => {
+    questions.current = next;
+    setRunQuestions(next);
+  }, []);
+  const consumeRunNotices = useCallback((through: number) => {
+    setRunNotices(current => current.filter(notice => notice.id > through));
+  }, []);
+  const noticeRun = useCallback((name: string, status: WorkflowRun['status']) => {
+    const notice = { id: ++noticeNumber.current, name, status };
+    setRunNotices(current => [...current, notice]);
+  }, []);
+  const listRuns = useCallback(async () => {
+    const rpc = client.current;
+    if (!rpc || !workflows.current) return;
+    const asked = ++listAsked.current;
+    const revision = runRevision.current;
+    let result: { runs: WorkflowRun[] };
+    try { result = await rpc.request<{ runs: WorkflowRun[] }>('workflow/list'); }
+    catch (problem) {
+      if (client.current === rpc && asked === listAsked.current) throw problem;
+      return;
+    }
+    if (client.current !== rpc || asked !== listAsked.current) return;
+    let next = withListed(runState.current, result.runs);
+    // An update arriving during the list request is newer than its answer.
+    for (const id of runState.current.order) {
+      if ((runChanged.current.get(id) ?? 0) > revision) {
+        next = withUpdate(next, { run: runState.current.runs[id], agents: runState.current.rows[id] });
+      }
+    }
+    changeRuns(next);
+  }, [changeRuns]);
+  const getRun = useCallback(async (id: string) => {
+    const rpc = client.current;
+    if (!rpc || !workflows.current) return;
+    const asked = ++detailAsked.current;
+    // Refreshing the same run keeps its script/log disclosure state mounted.
+    setRunDetail(current => current?.run.run_id === id ? current : null);
+    let detail: WorkflowDetail;
+    try { detail = await rpc.request<WorkflowDetail>('workflow/get', { run_id: id }); }
+    catch (problem) {
+      if (client.current === rpc && asked === detailAsked.current) throw problem;
+      return;
+    }
+    if (client.current !== rpc || asked !== detailAsked.current) return;
+    setRunDetail(detail);
+  }, []);
+  const watchRuns = useCallback(async (ids: string[]) => {
+    if (client.current && workflows.current) await client.current.request('workflow/watch', { run_ids: ids });
+  }, []);
+  const runAction = useCallback(async (method: string, id: string, extra: Record<string, unknown> = {}) => {
+    if (client.current && workflows.current) await client.current.request(method, { run_id: id, ...extra });
+  }, []);
+  const stopRun = useCallback((id: string) => runAction('workflow/stop', id), [runAction]);
+  const pauseRun = useCallback((id: string) => runAction('workflow/pause', id), [runAction]);
+  const continueRun = useCallback((id: string, caps?: Record<string, number>) =>
+    runAction('workflow/continue', id, caps === undefined ? {} : { caps }), [runAction]);
+  const skipAgent = useCallback((id: string, key: string) => runAction('workflow/skip', id, { key }), [runAction]);
+  const resumeRun = useCallback(async (id: string) => {
+    const rpc = client.current;
+    if (!rpc || !workflows.current) return;
+    let resumed: { run_id: string };
+    try { resumed = await rpc.request<{ run_id: string }>('workflow/resume', { run_id: id }); }
+    catch (problem) { if (client.current === rpc) throw problem; return; }
+    if (client.current !== rpc) return;
+    await listRuns();
+    if (client.current !== rpc) return;
+    await getRun(resumed.run_id);
+  }, [getRun, listRuns]);
+  const answerRunQuestion = useCallback((requestId: RpcId, outcome: 'allowed-once' | 'rejected', forRun: boolean) => {
+    const question = questions.current.find(one => one.requestId === requestId);
+    if (!question || !client.current) return;
+    client.current.respond(requestId, { outcome, ...(outcome === 'allowed-once' && forRun && question.run_standing != null ? { remember: 'run' } : {}) });
+    changeQuestions(questions.current.filter(one => one.requestId !== requestId));
+  }, [changeQuestions]);
+  const localRuns = useCallback(() => Object.values(runState.current.runs).filter(run => run.here && isLive(run)), []);
+  const navigate = useCallback(async (reason: 'project' | 'chat', go: () => Promise<void>) => {
+    if (pendingNavigation.current || closingRuns.current) return;
+    if (localRuns().length) {
+      pendingNavigation.current = go;
+      setAskingToClose(reason);
+      return;
+    }
+    await go();
+  }, [localRuns]);
+  const cancelClosing = useCallback(() => {
+    pendingNavigation.current = null;
+    setAskingToClose(null);
+  }, []);
+  const stopAndContinue = useCallback(async () => {
+    const go = pendingNavigation.current;
+    if (!go || closingRuns.current) return;
+    closingRuns.current = true;
+    const rpc = client.current;
+    try {
+      // A stop answers after cleanup. Include runs started while earlier stops were awaited.
+      const stopped = new Set<string>();
+      for (;;) {
+        const remaining = localRuns().filter(run => !stopped.has(run.run_id));
+        if (!remaining.length) break;
+        const results = await Promise.allSettled(remaining.map(async run => {
+          await stopRun(run.run_id);
+          stopped.add(run.run_id);
+        }));
+        if (pendingNavigation.current !== go || client.current !== rpc) return;
+        const failed = results.find(result => result.status === 'rejected');
+        if (failed?.status === 'rejected') throw failed.reason;
+      }
+      if (pendingNavigation.current !== go) return;
+      pendingNavigation.current = null;
+      setAskingToClose(null);
+      await go();
+    } catch (problem) {
+      fail(problem);
+    } finally {
+      closingRuns.current = false;
+    }
+  }, [fail, localRuns, stopRun]);
   const publish = useCallback((batch: SessionEvent[]) => {
     for (const event of batch) eventStore.current.set(event.seq, event);
     setEvents([...eventStore.current.values()].sort((a, b) => a.seq - b.seq));
@@ -110,6 +256,8 @@ export function useWorkspace() {
     const rpc = client.current;
     // While the log of a task is being read, another task may be opened in its place.
     if (!rpc || (opening.current && !paging.current)) return;
+    setRunNotices([]);
+    doneNoticed.current.clear();
     opening.current = true;
     paging.current = false;
     const version = ++generation.current;
@@ -135,7 +283,7 @@ export function useWorkspace() {
       setSkills([]);
       setSessionId(opened.session_id);
       setStatus(statuses.current.get(opened.session_id) ?? null);
-      setApproval(approvalBuffer.current.get(opened.session_id) ?? null);
+      changeApproval(approvalBuffer.current.get(opened.session_id) ?? null);
       publish(buffered.current.get(opened.session_id) ?? []);
       paging.current = true;
       // A log of more than one page takes long enough to be told of.
@@ -165,7 +313,7 @@ export function useWorkspace() {
         setReading(null);
       }
     }
-  }, [fail, publish, refreshSessions, refreshSkills]);
+  }, [changeApproval, fail, publish, refreshSessions, refreshSkills]);
 
   const refreshRecent = useCallback(async () => {
     try {
@@ -221,7 +369,18 @@ export function useWorkspace() {
     setEvents([]);
     setOutputs([]);
     setPreview(emptyPreview());
-    setApproval(null);
+    changeApproval(null);
+    approvalBuffer.current.clear();
+    changeRuns(emptyRuns);
+    changeQuestions([]);
+    setRunDetail(null);
+    setRunNotices([]);
+    doneNoticed.current.clear();
+    workflows.current = false;
+    runChanged.current.clear();
+    ++listAsked.current;
+    ++detailAsked.current;
+    confirmedClose.current = false;
     try {
       const bridge = window.columbina;
       if (bridge) {
@@ -237,6 +396,7 @@ export function useWorkspace() {
       const rpc = new RpcClient(transport);
       client.current = rpc;
       const unsubscribe = rpc.subscribe((message: RpcMessage) => {
+        if (client.current !== rpc) return;
         if (!('method' in message)) return;
         const params = message.params ?? {};
         const id = String(params.session_id ?? '');
@@ -265,7 +425,8 @@ export function useWorkspace() {
           if (event.type === 'approval/decided') {
             const call = event.data.call_id;
             if (approvalBuffer.current.get(id)?.call_id === call) approvalBuffer.current.delete(id);
-            setApproval(current => current?.session_id === id && current.call_id === call ? null : current);
+            if (approvalNow.current?.session_id === id && approvalNow.current.call_id === call) changeApproval(null);
+            changeQuestions(questions.current.filter(one => one.session_id !== id || one.call_id !== call));
           }
         } else if (message.method === 'session.stream' && active.current === id) {
           const stream = params as unknown as StreamNotification;
@@ -277,16 +438,54 @@ export function useWorkspace() {
           // A task that runs at set times ran in a session of its own, whichever task is open.
           const done = params as unknown as ScheduleDone;
           if (typeof done.name === 'string' && typeof done.end === 'string') setScheduled({ ...done, told: Date.now() });
+        } else if (message.method === 'workflow.update') {
+          const update = params as unknown as WorkflowUpdate;
+          if (update.run.status === 'held' && runState.current.runs[update.run.run_id]?.status !== 'held') {
+            noticeRun(update.run.name, 'held');
+          }
+          runChanged.current.set(update.run.run_id, ++runRevision.current);
+          changeRuns(withUpdate(runState.current, update));
+        } else if (message.method === 'workflow.done') {
+          const done = params as unknown as WorkflowDone;
+          if (!doneNoticed.current.has(done.run_id)) {
+            doneNoticed.current.add(done.run_id);
+            noticeRun(done.name, done.status);
+          }
+          runChanged.current.set(done.run_id, ++runRevision.current);
+          changeRuns(withDone(runState.current, done));
+          changeQuestions(questions.current.filter(one => one.run_id !== done.run_id));
+          void listRuns().catch(fail);
+        } else if (message.method === 'approval.withdrawn') {
+          const withdrawn = params as unknown as ApprovalWithdrawn;
+          changeQuestions(questions.current.filter(one => one.requestId !== withdrawn.request_id));
+          for (const [session, question] of approvalBuffer.current) {
+            if (question.requestId === withdrawn.request_id) approvalBuffer.current.delete(session);
+          }
+          if (approvalNow.current?.requestId === withdrawn.request_id) changeApproval(null);
         } else if (message.method === 'approval/ask' && 'id' in message) {
           const pending = { ...params, requestId: message.id } as unknown as PendingApproval;
-          approvalBuffer.current.set(id, pending);
-          if (active.current === id) setApproval(pending);
+          if (typeof pending.run_id === 'string') {
+            changeQuestions([...questions.current.filter(one => one.requestId !== pending.requestId), { ...pending, run_id: pending.run_id }]);
+          } else {
+            approvalBuffer.current.set(id, pending);
+            if (active.current === id) changeApproval(pending);
+          }
         }
       });
       const offClose = transport.onClose?.(reason => {
+        if (client.current !== rpc) return;
         setConnected(false);
         setLoading(false);
-        setApproval(null);
+        changeApproval(null);
+        approvalBuffer.current.clear();
+        changeQuestions([]);
+        let ended = runState.current;
+        for (const run of localRuns()) ended = withDone(ended, {
+          run_id: run.run_id, session_id: run.session_id, name: run.name, status: 'interrupted', detail: reason || null,
+        });
+        changeRuns(ended);
+        pendingNavigation.current = null;
+        setAskingToClose(null);
         setPreview(emptyPreview());
         // Whatever the service was doing went with it. Its last word was that a turn runs.
         setStatus(current => (current?.status === 'running' ? { ...current, status: 'idle' } : current));
@@ -296,13 +495,27 @@ export function useWorkspace() {
         void bridge?.serviceTail().then(setLastWords).catch(() => {});
       });
       const offShutdown = bridge?.onShutdown(() => {
+        if (!confirmedClose.current && (localRuns().length || closingRuns.current || pendingNavigation.current)) {
+          void bridge.keepOpen().catch(fail);
+          if (!pendingNavigation.current) {
+            pendingNavigation.current = async () => {
+              confirmedClose.current = true;
+              try { await bridge.closeAfterRuns(); }
+              catch (problem) { confirmedClose.current = false; throw problem; }
+            };
+            setAskingToClose('close');
+          }
+          return;
+        }
         void rpc.request('shutdown').catch(() => {}).finally(() => bridge.stop());
       });
       connectionCleanup.current = () => { unsubscribe(); offClose?.(); offShutdown?.(); };
       const greeting = await rpc.request<Hello>('initialize', { protocol: 1, client: { name: 'columbina-desktop', version: '0.1.0' } });
       if (!wanted()) return;
       setHello(greeting);
+      workflows.current = greeting.features?.includes('workflows') ?? false;
       setConnected(true);
+      void listRuns().catch(fail);
       void refreshRecent();
       void refreshServices();
       await openSession(resumeId);
@@ -315,7 +528,7 @@ export function useWorkspace() {
       // A start that was given up is put away by whoever gave it up.
       if (wanted()) connecting.current = false;
     }
-  }, [fail, openSession, publish, refreshRecent, refreshServices, refreshSessions]);
+  }, [changeApproval, changeQuestions, changeRuns, fail, listRuns, localRuns, noticeRun, openSession, publish, refreshRecent, refreshServices, refreshSessions]);
 
   /**
    * Give up a start that has not been answered, and go back to where no project is open.
@@ -325,7 +538,7 @@ export function useWorkspace() {
    * the start that is under way and before any start that is asked for later: no service is
    * left behind, and none that is started next is ended by it.
    */
-  const cancelStart = useCallback(async () => {
+  const cancelStart = useCallback(async () => navigate('project', async () => {
     if (!connecting.current) return;
     ++attempts.current;
     ++generation.current;
@@ -354,14 +567,22 @@ export function useWorkspace() {
     } catch (problem) {
       fail(problem);
     }
-  }, [fail]);
+  }), [fail, navigate]);
 
   useEffect(() => {
     if (!window.columbina) void connect();
     // The first page tells of the projects of earlier days, and of whether a service is set up.
     void refreshRecent();
     if (window.columbina) void refreshServices();
-    return () => { ++generation.current; connectionCleanup.current(); client.current?.close(); };
+    return () => {
+      ++generation.current;
+      ++attempts.current;
+      pendingNavigation.current = null;
+      connectionCleanup.current();
+      const rpc = client.current;
+      client.current = null;
+      rpc?.close();
+    };
   }, [connect, refreshRecent, refreshServices]);
 
   /**
@@ -435,9 +656,10 @@ export function useWorkspace() {
    *     is for that question and for no other: if another one has taken its place, nothing is sent.
    */
   const answer = useCallback((requestId: string | number, outcome: 'allowed-once' | 'rejected', remember = false) => {
-    if (!approval || approval.requestId !== requestId || !client.current) return;
+    const pending = approvalNow.current;
+    if (!pending || pending.requestId !== requestId || !client.current) return;
     client.current.respond(requestId, { outcome, remember });
-  }, [approval]);
+  }, []);
 
   /**
    * Open the window in which a service is chosen and its key is given, and wait until it is
@@ -477,16 +699,16 @@ export function useWorkspace() {
   }, [fail]);
 
   /** Start the service in a folder that the shell has let through, and open a task there. */
-  const openFolder = useCallback(async (chosen: string) => {
+  const openFolder = useCallback(async (chosen: string) => navigate('project', async () => {
     inChat.current = false;
     setChat(false);
     selectedDirectory.current = chosen;
     setHasProject(true);
     await connect(chosen);
-  }, [connect]);
+  }), [connect, navigate]);
 
   /** Start a conversation that belongs to no project, and open a task in it. */
-  const openChat = useCallback(async () => {
+  const openChat = useCallback(async () => navigate('chat', async () => {
     if (connecting.current) return;
     inChat.current = true;
     setChat(true);
@@ -494,7 +716,7 @@ export function useWorkspace() {
     setFolder(null);
     setHasProject(true);
     await connect();
-  }, [connect]);
+  }), [connect, navigate]);
 
   /** The folder to start in for one of the recent projects, or null if the shell does not let it through. */
   const pickRecent = useCallback(async (kept: string): Promise<string | null> => {
@@ -510,13 +732,19 @@ export function useWorkspace() {
   }, [fail, refreshRecent]);
 
   const projection = useMemo(() => projectEvents(events, closed !== null), [events, closed]);
+  // If every run ended naturally while the sheet was open, there is nothing left to stop.
+  useEffect(() => {
+    if (askingToClose && localRuns().length === 0) void stopAndContinue();
+  }, [askingToClose, runs, localRuns, stopAndContinue]);
   return {
     hello, sessionId, sessions, events, status, preview, approval, outputs, connected, loading, hasProject, sending,
     cancelling, error, closed, lastWords, openedAt, folder, chat, recent, services, checkingServices, skills, mode, projection,
-    scheduled,
+    scheduled, runs, runQuestions, runDetail, runNotices, consumeRunNotices, askingToClose,
+    listRuns, getRun, watchRuns, stopRun, pauseRun, continueRun, resumeRun, skipAgent, answerRunQuestion,
+    cancelClosing, stopAndContinue,
     reading, openSession, send, prompt, cancel, answer, command, pickFolder, pickRecent, openFolder, openChat, setUpService,
     refreshServices, cancelStart,
-    reconnect: () => connect(selectedDirectory.current ?? undefined, sessionId ?? undefined),
+    reconnect: () => navigate(inChat.current ? 'chat' : 'project', () => connect(selectedDirectory.current ?? undefined, sessionId ?? undefined)),
     showLog: () => void window.columbina?.showLog().catch(fail),
     clearError: () => setError(null), fail,
   };

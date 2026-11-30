@@ -78,6 +78,8 @@ class Service {
     start: vi.fn(async ({ cwd }: { cwd: string }) => ({ mode: 'service' as const, cwd })),
     startChat: vi.fn(async () => ({ mode: 'service' as const, cwd: CHAT })),
     stop: vi.fn(async () => {}),
+    keepOpen: vi.fn(async () => {}),
+    closeAfterRuns: vi.fn(async () => {}),
     send: (line: string) => this.receive(line),
     onLine: (listener: (line: string) => void) => { this.lines.add(listener); return () => { this.lines.delete(listener); }; },
     onClose: (listener: (reason: string) => void) => { this.closes.add(listener); return () => { this.closes.delete(listener); }; },

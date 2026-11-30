@@ -38,6 +38,11 @@ class Keys:
     def __init__(self) -> None:
         self._counts: dict[str, int] = {}
 
+    def preview(self, content: CallContent) -> str:
+        """Read the next identity without counting a call that admission may refuse."""
+        identity = digest(content)
+        return f"{identity}#{self._counts.get(identity, 0)}"
+
     def key(self, content: CallContent) -> str:
         """Return the content identity followed by its zero-based occurrence."""
         identity = digest(content)

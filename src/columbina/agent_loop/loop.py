@@ -733,7 +733,10 @@ class LoopAgent(Agent):
                 break
             session.append(
                 AssistantAttemptEvent(
-                    message=call.message, usage=call.usage, failure=finish.failure
+                    message=call.message,
+                    usage=call.usage,
+                    failure=finish.failure,
+                    usage_known=call.usage_known,
                 )
             )
             failed = RequestFailure(self, turn, step, attempt, finish.failure)
@@ -755,12 +758,20 @@ class LoopAgent(Agent):
                 # before no model. What the request cost is written down all the same.
                 session.append(
                     AssistantAttemptEvent(
-                        message=message, usage=call.usage, failure=NOTHING_ARRIVED
+                        message=message,
+                        usage=call.usage,
+                        failure=NOTHING_ARRIVED,
+                        usage_known=call.usage_known,
                     )
                 )
                 return "max-tokens"
         session.append(
-            AssistantMessageEvent(message=message, usage=call.usage, finish_reason=finish.reason)
+            AssistantMessageEvent(
+                message=message,
+                usage=call.usage,
+                finish_reason=finish.reason,
+                usage_known=call.usage_known,
+            )
         )
         if finish.reason == "max-tokens":
             return "max-tokens"
@@ -796,7 +807,12 @@ class LoopAgent(Agent):
                 # The tool calls it holds are not carried out, but each gets its result.
                 message = call.message
                 session.append(
-                    AssistantMessageEvent(message=message, usage=call.usage, finish_reason=None)
+                    AssistantMessageEvent(
+                        message=message,
+                        usage=call.usage,
+                        finish_reason=None,
+                        usage_known=call.usage_known,
+                    )
                 )
                 for asked in message.tool_calls:
                     session.append(self._not_run(asked).to_event())

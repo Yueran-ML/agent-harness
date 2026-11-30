@@ -211,6 +211,26 @@ def test_first_new_or_failed_call_ends_all_later_reuse(changed: str) -> None:
     assert scheduler.decide("another") == Decision(None, None, False)
 
 
+@pytest.mark.parametrize("changed", ["missing", "failed"])
+async def test_refused_live_work_does_not_discard_the_remaining_cached_prefix(
+    changed: str,
+) -> None:
+    scheduler = Scheduler(
+        journal_of(), replay(old("failed", outcome="failed"), old("cached")), clock=FakeClock()
+    )
+    assert scheduler.preview(changed).diverges
+    assert not scheduler.diverged
+    cached = scheduler.preview("cached")
+    assert cached.cached is not None
+    scheduler.issue("cached", index=0, label="cached", phase=None, decision=cached)
+    assert not scheduler.diverged
+    scheduler.issue(
+        changed, index=1, label=changed, phase=None, decision=scheduler.preview(changed)
+    )
+    assert scheduler.diverged
+    assert scheduler.preview("another") == Decision(None, None, False)
+
+
 async def test_no_delivery_during_ticks_and_sync_precedes_wakeup() -> None:
     journal = journal_of()
     scheduler = Scheduler(journal, None, clock=FakeClock())

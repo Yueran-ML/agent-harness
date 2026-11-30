@@ -2,9 +2,10 @@
 
 import asyncio
 import logging
+from collections.abc import Mapping
 
 import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, JsonValue, ValidationError
 
 import columbina.agent_loop
 from columbina.agent import (
@@ -839,7 +840,11 @@ async def test_a_turn_that_alone_is_cancelled_from_outside_leaves_the_agent_usab
 async def test_a_turn_that_breaks_ends_with_an_error_and_the_agent_goes_on(
     harness: Harness, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    def broken(self: Tools, only: frozenset[str] | None = None) -> tuple[()]:
+    def broken(
+        self: Tools,
+        only: frozenset[str] | None = None,
+        own: Mapping[str, Mapping[str, JsonValue]] | None = None,
+    ) -> tuple[()]:
         raise RuntimeError("tools bug")
 
     agent = await harness.agent(Reply(text="Hello!"))

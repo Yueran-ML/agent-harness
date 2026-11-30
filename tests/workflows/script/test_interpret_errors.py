@@ -428,6 +428,16 @@ async def test_growth_checks_precede_allocation(
     assert failure.value.kind == kind
 
 
+async def test_fstring_combined_length_is_limited_when_each_field_fits() -> None:
+    run = interpreter(
+        "return f'{args}{args}'", values={"args": "a" * 30}, limits=Limits(string=40)
+    )
+    with pytest.raises(ScriptLimit) as failure:
+        await run.run()
+    assert failure.value.kind == "string"
+    assert failure.value.where == Where(2, 8)
+
+
 @pytest.mark.parametrize(
     "operation",
     ["d = {key: 1}", "d = {key: x for x in [1]}", "d[key] = 1", "value = d[key]", "del d[key]"],
@@ -613,13 +623,14 @@ async def test_exhausted_string_iterators_do_not_charge_a_character(source: str)
 
 async def test_character_allocation_failure_precedes_slice_mutation() -> None:
     text = "汉字"
-    source = "target[:] = args"
-    reference = interpreter(source, values={"args": list(text), "target": []})
+    source = "args[0][:] = args[1]"
+    reference_target: list[object] = []
+    reference = interpreter(source, values={"args": [reference_target, list(text)]})
     await reference.run()
     target: list[object] = []
     limited = interpreter(
         source,
-        values={"args": text, "target": target},
+        values={"args": [target, text]},
         limits=Limits(allocation=reference.counters.allocated + size_of("汉") - 1),
     )
     with pytest.raises(ScriptLimit) as failure:

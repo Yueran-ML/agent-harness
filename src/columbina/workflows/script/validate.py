@@ -212,9 +212,10 @@ class _Check:
             if (
                 node.id == "WorkflowError"
                 and node.id not in self.bound
+                and not context.handler_type
                 and not (isinstance(parent, ast.Call) and parent.func is node)
             ):
-                self.problem(node, "WorkflowError is only used in raise: " + _RAISE)
+                self.problem(node, "WorkflowError is only used in raise or except: " + _RAISE)
         elif isinstance(node, ast.Assign):
             for target in node.targets:
                 self.target(target)

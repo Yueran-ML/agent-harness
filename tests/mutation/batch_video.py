@@ -755,6 +755,7 @@ VIDEO_SETS: dict[str, MutantSet] = {
     "worktrees": MutantSet(
         (
             "tests/test_worktrees.py",
+            "tests/test_worktree_boundaries.py",
             "tests/workflows/test_isolation.py",
             "tests/apps/test_worktrees_command.py",
             "tests/fs/test_walk.py",

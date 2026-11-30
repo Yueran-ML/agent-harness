@@ -1134,8 +1134,9 @@ def test_creation_failure_reports_a_leftover_branch_without_a_phantom_worktree(
     assert not (project / PLACE / "task").exists()
 
 
+@pytest.mark.parametrize("links_only", [False, True])
 def test_removal_refuses_a_child_directory_replaced_after_inspection(
-    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, links_only: bool
 ) -> None:
     tree = made(git_of(), project, "task")
     child = tree.path / "subdir"
@@ -1157,8 +1158,12 @@ def test_removal_refuses_a_child_directory_replaced_after_inspection(
         return found
 
     monkeypatch.setattr(bound.Directory, "status", status)
-    with pytest.raises(WorktreeError, match="changed before removal"):
-        removed(git_of(), project, "task", force=True)
+    if links_only:
+        with pytest.raises(WorktreeError, match="changed before traversal"):
+            worktrees.unlinked(tree.path)
+    else:
+        with pytest.raises(WorktreeError, match="changed before removal"):
+            removed(git_of(), project, "task", force=True)
     assert changed
     assert (child / "precious").read_bytes() == b"keep"
     assert (tree.path / "subdir-original" / "original").read_bytes() == b"original"
@@ -1303,3 +1308,297 @@ def test_removal_restores_required_pointers_after_final_directory_removal_fails(
     assert not tree.path.exists()
     assert not admin.exists()
     assert listed(git_of(), project) == [other]
+
+
+@pytest.mark.parametrize("place", ["child", "checkout"])
+def test_removal_refuses_a_directory_replaced_after_its_contents_were_removed(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, place: str
+) -> None:
+    tree = made(git_of(), project, "task")
+    target = tree.path if place == "checkout" else tree.path / "child"
+    if place == "child":
+        target.mkdir()
+        (target / "original").write_bytes(b"original")
+    last_file = target / (".git" if place == "checkout" else "original")
+    replacement, saved = tmp_path / "replacement", tmp_path / "saved"
+    replacement.mkdir()
+    (replacement / "precious").write_bytes(b"keep")
+    original_status = bound.Directory.status
+    changed = False
+
+    def status(parent: bound.Directory, name: str) -> os.stat_result:
+        nonlocal changed
+        if parent.path / name == target and not last_file.exists() and not changed:
+            changed = True
+            target.rename(saved)
+            replacement.rename(target)
+        return original_status(parent, name)
+
+    monkeypatch.setattr(bound.Directory, "status", status)
+    with pytest.raises(WorktreeError, match="changed during removal") as caught:
+        removed(git_of(), project, "task", force=True)
+    assert changed
+    assert (target / "precious").read_bytes() == b"keep"
+    assert list(saved.iterdir()) == []
+    if place == "checkout":
+        assert "registration could not be restored" in str(caught.value)
+        assert sorted(path.name for path in target.iterdir()) == ["precious"]
+    else:
+        assert worktrees.registered(tree.path)
+
+
+@pytest.mark.parametrize("race", ["gone", "pointer_recreated"])
+def test_removal_does_not_recreate_a_gone_checkout_or_overwrite_a_restored_pointer(
+    project: Path, monkeypatch: pytest.MonkeyPatch, race: str
+) -> None:
+    tree = made(git_of(), project, "task")
+    admin = metadata(tree)
+    pointer = (tree.path / ".git").read_bytes()
+    original_unlink = bound.Directory.unlink
+    failed = False
+
+    def unlink(parent: bound.Directory, name: str, *, directory: bool = False) -> None:
+        nonlocal failed
+        if parent.path / name == tree.path and directory and not failed:
+            failed = True
+            if race == "gone":
+                original_unlink(parent, name, directory=True)
+            else:
+                (tree.path / ".git").write_bytes(pointer)
+            raise PermissionError("concurrent cleanup")
+        original_unlink(parent, name, directory=directory)
+
+    monkeypatch.setattr(bound.Directory, "unlink", unlink)
+    with pytest.raises(WorktreeError, match="concurrent cleanup"):
+        removed(git_of(), project, "task", force=True)
+    assert failed
+    assert (admin / "commondir").is_file()
+    if race == "gone":
+        assert not tree.path.exists()
+    else:
+        assert (tree.path / ".git").read_bytes() == pointer
+        assert worktrees.registered(tree.path)
+    monkeypatch.setattr(bound.Directory, "unlink", original_unlink)
+    removed(git_of(), project, "task", force=True)
+    assert not tree.path.exists()
+    assert not admin.exists()
+    assert listed(git_of(), project) == []
+
+
+def test_removal_rechecks_a_lock_created_after_the_checkout_was_inspected(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree = made(git_of(), project, "task")
+    admin = metadata(tree)
+    original_names = bound.Directory.names
+    injected = False
+
+    def names(directory: bound.Directory) -> tuple[str, ...]:
+        nonlocal injected
+        found = original_names(directory)
+        if directory.path == tree.path and not injected:
+            injected = True
+            (admin / "locked").write_bytes(b"another owner still needs this registration\n")
+        return found
+
+    monkeypatch.setattr(bound.Directory, "names", names)
+    with pytest.raises(WorktreeError, match="locked worktree"):
+        removed(git_of(), project, "task", force=True)
+    assert injected
+    assert not tree.path.exists()
+    assert (admin / "index").is_file()
+    (admin / "locked").unlink()
+    removed(git_of(), project, "task", force=True)
+    assert not admin.exists()
+
+
+def test_removal_restores_only_erased_pointers_when_the_next_pointer_changes(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree = made(git_of(), project, "task")
+    admin = metadata(tree)
+    pointers = {name: (admin / name).read_bytes() for name in ("HEAD", "gitdir", "commondir")}
+    original_unlink = bound.Directory.unlink
+    injected = False
+
+    def unlink(parent: bound.Directory, name: str, *, directory: bool = False) -> None:
+        nonlocal injected
+        original_unlink(parent, name, directory=directory)
+        if parent.path == admin and name == "HEAD" and not injected:
+            injected = True
+            rewrite_pointer(admin / "gitdir", b"another-checkout/.git\n")
+
+    monkeypatch.setattr(bound.Directory, "unlink", unlink)
+    with pytest.raises(WorktreeError, match="changed during removal"):
+        removed(git_of(), project, "task", force=True)
+    assert injected
+    assert not tree.path.exists()
+    assert (admin / "HEAD").read_bytes() == pointers["HEAD"]
+    assert (admin / "commondir").read_bytes() == pointers["commondir"]
+    assert (admin / "gitdir").read_bytes() == b"another-checkout/.git\n"
+    rewrite_pointer(admin / "gitdir", pointers["gitdir"])
+    monkeypatch.setattr(bound.Directory, "unlink", original_unlink)
+    removed(git_of(), project, "task", force=True)
+    assert not admin.exists()
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("linked_common", "linked Git metadata"),
+        ("bad_pointer", "no longer names its Git registration"),
+        ("nested_pointer", "no longer names its Git registration"),
+        ("wrong_head", "no longer registers"),
+        ("wrong_back", "one matching Git registration"),
+        ("missing_admin", "cannot be inspected"),
+        ("multiline_back", "not one line"),
+        ("oversize_back", "not one line"),
+        ("non_utf8_back", "could not be removed"),
+    ],
+)
+def test_removal_revalidates_metadata_changed_after_the_clean_status_check(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str, message: str
+) -> None:
+    tree = made(git_of(), project, "task")
+    admin = metadata(tree)
+    common, saved = project / ".git", tmp_path / "saved-metadata"
+    checkout_pointer = (tree.path / ".git").read_bytes()
+    pointers = {name: (admin / name).read_bytes() for name in ("HEAD", "gitdir")}
+    injected = False
+
+    def command(program: str, cwd: Path, *args: str) -> str:
+        nonlocal injected
+        result = git_command(program, cwd, *args)
+        if cwd == tree.path and args == ("status", "--porcelain") and not injected:
+            injected = True
+            if change == "linked_common":
+                common.rename(saved)
+                link_directory(common, saved)
+            elif change == "missing_admin":
+                admin.rename(saved)
+            elif change in ("bad_pointer", "nested_pointer"):
+                data = (
+                    b"not a pointer\n"
+                    if change == "bad_pointer"
+                    else (f"gitdir: {admin / 'nested'}\n".encode())
+                )
+                rewrite_pointer(tree.path / ".git", data)
+            elif change == "wrong_head":
+                rewrite_pointer(admin / "HEAD", b"ref: refs/heads/columbina/another\n")
+            else:
+                data = {
+                    "wrong_back": b"another-checkout/.git\n",
+                    "multiline_back": b"first\nsecond\n",
+                    "oversize_back": b"x" * 8193,
+                    "non_utf8_back": b"\xff",
+                }[change]
+                rewrite_pointer(admin / "gitdir", data)
+        return result
+
+    monkeypatch.setattr(worktrees, "_git", command)
+    try:
+        with pytest.raises(WorktreeError, match=message):
+            removed(git_of(), project, "task")
+        assert injected
+        assert (tree.path / "README.md").read_text(encoding="utf-8") == "Hello.\n"
+        if change == "missing_admin":
+            assert (saved / "index").is_file()
+        else:
+            assert (admin / "index").is_file()
+    finally:
+        if change == "linked_common" and injected:
+            unlink_directory(common)
+            saved.rename(common)
+        elif change == "missing_admin" and injected:
+            saved.rename(admin)
+    rewrite_pointer(tree.path / ".git", checkout_pointer)
+    for filename, data in pointers.items():
+        rewrite_pointer(admin / filename, data)
+    removed(git_of(), project, "task", force=True)
+    assert not tree.path.exists()
+    assert not admin.exists()
+
+
+def test_removal_rejects_a_checkout_pointer_redirected_after_admin_capture(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree, other = made(git_of(), project, "task"), made(git_of(), project, "other")
+    admin, other_admin = metadata(tree), metadata(other)
+    pointer = (tree.path / ".git").read_bytes()
+    original_child = bound.Directory.child
+    injected = False
+
+    @contextlib.contextmanager
+    def child(parent: bound.Directory, name: str) -> Generator[bound.Directory, None, None]:
+        nonlocal injected
+        with original_child(parent, name) as directory:
+            yield directory
+        if parent.path / name == admin and not injected:
+            injected = True
+            rewrite_pointer(tree.path / ".git", f"gitdir: {other_admin}\n".encode())
+
+    monkeypatch.setattr(bound.Directory, "child", child)
+    with pytest.raises(WorktreeError, match="no longer names its Git registration"):
+        removed(git_of(), project, "task", force=True)
+    assert injected
+    for checkout in (tree, other):
+        assert (checkout.path / "README.md").read_text(encoding="utf-8") == "Hello.\n"
+    rewrite_pointer(tree.path / ".git", pointer)
+    removed(git_of(), project, "task", force=True)
+    assert listed(git_of(), project) == [other]
+
+
+def test_removal_rejects_a_checkout_replaced_before_its_root_handle_is_opened(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree = made(git_of(), project, "task")
+    saved, replacement = tmp_path / "saved", tmp_path / "replacement"
+    replacement.mkdir()
+    (replacement / "precious").write_bytes(b"keep")
+    original_held = bound.held_directory
+    injected = False
+
+    @contextlib.contextmanager
+    def held(path: Path, *, create: bool = False) -> Generator[bound.Directory, None, None]:
+        nonlocal injected
+        if path == tree.path and not injected:
+            injected = True
+            tree.path.rename(saved)
+            replacement.rename(tree.path)
+        with original_held(path, create=create) as directory:
+            yield directory
+
+    monkeypatch.setattr(bound, "held_directory", held)
+    with pytest.raises(WorktreeError, match="changed before removal"):
+        removed(git_of(), project, "task", force=True)
+    assert injected
+    assert (tree.path / "precious").read_bytes() == b"keep"
+    assert sorted(path.name for path in tree.path.iterdir()) == ["precious"]
+    assert (saved / "README.md").read_text(encoding="utf-8") == "Hello.\n"
+    assert (saved / ".git").is_file()
+
+
+def test_removal_rejects_pointer_bytes_changed_while_the_checkout_is_held(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree = made(git_of(), project, "task")
+    pointer = (tree.path / ".git").read_bytes()
+    original_read = bound.Directory.read_bytes
+    injected = False
+
+    def read(directory: bound.Directory, name: str, at_most: int) -> bytes:
+        nonlocal injected
+        if directory.path == tree.path and name == ".git" and not injected:
+            injected = True
+            rewrite_pointer(tree.path / ".git", pointer + b"another line\n")
+        return original_read(directory, name, at_most)
+
+    monkeypatch.setattr(bound.Directory, "read_bytes", read)
+    with pytest.raises(WorktreeError, match="changed its Git registration"):
+        removed(git_of(), project, "task", force=True)
+    assert injected
+    assert (tree.path / "README.md").read_text(encoding="utf-8") == "Hello.\n"
+    assert (tree.path / ".git").read_bytes() == pointer + b"another line\n"
+    rewrite_pointer(tree.path / ".git", pointer)
+    removed(git_of(), project, "task", force=True)
+    assert not tree.path.exists()

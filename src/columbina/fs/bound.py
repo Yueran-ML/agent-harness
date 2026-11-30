@@ -334,6 +334,14 @@ if sys.platform == "win32":  # pragma: windows only
         def status(self, name: str) -> os.stat_result:
             return (self.path / name).lstat()
 
+        def stat(self) -> os.stat_result:
+            return self.path.stat()
+
+        def read_bytes(self, name: str, at_most: int) -> bytes:
+            file, _ = open_for_reading(self.path / name)
+            with file:
+                return file.read(at_most)
+
         def entries(self, at_most: int) -> tuple[list[Listed], bool]:
             with os.scandir(self.path) as found:
                 return _some(found, at_most)
@@ -453,6 +461,21 @@ else:  # pragma: posix only
 
         def status(self, name: str) -> os.stat_result:
             return os.stat(name, dir_fd=self._descriptor, follow_symlinks=False)
+
+        def stat(self) -> os.stat_result:
+            return os.fstat(self._descriptor)
+
+        def read_bytes(self, name: str, at_most: int) -> bytes:
+            descriptor = os.open(name, _OPEN_FLAGS | os.O_NOFOLLOW, dir_fd=self._descriptor)
+            try:
+                if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                    raise NotAFileError(f"{self.path / name} is not a regular file")
+                file = os.fdopen(descriptor, "rb")
+            except BaseException:
+                os.close(descriptor)
+                raise
+            with file:
+                return file.read(at_most)
 
         def entries(self, at_most: int) -> tuple[list[Listed], bool]:
             with os.scandir(self._descriptor) as found:
@@ -589,6 +612,27 @@ class Directory:
         """Read one entry without following it."""
         return self._held.status(_entry(name))
 
+    def stat(self) -> os.stat_result:
+        """Identify this held directory, including after a POSIX rename."""
+        return self._held.stat()
+
+    def read_bytes(self, name: str, at_most: int) -> bytes:
+        """Read at most this many bytes from one regular file, without following links."""
+        if at_most < 0:
+            raise ValueError("the read limit cannot be negative")
+        return self._held.read_bytes(_entry(name), at_most)
+
+    def write_new(self, name: str, data: bytes) -> None:
+        """Create one file in the held directory, refusing any existing entry."""
+        descriptor = self._held.create(_entry(name))
+        try:
+            file = os.fdopen(descriptor, "wb")
+        except BaseException:
+            os.close(descriptor)
+            raise
+        with file:
+            file.write(data)
+
     def names(self) -> tuple[str, ...]:
         """List the held directory, keeping the handle alive for later operations."""
         entries, _ = self._held.entries(sys.maxsize)
@@ -606,6 +650,8 @@ class Directory:
         if not stat.S_ISDIR(status.st_mode):
             raise NotADirectoryError(f"{self.path / name} is not a directory")
         with contextlib.closing(self._held.child(name)) as held:
+            if not os.path.samestat(status, held.stat()):
+                raise MovedError(f"{self.path / name} changed while it was opened")
             yield Directory(held)
 
     def unlink(self, name: str, *, directory: bool = False) -> None:

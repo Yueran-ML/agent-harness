@@ -271,6 +271,11 @@ class Interpreter:
         """Append a line through the host, without interpreting it as code."""
         self.host.log(text)
 
+    def install_globals(self, globals: Mapping[str, object]) -> None:
+        """Install host values after their metered copies, charging each new global slot."""
+        for name, value in globals.items():
+            self._set(self.global_env, name, value, NOWHERE)
+
     def _set(self, env: _Environment, name: str, value: object, where: Where) -> None:
         if name not in env.values:
             self.charge(16, where)

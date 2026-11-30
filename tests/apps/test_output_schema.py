@@ -109,6 +109,35 @@ async def test_an_answer_that_never_fits_fails_the_run(
     )
 
 
+async def test_a_boolean_cannot_finish_a_task_that_requires_a_numeric_constant(
+    harness: Harness, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness.model.add(Reply(text='{"value": true}'), Reply(text='{"value": 1}'))
+    runner = await frontend(harness, schema_file(tmp_path, {"properties": {"value": {"const": 1}}}))
+
+    assert await runner.run() == 0
+
+    assert capsys.readouterr().out == '{"value": 1}\n'
+    assert len(harness.model.requests) == 2
+    assert "/value is true, and has to be 1" in asked(harness)[1]
+
+
+async def test_a_large_integer_answer_completes_the_task_without_float_overflow(
+    harness: Harness, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    value = 10**400
+    harness.model.add(Reply(text=json.dumps({"value": value})))
+    runner = await frontend(
+        harness,
+        schema_file(tmp_path, {"properties": {"value": {"type": "integer", "multipleOf": 2}}}),
+    )
+
+    assert await runner.run() == 0
+
+    assert json.loads(capsys.readouterr().out) == {"value": value}
+    assert len(harness.model.requests) == 1
+
+
 async def test_many_problems_are_said_ten_at_a_time(harness: Harness, tmp_path: Path) -> None:
     many = {"type": "array", "items": {"type": "string"}}
     harness.model.add(Reply(text=json.dumps(list(range(12)))), Reply(text='["x"]'))

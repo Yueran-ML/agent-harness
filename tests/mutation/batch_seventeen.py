@@ -355,8 +355,8 @@ _JSON_SCHEMA = (
     mutant(
         "a whole number written with a point is no integer",
         JSON_SCHEMA,
-        '    return kind == "number" or float(value).is_integer()\n',
-        '    return kind == "number" or isinstance(value, int)\n',
+        '        math.isfinite(value) and (kind == "number" or value.is_integer())\n',
+        '        math.isfinite(value) and kind == "number"\n',
     ),
     mutant(
         "a word that is not checked is let through",

@@ -559,13 +559,20 @@ def _passed_over(git: str, common: Path) -> None:
     try:
         if not _plain(exclude):
             raise WorktreeError(f"{exclude} is reached through a link and cannot be updated")
-        there = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
+        try:
+            file, status = bound.open_for_reading(exclude)
+        except FileNotFoundError:
+            there, seen = "", None
+        else:
+            with file:
+                there = file.read().decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+            seen = status.st_size, status.st_mtime_ns
         if line in there.splitlines():
             return
-        exclude.parent.mkdir(parents=True, exist_ok=True)
         joined = there if not there or there.endswith("\n") else there + "\n"
-        exclude.write_text(f"{joined}{line}\n", encoding="utf-8")
-    except OSError as error:
+        content = f"{joined}{line}\n".replace("\n", os.linesep).encode("utf-8")
+        bound.replace(exclude, content, seen)
+    except (OSError, bound.NotShownError, bound.ChangedError) as error:
         raise WorktreeError(f"git cannot be told to pass the worktrees over: {error}") from None
 
 
@@ -709,7 +716,10 @@ def _record_parent(path: Path, parent: Path, branch: str, commit: str) -> None:
         "branch": branch,
         "head": commit,
     }
-    _parent_file(path).write_text(json.dumps(record), encoding="utf-8")
+    try:
+        bound.replace(_parent_file(path), json.dumps(record).encode("utf-8"), None)
+    except (OSError, bound.NotShownError) as error:
+        raise WorktreeError(f"The parent record of {path} could not be written: {error}") from error
 
 
 def _parent(path: Path) -> tuple[Path, str, str] | None:

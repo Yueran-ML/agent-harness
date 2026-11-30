@@ -32,7 +32,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import cast
+from typing import BinaryIO, cast
 
 from columbina import process
 from columbina.fs import bound
@@ -369,8 +369,9 @@ def unlinked(path: Path) -> list[str]:
         raise WorktreeError(f"{path} has a link on the way to it")
     removed: list[str] = []
 
-    def visit(here: Path) -> None:
-        status = here.lstat()
+    def visit(parent: bound.Directory, name: str, relative: Path) -> None:
+        here = parent.path / name
+        status = parent.status(name)
         if _link(status):
             if sys.platform == "win32":  # pragma: windows only
                 if status.st_reparse_tag not in (
@@ -378,19 +379,23 @@ def unlinked(path: Path) -> list[str]:
                     stat.IO_REPARSE_TAG_SYMLINK,
                 ):
                     raise WorktreeError(f"{here} has an unknown reparse tag; it was not traversed")
-                if status.st_file_attributes & stat.FILE_ATTRIBUTE_DIRECTORY:
-                    here.rmdir()
-                else:
-                    here.unlink()
+                parent.unlink(
+                    name,
+                    directory=bool(status.st_file_attributes & stat.FILE_ATTRIBUTE_DIRECTORY),
+                )
             else:  # pragma: posix only
-                here.unlink()
-            removed.append(here.relative_to(path).as_posix())
+                parent.unlink(name)
+            removed.append(relative.as_posix())
         elif stat.S_ISDIR(status.st_mode):
-            for child in sorted(here.iterdir()):
-                visit(child)
+            # Keep both this directory and its parent held until every removal
+            # finishes; listing alone would release the protection too early.
+            with parent.child(name) as directory:
+                for child in directory.names():
+                    visit(directory, child, relative / child)
 
     try:
-        visit(path)
+        with bound.held_directory(path.parent) as parent:
+            visit(parent, path.name, Path())
     except OSError as error:
         raise WorktreeError(f"Links in {path} could not be removed: {error}") from None
     return removed
@@ -512,10 +517,20 @@ def copy_size(git: str, cwd: Path) -> int:
     return sum(size or 0 for size in _copy_plan(top, _included(git, top)).values())
 
 
+def _copy_free(output: BinaryIO, directory: Path) -> int:
+    """Ask the destination filesystem even if its old POSIX pathname was replaced."""
+    if sys.platform == "win32":  # pragma: windows only
+        return shutil.disk_usage(directory).free
+    else:  # pragma: posix only
+        available = os.fstatvfs(output.fileno())
+        return available.f_bavail * available.f_frsize
+
+
 def _copy_file(source: Path, target: Path, remaining: int | None, minimum: int) -> int:
     copied = 0
-    file, _ = bound.open_for_reading(source)
-    with file, target.open("wb") as output:
+
+    def write(output: BinaryIO) -> None:
+        nonlocal copied
         while True:
             chunk = file.read(
                 1024 * 1024 if remaining is None else min(1024 * 1024, remaining - copied + 1)
@@ -524,11 +539,20 @@ def _copy_file(source: Path, target: Path, remaining: int | None, minimum: int) 
                 break
             if remaining is not None and copied + len(chunk) > remaining:
                 raise WorktreeError(f"Copying {source} exceeds the remaining {remaining} bytes")
-            if shutil.disk_usage(target.parent).free - len(chunk) < minimum:
+            if _copy_free(output, target.parent) - len(chunk) < minimum:
                 raise WorktreeError(f"Copying {source} would leave fewer than {minimum} free bytes")
             output.write(chunk)
             copied += len(chunk)
-    shutil.copystat(source, target, follow_symlinks=False)
+
+    file, status = bound.open_for_reading(source)
+    with file:
+        try:
+            existing = target.lstat()
+        except FileNotFoundError:
+            seen = None
+        else:
+            seen = existing.st_size, existing.st_mtime_ns
+        bound.replace_stream(target, write, seen, metadata=status)
     return copied
 
 
@@ -584,14 +608,14 @@ def _copied(
         try:
             if not _plain(source) or not _plain(target):
                 raise WorktreeError(f"{relative} has become a link and was not copied")
-            target.parent.mkdir(parents=True, exist_ok=True)
             if size is None:
-                target.mkdir(exist_ok=True)
+                with bound.held_directory(target, create=True):
+                    pass
             else:
                 copied += _copy_file(
                     source, target, None if limit is None else limit - copied, minimum
                 )
-        except (OSError, bound.MovedError, bound.NotAFileError) as error:
+        except (OSError, bound.NotShownError, bound.ChangedError) as error:
             raise WorktreeError(
                 f"{relative} could not be copied into the worktree: {error}"
             ) from None

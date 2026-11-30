@@ -20,6 +20,7 @@ from .values import (
     BoundMethod,
     BudgetValue,
     Builtin,
+    Caller,
     Function,
     Limits,
     Pending,
@@ -159,9 +160,18 @@ def _truth(value: object, where: Where) -> bool:
     return bool(value)
 
 
-def _iterator(value: object, where: Where) -> Iterator[object]:
+def _characters(caller: Caller, text: str, where: Where) -> Iterator[object]:
+    """Charge each produced character, including repeated traversal of the same text."""
+    for character in text:
+        caller.charge(size_of(character), where)
+        yield character
+
+
+def _iterator(caller: Caller, value: object, where: Where) -> Iterator[object]:
     if type(value) not in (str, list, tuple, dict):
         raise ScriptError("TypeError", f"{type_name(value)} is not iterable", where)
+    if type(value) is str:
+        return _characters(caller, cast(str, value), where)
     return iter(cast(Sequence[object], value))
 
 
@@ -275,7 +285,7 @@ class Interpreter:
     async def _collected(self, value: object, where: Where) -> list[object]:
         self.charge(64, where)
         collected: list[object] = []
-        iterator = _iterator(value, where)
+        iterator = _iterator(self, value, where)
         while True:
             await self.work(1, where)
             item = _next(iterator, where)
@@ -578,7 +588,7 @@ class Interpreter:
     async def _loop(self, node: ast.For | ast.While, env: _Environment) -> None:
         where = where_of(node)
         iterator = (
-            _iterator(await self._expr(node.iter, env), where)
+            _iterator(self, await self._expr(node.iter, env), where)
             if isinstance(node, ast.For)
             else None
         )
@@ -648,7 +658,7 @@ class Interpreter:
             for element in node.elts:
                 if isinstance(element, ast.Starred):
                     await self.work(1, where_of(element))
-                    iterator = _iterator(await self._expr(element.value, env), where)
+                    iterator = _iterator(self, await self._expr(element.value, env), where)
                     while True:
                         await self.work(1, where)
                         item = _next(iterator, where)
@@ -794,7 +804,7 @@ class Interpreter:
         for part in node.args:
             if isinstance(part, ast.Starred):
                 await self.work(1, where_of(part))
-                iterator = _iterator(await self._expr(part.value, env), where)
+                iterator = _iterator(self, await self._expr(part.value, env), where)
                 while True:
                     await self.work(1, where)
                     value = _next(iterator, where)
@@ -815,7 +825,7 @@ class Interpreter:
         self, node: ast.ListComp | ast.DictComp | ast.GeneratorExp, outer: _Environment
     ) -> object:
         where = where_of(node)
-        first = _iterator(await self._expr(node.generators[0].iter, outer), where)
+        first = _iterator(self, await self._expr(node.generators[0].iter, outer), where)
         self.charge(128, where)  # Scope and result headers.
         env = _Environment(self.scopes[node], {}, outer)
         result: dict[object, object] | list[object] = {} if isinstance(node, ast.DictComp) else []
@@ -837,7 +847,7 @@ class Interpreter:
                     continue
                 if index + 1 < len(node.generators):
                     following = _iterator(
-                        await self._expr(node.generators[index + 1].iter, env), where
+                        self, await self._expr(node.generators[index + 1].iter, env), where
                     )
                     await descend(index + 1, following)
                 elif isinstance(node, ast.DictComp):

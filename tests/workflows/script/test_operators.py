@@ -25,6 +25,7 @@ from columbina.workflows.script.operators import (
     mapping_get,
     mapping_popitem,
     mapping_set,
+    mapping_setdefault,
     unary,
 )
 from columbina.workflows.script.values import Builtin, Limits, size_of
@@ -740,6 +741,44 @@ async def test_two_alias_writers_serialize() -> None:
     assert mapping == {"same": 2}
     await mapping_clear(Meter(yielding=True), mapping, HERE)
     assert mapping == {}
+
+
+async def test_concurrent_setdefault_returns_one_value_and_charges_one_slot() -> None:
+    mapping: dict[object, object] = {}
+    first, second = Meter(yielding=True), Meter(yielding=True)
+    values = await asyncio.gather(
+        mapping_setdefault(first, mapping, "same", 1, HERE),
+        mapping_setdefault(second, mapping, "same", 2, HERE),
+    )
+    assert values == [1, 1]
+    assert mapping == {"same": 1}
+    assert first.allocated + second.allocated == 16
+
+
+@pytest.mark.parametrize("budget", ["items", "allocation", "steps"])
+async def test_setdefault_reserves_before_mutating(budget: str) -> None:
+    mapping: dict[object, object] = {"old": None}
+    meter = Meter(replace(Limits(), **{budget: 0 if budget != "items" else 1}))
+    if budget != "steps":
+        assert await mapping_setdefault(meter, mapping, "old", 3, HERE) is None
+        assert meter.allocated == 0
+    with pytest.raises(ScriptLimit) as caught:
+        await mapping_setdefault(meter, mapping, "new", 2, HERE)
+    assert caught.value.kind == budget
+    assert mapping == {"old": None}
+    assert await mapping_setdefault(Meter(), mapping, "new", 4, HERE) == 4
+
+
+async def test_cancelled_setdefault_releases_the_writer_without_inserting() -> None:
+    mapping: dict[object, object] = {}
+
+    def stop(call: int) -> None:
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await mapping_setdefault(Meter(on_work=stop), mapping, "key", 1, HERE)
+    assert mapping == {}
+    assert await mapping_setdefault(Meter(), mapping, "key", 2, HERE) == 2
 
 
 async def test_cancelled_lock_waiter_does_not_remove_owners_lease() -> None:

@@ -19,7 +19,7 @@ from columbina.workflows.script.errors import (
     Where,
 )
 from columbina.workflows.script.interpret import Counters
-from columbina.workflows.script.values import Builtin, Caller, Function, Limits, Pending
+from columbina.workflows.script.values import Builtin, Caller, Function, Limits, Pending, size_of
 from workflows.script.test_interpret_statements import FakeHost, interpreter
 
 HERE = Where(8, 2)
@@ -548,3 +548,81 @@ async def test_failed_slice_growth_preserves_the_original_alias() -> None:
     with pytest.raises(ScriptLimit):
         await run.run()
     assert value == [1, 2]
+
+
+@pytest.mark.parametrize(
+    ("source", "characters"),
+    [
+        ("for character in args:\n    pass\nreturn None", 2),
+        ("for character in args:\n    break\nreturn None", 1),
+        ("first, second = args\nreturn first, second", 2),
+        ("first, *rest = args\nreturn first, rest", 2),
+        ("return [*args]", 2),
+        ("return (*args,)", 2),
+        ("def echo(*items):\n    return items\nreturn echo(*args)", 2),
+        ("return [character for character in args]", 2),
+        ("return (character for character in args)", 2),
+        ("return {character: None for character in args}", 2),
+        ("return [character for _ in (None, None) for character in args]", 4),
+        ("items = []\nitems[:] = args\nreturn items", 2),
+    ],
+)
+@pytest.mark.parametrize("container", [list, tuple, dict.fromkeys])
+async def test_string_iteration_charges_created_characters_once_on_every_path(
+    source: str, characters: int, container: Callable[[str], object]
+) -> None:
+    text = "汉字"
+    borrowed = interpreter(source, values={"args": container(text)})
+    created = interpreter(source, values={"args": text})
+    assert await created.run() == await borrowed.run()
+    # The source values are supplied by the host in both runs. Only the string
+    # iterator creates characters; container iterators reuse their existing values.
+    exact = borrowed.counters.allocated + characters * size_of("汉")
+    assert created.counters.allocated == exact
+
+    boundary = interpreter(source, values={"args": text}, limits=Limits(allocation=exact))
+    await boundary.run()
+    assert boundary.counters.allocated == exact
+    limited = interpreter(source, values={"args": text}, limits=Limits(allocation=exact - 1))
+    with pytest.raises(ScriptLimit) as failure:
+        await limited.run()
+    assert failure.value.kind == "allocation"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "for character in args:\n    pass\nreturn None",
+        "[] = args\nreturn None",
+        "return [*args]",
+        "return (*args,)",
+        "def echo(*items):\n    return items\nreturn echo(*args)",
+        "return [character for character in args]",
+        "return (character for character in args)",
+        "return {character: None for character in args}",
+        "return [character for _ in (None, None) for character in args]",
+        "items = []\nitems[:] = args\nreturn items",
+    ],
+)
+async def test_exhausted_string_iterators_do_not_charge_a_character(source: str) -> None:
+    created = interpreter(source, values={"args": ""})
+    borrowed = interpreter(source, values={"args": []})
+    assert await created.run() == await borrowed.run()
+    assert created.counters.allocated == borrowed.counters.allocated
+
+
+async def test_character_allocation_failure_precedes_slice_mutation() -> None:
+    text = "汉字"
+    source = "target[:] = args"
+    reference = interpreter(source, values={"args": list(text), "target": []})
+    await reference.run()
+    target: list[object] = []
+    limited = interpreter(
+        source,
+        values={"args": text, "target": target},
+        limits=Limits(allocation=reference.counters.allocated + size_of("汉") - 1),
+    )
+    with pytest.raises(ScriptLimit) as failure:
+        await limited.run()
+    assert failure.value.kind == "allocation"
+    assert target == []

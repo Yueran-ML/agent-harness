@@ -24,7 +24,8 @@ boolean or ``None``.
 import json
 import math
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
+from fractions import Fraction
 from typing import Any, cast
 
 __all__ = ["SchemaError", "checked", "problems"]
@@ -58,7 +59,11 @@ class SchemaError(ValueError):
 
 
 def _shown(value: object) -> str:
-    text = json.dumps(value, ensure_ascii=False)
+    try:
+        text = json.dumps(value, ensure_ascii=False)
+    except ValueError:
+        # An integer beyond Python's decimal conversion limit must not crash a refusal.
+        return "a JSON value too large to display"
     return text if len(text) <= _SHOWN else text[: _SHOWN - 3] + "..."
 
 
@@ -79,7 +84,29 @@ def _is(value: object, kind: str) -> bool:
         return value is None
     if isinstance(value, bool) or not isinstance(value, int | float):
         return False
-    return kind == "number" or float(value).is_integer()
+    return isinstance(value, int) or (
+        math.isfinite(value) and (kind == "number" or value.is_integer())
+    )
+
+
+def _identity(value: object) -> Hashable:
+    """JSON equality, preserving boolean types and numeric equality inside containers."""
+    if isinstance(value, dict):
+        return (
+            "object",
+            frozenset(
+                (key, _identity(sub)) for key, sub in cast("dict[str, object]", value).items()
+            ),
+        )
+    if isinstance(value, list):
+        return "array", tuple(_identity(sub) for sub in cast("list[object]", value))
+    if isinstance(value, bool):
+        return "boolean", value
+    if isinstance(value, int | float):
+        return "number", value
+    if isinstance(value, str):
+        return "string", value
+    return "null", None
 
 
 def checked(schema: object) -> Mapping[str, Any]:
@@ -175,9 +202,9 @@ def _problems(value: object, schema: object, root: Mapping[str, Any], path: str)
         kinds = cast("list[str]", named) if isinstance(named, list) else [cast("str", named)]
         if not any(_is(value, kind) for kind in kinds):
             return [*found, f"{here} is {_shown(value)}, and has to be {' or '.join(kinds)}"]
-    if "enum" in part and value not in part["enum"]:
+    if "enum" in part and _identity(value) not in (_identity(item) for item in part["enum"]):
         found.append(f"{here} is {_shown(value)}, and has to be one of {_shown(part['enum'])}")
-    if "const" in part and value != part["const"]:
+    if "const" in part and _identity(value) != _identity(part["const"]):
         found.append(f"{here} is {_shown(value)}, and has to be {_shown(part['const'])}")
     if isinstance(value, dict):
         found += _object(cast("dict[str, object]", value), part, root, path)
@@ -216,7 +243,8 @@ def _array(
     if "maxItems" in part and len(value) > part["maxItems"]:
         found.append(f"{here} has {len(value)} items, and may have {part['maxItems']} at most")
     if part.get("uniqueItems"):
-        seen = [json.dumps(item, sort_keys=True) for item in value]
+        # Keep the existing linear set check, with JSON equality instead of spelling.
+        seen = [_identity(item) for item in value]
         if len(set(seen)) != len(seen):
             found.append(f"{here} has an item twice")
     if "items" in part:
@@ -236,7 +264,7 @@ def _string(value: str, part: Mapping[str, Any], here: str) -> list[str]:
     return found
 
 
-def _number(value: float, part: Mapping[str, Any], here: str) -> list[str]:
+def _number(value: int | float, part: Mapping[str, Any], here: str) -> list[str]:
     found: list[str] = []
     bounds: tuple[tuple[str, Callable[[float], bool], str], ...] = (
         ("minimum", lambda limit: value < limit, "less than"),
@@ -248,8 +276,12 @@ def _number(value: float, part: Mapping[str, Any], here: str) -> list[str]:
         if word in part and beyond(part[word]):
             found.append(f"{here} is {_shown(value)}, which is {said} {part[word]}")
     step = part.get("multipleOf")
-    if step and not math.isclose(value / step, round(value / step)):
-        found.append(f"{here} is {_shown(value)}, which is no multiple of {step}")
+    if step:
+        # Decimal floats from JSON keep their written value; integer arithmetic never overflows.
+        number = Fraction(value) if isinstance(value, int) else Fraction(str(value))
+        divisor = Fraction(step) if isinstance(step, int) else Fraction(str(step))
+        if (number / divisor).denominator != 1:
+            found.append(f"{here} is {_shown(value)}, which is no multiple of {step}")
     return found
 
 

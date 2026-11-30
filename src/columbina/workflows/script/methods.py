@@ -496,7 +496,8 @@ async def _collection(
             while values:
                 await caller.work(1, where)
                 values.pop()
-        elif name == "reverse":
+        else:  # reverse is the only remaining method in the public list table.
+            assert name == "reverse", f"missing list method {name}"
             for index in range(len(values) // 2):
                 await caller.work(1, where)
                 other = len(values) - index - 1

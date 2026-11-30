@@ -13,7 +13,7 @@ import pytest
 from columbina.workflows.script import methods
 from columbina.workflows.script.errors import ScriptError, ScriptLimit, Where
 from columbina.workflows.script.methods import ATTRIBUTES, METHODS, attribute
-from columbina.workflows.script.operators import mapping_set
+from columbina.workflows.script.operators import mapping_get, mapping_set
 from columbina.workflows.script.values import (
     BoundMethod,
     BudgetValue,
@@ -90,6 +90,8 @@ async def invoke(
         "Hello WORLD",
         "ßﬃİ",
         "ΟΣ",
+        "Σ",
+        "\u0301Σ",
         "AΣ'A",
         "AΣ' ",
         "a\u0345Σ",
@@ -246,7 +248,13 @@ async def test_join_matches_python(separator: str, values: Any) -> None:
         ([], "append", (), {}),
         ([], "sort", (None,), {}),
         ([], "pop", (1,), {}),
+        ([1], "index", (9,), {}),
+        ([1], "remove", (9,), {}),
+        ("abc", "count", ("a", 0, 1, 2), {}),
         ({}, "pop", (), {}),
+        ({}, "pop", ("missing",), {}),
+        ({}, "get", (list[object](), 9), {}),
+        ({}, "pop", (list[object](), 9), {}),
         ({}, "update", (dict[object, object](), dict[object, object]()), {}),
         ({}, "get", (), {}),
     ],
@@ -315,6 +323,7 @@ async def test_tuple_methods_and_nan_identity(name: str) -> None:
         ("update", ({"x": 9, "z": 3},), {}),
         ("update", ([("z", 3)],), {"y": 4}),
         ("update", (), {"new": 7}),
+        ("update", (), {}),
     ],
 )
 async def test_dictionary_methods_match_python(
@@ -445,6 +454,7 @@ async def test_budget_facade_and_attribute_surface() -> None:
     assert attribute(budget, "total", HERE) == 10
     assert await invoke(Meter(), budget, "spent") == 12
     assert await invoke(Meter(), budget, "remaining") == 0
+    assert await invoke(Meter(), BudgetValue(10, lambda: 3), "remaining") == 7
     assert await invoke(Meter(), BudgetValue(None, lambda: 0), "remaining") == float("inf")
     for value, name in [
         ("x", "format"),
@@ -601,3 +611,120 @@ async def test_sort_key_cancellation_restores_the_snapshot() -> None:
 
 async def test_join_does_not_impose_a_list_limit_on_immutable_text() -> None:
     assert await invoke(Meter(replace(DEFAULTS, items=1)), "-", "join", "abc") == "a-b-c"
+
+
+@pytest.mark.parametrize(
+    ("failure", "kind"),
+    [(MemoryError("native allocation"), "allocation"), (RecursionError("native depth"), "depth")],
+)
+async def test_native_resource_failure_becomes_uncatchable_limit(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, kind: str
+) -> None:
+    async def failed_finish(self: methods.Text) -> str:
+        raise failure
+
+    monkeypatch.setattr(methods.Text, "finish", failed_finish)
+    with pytest.raises(ScriptLimit) as caught:
+        await invoke(Meter(), "abc", "upper")
+    assert caught.value.kind == kind
+    assert caught.value.where == HERE
+    assert caught.value.__cause__ is failure
+    assert not isinstance(caught.value, Exception)
+
+
+async def test_native_method_contract_requires_a_receiver() -> None:
+    with pytest.raises(ScriptError) as caught:
+        await METHODS[str]["strip"](Meter(), (), {}, HERE)
+    assert caught.value.kind == "TypeError"
+    assert caught.value.where == HERE
+    assert "receiver" in caught.value.message
+
+
+async def test_dictionary_snapshot_reports_concurrent_size_change() -> None:
+    source: dict[object, object] = {"a": 1, "b": 2}
+    reached, resume = asyncio.Event(), asyncio.Event()
+
+    class PausedSnapshot(Meter):
+        async def work(self, units: int, where: Where) -> None:
+            await super().work(units, where)
+            reached.set()
+            await resume.wait()
+
+    snapshot = asyncio.create_task(methods.copied(PausedSnapshot(), source, HERE))
+    try:
+        await asyncio.wait_for(reached.wait(), 2)
+        await mapping_set(Meter(), source, "other", 3, HERE)
+        resume.set()
+        with pytest.raises(ScriptError) as caught:
+            await snapshot
+        assert caught.value.kind == "ValueError"
+        assert caught.value.where == HERE
+        assert isinstance(caught.value.__cause__, RuntimeError)
+        assert source == {"a": 1, "b": 2, "other": 3}
+    finally:
+        snapshot.cancel()
+        await asyncio.gather(snapshot, return_exceptions=True)
+
+
+async def test_dictionary_copy_reports_concurrent_size_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source: dict[object, object] = {"a": 1, "b": 2}
+    reached, resume = asyncio.Event(), asyncio.Event()
+
+    async def observed_get(
+        caller: Caller, mapping: dict[object, object], key: object, where: Where
+    ) -> object:
+        value = await mapping_get(caller, mapping, key, where)
+        if mapping is source:
+            reached.set()
+            await resume.wait()
+        return value
+
+    monkeypatch.setattr(methods, "mapping_get", observed_get)
+    copying = asyncio.create_task(invoke(Meter(), source, "copy"))
+    try:
+        await asyncio.wait_for(reached.wait(), 2)
+        await mapping_set(Meter(), source, "other", 3, HERE)
+        resume.set()
+        with pytest.raises(ScriptError) as caught:
+            await copying
+        assert caught.value.kind == "ValueError"
+        assert caught.value.where == HERE
+        assert isinstance(caught.value.__cause__, RuntimeError)
+        assert source == {"a": 1, "b": 2, "other": 3}
+    finally:
+        copying.cancel()
+        await asyncio.gather(copying, return_exceptions=True)
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "move_units"), [("remove", (1,), 2), ("insert", (0, 4), 4), ("pop", (0,), 3)]
+)
+async def test_list_relocation_rejects_size_change_while_yielding(
+    name: str, args: tuple[object, ...], move_units: int
+) -> None:
+    values = [1, 2, 3]
+    reached, resume = asyncio.Event(), asyncio.Event()
+
+    class PausedMove(Meter):
+        async def work(self, units: int, where: Where) -> None:
+            await super().work(units, where)
+            if units == move_units:
+                reached.set()
+                await resume.wait()
+
+    moving = asyncio.create_task(invoke(PausedMove(), values, name, *args))
+    try:
+        await asyncio.wait_for(reached.wait(), 2)
+        assert await invoke(Meter(), values, "append", 9) is None
+        resume.set()
+        with pytest.raises(ScriptError) as caught:
+            await moving
+        assert caught.value.kind == "ValueError"
+        assert caught.value.where == HERE
+        assert caught.value.message == f"list changed during {name}"
+        assert values == [1, 2, 3, 9]
+    finally:
+        moving.cancel()
+        await asyncio.gather(moving, return_exceptions=True)

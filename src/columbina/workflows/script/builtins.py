@@ -789,15 +789,15 @@ async def _invoke(
         return await _to_json(caller, value, indent, where)
     if name in ("unique", "chunks", "majority"):
         return await _helpers(caller, name, args, kwargs, where)
-    if name == "print":
-        (separator,) = bind((), kwargs, ("sep",), (" ",), positional=0, keywords=True)
-        sep = " " if separator is None else string(separator)
-        values: list[object] = []
-        for value in args:
-            values.append(await text_of(caller, value, where))
-        caller.log(await joined(caller, sep, values, where))
-        return made(caller, None, where)
-    raise AssertionError(f"missing builtin {name}")
+    # The public table's only remaining builtin is print.
+    assert name == "print", f"missing builtin {name}"
+    (separator,) = bind((), kwargs, ("sep",), (" ",), positional=0, keywords=True)
+    sep = " " if separator is None else string(separator)
+    values: list[object] = []
+    for value in args:
+        values.append(await text_of(caller, value, where))
+    caller.log(await joined(caller, sep, values, where))
+    return made(caller, None, where)
 
 
 def _native(name: str) -> Native:

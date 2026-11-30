@@ -1,6 +1,6 @@
 """Mutants of the editing of video, of the worktrees of tasks and of the Agent Client Protocol."""
 
-from mutation.mutants import MutantSet, mutant
+from mutation.mutants import MutantSet, mutant, on_windows
 
 MEDIA = "src/columbina/video/media.py"
 PROJECT = "src/columbina/video/project.py"
@@ -16,6 +16,7 @@ VIDEO_PLUGIN = "src/columbina/video/__init__.py"
 ENGINE = "src/columbina/video/engine.py"
 VIDEO_COMMAND = "src/columbina/apps/video_command.py"
 WORKTREES = "src/columbina/worktrees.py"
+ISOLATION = "src/columbina/workflows/isolation.py"
 WALK = "src/columbina/fs/walk.py"
 ACP = "src/columbina/apps/acp.py"
 
@@ -496,6 +497,93 @@ _VIDEO_COMMAND = (
 
 
 _WORKTREES = (
+    on_windows(
+        mutant(
+            "a read-only copy temporary is left after publication fails",
+            "src/columbina/fs/bound.py",
+            "                    directory.writable(beside, created)\n",
+            "                    pass\n",
+        )
+    ),
+    on_windows(
+        mutant(
+            "copy cleanup changes the attributes of a replacement inode",
+            "src/columbina/fs/bound.py",
+            "                if os.path.samestat(created, current):\n",
+            "                if True:\n",
+        )
+    ),
+    mutant(
+        "a copy truncates the destination before its stream has succeeded",
+        WORKTREES,
+        "        bound.replace_stream(target, write, seen, metadata=status)\n",
+        '        with target.open("wb") as output:\n            write(output)\n',
+    ),
+    mutant(
+        "a copy ignores free space on its actual destination filesystem",
+        WORKTREES,
+        "            if _copy_free(output, target.parent) - len(chunk) < minimum:\n",
+        "            if False:\n",
+    ),
+    mutant(
+        "a child directory is released before its entries are used",
+        "src/columbina/fs/bound.py",
+        "        with contextlib.closing(self._held.child(name)) as held:\n"
+        "            yield Directory(held)\n",
+        "        held = self._held.child(name)\n"
+        "        held.close()\n"
+        "        yield Directory(held)\n",
+    ),
+    mutant(
+        "a linked parent is silently replaced by the common checkout",
+        WORKTREES,
+        "    wanted = recorded[0] if recorded is not None else target",
+        "    wanted = common_top",
+    ),
+    mutant(
+        "a switched or rewritten parent is accepted as the merge target",
+        WORKTREES,
+        "    if recorded is not None and (branch != recorded[1] or not follows):",
+        "    if False:",
+    ),
+    mutant(
+        "a configured host program is permitted for automatic Git",
+        WORKTREES,
+        "            if unsafe is not None:",
+        "            if False:",
+    ),
+    mutant(
+        "ignored-file copies can exceed their reserved bytes",
+        WORKTREES,
+        "            if remaining is not None and copied + len(chunk) > remaining:",
+        "            if False:",
+    ),
+    mutant(
+        "the back pointer no longer ties registration to this checkout",
+        WORKTREES,
+        '        and _absolute(member / back) == root / ".git"',
+        "        and True",
+    ),
+    mutant(
+        "the isolated-call allowance is ignored",
+        ISOLATION,
+        "            if self._usage.calls >= self._calls:",
+        "            if False:",
+    ),
+    mutant(
+        "running agents reserve no retained-worktree capacity",
+        ISOLATION,
+        "            if len(self._usage.kept) >= self._kept:",
+        "            if False:",
+    ),
+    mutant(
+        "copied-byte usage is reset after cleanup",
+        ISOLATION,
+        "                self._usage, "
+        "kept=tuple(one for one in self._usage.kept if one.path != note.path)",
+        "                self._usage, copied_bytes=0, "
+        "kept=tuple(one for one in self._usage.kept if one.path != note.path)",
+    ),
     mutant(
         "the worktrees are not passed over by git",
         WORKTREES,
@@ -511,13 +599,14 @@ _WORKTREES = (
     mutant(
         "the history of the repository is copied into a worktree",
         WORKTREES,
-        '            if first in (".git", PLACE.parts[0]) or relative in found:',
-        "            if relative in found:",
+        '        if child.name in (".git", ".columbina"):',
+        "        if False:",
     ),
     mutant(
         "a worktree that is there is made again",
         WORKTREES,
-        '    if path.exists():\n        raise WorktreeError(f"there is a worktree {name} already")',
+        "    if os.path.lexists(path):\n"
+        '        raise WorktreeError(f"there is a worktree {name} already")',
         '    if False:\n        raise WorktreeError(f"there is a worktree {name} already")',
     ),
     mutant(
@@ -529,14 +618,14 @@ _WORKTREES = (
     mutant(
         "what was not committed is left out of a merge",
         WORKTREES,
-        '    if _git(git, worktree.path, "status", "--porcelain"):',
-        "    if False:",
+        '    committed(git, worktree.path, f"The work of the task {name}")\n',
+        "",
     ),
     mutant(
         "a worktree that cannot be filled is left behind",
         WORKTREES,
-        "    except WorktreeError:\n        removed(git, cwd, name, force=True)\n        raise",
-        "    except WorktreeError:\n        raise",
+        "                removed(git, cwd, name, force=True)\n",
+        "                pass\n",
     ),
     mutant(
         "the worktrees of other branches are listed",
@@ -631,8 +720,10 @@ VIDEO_SETS: dict[str, MutantSet] = {
     "worktrees": MutantSet(
         (
             "tests/test_worktrees.py",
+            "tests/workflows/test_isolation.py",
             "tests/apps/test_worktrees_command.py",
             "tests/fs/test_walk.py",
+            "tests/fs/test_held.py",
         ),
         _WORKTREES,
     ),

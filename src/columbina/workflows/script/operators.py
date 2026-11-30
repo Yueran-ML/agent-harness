@@ -365,6 +365,22 @@ async def mapping_set(
             mapping[target] = value
 
 
+async def mapping_setdefault(
+    caller: Caller, mapping: dict[object, object], key: object, default: object, where: Where
+) -> object:
+    """Return or insert one item while holding the same lease as every dictionary writer."""
+    with _errors(where):
+        async with _writing(mapping):
+            found, _, value = await _find(caller, mapping, key, where)
+            if found:
+                return value
+            await _native_key(caller, mapping, key, where)
+            _bound(caller, len(mapping) + 1, "items", where)
+            caller.charge(16, where)
+            mapping[key] = default
+            return default
+
+
 async def mapping_delete(
     caller: Caller, mapping: dict[object, object], key: object, where: Where
 ) -> object:

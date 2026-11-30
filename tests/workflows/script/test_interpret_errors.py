@@ -25,6 +25,27 @@ from workflows.script.test_interpret_statements import FakeHost, interpreter
 HERE = Where(8, 2)
 
 
+async def test_host_globals_reach_the_script_without_charging_replaced_slots_twice() -> None:
+    run = interpreter("return args['item']")
+    before = run.counters.allocated
+    run.install_globals({})
+    assert run.counters.allocated == before
+    run.install_globals({"args": {"item": 3}})
+    assert run.counters.allocated == before + 16
+    run.install_globals({"args": {"item": 7}})
+    assert run.counters.allocated == before + 16
+    assert await run.run() == 7
+
+
+async def test_a_global_slot_over_budget_is_refused_before_it_reaches_the_script() -> None:
+    run = interpreter("return args")
+    run.charge(run.limits.allocation - run.counters.allocated, NOWHERE)
+    with pytest.raises(ScriptLimit) as failure:
+        run.install_globals({"args": None})
+    assert failure.value.kind == "allocation"
+    assert "args" not in run.global_env.values
+
+
 @pytest.mark.parametrize(
     ("source", "kind"),
     [

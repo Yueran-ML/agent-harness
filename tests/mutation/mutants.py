@@ -2355,8 +2355,8 @@ _FS = (
     mutant(
         "what was written beside the file stays there after a failure",
         BOUND,
-        "        except BaseException:\n            directory.remove(beside)\n            raise\n",
-        "        except BaseException:\n            raise\n",
+        "            directory.remove(beside)\n            raise\n",
+        "            raise\n",
     ),
     mutant(
         "directories that are missing are not made",

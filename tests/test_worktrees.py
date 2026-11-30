@@ -5,13 +5,15 @@ import os
 import stat
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import BinaryIO, cast
 
 import pytest
 
 from columbina import worktrees
+from columbina.fs import bound
 from columbina.worktrees import PLACE, WorktreeError, listed, made, merged, named, removed
 from support.git_repos import GIT, apart, git, needs_git
 from support.links import link_directory, link_file, unlink_directory
@@ -732,6 +734,181 @@ def test_unknown_reparse_tags_are_never_traversed(
     assert (target / "keep").read_text(encoding="utf-8") == "must stay"
 
 
+@pytest.mark.parametrize("after_status", [1, 2])
+def test_link_cleanup_refuses_a_directory_replaced_after_its_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after_status: int
+) -> None:
+    root, outside, destination = (tmp_path / name for name in ("root", "outside", "destination"))
+    sub = root / "sub"
+    sub.mkdir(parents=True)
+    outside.mkdir()
+    destination.mkdir()
+    link_directory(outside / "valuable", destination)
+    injected = False
+    statuses = 0
+
+    def swap() -> None:
+        nonlocal injected
+        if not injected:
+            injected = True
+            sub.rename(tmp_path / "original-sub")
+            link_directory(sub, outside)
+
+    original_status = bound.Directory.status
+    original_iterdir = Path.iterdir
+
+    def status(directory: bound.Directory, name: str) -> os.stat_result:
+        nonlocal statuses
+        found = original_status(directory, name)
+        if directory.path / name == sub:
+            statuses += 1
+            if statuses == after_status:
+                swap()
+        return found
+
+    def entries(path: Path) -> Iterator[Path]:
+        # This seam also triggers the old path-based walk after its lstat.
+        if path == sub:
+            swap()
+        return original_iterdir(path)
+
+    monkeypatch.setattr(bound.Directory, "status", status)
+    monkeypatch.setattr(Path, "iterdir", entries)
+    with pytest.raises(WorktreeError, match="could not be removed"):
+        worktrees.unlinked(root)
+    assert injected
+    assert os.path.lexists(outside / "valuable")
+
+
+@pytest.mark.parametrize("ancestor", [False, True])
+def test_link_cleanup_keeps_its_directory_through_the_removal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ancestor: bool
+) -> None:
+    root = tmp_path / "root"
+    sub = root / "sub"
+    sub.mkdir(parents=True)
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    link_directory(sub / "valuable", destination)
+    outside = tmp_path / "outside"
+    other = outside / "sub" if ancestor else outside
+    other.mkdir(parents=True)
+    link_directory(other / "valuable", destination)
+    moving = root if ancestor else sub
+    injected = False
+    blocked = False
+
+    def swap() -> None:
+        nonlocal injected, blocked
+        if injected:
+            return
+        injected = True
+        try:
+            moving.rename(tmp_path / "original")
+        except PermissionError:
+            blocked = True
+        else:
+            link_directory(moving, outside)
+
+    original_names = bound.Directory.names
+    original_iterdir = Path.iterdir
+
+    def names(directory: bound.Directory) -> tuple[str, ...]:
+        found = original_names(directory)
+        if directory.path == sub:
+            swap()
+        return found
+
+    def entries(path: Path) -> Iterator[Path]:
+        found = tuple(original_iterdir(path))
+        if path == sub:
+            swap()
+        return iter(found)
+
+    monkeypatch.setattr(bound.Directory, "names", names)
+    monkeypatch.setattr(Path, "iterdir", entries)
+    assert worktrees.unlinked(root) == ["sub/valuable"]
+    assert injected
+    assert blocked == (sys.platform == "win32")
+    assert os.path.lexists(other / "valuable")
+
+
+def test_copy_refuses_a_target_parent_replaced_after_the_source_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, target, outside = (tmp_path / name for name in ("source", "target", "outside"))
+    (source / "sub").mkdir(parents=True)
+    (target / "sub").mkdir(parents=True)
+    outside.mkdir()
+    payload = source / "sub" / "payload"
+    payload.write_bytes(b"copied")
+    (outside / "payload").write_bytes(b"untouched")
+    original = bound.open_for_reading
+    injected = False
+
+    def opened(path: Path) -> tuple[BinaryIO, os.stat_result]:
+        nonlocal injected
+        file, status = original(path)
+        if path == payload:
+            injected = True
+            (target / "sub").rename(tmp_path / "original-target")
+            link_directory(target / "sub", outside)
+        return file, status
+
+    monkeypatch.setattr(bound, "open_for_reading", opened)
+    with pytest.raises(WorktreeError, match="could not be copied"):
+        worktrees._copied(source, target, ["sub/payload"])
+    assert injected
+    assert (outside / "payload").read_bytes() == b"untouched"
+    assert sorted(path.name for path in outside.iterdir()) == ["payload"]
+
+
+def test_copy_holds_its_target_directory_until_metadata_and_publication_finish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, target, outside = (tmp_path / name for name in ("source", "target", "outside"))
+    source.mkdir()
+    target.mkdir()
+    outside.mkdir()
+    payload = source / "payload"
+    payload.write_bytes(b"copied")
+    (outside / "payload").write_bytes(b"untouched")
+    original = worktrees._copy_free
+    injected = False
+    blocked = False
+
+    def space(output: BinaryIO, path: Path) -> int:
+        nonlocal injected, blocked
+        found = original(output, path)
+        if path == target and not injected:
+            injected = True
+            try:
+                target.rename(tmp_path / "original-target")
+            except PermissionError:
+                blocked = True
+            else:
+                link_directory(target, outside)
+        return found
+
+    monkeypatch.setattr(worktrees, "_copy_free", space)
+    assert worktrees._copied(source, target, ["payload"]) == len(b"copied")
+    assert injected
+    assert blocked == (sys.platform == "win32")
+    assert (outside / "payload").read_bytes() == b"untouched"
+    written = target if blocked else tmp_path / "original-target"
+    assert (written / "payload").read_bytes() == b"copied"
+
+
+def test_a_copy_that_exceeds_its_live_limit_preserves_an_existing_target(tmp_path: Path) -> None:
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.write_bytes(b"x" * (2 * 1024 * 1024))
+    target.write_bytes(b"original")
+    with pytest.raises(WorktreeError, match="remaining"):
+        worktrees._copy_file(source, target, 1024 * 1024, 0)
+    assert target.read_bytes() == b"original"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["source", "target"]
+
+
 def test_force_removal_unlinks_junctions_before_git_removes_the_tree(
     project: Path, tmp_path: Path
 ) -> None:
@@ -742,6 +919,32 @@ def test_force_removal_unlinks_junctions_before_git_removes_the_tree(
     link_directory(tree.path / "linked", target)
     removed(git_of(), project, "task", force=True)
     assert (target / "data").read_text(encoding="utf-8") == "precious"
+
+
+def test_git_removal_leaves_targets_of_links_created_after_the_cleanup(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree = made(git_of(), project, "task")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    sentinel = outside / "precious"
+    sentinel.write_bytes(b"must survive Git removal")
+    original = worktrees._git
+    injected = False
+
+    def command(program: str, cwd: Path, *args: str) -> str:
+        nonlocal injected
+        if args[:2] == ("worktree", "remove"):
+            assert not injected
+            injected = True
+            link_directory(tree.path / "late-link", outside)
+        return original(program, cwd, *args)
+
+    monkeypatch.setattr(worktrees, "_git", command)
+    removed(git_of(), project, "task", force=True)
+    assert injected
+    assert sentinel.read_bytes() == b"must survive Git removal"
+    assert not tree.path.exists()
 
 
 def test_removal_revalidates_registration(project: Path) -> None:
@@ -813,14 +1016,8 @@ def test_free_space_is_checked_for_each_copy_chunk(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (project / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
-    calls = 0
-
-    def space(path: Path) -> SimpleNamespace:
-        nonlocal calls
-        calls += 1
-        return SimpleNamespace(free=100 if calls <= 2 else 9)
-
-    monkeypatch.setattr(worktrees.shutil, "disk_usage", space)
+    monkeypatch.setattr(worktrees.shutil, "disk_usage", lambda path: SimpleNamespace(free=100))
+    monkeypatch.setattr(worktrees, "_copy_free", lambda output, directory: 9)
     with pytest.raises(WorktreeError, match="fewer than 4 free bytes"):
         made(git_of(), project, "task", min_free_bytes=4)
     assert listed(git_of(), project) == []

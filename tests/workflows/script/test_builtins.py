@@ -34,12 +34,12 @@ async def invoke(meter: Meter, name: str, *args: object, **kwargs: object) -> ob
         ("range", (0, 8, -1), {}),
         ("min", ([3, 1, 2],), {}),
         ("max", (1, 3, 2), {}),
-        ("min", ([],), {"default": 8}),
+        ("min", (list[object](),), {"default": 8}),
         ("max", ("abcd",), {}),
         ("sum", ([1, 2, 3],), {}),
         ("sum", ([1, 2],), {"start": 4}),
-        ("sum", ([[1], [2]], []), {}),
-        ("sum", ([], 3), {}),
+        ("sum", ([[1], [2]], list[object]()), {}),
+        ("sum", (list[object](), 3), {}),
         ("sorted", ([3, 1, 2],), {}),
         ("sorted", ([3, 1, 2],), {"reverse": True}),
         ("reversed", ([1, 2],), {}),
@@ -60,8 +60,8 @@ async def invoke(meter: Meter, name: str, *args: object, **kwargs: object) -> ob
         ("round", (1.25, 10**100), {}),
         ("any", ([0, None, 1],), {}),
         ("all", ([1, "x"],), {}),
-        ("any", ([],), {}),
-        ("all", ([],), {}),
+        ("any", (list[object](),), {}),
+        ("all", (list[object](),), {}),
     ],
 )
 async def test_core_builtins_match_python(
@@ -104,7 +104,7 @@ async def test_core_builtins_match_python(
         ("float", (True,), {}),
         ("float", ("inf",), {}),
         ("bool", (), {}),
-        ("bool", ([],), {}),
+        ("bool", (list[object](),), {}),
         ("bool", ([0],), {}),
         ("list", (), {}),
         ("list", ("abc",), {}),
@@ -139,7 +139,7 @@ async def test_constructors_match_python(
         ("range", (1.5,), {}),
         ("range", (), {}),
         ("range", (3,), {"step": 1}),
-        ("min", ([],), {}),
+        ("min", (list[object](),), {}),
         ("max", (), {}),
         ("min", (1, 2), {"default": 0}),
         ("sum", (["x"], ""), {}),
@@ -147,7 +147,7 @@ async def test_constructors_match_python(
         ("sorted", ([1], True), {}),
         ("sorted", ([1],), {"reverse": "yes"}),
         ("zip", ([1], [1, 2]), {"strict": True}),
-        ("enumerate", ([], 1.5), {}),
+        ("enumerate", (list[object](), 1.5), {}),
         ("abs", ("1",), {}),
         ("round", ("1",), {}),
         ("round", (1.2, 1.2), {}),
@@ -158,7 +158,7 @@ async def test_constructors_match_python(
         ("int", ("1", 1), {}),
         ("int", (1, 10), {}),
         ("int", ("1", 10), {"base": 10}),
-        ("int", ([],), {}),
+        ("int", (list[object](),), {}),
         ("int", (), {"base": 2}),
         ("int", (float("inf"),), {}),
         ("int", ("_1",), {}),
@@ -169,7 +169,7 @@ async def test_constructors_match_python(
         ("int", ("\x1c1",), {}),
         ("int", ("+ 1",), {}),
         ("float", ("bad",), {}),
-        ("float", ([],), {}),
+        ("float", (list[object](),), {}),
         ("bool", (1, 2), {}),
         ("list", (1,), {}),
         ("dict", ([(1, 2, 3)],), {}),
@@ -389,7 +389,7 @@ async def test_unique_default_field_and_callback_keys() -> None:
     with pytest.raises(ScriptError, match="TypeError"):
         await invoke(Meter(), "unique", [[1]])
     with pytest.raises(ScriptError, match="KeyError"):
-        await invoke(Meter(), "unique", [{}], "missing")
+        await invoke(Meter(), "unique", [dict[object, object]()], "missing")
     with pytest.raises(ScriptLimit, match="dictionary key"):
         await invoke(Meter(), "unique", ["x" * 4097])
 

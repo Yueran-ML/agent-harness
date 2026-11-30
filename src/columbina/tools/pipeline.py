@@ -329,8 +329,11 @@ class PendingCall:
                     raise ToolFailure(
                         "The arguments changed before preparation.", code="CHECK_FAILED"
                     )
-                target = await cancellation.guard(
-                    invocation.tool.prepare_target(invocation.args, invocation.run)
+                target = cast(
+                    object,
+                    await cancellation.guard(
+                        invocation.tool.prepare_target(invocation.args, invocation.run)
+                    ),
                 )
                 if not isinstance(target, str):
                     raise ToolFailure("The prepared target is no text.", code="CHECK_FAILED")

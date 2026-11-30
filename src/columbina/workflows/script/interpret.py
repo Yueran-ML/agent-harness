@@ -171,7 +171,7 @@ def _iterator(caller: Caller, value: object, where: Where) -> Iterator[object]:
     if type(value) not in (str, list, tuple, dict):
         raise ScriptError("TypeError", f"{type_name(value)} is not iterable", where)
     if type(value) is str:
-        return _characters(caller, cast(str, value), where)
+        return _characters(caller, value, where)
     return iter(cast(Sequence[object], value))
 
 
@@ -197,7 +197,7 @@ class Interpreter:
     ) -> None:
         for name in ("steps", "yield_every", "depth", "string", "items", "digits", "allocation"):
             bound: object = getattr(limits, name)
-            if type(bound) is not int or cast(int, bound) < (1 if name == "yield_every" else 0):
+            if type(bound) is not int or bound < (1 if name == "yield_every" else 0):
                 raise ValueError(
                     f"{name} must be an integer >= {1 if name == 'yield_every' else 0}"
                 )
@@ -904,7 +904,11 @@ class Interpreter:
         return value
 
     async def _changed_slice(
-        self, values: list[object], key: slice, replacement: list[object] | None, where: Where
+        self,
+        values: list[object],
+        key: slice[int | None, int | None, int | None],
+        replacement: list[object] | None,
+        where: Where,
     ) -> None:
         # Validate/reserve a private replacement before the one O(items) native commit.
         # The commit calls no script code and yields nowhere, so aliases see no partial edit.
@@ -941,7 +945,12 @@ class Interpreter:
             )
         values = cast(list[object], container)
         if isinstance(key, slice):
-            await self._changed_slice(values, key, await self._collected(value, where), where)
+            await self._changed_slice(
+                values,
+                cast("slice[int | None, int | None, int | None]", key),
+                await self._collected(value, where),
+                where,
+            )
         elif type(key) in (int, bool):
             try:
                 values[cast(int, key)] = value
@@ -960,7 +969,9 @@ class Interpreter:
             )
         values = cast(list[object], container)
         if isinstance(key, slice):
-            await self._changed_slice(values, key, None, where)
+            await self._changed_slice(
+                values, cast("slice[int | None, int | None, int | None]", key), None, where
+            )
         elif type(key) in (int, bool):
             while True:
                 before = len(values)
@@ -1020,17 +1031,18 @@ class Interpreter:
             key = await self._expr(target.slice, env)
             left = await self._get(container, key, where)
         right = await self._expr(node.value, env)
-        if type(left) is list and isinstance(node.op, ast.Add):
+        left_kind = type(left)
+        if left_kind is list and isinstance(node.op, ast.Add):
             self.charge(64, where)
             await self.call(attribute(left, "extend", where), (right,), {}, where)
             result = left
-        elif type(left) is list and isinstance(node.op, ast.Mult):
+        elif left_kind is list and isinstance(node.op, ast.Mult):
             result = await binary(self, node.op, left, right, where)
             await self._changed_slice(
                 cast(list[object], left), slice(None), cast(list[object], result), where
             )
             result = left
-        elif type(left) is dict and isinstance(node.op, ast.BitOr):
+        elif left_kind is dict and isinstance(node.op, ast.BitOr):
             self.charge(64, where)
             await self.call(attribute(left, "update", where), (right,), {}, where)
             result = left

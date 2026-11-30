@@ -26,7 +26,7 @@ from columbina.session import (
     encode_event,
     encode_header,
 )
-from columbina.session.lock import FileLock
+from columbina.session.lock import FileLock, acquire
 from columbina.session.store import SESSION_FILE
 from columbina.workflows import spending
 from columbina.workflows.spending import (
@@ -448,7 +448,7 @@ async def test_dead_request_lease_holds_until_its_registered_logs_are_reconciled
     write_log(service, cwd, "child", [header(), reply(1)])
     await store.reconcile(SCOPE, ["child"])
     captured: list[FileLock] = []
-    original = spending.acquire
+    original = acquire
 
     def capture(path: Path) -> FileLock | None:
         lock = original(path)
@@ -625,7 +625,7 @@ async def test_a_release_callback_that_is_cancelled_still_has_only_one_invocatio
 async def test_store_lock_contention_retries_without_losing_the_transaction(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    original = spending.acquire
+    original = acquire
     busy = True
 
     def once(path: Path) -> FileLock | None:
@@ -644,7 +644,7 @@ async def test_store_lock_contention_retries_without_losing_the_transaction(
 async def test_a_failed_reservation_acquisition_never_issues_a_permit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    original = spending.acquire
+    original = acquire
 
     def deny_lease(path: Path) -> FileLock | None:
         return None if path.suffix == ".lease" else original(path)

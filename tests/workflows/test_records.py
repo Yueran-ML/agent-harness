@@ -192,7 +192,7 @@ def test_future_states_and_versions_fail_closed(tmp_path: Path, field: str, valu
 def test_legacy_absent_policy_is_absent_not_an_allow_all_lease(tmp_path: Path) -> None:
     assert sample(tmp_path).policy is None
     with pytest.raises(ValidationError):
-        sample(tmp_path).name = "changed"
+        sample(tmp_path).__setattr__("name", "changed")
 
 
 def test_identifiers_are_utc_unique_and_cannot_escape_the_store(tmp_path: Path) -> None:

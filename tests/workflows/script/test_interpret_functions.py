@@ -38,7 +38,10 @@ HERE = Where(3, 5)
             "def f(a=1, *, b=2):\n    return a, b\nreturn f(), f(b=4), f(a=3)",
             ((1, 2), (1, 4), (3, 2)),
         ),
-        ("def f(*rest, **named):\n    return rest, named\nreturn f()", ((), {})),
+        (
+            "def f(*rest, **named):\n    return rest, named\nreturn f()",
+            ((), dict[str, object]()),
+        ),
         ("def f(a, *, required):\n    return a + required\nreturn f(*[2], **{'required': 3})", 5),
         ("return (lambda x=3: x)(), (lambda x: x)(4)", (3, 4)),
         (

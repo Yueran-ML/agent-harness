@@ -3,6 +3,7 @@
 import ast
 import sys
 from collections.abc import Callable
+from typing import cast
 
 import pytest
 
@@ -326,7 +327,8 @@ def test_checker_handles_unlocated_constructs_and_invalid_targets(
         [
             ast.Assign(targets=[ast.Constant(value=1)], value=ast.Constant(value=2)),
             ast.AugAssign(
-                target=ast.Tuple(elts=[], ctx=ast.Store()),
+                # Deliberately bypass the AST target type to exercise malformed input.
+                target=cast(ast.Name, ast.Tuple(elts=[], ctx=ast.Store())),
                 op=ast.Add(),
                 value=ast.Constant(value=1),
             ),

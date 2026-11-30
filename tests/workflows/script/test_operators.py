@@ -64,14 +64,14 @@ class Meter:
             raise ScriptLimit("allocation", "test allocation", where)
 
     def checked(self, value: object, where: Where) -> object:
-        if type(value) is str and len(cast(str, value)) > self.limits.string:
+        if type(value) is str and len(value) > self.limits.string:
             raise ScriptLimit("string", "test string", where)
         if (
             type(value) in (list, tuple, dict)
             and len(cast(Sequence[object], value)) > self.limits.items
         ):
             raise ScriptLimit("items", "test items", where)
-        if type(value) is int and abs(cast(int, value)) >= self.digit_bound:
+        if type(value) is int and abs(value) >= self.digit_bound:
             raise ScriptLimit("digits", "test digits", where)
         return value
 
@@ -123,19 +123,19 @@ async def test_unary_matches_python(
         assert type(result) is type(expected)
 
 
-BINARY = [
+BINARY: list[tuple[ast.operator, Callable[[Any, Any], object]]] = [
     (ast.Add(), operator.add),
     (ast.Sub(), operator.sub),
     (ast.Mult(), operator.mul),
-    (ast.Div(), operator.truediv),
-    (ast.FloorDiv(), operator.floordiv),
+    (ast.Div(), lambda a, b: a / b),
+    (ast.FloorDiv(), lambda a, b: a // b),
     (ast.Mod(), operator.mod),
-    (ast.Pow(), operator.pow),
-    (ast.LShift(), operator.lshift),
-    (ast.RShift(), operator.rshift),
-    (ast.BitAnd(), operator.and_),
-    (ast.BitOr(), operator.or_),
-    (ast.BitXor(), operator.xor),
+    (ast.Pow(), lambda a, b: a**b),
+    (ast.LShift(), lambda a, b: a << b),
+    (ast.RShift(), lambda a, b: a >> b),
+    (ast.BitAnd(), lambda a, b: a & b),
+    (ast.BitOr(), lambda a, b: a | b),
+    (ast.BitXor(), lambda a, b: a ^ b),
 ]
 
 
@@ -401,7 +401,7 @@ async def test_sequence_allocation_and_aliasing() -> None:
     assert isinstance(result, list)
     assert result[0] is child
     assert result[1] is child
-    assert meter.allocated == size_of(result)
+    assert meter.allocated == size_of(cast(list[object], result))
     meter = Meter()
     result = await binary(meter, ast.Add(), (1,), (2, 3), HERE)
     assert meter.allocated == size_of(result)
@@ -458,7 +458,13 @@ async def test_repeat_alias_shrink_is_a_script_error() -> None:
     ],
 )
 async def test_formatted_matches_python(value: Any, conversion: int, spec: str) -> None:
-    converted = {-1: lambda x: x, ord("s"): str, ord("r"): repr, ord("a"): ascii}[conversion](value)
+    conversions: dict[int, Callable[[object], object]] = {
+        -1: lambda x: x,
+        ord("s"): str,
+        ord("r"): repr,
+        ord("a"): ascii,
+    }
+    converted = conversions[conversion](value)
     assert await formatted(Meter(), value, conversion, spec, HERE) == format(converted, spec)
 
 
@@ -548,7 +554,7 @@ async def test_percent_matches_python(text: str, value: Any) -> None:
 )
 async def test_percent_errors_match_python(text: str, value: Any) -> None:
     with pytest.raises((TypeError, ValueError, KeyError, OverflowError)) as native:
-        text % value
+        _ = text % value
     with pytest.raises(ScriptError) as caught:
         await binary(Meter(), ast.Mod(), text, value, HERE)
     assert caught.value.kind == type(native.value).__name__

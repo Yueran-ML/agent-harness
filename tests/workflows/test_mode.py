@@ -35,6 +35,10 @@ def said(session: Session, text: str, *, source: str = SOURCE) -> None:
     session.append(UserMessageEvent(message=user(text), source=CONTEXT_PREFIX + source))
 
 
+def keyword_present(session: Session) -> bool:
+    return True
+
+
 async def test_standing_checks_the_runtime_frontend_protocol(harness: Harness) -> None:
     agent = await harness.agent()
     mode = Mode(harness.ctx, guideline=10, keyword=False)
@@ -60,7 +64,7 @@ async def test_keyword_can_be_disabled_without_touching_standing(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agent = await harness.agent()
-    monkeypatch.setattr("columbina.workflows.mode.keyword_on", lambda session: True)
+    monkeypatch.setattr("columbina.workflows.mode.keyword_on", keyword_present)
     mode = Mode(harness.ctx, guideline=7)
     assert mode.keyword(agent.session)
     assert mode.on(agent)
@@ -109,7 +113,11 @@ async def test_reasoning_is_unchanged_outside_keyword_parent(
 ) -> None:
     agent = await harness.agent()
     agent.session.delegation_depth = depth
-    monkeypatch.setattr("columbina.workflows.mode.keyword_on", lambda session: keyword)
+
+    def enabled(session: Session) -> bool:
+        return keyword
+
+    monkeypatch.setattr("columbina.workflows.mode.keyword_on", enabled)
     harness.ctx.provide(FRONTEND, Frontend("ultra" if standing else "low"))
     mode = Mode(harness.ctx, guideline=10)
     selected = CallConfig(provider="planned", model="other", reasoning="high")
@@ -132,7 +140,7 @@ async def test_keyword_changes_only_reasoning_after_other_request_listeners(
     agent = await harness.agent(
         model=CallConfig(provider="thinking", model="initial", reasoning="low")
     )
-    monkeypatch.setattr("columbina.workflows.mode.keyword_on", lambda session: True)
+    monkeypatch.setattr("columbina.workflows.mode.keyword_on", keyword_present)
     mode = Mode(harness.ctx, guideline=10)
     selected = agent.spec.model.model_copy(update={"model": "plan"})
 
@@ -151,6 +159,6 @@ async def test_keyword_unknown_style_keeps_configured_reasoning(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agent = await harness.agent()
-    monkeypatch.setattr("columbina.workflows.mode.keyword_on", lambda session: True)
+    monkeypatch.setattr("columbina.workflows.mode.keyword_on", keyword_present)
     mode = Mode(harness.ctx, guideline=10)
     assert mode.call_of(agent) == agent.spec.model

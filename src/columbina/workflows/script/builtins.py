@@ -183,7 +183,7 @@ async def _constructor(
             radix = 10 if base is MISSING else integer(base)
             if radix != 0 and not 2 <= radix <= 36:
                 raise ValueError("int base must be >= 2 and <= 36, or 0")
-            text = cast(str, value)
+            text = value
             await scan(caller, text, where)
             at = 0
             while at < len(text) and _int_space(text[at]):
@@ -244,7 +244,7 @@ async def _constructor(
         raise TypeError("float takes a string or number")
     caller.charge(24, where)
     if type(value) is str:
-        text = cast(str, value)
+        text = value
         await scan(caller, text, where)
         return await asyncio.to_thread(float, text) if len(text) > 4096 else float(text)
     await _number_work(caller, value, where)
@@ -285,7 +285,7 @@ async def _extreme(
     kwargs: dict[str, object],
     where: Where,
 ) -> object:
-    if not args or len(kwargs) > 2 or set(kwargs) - {"key", "default"}:
+    if len(args) == 0 or len(kwargs) > 2 or set(kwargs) - {"key", "default"}:
         raise TypeError(f"{name} expects values, key and optional default")
     if len(args) > 1 and "default" in kwargs:
         raise TypeError("default is allowed only with one iterable")
@@ -329,7 +329,7 @@ async def _isinstance(caller: Caller, value: object, types: object, where: Where
         elif target is None:
             if value is None:
                 return True
-        elif type(target) is TypeValue and cast(TypeValue, target).python in (
+        elif type(target) is TypeValue and target.python in (
             str,
             int,
             float,
@@ -338,7 +338,7 @@ async def _isinstance(caller: Caller, value: object, types: object, where: Where
             tuple,
             dict,
         ):
-            if isinstance(value, cast(TypeValue, target).python):
+            if isinstance(value, target.python):
                 return True
         else:
             raise TypeError("isinstance expects a script type, None or a tuple of them")
@@ -431,14 +431,14 @@ async def _decoded(caller: Caller, root: object, where: Where) -> object:
                 iter(enumerate(cast(list[object], value))), cast(list[object], copied_value)
             )
         else:
-            if type(value) is float and not math.isfinite(cast(float, value)):
+            if type(value) is float and not math.isfinite(value):
                 raise ValueError("JSON numbers must be finite")
             copied_value = made(caller, value, where)
             if type(value) is str:
-                await scan(caller, cast(str, value), where)
+                await scan(caller, value, where)
             frame = None
         if type(target) is dict:
-            await mapping_set(caller, cast(dict[object, object], target), key, copied_value, where)
+            await mapping_set(caller, target, key, copied_value, where)
         else:
             if target is not result:
                 limit(caller, len(target) + 1, where)
@@ -531,7 +531,7 @@ async def _to_json(caller: Caller, value: object, indent: object, where: Where) 
     if indent is None:
         padding = None
     elif type(indent) is str:
-        padding = cast(str, indent)
+        padding = indent
         caller.checked(padding, where)
     elif type(indent) in (int, bool):
         count = max(0, integer(indent))
@@ -554,7 +554,7 @@ async def _to_json(caller: Caller, value: object, indent: object, where: Where) 
             )
             frames.append(_EncodeFrame(entries, mapping))
         elif type(current) is str:
-            await _json_string(output, cast(str, current))
+            await _json_string(output, current)
         elif current is None:
             await output.add("null")
         elif type(current) is bool:
@@ -597,7 +597,7 @@ async def _helpers(
     if name == "unique":
         source, key = bind(args, kwargs, ("items", "key"), (None,), keywords=True)
         values: Sequence[object] = (
-            cast(str, source) if type(source) is str else await copied(caller, source, where)
+            source if type(source) is str else await copied(caller, source, where)
         )
         seen: dict[object, object] = {}
         result: list[object] = []
@@ -607,9 +607,10 @@ async def _helpers(
             if type(source) is str:
                 caller.charge(size_of(item), where)
             if type(key) is str:
-                if type(item) is not dict:
+                mapping = item
+                if type(mapping) is not dict:
                     raise TypeError("a field key requires dictionary items")
-                chosen = await mapping_get(caller, cast(dict[object, object], item), key, where)
+                chosen = await mapping_get(caller, cast(dict[object, object], mapping), key, where)
             else:
                 chosen = item if key is None else await caller.call(key, (item,), {}, where)
             await keyed(caller, chosen, where)
@@ -623,7 +624,7 @@ async def _helpers(
         size = integer(number)
         if size < 1:
             raise ValueError("chunks requires n >= 1")
-        values = cast(str, source) if type(source) is str else await copied(caller, source, where)
+        values = source if type(source) is str else await copied(caller, source, where)
         limit(caller, (len(values) - 1) // size + 1 if values else 0, where)
         result = []
         caller.charge(64, where)
@@ -641,7 +642,7 @@ async def _helpers(
             result.append(chunk)
         return result
     source, field = bind(args, kwargs, ("votes", "field"), keywords=True)
-    values = cast(str, source) if type(source) is str else await copied(caller, source, where)
+    values = source if type(source) is str else await copied(caller, source, where)
     total = yes = 0
     for vote in values:
         await caller.work(1, where)
@@ -733,7 +734,7 @@ async def _invoke(
         (source,) = bind(args, kwargs, ("iterable",))
         if type(source) is str:
             if name == "all":
-                await scan(caller, cast(str, source), where)
+                await scan(caller, source, where)
             else:
                 await caller.work(1, where)
             return made(caller, True if name == "all" else bool(source), where)

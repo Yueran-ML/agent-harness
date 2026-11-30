@@ -475,7 +475,7 @@ async def test_limit_also_propagates_through_a_join() -> None:
 
     with pytest.raises(ScriptLimit):
         await scheduler.run(main())
-    await asyncio.sleep(0)
+    await observed.wait()
     assert observed.is_set()
     await settle(scheduler)
 

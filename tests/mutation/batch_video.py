@@ -1,6 +1,6 @@
 """Mutants of the editing of video, of the worktrees of tasks and of the Agent Client Protocol."""
 
-from mutation.mutants import MutantSet, mutant
+from mutation.mutants import MutantSet, mutant, on_windows
 
 MEDIA = "src/columbina/video/media.py"
 PROJECT = "src/columbina/video/project.py"
@@ -497,6 +497,43 @@ _VIDEO_COMMAND = (
 
 
 _WORKTREES = (
+    on_windows(
+        mutant(
+            "a read-only copy temporary is left after publication fails",
+            "src/columbina/fs/bound.py",
+            "                    directory.writable(beside, created)\n",
+            "                    pass\n",
+        )
+    ),
+    on_windows(
+        mutant(
+            "copy cleanup changes the attributes of a replacement inode",
+            "src/columbina/fs/bound.py",
+            "                if os.path.samestat(created, current):\n",
+            "                if True:\n",
+        )
+    ),
+    mutant(
+        "a copy truncates the destination before its stream has succeeded",
+        WORKTREES,
+        "        bound.replace_stream(target, write, seen, metadata=status)\n",
+        '        with target.open("wb") as output:\n            write(output)\n',
+    ),
+    mutant(
+        "a copy ignores free space on its actual destination filesystem",
+        WORKTREES,
+        "            if _copy_free(output, target.parent) - len(chunk) < minimum:\n",
+        "            if False:\n",
+    ),
+    mutant(
+        "a child directory is released before its entries are used",
+        "src/columbina/fs/bound.py",
+        "        with contextlib.closing(self._held.child(name)) as held:\n"
+        "            yield Directory(held)\n",
+        "        held = self._held.child(name)\n"
+        "        held.close()\n"
+        "        yield Directory(held)\n",
+    ),
     mutant(
         "a linked parent is silently replaced by the common checkout",
         WORKTREES,
@@ -686,6 +723,7 @@ VIDEO_SETS: dict[str, MutantSet] = {
             "tests/workflows/test_isolation.py",
             "tests/apps/test_worktrees_command.py",
             "tests/fs/test_walk.py",
+            "tests/fs/test_held.py",
         ),
         _WORKTREES,
     ),

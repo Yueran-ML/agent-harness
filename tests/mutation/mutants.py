@@ -2449,6 +2449,18 @@ _FS = (
 
 _SANDBOX = (
     mutant(
+        "registered worktree ancestors never get their sandbox exception",
+        SANDBOX,
+        "    root = worktrees.registered_root(where.root)",
+        "    root = None",
+    ),
+    mutant(
+        "Studio ignores registration inside an isolated checkout",
+        SANDBOX,
+        "    registered = worktrees.registered_root(root)",
+        "    registered = None",
+    ),
+    mutant(
         "a sandbox that is to use containers does not say that it finds no docker program",
         SANDBOX,
         "        if missing is not None:\n            logger.warning(missing)\n",
@@ -2499,7 +2511,7 @@ _SANDBOX = (
     mutant(
         "a protected name counts only below the working directory",
         SANDBOX,
-        "    for part in where.path.parts:",
+        "    for part in parts:",
         '    for part in where.relative.split("/"):',
     ),
     mutant(

@@ -14,7 +14,7 @@ from pydantic import ValidationError
 import columbina.fs
 import columbina.sandbox
 import columbina.session
-from columbina import process, shells
+from columbina import process, shells, worktrees
 from columbina.fs import FS, Access, Fs, Kind, locate
 from columbina.kernel import Context, Plugin
 from columbina.process import Completed, Writable
@@ -28,7 +28,9 @@ from columbina.sandbox import (
     held_less_well,
 )
 from columbina.session import SESSIONS, Session, Sessions
-from support.links import link_directory
+from columbina.tools import ToolFailure
+from support.git_repos import GIT, apart, git, needs_git
+from support.links import link_directory, link_file
 from support.names import short_name
 from support.sandboxes import Holding
 
@@ -51,6 +53,155 @@ PATHS = (
     "../outside.txt",
     "../.git/config",
 )
+
+
+@pytest.fixture
+def registered_worktree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    apart(monkeypatch, tmp_path)
+    top = tmp_path / "repo"
+    (top / "src").mkdir(parents=True)
+    git(top, "init", "--quiet")
+    (top / "src" / "one.py").write_text("old", encoding="utf-8")
+    git(top, "add", "--all")
+    git(top, "commit", "--quiet", "-m", "base")
+    assert GIT is not None
+    return worktrees.made(GIT, top, "sandbox").path
+
+
+@needs_git
+@pytest.mark.parametrize("subdir", ["", "src"])
+async def test_registered_checkout_allows_actual_file_writes_at_the_session_cwd(
+    ctx: Context, tmp_path: Path, registered_worktree: Path, subdir: str
+) -> None:
+    cwd = registered_worktree / subdir
+    sessions, fs, _ = await program(ctx, tmp_path)
+    session = sessions.create(ctx, cwd)
+    permit = fs.permit(Access(session, cwd, locate(cwd, "new.txt"), "write", "write"))
+    permit.replace(b"new content")
+    assert permit.access.where.root == cwd
+    assert (cwd / "new.txt").read_bytes() == b"new content"
+    assert not (registered_worktree.parent.parent.parent / "new.txt").exists()
+
+
+@needs_git
+@pytest.mark.parametrize("subdir", ["", "src"])
+@pytest.mark.parametrize("destination", [".git", ".columbina/x", "src/.git/config"])
+async def test_registration_never_grants_git_or_program_settings(
+    ctx: Context,
+    tmp_path: Path,
+    registered_worktree: Path,
+    subdir: str,
+    destination: str,
+) -> None:
+    cwd = registered_worktree / subdir
+    sessions, fs, _ = await program(ctx, tmp_path)
+    session = sessions.create(ctx, cwd)
+    target = registered_worktree / destination
+    access = Access(session, cwd, locate(cwd, str(target)), "write", "write")
+    with pytest.raises(ToolFailure) as caught:
+        fs.permit(access)
+    assert caught.value.code == "PROTECTED"
+
+
+@needs_git
+async def test_invalidated_registration_revokes_write_access_without_restarting_session(
+    ctx: Context, tmp_path: Path, registered_worktree: Path
+) -> None:
+    sessions, fs, _ = await program(ctx, tmp_path)
+    session = sessions.create(ctx, registered_worktree)
+    where = locate(registered_worktree, "new.txt")
+    access = Access(session, registered_worktree, where, "write", "write")
+    assert fs.judge(access) is None
+    marker = registered_worktree / ".git"
+    text = marker.read_bytes()
+    marker.unlink()
+    marker.write_bytes(b"gitdir: not-registered\n")
+    with pytest.raises(ToolFailure) as caught:
+        fs.permit(access)
+    assert caught.value.code == "PROTECTED"
+    assert not where.path.exists()
+    marker.write_bytes(text)
+    fs.permit(access).replace(b"restored")
+    assert where.path.read_bytes() == b"restored"
+
+
+@needs_git
+async def test_same_shape_without_registration_is_protected(
+    ctx: Context, tmp_path: Path, registered_worktree: Path
+) -> None:
+    fake = registered_worktree.with_name("unregistered")
+    fake.mkdir()
+    sessions, fs, _ = await program(ctx, tmp_path)
+    session = sessions.create(ctx, fake)
+    refusal = fs.judge(Access(session, fake, locate(fake, "new"), "write", "write"))
+    assert refusal is not None
+    assert refusal.code == "PROTECTED"
+
+
+@needs_git
+async def test_linked_git_metadata_does_not_grant_a_registered_sandbox(
+    ctx: Context, tmp_path: Path, registered_worktree: Path
+) -> None:
+    marker = registered_worktree / ".git"
+    moved = tmp_path / "pointer"
+    marker.rename(moved)
+    link_file(marker, moved)
+    sessions, fs, _ = await program(ctx, tmp_path)
+    session = sessions.create(ctx, registered_worktree)
+    refusal = fs.judge(
+        Access(session, registered_worktree, locate(registered_worktree, "new"), "write", "write")
+    )
+    assert refusal is not None
+    assert refusal.code == "PROTECTED"
+
+
+@needs_git
+async def test_an_outside_protected_path_keeps_its_whole_path_check(
+    ctx: Context, tmp_path: Path, registered_worktree: Path
+) -> None:
+    sessions, fs, _ = await program(ctx, tmp_path)
+    cwd = registered_worktree / "src"
+    session = sessions.create(ctx, cwd)
+    outside = registered_worktree.parent.parent.parent / ".git" / "config"
+    refusal = fs.judge(Access(session, cwd, locate(cwd, str(outside)), "write", "write"))
+    assert refusal is not None
+    assert refusal.code == "PROTECTED"
+
+
+@needs_git
+@pytest.mark.parametrize("subdir", ["", "src"])
+async def test_studio_exceptions_keep_the_actual_cwd_inside_a_registered_checkout(
+    ctx: Context, tmp_path: Path, registered_worktree: Path, subdir: str
+) -> None:
+    cwd = registered_worktree / subdir
+    sessions, fs, _ = await program(ctx, tmp_path)
+    session = sessions.create(ctx, cwd)
+    story = ".columbina/studio/story/t1.md"
+    fs.permit(Access(session, cwd, locate(cwd, story), "write", "write")).replace(b"story")
+    assert (cwd / story).read_bytes() == b"story"
+    allowed = Access(session, cwd, locate(cwd, ".columbina/studio"), "write", "video_info")
+    assert fs.judge(allowed) is None
+    refused = fs.judge(
+        Access(session, cwd, locate(cwd, ".columbina/permissions.yml"), "write", "video_info")
+    )
+    assert refused is not None
+    assert refused.code == "PROTECTED"
+
+
+@needs_git
+async def test_protected_directory_links_remain_protected_from_a_subdirectory(
+    ctx: Context, tmp_path: Path, registered_worktree: Path
+) -> None:
+    data = registered_worktree / "data"
+    data.mkdir()
+    link_directory(registered_worktree / ".columbina", data)
+    cwd = registered_worktree / "src"
+    sessions, fs, _ = await program(ctx, tmp_path)
+    session = sessions.create(ctx, cwd)
+    target = data / "settings"
+    refusal = fs.judge(Access(session, cwd, locate(cwd, str(target)), "write", "write"))
+    assert refusal is not None
+    assert refusal.code == "PROTECTED"
 
 
 async def program(ctx: Context, tmp_path: Path, **config: str) -> tuple[Sessions, Fs, Sandbox]:

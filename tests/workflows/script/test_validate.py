@@ -159,6 +159,25 @@ def test_every_refused_form_says_what_to_write(body: str, text: str) -> None:
     assert any(text in message for message in messages(body))
 
 
+@pytest.mark.parametrize("handler", ["WorkflowError", "(WorkflowError, KeyError)"])
+def test_workflow_error_is_allowed_as_a_handler_type(handler: str) -> None:
+    script = parsed(META + f"try:\n    raise WorkflowError('failure')\nexcept {handler}:\n    pass")
+    assert isinstance(script.tree.body[-1], ast.Try)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "try:\n    pass\nexcept WorkflowError:\n    return WorkflowError",
+        "try:\n    pass\nexcept WorkflowError:\n    pass\nreturn WorkflowError",
+        "try:\n    pass\nexcept WorkflowError:\n    def f():\n        return WorkflowError",
+        "try:\n    pass\nexcept WorkflowError('failure'):\n    pass",
+    ],
+)
+def test_workflow_error_handler_does_not_expose_an_exception_value(body: str) -> None:
+    assert any("only used in raise" in message for message in messages(body))
+
+
 @pytest.mark.parametrize("name", sorted(REFUSED_NAMES))
 def test_unavailable_capabilities_have_their_specific_explanation(name: str) -> None:
     assert REFUSED_NAMES[name] in messages(f"return {name}")

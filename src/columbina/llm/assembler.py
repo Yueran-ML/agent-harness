@@ -57,14 +57,16 @@ class Assembler:
 
     Attributes:
         usage: The most recent token counts, or zeros if none arrived.
+        usage_known: Whether a usage chunk arrived, including an explicit zero.
         finish: The finish chunk, once it has arrived.
     """
 
-    __slots__ = ("_blocks", "finish", "usage")
+    __slots__ = ("_blocks", "finish", "usage", "usage_known")
 
     def __init__(self) -> None:
         self._blocks: dict[int, _Partial] = {}
         self.usage = Usage()
+        self.usage_known = False
         self.finish: Finish | None = None
 
     def push(self, chunk: Chunk) -> None:
@@ -93,6 +95,7 @@ class Assembler:
             block.replay_state = chunk.replay_state
         elif isinstance(chunk, UsageChunk):
             self.usage = chunk.usage
+            self.usage_known = True
         else:
             self.finish = chunk
 

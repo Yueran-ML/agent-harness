@@ -146,6 +146,11 @@ class LlmCall:
         return self._assembler.usage
 
     @property
+    def usage_known(self) -> bool:
+        """Whether the provider reported usage, even if all counts are zero."""
+        return self._assembler.usage_known
+
+    @property
     def finish(self) -> Finish | None:
         """The finish chunk, or ``None`` if it has not been delivered."""
         return self._finish

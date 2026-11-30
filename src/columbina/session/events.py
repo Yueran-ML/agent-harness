@@ -174,6 +174,8 @@ class AssistantMessageEvent(EventData):
     message: AssistantMessage
     usage: Usage
     finish_reason: Literal["stop", "tool-calls", "max-tokens"] | None
+    # None identifies older logs which did not distinguish missing usage from zero.
+    usage_known: bool | None = None
 
     @property
     def interrupted(self) -> bool:
@@ -193,6 +195,7 @@ class AssistantAttemptEvent(EventData):
     message: AssistantMessage
     usage: Usage
     failure: LlmFailure
+    usage_known: bool | None = None
 
 
 class AsideEvent(EventData):

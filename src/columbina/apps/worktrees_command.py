@@ -41,6 +41,7 @@ def run(
     as_json: bool,
     say: Callable[[str], None],
     answer: Callable[[Mapping[str, object]], None],
+    target: Path | None = None,
 ) -> int:
     """Carry out the command, and return its exit code.
 
@@ -52,6 +53,7 @@ def run(
         as_json: Whether what is said is a document of JSON.
         say: Says a line to a person.
         answer: Writes a document of JSON.
+        target: Explicit actual checkout for merging an older worktree without a parent record.
     """
     git = programs.found("git", os.environ.get("PATH", ""), outside=[cwd])
     try:
@@ -73,7 +75,7 @@ def run(
             if done.copied:
                 told += f" Copied into it: {', '.join(done.copied)}."
         elif what == MERGE:
-            done = worktrees.merged(git, cwd, worktrees.named(task))
+            done = worktrees.merged(git, cwd, worktrees.named(task), target=target)
             told = f"Merged {done.branch} into the project, and took {done.name} away."
         else:
             done = worktrees.removed(git, cwd, worktrees.named(task), force=force)

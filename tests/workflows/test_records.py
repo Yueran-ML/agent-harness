@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Literal
 
@@ -365,3 +367,29 @@ def test_crash_write_failure_releases_the_lock(
     lock = store.lock(files)
     assert lock is not None
     lock.release()
+
+
+def test_another_process_holding_the_lock_prevents_crash_marking(tmp_path: Path) -> None:
+    store = RunStore(tmp_path / "runs")
+    record = sample(tmp_path)
+    files = store.create(record, "script", None)
+    program = (
+        "import sys\nfrom pathlib import Path\n"
+        "from columbina.session.lock import acquire\n"
+        "lock = acquire(Path(sys.argv[1]))\n"
+        "assert lock is not None\nprint('held', flush=True)\n"
+        "input()\nlock.release()\n"
+    )
+    with subprocess.Popen(
+        [sys.executable, "-c", program, str(files.lock)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as child:
+        assert child.stdout is not None
+        assert child.stdout.readline().strip() == "held"
+        assert store.interrupted(files, record) is record
+        _, errors = child.communicate("release\n", timeout=10)
+        assert child.returncode == 0, errors
+    assert store.interrupted(files, record).status == "interrupted"

@@ -377,12 +377,15 @@ async def test_data_checks_shallow_limits_before_copying(
     assert caught.value.where == HERE
 
 
-async def test_large_string_values_and_keys_are_metered_in_bounded_chunks() -> None:
+async def test_large_string_values_are_metered_and_keys_fit_one_native_batch() -> None:
     text = "x" * 9000
     meter = Meter()
-    assert await to_data(meter, {text: text}, HERE) == {text: text}
+    key = "k" * 4096
+    assert await to_data(meter, {key: text}, HERE) == {key: text}
     assert max(meter.work_calls) <= 16  # 4096 / 256, exactly the native chunk contract.
-    assert sum(meter.work_calls) >= 2 * ((9000 + 255) // 256)
+    assert sum(meter.work_calls) >= (9000 + 255) // 256 + 16
+    with pytest.raises(ScriptLimit, match="dictionary key exceeds one native batch"):
+        await to_data(Meter(), {text: 1}, HERE)
 
 
 @pytest.mark.parametrize(

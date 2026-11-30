@@ -332,8 +332,11 @@ async def test_join_repeats_values_and_errors_and_orphan_limit_fails_run() -> No
     await settle(scheduler)
 
 
-async def test_self_join_is_a_reported_deadlock_and_cancellation_settles_tasks() -> None:
-    scheduler = Scheduler(journal_of(), None, clock=FakeClock())
+@pytest.mark.parametrize("prior", [None, replay(old("not-reissued"), order=("not-reissued",))])
+async def test_self_join_is_a_reported_deadlock_and_cancellation_settles_tasks(
+    prior: Replay | None,
+) -> None:
+    scheduler = Scheduler(journal_of(), prior, clock=FakeClock())
     handles: list[ScriptTask] = []
 
     async def child() -> object:

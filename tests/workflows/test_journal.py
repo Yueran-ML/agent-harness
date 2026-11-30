@@ -167,7 +167,7 @@ def test_unissued_progress_duplicate_issue_and_premature_delivery_stop_recovery(
         [issued(), issued()],
         [issued(), DeliveredLine(key="k", order=0, at=2)],
     ):
-        path.write_text("".join(line.model_dump_json() + "\n" for line in sequence))
+        path.write_text("".join(line.model_dump_json() + "\n" for line in sequence), encoding="utf-8")
         replay = read_journal(path, "run")
         assert replay.order == ()
         assert all(call.ended is None for call in replay.calls.values())
@@ -184,7 +184,7 @@ def test_latest_end_and_recorded_delivery_order_are_recovered(tmp_path: Path) ->
         DeliveredLine(key="b", order=0, at=4),
         DeliveredLine(key="k", order=1, at=5),
     ]
-    path.write_text("".join(line.model_dump_json() + "\n" for line in sequence))
+    path.write_text("".join(line.model_dump_json() + "\n" for line in sequence), encoding="utf-8")
     replay = read_journal(path, "run")
     assert replay.order == ("b", "k")
     assert replay.calls["k"].ended == ended(value="latest")

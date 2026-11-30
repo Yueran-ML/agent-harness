@@ -238,3 +238,22 @@ def test_replayed_old_aside_consumes_its_marker_before_the_next_aside(ctx: Conte
         ledger, session, AsideEvent(purpose="summary", usage=Usage(output_tokens=1_000_000))
     )
     assert ledger.money == {"USD": 2}
+
+
+def test_replayed_aside_can_recover_its_marker_from_a_session_prefix(ctx: Context) -> None:
+    session = log(ctx)
+    session.append(header())
+    session.append(
+        SpentElsewhereEvent(purpose="summary", amounts=(Money(currency="EUR", amount=3),))
+    )
+    ledger = Ledger(prices())
+    ledger.watch(session.id, "key", after=1)
+    notification = Committed(
+        session,
+        SessionEvent(2, 0, AsideEvent(purpose="summary", usage=Usage(output_tokens=1_000_000))),
+    )
+    assert ledger.heard(notification)
+    assert ledger.usage == Usage(output_tokens=1_000_000)
+    assert ledger.money == {}
+    assert not ledger.heard(notification)
+    assert ledger.usage == Usage(output_tokens=1_000_000)

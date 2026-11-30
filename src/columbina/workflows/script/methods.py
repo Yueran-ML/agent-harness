@@ -25,7 +25,7 @@ from .operators import (
     mapping_set,
     mapping_setdefault,
 )
-from .values import BoundMethod, BudgetValue, Caller, Native, size_of, type_name
+from .values import BoundMethod, BudgetValue, Caller, Native, repr_of, size_of, type_name
 
 MISSING = object()
 
@@ -365,6 +365,12 @@ async def _collection(
                 if kwargs or not 1 <= len(args) <= 2:
                     raise TypeError("pop expects one or two positional arguments")
                 key, default = args[0], args[1] if len(args) == 2 else MISSING
+                # CPython pop checks emptiness before hashing. This read-only decision
+                # has no yield; nonempty mappings still use the bounded delete helper.
+                if not mapping:
+                    if default is not MISSING:
+                        return default
+                    raise ScriptError("KeyError", await repr_of(caller, key, where), where)
             else:
                 key, default = bind(args, kwargs, ("key", "default"), (None,))
             if name == "setdefault":
@@ -496,7 +502,8 @@ async def _collection(
             while values:
                 await caller.work(1, where)
                 values.pop()
-        elif name == "reverse":
+        else:  # reverse is the only remaining method in the public list table.
+            assert name == "reverse", f"missing list method {name}"
             for index in range(len(values) // 2):
                 await caller.work(1, where)
                 other = len(values) - index - 1

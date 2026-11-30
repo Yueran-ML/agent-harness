@@ -23,6 +23,7 @@ from columbina.workflows.script.values import (
     from_data,
     is_callable,
     size_of,
+    text_of,
 )
 
 GUIDE = Path(__file__).parents[2] / "src/columbina/workflows/skill/workflow-authoring/SKILL.md"
@@ -156,6 +157,14 @@ class ExampleHost:
         self.phases.append(args[0])
         return None
 
+    async def log_message(
+        self, caller: Caller, args: tuple[object, ...], kwargs: dict[str, object], where: Where
+    ) -> object:
+        assert len(args) == 1
+        assert not kwargs
+        self.log(await text_of(caller, args[0], where))
+        return None
+
     async def run(self, name: str, args: JsonValue) -> object:
         globals: dict[str, object] = {
             "args": args,
@@ -163,6 +172,7 @@ class ExampleHost:
             "parallel": Builtin("parallel", self.parallel),
             "pipeline": Builtin("pipeline", self.pipeline),
             "phase": Builtin("phase", self.phase),
+            "log": Builtin("log", self.log_message),
         }
         return await Interpreter(parsed(example(name)), globals, self, limits=Limits()).run()
 

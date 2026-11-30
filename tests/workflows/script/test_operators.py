@@ -897,16 +897,71 @@ async def test_general_format_notation_switch_is_preflighted(
         return format(value, spec)
 
     monkeypatch.setattr(operators, "format", observed, raising=False)
+    precision_meter = Meter(replace(Limits(), string=120))
     with pytest.raises(ScriptLimit) as caught:
-        await formatted(Meter(replace(Limits(), string=120)), 1e128, -1, ".129g", HERE)
+        await formatted(precision_meter, 1e128, -1, ".129g", HERE)
+    assert caught.value.kind == "string"
+    assert formats == []  # Precision itself exceeds this cap before a preview is needed.
+    assert precision_meter.allocated == 0
+
+    # Let precision parsing and the preview-based estimate fit, so only the
+    # general-notation bound can reject the final formatting operation.
+    preview_bound = max(129, len(format(1e128, ".128g")) + 2)
+    assert preview_bound < 129 + 8
+    output_meter = Meter(replace(Limits(), string=preview_bound))
+    with pytest.raises(ScriptLimit) as caught:
+        await formatted(output_meter, 1e128, -1, ".129g", HERE)
     assert caught.value.kind == "string"
     assert formats == [".128g"]
+    assert output_meter.allocated == 0
 
 
 async def test_comparison_owns_one_boolean_result_allocation() -> None:
     meter = Meter()
     assert await compare(meter, ast.Eq(), [[1, 2]], [[1, 2]], HERE)
     assert meter.allocated == size_of(True)
+
+
+async def test_dictionary_comparison_locates_alias_mutation_during_iteration() -> None:
+    left: dict[object, object] = {"a": 1, "b": 2}
+    right = left.copy()
+
+    def mutate(call: int) -> None:
+        if call == 3:  # The first pair has been taken from the left dictionary iterator.
+            left["c"] = 3
+
+    with pytest.raises(ScriptError) as caught:
+        await compare(Meter(on_work=mutate), ast.Eq(), left, right, HERE)
+    assert caught.value.kind == "ValueError"
+    assert caught.value.where == HERE
+    assert left == {"a": 1, "b": 2, "c": 3}
+    assert right == {"a": 1, "b": 2}
+
+
+@pytest.mark.parametrize("fits", [False, True])
+async def test_native_format_accounts_for_output_beyond_its_preview(
+    fits: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[object, str]] = []
+
+    def longer_output(value: object, spec: str) -> str:
+        calls.append((value, spec))
+        # Inject a native formatter whose final output exceeds its preview, to
+        # exercise the accounting boundary independently of CPython's estimates.
+        return "1" if len(calls) == 1 else "123"
+
+    monkeypatch.setattr(operators, "format", longer_output, raising=False)
+    total = size_of("123")
+    meter = Meter(replace(Limits(), allocation=total if fits else total - 1))
+    if fits:
+        assert await formatted(meter, 1, -1, "d", HERE) == "123"
+    else:
+        with pytest.raises(ScriptLimit) as caught:
+            await formatted(meter, 1, -1, "d", HERE)
+        assert caught.value.kind == "allocation"
+        assert caught.value.where == HERE
+    assert calls == [(1, "d"), (1, "d")]
+    assert meter.allocated == total
 
 
 async def test_clear_cancellation_keeps_remaining_items() -> None:

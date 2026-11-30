@@ -40,6 +40,8 @@ async def invoke(meter: Meter, name: str, *args: object, **kwargs: object) -> ob
         ("sum", ([1, 2],), {"start": 4}),
         ("sum", ([[1], [2]], list[object]()), {}),
         ("sum", (list[object](), 3), {}),
+        ("sum", ("",), {}),
+        ("sum", ("", 7), {}),
         ("sorted", ([3, 1, 2],), {}),
         ("sorted", ([3, 1, 2],), {"reverse": True}),
         ("reversed", ([1, 2],), {}),
@@ -88,6 +90,8 @@ async def test_core_builtins_match_python(
         ("int", (True,), {}),
         ("int", (2.9,), {}),
         ("int", (" -12 ",), {}),
+        ("int", (" \t\n 42 ",), {}),
+        ("int", ("1" * 256,), {}),
         ("int", ("0xff", 0), {}),
         ("int", ("ff",), {"base": 16}),
         ("int", ("١٢",), {}),
@@ -157,6 +161,9 @@ async def test_constructors_match_python(
         ("int", ("2", 2), {}),
         ("int", ("1", 1), {}),
         ("int", (1, 10), {}),
+        ("int", ("1", 10, 0), {}),
+        ("int", ("1",), {"unknown": 10}),
+        ("int", ("1",), {"base": 10, "unknown": 0}),
         ("int", ("1", 10), {"base": 10}),
         ("int", (list[object](),), {}),
         ("int", (), {"base": 2}),
@@ -173,6 +180,7 @@ async def test_constructors_match_python(
         ("bool", (1, 2), {}),
         ("list", (1,), {}),
         ("dict", ([(1, 2, 3)],), {}),
+        ("dict", (dict[object, object](), dict[object, object]()), {}),
         ("tuple", (), {"iterable": []}),
     ],
 )
@@ -218,6 +226,8 @@ async def test_key_callbacks_for_min_max_and_sorted() -> None:
         (True, ("int",), True),
         (1, ("bool",), False),
         (None, (None,), True),
+        (1, (None,), False),
+        (1, (None, "int"), True),
         ("x", ("str", "int"), True),
         ([], ("tuple", "list"), True),
         ({}, (), False),
@@ -265,7 +275,7 @@ async def test_parse_json_matches_python(text: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["", "[", "{bad}", "[1,]", '"bad\n"', "NaN", "Infinity", "-Infinity", "1e400"]
+    "text", ["", "[", "]", "}", "{bad}", "[1,]", '"bad\n"', "NaN", "Infinity", "-Infinity", "1e400"]
 )
 async def test_json_errors_are_script_value_errors(text: str) -> None:
     with pytest.raises(ScriptError) as caught:
@@ -388,6 +398,8 @@ async def test_unique_default_field_and_callback_keys() -> None:
     assert await invoke(Meter(), "unique", [1, 3, 2, 4], Builtin("key", key)) == [1, 2]
     with pytest.raises(ScriptError, match="TypeError"):
         await invoke(Meter(), "unique", [[1]])
+    with pytest.raises(ScriptError, match="TypeError"):
+        await invoke(Meter(), "unique", [1], "field")
     with pytest.raises(ScriptError, match="KeyError"):
         await invoke(Meter(), "unique", [dict[object, object]()], "missing")
     with pytest.raises(ScriptLimit, match="dictionary key"):
@@ -425,6 +437,30 @@ async def test_chunks_rejects_bad_size(number: object) -> None:
 )
 async def test_majority(votes: object, expected: bool) -> None:
     assert await invoke(Meter(), "majority", votes, "ok") is expected
+
+
+async def test_majority_rejects_nonmapping_votes() -> None:
+    with pytest.raises(ScriptError) as caught:
+        await invoke(Meter(), "majority", [True], "ok")
+    assert caught.value.kind == "TypeError"
+    assert caught.value.where == HERE
+
+
+async def test_to_json_rejects_noninteger_nonstring_indent() -> None:
+    with pytest.raises(ScriptError) as caught:
+        await invoke(Meter(), "to_json", [1], 1.5)
+    assert caught.value.kind == "TypeError"
+    assert caught.value.where == HERE
+
+
+async def test_long_tuple_conversion_preserves_values_and_owns_one_allocation() -> None:
+    source = list(range(1025))
+    meter = Meter()
+    result = await invoke(meter, "tuple", source)
+    assert result == tuple(source)
+    assert type(result) is tuple
+    assert source == list(range(1025))
+    assert meter.allocated == size_of(cast(object, result))
 
 
 async def test_print_uses_caller_log_and_metered_values() -> None:

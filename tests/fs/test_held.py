@@ -1,5 +1,6 @@
 """Directory operations stay anchored until their caller finishes using them."""
 
+import errno
 import os
 import stat
 import sys
@@ -10,7 +11,7 @@ from typing import BinaryIO, cast
 import pytest
 
 from columbina.fs import bound
-from support.links import link_directory
+from support.links import link_directory, link_file
 
 
 def test_directory_scopes_list_read_enter_and_remove_entries(tmp_path: Path) -> None:
@@ -23,6 +24,7 @@ def test_directory_scopes_list_read_enter_and_remove_entries(tmp_path: Path) -> 
         assert directory.names() == ("sub",)
         assert stat.S_ISDIR(directory.status("sub").st_mode)
         with directory.child("sub") as child:
+            assert os.path.samestat(child.stat(), (root / "sub").stat())
             assert child.names() == ("file",)
             assert child.status("file").st_size == 3
             child.unlink("file")
@@ -31,6 +33,209 @@ def test_directory_scopes_list_read_enter_and_remove_entries(tmp_path: Path) -> 
         with pytest.raises(FileNotFoundError):
             directory.unlink("missing")
     root.rename(tmp_path / "released")
+
+
+@pytest.mark.parametrize("at_most", [0, 1, 5, 8, 100])
+def test_directory_byte_reads_respect_the_limit_and_keep_the_file(
+    tmp_path: Path, at_most: int
+) -> None:
+    payload = b"ab\x00\xff\r\ncd"
+    target = tmp_path / "file"
+    target.write_bytes(payload)
+    before = target.stat()
+    with bound.held_directory(tmp_path) as directory:
+        assert os.path.samestat(directory.stat(), tmp_path.stat())
+        assert stat.S_ISDIR(directory.stat().st_mode)
+        assert directory.read_bytes("file", at_most) == payload[:at_most]
+        assert directory.read_bytes("file", len(payload)) == payload
+    assert target.read_bytes() == payload
+    assert os.path.samestat(before, target.stat())
+
+
+def test_directory_read_rejects_negative_limits_and_nonfiles(tmp_path: Path) -> None:
+    (tmp_path / "file").write_bytes(b"keep")
+    (tmp_path / "folder").mkdir()
+    with bound.held_directory(tmp_path) as directory:
+        with pytest.raises(ValueError, match="read limit cannot be negative"):
+            directory.read_bytes("file", -1)
+        with pytest.raises(bound.NotAFileError):
+            directory.read_bytes("folder", 1)
+        with pytest.raises(FileNotFoundError):
+            directory.read_bytes("missing", 1)
+        assert directory.read_bytes("file", 4) == b"keep"
+    (tmp_path / "folder").rename(tmp_path / "released")
+
+
+def test_directory_read_does_not_follow_a_file_link(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"outside")
+    link_file(root / "linked", outside)
+    with bound.held_directory(root) as directory, pytest.raises(OSError, match="linked"):
+        directory.read_bytes("linked", 100)
+    assert outside.read_bytes() == b"outside"
+    assert (root / "linked").is_symlink()
+
+
+@pytest.mark.parametrize("payload", [b"", b"new\x00bytes\xff"])
+def test_directory_write_new_creates_exact_bytes_and_releases_the_file(
+    tmp_path: Path, payload: bytes
+) -> None:
+    with bound.held_directory(tmp_path) as directory:
+        assert directory.write_new("created", payload) is None
+        assert directory.read_bytes("created", len(payload) + 1) == payload
+        assert directory.status("created").st_size == len(payload)
+        (tmp_path / "created").rename(tmp_path / "released")
+    assert (tmp_path / "released").read_bytes() == payload
+
+
+@pytest.mark.parametrize("operation", ["read", "write"])
+def test_directory_byte_operations_close_the_descriptor_if_stream_creation_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    target = tmp_path / "file"
+    if operation == "read":
+        target.write_bytes(b"keep")
+    descriptors: list[int] = []
+
+    def failed_stream(descriptor: int, mode: str) -> BinaryIO:
+        assert mode == ("rb" if operation == "read" else "wb")
+        descriptors.append(descriptor)
+        raise OSError("stream creation failed")
+
+    with bound.held_directory(tmp_path) as directory:
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "fdopen", failed_stream)
+            if operation == "read":
+                with pytest.raises(OSError, match="stream creation failed"):
+                    directory.read_bytes("file", 1)
+            else:
+                with pytest.raises(OSError, match="stream creation failed"):
+                    directory.write_new("file", b"new")
+        assert len(descriptors) == 1
+        with pytest.raises(OSError, match=rf"\[(?:Errno {errno.EBADF}|WinError 6)\]") as closed:
+            os.fstat(descriptors[0])
+        assert closed.value.errno == errno.EBADF or getattr(closed.value, "winerror", None) == 6
+        assert target.read_bytes() == (b"keep" if operation == "read" else b"")
+        target.rename(tmp_path / "released")
+
+
+@pytest.mark.parametrize("kind", ["file", "directory", "hardlink", "symlink"])
+def test_directory_write_new_never_overwrites_an_existing_entry(tmp_path: Path, kind: str) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"keep outside")
+    entry = root / "existing"
+    if kind == "file":
+        entry.write_bytes(b"keep file")
+    elif kind == "directory":
+        entry.mkdir()
+        (entry / "marker").write_bytes(b"keep directory")
+    elif kind == "hardlink":
+        entry.hardlink_to(outside)
+    else:
+        link_file(entry, outside)
+    before = entry.lstat()
+    with bound.held_directory(root) as directory:
+        with pytest.raises((FileExistsError, PermissionError)):
+            directory.write_new("existing", b"replacement")
+        assert directory.names() == ("existing",)
+    assert os.path.samestat(before, entry.lstat())
+    assert outside.read_bytes() == b"keep outside"
+    if kind == "directory":
+        assert (entry / "marker").read_bytes() == b"keep directory"
+    elif kind == "file":
+        assert entry.read_bytes() == b"keep file"
+    else:
+        assert entry.read_bytes() == b"keep outside"
+
+
+def test_directory_byte_operations_reject_names_that_leave_the_held_directory(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"keep")
+    with bound.held_directory(root) as directory:
+        for name in ("", ".", "..", "../outside", "nested/file", str(outside)):
+            with pytest.raises(ValueError, match="one directory entry"):
+                directory.read_bytes(name, 1)
+            with pytest.raises(ValueError, match="one directory entry"):
+                directory.write_new(name, b"replacement")
+        assert directory.names() == ()
+    assert outside.read_bytes() == b"keep"
+
+
+def test_child_scope_rejects_a_directory_swapped_after_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "root"
+    original, replacement = root / "child", root / "replacement"
+    original.mkdir(parents=True)
+    replacement.mkdir()
+    (original / "marker").write_bytes(b"original")
+    (replacement / "marker").write_bytes(b"replacement")
+    original_status = bound.Directory.status
+    exchanged = False
+
+    def status(directory: bound.Directory, name: str) -> os.stat_result:
+        nonlocal exchanged
+        before = original_status(directory, name)
+        if directory.path == root and name == "child" and not exchanged:
+            original.rename(root / "saved")
+            replacement.rename(original)
+            exchanged = True
+        return before
+
+    monkeypatch.setattr(bound.Directory, "status", status)
+    with bound.held_directory(root) as directory:
+        with (
+            pytest.raises(bound.MovedError, match="changed while it was opened"),
+            directory.child("child"),
+        ):
+            pytest.fail("the replacement directory was exposed to the caller")
+        assert exchanged
+        assert directory.names() == ("child", "saved")
+        assert (root / "saved" / "marker").read_bytes() == b"original"
+        assert (root / "child" / "marker").read_bytes() == b"replacement"
+        # The rejected child must release its handle, even while its parent stays held.
+        (root / "child").rename(root / "released-child")
+    root.rename(tmp_path / "released-root")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX directory descriptors survive rename")
+def test_directory_byte_operations_stay_on_the_held_inode_after_rename(tmp_path: Path) -> None:
+    root, moved = tmp_path / "root", tmp_path / "moved"
+    root.mkdir()
+    (root / "file").write_bytes(b"original")
+    with bound.held_directory(root) as directory:
+        before = directory.stat()
+        root.rename(moved)
+        root.mkdir()
+        (root / "file").write_bytes(b"replacement")
+        assert os.path.samestat(before, directory.stat())
+        assert os.path.samestat(directory.stat(), moved.stat())
+        assert not os.path.samestat(directory.stat(), root.stat())
+        assert directory.read_bytes("file", 100) == b"original"
+        directory.write_new("created", b"anchored")
+        assert (moved / "created").read_bytes() == b"anchored"
+        assert not (root / "created").exists()
+    assert (root / "file").read_bytes() == b"replacement"
+
+
+def test_directory_byte_read_refuses_a_pipe_without_waiting_for_a_writer(tmp_path: Path) -> None:
+    if sys.platform == "win32":
+        pytest.skip("POSIX named pipes")
+    os.mkfifo(tmp_path / "pipe")
+    with bound.held_directory(tmp_path) as directory:
+        with pytest.raises(bound.NotAFileError):
+            directory.read_bytes("pipe", 1)
+        directory.unlink("pipe")
+        directory.write_new("regular", b"ok")
+        assert directory.read_bytes("regular", 2) == b"ok"
 
 
 @pytest.mark.parametrize("name", ["", ".", "..", "../outside", "/outside", "a/b"])

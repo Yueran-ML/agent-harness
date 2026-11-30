@@ -1485,3 +1485,20 @@ async def test_lease_uses_live_agent_cwd_before_its_first_tool(harness: Harness)
     lease = await permissions.lease(parent.session)
     assert lease.origins.parent_cwd == parent.cwd.resolve()
     assert lease.parent_session_id != unrelated.id
+
+
+async def test_lease_uses_prepared_session_cwd_when_only_other_agents_are_live(
+    harness: Harness,
+) -> None:
+    for plugin in (columbina.fs, columbina.sandbox, columbina.approval, columbina.permissions):
+        await harness.ctx.plugin(plugin)
+    unrelated = await harness.agent(session_id="other")
+    directory = harness.cwd / "offline"
+    directory.mkdir()
+    session = harness.sessions.create(harness.ctx, directory)
+    permissions = harness.ctx.use(PERMISSIONS)
+    await permissions.prepare(session, directory)
+    lease = await permissions.lease(session)
+    assert lease.parent_session_id == session.id
+    assert lease.parent_session_id != unrelated.id
+    assert lease.origins.parent_cwd == directory.resolve()

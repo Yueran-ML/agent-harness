@@ -2,13 +2,14 @@
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from types import SimpleNamespace
-from typing import BinaryIO, cast
+from typing import BinaryIO, Protocol, cast
 
 import pytest
 
@@ -19,6 +20,30 @@ from support.git_repos import GIT, apart, git, needs_git
 from support.links import link_directory, link_file, unlink_directory
 
 pytestmark = needs_git
+
+
+class GitCommand(Protocol):
+    def __call__(self, git: str, where: Path, *arguments: str) -> str: ...
+
+
+class CopyIgnored(Protocol):
+    def __call__(
+        self,
+        top: Path,
+        into: Path,
+        paths: Sequence[str],
+        *,
+        limit: int | None = None,
+        minimum: int = 0,
+    ) -> int: ...
+
+
+# Fault injection uses the implementation seams with their declared signatures.
+git_command = cast("GitCommand", vars(worktrees)["_git"])
+unsafe_config = cast("Callable[[str], str | None]", vars(worktrees)["_unsafe_config"])
+copy_ignored = cast("CopyIgnored", vars(worktrees)["_copied"])
+copy_file = cast("Callable[[Path, Path, int | None, int], int]", vars(worktrees)["_copy_file"])
+copy_free = cast("Callable[[BinaryIO, Path], int]", vars(worktrees)["_copy_free"])
 
 
 @pytest.fixture
@@ -336,7 +361,7 @@ def test_sibling_worktrees_merge_in_sequence_after_the_parent_advances(project: 
 def test_parent_state_is_captured_before_the_child_checkout_can_take_time(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    original = worktrees._git
+    original = git_command
 
     def command(program: str, cwd: Path, *args: str) -> str:
         result = original(program, cwd, *args)
@@ -556,17 +581,14 @@ def test_timed_out_git_is_reported_without_a_partial_result(
     def expired(*args: object, **kwargs: object) -> None:
         raise subprocess.TimeoutExpired("git", 60)
 
-    monkeypatch.setattr(worktrees.subprocess, "run", expired)
+    monkeypatch.setattr(subprocess, "run", expired)
     with pytest.raises(WorktreeError, match="git could not be run"):
         made(git_of(), project, "task")
 
 
 def test_builtin_and_empty_git_settings_do_not_count_as_external_commands() -> None:
-    assert (
-        worktrees._unsafe_config("core.fsmonitor\nfalse\0user.name\nTest\0filter.x.clean\n\0")
-        is None
-    )
-    assert worktrees._unsafe_config("Core.FsMonitor\nTRUE\0") is None
+    assert unsafe_config("core.fsmonitor\nfalse\0user.name\nTest\0filter.x.clean\n\0") is None
+    assert unsafe_config("Core.FsMonitor\nTRUE\0") is None
 
 
 def test_registered_worktree_and_subdirectories_are_revalidated_on_every_access(
@@ -857,7 +879,7 @@ def test_copy_refuses_a_target_parent_replaced_after_the_source_opened(
 
     monkeypatch.setattr(bound, "open_for_reading", opened)
     with pytest.raises(WorktreeError, match="could not be copied"):
-        worktrees._copied(source, target, ["sub/payload"])
+        copy_ignored(source, target, ["sub/payload"])
     assert injected
     assert (outside / "payload").read_bytes() == b"untouched"
     assert sorted(path.name for path in outside.iterdir()) == ["payload"]
@@ -873,7 +895,7 @@ def test_copy_holds_its_target_directory_until_metadata_and_publication_finish(
     payload = source / "payload"
     payload.write_bytes(b"copied")
     (outside / "payload").write_bytes(b"untouched")
-    original = worktrees._copy_free
+    original = copy_free
     injected = False
     blocked = False
 
@@ -891,7 +913,7 @@ def test_copy_holds_its_target_directory_until_metadata_and_publication_finish(
         return found
 
     monkeypatch.setattr(worktrees, "_copy_free", space)
-    assert worktrees._copied(source, target, ["payload"]) == len(b"copied")
+    assert copy_ignored(source, target, ["payload"]) == len(b"copied")
     assert injected
     assert blocked == (sys.platform == "win32")
     assert (outside / "payload").read_bytes() == b"untouched"
@@ -904,7 +926,7 @@ def test_a_copy_that_exceeds_its_live_limit_preserves_an_existing_target(tmp_pat
     source.write_bytes(b"x" * (2 * 1024 * 1024))
     target.write_bytes(b"original")
     with pytest.raises(WorktreeError, match="remaining"):
-        worktrees._copy_file(source, target, 1024 * 1024, 0)
+        copy_file(source, target, 1024 * 1024, 0)
     assert target.read_bytes() == b"original"
     assert sorted(path.name for path in tmp_path.iterdir()) == ["source", "target"]
 
@@ -929,7 +951,7 @@ def test_git_removal_leaves_targets_of_links_created_after_the_cleanup(
     outside.mkdir()
     sentinel = outside / "precious"
     sentinel.write_bytes(b"must survive Git removal")
-    original = worktrees._git
+    original = git_command
     injected = False
 
     def command(program: str, cwd: Path, *args: str) -> str:
@@ -978,7 +1000,11 @@ def test_copy_limits_and_free_space_are_checked_before_creation(
     (project / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
     with pytest.raises(WorktreeError, match="need 6 bytes; only 5 remain"):
         made(git_of(), project, "large", max_copied_bytes=5)
-    monkeypatch.setattr(worktrees.shutil, "disk_usage", lambda path: SimpleNamespace(free=9))
+
+    def space(path: Path) -> SimpleNamespace:
+        return SimpleNamespace(free=9)
+
+    monkeypatch.setattr(shutil, "disk_usage", space)
     with pytest.raises(WorktreeError, match="must leave 4"):
         made(git_of(), project, "full", min_free_bytes=4)
     assert listed(git_of(), project) == []
@@ -990,7 +1016,7 @@ def test_checkout_growth_is_checked_before_copying_and_is_cleaned_up(
     def space(path: Path) -> SimpleNamespace:
         return SimpleNamespace(free=100 if path == project else 3)
 
-    monkeypatch.setattr(worktrees.shutil, "disk_usage", space)
+    monkeypatch.setattr(shutil, "disk_usage", space)
     with pytest.raises(WorktreeError, match="too little space"):
         made(git_of(), project, "task", min_free_bytes=4)
     assert listed(git_of(), project) == []
@@ -1000,7 +1026,7 @@ def test_file_growth_during_copy_never_spends_more_than_reserved(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (project / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
-    original = worktrees._copy_file
+    original = copy_file
 
     def growing(source: Path, target: Path, remaining: int | None, minimum: int) -> int:
         source.write_bytes(b"more than six bytes")
@@ -1016,8 +1042,15 @@ def test_free_space_is_checked_for_each_copy_chunk(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (project / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
-    monkeypatch.setattr(worktrees.shutil, "disk_usage", lambda path: SimpleNamespace(free=100))
-    monkeypatch.setattr(worktrees, "_copy_free", lambda output, directory: 9)
+
+    def space(path: Path) -> SimpleNamespace:
+        return SimpleNamespace(free=100)
+
+    def while_copying(output: BinaryIO, directory: Path) -> int:
+        return 9
+
+    monkeypatch.setattr(shutil, "disk_usage", space)
+    monkeypatch.setattr(worktrees, "_copy_free", while_copying)
     with pytest.raises(WorktreeError, match="fewer than 4 free bytes"):
         made(git_of(), project, "task", min_free_bytes=4)
     assert listed(git_of(), project) == []
@@ -1065,7 +1098,7 @@ def test_partial_checkout_is_reported_if_its_cleanup_fails(
 def test_creation_failure_reports_a_leftover_branch_without_a_phantom_worktree(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    original = worktrees._git
+    original = git_command
 
     def command(program: str, cwd: Path, *args: str) -> str:
         if args[:2] == ("branch", "-D"):

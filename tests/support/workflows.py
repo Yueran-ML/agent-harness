@@ -276,8 +276,6 @@ class FakeRunHandle(FakeContext):
         self, tool: str, target: str | None, ask: Callable[[], Awaitable[RunAnswer | None]]
     ) -> RunAnswer | None:
         async with self._questions.setdefault((tool, target), asyncio.Lock()):
-            if self.granted(tool, target):
-                return "allowed-for-run"
             answer = await ask()
             if answer == "allowed-for-run":
                 self.grant(tool, target)

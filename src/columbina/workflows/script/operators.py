@@ -27,7 +27,7 @@ import asyncio
 import contextlib
 import math
 import operator
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
@@ -69,15 +69,15 @@ _BINARY: Mapping[type[ast.operator], Callable[[Any, Any], Any]] = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
     ast.Mult: operator.mul,
-    ast.Div: operator.truediv,
-    ast.FloorDiv: operator.floordiv,
+    ast.Div: lambda a, b: a / b,
+    ast.FloorDiv: lambda a, b: a // b,
     ast.Mod: operator.mod,
-    ast.Pow: operator.pow,
-    ast.LShift: operator.lshift,
-    ast.RShift: operator.rshift,
-    ast.BitAnd: operator.and_,
-    ast.BitOr: operator.or_,
-    ast.BitXor: operator.xor,
+    ast.Pow: lambda a, b: a**b,
+    ast.LShift: lambda a, b: a << b,
+    ast.RShift: lambda a, b: a >> b,
+    ast.BitAnd: lambda a, b: a & b,
+    ast.BitOr: lambda a, b: a | b,
+    ast.BitXor: lambda a, b: a ^ b,
 }
 _ORDER: Mapping[type[ast.cmpop], Callable[[Any, Any], bool]] = {
     ast.Lt: operator.lt,
@@ -88,7 +88,7 @@ _ORDER: Mapping[type[ast.cmpop], Callable[[Any, Any], bool]] = {
 
 
 @contextlib.contextmanager
-def _errors(where: Where) -> Iterator[None]:
+def _errors(where: Where) -> Generator[None]:
     try:
         yield
     except (TypeError, ValueError, KeyError, IndexError, ZeroDivisionError, OverflowError) as error:
@@ -323,7 +323,7 @@ _WRITERS: dict[int, _Writer] = {}
 
 
 @contextlib.asynccontextmanager
-async def _writing(mapping: dict[object, object]) -> AsyncIterator[None]:
+async def _writing(mapping: dict[object, object]) -> AsyncGenerator[None]:
     identity = id(mapping)
     held = _WRITERS.get(identity)
     if held is None:
@@ -435,11 +435,12 @@ async def unary(caller: Caller, op: ast.unaryop, value: object, where: Where) ->
             _integer_room(caller, cast(int, value).bit_length() + 1, where)
         else:
             caller.charge(24, where)
-        operation = {
+        operations: Mapping[type[ast.unaryop], Callable[[Any], object]] = {
             ast.UAdd: operator.pos,
             ast.USub: operator.neg,
             ast.Invert: operator.invert,
-        }.get(type(op))
+        }
+        operation = operations.get(type(op))
         if operation is None:
             raise ScriptError("TypeError", "unknown unary operator", where)
         return caller.checked(operation(cast(Any, value)), where)
@@ -492,7 +493,7 @@ async def _number(caller: Caller, op: ast.operator, a: object, b: object, where:
 
 async def _joined(caller: Caller, a: object, b: object, where: Where) -> object:
     if type(a) is str:
-        left, right = cast(str, a), cast(str, b)
+        left, right = a, cast(str, b)
         _bound(caller, len(left) + len(right), "string", where)
         output = _Output(caller, where)
         await output.add(left)
@@ -529,7 +530,7 @@ async def _repeated(caller: Caller, value: object, count: int, where: Where) -> 
     kind: Literal["string", "items"] = "string" if type(value) is str else "items"
     _bound(caller, length, kind, where)
     if type(value) is str:
-        text = cast(str, value)
+        text = value
         output = _Output(caller, where)
         done = 0
         while done < length:
@@ -567,7 +568,8 @@ async def binary(
                 return await _repeated(caller, left, cast(int, right), where)
             if type(right) in (str, list, tuple) and type(left) in (int, bool):
                 return await _repeated(caller, right, cast(int, left), where)
-        if isinstance(op, ast.BitOr) and type(left) is dict and type(right) is dict:
+        left_kind, right_kind = type(left), type(right)
+        if isinstance(op, ast.BitOr) and left_kind is dict and right_kind is dict:
             caller.charge(64, where)
             result: dict[object, object] = {}
             for mapping in (cast(dict[object, object], left), cast(dict[object, object], right)):
@@ -575,7 +577,7 @@ async def binary(
                     await mapping_set(caller, result, key, value, where)
             return result
         if isinstance(op, ast.Mod) and type(left) is str:
-            return await _percent(caller, cast(str, left), right, where)
+            return await _percent(caller, left, right, where)
         return await _number(caller, op, left, right, where)
 
 
@@ -591,7 +593,7 @@ async def _ordered(caller: Caller, op: ast.cmpop, a: object, b: object, where: W
         else:
             return operation(len(aa), len(bb))
     if type(a) is str and type(b) is str:
-        sa, sb = cast(str, a), cast(str, b)
+        sa, sb = a, b
         for start in range(0, min(len(sa), len(sb)), 4096):
             count = min(4096, min(len(sa), len(sb)) - start)
             await caller.work((count + 255) // 256, where)
@@ -611,7 +613,7 @@ async def _contains(caller: Caller, needle: object, value: object, where: Where)
     if type(value) is str:
         if type(needle) is not str:
             raise ScriptError("TypeError", "a string can contain only a string", where)
-        small, large = cast(str, needle), cast(str, value)
+        small, large = needle, value
         for index in range(len(large) - len(small) + 1):
             await caller.work(1, where)
             matched = True
@@ -747,7 +749,7 @@ async def _format_spec(caller: Caller, spec: str, where: Where) -> _Format:
 
 async def _native_format(caller: Caller, value: object, spec: _Format, where: Where) -> str:
     if type(value) is str:
-        text = cast(str, value)
+        text = value
         length = len(text) if spec.precision is None else min(len(text), spec.precision)
         bound = max(length, spec.width)
         # Check invalid flags with a tiny string before reserving the real result.
@@ -843,7 +845,7 @@ async def _percent_piece(
     if kind == "s":
         text = cast(str, value)
         bound = len(text) if precision is None else min(len(text), precision)
-        preview_format % ""  # Invalid flag combinations fail before large work.
+        _ = preview_format % ""  # Invalid flag combinations fail before large work.
     else:
         estimate = _digits(cast(int, value)) * 4 if type(value) in (int, bool) else 400
         await caller.work((estimate + 255) // 256, where)
@@ -874,7 +876,8 @@ async def _percent_piece(
 
 
 async def _percent(caller: Caller, text: str, right: object, where: Where) -> str:
-    arguments = _Arguments(cast(tuple[object, ...], right) if type(right) is tuple else (right,))
+    right_kind = type(right)
+    arguments = _Arguments(cast(tuple[object, ...], right) if right_kind is tuple else (right,))
     output = _Output(caller, where)
     at = 0
     while at < len(text):
@@ -893,7 +896,7 @@ async def _percent(caller: Caller, text: str, right: object, where: Where) -> st
             at += 1
             continue
         if at < len(text) and text[at] == "(":
-            if type(right) is not dict:
+            if right_kind is not dict:
                 raise ScriptError("TypeError", "format requires a mapping", where)
             at += 1
             begin, depth = at, 1
@@ -947,7 +950,7 @@ async def _percent(caller: Caller, text: str, right: object, where: Where) -> st
         at += 1
         value = arguments.take(where)
         await output.add(await _percent_piece(caller, value, flags, width, precision, kind, where))
-    if arguments.at < len(arguments.values) and type(right) not in (dict, list):
+    if arguments.at < len(arguments.values) and right_kind not in (dict, list):
         raise ScriptError(
             "TypeError", "not all arguments converted during string formatting", where
         )

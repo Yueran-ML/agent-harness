@@ -294,7 +294,7 @@ async def _data(caller: Caller, value: object, where: Where) -> JsonValue:
                 await caller.work(1, where)
                 if type(item_key) is not str:
                     raise _not_data(item_key, where)
-                key = cast(str, item_key)
+                key = item_key
                 caller.checked(key, where)
                 caller.charge(size_of(key), where)
                 await _string_work(caller, key, where)

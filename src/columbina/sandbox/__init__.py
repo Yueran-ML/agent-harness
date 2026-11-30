@@ -50,7 +50,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, Field
 
-from columbina import process, shells
+from columbina import process, shells, worktrees
 from columbina.agent import RUNTIME_FACTS, Facts
 from columbina.fs import FS, Access, Refuse
 from columbina.kernel import Context, Registry, ServiceKey
@@ -177,12 +177,18 @@ def _protected(access: Access) -> str | None:
     its own name too.
     """
     where = access.where
-    for part in where.path.parts:
+    root = worktrees.registered_root(where.root)
+    parts = (
+        where.path.relative_to(root).parts
+        if root is not None and where.path.is_relative_to(root)
+        else where.path.parts
+    )
+    for part in parts:
         # The disk may not tell upper case from lower, so neither does this.
         if part.casefold() in PROTECTED:
             return part
     for name in PROTECTED:
-        led = Path(os.path.realpath(where.root / name))
+        led = Path(os.path.realpath((root or where.root) / name))
         if led == where.path or led in where.path.parents:
             return name
     return None
@@ -195,7 +201,9 @@ def _studio_file(access: Access) -> bool:
     to permissions, Git data or another project does not get this exception.
     """
     root = access.where.root
-    if any(part.casefold() in PROTECTED for part in root.parts):
+    registered = worktrees.registered_root(root)
+    parts = root.relative_to(registered).parts if registered is not None else root.parts
+    if any(part.casefold() in PROTECTED for part in parts):
         return False
     studio = root / ".columbina" / "studio"
     if Path(os.path.realpath(studio)) != studio:

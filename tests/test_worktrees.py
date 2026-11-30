@@ -297,18 +297,38 @@ def metadata(tree: worktrees.Worktree) -> Path:
     return (tree.path / pointer).resolve()
 
 
-@pytest.mark.parametrize("change", ["commit", "branch"])
-def test_parent_branch_and_head_must_still_match_creation(project: Path, change: str) -> None:
+@pytest.mark.parametrize("change", ["rollback", "branch"])
+def test_parent_branch_and_head_lineage_must_still_match_creation(
+    project: Path, change: str
+) -> None:
+    earlier = git(project, "rev-parse", "HEAD")
+    git(project, "commit", "--quiet", "--allow-empty", "-m", "parent base")
     tree = made(git_of(), project, "task")
     (tree.path / "result").write_text("result", encoding="utf-8")
-    if change == "commit":
-        git(project, "commit", "--quiet", "--allow-empty", "-m", "moved")
+    if change == "rollback":
+        # This isolated test repository has no changed files in the empty commit.
+        branch = git(project, "symbolic-ref", "HEAD")
+        git(project, "update-ref", branch, earlier)
     else:
         git(project, "checkout", "--quiet", "-b", "another")
     with pytest.raises(WorktreeError, match=r"branch or HEAD.*has changed"):
         merged(git_of(), project, "task", target=project)
     assert tree.path.is_dir()
     assert not (project / "result").exists()
+
+
+def test_sibling_worktrees_merge_in_sequence_after_the_parent_advances(project: Path) -> None:
+    first = made(git_of(), project, "first")
+    second = made(git_of(), project, "second")
+    (first.path / "one").write_text("first", encoding="utf-8")
+    (second.path / "two").write_text("second", encoding="utf-8")
+    git(project, "commit", "--quiet", "--allow-empty", "-m", "parent progress")
+    merged(git_of(), project, "first")
+    merged(git_of(), project, "second")
+    assert (project / "one").read_text(encoding="utf-8") == "first"
+    assert (project / "two").read_text(encoding="utf-8") == "second"
+    assert not first.path.exists()
+    assert not second.path.exists()
 
 
 def test_parent_state_is_captured_before_the_child_checkout_can_take_time(

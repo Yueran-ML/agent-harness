@@ -747,9 +747,14 @@ def merged(git: str, cwd: Path, name: str, *, target: Path | None = None) -> Wor
     before = head(git, top)
     if not branch:
         raise WorktreeError("the project is on no branch, so the work has nowhere to go")
-    if recorded is not None and (branch != recorded[1] or before != recorded[2]):
+    follows = (
+        recorded is None
+        or _tried(git, top, "merge-base", "--is-ancestor", "--", recorded[2], before)[0]
+    )
+    if recorded is not None and (branch != recorded[1] or not follows):
         raise WorktreeError(
-            f"The branch or HEAD of recorded parent {top} has changed; the work was not merged."
+            f"The branch or HEAD lineage of recorded parent {top} has changed; "
+            "the work was not merged."
         )
     if _git(git, top, "status", "--porcelain"):
         raise WorktreeError(

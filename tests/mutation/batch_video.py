@@ -504,9 +504,9 @@ _WORKTREES = (
         "    wanted = common_top",
     ),
     mutant(
-        "a changed parent is accepted as the merge target",
+        "a switched or rewritten parent is accepted as the merge target",
         WORKTREES,
-        "    if recorded is not None and (branch != recorded[1] or before != recorded[2]):",
+        "    if recorded is not None and (branch != recorded[1] or not follows):",
         "    if False:",
     ),
     mutant(

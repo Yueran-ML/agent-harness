@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight, ShieldQuestion } from 'lucide-react';
 import type { PendingApproval } from '../useWorkspace';
 import { isYes, keyOf, settled, SETTLE_MS } from './keys';
@@ -18,13 +18,17 @@ import { consentOf, scopeOf } from './tell';
  * next question. In its first moment nothing answers a card, neither a key
  * nor a click, because either may have been on its way to something else.
  */
-export function ApprovalCard({ approval, cancelling, onAnswer, onStop }: {
+export function ApprovalCard({ approval, cancelling, onAnswer, onStop, about, onForRun, keys = true }: {
   approval: PendingApproval;
   cancelling: boolean;
   onAnswer: (outcome: 'allowed-once' | 'rejected', remember?: boolean) => void;
-  onStop: () => void;
+  onStop?: () => void;
+  about?: string;
+  onForRun?: () => void;
+  keys?: boolean;
 }) {
   const words = useWords();
+  const id = useId();
   const [answered, setAnswered] = useState(false);
   const shownAt = useRef(Date.now());
   // The buttons can be seen to wait out the first moment, so that a click in it is not lost without a sign.
@@ -41,6 +45,7 @@ export function ApprovalCard({ approval, cancelling, onAnswer, onStop }: {
   };
 
   useEffect(() => {
+    if (!keys) return;
     const onKey = (event: KeyboardEvent) => {
       if (!isYes(keyOf(event)) || document.querySelector('dialog[open]')) return;
       event.preventDefault();
@@ -50,19 +55,26 @@ export function ApprovalCard({ approval, cancelling, onAnswer, onStop }: {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const scope = scopeOf(words, approval);
+  const scope = approval.run_id ? null : scopeOf(words, approval);
   const sentence = consentOf(words, approval.tool);
   const text = approval.target ?? approval.summary;
 
-  return <section className="consent" data-test="consent" aria-labelledby="consent-title">
+  const forRun = () => {
+    if (answered || !settled(shownAt.current, Date.now())) return;
+    setAnswered(true);
+    onForRun?.();
+  };
+
+  return <section className="consent" data-test="consent" aria-labelledby={`${id}-title`}>
     <header className="consent-head">
       <ShieldQuestion size={17} aria-hidden="true" />
-      <h2 id="consent-title">{words.label.consentTitle}</h2>
+      <h2 id={`${id}-title`}>{words.label.consentTitle}</h2>
       <span className="caption" role="status">{answered ? words.hint.consentSent : words.hint.consentWaiting}</span>
     </header>
     {/* Said once to whoever cannot see the card appear. */}
     <p className="sr-only" role="alert"><span>{words.label.consentTitle}</span> <span>{sentence}</span></p>
 
+    {about && <p className="consent-about">{about}</p>}
     <p className="consent-what">{sentence}</p>
     <pre className="block consent-target" tabIndex={0} data-test="consent-target">{text}</pre>
     {approval.reason && <details className="aside">
@@ -71,9 +83,9 @@ export function ApprovalCard({ approval, cancelling, onAnswer, onStop }: {
     </details>}
 
     <div className="consent-actions">
-      <button type="button" className="btn btn-quiet" disabled={cancelling} onClick={onStop} data-test="consent-stop">
+      {onStop && <button type="button" className="btn btn-quiet" disabled={cancelling} onClick={onStop} data-test="consent-stop">
         {cancelling ? words.label.stopping : words.label.stopTurn}
-      </button>
+      </button>}
       <span className="consent-gap" />
       <button type="button" className="btn" disabled={answered || !ready} onClick={() => answer('rejected')} data-test="consent-reject">
         {words.label.reject}
@@ -82,17 +94,24 @@ export function ApprovalCard({ approval, cancelling, onAnswer, onStop }: {
         type="button"
         className="btn"
         disabled={answered || !ready}
-        aria-describedby="consent-scope"
+        aria-describedby={`${id}-scope`}
         onClick={() => answer('allowed-once', true)}
         data-test="consent-always"
       >
         {words.label.allowAlways}
       </button>}
+      {onForRun && <button type="button" className="btn" disabled={answered || !ready}
+        onClick={forRun} aria-describedby={`${id}-run-scope`} data-test="consent-run">
+        {words.label.workflows['Allow for this run']}
+      </button>}
       <button type="button" className="btn btn-main" disabled={answered || !ready} onClick={() => answer('allowed-once')} data-test="consent-once">
         {words.label.allowOnce}
-        <kbd>{modifier()}</kbd><kbd>Enter</kbd>
+        {keys && <><kbd>{modifier()}</kbd><kbd>Enter</kbd></>}
       </button>
     </div>
-    {scope !== null && <p className="caption consent-scope" id="consent-scope">{scope}</p>}
+    {scope !== null && <p className="caption consent-scope" id={`${id}-scope`}>{scope}</p>}
+    {onForRun && <p className="caption consent-scope" id={`${id}-run-scope`}>
+      {words.hint.workflows['Allowing it for this run allows the same call for every agent of the run.']}
+    </p>}
   </section>;
 }

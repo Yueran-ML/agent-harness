@@ -528,11 +528,47 @@ _WORKTREES = (
     mutant(
         "a child directory is released before its entries are used",
         "src/columbina/fs/bound.py",
-        "        with contextlib.closing(self._held.child(name)) as held:\n"
         "            yield Directory(held)\n",
-        "        held = self._held.child(name)\n"
-        "        held.close()\n"
-        "        yield Directory(held)\n",
+        "            held.close()\n"
+        "            yield Directory(held)\n",
+    ),
+    mutant(
+        "a newly opened child may be a replacement inode",
+        "src/columbina/fs/bound.py",
+        "            if not os.path.samestat(status, held.stat()):\n",
+        "            if False:\n",
+    ),
+    mutant(
+        "a bounded directory read accepts an unlimited negative size",
+        "src/columbina/fs/bound.py",
+        "        if at_most < 0:\n",
+        "        if False:\n",
+    ),
+    mutant(
+        "recursive removal accepts a child replaced after its first inspection",
+        WORKTREES,
+        "        if not os.path.samestat(status, identity):\n",
+        "        if False:\n",
+    ),
+    mutant(
+        "removal clears admin contents before noticing changed registration",
+        WORKTREES,
+        "                        raise WorktreeError(\n"
+        '                            f"Git registration {path / name} changed before removal"\n'
+        "                        )\n",
+        "                        pass\n",
+    ),
+    mutant(
+        "failed admin removal does not preserve its common repository pointer",
+        WORKTREES,
+        '{"HEAD": branch_raw, "gitdir": back_raw, "commondir": shared_raw}',
+        '{"HEAD": branch_raw, "gitdir": back_raw}',
+    ),
+    mutant(
+        "failed directory removal leaves its erased registration pointers missing",
+        WORKTREES,
+        "                    _restore(parent, path.name, identity, erased)\n",
+        "                    pass\n",
     ),
     mutant(
         "a linked parent is silently replaced by the common checkout",

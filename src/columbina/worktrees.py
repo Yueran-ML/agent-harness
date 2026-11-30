@@ -362,6 +362,21 @@ def registered(root: Path) -> bool:
     return registered_root(root) is not None
 
 
+def _unlink(parent: bound.Directory, name: str, status: os.stat_result) -> None:
+    """Unlink one file or known link, without changing any target's attributes."""
+    directory = False
+    if sys.platform == "win32" and _link(status):  # pragma: windows only
+        if status.st_reparse_tag not in (
+            stat.IO_REPARSE_TAG_MOUNT_POINT,
+            stat.IO_REPARSE_TAG_SYMLINK,
+        ):
+            raise WorktreeError(
+                f"{parent.path / name} has an unknown reparse tag; it was not traversed"
+            )
+        directory = bool(status.st_file_attributes & stat.FILE_ATTRIBUTE_DIRECTORY)
+    parent.unlink(name, directory=directory)
+
+
 def unlinked(path: Path) -> list[str]:
     """Remove links within a worktree without entering them; refuse unknown Windows tags."""
     path = _absolute(path)
@@ -370,26 +385,16 @@ def unlinked(path: Path) -> list[str]:
     removed: list[str] = []
 
     def visit(parent: bound.Directory, name: str, relative: Path) -> None:
-        here = parent.path / name
         status = parent.status(name)
         if _link(status):
-            if sys.platform == "win32":  # pragma: windows only
-                if status.st_reparse_tag not in (
-                    stat.IO_REPARSE_TAG_MOUNT_POINT,
-                    stat.IO_REPARSE_TAG_SYMLINK,
-                ):
-                    raise WorktreeError(f"{here} has an unknown reparse tag; it was not traversed")
-                parent.unlink(
-                    name,
-                    directory=bool(status.st_file_attributes & stat.FILE_ATTRIBUTE_DIRECTORY),
-                )
-            else:  # pragma: posix only
-                parent.unlink(name)
+            _unlink(parent, name, status)
             removed.append(relative.as_posix())
         elif stat.S_ISDIR(status.st_mode):
             # Keep both this directory and its parent held until every removal
             # finishes; listing alone would release the protection too early.
             with parent.child(name) as directory:
+                if not os.path.samestat(status, directory.stat()):
+                    raise bound.MovedError(f"{parent.path / name} changed before traversal")
                 for child in directory.names():
                     visit(directory, child, relative / child)
 
@@ -399,6 +404,140 @@ def unlinked(path: Path) -> list[str]:
     except OSError as error:
         raise WorktreeError(f"Links in {path} could not be removed: {error}") from None
     return removed
+
+
+def _erase(parent: bound.Directory, name: str) -> None:
+    """Delete a single entry, holding every directory until its children are gone."""
+    status = parent.status(name)
+    if _link(status) or not stat.S_ISDIR(status.st_mode):
+        _unlink(parent, name, status)
+        return
+    with parent.child(name) as directory:
+        identity = directory.stat()
+        if not os.path.samestat(status, identity):
+            raise bound.MovedError(f"{parent.path / name} changed before removal")
+        for child in directory.names():
+            _erase(directory, child)
+    if not os.path.samestat(identity, parent.status(name)):
+        raise bound.MovedError(f"{parent.path / name} changed during removal")
+    parent.unlink(name, directory=True)
+
+
+def _restore(
+    parent: bound.Directory, name: str, identity: os.stat_result, keep: dict[str, bytes]
+) -> None:
+    """Restore retry pointers only in the same directory, never in a replacement."""
+    try:
+        parent.status(name)
+    except FileNotFoundError:
+        return
+    with parent.child(name) as directory:
+        if not os.path.samestat(identity, directory.stat()):
+            raise bound.MovedError(f"{parent.path / name} changed during removal")
+        for filename, data in keep.items():
+            try:
+                directory.status(filename)
+            except FileNotFoundError:
+                directory.write_new(filename, data)
+
+
+def _erase_tree(
+    path: Path, keep: dict[str, bytes], identity: os.stat_result, *, check_lock: bool = False
+) -> None:
+    """Remove an anchored tree; keep registration pointers until all other entries go."""
+    with bound.held_directory(path.parent) as parent:
+        erased: dict[str, bytes] = {}
+        try:
+            with parent.child(path.name) as directory:
+                if not os.path.samestat(identity, directory.stat()):
+                    raise bound.MovedError(f"{path} changed before removal")
+                names = directory.names()
+                if check_lock and "locked" in names:
+                    raise WorktreeError(f"{path} is a locked worktree; unlock it first")
+                for name, data in keep.items():
+                    if directory.read_bytes(name, len(data) + 1) != data:
+                        raise WorktreeError(
+                            f"Git registration {path / name} changed before removal"
+                        )
+                for name in names:
+                    if name not in keep:
+                        _erase(directory, name)
+                for name, data in keep.items():
+                    if directory.read_bytes(name, len(data) + 1) != data:
+                        raise WorktreeError(
+                            f"Git registration {path / name} changed during removal"
+                        )
+                    _erase(directory, name)
+                    erased[name] = data
+            if not os.path.samestat(identity, parent.status(path.name)):
+                raise bound.MovedError(f"{path} changed during removal")
+            parent.unlink(path.name, directory=True)
+        except (OSError, WorktreeError) as error:
+            try:
+                if erased:
+                    _restore(parent, path.name, identity, erased)
+            except (OSError, WorktreeError) as restoring:
+                raise WorktreeError(
+                    f"{path} could not be removed: {error}; "
+                    f"its registration could not be restored: {restoring}"
+                ) from error
+            raise WorktreeError(f"{path} could not be removed: {error}") from error
+
+
+def _removal_admin(top: Path, worktree: Worktree) -> tuple[Path, dict[str, bytes], os.stat_result]:
+    """Find only this branch's exact registration, also after a partial removal."""
+    common = top / ".git"
+    if not _plain(common):
+        raise WorktreeError(f"{common} has linked Git metadata")
+    matches: list[tuple[Path, dict[str, bytes], os.stat_result]] = []
+
+    def line(directory: bound.Directory, name: str) -> tuple[str, bytes]:
+        raw = directory.read_bytes(name, 8193)
+        lines = raw.decode("utf-8").splitlines()
+        if len(raw) > 8192 or len(lines) != 1:
+            raise WorktreeError(f"{directory.path / name} is not one line of Git registration")
+        return lines[0], raw
+
+    with bound.held_directory(common / "worktrees") as entries:
+        if os.path.lexists(worktree.path):
+            pointer, _ = _line(worktree.path / ".git")
+            member = _absolute(worktree.path / pointer.removeprefix("gitdir: "))
+            if not pointer.startswith("gitdir: ") or member.parent != entries.path:
+                raise WorktreeError(f"{worktree.path} no longer names its Git registration")
+            names = (member.name,)
+        else:
+            names = entries.names()
+        for name in names:
+            member = entries.path / name
+            try:
+                with entries.child(name) as directory:
+                    back, back_raw = line(directory, "gitdir")
+                    if _absolute(member / back) != worktree.path / ".git":
+                        continue
+                    branch, branch_raw = line(directory, "HEAD")
+                    if branch != f"ref: refs/heads/{worktree.branch}":
+                        raise WorktreeError(f"{member} no longer registers {worktree.branch}")
+                    if "locked" in directory.names():
+                        raise WorktreeError(
+                            f"{worktree.path} is a locked worktree; unlock it first"
+                        )
+                    shared, shared_raw = line(directory, "commondir")
+                    if _absolute(member / shared) != common:
+                        raise WorktreeError(f"{member} no longer names the common repository")
+                    matches.append(
+                        (
+                            member,
+                            {"HEAD": branch_raw, "gitdir": back_raw, "commondir": shared_raw},
+                            directory.stat(),
+                        )
+                    )
+            except OSError as error:
+                raise WorktreeError(
+                    f"Git registration {member} cannot be inspected: {error}"
+                ) from error
+    if len(matches) != 1:
+        raise WorktreeError(f"{worktree.path} does not have one matching Git registration")
+    return matches[0]
 
 
 def named(name: str) -> str:
@@ -817,18 +956,35 @@ def removed(git: str, cwd: Path, name: str, *, force: bool = False) -> Worktree:
     Raises:
         WorktreeError: It cannot be taken away.
     """
-    top, worktree = _one(git, cwd, name)
-    if not registered(worktree.path):
-        raise WorktreeError(f"{worktree.path} no longer has its Git registration")
-    if not force and _git(git, worktree.path, "status", "--porcelain"):
-        raise WorktreeError("git failed: the worktree has uncommitted changes")
-    links = unlinked(worktree.path)
-    _git(
-        git, top, "worktree", "remove", *(["--force"] if force or links else []), str(worktree.path)
-    )
-    _registered.cache_clear()
-    _git(git, top, "branch", "-D", worktree.branch)
-    return worktree
+    try:
+        top, worktree = _one(git, cwd, name)
+        exists = os.path.lexists(worktree.path)
+        identity = worktree.path.lstat() if exists else None
+        if exists and not registered(worktree.path):
+            raise WorktreeError(f"{worktree.path} no longer has its Git registration")
+        if exists and not force and _git(git, worktree.path, "status", "--porcelain"):
+            raise WorktreeError("git failed: the worktree has uncommitted changes")
+        admin, pointers, admin_identity = _removal_admin(top, worktree)
+        if identity is not None:
+            pointer, _ = _line(worktree.path / ".git")
+            if _absolute(worktree.path / pointer.removeprefix("gitdir: ")) != admin:
+                raise WorktreeError(f"{worktree.path} no longer names its Git registration")
+            # Keep recursive deletion in the held-directory walker. It checks
+            # this root's identity before touching entries and never enters links.
+            with bound.held_directory(worktree.path) as directory:
+                if not os.path.samestat(identity, directory.stat()):
+                    raise bound.MovedError(f"{worktree.path} changed before removal")
+                pointer_raw = directory.read_bytes(".git", 8193)
+                if pointer_raw.decode("utf-8").splitlines() != [pointer]:
+                    raise WorktreeError(f"{worktree.path} changed its Git registration")
+            _erase_tree(worktree.path, {".git": pointer_raw}, identity)
+        _erase_tree(admin, pointers, admin_identity, check_lock=True)
+        _git(git, top, "branch", "-D", worktree.branch)
+        return worktree
+    except (OSError, UnicodeDecodeError) as error:
+        raise WorktreeError(f"The worktree could not be removed: {error}") from error
+    finally:
+        _registered.cache_clear()
 
 
 def committed(git: str, path: Path, message: str) -> str | None:

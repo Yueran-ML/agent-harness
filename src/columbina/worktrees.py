@@ -730,7 +730,7 @@ def merged(git: str, cwd: Path, name: str, *, target: Path | None = None) -> Wor
     if recorded is None and target is None:
         raise WorktreeError(
             f"The parent record of {name} is missing. Select the actual checkout explicitly "
-            "with target=<checkout>; no common-root target was guessed."
+            "with --target <checkout> (target= in Python); no common-root target was guessed."
         )
     wanted = recorded[0] if recorded is not None else target
     assert wanted is not None

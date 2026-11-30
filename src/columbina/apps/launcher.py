@@ -910,6 +910,7 @@ def _reasoning_language(args: argparse.Namespace, home: Path) -> int:
 
 def _worktrees(args: argparse.Namespace) -> int:
     """List the worktrees of the tasks of a project, make one, or end one."""
+    target = getattr(args, "target", None)
     return worktrees_command.run(
         args.what,
         getattr(args, "name", None),
@@ -918,6 +919,7 @@ def _worktrees(args: argparse.Namespace) -> int:
         as_json=args.json,
         say=lambda line: print(harmless(line)),
         answer=_answer,
+        target=None if target is None else Path(target).resolve(),
     )
 
 
@@ -2163,6 +2165,8 @@ def _parser() -> argparse.ArgumentParser:
             one.add_argument(
                 "--force", action="store_true", help="drop what was not committed as well"
             )
+        if what == worktrees_command.MERGE:
+            one.add_argument("--target", metavar="DIR", help="the actual checkout to merge into")
     for one in apart_whats.choices.values():
         one.add_argument("--cwd", metavar="DIR", help="a directory of the project")
         one.add_argument(

@@ -460,7 +460,7 @@ async def test_long_tuple_conversion_preserves_values_and_owns_one_allocation() 
     assert result == tuple(source)
     assert type(result) is tuple
     assert source == list(range(1025))
-    assert meter.allocated == size_of(result)
+    assert meter.allocated == size_of(cast(object, result))
 
 
 async def test_print_uses_caller_log_and_metered_values() -> None:

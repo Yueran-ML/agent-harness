@@ -253,8 +253,9 @@ async def test_join_matches_python(separator: str, values: Any) -> None:
         ("abc", "count", ("a", 0, 1, 2), {}),
         ({}, "pop", (), {}),
         ({}, "pop", ("missing",), {}),
+        ({"existing": 1}, "pop", ("missing",), {}),
         ({}, "get", (list[object](), 9), {}),
-        ({}, "pop", (list[object](), 9), {}),
+        ({"existing": 1}, "pop", (list[object](), 9), {}),
         ({}, "update", (dict[object, object](), dict[object, object]()), {}),
         ({}, "get", (), {}),
     ],
@@ -336,6 +337,52 @@ async def test_dictionary_methods_match_python(
         result = list(result)
     assert await invoke(Meter(), actual, name, *args, **kwargs) == result
     assert actual == expected
+
+
+@pytest.mark.parametrize("key", [list[object](), dict[object, object](), (list[object](),)])
+async def test_empty_dictionary_pop_skips_hashing_with_and_without_default(key: object) -> None:
+    native: dict[object, object] = {}
+    actual: dict[object, object] = {}
+    default: list[object] = [9]
+    assert native.pop(key, default) is default
+    assert await invoke(Meter(), actual, "pop", key, default) is default
+    with pytest.raises(KeyError) as expected:
+        native.pop(key)
+    with pytest.raises(ScriptError) as caught:
+        await invoke(Meter(), actual, "pop", key)
+    assert caught.value.kind == "KeyError"
+    assert caught.value.where == HERE
+    assert caught.value.message == str(expected.value)
+    assert actual == native == {}
+
+
+@pytest.mark.parametrize("key", [list[object](), dict[object, object](), (list[object](),)])
+@pytest.mark.parametrize("defaults", [(), (9,)])
+async def test_nonempty_dictionary_pop_still_rejects_unhashable_keys(
+    key: object, defaults: tuple[object, ...]
+) -> None:
+    native: dict[object, object] = {"existing": 1}
+    actual = native.copy()
+    if defaults:
+        with pytest.raises(TypeError):
+            native.pop(key, defaults[0])
+    else:
+        with pytest.raises(TypeError):
+            native.pop(key)
+    with pytest.raises(ScriptError) as caught:
+        await invoke(Meter(), actual, "pop", key, *defaults)
+    assert caught.value.kind == "TypeError"
+    assert caught.value.where == HERE
+    assert actual == native == {"existing": 1}
+
+
+async def test_empty_pop_does_no_key_work_but_nonempty_pop_keeps_key_limit() -> None:
+    key = "x" * 4097
+    empty: dict[object, object] = {}
+    assert await invoke(Meter(), empty, "pop", key, 9) == 9
+    with pytest.raises(ScriptLimit, match="dictionary key"):
+        await invoke(Meter(), {"existing": 1}, "pop", key, 9)
+    assert empty == {}
 
 
 async def test_sort_calls_script_key_once_and_is_stable_both_ways() -> None:

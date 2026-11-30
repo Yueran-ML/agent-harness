@@ -290,18 +290,35 @@ def test_legacy_merge_target_cannot_use_linked_git_metadata(project: Path, tmp_p
     assert tree.path.is_dir()
 
 
-def test_merge_reports_an_index_lock_without_a_conflict_or_partial_merge(project: Path) -> None:
+def test_merge_reports_an_index_lock_without_a_conflict_or_partial_merge(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     tree = made(git_of(), project, "task")
     before = git(project, "rev-parse", "HEAD")
     original = (project / "README.md").read_bytes()
     (tree.path / "README.md").write_bytes(b"changed in child\n")
     lock = project / ".git" / "index.lock"
     lock.write_bytes(b"owned by this test")
+    tried = cast("Callable[..., tuple[bool, str, str]]", vars(worktrees)["_tried"])
+    failures: list[str] = []
+
+    def command(program: str, cwd: Path, *args: str) -> tuple[bool, str, str]:
+        result = tried(program, cwd, *args)
+        if args[:1] == ("merge",) and not result[0]:
+            failures.append(result[2])
+        return result
+
+    monkeypatch.setattr(worktrees, "_tried", command)
     try:
-        with pytest.raises(WorktreeError, match=r"(?s)was not merged.*index\.lock"):
+        with pytest.raises(WorktreeError) as caught:
             merged(git_of(), project, "task")
     finally:
         lock.unlink()
+    assert len(failures) == 1
+    assert failures[0]
+    assert str(caught.value) == (
+        f"the work of task was not merged: {failures[0]}. The worktree is still at {tree.path}"
+    )
     assert git(project, "rev-parse", "HEAD") == before
     assert not (project / ".git" / "MERGE_HEAD").exists()
     assert (project / "README.md").read_bytes() == original

@@ -3,6 +3,7 @@
 import ast
 import re
 from dataclasses import dataclass, replace
+from typing import cast
 
 from .errors import CATCHABLE, NOWHERE, Problem, ScriptInvalid, Where, where_of
 from .meta import Meta, meta_of
@@ -305,7 +306,9 @@ class _Check:
             self.problem(node if where_of(node) != NOWHERE or parent is None else parent, message)
         self.check(node, context, parent)
         for field, value in ast.iter_fields(node):
-            children = value if isinstance(value, list) else [value]
+            children: list[object] = (
+                cast(list[object], value) if isinstance(value, list) else [value]
+            )
             for child in children:
                 if not isinstance(child, ast.AST):
                     continue

@@ -344,6 +344,62 @@ async def test_explicit_spent_aside_and_parent_workflow_notifications_are_not_do
     assert await store.fallback_used(SCOPE, CAPS, CAPS) == (0, 0)
 
 
+@pytest.mark.parametrize(
+    "prefix", ["none", "marker-unknown", "marker-known", "both-known", "both-priced"]
+)
+@pytest.mark.parametrize(
+    ("currency", "unpriced", "fallback"),
+    [("USD", (), 0), ("EUR", (), 10), ("USD", ("other/model",), 10)],
+)
+async def test_spent_aside_crash_prefixes_preserve_money_owner_and_fallback(
+    ctx: Context,
+    tmp_path: Path,
+    prefix: str,
+    currency: str,
+    unpriced: tuple[str, ...],
+    fallback: int,
+) -> None:
+    service = routes(ctx, tmp_path / "sessions")
+    cwd = tmp_path / "project"
+    store = TaskSpendStore(tmp_path)
+    store.bind_sessions(service, cwd, prices())
+    write_log(service, cwd, "child", [header()])
+    await store.reconcile(SCOPE, ["child"])
+    amounts = (Money(currency=currency, amount=3),)
+    usage = Usage(input_tokens=1, output_tokens=2, cache_read_tokens=3, cache_write_tokens=4)
+    if prefix != "none":
+        await store.fold(SCOPE, "child", 1, Usage(), amounts, unpriced, prefix == "marker-unknown")
+    if prefix == "both-known":
+        # A token-only online fold may predate recovery of its pricing metadata.
+        await store.fold(SCOPE, "child", 2, usage, (), (), False)
+    if prefix == "both-priced":
+        await store.fold(
+            SCOPE, "child", 2, usage, (Money(currency=currency, amount=0),), unpriced, False
+        )
+    write_log(
+        service,
+        cwd,
+        "child",
+        [
+            header(),
+            SpentElsewhereEvent(purpose="summary", amounts=amounts, unpriced=unpriced),
+            AsideEvent(purpose="summary", usage=usage),
+        ],
+    )
+    adopted = SpendScope("parent", 9, SCOPE.chain_id)
+    restarted = TaskSpendStore(tmp_path)
+    restarted.bind_sessions(service, cwd, prices())
+    for _ in range(2):
+        await restarted.reconcile(adopted, ["child"])
+        chain, old_task = await restarted.snapshot(SCOPE)
+        assert not chain.unknown
+        assert chain.money == old_task.money == {currency: 3}
+        assert chain.usage == old_task.usage == usage
+        assert chain.unpriced == unpriced
+        assert (await restarted.snapshot(adopted))[1].usage == Usage()
+        assert await restarted.fallback_used(SCOPE, CAPS, CAPS) == (fallback, fallback)
+
+
 async def test_log_truncation_or_invalid_records_cannot_turn_spending_into_zero(
     ctx: Context, tmp_path: Path
 ) -> None:

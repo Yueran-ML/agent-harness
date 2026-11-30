@@ -352,7 +352,12 @@ class TaskSpendStore:
         unpriced: tuple[str, ...],
         unknown: bool,
     ) -> None:
-        """Persist one event, or resolve its previously unknown usage exactly once."""
+        """Persist one event, or resolve its previously unknown usage exactly once.
+
+        An aside priced by request/spent supplies zero amounts for those currencies,
+        plus its unpriced models. The actual amounts stay on the request/spent identity;
+        the zero amounts tell fallback accounting which of the aside's tokens are capped.
+        """
         if type(seq) is not int or seq < 0 or not session_id:
             raise ValueError("an accounting identity needs a session and nonnegative sequence")
         entry = _Entry(scope=scope, usage=usage, money=money, unpriced=unpriced, unknown=unknown)
@@ -500,15 +505,28 @@ class TaskSpendStore:
             elif isinstance(data, AssistantMessageEvent | AssistantAttemptEvent | AsideEvent):
                 if isinstance(data, AsideEvent) and data.purpose == "workflow":
                     continue
-                if isinstance(data, AsideEvent) and elsewhere.get(data.purpose):
+                paired = isinstance(data, AsideEvent) and bool(elsewhere.get(data.purpose))
+                if paired:
+                    assert isinstance(data, AsideEvent)
                     override_seq, override = elsewhere[data.purpose].pop(0)
-                    usage, money, unpriced = data.usage, override.amounts, override.unpriced
+                    usage = data.usage
+                    # The amount belongs to request/spent even when a crash split its
+                    # online fold from this aside. Zero amounts retain the priced
+                    # currencies of these tokens without charging the amount again.
+                    money = tuple(Money(currency=m.currency, amount=0) for m in override.amounts)
+                    unpriced = override.unpriced
                     _fold(
                         state,
                         mark.owner,
                         session_id,
                         override_seq,
-                        _Entry(scope=mark.owner, usage=Usage(), unknown=False),
+                        _Entry(
+                            scope=mark.owner,
+                            usage=Usage(),
+                            money=override.amounts,
+                            unpriced=unpriced,
+                            unknown=False,
+                        ),
                     )
                 else:
                     usage, money, unpriced = priced(event, model, prices)
@@ -528,6 +546,18 @@ class TaskSpendStore:
                         unknown=uncertain,
                     ),
                 )
+                if paired:
+                    saved = state.events[session_id][str(event.seq)]
+                    currencies = {amount.currency for amount in saved.money}
+                    state.events[session_id][str(event.seq)] = saved.model_copy(
+                        update={
+                            "money": saved.money
+                            + tuple(
+                                amount for amount in money if amount.currency not in currencies
+                            ),
+                            "unpriced": tuple(dict.fromkeys((*saved.unpriced, *unpriced))),
+                        }
+                    )
                 if (
                     isinstance(data, AssistantMessageEvent | AssistantAttemptEvent)
                     and waiting is not None

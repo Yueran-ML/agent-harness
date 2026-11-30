@@ -52,11 +52,11 @@ class Meter:
             raise ScriptLimit("allocation", "allocation", where)
 
     def checked(self, value: object, where: Where) -> object:
-        if type(value) is str and len(cast(str, value)) > self.limits.string:
+        if type(value) is str and len(value) > self.limits.string:
             raise ScriptLimit("string", "string", where)
         if type(value) in (list, tuple, dict) and len(cast(Any, value)) > self.limits.items:
             raise ScriptLimit("items", "items", where)
-        if type(value) is int and abs(cast(int, value)) >= self.digits:
+        if type(value) is int and abs(value) >= self.digits:
             raise ScriptLimit("digits", "digits", where)
         return value
 
@@ -247,7 +247,7 @@ async def test_join_matches_python(separator: str, values: Any) -> None:
         ([], "sort", (None,), {}),
         ([], "pop", (1,), {}),
         ({}, "pop", (), {}),
-        ({}, "update", ({}, {}), {}),
+        ({}, "update", (dict[object, object](), dict[object, object]()), {}),
         ({}, "get", (), {}),
     ],
 )
@@ -320,7 +320,7 @@ async def test_tuple_methods_and_nan_identity(name: str) -> None:
 async def test_dictionary_methods_match_python(
     name: str, args: tuple[object, ...], kwargs: dict[str, object]
 ) -> None:
-    expected = {"x": 1, "y": 2}
+    expected: dict[object, object] = {"x": 1, "y": 2}
     actual: dict[object, object] = dict(expected)
     result = getattr(expected, name)(*args, **kwargs)
     if name in ("items", "keys", "values"):
@@ -450,7 +450,7 @@ async def test_budget_facade_and_attribute_surface() -> None:
         ("x", "format"),
         (budget, "spent_now"),
         (1, "real"),
-        ([], "__class__"),
+        (list[object](), "__class__"),
         ("x", "a" * 10000),
     ]:
         with pytest.raises(ScriptError) as caught:

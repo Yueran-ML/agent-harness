@@ -11,7 +11,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import contextlib
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from typing import cast
 
 from .errors import ErrorKind, ScriptError, ScriptLimit, Where
@@ -31,7 +31,7 @@ MISSING = object()
 
 
 @contextlib.contextmanager
-def errors(where: Where) -> Iterator[None]:
+def errors(where: Where) -> Generator[None]:
     """Locate native value errors while leaving cancellation and faults untouched."""
     try:
         yield
@@ -82,7 +82,7 @@ def string(value: object) -> str:
     """Require a native script string without invoking host conversion hooks."""
     if type(value) is not str:
         raise TypeError(f"expected str, got {type_name(value)}")
-    return cast(str, value)
+    return value
 
 
 def sequence(value: object) -> Sequence[object]:
@@ -116,6 +116,7 @@ async def scan(caller: Caller, text: str, where: Where) -> None:
 async def copied(caller: Caller, value: object, where: Where) -> list[object]:
     """An eager iterable snapshot, charging its header and each reference slot once."""
     caller.checked(value, where)
+    characters = type(value) is str
     if type(value) is dict:
         iterator = iter(cast(dict[object, object], value))
     else:
@@ -132,7 +133,7 @@ async def copied(caller: Caller, value: object, where: Where) -> list[object]:
         await caller.work(1, where)
         limit(caller, len(result) + 1, where)
         caller.charge(8, where)
-        if type(value) is str:
+        if characters:
             caller.charge(size_of(item), where)
         result.append(item)
 
@@ -714,9 +715,7 @@ async def _splitlines(caller: Caller, text: str, keep: bool, where: Where) -> li
 async def joined(caller: Caller, text: str, values: object, where: Where) -> str:
     """Validate and bound the complete join before producing its output."""
     caller.checked(values, where)
-    items: Sequence[object] = (
-        cast(str, values) if type(values) is str else await copied(caller, values, where)
-    )
+    items: Sequence[object] = values if type(values) is str else await copied(caller, values, where)
     length = max(0, len(items) - 1) * len(text)
     for item in items:
         await caller.work(1, where)
@@ -868,7 +867,7 @@ def _native(name: str) -> Native:
         caller: Caller, args: tuple[object, ...], kwargs: dict[str, object], where: Where
     ) -> object:
         with errors(where):
-            if not args:
+            if len(args) == 0:
                 raise TypeError("a method needs its receiver")
             if len(args) > 4:
                 raise TypeError("too many method arguments")
@@ -876,10 +875,10 @@ def _native(name: str) -> Native:
             caller.checked(receiver, where)
             await caller.work(1, where)
             if type(receiver) is str:
-                return await _strings(caller, cast(str, receiver), name, arguments, kwargs, where)
+                return await _strings(caller, receiver, name, arguments, kwargs, where)
             if type(receiver) is BudgetValue:
                 bind(arguments, kwargs, ())
-                budget = cast(BudgetValue, receiver)
+                budget = receiver
                 if name == "spent":
                     return made(caller, budget.spent_now(), where)
                 if budget.total is None:

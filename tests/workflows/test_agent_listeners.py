@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
@@ -38,6 +39,7 @@ from columbina.llm.throttle import THROTTLE, Throttle
 from columbina.llm.throttle import Config as ThrottleConfig
 from columbina.lsp import LSP, Servers
 from columbina.lsp import Config as LspConfig
+from columbina.permissions import PERMISSIONS, Rule, RuleSet
 from columbina.retry import RetryEvent
 from columbina.session import (
     SESSION_EVENT,
@@ -45,6 +47,7 @@ from columbina.session import (
     AssistantMessageEvent,
     Committed,
     Session,
+    ToolResultEvent,
 )
 from columbina.tools import Tool, ToolRun
 from columbina.workflows.config import Config
@@ -723,3 +726,55 @@ async def test_other_request_failures_are_passed_to_existing_retry_listener(
     assert heard == ["TEMPORARY"]
     assert not made.run.holds
     assert made.run.releases == 2
+
+
+async def test_registered_workflow_restriction_does_not_block_parent_lease(
+    harness: Harness,
+) -> None:
+    made = await bench(harness, policies=True)
+    parent = await harness.agent(session_id="parent")
+    permissions = harness.ctx.use(PERMISSIONS)
+    made.runner.install(harness.ctx, made.run.owner)
+    made.runner.install(harness.ctx, made.run.owner)
+    lease = await permissions.lease(parent.session)
+    assert lease.parent_session_id == parent.id
+    await parent.close()
+    assert permissions.lease_readable(lease, harness.cwd, "ordinary.txt") is None
+
+
+async def test_run_grant_cannot_bypass_installed_captured_deny(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = await bench(harness, policies=True)
+    outcomes = approval_tool(harness)
+    made.run.grant("danger", "target")
+    made.run.parent = replace(
+        made.run.parent,
+        policy=replace(made.run.parent.policy, rules=RuleSet(deny=(Rule("danger"),))),
+    )
+    permissions = harness.ctx.use(PERMISSIONS)
+    original = made.run.install_origins
+
+    async def install(session: Session) -> Callable[[], None]:
+        remove_origins = await original(session)
+        remove_lease = permissions.install_lease(session, made.run.parent.policy)
+
+        def remove() -> None:
+            remove_lease()
+            remove_origins()
+
+        return remove
+
+    monkeypatch.setattr(made.run, "install_origins", install)
+    harness.model.add(Reply(calls=(Call(name="danger"),)), Reply(text="refused"))
+    result = await made.result()
+    assert result.outcome == "done"
+    assert not outcomes
+    failed = [
+        event.data
+        for event in made.run.children[0].session.events
+        if isinstance(event.data, ToolResultEvent)
+    ]
+    assert len(failed) == 1
+    assert failed[0].error is not None
+    assert failed[0].error.code == "DENIED"

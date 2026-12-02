@@ -38,7 +38,7 @@ from columbina.kernel import Context, Next
 from columbina.llm import CallConfig, UsageChunk
 from columbina.llm.throttle import THROTTLE, lane
 from columbina.lsp import LSP
-from columbina.permissions import PERMISSIONS, Permissions
+from columbina.permissions import PERMISSIONS, LeaseAdapter, Permissions
 from columbina.retry import RetryEvent
 from columbina.sandbox import SANDBOX
 from columbina.session import (
@@ -613,6 +613,11 @@ class WorkflowAgents:
                 fs.grants.add(ctx, "workflow-agent-reads", self._read_grant)
             if fs.restrictions.get("workflow-read-roots") != self._read_refusal:
                 fs.restrictions.add(ctx, "workflow-read-roots", self._read_refusal)
+        permissions = ctx.get(PERMISSIONS)
+        if permissions is not None:
+            adapter = LeaseAdapter(self._read_refusal, self._unowned)
+            if permissions.lease_adapters.get("workflow-read-roots") != adapter:
+                permissions.lease_adapters.add(ctx, "workflow-read-roots", adapter)
         subagents = ctx.get(SUBAGENTS) or self._subagents
         if subagents is not None and subagents.framers.get("workflows") != self._framed:
             subagents.framers.add(ctx, "workflows", self._framed)
@@ -625,6 +630,9 @@ class WorkflowAgents:
 
     def _framed(self, agent: Agent) -> bool:
         return self._owner(agent.session) is not None
+
+    def _unowned(self, session: Session) -> bool:
+        return self._owner(session) is None
 
     def _withheld(self, session: Session) -> bool:
         return not self._config.lsp and self._owner(session) is not None

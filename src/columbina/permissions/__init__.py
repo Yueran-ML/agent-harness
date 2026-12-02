@@ -62,8 +62,9 @@ import asyncio
 import logging
 import weakref
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from types import MethodType
 from typing import Literal, cast
 
 from pydantic import BaseModel
@@ -97,6 +98,7 @@ __all__ = [
     "Config",
     "Consent",
     "Decided",
+    "LeaseAdapter",
     "Permissions",
     "PolicyLease",
     "Preset",
@@ -180,6 +182,38 @@ class PolicyLease:
     sandbox: Mode
     plan: bool
     rules: RuleSet
+
+
+@dataclass(frozen=True, slots=True)
+class LeaseAdapter:
+    """Explain when one exact file restriction imposes no limit on a parent.
+
+    ``inactive`` must say true only when that restriction does not apply to the
+    session being captured. Active restrictions need their own serializable
+    authority contract; they cannot be omitted from a lease.
+    """
+
+    restriction: Callable[[Access], Refuse | None]
+    inactive: Callable[[Session], bool]
+
+
+def _same_restriction(
+    left: Callable[[Access], Refuse | None], right: Callable[[Access], Refuse | None]
+) -> bool:
+    return left is right or (
+        isinstance(left, MethodType)
+        and isinstance(right, MethodType)
+        and left.__self__ is right.__self__
+        and left.__func__ is right.__func__
+    )
+
+
+def _mapped_place(parent: Path, mapped: Path, path: Path) -> Place:
+    # A link leaving the child's mapped tree is an actual external access, not
+    # a parent-relative file just because its written name starts in the child.
+    if path.is_relative_to(mapped):
+        path = parent / path.relative_to(mapped)
+    return place_of(locate(parent, str(path)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -466,12 +500,14 @@ class Permissions:
         "_cwd",
         "_fs",
         "_grants",
+        "_leases",
         "_preset",
         "_ready",
         "_rules",
         "_sandbox",
         "_tools",
         "consents",
+        "lease_adapters",
         "sandboxed",
         "splitters",
     )
@@ -489,6 +525,7 @@ class Permissions:
         self.splitters: Registry[Splitter] = Registry("splitter of commands")
         self.sandboxed: Registry[bool] = Registry("tool that the sandbox runs")
         self.consents: Registry[Consent] = Registry("consent for a tool that asks first")
+        self.lease_adapters: Registry[LeaseAdapter] = Registry("file restriction lease adapter")
         self._ctx = ctx
         self._cwd: weakref.WeakKeyDictionary[Session, Path] = weakref.WeakKeyDictionary()
         self._rules = rules
@@ -503,6 +540,30 @@ class Permissions:
         self._grants: weakref.WeakKeyDictionary[Session, set[tuple[str, str | None]]] = (
             weakref.WeakKeyDictionary()
         )
+        self._leases: weakref.WeakKeyDictionary[Session, tuple[object, PolicyLease]] = (
+            weakref.WeakKeyDictionary()
+        )
+
+    def install_lease(self, child: Session, lease: PolicyLease) -> Callable[[], None]:
+        """Install a captured ceiling independently of freshly read rules.
+
+        A disposer only removes its own installation, even when called twice or
+        after another binding. No session grants or live parent are copied.
+        """
+        entry = (object(), lease)
+        self._leases[child] = entry
+        reference = weakref.ref(child)
+
+        def remove() -> None:
+            session = reference()
+            if session is not None and self._leases.get(session) is entry:
+                del self._leases[session]
+
+        return remove
+
+    def _ceiling(self, session: Session) -> PolicyLease | None:
+        entry = self._leases.get(session)
+        return None if entry is None else entry[1]
 
     def rules(self, session: Session) -> RuleSet | None:
         """Return the rules that count for a session, or ``None`` if they are not known.
@@ -545,16 +606,26 @@ class Permissions:
         Unknown restrictions cannot be copied into this data-only contract. A plugin
         providing one needs a lease adapter before an extra root can be granted.
         """
-        known = ((self, Permissions.restricts), (self._sandbox, Sandbox.restricts))
+        known = (self.restricts, self._sandbox.restricts)
         for restriction in self._fs.restrictions.values():
-            if not any(
-                getattr(restriction, "__self__", None) is owner
-                and getattr(restriction, "__func__", None) is method
-                for owner, method in known
-            ):
-                raise ToolFailure(
-                    "A file restriction has no policy lease adapter.", code="POLICY_UNAVAILABLE"
+            if not any(_same_restriction(restriction, method) for method in known):
+                adapters = (
+                    adapter
+                    for adapter in self.lease_adapters.values()
+                    if _same_restriction(adapter.restriction, restriction)
                 )
+                try:
+                    inactive = any(adapter.inactive(parent) for adapter in adapters)
+                except Exception as error:
+                    raise ToolFailure(
+                        "A file restriction could not be checked for a policy lease.",
+                        code="POLICY_UNAVAILABLE",
+                    ) from error
+                if not inactive:
+                    raise ToolFailure(
+                        "A file restriction has no inactive policy lease adapter.",
+                        code="POLICY_UNAVAILABLE",
+                    )
         origins = ORIGINS.get(parent)
         cwd = self._cwd.get(parent)
         agents = None if self._ctx is None else self._ctx.get(AGENTS)
@@ -590,16 +661,23 @@ class Permissions:
         """
         if access.kind != "read":
             return "A policy lease grants reads only."
+        return Permissions.lease_readable(lease, access.cwd, access.where.written, tool=access.tool)
+
+    @staticmethod
+    def lease_readable(
+        lease: PolicyLease, cwd: Path, written: str, *, tool: str = "read"
+    ) -> str | None:
+        """Judge an unnamed read using captured data, without opening a parent session."""
         if lease.sandbox not in ("read-only", "workspace-write", "danger-full-access"):
             return "The captured sandbox mode is not known."
         try:
-            current = locate(access.cwd, access.where.written)
+            current = locate(cwd, written)
             where = locate(lease.origins.parent_cwd, str(current.path))
         except ToolFailure as error:
             return str(error)
         place = place_of(where)
         for rule in (*lease.rules.deny, *lease.rules.ask):
-            if covers_file(rule, access.tool, access.kind, place):
+            if covers_file(rule, tool, "read", place):
                 return f"The parent's rule {rule} prevents this unnamed read."
         if not where.inside and lease.sandbox != "danger-full-access":
             return "The file lies outside the parent's working directory."
@@ -719,18 +797,68 @@ class Permissions:
         rules = self.rules(access.session)
         if rules is None:
             return self._unknown(access.session)
+        ceiling = self._ceiling(access.session)
         place = place_of(access.where)
-        for rule in rules.deny:
-            if covers_file(rule, access.tool, access.kind, place):
-                return Refuse(f"The rule {rule} keeps {access.where.written} from it.", "DENIED")
-        if not access.named:
-            for rule in rules.ask:
-                if covers_file(rule, access.tool, access.kind, place):
+        judged = [(rules, place)]
+        if ceiling is not None:
+            refusal = self._ceiling_access(access, ceiling)
+            if refusal is not None:
+                return refusal
+            origins = ORIGINS.get(access.session) or ceiling.origins
+            try:
+                current = self._fs.locate(access.session, access.cwd, access.where.written).path
+                place = _mapped_place(origins.parent_cwd, origins.mapped_cwd, current)
+                captured = _mapped_place(ceiling.origins.parent_cwd, origins.mapped_cwd, current)
+            except ToolFailure as error:
+                return Refuse(str(error), error.code)
+            judged = [(rules, place), (ceiling.rules, captured)]
+        for held, location in judged:
+            for rule in held.deny:
+                if covers_file(rule, access.tool, access.kind, location):
                     return Refuse(
-                        f"The rule {rule} wants somebody to be asked before "
-                        f"{access.where.written} is touched, and a search asks nobody.",
-                        "DENIED",
+                        f"The rule {rule} keeps {access.where.written} from it.", "DENIED"
                     )
+            if not access.named:
+                for rule in held.ask:
+                    if covers_file(rule, access.tool, access.kind, location):
+                        return Refuse(
+                            f"The rule {rule} wants somebody to be asked before "
+                            f"{access.where.written} is touched, and a search asks nobody.",
+                            "DENIED",
+                        )
+        return None
+
+    def _ceiling_access(self, access: Access, lease: PolicyLease) -> Refuse | None:
+        """Retain the captured sandbox while allowing files both modes permit."""
+        mode = self._ceiling_mode(access.session, lease, access.kind)
+        if mode is not None:
+            return Refuse(mode, "DENIED")
+        refusal = Sandbox.restricts_mode(access, lease.sandbox)
+        if refusal is not None:
+            return refusal
+        if lease.sandbox != "danger-full-access" and not access.where.inside:
+            if access.kind == "write":
+                return Refuse(
+                    "The captured parent sandbox does not allow writes "
+                    "outside the working directory.",
+                    "OUTSIDE_WORKING_DIRECTORY",
+                )
+            # External read roots retain the parent's policy, even when a newer
+            # child sandbox would itself grant every path on this machine.
+            reason = self.judge_lease(lease, access)
+            if reason is not None:
+                return Refuse(reason, "DENIED")
+        return None
+
+    def _ceiling_mode(self, session: Session, lease: PolicyLease, effect: Effect) -> str | None:
+        if effect == "write" and (lease.plan or lease.sandbox == "read-only"):
+            return "The captured parent policy does not allow writes."
+        if effect == "run":
+            if lease.plan:
+                return "The captured parent was planning; commands cannot run."
+            modes = {"read-only": 0, "workspace-write": 1, "danger-full-access": 2}
+            if modes[self._sandbox.mode(session)] > modes[lease.sandbox]:
+                return "The command sandbox is wider than the captured parent policy."
         return None
 
     async def guard(self, ctx: Context, invocation: Invocation) -> Deny | None:
@@ -742,26 +870,65 @@ class Permissions:
         if rules is None:
             unknown = self._unknown(session)
             return Deny(unknown.reason, unknown.code)
+        ceiling = self._ceiling(session)
+        if ceiling is not None:
+            refusal = self._ceiling_mode(session, ceiling, tool.effect)
+            if refusal is not None:
+                return Deny(refusal, "DENIED")
         place = None
+        captured = None
         if tool.effect in ("read", "write") and invocation.target is not None:
             try:
-                place = place_of(self._fs.locate(session, run.cwd, invocation.target))
+                located = self._fs.locate(session, run.cwd, invocation.target)
             except ToolFailure:
                 # What the call acts on is no path. No rule about files speaks about it.
                 place = None
-        decided = decide(
-            rules,
-            tool.name,
-            tool.effect,
-            invocation.target,
-            place,
-            mode=self._sandbox.mode(session),
-            splitter=self.splitters.get(tool.name),
-            granted=(tool.name, None if tool.asks_first is not None else invocation.target)
-            in self._grants.get(session, ()),
-            held=self._sandbox.strength(session) if tool.name in self.sandboxed else "none",
-            asks_first=tool.asks_first,
-        )
+            else:
+                place = place_of(located)
+                if ceiling is not None:
+                    refusal = self._ceiling_access(
+                        Access(session, run.cwd, located, tool.effect, tool.name), ceiling
+                    )
+                    if refusal is not None:
+                        return Deny(refusal.reason, refusal.code)
+                    origins = ORIGINS.get(session) or ceiling.origins
+                    try:
+                        place = _mapped_place(origins.parent_cwd, origins.mapped_cwd, located.path)
+                        captured = _mapped_place(
+                            ceiling.origins.parent_cwd, origins.mapped_cwd, located.path
+                        )
+                    except ToolFailure as error:
+                        return Deny(str(error), error.code)
+
+        def choice(rules: RuleSet, location: Place | None, mode: Mode) -> Decided:
+            return decide(
+                rules,
+                tool.name,
+                tool.effect,
+                invocation.target,
+                location,
+                mode=mode,
+                splitter=self.splitters.get(tool.name),
+                granted=(tool.name, None if tool.asks_first is not None else invocation.target)
+                in self._grants.get(session, ()),
+                held=self._sandbox.strength(session) if tool.name in self.sandboxed else "none",
+                asks_first=tool.asks_first,
+            )
+
+        decided = choice(rules, place, self._sandbox.mode(session))
+        if ceiling is not None:
+            limited = choice(ceiling.rules, captured, ceiling.sandbox)
+            strictness = {"allow": 0, "ask": 1, "deny": 2}
+            if strictness[limited.verdict] > strictness[decided.verdict]:
+                decided = limited
+            elif limited.verdict == decided.verdict:
+                # A consent cannot erase a captured explicit ask, and either
+                # decision may require the command sandbox's execution check.
+                decided = replace(
+                    decided,
+                    rule=decided.rule or limited.rule,
+                    held=decided.held or limited.held,
+                )
         if (
             tool.effect != "run"
             and tool.asks_first is not None

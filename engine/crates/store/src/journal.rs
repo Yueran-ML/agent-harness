@@ -212,6 +212,35 @@ fn preserve(
     }
 }
 
+/// A whole-save fallback must obey the same preservation rule as the appender. In particular,
+/// a failed backup must not turn an append failure into permission to replace the journal.
+pub(crate) fn before_snapshot(dir: &Path, base: Option<Digest>) -> Result<(), StoreError> {
+    let path = dir.join(JOURNAL_FILE);
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(source) => return Err(StoreError::Read { path, source }),
+    };
+    if bytes.len() <= HEAD {
+        return Ok(());
+    }
+    let reason = match header_of(&bytes) {
+        Some((schema, _)) if schema != SCHEMA => BackupReason::Schema,
+        Some((_, held)) if Some(held) == base => {
+            let whole =
+                records(&bytes, &held).and_then(|records| records.last().map(|record| record.end));
+            if whole == Some(bytes.len()) {
+                return Ok(());
+            }
+            BackupReason::Tail
+        }
+        Some(_) => BackupReason::Snapshot,
+        None => BackupReason::Unknown,
+    };
+    preserve(dir, &bytes, reason, false)?;
+    Ok(())
+}
+
 /// A checked header's schema and snapshot. Record framing can then be checked even when the
 /// current engine cannot apply that schema, without parsing its operations.
 fn header_of(bytes: &[u8]) -> Option<(u32, Digest)> {

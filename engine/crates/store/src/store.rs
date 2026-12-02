@@ -456,6 +456,7 @@ impl Store {
         project: &Project,
         replace: impl FnOnce(&Path, &Path) -> io::Result<()>,
     ) -> Result<(), StoreError> {
+        journal::before_snapshot(&self.dir, self.base())?;
         let tmp = self.dir.join(PROJECT_TMP);
         let mut digest = None;
         let written = serde_json::to_vec_pretty(project)

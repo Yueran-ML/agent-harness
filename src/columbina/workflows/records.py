@@ -494,6 +494,83 @@ class RunStore:
             raise RunStoreError(f"run id {record.id} does not match {files.directory.name}")
         return record
 
+    def owns(
+        self,
+        cwd: Path,
+        run_id: str,
+        parent_session_id: str,
+        *,
+        owner_run_id: str | None = None,
+    ) -> bool:
+        """Judge one conversation's validated resume chain without changing records.
+
+        A live child supplies its owner's run id as well as that run's parent.
+        Neither a known run id nor a matching chain-id string grants access.
+        Every link is checked in both directions, including the part beyond the
+        first matching parent, so a damaged chain never silently grants a root.
+        """
+        if not cwd.is_absolute() or not self.home.is_absolute():
+            return False
+        try:
+            workspace = self.workspace(cwd)
+            expected = self.home.resolve() / workspace.name
+            if workspace.resolve() != expected:
+                return False
+            normalized = os.path.normcase(os.path.abspath(cwd))  # noqa: PTH100
+            records: dict[str, RunRecord] = {}
+
+            def record_of(identifier: str) -> RunRecord:
+                if identifier not in records:
+                    files = self.files(cwd, identifier)
+                    if (
+                        files.directory.resolve() != expected / identifier
+                        or files.record.resolve() != expected / identifier / "run.json"
+                    ):
+                        raise RunStoreError("the run's files leave their own directory")
+                    record = self.read(files)
+                    if (
+                        not Path(record.cwd).is_absolute()
+                        or os.path.normcase(os.path.abspath(record.cwd)) != normalized  # noqa: PTH100
+                        or self.workspace(Path(record.cwd)) != workspace
+                    ):
+                        raise RunStoreError("the run belongs to another workspace")
+                    records[identifier] = record
+                return records[identifier]
+
+            first = record_of(run_id)
+            chain = first.chain_id
+            current = first
+            seen: set[str] = set()
+            while current.resumed_from is not None:
+                if current.id in seen:
+                    return False
+                seen.add(current.id)
+                previous = record_of(current.resumed_from)
+                if previous.chain_id != chain or previous.resumed_by != current.id:
+                    return False
+                current = previous
+            seen.clear()
+            allowed = False
+            while True:
+                if current.id in seen:
+                    return False
+                seen.add(current.id)
+                if current.parent_session == parent_session_id and (
+                    owner_run_id is None or current.id == owner_run_id
+                ):
+                    allowed = True
+                if current.resumed_by is None:
+                    return allowed
+                following = record_of(current.resumed_by)
+                if following.chain_id != chain or following.resumed_from != current.id:
+                    return False
+                current = following
+        except (RunStoreError, OSError, RuntimeError, ValueError):
+            # Missing, malformed, linked or concurrently replaced records carry
+            # no authority. Listing would also mark interrupted runs, so this
+            # read path deliberately never calls listed/interrupted or locks.
+            return False
+
     def listed(self, cwd: Path) -> list[tuple[RunFiles, RunRecord]]:
         """List newest first, leaving unreadable directories out with a warning."""
         found: list[tuple[RunFiles, RunRecord]] = []

@@ -3491,7 +3491,27 @@ fn same_picture(
         && demand(after, now)
             .keys()
             .all(|id| media_of(before, id).map(seen) == media_of(after, id).map(seen))
+        && same_auto_scale(before, after, now)
         && same_inside(before, after, now)
+}
+
+/// Auto depends on every timeline that uses the media, including ones outside this timeline's
+/// nested sources. A changed effective factor must redraw a paused monitor and discard its
+/// old source frames, just as a changed setting on the media does.
+fn same_auto_scale(before: &Project, after: &Project, now: &columbina_model::Timeline) -> bool {
+    if !after
+        .ai
+        .output_super_scale
+        .as_ref()
+        .is_some_and(|output| output.mode == columbina_model::super_scale::OutputScale::Auto)
+    {
+        return true;
+    }
+    let was = columbina_model::super_scale::in_force_all(before);
+    let is = columbina_model::super_scale::in_force_all(after);
+    demand(after, now)
+        .keys()
+        .all(|id| was.get(id) == is.get(id))
 }
 
 /// Whether each timeline that a clip of `now` is cut from a track of ([`resolve::Nested`]),

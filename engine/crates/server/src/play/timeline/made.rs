@@ -99,6 +99,83 @@ fn warped(media: Media) -> Project {
 }
 
 #[test]
+fn resizing_another_timeline_repaints_a_paused_auto_scaled_picture() {
+    use columbina_model::super_scale::{OutputScale, OutputSuperScale};
+
+    let Some(media) =
+        crate::play::sources::tests::sample_of(crate::test_media::Sample::Bt709Limited)
+    else {
+        return;
+    };
+    if columbina_compose::gpu_for_tests().is_none() {
+        return;
+    }
+    let video = media.facts.video.as_ref().unwrap();
+    let (width, height) = (video.width * 2, video.height * 2);
+    let clip = Clip::of_media("c1", &media.id, Time { ticks: 0, scale: 1 }, 0, 4);
+    let mut project = timeline_of(vec![clip], 64, 36);
+    project.media = shared(vec![media]);
+    project.ai.output_super_scale = Some(OutputSuperScale {
+        mode: OutputScale::Auto,
+        enhanced: false,
+        sharpness: 0.5,
+        noise: 0.5,
+    });
+    let mut other = (*project.timelines[0]).clone();
+    other.id = "t2".into();
+    project.timelines.push(other.into());
+    assert_eq!(
+        columbina_model::super_scale::in_force_all(&project),
+        BTreeMap::new()
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let parts = VideoParts::for_tests(
+        dir.path(),
+        Arc::new(VideoJobs::new()),
+        &runtime,
+        &Arc::new(AtomicBool::new(false)),
+    );
+    let hooks = Hooks::default();
+    hooks.attach(&parts);
+    let mut monitor = monitor(dir.path());
+    monitor.sources.set_video(hooks.clone(), Wanted::Preview);
+    monitor.use_video(&hooks);
+    monitor.replace(1, Arc::new(project.clone()));
+    monitor.draw(true, false).unwrap();
+    monitor.finish_compiling();
+    assert!(monitor.status.exact);
+    assert!(!monitor.stand_ins.shown);
+
+    // Apply the same operation as project.transact, then deliver its normal monitor command.
+    // The active timeline, playhead, media settings and project Auto setting do not change.
+    let op = serde_json::from_value(serde_json::json!({
+        "op": "set_timeline", "id": "t2", "width": width, "height": height,
+    }))
+    .unwrap();
+    columbina_model::ops::apply(&mut project, op).unwrap();
+    assert_eq!(
+        columbina_model::super_scale::in_force_all(&project)["m1"].factor,
+        2
+    );
+    monitor.apply(Command::Project(2, Arc::new(project)));
+    assert!(
+        monitor.stand_ins.shown,
+        "the new Auto source has not been made yet"
+    );
+    assert!(
+        !monitor.status.exact,
+        "a paused picture is redrawn as provisional"
+    );
+    assert!(parts
+        .jobs
+        .list()
+        .iter()
+        .any(|job| job["kind"] == "super_scale"));
+    parts.jobs.stop();
+}
+
+#[test]
 fn a_frame_of_a_stand_in_is_neither_late_nor_written_and_is_drawn_again_once_its_series_is() {
     let Some(media) =
         crate::play::sources::tests::sample_of(crate::test_media::Sample::Bt709Limited)

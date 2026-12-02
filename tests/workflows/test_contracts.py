@@ -21,6 +21,7 @@ from columbina.workflows.events import (
     WorkflowAgentEvent,
     WorkflowEndedEvent,
     WorkflowStartedEvent,
+    WorkflowUsageEvent,
 )
 from columbina.workflows.types import (
     ENDED,
@@ -199,12 +200,14 @@ def test_events_are_ignorable_for_old_clients_and_keep_published_fields(tmp_path
             kept=("branch",),
         ),
         WorkflowAgentEvent(run_id="run", key="key", label="label", phase=None),
+        WorkflowUsageEvent(),
     )
     assert tuple(type(event) for event in events) == WORKFLOW_EVENTS
     assert [event.event_type for event in events] == [
         "workflow/started",
         "workflow/ended",
         "workflow/agent",
+        "workflow/usage",
     ]
     for event in events:
         assert event.ignorable

@@ -151,7 +151,7 @@ async def test_a_steer_that_is_read_at_once_cuts_the_reply_short_and_the_turn_go
         "turn/end",
     ]
     assert agent.session.events[8].data == AssistantMessageEvent(
-        message=assistant("Reading a.txt"), usage=Usage(), finish_reason=None, usage_known=False
+        message=assistant("Reading a.txt"), usage=Usage(), finish_reason=None
     )
     assert harness.model.requests[1].messages == (
         SYSTEM,
@@ -581,7 +581,7 @@ async def test_cancelling_keeps_what_had_arrived_of_the_reply(harness: Harness) 
 
     assert types(agent.session)[-3:] == ["assistant/message", "step/end", "turn/end"]
     assert agent.session.events[-3].data == AssistantMessageEvent(
-        message=assistant("I am thinking"), usage=Usage(), finish_reason=None, usage_known=False
+        message=assistant("I am thinking"), usage=Usage(), finish_reason=None
     )
     assert agent.session.events[-1].data == TurnEndEvent(turn=1, reason="aborted", detail="user")
     assert agent.session.messages[-1] == assistant("I am thinking")
@@ -599,7 +599,7 @@ async def test_a_reply_that_was_cancelled_before_anything_arrived_is_not_shown_t
 
     interrupted = agent.session.events[-3]
     assert interrupted.data == AssistantMessageEvent(
-        message=AssistantMessage(content=()), usage=Usage(), finish_reason=None, usage_known=False
+        message=AssistantMessage(content=()), usage=Usage(), finish_reason=None
     )
     assert not interrupted.on_surface
     assert agent.session.messages == (SYSTEM, user("Think."))
@@ -958,7 +958,7 @@ async def test_a_listener_that_cancels_while_a_reply_streams_stops_the_turn(
 
     assert types(agent.session)[-3:] == ["assistant/message", "step/end", "turn/end"]
     assert agent.session.events[-3].data == AssistantMessageEvent(
-        message=assistant("Hello!"), usage=Usage(), finish_reason=None, usage_known=False
+        message=assistant("Hello!"), usage=Usage(), finish_reason=None
     )
     assert agent.session.events[-1].data == TurnEndEvent(turn=1, reason="aborted", detail="budget")
     assert "assistant/attempt" not in types(agent.session)

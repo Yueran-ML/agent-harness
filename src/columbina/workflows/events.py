@@ -60,10 +60,24 @@ class WorkflowAgentEvent(EventData):
     phase: str | None
 
 
+class WorkflowUsageEvent(EventData):
+    """The next assistant message or attempt received a provider UsageChunk.
+
+    The runner writes this once per request, before the assistant event, only in
+    workflow-agent sessions. The consumer clears it on that event or a new step.
+    An explicit zero is thus known after a crash, without changing older events.
+    A marker without an assistant result does not settle an unfinished request.
+    """
+
+    event_type = "workflow/usage"
+    ignorable = True
+
+
 WORKFLOW_EVENTS: tuple[type[EventData], ...] = (
     WorkflowStartedEvent,
     WorkflowEndedEvent,
     WorkflowAgentEvent,
+    WorkflowUsageEvent,
 )
 
 

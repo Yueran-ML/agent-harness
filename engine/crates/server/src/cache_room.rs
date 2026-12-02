@@ -591,6 +591,15 @@ pub async fn call(
     .await
     .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))?;
     let answered = answered?;
+    if method == "app.presence" {
+        let said: Said = rpc::params(method, r#"{"front": true, "idle_ms": 1200}"#, params)?;
+        if !said.front {
+            let state = engine.state.lock().await;
+            if let Some(saver) = &state.saver {
+                saver.backgrounded();
+            }
+        }
+    }
     Ok(match connection.queue(rpc::result_line(id, &answered)) {
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),

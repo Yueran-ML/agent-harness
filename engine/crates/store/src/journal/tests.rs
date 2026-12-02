@@ -1048,6 +1048,55 @@ fn keep(size: Size, most: &Most) {
     bounds.finish();
 }
 
+/// Run by name in the consolidated resource-gated measurements, like the existing L fixture.
+#[test]
+#[ignore = "large project recovery measurement; run explicitly with --ignored --nocapture"]
+fn a_limit_sized_ripple_journal_on_l_is_replayed_and_measured() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, project) = write_large(dir.path(), &Spec::of(Size::L), SEED).unwrap();
+    let ripple = session(&project)
+        .into_iter()
+        .find_map(|step| match step {
+            Step::Change {
+                name: "ripple",
+                change,
+            } => Some(change),
+            _ => None,
+        })
+        .unwrap();
+    let mut history = History::new(project);
+    let first = history
+        .change(vec![read(&ripple)], "desktop", |change, _| change)
+        .unwrap();
+    let undo = history.undo("desktop").unwrap().unwrap();
+    let pair = payloads(&[first.applied, undo]);
+    let mut journal = journal_of(&store);
+    while journal.bytes() < crate::JOURNAL_MOST_BYTES
+        && journal.records() < crate::JOURNAL_MOST_RECORDS
+    {
+        journal.append(&pair).unwrap();
+    }
+    let began = Instant::now();
+    let (opened, project) = Store::open(dir.path()).unwrap();
+    let replay = began.elapsed();
+    assert_eq!(&project, history.project());
+    assert_eq!(opened.recovered_journals(), []);
+    let began = Instant::now();
+    opened.save(&project).unwrap();
+    let save = began.elapsed();
+    let began = Instant::now();
+    let (_, again) = Store::open(dir.path()).unwrap();
+    assert_eq!(again, project);
+    eprintln!(
+        "recovery L: records={} journal_bytes={} replay_ms={} snapshot_ms={} reopened_ms={}",
+        journal.records(),
+        journal.bytes(),
+        replay.as_millis(),
+        save.as_millis(),
+        began.elapsed().as_millis()
+    );
+}
+
 #[test]
 fn the_session_on_the_middle_size_is_kept_by_records_of_what_it_changed() {
     keep(Size::M, &M);

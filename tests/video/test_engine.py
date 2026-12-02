@@ -1731,6 +1731,17 @@ async def test_a_program_that_is_not_there_cannot_be_started(tmp_path: Path) -> 
     assert failed.value.code == UNSTARTED
 
 
+async def test_a_live_recovery_can_outlast_the_initial_listening_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    as_program(monkeypatch, "recovering")
+    monkeypatch.setattr(engine, "_LISTENING_SECONDS", 0.5)
+    began = time.monotonic()
+    async with await attached(tmp_path / "film", idle_seconds=1) as connected:
+        assert connected.hello["protocol"] == 2
+        assert time.monotonic() - began >= 1.5
+
+
 async def test_an_engine_that_drops_the_hello_is_greeted_again(tmp_path: Path) -> None:
     async with served(tmp_path / "film") as fake:
         fake.drop = "hello"

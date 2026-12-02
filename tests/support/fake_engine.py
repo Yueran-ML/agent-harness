@@ -6938,6 +6938,14 @@ def main(argv: list[str]) -> int:
         print("hello there" if mode == "babble" else json.dumps(said), flush=True)
         time.sleep(60)
         return 0
+    if mode == "recovering":
+        for _ in range(16):
+            print(
+                json.dumps({"event": "project_recovery", "phase": "reading"}),
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(0.1)
     if mode == "silent":
         time.sleep(60)
         return 0

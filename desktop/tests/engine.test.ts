@@ -59,6 +59,23 @@ function engineHarness(system: {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('starting the engine of a project', () => {
+  it('keeps a live recovery past twenty seconds and stops extending when progress ends', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const engine = engineHarness({ starts: ['silent'] });
+    const opening = engine.open();
+    const refused = expect(opening).rejects.toThrow('made no startup progress');
+    await settle();
+    const child = engine.world.children[0];
+    for (let at = 0; at < 6; at += 1) {
+      await vi.advanceTimersByTimeAsync(5_000);
+      child.stderr.emit('data', Buffer.from('{"event":"project_recovery","phase":"reading"}\n'));
+    }
+    expect(engine.kill).not.toHaveBeenCalled();
+    child.stderr.emit('data', Buffer.from('{"event":"other"}\n'));
+    await vi.advanceTimersByTimeAsync(20_001);
+    await refused;
+    expect(engine.kill).toHaveBeenCalledOnce();
+  });
   it('starts it for the project, with a window, and reaches it where its first line says it listens', async () => {
     const engine = engineHarness();
     const session = await engine.open();

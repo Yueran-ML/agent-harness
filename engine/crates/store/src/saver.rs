@@ -20,6 +20,8 @@ pub const SAVE_PERIOD: Duration = Duration::from_millis(500);
 /// How long after the last change the project is written whole, where the journal holds
 /// records.
 pub const SNAPSHOT_IDLE: Duration = Duration::from_mins(5);
+/// Cheap snapshots are refreshed after thirty seconds without a change.
+pub const QUICK_SNAPSHOT_IDLE: Duration = Duration::from_secs(30);
 
 /// How many bytes the journal may hold before the project is written whole: 64 MiB.
 pub const JOURNAL_MOST_BYTES: u64 = 64 << 20;
@@ -155,6 +157,9 @@ struct State {
     failures: u32,
     /// How many times the project was written whole.
     saves: u64,
+    /// Cost of the last successful whole write; unknown until this saver has made one.
+    whole_took: Option<Duration>,
+    snapshot_due: bool,
     /// Whether the saver is being dropped.
     stop: bool,
 }
@@ -176,6 +181,7 @@ struct Outcome {
     journaled: bool,
     /// The project was written whole, and the journal begun again.
     whole: bool,
+    whole_took: Option<Duration>,
 }
 
 /// What came of adding records to the journal.
@@ -275,7 +281,9 @@ impl Shared {
         }
         // Whatever comes of it, the journal is looked at again before it is next added to.
         *self.journal() = None;
+        let began = Instant::now();
         (self.write)(&self.store, project)?;
+        outcome.whole_took = Some(began.elapsed());
         outcome.whole = true;
         Ok(())
     }
@@ -338,6 +346,8 @@ impl Drop for Saving<'_> {
         if self.outcome.whole {
             state.saves += 1;
             state.journaled = None;
+            state.whole_took = self.outcome.whole_took;
+            state.snapshot_due = false;
         }
         if self.failed {
             state.failures = state.failures.saturating_add(1);
@@ -425,6 +435,8 @@ impl Saver {
                 last: None,
                 failures: 0,
                 saves: 0,
+                whole_took: None,
+                snapshot_due: false,
                 stop: false,
             }),
             changed: Condvar::new(),
@@ -521,6 +533,22 @@ impl Saver {
         state.pending.is_none()
     }
 
+    /// Queue a cheap whole snapshot when the desktop leaves the front. This never blocks
+    /// the RPC on disk work, and an unknown or costly snapshot keeps the normal idle policy.
+    pub fn backgrounded(&self) {
+        let mut state = self.shared.lock();
+        if state
+            .whole_took
+            .is_some_and(|took| took < Duration::from_secs(1))
+            && (state.pending.is_some() || state.journaled.is_some())
+        {
+            state.whole = true;
+            state.snapshot_due = true;
+            drop(state);
+            self.shared.changed.notify_all();
+        }
+    }
+
     /// How many times the saver has written the project whole.
     #[must_use]
     pub fn saves(&self) -> u64 {
@@ -572,7 +600,20 @@ fn run(shared: &Shared, period: Duration, mut report: impl FnMut(StoreError)) {
                 let wait = period.saturating_mul(1 << state.failures.min(MOST_DOUBLINGS));
                 state.last.map(|last| last + wait)
             } else if state.journaled.is_some() {
-                state.told.map(|told| told + shared.limits.idle)
+                let idle = if shared.limits == Limits::default()
+                    && state
+                        .whole_took
+                        .is_some_and(|took| took < Duration::from_secs(1))
+                {
+                    QUICK_SNAPSHOT_IDLE
+                } else {
+                    shared.limits.idle
+                };
+                if state.snapshot_due {
+                    None
+                } else {
+                    state.told.map(|told| told + idle)
+                }
             } else {
                 state = shared.wait(state);
                 continue;
@@ -659,6 +700,164 @@ mod tests {
         let mut project = Project::sample();
         project.timelines[0].name = name.into();
         Arc::new(project)
+    }
+
+    #[test]
+    fn leaving_the_front_snapshots_a_cheap_project_but_keeps_a_costly_one_in_its_journal() {
+        for slow in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (store, _) = Store::open(dir.path()).unwrap();
+            let saver = Saver::with_write(
+                store,
+                Duration::from_millis(1),
+                |_| {},
+                Box::new(move |store, project| {
+                    if slow {
+                        thread::sleep(Duration::from_millis(1010));
+                    }
+                    store.save(project)
+                }),
+            )
+            .unwrap();
+            let mut history = columbina_model::History::new(Project::sample());
+            saver.changed(history.snapshot());
+            saver.flush().unwrap();
+            let changed = history
+                .apply(
+                    vec![Op::RemoveClip {
+                        timeline: "t1".into(),
+                        id: "c1".into(),
+                    }],
+                    "desktop",
+                )
+                .unwrap();
+            saver.committed(history.snapshot(), changed.next_id, &changed.done);
+            assert!(saver.settle());
+            saver.backgrounded();
+            if slow {
+                assert_eq!(saved(dir.path()), Project::sample());
+                assert_eq!(Store::open(dir.path()).unwrap().1, *history.project());
+            } else {
+                let until = Instant::now() + Duration::from_secs(5);
+                while saver.saves() < 2 && Instant::now() < until {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                assert_eq!(saved(dir.path()), *history.project());
+            }
+        }
+    }
+
+    #[test]
+    fn a_cheap_snapshot_is_written_after_thirty_seconds_without_an_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = Store::open(dir.path()).unwrap();
+        let saver = Saver::with_period(store, Duration::from_millis(1), |_| {}).unwrap();
+        let mut history = columbina_model::History::new(Project::sample());
+        saver.changed(history.snapshot());
+        saver.flush().unwrap();
+        let changed = history
+            .apply(
+                vec![Op::RemoveClip {
+                    timeline: "t1".into(),
+                    id: "c1".into(),
+                }],
+                "desktop",
+            )
+            .unwrap();
+        saver.committed(history.snapshot(), changed.next_id, &changed.done);
+        assert!(saver.settle());
+        assert_eq!(saved(dir.path()), Project::sample());
+        let until = Instant::now() + Duration::from_secs(35);
+        while saver.saves() < 2 && Instant::now() < until {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(saved(dir.path()), *history.project());
+    }
+
+    #[test]
+    #[ignore = "two one-minute editing measurements; run explicitly with --ignored --nocapture"]
+    fn a_minute_of_editing_reports_all_snapshot_and_journal_bytes_on_small_and_l() {
+        use columbina_model::samples::large::{Size, Spec};
+        use columbina_model::samples::session::{session, Step};
+        for large in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (store, project) = if large {
+                crate::samples::write_large(dir.path(), &Spec::of(Size::L), 6).unwrap()
+            } else {
+                let (store, _) = Store::open(dir.path()).unwrap();
+                (store, Project::sample())
+            };
+            let mut history = columbina_model::History::new(project);
+            if large {
+                let ripple = session(history.project())
+                    .into_iter()
+                    .find_map(|step| match step {
+                        Step::Change {
+                            name: "ripple",
+                            change,
+                        } => Some(change),
+                        _ => None,
+                    })
+                    .unwrap();
+                history
+                    .change(
+                        vec![serde_json::from_value(ripple).unwrap()],
+                        "desktop",
+                        |change, _| change,
+                    )
+                    .unwrap();
+            } else {
+                history
+                    .apply(
+                        vec![Op::RemoveClip {
+                            timeline: "t1".into(),
+                            id: "c1".into(),
+                        }],
+                        "desktop",
+                    )
+                    .unwrap();
+            }
+            history.undo("desktop").unwrap().unwrap();
+            let bytes = Arc::new(AtomicU64::new(0));
+            let written = Arc::clone(&bytes);
+            let saver = Saver::with_write(
+                store,
+                SAVE_PERIOD,
+                |_| {},
+                Box::new(move |store, project| {
+                    store.save(project)?;
+                    written.fetch_add(
+                        std::fs::metadata(store.project_path()).unwrap().len()
+                            + std::fs::metadata(store.journal_path()).unwrap().len(),
+                        Ordering::Relaxed,
+                    );
+                    Ok(())
+                }),
+            )
+            .unwrap();
+            saver.changed(history.snapshot());
+            saver.flush().unwrap();
+            bytes.store(0, Ordering::Relaxed);
+            let began = Instant::now();
+            let mut turns = 0;
+            while began.elapsed() < Duration::from_secs(60) {
+                let applied = if turns % 2 == 0 {
+                    history.redo("desktop")
+                } else {
+                    history.undo("desktop")
+                }
+                .unwrap()
+                .unwrap();
+                saver.committed(history.snapshot(), applied.next_id, &applied.done);
+                turns += 1;
+                thread::sleep(Duration::from_millis(500));
+            }
+            assert!(saver.settle());
+            let snapshot = bytes.load(Ordering::Relaxed);
+            eprintln!("minute editing: large={large} turns={turns} snapshot_bytes={snapshot} journal_bytes={} whole_write_ms={:?}",
+                saver.appended(), saver.shared.lock().whole_took.map(|took| took.as_millis()));
+            assert_eq!(Store::open(dir.path()).unwrap().1, *history.project());
+        }
     }
 
     /// The project that is saved in `dir`, read without opening its store.

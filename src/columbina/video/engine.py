@@ -3501,6 +3501,48 @@ def _first_line(process: "subprocess.Popen[bytes]") -> bytes:
         stdout.close()
 
 
+def _recovery_progress(log: IO[bytes], offset: int) -> tuple[int, bool]:
+    """Read only new startup log bytes through a separate handle, never moving stderr's offset."""
+    if not isinstance(log.name, (str, bytes)):
+        return offset, False
+    try:
+        with open(log.name, "rb") as reading:
+            end = reading.seek(0, os.SEEK_END)
+            reading.seek(max(offset, end - 65536))
+            lines = reading.read(65536).splitlines()
+    except OSError:
+        return offset, False
+    for line in lines:
+        try:
+            item = json.loads(line)
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if (
+            isinstance(item, dict)
+            and item.get("event") == "project_recovery"
+            and item.get("phase") == "reading"
+        ):
+            return end, True
+    return end, False
+
+
+async def _listening_after_recovery(process: "subprocess.Popen[bytes]", log: IO[bytes]) -> bytes:
+    """Keep waiting while a live engine reports that it is reading the project or replaying."""
+    first = asyncio.create_task(asyncio.to_thread(_first_line, process))
+    offset = 0
+    try:
+        while True:
+            done, _ = await asyncio.wait({first}, timeout=_LISTENING_SECONDS)
+            if done:
+                return first.result()
+            offset, progress = await asyncio.to_thread(_recovery_progress, log, offset)
+            if process.poll() is not None or not progress:
+                raise TimeoutError
+    finally:
+        if not first.done():
+            first.cancel()
+
+
 def _ended_with(process: "subprocess.Popen[bytes]", log: IO[bytes]) -> tuple[int, list[bytes]]:
     """Wait for an engine to end, and return its exit code and the last lines that it logged.
 
@@ -6617,9 +6659,7 @@ class Engine:
             # Its end is waited for, so that it is not left unwaited for, whoever ends first.
             threading.Thread(target=process.wait, daemon=True, name="engine-wait").start()
             try:
-                first = await asyncio.wait_for(
-                    asyncio.to_thread(_first_line, process), _LISTENING_SECONDS
-                )
+                first = await _listening_after_recovery(process, log)
             except TimeoutError:
                 process.kill()
                 raise EngineError(

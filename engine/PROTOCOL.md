@@ -899,9 +899,16 @@ clients; a client must not write `project.json` itself.
 after it as a record at the end of `project.journal` beside it (the `done` and `next_id` of
 `project.changed`, flushed at most every 500 ms), and writes `project.json` again only as it
 ends, once the journal holds more than 64 MiB or 50 000 records, and once nothing has changed
-for 5 minutes; the journal then begins again. Opening a project reads `project.json` and does
+for 5 minutes. If the last successful whole write took less than one second, this idle wait
+is 30 seconds; `app.presence` with `front: false` also queues a whole snapshot in that case.
+An unknown or costly write keeps the five-minute policy. The journal then begins again.
+While opening, the engine emits `{"event":"project_recovery","phase":"reading"}` on stderr
+every five seconds. Clients extend their 20-second startup wait while these reports continue
+and the process lives. Stdout's first listening line is unchanged. A recovery taking at least
+20 seconds queues a snapshot after opening, so the next start need not replay it again.
+Opening a project reads `project.json` and does
 the whole records of the journal to it: a record at the end that was not written whole is
-dropped, and a journal of another `project.json` is not read (with `\r\n` for each `\n`, as
+preserved before truncation, and a journal of another `project.json` is preserved without replay (with `\r\n` for each `\n`, as
 git for Windows checks it out by default, it is no other). So a program that reads
 `project.json` alone, without the engine, may read a project that is older than the one that
 the engine opens; a copy of a project is both files.

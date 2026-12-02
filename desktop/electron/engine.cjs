@@ -264,6 +264,14 @@ function start(options, rules) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let timer = null;
+    const waiting = () => {
+      if (settled) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        kill(child);
+        settle(reject, failure(`The engine program ${program} made no startup progress for ${LISTENING_MS / 1000} seconds.`));
+      }, LISTENING_MS);
+    };
     const settle = (act, value) => {
       if (settled) return;
       settled = true;
@@ -306,6 +314,10 @@ function start(options, rules) {
       for (const part of parts) {
         const line = part.trim();
         if (line) tail.push(line.slice(0, TAIL_LINE_CHARS));
+        try {
+          const progress = JSON.parse(line);
+          if (progress?.event === 'project_recovery' && progress.phase === 'reading' && !started.ended) waiting();
+        } catch { /* Other log lines do not extend startup. */ }
       }
       if (tail.length > TAIL_LINES) tail.splice(0, tail.length - TAIL_LINES);
     });
@@ -351,10 +363,7 @@ function start(options, rules) {
         settle(reject, error);
       }
     });
-    timer = setTimeout(() => {
-      kill(child);
-      settle(reject, failure(`The engine program ${program} did not say where it listens within ${LISTENING_MS / 1000} seconds.`));
-    }, LISTENING_MS);
+    waiting();
   });
 }
 

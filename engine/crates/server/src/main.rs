@@ -73,6 +73,7 @@ mod proxy;
 mod queue;
 mod raw_frames;
 mod raw_state;
+mod recovery;
 mod render;
 mod render_presets;
 mod render_queue;
@@ -388,11 +389,15 @@ fn start(options: &Options, dir: &Path, address: &Address) -> Ending {
     // reads, and deletes, only its own. It is taken away before the project is read, so that one
     // at a path that is not absolute does not keep the project from being read, and again after
     // the records of the journal, which may name one too.
+    let reading = recovery::Reading::start();
+    let began = std::time::Instant::now();
     let opened = Store::open_with(
         dir,
         |project| opening::owned_files_only_json(project, dir),
         |project| opening::owned_files_only(project, dir),
     );
+    drop(reading);
+    let long_recovery = began.elapsed() >= std::time::Duration::from_secs(20);
     let (store, project) = match opened {
         Ok(opened) => opened,
         Err(error) => return Ending::Failed(error.to_string()),
@@ -405,6 +410,12 @@ fn start(options: &Options, dir: &Path, address: &Address) -> Ending {
         Ok(saver) => saver,
         Err(error) => return Ending::Failed(format!("cannot start to save: {error}")),
     };
+    // Queue a whole snapshot once the project has opened; do not hold the listening line
+    // back for another large write. A successful save avoids repeating this recovery.
+    let history = History::new(project);
+    if long_recovery {
+        saver.changed(history.snapshot());
+    }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -413,7 +424,7 @@ fn start(options: &Options, dir: &Path, address: &Address) -> Ending {
         Err(error) => return Ending::Failed(format!("cannot start the runtime: {error}")),
     };
     let engine = Engine::new(
-        History::new(project),
+        history,
         saver,
         dir.to_string_lossy().into_owned(),
         options.limits,

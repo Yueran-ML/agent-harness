@@ -926,6 +926,7 @@ class Run:
     async def _finish(self, result: JsonValue, returned: bool) -> None:
         stopped = self.status == "stopping"
         failure: BaseException | None = None
+        terminal: RunRecord | None = None
         try:
             if not stopped:
                 self._state("stopping", detail="finishing agent cleanup")
@@ -984,17 +985,22 @@ class Run:
             await self.scope.fiber.dispose()
             if self._failure is not None:
                 status, detail = "failed", str(self._failure)
-            self._record = self._record.model_copy(
-                update={"ended_at": self._deps.clock(), "returned": returned}
-            )
-            self._state(
-                status, detail=detail, held=self._record.held if self._held_when_stopped else None
+            terminal = self.record.model_copy(
+                update={
+                    "status": status,
+                    "detail": detail,
+                    "held": self._record.held if self._held_when_stopped else None,
+                    "ended_at": self._deps.clock(),
+                    "returned": returned,
+                }
             )
             self._journal.append(FinishedLine(status=status, at=self._deps.clock()))
             await self._journal.sync()
             if not self._end.done():
                 self._end.set_result(
-                    replace(end, status=status, detail=detail, summary=self.summary())
+                    replace(
+                        end, status=status, detail=detail, summary=summary_of(terminal, here=True)
+                    )
                 )
         except (Exception, ScriptLimit, asyncio.CancelledError) as error:
             failure = error
@@ -1023,7 +1029,7 @@ class Run:
                     failure = error
                 # The live process can report failure even if a broken disk cannot
                 # accept its terminal record. A restart will reconcile that old record.
-                self._record = self._record.model_copy(
+                terminal = self.record.model_copy(
                     update={
                         "status": "failed",
                         "detail": str(failure),
@@ -1032,32 +1038,43 @@ class Run:
                     }
                 )
                 try:
-                    self._persist()
                     self._journal.append(FinishedLine(status="failed", at=self._deps.clock()))
                     await self._journal.sync()
-                except Exception as error:
-                    failure = error
-                try:
-                    self._changed()
                 except Exception as error:
                     failure = error
             try:
                 self._journal.close()
             except Exception as error:
                 failure = error
+            # All asynchronous cleanup and journal writes have ended. Keep the final
+            # record under the exclusive lock, but publish it only after releasing it.
+            try:
+                if failure is not None:
+                    terminal = self.record.model_copy(
+                        update={
+                            "status": "failed",
+                            "detail": str(failure),
+                            "stop_cause": "failure",
+                            "ended_at": self._deps.clock(),
+                        }
+                    )
+                if terminal is not None:
+                    self._record = terminal
+                    self._persist()
+            except Exception as error:
+                failure = error
                 self._record = self._record.model_copy(
                     update={"status": "failed", "detail": str(error), "stop_cause": "failure"}
                 )
-                try:
-                    self._persist()
-                    self._changed()
-                except Exception as error:
-                    failure = error
             finally:
                 try:
                     self._lock.release()
                 except OSError as error:
                     failure = error
+            try:
+                self._changed()
+            except Exception as error:
+                failure = error
             if failure is None:
                 self._clean.set_result(None)
             else:

@@ -1150,3 +1150,39 @@ async def test_journal_close_error_resolves_cleanup_future_and_releases_lock(
     lock = factory.store.lock(factory.files(run))
     assert lock is not None
     lock.release()
+
+
+async def test_final_journal_sync_keeps_public_and_durable_status_live_until_cleanup(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = factory.make("return 1")
+    entered, release = asyncio.Event(), asyncio.Event()
+    original = JournalFile.sync
+
+    async def sync(journal: JournalFile) -> None:
+        if read_journal(journal.path, run.id).finished is not None:
+            entered.set()
+            await release.wait()
+        await original(journal)
+
+    monkeypatch.setattr(JournalFile, "sync", sync)
+    run.begin()
+    cleaning = asyncio.create_task(run.cleaned())
+    try:
+        await asyncio.wait_for(entered.wait(), GUARD_SECONDS)
+        assert run.status == "stopping"
+        assert run.record.status == "stopping"
+        assert run.record.ended_at is None
+        assert factory.store.read(factory.files(run)).status == "stopping"
+        assert factory.store.lock(factory.files(run)) is None
+        assert not cleaning.done()
+        assert all(status in LIVE for _, status in factory.changed)
+    finally:
+        release.set()
+    await asyncio.wait_for(cleaning, GUARD_SECONDS)
+    assert (await run.ended()).status == "completed"
+    assert run.record.status == "completed"
+    assert factory.changed[-1] == (run.id, "completed")
+    lock = factory.store.lock(factory.files(run))
+    assert lock is not None
+    lock.release()

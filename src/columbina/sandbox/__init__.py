@@ -439,9 +439,13 @@ class Sandbox:
 
     def restricts(self, access: Access) -> Refuse | None:
         """Refuse a write that the mode of the session does not allow, and say why."""
+        return self.restricts_mode(access, self.mode(access.session))
+
+    @staticmethod
+    def restricts_mode(access: Access, mode: Mode) -> Refuse | None:
+        """Apply the same file restrictions to an immutable captured mode."""
         if access.kind != "write":
             return None
-        mode = self.mode(access.session)
         written = access.where.written
         if mode == "read-only":
             return Refuse(f"The session is read-only, so {written} cannot be written.", "READ_ONLY")

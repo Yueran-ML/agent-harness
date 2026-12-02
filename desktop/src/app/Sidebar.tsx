@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clapperboard, Folder, MessageCircle, PanelLeftClose, Search, Settings2, SquarePen } from 'lucide-react';
+import { Clapperboard, Folder, MessageCircle, Network, PanelLeftClose, Search, Settings2, SquarePen } from 'lucide-react';
 import type { Workspace } from '../useWorkspace';
 import { useWords } from './locale';
 import { shortcut, studioSupported } from './system';
@@ -20,7 +20,7 @@ export function useNow(): number {
  * The tasks of the project, or of the chat, and the ways to a new task, another project, the
  * chat and the settings.
  */
-export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject, onOpenChat, onSettings, onHide, studio }: {
+export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject, onOpenChat, onSettings, onHide, studio, running: workflowTasks }: {
   workspace: Workspace;
   /** What the task that is open is called. */
   title: string;
@@ -33,6 +33,7 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
   onHide: () => void;
   /** The way into the studio of the project, and out of it, where the project has one. */
   studio?: { open: boolean; onToggle: () => void };
+  running?: ReadonlySet<string>;
 }) {
   // Where the studio cannot run, its way in is shown greyed, and says why when it is chosen.
   const [studioRefused, setStudioRefused] = useState(false);
@@ -84,6 +85,7 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
     <nav className="tasks" aria-label={words.label.tasks}>
       {fresh && !wanted && <div className="task" aria-current="true" title={title}>
         <span className="task-name">{title}</span>
+        {sessionId !== null && workflowTasks?.has(sessionId) && <Network size={12} role="img" aria-label={words.label.workflows['A workflow runs in this task']} />}
         {mark}
       </div>}
       {shown.map(session => {
@@ -100,6 +102,7 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
           data-test="task"
         >
           <span className="task-name">{title}</span>
+          {workflowTasks?.has(session.id) && <Network size={12} role="img" aria-label={words.label.workflows['A workflow runs in this task']} />}
           {current && mark}
           {/* While the task is at work, when it was last written is this moment. */}
           {!(current && running) && <span className="task-when">{agoOf(words, session.modified_ms, now)}</span>}

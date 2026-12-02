@@ -9,6 +9,7 @@ import type { SkillSummary } from '../protocol';
 import type { ToolItem } from '../state';
 import { promptOf, type Turn } from '../turns';
 import type { PermissionPreset } from '../uiActions';
+import { nameOfScript } from './workflows/runs';
 
 /** The last part of a path: the name of the folder. */
 export function folderName(path: string): string {
@@ -331,7 +332,7 @@ export function argumentsOf(item: ToolItem): Record<string, unknown> | null {
 export const commandTools = new Set(['bash', 'powershell']);
 
 /** The kind of thing a tool does. The interface has a word and a picture for each. */
-export type ToolKind = 'read' | 'write' | 'edit' | 'list' | 'search' | 'run' | 'todo' | 'skill' | 'subagent'
+export type ToolKind = 'read' | 'write' | 'edit' | 'list' | 'search' | 'run' | 'todo' | 'skill' | 'subagent' | 'workflow'
   | 'githubRepos' | 'githubRead' | 'githubChecks' | 'githubClone' | 'githubPush' | 'githubPullRequest' | 'githubComment'
   | 'other';
 
@@ -345,6 +346,7 @@ export function toolKind(name: string): ToolKind {
     case 'todo_write': return 'todo';
     case 'skill': return 'skill';
     case 'subagent': return 'subagent';
+    case 'workflow': return 'workflow';
     case 'github_repos': return 'githubRepos';
     case 'github_read': return 'githubRead';
     case 'github_checks': return 'githubChecks';
@@ -364,6 +366,7 @@ export function consentOf(words: Messages, tool: string): string {
   if (commandTools.has(tool)) return words.hint.consentRun;
   if (writers.has(tool)) return words.hint.consentWrite;
   switch (toolKind(tool)) {
+    case 'workflow': return words.hint.workflows['Columbina wants to run a workflow, in which many agents work on this task at once.'];
     case 'githubClone': return words.hint.consentGitHub.clone;
     case 'githubPush': return words.hint.consentGitHub.push;
     case 'githubPullRequest': return words.hint.consentGitHub.pullRequest;
@@ -403,6 +406,7 @@ export function callSeconds(item: ToolItem, running: boolean, now: number): numb
 /** What a tool does, in a word that fits before what it does it to. */
 export function verbOf(words: Messages, name: string): string {
   const kind = toolKind(name);
+  if (kind === 'workflow') return words.label.workflows['Run a workflow'];
   return kind === 'other' ? words.label.verb.other(name) : words.label.verb[kind];
 }
 
@@ -422,6 +426,10 @@ const objectsOnGitHub: Record<string, string[]> = {
  * protocol document says a terminal does it. A tool of GitHub names what it acts on there.
  */
 export function objectOf(args: Record<string, unknown> | null, tool = ''): string {
+  if (tool === 'workflow') {
+    if (typeof args?.resume === 'string') return `resume ${args.resume}`;
+    return nameOfScript(args?.script) ?? (typeof args?.file === 'string' ? args.file : '');
+  }
   const keys = Object.hasOwn(objectsOnGitHub, tool) ? objectsOnGitHub[tool] : ['command', 'path', 'pattern', 'description', 'name'];
   for (const key of keys) {
     const value = args?.[key];

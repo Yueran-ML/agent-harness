@@ -35,7 +35,7 @@ const one = (name: string) => {
 
 /** A shell that answers what a test says, and nothing else. */
 function shellWith(calls: Partial<ColumbinaBridge>): void {
-  window.columbina = calls as ColumbinaBridge;
+  window.columbina = { keepOpen: async () => {}, closeAfterRuns: async () => {}, ...calls } as ColumbinaBridge;
 }
 
 const kept = (turn: number): Written => ['checkpoint', { turn, commit: 'c0ffee' }];

@@ -11,6 +11,7 @@ import { emptyPreview, projectEvents } from '../src/state';
 import type { GitHub } from '../src/useGitHub';
 import type { Models, ServiceModels } from '../src/useModels';
 import type { Workspace } from '../src/useWorkspace';
+import { emptyRuns } from '../src/app/workflows/runs';
 
 /** Give the DOM of the tests what the parts of the page ask a browser for, each as little as they need. */
 export function likeABrowser(): void {
@@ -99,6 +100,23 @@ export function workspaceWith(given: Partial<Workspace> = {}): Workspace {
     status: statusOf(),
     preview: emptyPreview(),
     approval: null,
+    runs: emptyRuns,
+    runQuestions: [],
+    runDetail: null,
+    runNotices: [],
+    consumeRunNotices: vi.fn(),
+    askingToClose: null,
+    listRuns: vi.fn(async () => {}),
+    getRun: vi.fn(async () => {}),
+    watchRuns: vi.fn(async () => {}),
+    stopRun: vi.fn(async () => {}),
+    pauseRun: vi.fn(async () => {}),
+    continueRun: vi.fn(async () => {}),
+    resumeRun: vi.fn(async () => {}),
+    skipAgent: vi.fn(async () => {}),
+    answerRunQuestion: vi.fn(),
+    cancelClosing: vi.fn(),
+    stopAndContinue: vi.fn(async () => {}),
     outputs: [],
     connected: true,
     loading: false,

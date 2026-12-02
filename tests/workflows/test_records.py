@@ -402,7 +402,7 @@ def chain_of(store: RunStore, cwd: Path, count: int = 3) -> tuple[RunRecord, ...
         sample(cwd, f"{index:08x}").model_copy(
             update={
                 "chain_id": identifiers[0],
-                "parent_session": "old" if index == 0 else "adopted",
+                "parent_session": "parent",
                 "resumed_from": identifiers[index - 1] if index else None,
                 "resumed_by": identifiers[index + 1] if index + 1 < count else None,
             }
@@ -421,12 +421,11 @@ def test_artifact_authority_follows_the_whole_bidirectional_chain_without_writes
     records = chain_of(store, tmp_path)
     before = {record.id: store.files(tmp_path, record.id).record.read_bytes() for record in records}
     for record in records:
-        assert store.owns(tmp_path, record.id, "old")
-        assert store.owns(tmp_path, record.id, "adopted")
-        assert store.owns(tmp_path, record.id, "adopted", owner_run_id=records[-1].id)
+        assert store.owns(tmp_path, record.id, "parent")
+        assert store.owns(tmp_path, record.id, "parent", owner_run_id=records[-1].id)
+        assert store.owns(tmp_path, record.id, "parent", owner_run_id=records[0].id)
         assert not store.owns(tmp_path, record.id, "stranger")
-        assert not store.owns(tmp_path, record.id, "old", owner_run_id=records[-1].id)
-        assert not store.owns(tmp_path, record.id, "adopted", owner_run_id=records[0].id)
+        assert not store.owns(tmp_path, record.id, "stranger", owner_run_id=records[-1].id)
     assert before == {
         record.id: store.files(tmp_path, record.id).record.read_bytes() for record in records
     }
@@ -437,11 +436,11 @@ def test_matching_chain_strings_do_not_grant_an_unlinked_owner(tmp_path: Path) -
     store = RunStore(tmp_path / "runs")
     records = chain_of(store, tmp_path)
     other = sample(tmp_path, "abcdef01").model_copy(
-        update={"chain_id": records[0].chain_id, "parent_session": "adopted"}
+        update={"chain_id": records[0].chain_id, "parent_session": "parent"}
     )
     store.create(other, "return 2", None)
-    assert not store.owns(tmp_path, records[0].id, "adopted", owner_run_id=other.id)
-    assert not store.owns(tmp_path, other.id, "adopted", owner_run_id=records[-1].id)
+    assert not store.owns(tmp_path, records[0].id, "parent", owner_run_id=other.id)
+    assert not store.owns(tmp_path, other.id, "parent", owner_run_id=records[-1].id)
 
 
 @pytest.mark.parametrize(
@@ -453,6 +452,8 @@ def test_matching_chain_strings_do_not_grant_an_unlinked_owner(tmp_path: Path) -
         (2, "resumed_from", "wr-20261130T000000-ffffffff"),
         (0, "chain_id", "other-chain"),
         (2, "chain_id", "other-chain"),
+        (0, "parent_session", "another-parent"),
+        (2, "parent_session", "another-parent"),
         (2, "cwd", "relative"),
     ],
 )
@@ -464,7 +465,7 @@ def test_broken_links_carry_no_authority_even_after_a_matching_parent(
     changed = records[index].model_copy(update={field: value})
     store.write(store.files(tmp_path, changed.id), changed)
     anchor = records[0] if index == 1 and field == "resumed_from" else records[1]
-    assert not store.owns(tmp_path, anchor.id, "adopted")
+    assert not store.owns(tmp_path, anchor.id, "parent")
 
 
 def test_an_unrelated_workspace_and_malformed_records_have_no_artifact_authority(
@@ -475,24 +476,24 @@ def test_an_unrelated_workspace_and_malformed_records_have_no_artifact_authority
     files = store.files(tmp_path, record.id)
     wrong = record.model_copy(update={"cwd": str(tmp_path / "elsewhere")})
     store.write(files, wrong)
-    assert not store.owns(tmp_path, record.id, "old")
+    assert not store.owns(tmp_path, record.id, "parent")
     files.record.write_text("{broken", encoding="utf-8")
-    assert not store.owns(tmp_path, record.id, "old")
-    assert not store.owns(tmp_path, "../elsewhere", "old")
-    assert not store.owns(Path("relative"), record.id, "old")
-    assert not RunStore(Path("relative")).owns(tmp_path, record.id, "old")
+    assert not store.owns(tmp_path, record.id, "parent")
+    assert not store.owns(tmp_path, "../elsewhere", "parent")
+    assert not store.owns(Path("relative"), record.id, "parent")
+    assert not RunStore(Path("relative")).owns(tmp_path, record.id, "parent")
 
 
 def test_a_cyclic_resume_chain_is_refused_without_a_length_limit(tmp_path: Path) -> None:
     store = RunStore(tmp_path / "runs")
     # More than 64 legitimate resumes must not lose their artifacts.
     records = chain_of(store, tmp_path, 66)
-    assert store.owns(tmp_path, records[-1].id, "old")
+    assert store.owns(tmp_path, records[-1].id, "parent")
     head = records[0].model_copy(update={"resumed_from": records[-1].id})
     tail = records[-1].model_copy(update={"resumed_by": head.id})
     store.write(store.files(tmp_path, head.id), head)
     store.write(store.files(tmp_path, tail.id), tail)
-    assert not store.owns(tmp_path, records[0].id, "old")
+    assert not store.owns(tmp_path, records[0].id, "parent")
 
 
 def test_a_linked_run_directory_cannot_borrow_a_record_identity(tmp_path: Path) -> None:
@@ -502,4 +503,4 @@ def test_a_linked_run_directory_cannot_borrow_a_record_identity(tmp_path: Path) 
     wanted = store.files(tmp_path, record.id)
     wanted.directory.parent.mkdir(parents=True)
     link_directory(wanted.directory, actual.files(tmp_path, record.id).directory)
-    assert not store.owns(tmp_path, record.id, "old")
+    assert not store.owns(tmp_path, record.id, "parent")

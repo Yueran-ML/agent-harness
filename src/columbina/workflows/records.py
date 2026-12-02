@@ -538,6 +538,8 @@ class RunStore:
                 return records[identifier]
 
             first = record_of(run_id)
+            if first.parent_session != parent_session_id:
+                return False
             chain = first.chain_id
             current = first
             seen: set[str] = set()
@@ -546,7 +548,11 @@ class RunStore:
                     return False
                 seen.add(current.id)
                 previous = record_of(current.resumed_from)
-                if previous.chain_id != chain or previous.resumed_by != current.id:
+                if (
+                    previous.chain_id != chain
+                    or previous.parent_session != parent_session_id
+                    or previous.resumed_by != current.id
+                ):
                     return False
                 current = previous
             seen.clear()
@@ -562,7 +568,11 @@ class RunStore:
                 if current.resumed_by is None:
                     return allowed
                 following = record_of(current.resumed_by)
-                if following.chain_id != chain or following.resumed_from != current.id:
+                if (
+                    following.chain_id != chain
+                    or following.parent_session != parent_session_id
+                    or following.resumed_from != current.id
+                ):
                     return False
                 current = following
         except (RunStoreError, OSError, RuntimeError, ValueError):

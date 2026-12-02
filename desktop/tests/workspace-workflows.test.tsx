@@ -51,7 +51,8 @@ afterEach(() => {
 const usage = { input_tokens: 10, output_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0 };
 const run = (given: Partial<WorkflowRun> = {}): WorkflowRun => ({
   run_id: 'wr-1', session_id: 's-1', call_id: 'workflow-call', name: 'Review changes', description: 'Read the parser',
-  status: 'running', held: null, detail: null, started_at: 7000, ended_at: null, phases: [],
+  status: 'running', held: null, detail: null, started_at: 7000, ended_at: null,
+  phases: [{ title: 'Agents', detail: '', total: 1, done: 0, running: 1, failed: 0, queued: 0 }],
   counts: { queued: 0, running: 1, waiting: 0, held: 0, done: 0, failed: 0, skipped: 0, stopped: 0, cached: 0, interrupted: 0 },
   agents: 1, usage, spent: { USD: 1 }, unpriced: [], chain_spent: { USD: 1 }, task_spent: { USD: 1 },
   task_caps: { USD: 40 }, fallback: { limit: 1000000, chain_used: 5, task_used: 5, unknown: false },
@@ -265,6 +266,23 @@ describe('workflow RPC state in the workspace', () => {
     expect(page.now().runDetail?.run.run_id).toBe('wr-1');
   });
 
+  it.each([false, true])('refreshes old detail rows while preserving newer notifications with row updates=%s', async updatedRows => {
+    const page = await started();
+    act(() => page.service.tell('workflow.update', { run: run(), agents: [agent()] }));
+    const pending = deferred<WorkflowDetail>();
+    page.service.handlers.set('workflow/get', () => pending.promise);
+    let reading!: Promise<void>;
+    act(() => { reading = page.now().getRun('wr-1'); });
+    const latest = agent({ state: 'waiting', doing: 'Waiting for consent' });
+    act(() => page.service.tell('workflow.update', {
+      run: run({ status: 'held' }), ...(updatedRows ? { agents: [latest] } : {}),
+    }));
+    const fromDetail = agent({ state: 'done', result: 'Read the parser' });
+    await act(async () => { pending.resolve({ ...detail(run()), agents: [fromDetail] }); await reading; });
+    expect(page.now().runs.runs['wr-1'].status).toBe('held');
+    expect(page.now().runs.rows['wr-1']).toEqual([updatedRows ? latest : fromDetail]);
+  });
+
   it('does not read a resumed run in a new project when its list refresh outlives the old connection', async () => {
     const service = new Service();
     service.runs = [run({ status: 'stopped' })];
@@ -381,6 +399,166 @@ describe('workflow RPC state in the workspace', () => {
 });
 
 describe('leaving a workspace with live workflows', () => {
+  it('can explicitly cancel an unanswered initialize even after a native close started waiting', async () => {
+    const service = new Service();
+    const greeting = deferred<typeof hello>();
+    service.handlers.set('initialize', () => greeting.promise);
+    vi.stubGlobal('columbina', service.bridge);
+    const hook = renderHook(() => useWorkspace());
+    let opening!: Promise<void>;
+    act(() => { opening = hook.result.current.openFolder('F:\\work'); });
+    await settled();
+    act(() => service.shutdown());
+    expect(service.bridge.keepOpen).toHaveBeenCalledOnce();
+    await act(async () => { await hook.result.current.cancelStart(); await opening; });
+    await act(async () => { greeting.resolve(hello); });
+    expect(hook.result.current.hasProject).toBe(false);
+    expect(hook.result.current.connected).toBe(false);
+    expect(hook.result.current.error).toBeNull();
+    expect(service.of('workflow/list')).toEqual([]);
+    expect(service.of('session/open')).toEqual([]);
+    expect(service.bridge.closeAfterRuns).not.toHaveBeenCalled();
+  });
+
+  it('protects live runs when cancelling a startup whose workflows are already negotiated', async () => {
+    const service = new Service();
+    const inventory = deferred<{ runs: WorkflowRun[] }>();
+    const session = deferred<{ session_id: string; events: number }>();
+    service.handlers.set('workflow/list', () => inventory.promise);
+    service.handlers.set('session/open', () => session.promise);
+    vi.stubGlobal('columbina', service.bridge);
+    const hook = renderHook(() => useWorkspace());
+    let opening!: Promise<void>;
+    act(() => { opening = hook.result.current.openFolder('F:\\work'); });
+    await settled();
+    service.bridge.stop.mockClear();
+    let cancelling!: Promise<void>;
+    act(() => { cancelling = hook.result.current.cancelStart(); });
+    await settled();
+    expect(service.bridge.stop).not.toHaveBeenCalled();
+    await act(async () => { inventory.resolve({ runs: [run()] }); await cancelling; });
+    expect(hook.result.current.askingToClose).toBe('project');
+    expect(service.bridge.stop).not.toHaveBeenCalled();
+    await act(async () => { await hook.result.current.stopAndContinue(); await opening; });
+    expect(service.of('workflow/stop')).toEqual([{ run_id: 'wr-1' }]);
+    expect(hook.result.current.hasProject).toBe(false);
+    expect(hook.result.current.error).toBeNull();
+  });
+
+  it.each(['project', 'chat'] as const)('waits for the initial run inventory before %s navigation', async reason => {
+    const service = new Service();
+    const inventory = deferred<{ runs: WorkflowRun[] }>();
+    service.handlers.set('workflow/list', () => inventory.promise);
+    const page = await started(service);
+    service.bridge.stop.mockClear();
+    expect(page.now().runs.order).toEqual([]);
+    let leaving!: Promise<void>;
+    act(() => { leaving = reason === 'project' ? page.now().openFolder('F:\\next') : page.now().openChat(); });
+    await settled();
+    expect(service.bridge.stop).not.toHaveBeenCalled();
+    expect(page.now().folder).toBe('F:\\work');
+    expect(page.now().chat).toBe(false);
+    await act(async () => { inventory.resolve({ runs: [run()] }); await leaving; });
+    expect(page.now().askingToClose).toBe(reason);
+    expect(service.bridge.stop).not.toHaveBeenCalled();
+    expect(service.of('workflow/stop')).toEqual([]);
+  });
+
+  it('keeps the project when its initial inventory fails and retries the inventory on the next navigation', async () => {
+    const service = new Service();
+    const inventory = deferred<{ runs: WorkflowRun[] }>();
+    service.handlers.set('workflow/list', () => inventory.promise);
+    const page = await started(service);
+    service.bridge.stop.mockClear();
+    let leaving!: Promise<void>;
+    act(() => { leaving = page.now().openChat(); });
+    await act(async () => { inventory.reject(new Error('Could not read the run inventory')); await leaving; });
+    expect(page.now().error).toBe('Could not read the run inventory');
+    expect(page.now().folder).toBe('F:\\work');
+    expect(service.bridge.stop).not.toHaveBeenCalled();
+    service.handlers.set('workflow/list', () => ({ runs: [run()] }));
+    await act(async () => { await page.now().openChat(); });
+    expect(service.of('workflow/list')).toHaveLength(2);
+    expect(page.now().askingToClose).toBe('chat');
+    expect(service.bridge.stop).not.toHaveBeenCalled();
+  });
+
+  it('keeps a native close waiting through initialization and the first list before asking about live runs', async () => {
+    const service = new Service();
+    const greeting = deferred<typeof hello>();
+    const inventory = deferred<{ runs: WorkflowRun[] }>();
+    service.handlers.set('initialize', () => greeting.promise);
+    service.handlers.set('workflow/list', () => inventory.promise);
+    vi.stubGlobal('columbina', service.bridge);
+    const hook = renderHook(() => useWorkspace());
+    let opening!: Promise<void>;
+    act(() => { opening = hook.result.current.openFolder('F:\\work'); });
+    await settled();
+    service.bridge.stop.mockClear();
+    act(() => service.shutdown());
+    expect(service.bridge.keepOpen).toHaveBeenCalledOnce();
+    expect(service.of('shutdown')).toEqual([]);
+    await act(async () => { greeting.resolve(hello); await opening; });
+    expect(service.of('workflow/list')).toEqual([{}]);
+    expect(service.bridge.stop).not.toHaveBeenCalled();
+    await act(async () => { inventory.resolve({ runs: [run()] }); });
+    expect(hook.result.current.askingToClose).toBe('close');
+    expect(service.bridge.closeAfterRuns).not.toHaveBeenCalled();
+    expect(service.bridge.stop).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed close inventory and can retry then cancel without stopping the service', async () => {
+    const service = new Service();
+    const inventory = deferred<{ runs: WorkflowRun[] }>();
+    service.handlers.set('workflow/list', () => inventory.promise);
+    const page = await started(service);
+    service.bridge.stop.mockClear();
+    act(() => service.shutdown());
+    await act(async () => { inventory.reject(new Error('Cannot list runs before closing')); });
+    expect(page.now().error).toBe('Cannot list runs before closing');
+    expect(page.now().askingToClose).toBeNull();
+    expect(service.bridge.closeAfterRuns).not.toHaveBeenCalled();
+    expect(service.bridge.stop).not.toHaveBeenCalled();
+    service.handlers.set('workflow/list', () => ({ runs: [run()] }));
+    await act(async () => service.shutdown());
+    expect(service.of('workflow/list')).toHaveLength(2);
+    expect(page.now().askingToClose).toBe('close');
+    act(() => page.now().cancelClosing());
+    await act(async () => { await page.now().stopAndContinue(); });
+    expect(page.now().askingToClose).toBeNull();
+    expect(service.bridge.closeAfterRuns).not.toHaveBeenCalled();
+    expect(service.bridge.stop).not.toHaveBeenCalled();
+  });
+
+  it('retries native close normally once the pending inventory proves there are no live runs', async () => {
+    const service = new Service();
+    const inventory = deferred<{ runs: WorkflowRun[] }>();
+    service.handlers.set('workflow/list', () => inventory.promise);
+    const page = await started(service);
+    service.bridge.stop.mockClear();
+    act(() => service.shutdown());
+    expect(service.bridge.keepOpen).toHaveBeenCalledOnce();
+    expect(service.bridge.stop).not.toHaveBeenCalled();
+    await act(async () => { inventory.resolve({ runs: [] }); });
+    expect(page.now().askingToClose).toBeNull();
+    expect(service.bridge.closeAfterRuns).toHaveBeenCalledOnce();
+    expect(service.of('shutdown')).toEqual([{}]);
+    expect(service.bridge.stop).toHaveBeenCalledOnce();
+  });
+
+  it('can reconnect when the service closes before its first inventory arrives', async () => {
+    const service = new Service();
+    const inventory = deferred<{ runs: WorkflowRun[] }>();
+    service.handlers.set('workflow/list', () => inventory.promise);
+    const page = await started(service);
+    await act(async () => service.ended('Service ended before listing'));
+    service.handlers.set('workflow/list', () => ({ runs: [] }));
+    await act(async () => { await page.now().reconnect(); });
+    expect(service.bridge.start).toHaveBeenCalledTimes(2);
+    expect(page.now().connected).toBe(true);
+    expect(page.now().error).toBeNull();
+  });
+
   it.each(['project', 'chat'] as const)('keeps the service and visible state until %s navigation is confirmed', async reason => {
     const page = await started();
     page.service.bridge.stop.mockClear();
@@ -587,6 +765,26 @@ describe('leaving a workspace with live workflows', () => {
     expect(page.now().runDetail).toBeNull();
     expect(page.now().error).toBeNull();
   });
+
+  it('does not report old watch or action failures in the next project', async () => {
+    const service = new Service();
+    service.runs = [run({ status: 'completed' })];
+    const page = await started(service);
+    const watched = deferred<object>();
+    const paused = deferred<object>();
+    service.handlers.set('workflow/watch', () => watched.promise);
+    service.handlers.set('workflow/pause', () => paused.promise);
+    let watch!: Promise<void>;
+    let pause!: Promise<void>;
+    act(() => {
+      watch = page.now().watchRuns(['wr-1']).catch(page.now().fail);
+      pause = page.now().pauseRun('wr-1').catch(page.now().fail);
+    });
+    await settled();
+    await act(async () => { await page.now().openFolder('F:\\next'); await Promise.all([watch, pause]); });
+    expect(page.now().error).toBeNull();
+    expect(page.now().folder).toBe('F:\\next');
+  });
 });
 
 describe('workflow controls through the actual page', () => {
@@ -672,6 +870,26 @@ describe('workflow controls through the actual page', () => {
     expect(marked('view-workflows').getAttribute('aria-pressed')).toBe('true');
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true, shiftKey: true, altKey: true });
     expect(marked('view-workflows').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('reopens finished agents from fresh details instead of keeping the last running rows', async () => {
+    const service = await openedApp();
+    act(() => service.tell('workflow.update', { run: run(), agents: [agent()] }));
+    fireEvent.click(marked('view-workflows'));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Review changes Running/ })));
+    expect(marked('workflow-agent').getAttribute('data-state')).toBe('running');
+    const finished = run({ status: 'completed', ended_at: 9000 });
+    service.runs = [finished];
+    service.handlers.set('workflow/get', () => ({
+      ...detail(finished), agents: [agent({ state: 'done', result: 'Parser review finished', ended_at: 9000 })],
+    }));
+    await act(async () => service.tell('workflow.done', {
+      run_id: finished.run_id, session_id: finished.session_id, name: finished.name, status: finished.status, detail: null,
+    }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Review changes Completed/ })));
+    fireEvent.click(within(marked('workflow-tree')).getByRole('button', { name: 'Agents' }));
+    expect(marked('workflow-agent').getAttribute('data-state')).toBe('done');
+    expect(marked('workflow-agent').textContent).toContain('Parser review finished');
   });
 
   it('opens spend caps from a conversation card and sends the increased caps from details', async () => {

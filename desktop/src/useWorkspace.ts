@@ -40,6 +40,8 @@ export function useWorkspace() {
   const runState = useRef(emptyRuns);
   const questions = useRef<PendingRunQuestion[]>([]);
   const workflows = useRef(false);
+  const runsKnown = useRef(false);
+  const initialRuns = useRef<Promise<void> | null>(null);
   const runRevision = useRef(0);
   const runChanged = useRef(new Map<string, number>());
   const listAsked = useRef(0);
@@ -140,11 +142,13 @@ export function useWorkspace() {
       }
     }
     changeRuns(next);
+    runsKnown.current = true;
   }, [changeRuns]);
   const getRun = useCallback(async (id: string) => {
     const rpc = client.current;
     if (!rpc || !workflows.current) return;
     const asked = ++detailAsked.current;
+    const before = runState.current;
     // Refreshing the same run keeps its script/log disclosure state mounted.
     setRunDetail(current => current?.run.run_id === id ? current : null);
     let detail: WorkflowDetail;
@@ -154,13 +158,26 @@ export function useWorkspace() {
       return;
     }
     if (client.current !== rpc || asked !== detailAsked.current) return;
+    const current = runState.current;
+    // A fresh detail replaces old watched rows; updates received since this request win.
+    changeRuns(withUpdate(current, {
+      run: current.runs[id] && current.runs[id] !== before.runs[id] ? current.runs[id] : detail.run,
+      agents: current.rows[id] === before.rows[id] ? detail.agents : undefined,
+    }));
+    runChanged.current.set(id, ++runRevision.current);
     setRunDetail(detail);
-  }, []);
+  }, [changeRuns]);
   const watchRuns = useCallback(async (ids: string[]) => {
-    if (client.current && workflows.current) await client.current.request('workflow/watch', { run_ids: ids });
+    const rpc = client.current;
+    if (!rpc || !workflows.current) return;
+    try { await rpc.request('workflow/watch', { run_ids: ids }); }
+    catch (problem) { if (client.current === rpc) throw problem; }
   }, []);
   const runAction = useCallback(async (method: string, id: string, extra: Record<string, unknown> = {}) => {
-    if (client.current && workflows.current) await client.current.request(method, { run_id: id, ...extra });
+    const rpc = client.current;
+    if (!rpc || !workflows.current) return;
+    try { await rpc.request(method, { run_id: id, ...extra }); }
+    catch (problem) { if (client.current === rpc) throw problem; }
   }, []);
   const stopRun = useCallback((id: string) => runAction('workflow/stop', id), [runAction]);
   const pauseRun = useCallback((id: string) => runAction('workflow/pause', id), [runAction]);
@@ -185,15 +202,30 @@ export function useWorkspace() {
     changeQuestions(questions.current.filter(one => one.requestId !== requestId));
   }, [changeQuestions]);
   const localRuns = useCallback(() => Object.values(runState.current.runs).filter(run => run.here && isLive(run)), []);
-  const navigate = useCallback(async (reason: 'project' | 'chat', go: () => Promise<void>) => {
+  const navigate = useCallback(async (reason: 'close' | 'project' | 'chat', go: () => Promise<void>) => {
     if (pendingNavigation.current || closingRuns.current) return;
-    if (localRuns().length) {
-      pendingNavigation.current = go;
-      setAskingToClose(reason);
+    const rpc = client.current;
+    pendingNavigation.current = go;
+    try {
+      // Unknown is not empty: initialization and its first list may still be in flight.
+      if (initialRuns.current) await initialRuns.current;
+      if (pendingNavigation.current !== go || client.current !== rpc) return;
+      if (workflows.current && !runsKnown.current) await listRuns();
+      if (pendingNavigation.current !== go || client.current !== rpc) return;
+      if (localRuns().length) {
+        setAskingToClose(reason);
+        return;
+      }
+      pendingNavigation.current = null;
+    } catch (problem) {
+      if (pendingNavigation.current === go) {
+        pendingNavigation.current = null;
+        fail(problem);
+      }
       return;
     }
     await go();
-  }, [localRuns]);
+  }, [fail, listRuns, localRuns]);
   const cancelClosing = useCallback(() => {
     pendingNavigation.current = null;
     setAskingToClose(null);
@@ -377,6 +409,8 @@ export function useWorkspace() {
     setRunNotices([]);
     doneNoticed.current.clear();
     workflows.current = false;
+    runsKnown.current = false;
+    initialRuns.current = null;
     runChanged.current.clear();
     ++listAsked.current;
     ++detailAsked.current;
@@ -474,6 +508,9 @@ export function useWorkspace() {
       });
       const offClose = transport.onClose?.(reason => {
         if (client.current !== rpc) return;
+        // No running service remains to protect, even if its first inventory never arrived.
+        runsKnown.current = true;
+        initialRuns.current = null;
         setConnected(false);
         setLoading(false);
         changeApproval(null);
@@ -495,27 +532,38 @@ export function useWorkspace() {
         void bridge?.serviceTail().then(setLastWords).catch(() => {});
       });
       const offShutdown = bridge?.onShutdown(() => {
-        if (!confirmedClose.current && (localRuns().length || closingRuns.current || pendingNavigation.current)) {
-          void bridge.keepOpen().catch(fail);
-          if (!pendingNavigation.current) {
-            pendingNavigation.current = async () => {
-              confirmedClose.current = true;
-              try { await bridge.closeAfterRuns(); }
-              catch (problem) { confirmedClose.current = false; throw problem; }
-            };
-            setAskingToClose('close');
-          }
+        if (!confirmedClose.current && (initialRuns.current || (workflows.current && !runsKnown.current)
+          || localRuns().length || closingRuns.current || pendingNavigation.current)) {
+          const kept = bridge.keepOpen();
+          void kept.catch(fail);
+          void navigate('close', async () => {
+            await kept;
+            if (client.current !== rpc) return;
+            confirmedClose.current = true;
+            try { await bridge.closeAfterRuns(); }
+            catch (problem) { confirmedClose.current = false; throw problem; }
+          }).catch(fail);
           return;
         }
         void rpc.request('shutdown').catch(() => {}).finally(() => bridge.stop());
       });
       connectionCleanup.current = () => { unsubscribe(); offClose?.(); offShutdown?.(); };
-      const greeting = await rpc.request<Hello>('initialize', { protocol: 1, client: { name: 'columbina-desktop', version: '0.1.0' } });
+      const initialized = rpc.request<Hello>('initialize', { protocol: 1, client: { name: 'columbina-desktop', version: '0.1.0' } });
+      const inventory = initialized.then(async greeting => {
+        if (!wanted()) return;
+        setHello(greeting);
+        workflows.current = greeting.features?.includes('workflows') ?? false;
+        setConnected(true);
+        if (workflows.current) await listRuns();
+        else runsKnown.current = true;
+      });
+      initialRuns.current = inventory;
+      // Opening a conversation need not wait for this project-wide inventory.
+      void inventory.catch(problem => { if (client.current === rpc && wanted()) fail(problem); }).finally(() => {
+        if (initialRuns.current === inventory) initialRuns.current = null;
+      });
+      await initialized;
       if (!wanted()) return;
-      setHello(greeting);
-      workflows.current = greeting.features?.includes('workflows') ?? false;
-      setConnected(true);
-      void listRuns().catch(fail);
       void refreshRecent();
       void refreshServices();
       await openSession(resumeId);
@@ -528,7 +576,7 @@ export function useWorkspace() {
       // A start that was given up is put away by whoever gave it up.
       if (wanted()) connecting.current = false;
     }
-  }, [changeApproval, changeQuestions, changeRuns, fail, listRuns, localRuns, noticeRun, openSession, publish, refreshRecent, refreshServices, refreshSessions]);
+  }, [changeApproval, changeQuestions, changeRuns, fail, listRuns, localRuns, navigate, noticeRun, openSession, publish, refreshRecent, refreshServices, refreshSessions]);
 
   /**
    * Give up a start that has not been answered, and go back to where no project is open.
@@ -538,36 +586,45 @@ export function useWorkspace() {
    * the start that is under way and before any start that is asked for later: no service is
    * left behind, and none that is started next is ended by it.
    */
-  const cancelStart = useCallback(async () => navigate('project', async () => {
-    if (!connecting.current) return;
-    ++attempts.current;
-    ++generation.current;
-    connectionCleanup.current();
-    connectionCleanup.current = () => {};
-    client.current?.close();
-    client.current = null;
-    active.current = null;
-    opening.current = false;
-    paging.current = false;
-    selectedDirectory.current = null;
-    inChat.current = false;
-    setChat(false);
-    setLoading(false);
-    setConnected(false);
-    setReading(null);
-    setHello(null);
-    setStatus(null);
-    setClosed(null);
-    setError(null);
-    setFolder(null);
-    setHasProject(false);
-    connecting.current = false;
-    try {
-      await window.columbina?.stop();
-    } catch (problem) {
-      fail(problem);
+  const cancelStart = useCallback(async () => {
+    const abandon = async () => {
+      if (!connecting.current) return;
+      ++attempts.current;
+      ++generation.current;
+      connectionCleanup.current();
+      connectionCleanup.current = () => {};
+      client.current?.close();
+      client.current = null;
+      active.current = null;
+      opening.current = false;
+      paging.current = false;
+      selectedDirectory.current = null;
+      inChat.current = false;
+      setChat(false);
+      setLoading(false);
+      setConnected(false);
+      setReading(null);
+      setHello(null);
+      setStatus(null);
+      setClosed(null);
+      setError(null);
+      setFolder(null);
+      setHasProject(false);
+      connecting.current = false;
+      try {
+        await window.columbina?.stop();
+      } catch (problem) {
+        fail(problem);
+      }
+    };
+    // A service that never answers initialize must still be cancellable. Once it has
+    // offered workflows, its inventory protects any runs before the start is abandoned.
+    if (workflows.current) await navigate('project', abandon);
+    else {
+      cancelClosing();
+      await abandon();
     }
-  }), [fail, navigate]);
+  }, [cancelClosing, fail, navigate]);
 
   useEffect(() => {
     if (!window.columbina) void connect();

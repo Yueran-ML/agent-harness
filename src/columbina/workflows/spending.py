@@ -30,6 +30,7 @@ from columbina.session import (
 )
 from columbina.session.lock import FileLock, acquire
 
+from .events import WorkflowUsageEvent
 from .ledger import priced
 from .types import Held
 
@@ -477,6 +478,7 @@ class TaskSpendStore:
         model: tuple[str, str] | None = None
         elsewhere: dict[str, list[tuple[int, SpentElsewhereEvent]]] = {}
         waiting: int | None = None
+        reported = False
         entries = state.events.get(session_id, {})
         for event in read.events:
             data = event.data
@@ -486,6 +488,9 @@ class TaskSpendStore:
                 if waiting is not None:
                     self._unfinished(state, mark.owner, session_id, waiting)
                 waiting = event.seq
+                reported = False
+            elif isinstance(data, WorkflowUsageEvent):
+                reported = True
             elif isinstance(data, SpentElsewhereEvent):
                 if data.purpose != "workflow":
                     elsewhere.setdefault(data.purpose, []).append((event.seq, data))
@@ -531,8 +536,15 @@ class TaskSpendStore:
                 else:
                     usage, money, unpriced = priced(event, model, prices)
                 known = entries.get(str(event.seq))
-                # A known zero from the online provider remains known on every later replay.
-                uncertain = _tokens(usage) == 0 and (known is None or known.unknown)
+                # The marker settles explicit zero even if the process crashed before
+                # the online fold. It applies to one assistant request, never an aside.
+                assistant = isinstance(data, AssistantMessageEvent | AssistantAttemptEvent)
+                certain = assistant and reported
+                if assistant:
+                    reported = False
+                uncertain = (
+                    _tokens(usage) == 0 and not certain and (known is None or known.unknown)
+                )
                 _fold(
                     state,
                     mark.owner,

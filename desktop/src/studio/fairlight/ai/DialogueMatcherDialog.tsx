@@ -7,7 +7,7 @@ import type { AiWindowProps } from '../../ai/context';
 import { reasonOf } from '../../ai/reasons';
 import { defaultEq } from '../../audio/processorModel';
 import {
-  callEngine, type AudioParam, type Clip, type ClipTrack, type EqKind, type Equalizer, type Media, type Op, type Timeline,
+  callEngine, type AudioParam, type Clip, type ClipTrack, type Equalizer, type Media, type Op, type Timeline,
 } from '../../engine';
 import { clipName } from '../../timecode';
 import { clipLocations } from '../../timeline/selection';
@@ -106,41 +106,20 @@ export function beforeOf(clip: Clip): ClipBefore {
 }
 
 /**
- * What Remove leaves a clip of which nothing was kept (matched before the project was opened): its volume at 0 dB where it is one
- * number (keys of volume are the user's, and kept), and its equaliser as it is but off; its sound by models as it is.
- */
-export function neutralOf(clip: Clip): ClipBefore {
-  return { gain_db: typeof clip.gain_db === 'number' ? 0 : clip.gain_db, eq: clip.eq === undefined ? null : { ...clip.eq, on: false }, sound: ownSound(clip) };
-}
-
-/** The kinds of the four bands of an equaliser that the Dialogue Matcher fits (PROTOCOL.md): a low shelf, two peaks, a high shelf. */
-const FITTED: readonly EqKind[] = ['low_shelf', 'bell', 'bell', 'high_shelf'];
-
-/**
- * Whether a clip looks matched to a profile: its equaliser is on, of the four bands that the Dialogue Matcher fits, each band on, as
- * no equaliser of a new clip is (its outer bands are a high pass and a low pass, off). Remove takes nothing off a clip of which
- * nothing was kept unless it looks matched, so that an equaliser set by hand is left as it is.
- */
-export function looksMatched(clip: Clip): boolean {
-  const eq = clip.eq;
-  return eq !== undefined && eq.on && eq.bands.length === FITTED.length && eq.bands.every((band, at) => band.on && band.kind === FITTED[at]);
-}
-
-/**
  * The operations that take an applied profile off a clip (Remove Applied Profile, p. 983): of a clip that was kept as it was before,
- * its volume, its equaliser and its own sound by models put back (`set_clip {gain_db, eq}`, `set_clip_ai {sound}`); of another that
- * looks matched, its volume back at 0 dB and its equaliser off (`neutralOf`); of one that does not, none. Only what differs from now
- * is sent: nothing where nothing does. A clip that had no equaliser of its own before is given the one of a new clip, off.
+ * its volume, its equaliser and its own sound by models put back (`set_clip {gain_db, eq}`, `set_clip_ai {sound}`). Without that
+ * history nothing is changed: the EQ shape cannot distinguish a match from manual settings. Only differences are sent.
+ * A clip that had no equaliser of its own before is given the one of a new clip, off.
  */
 export function restoreOps(timeline: string, clip: Clip, before: ClipBefore | undefined): Op[] {
-  if (before === undefined && !looksMatched(clip)) return [];
-  const target = before ?? neutralOf(clip);
+  if (before === undefined) return [];
+  const target = before;
   const fields: { gain_db?: AudioParam; eq?: Equalizer } = {};
   if (!sameSettings(clip.gain_db, target.gain_db)) fields.gain_db = target.gain_db;
   const eq = target.eq ?? (clip.eq === undefined ? null : defaultEq(true));
   if (eq !== null && !sameSettings(clip.eq ?? null, eq)) fields.eq = eq;
   const ops: Op[] = fields.gain_db === undefined && fields.eq === undefined ? [] : [{ op: 'set_clip', timeline, id: clip.id, ...fields }];
-  if (before !== undefined && !sameSettings(ownSound(clip), before.sound)) ops.push(clipSoundOp(timeline, clip.id, before.sound ?? {}));
+  if (!sameSettings(ownSound(clip), before.sound)) ops.push(clipSoundOp(timeline, clip.id, before.sound ?? {}));
   return ops;
 }
 
@@ -191,8 +170,7 @@ function ProfileRow({ label, value, test }: { label: string; value: string; test
  * spectrum and how long its room rings), which the dialog keeps for the session, as one profile is captured from a clip and applied
  * to others later; Apply Dialogue Profile matches the clips ticked to it (`sound.match_dialogue`, one step at the revision of the
  * copy: each clip's volume and equaliser, and the ambience of its Dialogue Separator where the reference is drier); Remove Applied
- * Profile puts back what a clip had before (one step), as it was kept when the profile was applied, or, of a clip matched before the
- * project was opened (its equaliser of the Matcher's shape, `looksMatched`), its volume at 0 dB and its equaliser off. Clips on
+ * Profile puts back what a clip had before (one step), as it was kept when the profile was applied in this session. Clips on
  * locked tracks are not changed. What the engine refuses is
  * said in the dialog, with Download where a model is missing; the model that finds speech, which both methods run where a clip's
  * media has no series of its speech yet, is said above the controls where it is not installed (spec §17.2).
@@ -337,7 +315,7 @@ export function DialogueMatcherDialog({ ctx, onClose, timeline, clips = [] }: Di
             {hints['Applying the profile sets the volume and the equaliser of each clip, and lowers the ambience of its Dialogue Separator where the reference is drier.']}
           </p>
           <p className="caption project-setting-hint">
-            {`${hints['Remove puts back the volume, the equaliser and the sound by models that a clip had before its profile was applied.']} ${hints['Of a clip matched before the project was opened, Remove sets the volume to 0 dB and turns the equaliser off.']}`}
+            {`${hints['Remove puts back the volume, the equaliser and the sound by models that a clip had before its profile was applied.']} ${hints['Remove is available only for profiles applied since this project was opened.']}`}
           </p>
         </div>
       </>}

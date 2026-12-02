@@ -10,12 +10,15 @@ import { CopyButton, Markdown } from './Markdown';
 import { ToolRow } from './ToolRow';
 import { useWords } from './locale';
 import { keyAtHand, serviceTitle, skillNamed } from './tell';
+import { RunCard } from './workflows/RunCard';
+import { runsOfCalls } from './workflows/runs';
 
 /**
  * The services that are set up and the one that the service process talks to, for whatever
  * part names the service of a request or asks whether a key is there for the next one.
  */
 const Services = createContext<{ listed: Listed | null; inUse: string | null }>({ listed: null, inUse: null });
+const WorkflowCards = createContext<{ workspace: Workspace; calls: Record<string, string>; onOpen(id: string): void } | null>(null);
 
 /**
  * What the user can do with a turn that has ended: say whether it did what was asked, and put
@@ -82,7 +85,8 @@ function Said({ item }: { item: UserItem }) {
   // What a plugin or a hook put in is of interest to few, and is kept folded.
   if (item.source !== 'user' && item.source !== 'steer') {
     // A skill that the user handed over is known by its name, not by where the message came from.
-    const title = item.source === 'skill' ? words.label.skillGiven(skillNamed(item.text)) : item.source;
+    const title = item.source === 'skill' ? words.label.skillGiven(skillNamed(item.text))
+      : item.source === 'workflow' ? words.label.workflows['Result of a workflow'] : item.source;
     return <details className="aside">
       <summary><ChevronRight size={13} aria-hidden="true" />{title}</summary>
       <pre className="block" tabIndex={0}>{item.text}</pre>
@@ -140,9 +144,21 @@ function Step({ item, live = false, last = false, onLink }: {
 }) {
   const words = useWords();
   const services = useContext(Services).listed;
+  const workflows = useContext(WorkflowCards);
   switch (item.type) {
-    case 'tool':
-      return <ToolRow item={item} />;
+    case 'tool': {
+      const run = item.name === 'workflow' && workflows
+        ? workflows.workspace.runs.runs[workflows.calls[item.callId]] : undefined;
+      return <><ToolRow item={item} />{run && workflows && <RunCard
+        run={run}
+        onOpen={workflows.onOpen}
+        onStop={id => void workflows.workspace.stopRun(id).catch(workflows.workspace.fail)}
+        onContinue={id => {
+          if (run.held?.why === 'spend') workflows.onOpen(id);
+          else void workflows.workspace.continueRun(id).catch(workflows.workspace.fail);
+        }}
+      />}</>;
+    }
     case 'assistant':
       return <div className="step-text">
         {item.reasoning && <details className="aside">
@@ -345,13 +361,15 @@ function TurnView({ turn, preview, goesOn, waiting, onLink, onAction }: {
  * It follows what is written for as long as the user stays at its end. Whoever
  * scrolls up to read is left there, and is offered a way back.
  */
-export function Conversation({ workspace, onLink, onAction }: {
+export function Conversation({ workspace, onLink, onAction, onOpenRun }: {
   workspace: Workspace;
   onLink: (url: string) => void;
   onAction: (action: ActionKey, turn: Turn) => void;
+  onOpenRun?: (id: string) => void;
 }) {
   const words = useWords();
   const { projection, preview, outputs, status } = workspace;
+  const runCalls = useMemo(() => runsOfCalls(workspace.events), [workspace.events]);
   const entries = useMemo(() => groupTurns(projection), [projection]);
   // What commands answered stands where it was asked, between the turns.
   const drawn = useMemo(() => placed(entries, outputs), [entries, outputs]);
@@ -425,6 +443,7 @@ export function Conversation({ workspace, onLink, onAction }: {
     >
       <div className="talk" ref={content} data-test="talk">
         <Services.Provider value={services}>
+        <WorkflowCards.Provider value={{ workspace, calls: runCalls, onOpen: onOpenRun ?? (id => void workspace.getRun(id).catch(workspace.fail)) }}>
         <Acts.Provider value={acts}>
         {drawn.map(entry => entry.kind === 'beside'
           ? <div className="command-said" key={`said-${entry.said.id}`} data-test="command-said">
@@ -447,6 +466,7 @@ export function Conversation({ workspace, onLink, onAction }: {
             ? <Summary key={entry.item.id} text={entry.item.text} />
             : <Step key={entry.item.id} item={entry.item} onLink={onLink} />)}
         </Acts.Provider>
+        </WorkflowCards.Provider>
         </Services.Provider>
 
         {/* Between a task and the turn that takes it, the agent is at work and no turn shows it. */}

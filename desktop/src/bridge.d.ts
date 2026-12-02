@@ -32,6 +32,10 @@ export interface ColumbinaBridge {
    */
   leftKey(key: { key: string; code: string; control: boolean; shift: boolean; alt: boolean; meta: boolean }): Promise<boolean>;
   stop(): Promise<void>;
+  /** Cancel the pending native close and restore the window so the workflow sheet is visible. */
+  keepOpen(): Promise<void>;
+  /** Retry native shutdown after the page has confirmed and awaited workflow cleanup. */
+  closeAfterRuns(): Promise<void>;
   /**
    * Draw the frame of the window in a theme, and open in it at the next start: one of the two, or
    * a theme of the user's own by its file, which the shell reads. It fails for one that cannot be used.

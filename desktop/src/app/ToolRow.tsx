@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   BadgeCheck, Check, ChevronRight, CircleSlash, FilePen, FileText, FolderDown, FolderGit2, FolderSearch, GitPullRequest,
-  Hand, ListChecks, MessageSquare, Search, Sparkles, SquareTerminal, TriangleAlert, Upload, Users, Wrench, type LucideIcon,
+  Hand, ListChecks, MessageSquare, Network, Search, Sparkles, SquareTerminal, TriangleAlert, Upload, Users, Wrench, type LucideIcon,
 } from 'lucide-react';
 import { classifyTool, type ToolOutcome } from '../outcomes';
 import type { ToolItem } from '../state';
@@ -22,6 +22,7 @@ const icons: Record<ToolKind, LucideIcon> = {
   todo: ListChecks,
   skill: Sparkles,
   subagent: Users,
+  workflow: Network,
   githubRepos: FolderGit2,
   githubRead: FileText,
   githubChecks: BadgeCheck,

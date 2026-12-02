@@ -94,6 +94,7 @@ class Isolation:
         self._changed: Callable[[IsolationUsage], None] = lambda usage: None
         self._accounting = asyncio.Lock()
         self._broken = False
+        self._reserved: set[int] = set()
 
     def for_run(
         self,
@@ -148,6 +149,21 @@ class Isolation:
             raise IsolationError(f"Git is not available for {cwd}.")
         return git
 
+    def reserve(self) -> int:
+        """Persist an isolated call's issue number before its first await.
+
+        Numbers are never refunded, including a call cancelled before checkout creation.
+        A resumed manager starts above every issued number, not just completed checkouts.
+        """
+        if self._broken:
+            raise IsolationError("Isolation persistence failed; no further checkout can start.")
+        number = self._usage.calls + 1
+        if number > self._calls:
+            raise IsolationError(f"This run and its resumes reached {self._calls} isolated calls.")
+        self._save(replace(self._usage, calls=number))
+        self._reserved.add(number)
+        return number
+
     async def repository(self, top: Path) -> asyncio.Lock:
         """Return the lock keyed by the real common Git directory of this checkout."""
         self._program(top)
@@ -177,12 +193,17 @@ class Isolation:
             raise IsolationError(
                 "The worktree name must use this run's eight-digit suffix and index."
             )
+        number = int(name.rsplit("-", 1)[-1]) if self._run_id is not None else None
+        issued = number in self._reserved
+        if issued and number is not None:
+            self._reserved.discard(number)
         git = self._program(top)
         lock = await self.repository(top)
         async with self._accounting, lock:
             if self._broken:
                 raise IsolationError("Isolation persistence failed; no further checkout can start.")
-            if self._usage.calls >= self._calls:
+            calls = self._usage.calls if issued else max(self._usage.calls + 1, number or 0)
+            if calls > self._calls:
                 raise IsolationError(
                     f"This run and its resumes reached {self._calls} isolated calls."
                 )
@@ -201,7 +222,7 @@ class Isolation:
                     )
                 reserved = replace(
                     self._usage,
-                    calls=self._usage.calls + 1,
+                    calls=max(calls, self._usage.calls),
                     copied_bytes=self._usage.copied_bytes + estimate,
                 )
                 self._save(reserved)
@@ -211,9 +232,11 @@ class Isolation:
                     try:
                         self._save(
                             replace(
-                                reserved,
-                                copied_bytes=reserved.copied_bytes - estimate + made.copied_bytes,
-                                kept=(*reserved.kept, note),
+                                self._usage,
+                                copied_bytes=self._usage.copied_bytes
+                                - estimate
+                                + made.copied_bytes,
+                                kept=(*self._usage.kept, note),
                             )
                         )
                     except IsolationError as error:

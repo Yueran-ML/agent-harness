@@ -2694,6 +2694,18 @@ function installHandlers() {
     await enqueueService(stopService);
     if (exiting) finishWindowClose();
   });
+  ipcMain.handle('columbina:keep-open', (event) => {
+    checkSender(event);
+    clearTimeout(closeTimer);
+    exiting = false;
+    quitting = false;
+    showWindow();
+  });
+  ipcMain.handle('columbina:close-after-runs', (event) => {
+    checkSender(event);
+    quitting = true;
+    requestWindowClose();
+  });
   ipcMain.handle('columbina:local-music', async (event) => {
     checkSender(event);
     const musicPath = path.join(realpathSync(app.getPath('userData')), 'music', 'somnias-a-luna.m4a');

@@ -79,6 +79,8 @@ contextBridge.exposeInMainWorld('columbina', {
     key: key?.key, code: key?.code, control: key?.control === true, shift: key?.shift === true, alt: key?.alt === true, meta: key?.meta === true,
   }),
   stop: () => ipcRenderer.invoke('columbina:stop'),
+  keepOpen: () => ipcRenderer.invoke('columbina:keep-open'),
+  closeAfterRuns: () => ipcRenderer.invoke('columbina:close-after-runs'),
   setTheme: (theme) => ipcRenderer.invoke('columbina:set-theme', theme),
   // The themes of the user's own. The shell checks everything that the page hands over of them.
   themes: {

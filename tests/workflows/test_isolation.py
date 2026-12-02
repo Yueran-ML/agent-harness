@@ -50,6 +50,91 @@ async def make(service: Isolation, top: Path, number: int = 1) -> WorktreeNote:
     return await service.made(top, f"0123abcd-{number:03d}", git(top, "rev-parse", "HEAD"))
 
 
+async def test_issued_numbers_survive_reverse_creation_and_restart(
+    project: Path, tmp_path: Path
+) -> None:
+    saved: list[IsolationUsage] = []
+    service = Isolation(lambda path: GIT).for_run(
+        RUN, Config(home=tmp_path, min_free_bytes=0), changed=saved.append
+    )
+    first, second = service.reserve(), service.reserve()
+    assert (first, second) == (1, 2)
+    assert saved[-1].calls == 2
+    later = await make(service, project, second)
+    earlier = await make(service, project, first)
+    assert service.usage.calls == 2
+    assert {note.name for note in service.usage.kept} == {earlier.name, later.name}
+    resumed = service.for_run(
+        RUN, Config(home=tmp_path, min_free_bytes=0), usage=saved[-1], changed=saved.append
+    )
+    assert resumed.reserve() == 3
+    third = await make(resumed, project, 3)
+    assert Path(third.path).is_dir()
+    assert resumed.usage.calls == 3
+
+
+def test_unstarted_isolated_call_reservation_is_durable_and_not_refunded(tmp_path: Path) -> None:
+    saved: list[IsolationUsage] = []
+    service = Isolation(lambda path: GIT).for_run(
+        RUN, Config(home=tmp_path, isolated_calls=2), changed=saved.append
+    )
+    assert service.reserve() == 1
+    resumed = service.for_run(
+        RUN, Config(home=tmp_path, isolated_calls=2), usage=saved[-1], changed=saved.append
+    )
+    assert resumed.reserve() == 2
+    with pytest.raises(IsolationError, match="reached 2 isolated calls"):
+        resumed.reserve()
+    assert saved[-1] == IsolationUsage(2)
+
+
+def test_failed_reservation_persistence_prevents_further_isolation(tmp_path: Path) -> None:
+    def failed(usage: IsolationUsage) -> None:
+        raise OSError("reservation disk full")
+
+    service = Isolation(lambda path: GIT).for_run(RUN, Config(home=tmp_path), changed=failed)
+    with pytest.raises(IsolationError, match="reservation disk full"):
+        service.reserve()
+    with pytest.raises(IsolationError, match="no further checkout"):
+        service.reserve()
+    assert service.usage.calls == 1
+
+
+@pytest.mark.parametrize("phase", ["estimate", "create"])
+async def test_reserving_while_filesystem_work_waits_keeps_the_latest_durable_number(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    service = manager(tmp_path)
+    entered, release = threading.Event(), threading.Event()
+    copy_size, create = worktrees.copy_size, worktrees.made
+
+    def hold() -> None:
+        entered.set()
+        assert release.wait(10)
+
+    def estimate(program: str, top: Path) -> int:
+        hold()
+        return copy_size(program, top)
+
+    def made(program: str, top: Path, name: str, **kwargs: object) -> worktrees.Worktree:
+        hold()
+        return create(program, top, name, **kwargs)  # pyright: ignore[reportArgumentType]
+
+    if phase == "estimate":
+        monkeypatch.setattr(worktrees, "copy_size", estimate)
+    else:
+        monkeypatch.setattr(worktrees, "made", made)
+    assert service.reserve() == 1
+    task = asyncio.create_task(make(service, project))
+    try:
+        assert await asyncio.to_thread(entered.wait, 10)
+        assert service.reserve() == 2
+    finally:
+        release.set()
+    note = await task
+    assert service.usage == IsolationUsage(2, 0, (note,))
+
+
 async def test_clean_checkout_is_removed_and_allowance_survives_resume(
     project: Path, tmp_path: Path
 ) -> None:

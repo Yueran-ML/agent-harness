@@ -179,10 +179,19 @@ fn outcome(series: &Series) -> JobOutcome {
 /// not installed or that fails (`model`); the job was cancelled (`cancelled`) or gave way
 /// (`yielded`); the media could not be read, or the derived cache written (`failed`).
 pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutcome, JobFailure> {
+    let project = context.parts.state.blocking_lock().snapshot();
+    of_project(context, params, &project)
+}
+
+/// Make stems against the snapshot used by an enclosing mix, without queuing another job.
+pub(super) fn of_project(
+    context: &mut VideoJobContext<'_>,
+    params: &Value,
+    project: &Project,
+) -> Result<JobOutcome, JobFailure> {
     let asked = read_fields(params).map_err(|message| JobFailure::new("job_fields", message))?;
     let parts = Arc::clone(&context.parts);
-    let project = parts.state.blocking_lock().snapshot();
-    let media = media_of(&project, &asked.media)
+    let media = media_of(project, &asked.media)
         .map_err(|message| JobFailure::new("job_fields", message))?;
     let id = plan::stems_id(media, &asked.process, asked.rate, asked.channels);
     let series =

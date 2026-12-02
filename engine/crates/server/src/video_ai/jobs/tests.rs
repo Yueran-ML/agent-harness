@@ -230,6 +230,148 @@ fn nothing() -> JobOutcome {
     }
 }
 
+/// A real audio-assistant queue on a two-second WAV. Only Silero's probabilities are fake;
+/// the Leveler envelope, bus measurement and transaction all use the production paths.
+fn assistant_bench(speech_ready: bool, existing_leveler: bool) -> Option<Bench> {
+    use crate::test_media::{self, Sample};
+    use crate::video_ai::speech::transcribe::vad_id;
+    use crate::video_ai::store::{Encoding, Series};
+
+    let media = test_media::media(Sample::Wav)?;
+    let bench = bench(runner(run_kind), cpu(), no_trim(), no_wants());
+    let mut project = Project::sample();
+    project.media[0].path = media.path.to_string_lossy().into_owned();
+    project.media[0].facts = columbina_media::probe(&media.path).unwrap();
+    let timeline = &mut project.timelines[0];
+    timeline
+        .tracks
+        .retain(|track| track.kind == columbina_model::TrackKind::Audio);
+    let track = &mut timeline.tracks[0];
+    track.category = Some(columbina_model::audio::sound_ai::TrackCategory::Dialogue);
+    track.clips[0].start = 0;
+    track.clips[0].length = 50;
+    *track.clips[0].source_in_mut().unwrap() = columbina_model::Time {
+        ticks: 0,
+        scale: 25,
+    };
+    if existing_leveler {
+        track.audio.strip.sound_ai = Some(
+            serde_json::from_value(json!({
+                "dialogue_leveler": {"on": true, "output_gain_db": 6.0},
+            }))
+            .unwrap(),
+        );
+    }
+    if speech_ready {
+        let vad = Series::open(
+            &bench.parts.stores,
+            &vad_id(&project.media[0]),
+            4096,
+            Encoding::Packed,
+        )
+        .unwrap();
+        // 63 blocks of 32 ms cover the whole two-second WAV; every block is speech.
+        for block in 0..63 {
+            vad.put(block, &[255]).unwrap();
+        }
+        vad.flush().unwrap();
+    }
+    *bench.parts.state.blocking_lock() = crate::session::State::with_project_for_tests(project);
+    Some(bench)
+}
+
+#[test]
+fn an_audio_assistant_request_measures_its_completed_processing_in_a_cold_or_warm_cache() {
+    use crate::video_ai::sound::plan::{leveler_id, leveler_job, ENCODING, LEVELER_CHUNK, RATE};
+    use crate::video_ai::store::Series;
+    use columbina_model::audio::sound_ai::DialogueLeveler;
+
+    for existing in [false, true] {
+        let mut answers = Vec::new();
+        for warm in [false, true] {
+            let Some(bench) = assistant_bench(true, existing) else {
+                return;
+            };
+            let leveler = DialogueLeveler {
+                output_gain_db: if existing { 6.0 } else { 0.0 },
+                ..DialogueLeveler::default()
+            };
+            if warm {
+                bench.ask(leveler_job("m1", &leveler));
+                assert_eq!(bench.told.finished(1)[0]["outcome"], "done");
+            }
+            let job = bench
+                .ask(json!({"kind": "audio_assistant", "timeline": "t1", "standard": "streaming"}));
+            let notes = bench.told.finished(if warm { 2 } else { 1 });
+            let ended = notes.iter().find(|note| note["job"] == job).unwrap();
+            assert_eq!(ended["outcome"], "done", "{ended}");
+            let project = bench.parts.state.blocking_lock().snapshot();
+            let series = Series::open(
+                &bench.parts.stores,
+                &leveler_id(&project.media[0], &leveler, RATE),
+                LEVELER_CHUNK,
+                ENCODING,
+            )
+            .unwrap();
+            assert!(
+                series.has(0),
+                "the new mix was measured only after its envelope existed"
+            );
+            assert_eq!(
+                bench.revision(),
+                1,
+                "all assistant changes form one transaction"
+            );
+            let hooks = Hooks::default();
+            hooks.attach(&bench.parts);
+            crate::video_ai::sound::ensure_for_export(
+                &hooks,
+                &project,
+                "t1",
+                None,
+                Kind::Desktop,
+                &Cancel::new(),
+            )
+            .unwrap();
+            let loudness = crate::session::bus_loudness(
+                &project,
+                0,
+                &project.timelines[0].buses[0].id,
+                None,
+                &hooks,
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+            // Guessed until measured: mastering a steady tone should finish within 0.5 LU.
+            assert!(
+                (loudness + 14.0).abs() < 0.5,
+                "{loudness} LUFS, warm={warm}, existing={existing}"
+            );
+            answers.push(ended["result"]["bus"].clone());
+            bench.jobs.stop();
+        }
+        assert_eq!(
+            answers[0], answers[1],
+            "cache warmth cannot alter the mastering decision"
+        );
+    }
+}
+
+#[test]
+fn an_audio_assistant_request_with_missing_processing_changes_no_project_settings() {
+    let Some(bench) = assistant_bench(false, false) else {
+        return;
+    };
+    let before = bench.parts.state.blocking_lock().snapshot();
+    bench.ask(json!({"kind": "audio_assistant", "timeline": "t1", "standard": "streaming"}));
+    let ended = bench.told.finished(1);
+    assert_eq!(ended[0]["outcome"], "failed", "{ended:?}");
+    assert_eq!(ended[0]["reason"], "model");
+    assert_eq!(bench.revision(), 0);
+    assert_eq!(*bench.parts.state.blocking_lock().snapshot(), *before);
+    bench.jobs.stop();
+}
+
 /// The renaming of track `V1` of the sample project to `name`.
 fn renamed(name: &str) -> Value {
     json!({"op": "set_track", "timeline": "t1", "id": "V1", "name": name})

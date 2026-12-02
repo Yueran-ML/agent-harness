@@ -34,8 +34,9 @@
 //!   ceiling holds, measured once more with it to make up for what the Limiter takes away. A bus
 //!   that is silent is left as it is.
 //!
-//! The Dialogue Leveler and Voice Isolation are heard once the engine has made their envelopes and
-//! stems (it asks for them by itself, §7.6): the loudness is measured with what is made by then.
+//! Before measuring, the assistant makes every envelope and stem needed by the proposed mix,
+//! against that same snapshot. It runs these dependencies inline: waiting on another processor
+//! job while holding the processor lane would deadlock. Failure leaves the project unchanged.
 
 #![allow(
     clippy::cast_precision_loss,
@@ -633,7 +634,7 @@ impl Mastering<'_> {
             input_db: 0.0,
         };
         (context.progress)(progress(READING, 0.0));
-        let measured = self.loudness(flat, &context.cancel)?;
+        let measured = self.loudness(flat, context)?;
         let Some(mut set) = gains(measured, target) else {
             return Ok(Mastered {
                 changes: Vec::new(),
@@ -642,7 +643,7 @@ impl Mastering<'_> {
         };
         if set.input_db > 0.0 {
             (context.progress)(progress(READING, 0.5));
-            let boosted = self.loudness(set, &context.cancel)?;
+            let boosted = self.loudness(set, context)?;
             set = refined(set, boosted, target);
         }
         Ok(Mastered {
@@ -663,10 +664,12 @@ impl Mastering<'_> {
     ///
     /// # Errors
     /// The changes are refused or the sound cannot be measured (`failed`); the job was cancelled.
-    fn loudness(&self, gains: Gains, cancel: &Cancel) -> Result<f64, JobFailure> {
+    fn loudness(&self, gains: Gains, context: &mut VideoJobContext<'_>) -> Result<f64, JobFailure> {
         let mut changes = self.tracks.to_vec();
         changes.extend(bus_changes(self.timeline, self.bus, gains));
         let tried = Arc::new(simulated(self.project, &changes).map_err(failed)?);
+        ready_mix(context, &tried, self.at)?;
+        let cancel = &context.cancel;
         let stop = AtomicBool::new(false);
         let done = AtomicBool::new(false);
         let measured = std::thread::scope(|scope| {
@@ -687,6 +690,40 @@ impl Mastering<'_> {
         }
         measured.map_err(failed)
     }
+}
+
+/// Resolve precisely the dependencies that export and playback consume, before reading the
+/// proposed bus. Cache warmth changes only the work done, never the sound used for mastering.
+fn ready_mix(
+    context: &mut VideoJobContext<'_>,
+    project: &Project,
+    at: usize,
+) -> Result<(), JobFailure> {
+    use super::super::{dialogue, plan, stems};
+
+    let mut jobs = Vec::new();
+    plan::needed(
+        project,
+        &project.timelines[at],
+        (i64::MIN, i64::MAX),
+        true,
+        &mut jobs,
+    );
+    for job in jobs {
+        if context.cancelled() {
+            return Err(cancelled());
+        }
+        match job.get("kind").and_then(Value::as_str) {
+            Some("stems") => {
+                stems::of_project(context, &job, project)?;
+            }
+            Some("leveler") => {
+                dialogue::leveler_of(context, &job, project)?;
+            }
+            _ => return Err(failed("the sound plan named an unknown dependency")),
+        }
+    }
+    Ok(())
 }
 
 /// Set `stop` once `cancel` is set, looking every [`WATCH`], until `done`.

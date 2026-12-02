@@ -221,10 +221,19 @@ pub fn run_leveler(
     context: &mut VideoJobContext<'_>,
     params: &Value,
 ) -> Result<JobOutcome, JobFailure> {
+    let project = context.parts.state.blocking_lock().snapshot();
+    leveler_of(context, params, &project)
+}
+
+/// Make the envelope against the same snapshot that an enclosing mix will measure.
+pub(super) fn leveler_of(
+    context: &mut VideoJobContext<'_>,
+    params: &Value,
+    project: &Project,
+) -> Result<JobOutcome, JobFailure> {
     let asked = read_fields(params).map_err(|message| JobFailure::new("job_fields", message))?;
     let parts = Arc::clone(&context.parts);
-    let project = parts.state.blocking_lock().snapshot();
-    let media = media_of(&project, &asked.media)
+    let media = media_of(project, &asked.media)
         .map_err(|message| JobFailure::new("job_fields", message))?;
     let id = plan::leveler_id(media, &asked.settings, asked.rate);
     let series = Series::open(&parts.stores, &id, LEVELER_CHUNK, ENCODING)

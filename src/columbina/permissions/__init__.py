@@ -508,6 +508,7 @@ class Permissions:
         "_tools",
         "consents",
         "lease_adapters",
+        "lease_read_grants",
         "sandboxed",
         "splitters",
     )
@@ -526,6 +527,9 @@ class Permissions:
         self.sandboxed: Registry[bool] = Registry("tool that the sandbox runs")
         self.consents: Registry[Consent] = Registry("consent for a tool that asks first")
         self.lease_adapters: Registry[LeaseAdapter] = Registry("file restriction lease adapter")
+        self.lease_read_grants: Registry[Callable[[Access], bool]] = Registry(
+            "explicit read authority beyond a captured sandbox directory"
+        )
         self._ctx = ctx
         self._cwd: weakref.WeakKeyDictionary[Session, Path] = weakref.WeakKeyDictionary()
         self._rules = rules
@@ -845,6 +849,16 @@ class Permissions:
                 )
             # External read roots retain the parent's policy, even when a newer
             # child sandbox would itself grant every path on this machine.
+            # Runtime-owned artifacts have a separately registered authority;
+            # ordinary Fs grants cannot widen a captured ceiling by themselves.
+            try:
+                if any(grant(access) for grant in self.lease_read_grants.values()):
+                    return None
+            except Exception as error:
+                return Refuse(
+                    f"The captured-policy read authority could not be checked: {error}",
+                    "CHECK_FAILED",
+                )
             reason = self.judge_lease(lease, access)
             if reason is not None:
                 return Refuse(reason, "DENIED")

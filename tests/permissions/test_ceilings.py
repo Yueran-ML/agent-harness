@@ -393,3 +393,88 @@ async def test_broken_lease_adapter_does_not_omit_its_restriction(
     with pytest.raises(ToolFailure, match="could not be checked") as caught:
         await captured(at)
     assert caught.value.code == "POLICY_UNAVAILABLE"
+
+
+@pytest.mark.parametrize("rule", [None, "deny", "ask"])
+async def test_explicit_artifact_authority_crosses_only_the_captured_sandbox_directory(
+    ctx: Context, tmp_path: Path, rule: str | None
+) -> None:
+    at = await bench(ctx, tmp_path)
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    target = artifacts / "result.txt"
+    target.write_text("owned result", encoding="utf-8")
+    lease = await captured(at)
+    if rule is not None:
+        lease = replace(
+            lease,
+            rules=RuleSet(
+                deny=(Rule("read", target.as_posix()),) if rule == "deny" else (),
+                ask=(Rule("read", target.as_posix()),) if rule == "ask" else (),
+            ),
+        )
+    under = await child(at, lease)
+
+    def owned(access: Access) -> bool:
+        return (
+            access.session is under.session
+            and access.kind == "read"
+            and locate(access.cwd, access.where.written).path.is_relative_to(artifacts)
+        )
+
+    scope = ctx.scope("artifact authority")
+    under.fs.grants.add(scope, "owned", owned)
+    # An ordinary Fs grant on its own cannot widen the captured sandbox.
+    assert await under.code("read", path=str(target)) == "DENIED"
+    under.permissions.lease_read_grants.add(scope, "owned", owned)
+    assert await at.code("read", path=str(target)) == "OUTSIDE_WORKING_DIRECTORY"
+    expected = {None: None, "deny": "DENIED", "ask": "APPROVAL_UNAVAILABLE"}
+    assert await under.code("read", path=str(target)) == expected[rule]
+    access = Access(
+        under.session, under.work, locate(under.work, str(target)), "read", "grep", False
+    )
+    assert (under.fs.judge(access) is None) is (rule is None)
+    assert await under.code("write", path=str(target), content="overwrite") == (
+        "OUTSIDE_WORKING_DIRECTORY"
+    )
+    assert target.read_text(encoding="utf-8") == "owned result"
+    await scope.fiber.dispose()
+    assert await under.code("read", path=str(target)) == "DENIED"
+
+
+async def test_an_artifact_read_adapter_cannot_authorize_a_link_that_leaves_its_root(
+    ctx: Context, tmp_path: Path
+) -> None:
+    at = await bench(ctx, tmp_path)
+    under = await child(at, await captured(at))
+    artifacts, outside = tmp_path / "artifacts", tmp_path / "private"
+    artifacts.mkdir()
+    outside.mkdir()
+    (outside / "secret.txt").write_text("secret", encoding="utf-8")
+    link_directory(artifacts / "linked", outside)
+
+    def owned(access: Access) -> bool:
+        return locate(access.cwd, access.where.written).path.is_relative_to(artifacts)
+
+    under.fs.grants.add(ctx, "owned", owned)
+    under.permissions.lease_read_grants.add(ctx, "owned", owned)
+    assert await under.code("read", path=str(artifacts / "linked" / "secret.txt")) == "DENIED"
+
+
+async def test_a_failed_artifact_adapter_refuses_the_read_instead_of_trying_a_later_grant(
+    ctx: Context, tmp_path: Path
+) -> None:
+    at = await bench(ctx, tmp_path)
+    under = await child(at, await captured(at))
+    target = tmp_path / "outside.txt"
+    target.write_text("outside", encoding="utf-8")
+
+    def broken(access: Access) -> bool:
+        raise RuntimeError("ownership unavailable")
+
+    under.permissions.lease_read_grants.add(ctx, "broken", broken)
+    under.permissions.lease_read_grants.add(ctx, "later", lambda access: True)
+    outcome = await under.call("read", path=str(target))
+    assert outcome.error is not None
+    assert outcome.error.code == "CHECK_FAILED"
+    assert "ownership unavailable" in outcome.error.message

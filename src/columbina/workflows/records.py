@@ -562,6 +562,27 @@ class RunStore:
                 f"cannot append the log of {files.directory.name}: {error}"
             ) from error
 
+    def replace_log_tail(self, files: RunFiles, line: str, *, after: int | None = None) -> int:
+        """Maintain one overflow summary while the caller holds the run's exclusive lock.
+
+        Return its byte offset on first use. Subsequent calls replace only that tail;
+        no retained line of the bounded log is read or rewritten.
+        """
+        try:
+            with files.log.open("r+b") as output:
+                end = output.seek(0, os.SEEK_END)
+                position = end if after is None else after
+                if not 0 <= position <= end:
+                    raise ValueError("the log tail is outside the file")
+                output.seek(position)
+                output.write(f"{datetime.now(UTC):%H:%M:%S} {line}\n".encode())
+                output.truncate()
+                output.flush()
+                os.fsync(output.fileno())
+            return position
+        except (OSError, ValueError) as error:
+            raise RunStoreError(f"cannot replace the log tail: {error}") from error
+
     def result(self, files: RunFiles, value: JsonValue) -> None:
         """Write the returned value once; a second writer cannot replace it."""
         try:

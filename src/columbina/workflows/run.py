@@ -1,0 +1,1302 @@
+"""One workflow's script, agents, durable allowance and exclusive lifetime."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+from asyncio import sleep
+from collections import deque
+from collections.abc import Awaitable, Callable, Mapping
+from contextlib import suppress
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Literal, cast
+
+from pydantic import JsonValue
+
+from columbina.approval import ApprovalAskedEvent, ApprovalDecidedEvent
+from columbina.kernel import Context
+from columbina.llm import Usage
+from columbina.llm.services import preset
+from columbina.prices import Money, SpentElsewhereEvent
+from columbina.session import (
+    AsideEvent,
+    AssistantAttemptEvent,
+    AssistantMessageEvent,
+    Committed,
+    RequestHeaderEvent,
+    Session,
+    StepStartEvent,
+    ToolCallEvent,
+    ToolResultEvent,
+)
+from columbina.session.lock import FileLock
+
+from .events import RunAnswer, WorkflowUsageEvent
+from .isolation import IsolationUsage
+from .journal import BegunLine, EndedLine, FinishedLine, JournalFile, Replay, StartedLine
+from .keys import CallContent, Keys
+from .ledger import Ledger, priced
+from .pool import AgentPool
+from .primitives import AgentCall, ScriptHost, globals_for
+from .records import (
+    AgentRecord,
+    CountsRecord,
+    FallbackRecord,
+    HeldRecord,
+    IsolationRecord,
+    KeptRecord,
+    PhaseRecord,
+    RunRecord,
+    UsageRecord,
+    WorktreeLine,
+)
+from .scheduler import Scheduler
+from .script import NOWHERE, Script, ScriptError, ScriptLimit, Where
+from .script.interpret import Counters, Interpreter
+from .script.values import to_data
+from .spending import SpendHeld, SpendPermit, SpendScope, SpendSnapshot
+from .types import (
+    LIVE,
+    AgentOrder,
+    AgentRef,
+    AgentResult,
+    AgentState,
+    Held,
+    ParentInfo,
+    RunDeps,
+    RunEnd,
+    RunError,
+    RunLimits,
+    RunSource,
+    RunStatus,
+    StopCause,
+    WorktreeNote,
+)
+from .views import AgentRow, RunSummary, summary_of
+
+_LOG_LINES = 10_000
+_LOG_WIDTH = 2_000
+_ACTIVE: frozenset[AgentState] = frozenset({"queued", "starting", "running", "waiting", "held"})
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _tokens(usage: Usage) -> int:
+    return sum(
+        (usage.input_tokens, usage.output_tokens, usage.cache_read_tokens, usage.cache_write_tokens)
+    )
+
+
+def _doing(call: ToolCallEvent) -> str:
+    try:
+        raw: object = json.loads(call.arguments)
+    except ValueError:
+        raw = None
+    detail = ""
+    if isinstance(raw, dict):
+        values = cast(dict[str, object], raw)
+        for field in ("command", "path", "pattern", "query", "url", "description"):
+            if field in values:
+                detail = str(values[field])
+                break
+    return _cut(f"{call.name}: {detail}" if detail else call.name, 80)
+
+
+@dataclass(frozen=True, slots=True)
+class _Charge:
+    session: str
+    seq: int
+    usage: Usage
+    money: tuple[Money, ...]
+    unpriced: tuple[str, ...]
+    unknown: bool
+
+
+class Run:
+    """Own one ledger and keep the run lock until even late agent cleanup is durable."""
+
+    def __init__(
+        self,
+        deps: RunDeps,
+        record: RunRecord,
+        script: Script,
+        source: RunSource,
+        args: JsonValue,
+        parent: ParentInfo,
+        scope: Context,
+        journal: JournalFile,
+        lock: FileLock,
+        replay: Replay | None,
+        caps: Mapping[str, float],
+        budget_total: int | None,
+        spent0: int,
+        limits: RunLimits,
+        approvals: Literal["ask", "never"],
+    ) -> None:
+        self._deps, self._script, self._args = deps, script, args
+        self.source, self.parent, self.scope, self.limits = source, parent, scope, limits
+        self.budget_total, self.spent0, self.approvals = budget_total, spent0, approvals
+        self._record = record.model_copy(
+            update={"caps": dict(caps), "budget_total": budget_total, "spent0": spent0}
+        )
+        self._files = deps.store.files(parent.cwd, record.id)
+        self._journal, self._lock = journal, lock
+        self.scheduler = Scheduler(journal, replay, clock=deps.clock)
+        self.counters = Counters()
+        self._host = ScriptHost(self)
+        self._ledger = Ledger(deps.prices)
+        self._keys = Keys()
+        self._issue = asyncio.Lock()
+        self._rows: dict[str, AgentRecord] = {}
+        self._orders: dict[str, AgentOrder] = {}
+        self._outcomes: dict[str, AgentResult] = {}
+        self._identity: dict[str, tuple[str, Path, WorktreeNote | None]] = {}
+        self._owners: dict[str, str] = {}
+        self._cursors: dict[str, int] = {}
+        self._seen: set[tuple[str, int]] = set()
+        self._reported: set[str] = set()
+        self._waiting: dict[str, set[str]] = {}
+        self._charges: deque[_Charge] = deque()
+        self._charging: asyncio.Task[None] | None = None
+        self._charge_failure: BaseException | None = None
+        self._spend = SpendScope(parent.session_id, parent.task_seq, record.chain_id)
+        empty = SpendSnapshot({}, Usage(), (), False)
+        self._chain, self._task_spend = empty, empty
+        self._fallback = (0, 0)
+        self._grants: set[tuple[str, str | None]] = set()
+        self._questions: dict[tuple[str, str | None], asyncio.Lock] = {}
+        self._logs: list[str] = []
+        self._dropped = 0
+        self._log_offset: int | None = None
+        self._phase: str | None = None
+        self._task: asyncio.Task[None] | None = None
+        self._execution_began = False
+        self._timer: asyncio.Task[None] | None = None
+        self._auto: asyncio.Task[None] | None = None
+        self._cleaner: asyncio.Task[None] | None = None
+        self._end: asyncio.Future[RunEnd] = asyncio.get_running_loop().create_future()
+        self._clean: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._control, self._time_changed, self._pool_changed_event = (
+            asyncio.Event(),
+            asyncio.Event(),
+            asyncio.Event(),
+        )
+        self._elapsed_ms = 0
+        self._clock_at = deps.clock()
+        self._held_when_stopped = False
+        self._failure: BaseException | None = None
+        self._pool = AgentPool(
+            self,
+            deps.runner,
+            deps.places,
+            self._arrived,
+            changed=self._pool_changed,
+            fatal=self._fatal,
+            late=self._late,
+        )
+
+    @property
+    def id(self) -> str:
+        """The persistent identity of this run."""
+        return self._record.id
+
+    @property
+    def run_id(self) -> str:
+        """The same identity used by agent runners."""
+        return self.id
+
+    @property
+    def name(self) -> str:
+        """The script's visible name."""
+        return self._record.name
+
+    @property
+    def parent_session_id(self) -> str:
+        """The conversation which owns this run."""
+        return self.parent.session_id
+
+    @property
+    def status(self) -> RunStatus:
+        """The current lifecycle state."""
+        return self._record.status
+
+    @property
+    def directory(self) -> Path:
+        """The directory containing the artifacts of this run."""
+        return self._files.directory
+
+    @property
+    def delivered_output(self) -> int:
+        """Output already delivered to script code, including cached calls."""
+        return self.scheduler.delivered_output
+
+    @property
+    def record(self) -> RunRecord:
+        """Take a fresh snapshot without writing it or mutating recorded usage."""
+        counts = CountsRecord()
+        grouped: dict[str, int] = {}
+        for row in self._rows.values():
+            state = "running" if row.state == "starting" else row.state
+            grouped[state] = grouped.get(state, 0) + 1
+        counts = counts.model_copy(update=grouped)
+        return self._record.model_copy(
+            update={
+                "agents": tuple(self._rows.values()),
+                "counts": counts,
+                "usage": UsageRecord.of(self._ledger.usage),
+                "money": dict(self._ledger.money),
+                "unpriced": self._ledger.unpriced,
+                "chain_spent": dict(self._chain.money),
+                "task_spent": dict(self._task_spend.money),
+                "fallback": FallbackRecord(
+                    limit=self._record.fallback_tokens,
+                    chain_used=self._fallback[0],
+                    task_used=self._fallback[1],
+                    unknown=self._chain.unknown or self._task_spend.unknown,
+                ),
+                "delivered_output": self.delivered_output,
+                "log_tail": tuple(self._logs[-200:]),
+                "spend_cursors": dict(self._cursors),
+                "script": str(self._files.script),
+            }
+        )
+
+    def summary(self) -> RunSummary:
+        """A protocol snapshot of this process's run."""
+        return summary_of(self.record, here=True)
+
+    def rows(self) -> tuple[AgentRow, ...]:
+        """Read agent rows in issue order."""
+        return tuple(
+            AgentRow(
+                row.key,
+                row.index,
+                row.label,
+                row.phase,
+                row.state,
+                row.model,
+                row.session_id,
+                row.cwd,
+                row.worktree,
+                row.steps,
+                row.calls,
+                row.tool,
+                row.doing,
+                row.queued_at,
+                row.started_at,
+                row.ended_at,
+                row.usage.runtime(),
+                tuple(Money(currency=k, amount=v) for k, v in row.spent.items()),
+                row.result,
+                row.why,
+            )
+            for row in self._rows.values()
+        )
+
+    def log_lines(self, last: int | None = None) -> tuple[str, ...]:
+        """Read all bounded log lines, or its requested tail."""
+        if last is not None and last < 0:
+            raise ValueError("a log tail cannot have a negative length")
+        if last == 0:
+            return ()
+        return tuple(self._logs if last is None else self._logs[-last:])
+
+    def _changed(self) -> None:
+        self._control.set()
+        self._time_changed.set()
+        self._deps.changed(self)
+
+    def _persist(self) -> None:
+        self._record = self.record
+        self._deps.store.write(self._files, self._record)
+
+    def _state(
+        self, status: RunStatus, *, detail: str | None = None, held: HeldRecord | None = None
+    ) -> None:
+        now = self._deps.clock()
+        if self.status == "running":
+            self._elapsed_ms += max(0, now - self._clock_at)
+        self._clock_at = now
+        self._record = self._record.model_copy(
+            update={"status": status, "detail": detail, "held": held}
+        )
+        self._persist()
+        self._changed()
+
+    def _row(self, key: str, **changes: object) -> None:
+        self._rows[key] = self._rows[key].model_copy(update=changes)
+
+    def log(self, text: str) -> None:
+        """Keep at most 10000 clipped lines and one updated overflow summary."""
+        line = _cut(text, _LOG_WIDTH)
+        if len(self._logs) < _LOG_LINES:
+            self._deps.store.log(self._files, line)
+            self._logs.append(line)
+        else:
+            self._dropped += 1
+            line = f"the log is full: {self._dropped} more lines were dropped"
+            self._log_offset = self._deps.store.replace_log_tail(
+                self._files, line, after=self._log_offset
+            )
+            if len(self._logs) == _LOG_LINES:
+                self._logs.append(line)
+            else:
+                self._logs[-1] = line
+        self._changed()
+
+    def _phase_used(self, title: str | None) -> None:
+        if title is not None and not any(p.title == title for p in self._record.phases):
+            self._record = self._record.model_copy(
+                update={"phases": (*self._record.phases, PhaseRecord(title=title))}
+            )
+
+    def phase(self, title: str) -> None:
+        """Remember the main task's phase without replacing a hold or failure reason."""
+        self._phase_used(title)
+        self._phase = title
+        if self.status == "running":
+            self._record = self._record.model_copy(update={"detail": title})
+        self._changed()
+
+    async def resolve(self, name: str | None, path: str | None) -> tuple[Script, RunSource]:
+        """Resolve a nested workflow through the parent policy service."""
+        return await self._deps.resolve(name, path, self)
+
+    async def _authority(self, request: AgentCall, where: Where) -> None:
+        if request.isolation is not None and (self.parent.top is None or self.parent.base is None):
+            raise ScriptError(
+                "WorkflowError",
+                f"{self.parent.cwd} is no repository of git, "
+                "so an agent cannot have a worktree of its own",
+                where,
+            )
+        if request.agent_type is not None:
+            kinds = await self._deps.kinds(self.parent.cwd)
+            if request.agent_type not in kinds:
+                raise ScriptError(
+                    "WorkflowError",
+                    f"there is no usable agent type {request.agent_type!r}; "
+                    f"kinds: {', '.join(sorted(kinds)) or 'none'}",
+                    where,
+                )
+        for path in request.read:
+            reason = await self._deps.readable(self, path)
+            if reason is not None:
+                raise ScriptError(
+                    "WorkflowError", f"the parent cannot read {path!r}: {reason}", where
+                )
+
+    async def call(self, request: AgentCall, where: Where) -> AgentResult:
+        """Admit a call once, then let the scheduler determine its delivery time."""
+        async with self._issue:
+            await self._wait_running()
+            await self._authority(request, where)
+            count = len(self._orders)
+            if count >= self.limits.agents:
+                reason = (
+                    f"the run has issued {self.limits.agents} agents, the most there may be: "
+                    "log what was left out"
+                )
+                self.log(reason)
+                raise ScriptError("WorkflowError", reason, where)
+            content = CallContent(
+                request.prompt,
+                cast(JsonValue, request.schema),
+                request.model,
+                request.effort,
+                request.agent_type,
+                request.isolation,
+                request.read,
+                request.cwd,
+            )
+            key = self._keys.preview(content)
+            decision = self.scheduler.preview(key)
+            if decision.cached is None:
+                output = self._deps.task_output(self)
+                if self.budget_total is not None and output >= self.budget_total:
+                    raise ScriptError(
+                        "BudgetExceeded",
+                        f"the budget of {self.budget_total} output tokens is spent: "
+                        f"{output} so far. Return what you have, and log what is left out.",
+                        where,
+                    )
+                permit = await self._permit(None)
+                await permit.release()
+            await self._wait_running()
+            if (
+                decision.cached is None
+                and self.budget_total is not None
+                and self._deps.task_output(self) >= self.budget_total
+            ):
+                raise ScriptError("BudgetExceeded", "the task's output budget is spent", where)
+            assert self._keys.key(content) == key
+            order = AgentOrder(
+                self.id,
+                key,
+                count,
+                request.prompt,
+                request.label,
+                request.phase,
+                request.schema,
+                request.model,
+                request.effort,
+                request.agent_type,
+                request.isolation,
+                request.read,
+                request.cwd,
+                request.may_choose_model,
+                decision.resumption,
+            )
+            self._orders[key] = order
+            self._phase_used(request.phase)
+            self._rows[key] = AgentRecord(
+                key=key,
+                index=count,
+                label=request.label,
+                phase=request.phase,
+                state="cached" if decision.cached is not None else "queued",
+                queued_at=self._deps.clock(),
+            )
+            self.scheduler.issue(
+                key, index=count, label=request.label, phase=request.phase, decision=decision
+            )
+            await self._journal.sync()
+            if decision.cached is None:
+                self._pool.submit(order)
+            else:
+                ended = decision.cached.ended
+                assert ended is not None
+                self._row(
+                    key,
+                    model=decision.cached.started.model
+                    if decision.cached.started is not None
+                    else request.model,
+                    session_id=ended.session_id,
+                    cwd=ended.cwd,
+                    worktree=None if ended.worktree is None else ended.worktree.path,
+                    steps=ended.steps,
+                    ended_at=self._deps.clock(),
+                    usage=ended.usage,
+                    spent=dict(ended.money),
+                    result=self._display(ended.value),
+                    why=ended.reason,
+                )
+            self._changed()
+        result = await self.scheduler.result(key)
+        self._changed()
+        return result
+
+    @staticmethod
+    def _display(value: JsonValue) -> str | None:
+        if value is None:
+            return None
+        return _cut(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False), 200)
+
+    def started(
+        self, key: str, session_id: str, cwd: Path, worktree: WorktreeNote | None, model: str
+    ) -> None:
+        """Publish identity before the agent can request a model or change its checkout."""
+        self._identity[key] = session_id, cwd, worktree
+        self._owners[session_id] = key
+        self._ledger.watch(session_id, key, after=self._cursors.get(session_id, -1))
+        self.scheduler.started(
+            StartedLine(
+                key=key,
+                session_id=session_id,
+                cwd=str(cwd),
+                worktree=None if worktree is None else WorktreeLine.of(worktree),
+                model=model,
+                at=self._deps.clock(),
+            )
+        )
+        self._row(
+            key,
+            session_id=session_id,
+            cwd=str(cwd),
+            worktree=None if worktree is None else worktree.path,
+            model=model,
+            state="running",
+            started_at=self._deps.clock(),
+        )
+        self._persist()
+        self._changed()
+
+    async def install_origins(self, child: Session) -> Callable[[], None]:
+        """Capture resumed usage's starting cursor before new child work is possible."""
+        self._cursors[child.id] = len(child.events) - 1
+        return await self._deps.origins(child, self.parent)
+
+    def isolation_changed(self, usage: IsolationUsage) -> None:
+        """Persist checkout reservations synchronously before isolation proceeds."""
+        self._record = self._record.model_copy(
+            update={
+                "isolation": IsolationRecord(
+                    calls=usage.calls,
+                    copied_bytes=usage.copied_bytes,
+                    kept=tuple(WorktreeLine.of(note) for note in usage.kept),
+                )
+            }
+        )
+        self._persist()
+        self._changed()
+
+    def owns(self, session_id: str) -> AgentRef | None:
+        """Identify sessions belonging to this run, including a late cleanup."""
+        key = self._owners.get(session_id)
+        if key is None:
+            return None
+        order = self._orders[key]
+        return AgentRef(self, key, order.label, order.phase)
+
+    def spent_of(self, key: str) -> tuple[Usage, tuple[Money, ...], tuple[str, ...]]:
+        """Read only new live usage, never a cached result's historical cost."""
+        return self._ledger.of(key)
+
+    def _known_identity(self, key: str, result: AgentResult) -> AgentResult:
+        known = self._identity.get(key)
+        if known is None:
+            return result
+        session, cwd, note = known
+        return replace(
+            result,
+            session_id=result.session_id or session,
+            cwd=result.cwd or str(cwd),
+            worktree=result.worktree if result.worktree is not None else note,
+        )
+
+    def _keep(self, key: str, result: AgentResult) -> None:
+        note = result.worktree
+        remaining = tuple(entry for entry in self._record.kept if entry.key != key)
+        if note is not None and note.kept:
+            remaining += (
+                KeptRecord(
+                    name=note.name,
+                    branch=note.branch,
+                    path=note.path,
+                    label=self._orders[key].label,
+                    key=key,
+                ),
+            )
+        self._record = self._record.model_copy(update={"kept": remaining})
+
+    def _arrived(self, key: str, result: AgentResult) -> None:
+        result = self._known_identity(key, result)
+        self._outcomes[key] = result
+        self.scheduler.arrived(key, result)
+        self._row(
+            key,
+            state=result.outcome,
+            session_id=result.session_id,
+            cwd=result.cwd,
+            worktree=None if result.worktree is None else result.worktree.path,
+            ended_at=self._deps.clock(),
+            steps=result.steps,
+            usage=UsageRecord.of(result.usage),
+            spent={m.currency: m.amount for m in result.money},
+            result=self._display(result.value),
+            why=result.reason,
+            tool=None,
+            doing=None,
+        )
+        self._keep(key, result)
+        self._changed()
+
+    def _late(self, key: str, result: AgentResult) -> None:
+        # Replace only cleanup metadata. Never redeliver or fold an AgentResult as new usage.
+        previous = self._outcomes[key]
+        result = self._known_identity(key, result)
+        revised = replace(
+            previous,
+            session_id=result.session_id,
+            cwd=result.cwd,
+            worktree=result.worktree,
+            changed=result.changed,
+        )
+        self._outcomes[key] = revised
+        self._row(
+            key,
+            session_id=revised.session_id,
+            cwd=revised.cwd,
+            worktree=None if revised.worktree is None else revised.worktree.path,
+        )
+        self._keep(key, revised)
+        self._journal.append(
+            EndedLine(
+                key=key,
+                outcome=revised.outcome,
+                value=revised.value,
+                usage=UsageRecord.of(revised.usage),
+                money={m.currency: m.amount for m in revised.money},
+                unpriced=revised.unpriced,
+                steps=revised.steps,
+                reason=revised.reason,
+                session_id=revised.session_id,
+                cwd=revised.cwd,
+                worktree=None if revised.worktree is None else WorktreeLine.of(revised.worktree),
+                changed=revised.changed,
+                taken_from=None,
+                at=self._deps.clock(),
+            )
+        )
+        self._persist()
+        self._changed()
+
+    def _pool_changed(self) -> None:
+        for key, row in tuple(self._rows.items()):
+            state = self._pool.state(key)
+            if row.state == "queued" and state in {"starting", "running"}:
+                self._row(key, state=state)
+        self._pool_changed_event.set()
+        self._changed()
+
+    async def _wait_running(self) -> None:
+        while self.status in {"starting", "paused", "held"}:
+            self._control.clear()
+            await self._control.wait()
+        if self.status != "running":
+            raise asyncio.CancelledError
+
+    async def gate(self, key: str) -> None:
+        """Block admission and every next agent step while paused or held."""
+        if key not in self._orders:
+            raise RunError("RUN_STATE", "this agent belongs to no call of the run")
+        await self._wait_running()
+        if self._rows[key].state not in _ACTIVE:
+            raise asyncio.CancelledError
+
+    async def hold(self, key: str, held: Held) -> None:
+        """Hold this agent; the first condition becomes the run's visible reason."""
+        if key not in self._rows:
+            raise RunError("RUN_STATE", "this agent belongs to no call of the run")
+        self._enter_hold(key, held)
+        await self.gate(key)
+
+    def _enter_hold(self, key: str | None, held: Held) -> None:
+        if self.status not in {"running", "paused", "held"}:
+            return
+        if key is not None and self._rows[key].state in _ACTIVE:
+            self._row(key, state="held", why=held.said)
+        if self.status != "held":
+            recorded = HeldRecord(
+                why=held.why,
+                service=held.service,
+                said=held.said,
+                resets_at=held.resets_at,
+                code=held.code,
+            )
+            self._state("held", held=recorded)
+            if not self._deps.config.background:
+                self.stop(f"held: {held.said}", cause="spend" if held.why == "spend" else "failure")
+            else:
+                self._auto = asyncio.create_task(
+                    self._continue_automatically(recorded), name=f"continue:{self.id}"
+                )
+        else:
+            self._changed()
+
+    def pause(self) -> None:
+        """Pause a running workflow before another agent request begins."""
+        if self.status != "running":
+            raise RunError("RUN_STATE", "only a running workflow can be paused")
+        self._state("paused", detail=self._phase)
+
+    def _ceiling(self, caps: Mapping[str, float], task_caps: Mapping[str, float]) -> str | None:
+        if self._chain.unknown or self._task_spend.unknown:
+            return "the run has unreconciled request usage; reconcile it before continuing"
+        for label, totals, limits in (
+            ("chain", self._chain.money, caps),
+            ("task", self._task_spend.money, task_caps),
+        ):
+            for currency, cap in limits.items():
+                spent = totals.get(currency, 0.0)
+                if spent >= cap:
+                    return (
+                        f"the {label} spent its cap of {currency} {cap:g}: {spent:g} so far; "
+                        "continue it with a higher cap"
+                    )
+        # Adding a priced currency may move its tokens out of the fallback bucket.
+        # Its authoritative recount is asynchronous, in the next request permit.
+        recounted = caps.keys() - self._record.caps.keys() or (
+            task_caps.keys() - self._record.task_caps.keys()
+        )
+        if not recounted and any(value >= self._record.fallback_tokens for value in self._fallback):
+            return "the chain or task has spent its fallback token allowance"
+        return None
+
+    def proceed(self, caps: Mapping[str, float] | None = None) -> None:
+        """Resume from the frontend, optionally raising both applicable currency ceilings."""
+        if self.status not in {"paused", "held"}:
+            raise RunError("RUN_STATE", "only a paused or held workflow can continue")
+        chain, task = dict(self._record.caps), dict(self._record.task_caps)
+        if caps is not None:
+            for currency, cap in caps.items():
+                if not currency or not math.isfinite(cap) or cap < 0:
+                    raise RunError(
+                        "RUN_STATE", "a cap needs a currency and a finite nonnegative amount"
+                    )
+                if cap < chain.get(currency, 0) or cap < task.get(currency, 0):
+                    raise RunError("RUN_STATE", "continuing a run cannot lower a spending ceiling")
+                chain[currency] = task[currency] = cap
+        if self._charges or (self._charging is not None and not self._charging.done()):
+            raise RunError("RUN_STATE", "the latest request usage is still being recorded")
+        reason = self._ceiling(chain, task)
+        if reason is not None:
+            raise RunError("RUN_STATE", reason)
+        self._record = self._record.model_copy(update={"caps": chain, "task_caps": task})
+        if self._auto is not None and self._auto is not asyncio.current_task():
+            self._auto.cancel()
+        for key, row in tuple(self._rows.items()):
+            if row.state == "held":
+                self._row(
+                    key,
+                    state="waiting"
+                    if self._waiting.get(key)
+                    else "running"
+                    if row.session_id is not None
+                    else "queued",
+                    why=None,
+                )
+        self._state("running", detail=self._phase)
+
+    def stop(self, why: str, *, cause: StopCause = "user") -> None:
+        """Stop script execution promptly; actual checkout cleanup retains the run lock."""
+        if self.status not in LIVE or self.status == "stopping":
+            raise RunError("RUN_STATE", "the workflow is not running")
+        self._held_when_stopped = self.status == "held"
+        self._record = self._record.model_copy(update={"stop_cause": cause})
+        try:
+            self._state("stopping", detail=why, held=self._record.held)
+        except Exception as error:
+            self._failure = error
+            raise
+        finally:
+            self.scheduler.cancel()
+            if self._task is None:
+                try:
+                    self._journal.append(
+                        BegunLine(
+                            run=self.id,
+                            resumed_from=self._record.resumed_from,
+                            at=self._deps.clock(),
+                        )
+                    )
+                except Exception as error:
+                    self._failure = error
+                    raise
+                finally:
+                    self._launch()
+            else:
+                self._task.cancel()
+
+    def skip(self, key: str) -> None:
+        """Skip one queued or live call, never a cached or finished result."""
+        if self.status not in {"running", "paused", "held"}:
+            raise RunError("RUN_STATE", "the workflow cannot skip an agent in this state")
+        row = self._rows.get(key)
+        if row is None or row.state not in _ACTIVE:
+            raise RunError("RUN_STATE", "this agent is not queued or running")
+        self._pool.skip(key)
+
+    def granted(self, tool: str, target: str | None) -> bool:
+        """Whether a person explicitly granted this exact target for this run."""
+        return (tool, target) in self._grants
+
+    def grant(self, tool: str, target: str | None) -> None:
+        """Keep an explicit run grant; resumes do not inherit these transient grants."""
+        self._grants.add((tool, target))
+
+    async def asked(
+        self, tool: str, target: str | None, ask: Callable[[], Awaitable[RunAnswer | None]]
+    ) -> RunAnswer | None:
+        """Serialize questions; the callback checks whether this request permits run grants."""
+        async with self._questions.setdefault((tool, target), asyncio.Lock()):
+            answer = await ask()
+            if answer == "allowed-for-run":
+                self.grant(tool, target)
+            return answer
+
+    def _fatal(self, error: BaseException) -> None:
+        if self._failure is None:
+            self._failure = error
+        self._record = self._record.model_copy(update={"stop_cause": "failure"})
+        if self.status in LIVE and self.status != "stopping":
+            try:
+                self.stop(str(error), cause="failure")
+            except Exception as failure:
+                # A failed write must still cancel script work. The cleanup owner retains
+                # the lock and reports the storage failure through cleaned().
+                self._failure = failure
+                self.scheduler.cancel()
+                if self._task is not None:
+                    self._task.cancel()
+
+    def begin(self) -> None:
+        """Start the script in its own task, after the service makes its ownership durable."""
+        if self.status != "starting" or self._task is not None:
+            raise RunError("RUN_STATE", "the workflow has begun already")
+        try:
+            self._journal.append(
+                BegunLine(
+                    run=self.id, resumed_from=self._record.resumed_from, at=self._deps.clock()
+                )
+            )
+            self._record = self._record.model_copy(update={"started_at": self._deps.clock()})
+            self._state("running")
+        except Exception as error:
+            self._failure = error
+            self._record = self._record.model_copy(
+                update={"status": "stopping", "stop_cause": "failure", "detail": str(error)}
+            )
+            self._cleaner = asyncio.create_task(self._finish(None, False), name=f"finish:{self.id}")
+            raise
+        else:
+            self._launch()
+
+    def _launch(self) -> None:
+        self._task = asyncio.create_task(self._execute(), name=f"workflow:{self.id}")
+        self._task.add_done_callback(self._executed)
+
+    def _executed(self, task: asyncio.Task[None]) -> None:
+        # Task.cancel() can prevent even the coroutine's first finally from running.
+        if task.cancelled() and not self._execution_began:
+            self._cleaner = asyncio.create_task(self._finish(None, False), name=f"finish:{self.id}")
+
+    async def ended(self) -> RunEnd:
+        """Wait for script termination; a timed-out cleanup still has public status stopping."""
+        return await asyncio.shield(self._end)
+
+    async def cleaned(self) -> None:
+        """Wait for late cleanup and final accounting before a frontend closes the service."""
+        await asyncio.shield(self._clean)
+
+    async def _main(self) -> JsonValue:
+        interpreter = Interpreter(
+            self._script, {}, self._host, limits=self.limits.script, counters=self.counters
+        )
+        interpreter.install_globals(
+            await globals_for(self, interpreter, self._args, host=self._host)
+        )
+        value = await interpreter.run()
+        return await to_data(interpreter, value, NOWHERE)
+
+    async def _execute(self) -> None:
+        self._execution_began = True
+        result: JsonValue = None
+        returned = False
+        try:
+            await self._journal.sync()
+            await self._refresh_allowance()
+            if self.status != "stopping":
+                self._timer = asyncio.create_task(self._watch_time(), name=f"clock:{self.id}")
+                result = cast(JsonValue, await self.scheduler.run(self._main()))
+                returned = True
+                unfinished = len(self._host.unfinished())
+                if unfinished:
+                    self.log(
+                        f"{unfinished} started tasks were still running when the script "
+                        "returned, and were stopped"
+                    )
+                if self.counters.made > self.counters.begun:
+                    self.log(
+                        f"{self.counters.made - self.counters.begun} pending calls "
+                        "were never awaited"
+                    )
+        except asyncio.CancelledError:
+            if self.status != "stopping":
+                self._record = self._record.model_copy(update={"stop_cause": "process"})
+                self._state("stopping", detail="the program ended")
+        except (Exception, ScriptLimit) as error:
+            self._failure = error
+            self._record = self._record.model_copy(update={"stop_cause": "failure"})
+        finally:
+            self.scheduler.cancel()
+            if self._timer is not None:
+                self._timer.cancel()
+            if self._auto is not None:
+                self._auto.cancel()
+            # This task is independent of the delivery driver cancelled above.
+            self._cleaner = asyncio.create_task(
+                self._finish(result, returned), name=f"finish:{self.id}"
+            )
+
+    async def _finish(self, result: JsonValue, returned: bool) -> None:
+        stopped = self.status == "stopping"
+        failure: BaseException | None = None
+        try:
+            if not stopped:
+                self._state("stopping", detail="finishing agent cleanup")
+            await self._pool.stop(held=self._held_when_stopped)
+            for handle in self.scheduler.unfinished():
+                if handle.future is not None:
+                    with suppress(asyncio.CancelledError, Exception, ScriptLimit):
+                        await handle.future
+            await self._accounted()
+            for key, row in tuple(self._rows.items()):
+                if row.state in _ACTIVE:
+                    self._row(
+                        key,
+                        state="held" if self._held_when_stopped else "stopped",
+                        why=self._record.detail,
+                    )
+            if self._failure is not None:
+                status: RunStatus = "failed"
+                detail = str(self._failure)
+            elif stopped:
+                status, detail = "stopped", self._record.detail
+            else:
+                status = (
+                    "completed-with-failures"
+                    if any(r.state == "failed" for r in self._rows.values())
+                    else "completed"
+                )
+                detail = None
+            if returned and status in {"completed", "completed-with-failures"}:
+                self._deps.store.result(self._files, result)
+            terminal = self.record.model_copy(
+                update={
+                    "status": status,
+                    "detail": detail,
+                    "returned": returned,
+                    "held": self._record.held if self._held_when_stopped else None,
+                }
+            )
+            end = RunEnd(
+                status,
+                detail,
+                result,
+                self._files.result
+                if returned and status in {"completed", "completed-with-failures"}
+                else None,
+                summary_of(terminal, here=True),
+            )
+            self._persist()
+            await self._journal.sync()
+            if self._pool.running:
+                # Internal completion is bounded, but RPC/UI still see a live run.
+                # They must await cleaned() before publishing its terminal notification.
+                self._end.set_result(end)
+            await self._runners_settled()
+            await self._accounted()
+            await self.scope.fiber.dispose()
+            if self._failure is not None:
+                status, detail = "failed", str(self._failure)
+            self._record = self._record.model_copy(
+                update={"ended_at": self._deps.clock(), "returned": returned}
+            )
+            self._state(
+                status, detail=detail, held=self._record.held if self._held_when_stopped else None
+            )
+            self._journal.append(FinishedLine(status=status, at=self._deps.clock()))
+            await self._journal.sync()
+            if not self._end.done():
+                self._end.set_result(
+                    replace(end, status=status, detail=detail, summary=self.summary())
+                )
+        except (Exception, ScriptLimit, asyncio.CancelledError) as error:
+            failure = error
+            if not self._end.done():
+                self._end.set_exception(error)
+        finally:
+            # Even a storage/accounting failure does not permit a competing resume to
+            # modify the old record while a real runner can still report late cleanup.
+            if failure is not None:
+                try:
+                    await self._pool.stop(held=self._held_when_stopped)
+                except (Exception, ScriptLimit) as error:
+                    failure = error
+            await self._runners_settled()
+            try:
+                await self._accounted()
+            except (Exception, ScriptLimit) as error:
+                failure = error
+            pending = [task for task in (self._timer, self._auto) if task is not None]
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+            if failure is not None:
+                try:
+                    await self.scope.fiber.dispose()
+                except (Exception, ScriptLimit) as error:
+                    failure = error
+                # The live process can report failure even if a broken disk cannot
+                # accept its terminal record. A restart will reconcile that old record.
+                self._record = self._record.model_copy(
+                    update={
+                        "status": "failed",
+                        "detail": str(failure),
+                        "stop_cause": "failure",
+                        "ended_at": self._deps.clock(),
+                    }
+                )
+                try:
+                    self._persist()
+                    self._journal.append(FinishedLine(status="failed", at=self._deps.clock()))
+                    await self._journal.sync()
+                except Exception as error:
+                    failure = error
+                try:
+                    self._changed()
+                except Exception as error:
+                    failure = error
+            try:
+                self._journal.close()
+            except Exception as error:
+                failure = error
+                self._record = self._record.model_copy(
+                    update={"status": "failed", "detail": str(error), "stop_cause": "failure"}
+                )
+                try:
+                    self._persist()
+                    self._changed()
+                except Exception as error:
+                    failure = error
+            finally:
+                try:
+                    self._lock.release()
+                except OSError as error:
+                    failure = error
+            if failure is None:
+                self._clean.set_result(None)
+            else:
+                self._clean.set_exception(failure)
+
+    async def _runners_settled(self) -> None:
+        while self._pool.running:
+            self._pool_changed_event.clear()
+            await self._pool_changed_event.wait()
+
+    async def _watch_time(self) -> None:
+        while self.status in {"running", "paused", "held"}:
+            self._time_changed.clear()
+            elapsed = self._elapsed_ms + (
+                max(0, self._deps.clock() - self._clock_at) if self.status == "running" else 0
+            )
+            remaining = self.limits.run_seconds - elapsed / 1000
+            if remaining <= 0:
+                self._fatal(
+                    RuntimeError(
+                        f"the run took longer than {self.limits.run_seconds:g} seconds, "
+                        "the most it may"
+                    )
+                )
+                return
+            try:
+                await asyncio.wait_for(
+                    self._time_changed.wait(),
+                    timeout=remaining if self.status == "running" else None,
+                )
+            except TimeoutError:
+                continue
+
+    async def _continue_automatically(self, held: HeldRecord) -> None:
+        try:
+            if held.why != "limit":
+                return
+            resets = held.resets_at
+            if (
+                resets is not None
+                and resets - self._deps.clock() <= self._deps.config.auto_continue_seconds * 1000
+            ):
+                await sleep(max(0, resets + 30_000 - self._deps.clock()) / 1000)
+                if self.status == "held" and self._record.held == held:
+                    await self._accounted()
+                    self.proceed()
+                return
+            service = preset(held.service) if held.service is not None else None
+            if service is None or service.balance != "deepseek":
+                return
+            while self.status == "held" and self._record.held == held:
+                await sleep(self._deps.config.balance_seconds)
+                if await self._deps.balance(service.name):
+                    if self.status == "held" and self._record.held == held:
+                        await self._accounted()
+                        self.proceed()
+                    return
+        except asyncio.CancelledError:
+            return
+        except RunError:
+            # A service reset never grants extra spending authority.
+            return
+        except Exception as error:
+            self.log(f"the service's allowance could not be checked: {error}")
+
+    async def _refresh_allowance(self) -> None:
+        self._chain, self._task_spend = await self._deps.spending.snapshot(self._spend)
+        self._fallback = await self._deps.spending.fallback_used(
+            self._spend, self._record.caps, self._record.task_caps
+        )
+
+    async def _accounted(self) -> None:
+        while self._charging is not None:
+            task = self._charging
+            await asyncio.shield(task)
+            if self._charge_failure is not None:
+                break
+        if self._charge_failure is not None:
+            raise self._charge_failure
+
+    async def request_permit(self, key: str) -> SpendPermit:
+        """Reserve task and chain allowance around one actual model request."""
+        return await self._permit(key)
+
+    async def _permit(self, key: str | None) -> SpendPermit:
+        while True:
+            if key is None:
+                await self._wait_running()
+            else:
+                await self.gate(key)
+            await self._accounted()
+            try:
+                permit = await self._deps.spending.claim(
+                    self._spend,
+                    self._record.caps,
+                    self._record.task_caps,
+                    self._record.fallback_tokens,
+                )
+            except SpendHeld as refused:
+                await self._refresh_allowance()
+                self._enter_hold(key, refused.held)
+                continue
+            try:
+                await self._refresh_allowance()
+            except (Exception, ScriptLimit, asyncio.CancelledError):
+                await permit.release()
+                raise
+            if self.status == "running" and (key is None or self._rows[key].state in _ACTIVE):
+
+                async def release(held_permit: SpendPermit = permit) -> None:
+                    try:
+                        await self._accounted()
+                    finally:
+                        await held_permit.release()
+
+                return SpendPermit(release)
+            await permit.release()
+
+    def _queue_charge(self, charge: _Charge) -> None:
+        self._charges.append(charge)
+        if self._charging is None or self._charging.done():
+            self._charging = asyncio.create_task(self._charge(), name=f"spending:{self.id}")
+
+    async def _charge(self) -> None:
+        try:
+            while True:
+                while self._charges:
+                    item = self._charges.popleft()
+                    await self._deps.spending.fold(
+                        self._spend,
+                        item.session,
+                        item.seq,
+                        item.usage,
+                        item.money,
+                        item.unpriced,
+                        item.unknown,
+                    )
+                await self._refresh_allowance()
+                self._persist()
+                self._changed()
+                if not self._charges:
+                    self._charging = None
+                    return
+        except (Exception, ScriptLimit) as error:
+            self._charge_failure = error
+            self._fatal(error)
+
+    @staticmethod
+    def _aside_marker(committed: Committed, purpose: str) -> tuple[int, SpentElsewhereEvent] | None:
+        pending: deque[tuple[int, SpentElsewhereEvent]] = deque()
+        for event in committed.session.events:
+            if event.seq >= committed.event.seq:
+                break
+            if isinstance(event.data, SpentElsewhereEvent) and event.data.purpose == purpose:
+                pending.append((event.seq, event.data))
+            elif isinstance(event.data, AsideEvent) and event.data.purpose == purpose and pending:
+                pending.popleft()
+        return pending[0] if pending else None
+
+    def heard(self, committed: Committed) -> None:
+        """Fold each new event once before the runner releases its request allowance."""
+        session, event = committed.session.id, committed.event
+        key = self._owners.get(session)
+        if (
+            key is None
+            or event.seq <= self._cursors.get(session, -1)
+            or (session, event.seq) in self._seen
+        ):
+            return
+        self._seen.add((session, event.seq))
+        self._cursors[session] = max(self._cursors.get(session, -1), event.seq)
+        data = event.data
+        changed = self._ledger.heard(committed)
+        # WorkflowUsageEvent is an ignorable marker emitted only by this runner's STREAM listener.
+        if isinstance(data, StepStartEvent):
+            self._reported.discard(session)
+        elif isinstance(data, WorkflowUsageEvent):
+            self._reported.add(session)
+        if isinstance(data, SpentElsewhereEvent) and data.purpose != "workflow":
+            self._queue_charge(
+                _Charge(session, event.seq, Usage(), data.amounts, data.unpriced, True)
+            )
+        elif isinstance(data, AssistantMessageEvent | AssistantAttemptEvent | AsideEvent) and not (
+            isinstance(data, AsideEvent) and data.purpose == "workflow"
+        ):
+            model: tuple[str, str] | None = None
+            for earlier in committed.session.events:
+                if earlier.seq >= event.seq:
+                    break
+                if isinstance(earlier.data, RequestHeaderEvent):
+                    config = earlier.data.config
+                    model = config.provider, config.model
+            usage, money, unpriced = priced(event, model, self._deps.prices)
+            marker = (
+                self._aside_marker(committed, data.purpose)
+                if isinstance(data, AsideEvent)
+                else None
+            )
+            if marker is not None:
+                seq, paid = marker
+                self._queue_charge(
+                    _Charge(session, seq, Usage(), paid.amounts, paid.unpriced, False)
+                )
+                money = tuple(Money(currency=m.currency, amount=0) for m in paid.amounts)
+                unpriced = paid.unpriced
+            reported = session in self._reported and isinstance(
+                data, AssistantMessageEvent | AssistantAttemptEvent
+            )
+            if isinstance(data, AssistantMessageEvent | AssistantAttemptEvent):
+                self._reported.discard(session)
+            self._queue_charge(
+                _Charge(
+                    session, event.seq, usage, money, unpriced, not reported and _tokens(usage) == 0
+                )
+            )
+        row = self._rows[key]
+        if isinstance(data, ApprovalAskedEvent):
+            self._waiting.setdefault(key, set()).add(data.call_id)
+        elif isinstance(data, ApprovalDecidedEvent):
+            self._waiting.setdefault(key, set()).discard(data.call_id)
+        if changed:
+            usage, money, _ = self._ledger.of(key)
+            self._row(key, usage=UsageRecord.of(usage), spent={m.currency: m.amount for m in money})
+        if row.state in _ACTIVE:
+            if isinstance(data, StepStartEvent):
+                self._row(key, steps=row.steps + 1, state="running", tool=None, doing=None)
+            elif isinstance(data, ToolCallEvent):
+                self._row(key, calls=row.calls + 1, tool=data.name, doing=_doing(data))
+            elif isinstance(data, ToolResultEvent):
+                self._row(key, tool=None, doing=None)
+            elif isinstance(data, ApprovalAskedEvent):
+                self._row(key, state="waiting")
+            elif isinstance(data, ApprovalDecidedEvent):
+                self._row(
+                    key,
+                    state="waiting"
+                    if self._waiting.get(key)
+                    else "held"
+                    if self.status == "held"
+                    else "running",
+                )
+        self._changed()

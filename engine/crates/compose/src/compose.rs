@@ -295,8 +295,8 @@ pub enum Source {
 }
 
 /// The scene of a picture that is made of one ([`Source::Scene`]), with what whoever grades it
-/// needs: the clip of each of its layers and the frame that it shows. The compositor reads
-/// neither.
+/// needs: the clip and actual source frame of each layer, and the timeline frame it shows.
+/// The compositor does not read this grading metadata.
 #[derive(Clone, Debug)]
 pub struct Inner {
     /// The scene, of the size of the picture.
@@ -304,6 +304,11 @@ pub struct Inner {
     /// The clip of each of its layers, at its place (the colour of a dip names its
     /// transition).
     pub clips: Vec<String>,
+    /// The media and source frame actually drawn by each layer, or none for a generated
+    /// picture. These stay aligned with `clips`, including when a reader omits a layer.
+    pub sources: Vec<Option<(String, i64)>>,
+    /// Each layer's source-to-stabilized-picture matrix, at the same place as its clip.
+    pub stabilize: Vec<Option<columbina_model::stabilize::Matrix>>,
     /// The frame of its timeline that it shows, which the grades of its clips are at.
     pub frame: i64,
 }

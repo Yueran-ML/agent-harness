@@ -2664,21 +2664,14 @@ impl Worker {
                 // A picture made of what a track of another timeline shows: its layers read by
                 // the reader of this track, by their own clips, as these are.
                 (None, resolve::Content::Nested(nested)) => {
-                    let shown = nested.frame;
                     let asked = (frame, blocking, scrubbing, until);
-                    let (inner, inner_clips, within) =
-                        self.nested_scene(&project, *nested, &layer.track, asked);
+                    let (inner, within) = self.nested_scene(&project, *nested, &layer.track, asked);
                     exact &= within.exact;
                     late |= !within.exact;
                     original |= within.sources.original;
                     proxy |= within.sources.proxy;
                     editable &= within.exact;
                     provisional |= within.stand_in;
-                    let inner = SceneInner {
-                        scene: inner,
-                        clips: inner_clips,
-                        frame: shown,
-                    };
                     (LayerSource::Scene(Box::new(inner)), LayerColor::default())
                 }
             };
@@ -2908,13 +2901,15 @@ impl Worker {
         nested: resolve::Nested,
         track: &str,
         (frame, blocking, scrubbing, until): (i64, bool, bool, Instant),
-    ) -> (Scene, Vec<String>, Within) {
+    ) -> (SceneInner, Within) {
         let mut scene = Scene {
             width: nested.size.0,
             height: nested.size.1,
             ..Scene::default()
         };
         let mut clips = Vec::new();
+        let mut shown = Vec::new();
+        let mut stabilized = Vec::new();
         let mut within = Within {
             exact: true,
             sources: SourcesRead::default(),
@@ -2941,7 +2936,7 @@ impl Worker {
         for layer in nested.layers {
             // The source frame that the layer shows, which the planes of the nodes of models of
             // its composition are of (video spec §14.5).
-            let source_frame = crate::render::shown_by(project, &layer).map_or(0, |(_, at)| at);
+            let mut source_shown = crate::render::shown_by(project, &layer);
             let (source, color) = match layer.content {
                 resolve::Content::Color { rgba } => {
                     (LayerSource::color(rgba), LayerColor::default())
@@ -3002,6 +2997,13 @@ impl Worker {
                     }
                     let found =
                         timeline.and_then(|timeline| crate::render::clip_in(timeline, &layer.clip));
+                    let nearer = match &second {
+                        Some((second, blend)) if blend.weight >= 0.5 => {
+                            second.provenance.decoded_frame
+                        }
+                        _ => read.provenance.decoded_frame,
+                    };
+                    source_shown = Some((want.media.clone(), nearer));
                     let drawn = match (found, media_of(project, &want.media)) {
                         (Some(found), Some(of)) => crate::video_ai::draw::source(
                             hooks,
@@ -3029,19 +3031,12 @@ impl Worker {
                     (drawn.source, drawn.color)
                 }
                 resolve::Content::Nested(deeper) => {
-                    let shown = deeper.frame;
                     let asked = (frame, blocking, scrubbing, until);
-                    let (inner, inner_clips, below) =
-                        self.nested_scene(project, *deeper, track, asked);
+                    let (inner, below) = self.nested_scene(project, *deeper, track, asked);
                     within.exact &= below.exact;
                     within.sources.original |= below.sources.original;
                     within.sources.proxy |= below.sources.proxy;
                     within.stand_in |= below.stand_in;
-                    let inner = SceneInner {
-                        scene: inner,
-                        clips: inner_clips,
-                        frame: shown,
-                    };
                     (LayerSource::Scene(Box::new(inner)), LayerColor::default())
                 }
             };
@@ -3057,7 +3052,7 @@ impl Worker {
                         &layer.clip,
                         source,
                         composition,
-                        source_frame,
+                        source_shown.as_ref().map_or(0, |(_, at)| *at),
                         hooks,
                         wanted,
                     );
@@ -3075,8 +3070,19 @@ impl Worker {
                 composite: layer.composite,
             });
             clips.push(layer.clip);
+            shown.push(source_shown);
+            stabilized.push(layer.stabilize);
         }
-        (scene, clips, within)
+        (
+            SceneInner {
+                scene,
+                clips,
+                sources: shown,
+                stabilize: stabilized,
+                frame: nested.frame,
+            },
+            within,
+        )
     }
 
     /// Grade the layers of `scene`, of the clips `clips`, and its timeline, as they are at

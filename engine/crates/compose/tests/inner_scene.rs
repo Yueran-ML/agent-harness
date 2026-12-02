@@ -71,6 +71,8 @@ fn inner(size: (u32, u32), opacity: f32) -> Source {
     Source::Scene(Box::new(Inner {
         scene: made,
         clips: vec!["c3".into()],
+        sources: vec![None],
+        stabilize: vec![None],
         frame: 0,
     }))
 }

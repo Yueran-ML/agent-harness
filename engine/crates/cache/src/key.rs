@@ -75,7 +75,7 @@ use sha2::{Digest as _, Sha256};
 /// Cut, and the objects left empty by what is taken away taken away too.
 /// 4: composition textures and held intermediate pictures use the picture tent filter when
 /// the clip is shown smaller than its fitted size.
-pub const CACHE_VERSION: u32 = 4;
+pub const CACHE_VERSION: u32 = 5;
 
 /// The fields of a clip, as it is written, that decide no pixel: what it is known by and
 /// called, where it lies on its timeline, what it is linked to, whether it is on (a clip that

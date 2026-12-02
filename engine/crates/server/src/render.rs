@@ -2692,6 +2692,8 @@ pub(crate) fn scene_of_told(
                 let inner = Inner {
                     scene: within.scene,
                     clips: within.clips,
+                    sources: within.sources,
+                    stabilize: within.stabilize,
                     frame,
                 };
                 (Source::Scene(Box::new(inner)), LayerColor::default(), None)

@@ -759,6 +759,9 @@ impl Grid {
         }
         Some(SceneInner {
             scene,
+            // The angle grid deliberately uses no model planes; the full timeline does.
+            sources: vec![None; clips.len()],
+            stabilize: vec![None; clips.len()],
             clips,
             frame,
         })

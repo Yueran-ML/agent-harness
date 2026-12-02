@@ -783,6 +783,131 @@ fn the_plane_of_a_tracked_frame_is_its_matte_and_an_untracked_one_is_off() {
     assert!(Arc::ptr_eq(&plane, &same));
 }
 
+/// A render request takes the nested source through decoding, grading, compositing and the
+/// encoder. Only the model's tracked matte is supplied by the test; no scene or layer metadata
+/// is passed to the grader. The preview uses the same project through the scene resolver.
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one nested project and its real preview/export paths"
+)]
+fn a_nested_export_uses_its_inner_masks_and_an_untracked_preview_stays_provisional() {
+    use columbina_media::{Converter, Hardware, VideoDecoder};
+    use columbina_model::{Clip, Time, Timeline, Track, TrackKind};
+
+    use crate::gpu::Graphics;
+    use crate::grading::{Grading, LutPlaces};
+    use crate::play::sources::Sources;
+    use crate::render::{Renders, Request};
+    use crate::test_media::{self, Sample};
+
+    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        return;
+    };
+    let Some(media) = test_media::media(Sample::Fhd) else {
+        return;
+    };
+    let engine = engine();
+    let mask = mask_of(901);
+    let mut project = project_with(mask.clone());
+    project.media[0].path = media.path.to_string_lossy().into_owned();
+    project.media[0].facts = columbina_media::probe(&media.path).unwrap();
+    let rate = project.media[0].facts.video.as_ref().unwrap().rate;
+    let source_time = |frame| Time {
+        ticks: rate.ticks_of(frame, rate.num * 1024),
+        scale: rate.num * 1024,
+    };
+    let leaf = &mut project.timelines[0];
+    (leaf.width, leaf.height, leaf.rate) = (64, 36, rate);
+    leaf.tracks.retain(|track| track.kind == TrackKind::Video);
+    let clip = &mut leaf.tracks[0].clips[0];
+    clip.start = 0;
+    clip.length = 6;
+    *clip.source_in_mut().unwrap() = source_time(4);
+    let NodeKind::Corrector(corrector) = &mut clip.grade.nodes[0].kind else {
+        panic!("the masked corrector");
+    };
+    corrector.primaries.offset.r = 40.0.into();
+    let mut outer = Timeline::new("t9", "Nested mask", rate);
+    (outer.width, outer.height) = (64, 36);
+    outer.tracks =
+        columbina_model::shared::shared(vec![Track::new("V9", TrackKind::Video).with_clips(vec![
+            Clip::of_nested("c9", "t1", "V1", source_time(1), 0, 2),
+        ])]);
+    project.timelines.push(outer.into());
+    let id = mask_series(&engine.parts.ai, &project, &project.media[0], &mask);
+    let series = Series::open(&engine.parts.stores, &id, CHUNK, ENCODING).unwrap();
+    // Outer frame 0 is inner frame 1, which reads source frame 5. The adjacent frame is
+    // deliberately untracked: using either timeline's frame as a source frame cannot pass.
+    series.put(5, &item_of(&left_column())).unwrap();
+    series.flush().unwrap();
+    let project = Arc::new(project);
+    let output = tempfile::tempdir().unwrap();
+    let exported = |timeline: &str, from: i64| {
+        let path = output.path().join(format!("{timeline}.mov"));
+        let (send, receive) = std::sync::mpsc::channel();
+        let renders = Renders::new(
+            output.path(),
+            Graphics::new(),
+            LutPlaces::with_library(output.path(), vec![]),
+            Arc::new(move |message| {
+                let _ = send.send(message.clone());
+            }),
+        );
+        renders.use_video(engine.hooks.clone());
+        let request: Request = serde_json::from_value(json!({
+            "timeline": timeline, "path": path, "codec": "prores", "quality": "high",
+            "range": {"from": from, "to": from + 1}, "use_render_cache": false,
+        }))
+        .unwrap();
+        renders
+            .prepare(Arc::clone(&project), request)
+            .unwrap()
+            .start();
+        loop {
+            let message = receive
+                .recv_timeout(std::time::Duration::from_mins(2))
+                .unwrap();
+            if message["method"] == "render.progress" && message["params"]["state"] != "running" {
+                renders.stop();
+                assert_eq!(message["params"]["state"], "done", "{message}");
+                break;
+            }
+        }
+        let mut decoder = VideoDecoder::open(&path, Hardware::Off).unwrap();
+        Converter::new()
+            .rgba_scaled(&decoder.decoded_at(0).unwrap(), 64, 36)
+            .unwrap()
+            .data
+    };
+    let direct = exported("t1", 1);
+    let nested = exported("t9", 0);
+    assert_eq!(
+        nested, direct,
+        "nesting preserves the masked grade in the encoded picture"
+    );
+    let left = direct.as_chunks::<4>().0[18 * 64 + 4];
+    let right = direct.as_chunks::<4>().0[18 * 64 + 60];
+    // Guessed until the verification pass: a visible red correction on the keyed side,
+    // and at most two code values of neutral chroma after ProRes on the unkeyed side.
+    assert!(i16::from(left[0]) - i16::from(left[1]) > 40, "{left:?}");
+    assert!(
+        (i16::from(right[0]) - i16::from(right[1])).abs() < 3,
+        "{right:?}"
+    );
+
+    let mut sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
+    sources.set_video(engine.hooks.clone(), Wanted::Preview);
+    let mut grading = Grading::new(LutPlaces::with_library(output.path(), vec![]));
+    grading.set_video(engine.hooks.clone(), Wanted::Preview);
+    grading.update(&gpu, &project, 1);
+    for (frame, pending) in [(0, false), (1, true)] {
+        let mut told =
+            crate::render::scene_told(&project, &project.timelines[1], frame, &sources).unwrap();
+        assert_eq!(told.grade(&project, &grading, frame), pending);
+    }
+}
+
 #[test]
 fn a_stroke_of_the_frame_paints_its_plane_and_none_other() {
     let engine = engine();

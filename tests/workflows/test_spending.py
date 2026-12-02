@@ -29,6 +29,7 @@ from columbina.session import (
 from columbina.session.lock import FileLock, acquire
 from columbina.session.store import SESSION_FILE
 from columbina.workflows import spending
+from columbina.workflows.events import WorkflowUsageEvent
 from columbina.workflows.spending import (
     SpendHeld,
     SpendPermit,
@@ -50,7 +51,7 @@ def usd(amount: float) -> tuple[Money, ...]:
 
 def routes(ctx: Context, root: Path) -> Sessions:
     sessions = Sessions(root)
-    sessions.declare(ctx, *CORE_EVENTS, SpentElsewhereEvent)
+    sessions.declare(ctx, *CORE_EVENTS, SpentElsewhereEvent, WorkflowUsageEvent)
     return sessions
 
 
@@ -293,6 +294,52 @@ async def test_missing_usage_is_unknown_until_online_evidence_resolves_the_ident
     assert not (await store.snapshot(SCOPE))[0].unknown
     async with await store.claim(SCOPE, CAPS, CAPS, 1_000_000):
         pass
+
+
+async def test_reported_zero_survives_a_crash_before_its_online_spend_fold(
+    ctx: Context, tmp_path: Path
+) -> None:
+    service = routes(ctx, tmp_path / "sessions")
+    cwd = tmp_path / "project"
+    write_log(
+        service,
+        cwd,
+        "child",
+        [header(), StepStartEvent(turn=1, step=1), WorkflowUsageEvent(), reply(0)],
+    )
+    # Neither this store nor the restarted one has received an online fold.
+    for store in (TaskSpendStore(tmp_path), TaskSpendStore(tmp_path)):
+        store.bind_sessions(service, cwd, prices())
+        await store.reconcile(SCOPE, ["child"])
+        chain, task = await store.snapshot(SCOPE)
+        assert not chain.unknown
+        assert not task.unknown
+        assert chain.usage == Usage()
+        async with await store.claim(SCOPE, CAPS, CAPS, 1_000_000):
+            pass
+
+
+@pytest.mark.parametrize(
+    "events",
+    [
+        [WorkflowUsageEvent(), reply(0), reply(0)],
+        [WorkflowUsageEvent(), StepStartEvent(turn=1, step=2), reply(0)],
+        [StepStartEvent(turn=1, step=1), WorkflowUsageEvent()],
+        [WorkflowUsageEvent(), AsideEvent(purpose="summary", usage=Usage())],
+    ],
+)
+async def test_a_usage_marker_cannot_settle_another_or_unfinished_request(
+    ctx: Context, tmp_path: Path, events: list[EventData]
+) -> None:
+    service = routes(ctx, tmp_path / "sessions")
+    cwd = tmp_path / "project"
+    store = TaskSpendStore(tmp_path)
+    store.bind_sessions(service, cwd, prices())
+    write_log(service, cwd, "child", [header(), *events])
+    await store.reconcile(SCOPE, ["child"])
+    assert (await store.snapshot(SCOPE))[0].unknown
+    with pytest.raises(SpendHeld, match="unreconciled"):
+        await store.claim(SCOPE, CAPS, CAPS, 1_000_000)
 
 
 async def test_a_request_with_no_result_remains_unknown_after_crash_repair(

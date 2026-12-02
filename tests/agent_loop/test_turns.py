@@ -76,7 +76,6 @@ async def test_a_task_becomes_a_turn_with_one_step(harness: Harness) -> None:
         message=assistant("Hello!"),
         usage=Usage(input_tokens=9, output_tokens=2),
         finish_reason="stop",
-        usage_known=True,
     )
     assert data[8] == StepEndEvent(turn=1, step=1)
     assert data[9] == TurnEndEvent(turn=1, reason="completed")
@@ -382,7 +381,7 @@ async def test_a_call_that_fails_ends_the_turn_with_an_error(harness: Harness) -
         "turn/end",
     ]
     assert agent.session.events[-3].data == AssistantAttemptEvent(
-        message=assistant("I w"), usage=Usage(), failure=failure, usage_known=False
+        message=assistant("I w"), usage=Usage(), failure=failure
     )
     assert agent.session.events[-1].data == TurnEndEvent(
         turn=1, reason="error", detail="AUTH: the key is not valid", code="AUTH"

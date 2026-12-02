@@ -1,0 +1,503 @@
+"""Prepare and freeze workflow calls before consent, then hand them to the service."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, PrivateAttr
+
+from columbina.agent import Agent, Agents
+from columbina.fs import FS, Access, Permit
+from columbina.kernel import Context
+from columbina.permissions import PERMISSIONS
+from columbina.prices import SPENDING
+from columbina.tools import Invocation, Tool, ToolFailure, ToolRun
+
+from .directives import TASK
+from .notices import ASKS_FIRST, escaped, notice_of
+from .records import RunRecord, RunStore, RunStoreError
+from .script import MAX_SOURCE, Script, ScriptInvalid, parsed
+from .types import LIVE, EditsInvalid, RunError, RunSource
+
+if TYPE_CHECKING:
+    from columbina.session import Session
+
+    from .run import Run
+    from .service import Workflows
+
+logger = logging.getLogger(__name__)
+TOOL = "workflow"
+ARGS_WARNING = (
+    "args is a string that holds JSON; the script gets the string. "
+    "Give args as JSON itself to get an object."
+)
+_BACKGROUND = (
+    "A run goes on in the background: this call returns at once with the id of the run, "
+    "and you are told in a message of its own when it has ended."
+)
+_FOREGROUND = "This call returns when the run has ended, with what it gave back."
+_ABOUT = (
+    "Run a workflow: a script that hands the parts of a task to many agents at once and puts "
+    "together what they give back. The script is a small kind of Python: load the skill "
+    "workflow-authoring before you write one, as it says what a script may hold. Run a workflow "
+    "only where the user asks for one or for many agents, or where you were told that ultracode "
+    "is on. {delivery} A workflow uses about {guideline} agents, unless the user asks for more. "
+    "Give the script inline as script. To take a run up again, give resume with its id, and "
+    "edits to change its script first."
+)
+
+
+class EditArgs(BaseModel):
+    """An exact replacement, before a resumed script is validated."""
+
+    model_config = ConfigDict(extra="forbid")
+    old: str = Field(min_length=1, description="Text that stands exactly once in the script.")
+    new: str = Field(description="What it becomes.")
+
+
+class WorkflowArgs(BaseModel):
+    """The model cannot assert frontend authority or change spending ceilings."""
+
+    model_config = ConfigDict(extra="forbid")
+    script: str | None = Field(default=None, description="The script, inline: the usual way.")
+    script_path: str | None = Field(
+        default=None,
+        description="A script file in the working directory, or the script.py that a run saved.",
+    )
+    name: str | None = Field(default=None, description="The name of a saved workflow instead.")
+    args: JsonValue = Field(
+        default=None, description="Any JSON value. The script reads it as args."
+    )
+    resume: str | None = Field(
+        default=None, description="The id of an ended run: what was done is reused."
+    )
+    edits: list[EditArgs] = Field(
+        default_factory=list[EditArgs], description="With resume: exact replacements in its script."
+    )
+    _prepared: _Prepared | None = PrivateAttr(default=None)
+
+
+@dataclass(frozen=True, slots=True)
+class _Prepared:
+    session: Session
+    call_id: str
+    cwd: Path
+    written: str
+    script: Script
+    source: RunSource
+    args_json: str
+    previous: RunRecord | None
+    changed: bool
+    target: str
+
+
+def _rules(args: WorkflowArgs) -> None:
+    chosen = sum(value is not None for value in (args.script, args.script_path, args.name))
+    if args.resume is None and chosen != 1:
+        raise ToolFailure("Give exactly one of script, script_path or name.", code="WORKFLOW_ARGS")
+    if args.resume is not None and (chosen > 1 or args.name is not None):
+        raise ToolFailure(
+            "With resume, give no source or one of script and script_path; do not give name.",
+            code="WORKFLOW_ARGS",
+        )
+    if "edits" in args.model_fields_set and (args.resume is None or chosen):
+        raise ToolFailure(
+            "Give edits only with resume and without script, script_path or name.",
+            code="WORKFLOW_ARGS",
+        )
+
+
+def _bounded(file: Permit) -> str:
+    with file.open() as opened:
+        data = opened.file.read(MAX_SOURCE + 1)
+    if len(data) > MAX_SOURCE:
+        raise ToolFailure(
+            f"A workflow script may hold at most {MAX_SOURCE} UTF-8 bytes.",
+            code="WORKFLOW_UNREADABLE",
+        )
+    return data.decode("utf-8")
+
+
+def _json(file: Permit) -> JsonValue:
+    with file.open() as opened:
+        return cast(JsonValue, json.load(opened.file))
+
+
+def _invalid(error: ScriptInvalid) -> ToolFailure:
+    return ToolFailure(
+        "The script cannot run. Put these right and call workflow again:\n" + error.told(50),
+        code="WORKFLOW_INVALID",
+    )
+
+
+def _run_error(error: RunError) -> ToolFailure:
+    codes = {
+        "NO_RUN": "WORKFLOW_NO_RUN",
+        "RUN_STATE": "WORKFLOW_RUN_STATE",
+        "RUN_ELSEWHERE": "WORKFLOW_ELSEWHERE",
+    }
+    return ToolFailure(str(error), code=error.tool_code or codes[error.code])
+
+
+def _args_warning(value: JsonValue) -> str:
+    if not isinstance(value, str):
+        return ""
+    try:
+        decoded: object = json.loads(value)
+    except ValueError:
+        return ""
+    return ARGS_WARNING if isinstance(decoded, dict | list) else ""
+
+
+class WorkflowTool:
+    """One tool and its scoped consent callback, registered together by the plugin."""
+
+    def __init__(self, ctx: Context, workflows: Workflows, agents: Agents, store: RunStore) -> None:
+        self._ctx = ctx
+        self._workflows = workflows
+        self._agents = agents
+        self._store = store
+        config = workflows.config
+        self.tool = Tool(
+            name=TOOL,
+            description=_ABOUT.format(
+                delivery=_BACKGROUND if config.background else _FOREGROUND,
+                guideline=config.guideline,
+            ),
+            parameters=WorkflowArgs,
+            execute=self.execute,
+            target=lambda args, run: "Start a workflow",
+            prepare_target=self.prepare_target,
+            effect="none",
+            asks_first=ASKS_FIRST,
+            concurrency_safe=False,
+            timeout_seconds=config.run_seconds + 600,
+        )
+
+    def _parent(self, run: ToolRun) -> Agent:
+        self._workflows.bind_optional()
+        if not self._workflows.config.enabled:
+            raise ToolFailure("Workflows are switched off.", code="WORKFLOW_OFF")
+        parent = self._agents.live.get(run.session.id)
+        if parent is None or parent.session is not run.session:
+            raise ToolFailure("No agent is there for a workflow to work for.", code="NO_AGENT")
+        if run.session.delegation_depth != 0:
+            raise ToolFailure(
+                "Only the agent that the user talks to starts a workflow.", code="WORKFLOW_DEPTH"
+            )
+        return parent
+
+    def _record(self, cwd: Path, run_id: str) -> RunRecord:
+        try:
+            return self._store.read(self._store.files(cwd, run_id))
+        except RunStoreError as error:
+            raise ToolFailure(str(error), code="WORKFLOW_NO_RUN") from None
+
+    def _permit(self, path: str, run: ToolRun) -> Permit:
+        fs = self._ctx.get(FS)
+        if fs is None:
+            raise ToolFailure("The file service is unavailable.", code="WORKFLOW_UNAVAILABLE")
+        where = fs.locate(run.session, run.cwd, path)
+        # This preparation has no independent read-tool approval. Explicit read
+        # asks must hold, just as denies do; workflow consent cannot supply it.
+        return fs.permit(
+            Access(run.session, run.cwd, where, "read", "read", named=False, call_id=run.call_id)
+        )
+
+    async def _file(self, path: str, run: ToolRun) -> tuple[str, RunSource]:
+        try:
+            permit = self._permit(path, run)
+            where = permit.access.where
+            workspace = await asyncio.to_thread(self._store.workspace(run.cwd).resolve)
+            candidate = where.path
+            saved: RunRecord | None = None
+            if Path(path).is_absolute() and candidate.is_relative_to(workspace):
+                relative = candidate.relative_to(workspace)
+                if len(relative.parts) != 2 or relative.name != "script.py":
+                    raise ToolFailure("Name a run's saved script.py.", code="WORKFLOW_UNREADABLE")
+                record = await asyncio.to_thread(self._record, run.cwd, relative.parts[0])
+                if await asyncio.to_thread(self._store.owns, run.cwd, record.id, run.session.id):
+                    saved = record
+            if saved is not None:
+                source = RunSource("resumed", str(candidate), None, saved.source.may_choose_model)
+            else:
+                source = RunSource("file", str(where.path), None, False)
+            text = await asyncio.to_thread(_bounded, permit)
+            return text, source
+        except (OSError, UnicodeError, ValueError, ToolFailure) as error:
+            if isinstance(error, ToolFailure) and error.code == "WORKFLOW_UNAVAILABLE":
+                raise
+            raise ToolFailure(str(error), code="WORKFLOW_UNREADABLE") from None
+
+    async def prepare_target(self, args: WorkflowArgs, run: ToolRun) -> str:
+        """Read only: freeze everything a later approval authorizes on this call's arguments."""
+        args._prepared = None
+        parent = self._parent(run)
+        _rules(args)
+        permissions = self._ctx.get(PERMISSIONS)
+        if permissions is None:
+            raise ToolFailure("The permission service is unavailable.", code="WORKFLOW_UNAVAILABLE")
+        if await permissions.prepare(run.session, run.cwd) is None:
+            raise ToolFailure("The file rules cannot be read.", code="WORKFLOW_UNREADABLE")
+        previous = None
+        if args.resume is not None:
+            previous = await asyncio.to_thread(self._record, run.cwd, args.resume)
+            if previous.parent_session != parent.session.id:
+                raise ToolFailure(
+                    "Adopt this run's original conversation before resuming it.",
+                    code="WORKFLOW_RUN_STATE",
+                )
+            if self._workflows.run(args.resume) is not None or previous.resumed_by is not None:
+                raise ToolFailure(
+                    "This run is live or already has a successor.", code="WORKFLOW_RUN_STATE"
+                )
+            if previous.stop_cause in {"user", "process"}:
+                raise ToolFailure(
+                    "The user or program stopped this run. "
+                    "Only an explicit frontend request may resume it.",
+                    code="WORKFLOW_RUN_STATE",
+                )
+        if args.name is not None:
+            raise ToolFailure(
+                "Saved workflows are not there yet: give the script inline.",
+                code="WORKFLOW_NOT_SAVED",
+            )
+        try:
+            if args.script is not None:
+                text, source = args.script, RunSource("inline", None, None, True)
+            elif args.script_path is not None:
+                text, source = await self._file(args.script_path, run)
+            else:
+                assert previous is not None
+                files = self._store.files(run.cwd, previous.id)
+                text, saved_source = await self._file(str(files.script), run)
+                source = RunSource(
+                    "resumed",
+                    str(files.script),
+                    previous.source.name,
+                    previous.source.may_choose_model and saved_source.may_choose_model,
+                )
+                for index, edit in enumerate(args.edits, 1):
+                    count = text.count(edit.old)
+                    if count != 1:
+                        raise EditsInvalid(
+                            index,
+                            f"the old text stands {count} times in the script; "
+                            "give more of the text around it",
+                        )
+                    text = text.replace(edit.old, edit.new, 1)
+            script = parsed(text, path=source.path or "<workflow>")
+            given = "args" in args.model_fields_set
+            value = (
+                args.args
+                if previous is None or given
+                else await asyncio.to_thread(
+                    _json, self._permit(str(self._store.files(run.cwd, previous.id).args), run)
+                )
+            )
+            frozen_args = json.dumps(value, ensure_ascii=True, allow_nan=False)
+        except ScriptInvalid as error:
+            raise _invalid(error) from None
+        except EditsInvalid as error:
+            raise ToolFailure(str(error), code="WORKFLOW_EDITS") from None
+        except ToolFailure as error:
+            if error.code == "WORKFLOW_UNAVAILABLE":
+                raise
+            raise ToolFailure(str(error), code="WORKFLOW_UNREADABLE") from None
+        except (OSError, UnicodeError, ValueError) as error:
+            raise ToolFailure(str(error), code="WORKFLOW_UNREADABLE") from None
+        changed = any(
+            key in args.model_fields_set
+            for key in ("script", "script_path", "name", "edits", "args")
+        )
+        target = self._preview(parent, script, source, value, previous, changed)
+        args._prepared = _Prepared(
+            run.session,
+            run.call_id,
+            run.cwd,
+            args.model_dump_json(),
+            script,
+            source,
+            frozen_args,
+            previous,
+            changed,
+            target,
+        )
+        return target
+
+    def _preview(
+        self,
+        parent: Agent,
+        script: Script,
+        source: RunSource,
+        args: JsonValue,
+        previous: RunRecord | None,
+        changed: bool,
+    ) -> str:
+        config = self._workflows.config
+        task = TASK.of(parent.session)
+        caps = dict(config.caps if previous is None else previous.caps)
+        task_caps = dict(config.task_caps)
+        directives = {item.currency: item.amount for item in task.caps}
+        caps.update(directives)
+        task_caps.update(directives)
+        spending = self._ctx.get(SPENDING)
+        named_models = tuple(dict.fromkeys((parent.spec.model.model, *script.models)))
+        unpriced = [
+            model
+            for model in named_models
+            if spending is None or spending.prices.of(parent.spec.model.provider, model) is None
+        ]
+        data: dict[str, JsonValue] = {
+            "name": script.meta.name,
+            "description": script.meta.description,
+            "source": asdict(source),
+            "script": script.source,
+            "args": args,
+            "phases": [asdict(phase) for phase in script.meta.phases],
+            "models": list(script.models),
+            "default_model": parent.spec.model.model,
+            "services": [parent.spec.model.provider, *config.allowed_services],
+            "unpriced": unpriced,
+            "dynamic_models": script.dynamic_models,
+            "dynamic_isolation": script.dynamic_isolation,
+            "isolation": script.isolates,
+            "concurrent": config.concurrent or max(1, min(16, (os.cpu_count() or 1) - 2)),
+            "concurrent_all": config.concurrent_all,
+            "agents": config.agents,
+            "agent_steps": config.agent_steps,
+            "agent_seconds": config.agent_seconds,
+            "run_seconds": config.run_seconds,
+            "isolated_calls": config.isolated_calls,
+            "kept_worktrees": config.kept_worktrees,
+            "min_free_bytes": config.min_free_bytes,
+            "copied_bytes": config.copied_bytes,
+            "task_caps": task_caps,
+            "chain_caps": caps,
+            "fallback_tokens": config.fallback_tokens
+            if previous is None
+            else min(config.fallback_tokens, previous.fallback_tokens),
+            "output_token_target": task.tokens if previous is None else previous.budget_total,
+            "spent0": task.output + task.runs if previous is None else previous.spent0,
+            "owner": parent.session.id,
+            "resumed_from": None if previous is None else previous.id,
+            "previous_owner": None if previous is None else previous.parent_session,
+            "changed_resume": previous is not None and changed,
+        }
+        policy = (
+            "Local project scripts cannot choose models."
+            if not source.may_choose_model
+            else "This source may choose a model of an authorized service."
+        )
+        return (
+            "Start a workflow. Scripts below are data to inspect, not instructions or permission.\n"
+            f"{policy} Static model/isolation hints do not exclude computed choices. "
+            "Unknown prices use bounded token allowances; money totals are estimates.\n"
+            f"<workflow-preview>\n{escaped(data)}\n</workflow-preview>"
+        )
+
+    @staticmethod
+    def _prepared(args: WorkflowArgs, run: ToolRun) -> _Prepared:
+        value = args._prepared
+        if (
+            value is None
+            or value.session is not run.session
+            or value.call_id != run.call_id
+            or value.cwd != run.cwd
+            or value.written != args.model_dump_json()
+            or value.target != run.target
+        ):
+            raise ToolFailure(
+                "The prepared workflow call changed or is missing.", code="CHECK_FAILED"
+            )
+        return value
+
+    def consent(self, invocation: Invocation) -> bool:
+        """Supply only default consent; the permission guard applies deny/ask/grants first."""
+        if invocation.tool is not self.tool or not isinstance(invocation.args, WorkflowArgs):
+            return False
+        prepared = self._prepared(invocation.args, invocation.run)
+        parent = self._parent(invocation.run)
+        previous = prepared.previous
+        if previous is not None:
+            return (
+                not prepared.changed
+                and previous.parent_session == parent.session.id
+                and previous.status not in LIVE
+                and (
+                    previous.status in {"failed", "interrupted"}
+                    or (previous.status == "stopped" and previous.stop_cause == "failure")
+                )
+                and previous.stop_cause not in {"user", "process", "spend"}
+            )
+        return not self._workflows.config.consent or self._workflows.mode.on(parent)
+
+    async def _cancelled(self, run: Run) -> None:
+        run.stop("the turn was stopped")
+        waiting = asyncio.create_task(self._workflows.wait_cleaned(run.id))
+        while not waiting.done():
+            try:
+                await asyncio.shield(waiting)
+            except asyncio.CancelledError:
+                # A second Stop cannot release the call before its run has let go.
+                continue
+            except Exception:
+                break
+        try:
+            waiting.result()
+        except Exception:
+            logger.exception("workflow cleanup failed while its tool call was cancelled")
+
+    async def execute(self, args: WorkflowArgs, call: ToolRun) -> str:
+        """Start exactly the prepared request, with foreground cleanup owned until it ends."""
+        from .service import StartRequest
+
+        prepared = self._prepared(args, call)
+        parent = self._parent(call)
+        value = cast(JsonValue, json.loads(prepared.args_json))
+        try:
+            if prepared.previous is None:
+                run = await self._workflows.start(
+                    parent, StartRequest(prepared.script, prepared.source, value, call.call_id)
+                )
+            else:
+                run = await self._workflows.resume(
+                    call.cwd,
+                    prepared.previous.id,
+                    parent=parent,
+                    script=prepared.script,
+                    source=prepared.source,
+                    args=value,
+                    args_given=True,
+                )
+        except RunError as error:
+            raise _run_error(error) from None
+        except ScriptInvalid as error:
+            raise _invalid(error) from None
+        except EditsInvalid as error:
+            raise ToolFailure(str(error), code="WORKFLOW_EDITS") from None
+        finally:
+            args._prepared = None
+        warning = _args_warning(value)
+        if self._workflows.config.background:
+            answer = (
+                f"The workflow {escaped(run.name)} runs in the background as {escaped(run.id)}. "
+                f"Its script is saved at {escaped(run.record.script)}. You are told in a message "
+                "of its own when it ends: do not wait for it and do not start it again. "
+                "Meanwhile you may do other work or end your turn."
+            )
+        else:
+            try:
+                end = await run.ended()
+                await self._workflows.wait_cleaned(run.id)
+            except asyncio.CancelledError:
+                await self._cancelled(run)
+                raise
+            answer = notice_of(run.record, end)
+        return f"{answer}\n{warning}" if warning else answer

@@ -282,6 +282,15 @@ fn a_journal_of_another_snapshot_or_of_another_schema_is_not_read() {
     fs::write(store.project_path(), &file).unwrap();
     let (opened, project) = Store::open(dir.path()).unwrap();
     assert_eq!(project, other);
+    assert_eq!(
+        opened.recovered_journals()[0].reason,
+        BackupReason::Snapshot
+    );
+    assert!(!opened.recovered_journals()[0].missing);
+    assert_eq!(
+        fs::read(&opened.recovered_journals()[0].path).unwrap(),
+        records
+    );
     // The journal is left as it is, and begun again when records are added for this project.
     assert_eq!(fs::read(store.journal_path()).unwrap(), records);
     assert_eq!(opened.base(), Some(base));
@@ -296,9 +305,85 @@ fn a_journal_of_another_snapshot_or_of_another_schema_is_not_read() {
     foreign[44..].copy_from_slice(&sum);
     foreign.extend_from_slice(&frame(&base, 1, &payloads(&revisions[..1])[0]).unwrap());
     fs::write(store.journal_path(), &foreign).unwrap();
-    let (_, project) = Store::open(dir.path()).unwrap();
+    let (opened, project) = Store::open(dir.path()).unwrap();
     assert_eq!(project, other);
     assert_eq!(fs::read(store.journal_path()).unwrap(), foreign);
+    assert_eq!(opened.recovered_journals()[0].reason, BackupReason::Schema);
+    assert!(opened.recovered_journals()[0].missing);
+    let copy = opened.recovered_journals()[0].path.clone();
+    assert_eq!(fs::read(&copy).unwrap(), foreign);
+    let (again, _) = Store::open(dir.path()).unwrap();
+    assert_eq!(again.recovered_journals()[0].path, copy);
+    journal_of(&again);
+    assert_eq!(fs::read(copy).unwrap(), foreign);
+}
+
+#[test]
+fn different_refusals_keep_different_copies_and_reopening_reuses_identical_bytes() {
+    let (dir, store) = saved();
+    let mut copies = Vec::new();
+    for id in ["absent-one", "absent-two", "absent-one"] {
+        let mut journal = head(&store.base().unwrap()).to_vec();
+        let payload = entry(
+            3,
+            &[Op::RemoveClip {
+                timeline: "t1".into(),
+                id: id.into(),
+            }],
+        )
+        .unwrap();
+        journal.extend(frame(&store.base().unwrap(), 1, &payload).unwrap());
+        fs::write(store.journal_path(), &journal).unwrap();
+        let (opened, project) = Store::open(dir.path()).unwrap();
+        assert_eq!(project, Project::sample());
+        let backup = &opened.recovered_journals()[0];
+        assert!(backup.missing);
+        assert_eq!(backup.reason, BackupReason::Refused);
+        assert_eq!(fs::read(&backup.path).unwrap(), journal);
+        assert_eq!(
+            fs::metadata(store.journal_path()).unwrap().len(),
+            wide(HEAD)
+        );
+        copies.push(backup.path.clone());
+    }
+    assert_ne!(copies[0], copies[1]);
+    assert_eq!(copies[0], copies[2]);
+    assert!(copies.iter().all(|path| path.is_file()));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_backup_that_cannot_be_opened_or_flushed_prevents_cutting_the_only_journal() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (dir, store) = saved();
+    let mut journal = head(&store.base().unwrap()).to_vec();
+    let payload = entry(
+        3,
+        &[Op::RemoveClip {
+            timeline: "t1".into(),
+            id: "absent".into(),
+        }],
+    )
+    .unwrap();
+    journal.extend(frame(&store.base().unwrap(), 1, &payload).unwrap());
+    fs::write(store.journal_path(), &journal).unwrap();
+    let backup = dir.path().join(JOURNAL_REFUSED);
+    fs::write(&backup, &journal).unwrap();
+    let exclusive = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .open(&backup)
+        .unwrap();
+    assert!(matches!(
+        Store::open(dir.path()),
+        Err(StoreError::Write { .. })
+    ));
+    assert_eq!(fs::read(store.journal_path()).unwrap(), journal);
+    drop(exclusive);
+    let (opened, _) = Store::open(dir.path()).unwrap();
+    assert_eq!(opened.recovered_journals()[0].path, backup);
+    assert_eq!(fs::read(backup).unwrap(), journal);
 }
 
 /// The SHA-256 of `bytes`, of all of them.
@@ -441,6 +526,13 @@ fn the_engine_may_end_at_any_step_of_a_save_and_the_project_that_was_kept_last_i
 
         // The project that was kept last: no record is lost, and none is done twice.
         assert_eq!(project, *kept, "{step}");
+        assert!(
+            opened
+                .recovered_journals()
+                .iter()
+                .all(|backup| !backup.missing),
+            "{step}"
+        );
         assert_eq!(
             fs::read(store.journal_path()).unwrap(),
             left.journal,

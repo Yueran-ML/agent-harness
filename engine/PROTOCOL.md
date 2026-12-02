@@ -10675,7 +10675,7 @@ real ids. For example:
 | method | params |
 |---|---|
 | `project.changed` | `{"revision": n, "base"?: b, "by": "<kind>", "made_by": "<kind>", "done": [op, ...], "next_id": k}` (`base` where several changes of a gesture are told together, see Gestures) |
-| `engine.error` | `{"message": "...", "kind": "save"}`, or `{"message", "kind": "sidecar", "media": "m3", "path": "<file>"}` (see Camera raw) |
+| `engine.error` | `{"message": "...", "kind": "save"}`, `{"message", "kind": "sidecar", "media": "m3", "path": "<file>"}` (see Camera raw), or `{"message", "kind": "journal", "reason": "refused" | "schema", "path": "<preserved journal>"}` |
 | `transport.state` | the state of the transport (see The transport) |
 | `engine.yielding` | `{"to": "desktop"}`: the engine is about to end, to yield the project to the desktop's engine (see `engine.yield`) |
 | `media.proxy` | `{"media": "m1", "state": "queued" \| "running" \| "done" \| "failed", "progress": 0.5, "message"?: "..."}` (see Proxies) |
@@ -10713,6 +10713,12 @@ real ids. For example:
   applies to another revision (which the engine never sends on one connection), call
   `project.get` again. A client that does not read `base` stays right: it fetches the project
   again where a gesture's changes were told together.
+- `engine.error` with `kind: "journal"`: edits could not be replayed. After each successful
+  `hello`, that connection receives the recovery warnings with the absolute path of each
+  flushed original journal. The desktop localizes `reason` and shows the path; other clients
+  can display `message`. This notification can precede a shell's opened event and must survive
+  the initial project fetch. A journal already included in a new snapshot after a crash is
+  preserved without this warning. Failed preservation prevents discarding any journal bytes.
 - `engine.error` with `kind: "save"`: the project could not be saved; the engine keeps it and
   tries again, more slowly while it keeps failing (at least every 32 s).
 - `engine.error` with `kind: "sidecar"`: the sidecar of the file of `media` (at `path`) could not

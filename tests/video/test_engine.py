@@ -522,6 +522,27 @@ async def test_what_is_not_a_message_is_passed_over(tmp_path: Path) -> None:
         await connected.aclose()
 
 
+async def test_late_readers_can_show_the_preserved_journal_warning(tmp_path: Path) -> None:
+    async with served(tmp_path / "film") as fake:
+        connected = await attached(tmp_path / "film")
+        first = connected.changes()
+        params = {
+            "kind": "journal",
+            "reason": "refused",
+            "path": "C:/film/project.journal.refused",
+            "message": "Some edits could not be restored. Original journal: C:/film/project.journal.refused",
+        }
+        fake.say(
+            json.dumps({"jsonrpc": "2.0", "method": "engine.error", "params": params}).encode()
+        )
+        assert (await next_of(first)).params == params
+        later = connected.changes()
+        warning = await next_of(later)
+        assert warning.method == "engine.error"
+        assert warning.params == params
+        await connected.aclose()
+
+
 async def test_a_change_that_was_missed_brings_the_whole_project_again(tmp_path: Path) -> None:
     async with served(tmp_path / "film") as fake:
         connected = await attached(tmp_path / "film")

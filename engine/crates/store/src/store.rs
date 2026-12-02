@@ -53,6 +53,8 @@ pub struct Store {
     /// The snapshot that records may be added to the journal for (see [`Base`]). Shared by
     /// the clones of the store.
     base: Arc<Mutex<Base>>,
+    /// Originals retained while opening, including any edits not present in the opened project.
+    recovered_journals: Arc<[crate::journal::JournalBackup]>,
 }
 
 /// What a store knows of the snapshot that records may be added to the journal for:
@@ -234,9 +236,10 @@ impl Store {
         prepare: impl FnOnce(&mut serde_json::Value),
         mut prepare_read: impl FnMut(&mut Project),
     ) -> Result<(Store, Project), StoreError> {
-        let store = Store {
+        let mut store = Store {
             dir: dir.into(),
             base: Arc::default(),
+            recovered_journals: Arc::default(),
         };
         for path in [store.dir.clone(), store.cache_dir()] {
             fs::create_dir_all(&path).map_err(|source| StoreError::CreateDir { path, source })?;
@@ -252,16 +255,16 @@ impl Store {
             store.keep_old(schema, &bytes)?;
         }
         // A journal of no record is not read: it holds nothing to do to the project.
-        let (records, recovered) = journal::recover(
+        let recovered = journal::recover(
             &store.dir,
             snapshot.filter(|_| held == Held::Records),
             &mut project,
         )?;
         // Done or not: one that was refused may have left a part of what it did.
-        if records > 0 {
+        if recovered.records > 0 {
             prepare_read(&mut project);
         }
-        let base = match (held, recovered) {
+        let base = match (held, recovered.base) {
             (Held::Bare, _) => snapshot.map_or(Base::Whole, Base::Known),
             (_, Some(digest)) => Base::Known(digest),
             (_, None) => Base::Whole,
@@ -269,12 +272,20 @@ impl Store {
         // A project of an earlier schema is written whole, in the schema of this engine, before
         // a record is kept of it: its file is not what this engine reads the records against.
         store.set_base(if upgraded { Base::Whole } else { base });
+        store.recovered_journals = recovered.backups.into();
         let tmp = store.dir.join(PROJECT_TMP);
         if fs::symlink_metadata(&tmp).is_ok_and(|meta| meta.is_file()) {
             // The next save writes over it anyway, so it does not matter if this fails.
             let _ = fs::remove_file(&tmp);
         }
         Ok((store, project))
+    }
+
+    /// Journals retained while opening. Only an item whose `missing` is true warrants a
+    /// warning about absent edits; a snapshot mismatch after a crash is not such a warning.
+    #[must_use]
+    pub fn recovered_journals(&self) -> &[crate::journal::JournalBackup] {
+        &self.recovered_journals
     }
 
     /// Read the project from its file, or make a new one where there is no file. Gives back the

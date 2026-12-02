@@ -35,7 +35,10 @@ pub mod samples;
 mod saver;
 mod store;
 
-pub use journal::{digest, entry, Digest, Entry, JOURNAL_FILE, JOURNAL_REFUSED, JOURNAL_TMP};
+pub use journal::{
+    digest, entry, BackupReason, Digest, Entry, JournalBackup, JOURNAL_FILE, JOURNAL_REFUSED,
+    JOURNAL_TMP,
+};
 pub use lock::{Lock, LockError, LockInfo, GUARD_FILE, LOCK_FILE};
 pub use saver::{
     Limits, Saver, JOURNAL_MOST_BYTES, JOURNAL_MOST_RECORDS, SAVE_PERIOD, SNAPSHOT_IDLE,

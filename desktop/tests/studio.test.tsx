@@ -143,6 +143,20 @@ const press = (key: string, init: KeyboardEventInit = {}, target: Element = docu
 const tap = (key: string) => act(() => { fireEvent.keyDown(document.body, { key }); fireEvent.keyUp(document.body, { key }); });
 
 describe('the media pool', () => {
+  it.each([undefined, zhCN, ja])('shows unrecovered edits and their backup in the chosen language', async (words) => {
+    const engine = engineWith(projectOf());
+    const { copy } = await studio(engine, true, words);
+    const path = 'C:/film/project.journal.refused';
+    engine.notify('engine.error', { kind: 'journal', reason: 'refused', path, message: 'Recovery failed.' });
+    await act(async () => { await copy.refetch(); });
+    expect(one('problem-said').textContent).toBe(words?.hint.studio.journalRefused ?? 'Some edits could not be restored when this project opened.');
+    expect(one('problem-detail').textContent).toContain(path);
+    fireEvent.click(one('problem-close'));
+    expect(marked('studio-problem')).toEqual([]);
+    engine.notify('engine.error', { kind: 'journal', reason: 'schema', path: path + '.schema', message: 'Another schema.' });
+    expect(one('problem-said').textContent).toBe(words?.hint.studio.journalSchema ?? 'Some edits were saved by another journal version and could not be restored.');
+    copy.dispose();
+  });
   it('lists the media of the project with what each holds', async () => {
     const engine = engineWith(projectOf(
       mediaOf('m1', { path: 'C:\\media\\harbour.mp4', video: { width: 3840, height: 2160, rate: { num: 30000, den: 1001 }, bits: 10 }, seconds: 12 }),

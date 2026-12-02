@@ -8,6 +8,46 @@ use serde_json::{json, Value};
 
 use super::{engine, project, project_dir, saved, saved_with_journal, support, WAIT};
 
+#[tokio::test]
+async fn every_client_is_told_of_unrecovered_edits_after_hello() {
+    let dir = project_dir();
+    let (store, _) = columbina_store::Store::open(dir.path()).unwrap();
+    let sample = columbina_model::Project::sample();
+    store.save(&sample).unwrap();
+    let saver = columbina_store::Saver::new(store.clone(), |_| {}).unwrap();
+    saver.committed(
+        sample,
+        3,
+        &[columbina_model::Op::RemoveClip {
+            timeline: "t1".into(),
+            id: "missing".into(),
+        }],
+    );
+    assert!(saver.settle());
+    let original = std::fs::read(store.journal_path()).unwrap();
+    drop(saver);
+    std::fs::write(store.journal_path(), &original).unwrap();
+    let engine = engine(dir.path(), &["--idle-seconds", "1"]).await;
+    for kind in ["desktop", "agent", "cli", "desktop"] {
+        let mut client = engine.client(kind).await;
+        let warning = client.message().await;
+        assert_eq!(warning["method"], "engine.error");
+        assert_eq!(warning["params"]["kind"], "journal");
+        assert_eq!(warning["params"]["reason"], "refused");
+        let path = warning["params"]["path"].as_str().unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), original);
+        assert!(warning["params"]["message"]
+            .as_str()
+            .unwrap()
+            .contains(path));
+        assert_eq!(
+            project(&mut client).await["project"]["timelines"][0]["id"],
+            "t1"
+        );
+    }
+    assert_eq!(engine.ended().await, 0);
+}
+
 /// The methods of the tables of methods of `PROTOCOL.md` (`| method | params | result |`), but
 /// a row that names a kind of methods (`transport.*`).
 fn methods_of_the_protocol() -> BTreeSet<String> {

@@ -101,6 +101,14 @@ pub struct Saver {
     thread: Option<JoinHandle<()>>,
 }
 
+impl Saver {
+    /// Originals retained before the project was opened, for clients joining this engine.
+    #[must_use]
+    pub fn recovered_journals(&self) -> &[crate::JournalBackup] {
+        self.shared.store.recovered_journals()
+    }
+}
+
 /// What a saver and its thread share.
 struct Shared {
     store: Store,

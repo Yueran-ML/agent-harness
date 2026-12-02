@@ -23,6 +23,7 @@ const catalogues: [name: string, messages: Messages][] = [['English', en], ['Chi
 // one and many, short and long. A count comes as short as its language writes it, which
 // is 12.4K in English and 1.2万 in Chinese and Japanese.
 const samples: Record<string, unknown[][]> = {
+  'hint.studio.journalBackup': [['C:/film/project.journal.refused'], ['D:/项目/project.journal.schema']],
   'duration': [[0.5], [1], [42], [60], [125], [3600], [3725]],
   'tool.exited': [[1], [137]],
   'tool.timedOut.command': [[0.5], [120]],

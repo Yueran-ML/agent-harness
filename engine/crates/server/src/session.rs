@@ -179,6 +179,8 @@ pub struct Engine {
     photos: Arc<crate::photo::Prober>,
     /// Whether the engine is headless, as `hello` answers it.
     headless: bool,
+    /// Edits that recovery could not apply, delivered to every client after hello.
+    recovered_journals: Vec<columbina_store::JournalBackup>,
     /// Told when the engine is to end, having yielded the project to the desktop
     /// (`engine.yield`).
     pub yielded: Arc<Notify>,
@@ -350,6 +352,12 @@ impl Engine {
         setup: transport::Setup,
         proxy_setup: &proxy::Setup,
     ) -> Engine {
+        let recovered_journals = saver
+            .recovered_journals()
+            .iter()
+            .filter(|backup| backup.missing)
+            .cloned()
+            .collect();
         let proxies = Proxies::new(proxy_setup, Path::new(&project));
         // The pixel store of the project, what runs the models and the jobs on photos (photo spec
         // §5, §11, §12); and when the engine started: the garbage of the store, where it is asked
@@ -619,6 +627,7 @@ impl Engine {
             probe,
             photos,
             headless,
+            recovered_journals,
             yielded: Arc::new(Notify::new()),
             background,
             cache_folder,
@@ -3416,7 +3425,20 @@ async fn hello(
             headless: engine.headless,
         },
     );
-    Ok(engine.finish(state, connection, line))
+    let reply = engine.finish(state, connection, line);
+    if matches!(reply, Reply::Queued) {
+        let state = engine.state.lock().await;
+        for backup in &engine.recovered_journals {
+            state.tell_connection(connection.id, "engine.error", &json!({
+                "kind": "journal", "reason": backup.reason, "path": backup.path,
+                "message": format!(
+                    "Some journal edits could not be restored. The original journal is kept at {}.",
+                    backup.path.display()
+                ),
+            }));
+        }
+    }
+    Ok(reply)
 }
 
 /// The answer to `project.get`.

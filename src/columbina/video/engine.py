@@ -3614,6 +3614,7 @@ class Engine:
         self._asked: dict[int, _Asked] = {}
         self._ids = itertools.count(1)
         self._readers: weakref.WeakSet[Changes] = weakref.WeakSet()
+        self._journal_errors: dict[str, Changed] = {}
         self._revision = -1
         self._session = 0
         self._sound_cache: dict[str, tuple[int, dict[str, Any]]] = {}
@@ -6468,11 +6469,18 @@ class Engine:
                     await self._call(cancel, {"job": job})
 
     def changes(self) -> Changes:
-        """What the engine tells from now on: every change of the project, and its other news."""
+        """Recovery warnings, then every new change of the project and its other news.
+
+        ``engine.error`` of kind ``journal`` includes a displayable ``message``, the backup
+        ``path`` and ``reason`` (``refused`` or ``schema``). A reader created after hello still
+        receives these warnings, so opening the connection cannot hide unrecovered edits.
+        """
         reader = Changes(self._readers)
         if self._closed:
             reader.end()
         else:
+            for warning in self._journal_errors.values():
+                reader.tell(warning)
             self._readers.add(reader)
         return reader
 
@@ -6770,6 +6778,10 @@ class Engine:
         asked.answer.set_result(result)
 
     def _told(self, method: str, params: dict[str, Any]) -> None:
+        if method == "engine.error" and params.get("kind") == "journal":
+            path = params.get("path")
+            if isinstance(path, str):
+                self._journal_errors[path] = Changed(method, params)
         if method == "engine.yielding":
             # It ends next, for another engine to take the project over.
             self._yielded = True

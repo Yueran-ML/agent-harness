@@ -10823,14 +10823,14 @@ _GRANTS = (
     mutant(
         "what was allowed for the session counts for the tool, whatever it acts on",
         PERMISSIONS,
-        "            granted=(tool.name, None if tool.asks_first is not None else invocation.target)\n            in self._grants.get(session, ()),\n",
-        "            granted=any(tool.name == held[0] for held in self._grants.get(session, ())),\n",
+        "                granted=(tool.name, None if tool.asks_first is not None else invocation.target)\n                in self._grants.get(session, ()),\n",
+        "                granted=any(tool.name == held[0] for held in self._grants.get(session, ())),\n",
     ),
     mutant(
         "what was allowed for the session counts for whatever tool acts on the same thing",
         PERMISSIONS,
-        "            granted=(tool.name, None if tool.asks_first is not None else invocation.target)\n            in self._grants.get(session, ()),\n",
-        "            granted=any(\n                invocation.target == held[1] for held in self._grants.get(session, ())\n            ),\n",
+        "                granted=(tool.name, None if tool.asks_first is not None else invocation.target)\n                in self._grants.get(session, ()),\n",
+        "                granted=any(\n                    invocation.target == held[1] for held in self._grants.get(session, ())\n                ),\n",
     ),
     mutant(
         "a question does not say what a yes for the session would cover",

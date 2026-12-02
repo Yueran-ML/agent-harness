@@ -49,3 +49,13 @@ def test_occurrences_are_separate_per_content_and_reset_for_each_run() -> None:
     assert second.endswith("#0")
     assert third == digest(content()) + "#1"
     assert Keys().key(content()) == first
+
+
+def test_refused_admission_does_not_consume_the_next_occurrence() -> None:
+    keys = Keys()
+    refused = keys.preview(content())
+    assert keys.preview(content()) == refused
+    assert keys.key(replace(content(), prompt="another admitted call")).endswith("#0")
+    assert keys.key(content()) == refused
+    assert keys.preview(content()) == digest(content()) + "#1"
+    assert keys.key(content()) == digest(content()) + "#1"

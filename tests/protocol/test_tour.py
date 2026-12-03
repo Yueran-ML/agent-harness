@@ -19,18 +19,25 @@ What happens, turn by turn:
    to a subagent. Two commands say a lot, and the conversation is made
    shorter by cutting a result down.
 4. The user has the conversation summed up, and one more turn follows, in
-   which the model is told again what it had written down.
+   which the model is told again what it had written down. Then the user has
+   it summed up once more. The summary of before is in the part that goes this
+   time, and it stands first there although it was written last.
+5. The model runs a workflow, and waits for it. Its one agent gives its answer
+   in the form that the script asks for. The run, what it cost and what it gave
+   back are written into the conversation; the agent's own session is the
+   second sample, which holds what only a workflow agent's log holds.
 
-At the end the user has it summed up once more. The summary of before is in
-the part that goes this time, and it stands first there although it was
-written last.
+Between them, the two samples hold every kind of event that the package
+declares.
 """
 
 import asyncio
 import json
 import shutil
+import time
 from collections import defaultdict, deque
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -42,12 +49,15 @@ import columbina.compaction.basic
 import columbina.fs
 import columbina.hooks
 import columbina.permissions
+import columbina.prices
 import columbina.retry
 import columbina.sandbox
 import columbina.subagents
 import columbina.subagents.spawn
 import columbina.todo
 import columbina.token_meter
+import columbina.workflows
+import columbina.workflows.service
 from columbina import plan, shells, verdicts
 from columbina.agent import Agent, AgentSpec, ContextSource
 from columbina.approval import APPROVAL_ASK, ApprovalRequest, Outcome
@@ -61,6 +71,7 @@ from columbina.llm import LLM, CallConfig, LlmFailure, Usage
 from columbina.llm.adapters.scripted import Call, Reply
 from columbina.permissions import PERMISSIONS, split_bash
 from columbina.session import (
+    ToolResultEvent,
     TurnEndEvent,
     UserMessageEvent,
     decode_header,
@@ -70,6 +81,8 @@ from columbina.session import (
 from columbina.session.store import SESSION_FILE
 from columbina.todo import TOOL as TODO_TOOL
 from columbina.tools import Tool, ToolRun, pipeline
+from columbina.workflows import WORKFLOWS
+from columbina.workflows.records import RunStore
 from support.loop import Harness, idle
 from support.protocol import event_kinds
 from support.scenario import REPOSITORY
@@ -77,6 +90,10 @@ from support.snapshot import stored
 
 SAMPLE = Path(__file__).parents[1] / "fixtures" / "tour.jsonl"
 """The sample. The tests of the desktop application replay a copy of it."""
+CHILD_SAMPLE = SAMPLE.with_name("tour-workflow-agent.jsonl")
+"""The session of the agent of the workflow of the sample."""
+DESKTOP_SAMPLES = Path(__file__).parents[2] / "desktop" / "tests" / "fixtures"
+"""Where the desktop application keeps its copies, which are made with the samples."""
 MODEL = CallConfig(provider="deepseek", model="deepseek-flash", context_window=3200)
 """A model that takes so little that a few turns are too much for it."""
 
@@ -212,8 +229,8 @@ def noted(mended: str, checked: str) -> Call:
 
 async def toured(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
-) -> tuple[str, list[ApprovalRequest]]:
-    """Drive an agent through the session, and return its file and what was asked about."""
+) -> tuple[str, str, list[ApprovalRequest]]:
+    """Drive an agent through the session; return its file, its workflow agent's and the asks."""
     ctx = harness.ctx
     clock = Clock()
     harness.sessions.clock = clock
@@ -436,12 +453,89 @@ async def toured(
     )
     assert model.remaining == 0
 
+    # 5. A workflow runs: the tool, the service, the script and its agent are those of a
+    # program. The small window was there for the conversation to be made shorter; the
+    # description of the tool and the shape of the answer need a larger one. The run is
+    # named and timed by the clock of the sample, so that it is the same every time.
+    await agent.close()
+    workflow_spec = spec.model_copy(
+        update={"model": MODEL.model_copy(update={"context_window": 32000})}
+    )
+    agent = await harness.agents.resume(ctx, workflow_spec, "tour")
+    await ctx.plugin(columbina.prices)
+    run_id = "wr-20261010T000000-5eed5eed"
+    monkeypatch.setattr(columbina.workflows.service, "new_run_id", lambda now: run_id)
+    timed = SimpleNamespace(time_ns=lambda: clock.now * 1_000_000, monotonic=time.monotonic)
+    monkeypatch.setattr(columbina.workflows.service, "time", timed)
+    home = harness.cwd.parent / "runs"
+    await ctx.plugin(
+        columbina.workflows,
+        {"home": home, "background": False, "consent": False, "approvals": "never"},
+    )
+    workflows = ctx.use(WORKFLOWS)
+    workflows.adopted(agent)
+    script = (
+        'META = {"name": "review", "description": "Confirm the calculator fix."}\n'
+        'return agent("Check the result", label="Reviewer", '
+        'schema={"type": "object", "properties": {"correct": {"type": "boolean"}}, '
+        '"required": ["correct"]})\n'
+    )
+    model.add(
+        Reply(
+            calls=(Call(name="workflow", arguments={"script": script}, call_id="workflow-start"),),
+            usage=spent(120, 65, 256),
+        ),
+        Reply(
+            calls=(
+                Call(
+                    name="structured_output",
+                    arguments={"correct": True},
+                    call_id="workflow-answer",
+                ),
+            ),
+            usage=spent(90, 9, 64),
+        ),
+        Reply(text="The workflow confirms the calculator fix.", usage=spent(130, 12, 256)),
+    )
+    agent.followup("Use a workflow to confirm the calculator fix.")
+    await idle(agent)
+    # The tool waited for the run. Nothing of the service is left over to write later.
+    await workflows.close()
+    store = RunStore(home)
+    run_files = store.files(harness.cwd, run_id)
+    record = store.read(run_files)
+    assert record.status == "completed"
+    assert len(record.agents) == 1
+    child_id = record.agents[0].session_id
+    assert child_id is not None
+    assert model.remaining == 0
+
     path = harness.sessions.directory(harness.cwd, "tour") / SESSION_FILE
     await agent.close()
-    head, _, events = path.read_text(encoding="utf-8").partition("\n")
-    # The real path names the machine and its user.
-    header = decode_header(head).model_copy(update={"cwd": "/work"})
-    return f"{encode_header(header)}\n{events}", asked
+    child_path = harness.sessions.directory(harness.cwd, child_id) / SESSION_FILE
+    # Normalize only machine-specific paths, including a JSON notice nested in
+    # a tool's text. Event identities, values, ordering and timing are retained.
+    paths = {
+        run_files.script: f"/runs/workspace/{run_id}/script.py",
+        run_files.result: f"/runs/workspace/{run_id}/result.json",
+        run_files.directory: f"/runs/workspace/{run_id}",
+        harness.cwd: "/work",
+    }
+
+    def normalized(path: Path) -> str:
+        head, _, events = path.read_text(encoding="utf-8").partition("\n")
+        header = decode_header(head).model_copy(update={"cwd": "/work"})
+        text = f"{encode_header(header)}\n{events}"
+        for actual, stable in paths.items():
+            for written in {str(actual), actual.as_posix()}:
+                forms = [written]
+                for _ in range(2):
+                    forms.append(json.dumps(forms[-1])[1:-1])
+                for encoded in reversed(forms):
+                    text = text.replace(encoded, stable)
+        return text
+
+    return normalized(path), normalized(child_path), asked
 
 
 def events_of(text: str) -> list[dict[str, object]]:
@@ -451,10 +545,14 @@ def events_of(text: str) -> list[dict[str, object]]:
 async def test_the_sample_is_what_such_a_session_leaves(
     harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    text, asked = await toured(harness, monkeypatch)
+    text, child, asked = await toured(harness, monkeypatch)
 
     assert tmp_path.name not in text
+    assert tmp_path.name not in child
     assert text == stored(SAMPLE, text)
+    assert child == stored(CHILD_SAMPLE, child)
+    assert text == stored(DESKTOP_SAMPLES / SAMPLE.name, text)
+    assert child == stored(DESKTOP_SAMPLES / CHILD_SAMPLE.name, child)
     assert [(request.tool, request.target, request.standing) for request in asked] == [
         ("bash", "python check.py", "this command, word for word"),
         ("bash", 'git commit -am "Fix mean()"', "this command, word for word"),
@@ -470,13 +568,31 @@ def test_everything_that_can_happen_happens_in_the_sample(tmp_path: Path) -> Non
     # what takes the place of messages fits the conversation as it stood.
     session = read_session(tmp_path, kinds)
     events = session.events
+    child_dir = tmp_path / "child"
+    child_dir.mkdir()
+    shutil.copy(CHILD_SAMPLE, child_dir / SESSION_FILE)
+    child = read_session(child_dir, kinds)
 
     assert session.header.cwd == "/work"
-    assert {event.type for event in events} == set(kinds)
+    assert child.header.cwd == "/work"
+    assert child.header.parent_session == session.header.id
+    assert child.header.delegation_depth == 1
+    assert {event.type for event in (*events, *child.events)} == set(kinds)
+    # The conversation holds the run and what it cost; the agent's own log holds who it is.
+    assert {"workflow/started", "workflow/ended", "request/spent"} <= {e.type for e in events}
+    assert {"workflow/agent", "workflow/usage"} <= {event.type for event in child.events}
+    (ran,) = (
+        event.data
+        for event in events
+        if isinstance(event.data, ToolResultEvent)
+        and event.data.message.call_id == "workflow-start"
+    )
+    assert ran.error is None
     ends = [event.data for event in events if isinstance(event.data, TurnEndEvent)]
     assert [(end.reason, end.detail) for end in ends] == [
         ("completed", None),
         ("aborted", "user"),
+        ("completed", None),
         ("completed", None),
         ("completed", None),
     ]

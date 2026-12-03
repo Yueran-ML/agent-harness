@@ -7,11 +7,12 @@ const originals: Record<LogName, string> = {
   'deepseek-read': 'tests/fixtures/recorded/deepseek-read/session.v1.jsonl',
   'deepseek-fix': 'tests/fixtures/recorded/deepseek-fix/session.v1.jsonl',
   tour: 'tests/fixtures/tour.jsonl',
+  'tour-workflow-agent': 'tests/fixtures/tour-workflow-agent.jsonl',
 };
 const repository = new URL('../../', import.meta.url);
 
 describe('the logs that the tests replay', () => {
-  it('are the three that the repository keeps', () => {
+  it('are the four that the repository keeps', () => {
     expect([...logs].sort()).toEqual(Object.keys(originals).sort());
   });
 

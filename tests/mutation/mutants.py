@@ -21726,20 +21726,29 @@ _SERVE = (
     mutant(
         "a command is carried out before the next request is read",
         SERVE_SERVER,
-        '        if request.method in ("session/command", "session/list", "session/skills"):\n',
-        '        if request.method in ("session/list", "session/skills"):\n',
+        '        if request.method.startswith("workflow/") or request.method in (\n'
+        '            "session/command",\n            "session/list",\n            "session/skills",\n'
+        "        ):\n",
+        '        if request.method.startswith("workflow/") or request.method in (\n'
+        '            "session/list",\n            "session/skills",\n        ):\n',
     ),
     mutant(
         "the sessions are listed before the next request is read",
         SERVE_SERVER,
-        '        if request.method in ("session/command", "session/list", "session/skills"):\n',
-        '        if request.method in ("session/command", "session/skills"):\n',
+        '        if request.method.startswith("workflow/") or request.method in (\n'
+        '            "session/command",\n            "session/list",\n            "session/skills",\n'
+        "        ):\n",
+        '        if request.method.startswith("workflow/") or request.method in (\n'
+        '            "session/command",\n            "session/skills",\n        ):\n',
     ),
     mutant(
         "the skills are looked for before the next request is read",
         SERVE_SERVER,
-        '        if request.method in ("session/command", "session/list", "session/skills"):\n',
-        '        if request.method in ("session/command", "session/list"):\n',
+        '        if request.method.startswith("workflow/") or request.method in (\n'
+        '            "session/command",\n            "session/list",\n            "session/skills",\n'
+        "        ):\n",
+        '        if request.method.startswith("workflow/") or request.method in (\n'
+        '            "session/command",\n            "session/list",\n        ):\n',
     ),
     mutant(
         "the skills are looked for in the directory that the program was started in",
@@ -22475,6 +22484,87 @@ _SERVE = (
         SERVE_WIRE,
         "            piled_up = self._unsent > self._backlog\n",
         "            piled_up = self._unsent >= self._backlog\n",
+    ),
+    # Workflows over the protocol
+    mutant(
+        "the interface is not told that the program has workflows",
+        SERVE_SERVER,
+        '                **({"features": ["workflows"]} if self._ctx.get(WORKFLOWS) is not None else {}),\n',
+        "",
+    ),
+    mutant(
+        "an interface that never asked about workflows is told of them",
+        SERVE_SERVER,
+        "        if not self._told_workflows:\n            return False\n",
+        "",
+    ),
+    mutant(
+        "an interface hears of the runs of another workspace",
+        SERVE_SERVER,
+        "        return run is not None and self._in_workspace(run.parent.cwd)\n",
+        "        return run is not None\n",
+    ),
+    mutant(
+        "every update carries the agents of its run, watched or not",
+        SERVE_SERVER,
+        "        if update.summary.run_id in self._watched_runs:\n",
+        "        if update.summary.run_id or self._watched_runs:\n",
+    ),
+    mutant(
+        "a stop is answered before the run is cleaned up",
+        SERVE_SERVER,
+        "        await workflows.wait_cleaned(params.run_id)\n",
+        "",
+    ),
+    mutant(
+        "a run that is stopping already is told to stop again",
+        SERVE_SERVER,
+        "        if run.status in _STOPPABLE:\n",
+        "        if True:\n",
+    ),
+    mutant(
+        "a skip of a run that another window holds is refused with a code the protocol has not",
+        SERVE_SERVER,
+        '        await self._local_run(workflows, params.run_id, elsewhere="RUN_STATE")\n',
+        "        await self._local_run(workflows, params.run_id)\n",
+    ),
+    mutant(
+        "a resume that the interface asks for is not taken as the user's",
+        SERVE_SERVER,
+        "                user_requested=True,\n",
+        "                user_requested=False,\n",
+    ),
+    mutant(
+        "a run question is allowed for the run where the run cannot be given that",
+        SERVE_SERVER,
+        '        if said.get("remember") == "run" and asked_run.run_standing is not None:\n',
+        '        if said.get("remember") == "run":\n',
+    ),
+    mutant(
+        "a question of the conversation that is withdrawn is not told of",
+        SERVE_SERVER,
+        "                if self._told_workflows:\n"
+        '                    self._send(told("approval.withdrawn", text({"request_id": question})))\n',
+        "                pass\n",
+    ),
+    mutant(
+        "a workflow that cannot do what was asked is answered as a failure inside",
+        SERVE_SERVER,
+        "            self._send(refused(request.id, _RUN_CODES[error.code], str(error)))\n",
+        "            raise\n",
+    ),
+    mutant(
+        "an edit that does not apply is answered as a failure inside",
+        SERVE_SERVER,
+        "        except (ScriptInvalid, EditsInvalid) as error:\n"
+        "            self._send(refused(request.id, INVALID_PARAMS, str(error)))\n",
+        "",
+    ),
+    mutant(
+        "a conversation that is opened is not handed to the workflows",
+        SERVE_SERVER,
+        "            workflows.adopted(agent)\n",
+        "            pass\n",
     ),
 )
 
@@ -24724,8 +24814,9 @@ _EFFORT = (
     mutant(
         "every agent is told how the agent of the conversation works",
         SERVE_SERVER,
-        "        return told_at(self._chosen_effort(), agent.session) if agent is self._agent else None\n",
-        "        return told_at(self._chosen_effort(), agent.session)\n",
+        "        if agent is not self._agent:\n            return None\n"
+        "        level = self._chosen_effort()\n",
+        "        level = self._chosen_effort()\n",
     ),
     mutant(
         "the status tells of no levels",

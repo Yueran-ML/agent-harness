@@ -41,6 +41,8 @@ def apply(ctx: Context, config: Config) -> None:
     commands.registry.add(
         ctx, "effort", Command(server.effort, "Show how hard the model thinks, or choose a level.")
     )
-    # The agent of the conversation is told how to work at ultra, and no other.
+    # The agent of the conversation is told how to work at ultra, and no other. Where the
+    # workflows are loaded, ultra is ultracode, which they tell of: this source then only takes
+    # its own words back. The server is the holder of the chosen level that the workflows ask.
     ctx.use(AGENTS).context.add(ctx, SOURCE, told_by(server.how_to_work))
     ctx.provide(FRONTEND, server)

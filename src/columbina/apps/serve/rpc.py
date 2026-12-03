@@ -30,8 +30,11 @@ __all__ = [
     "METHOD_NOT_FOUND",
     "NOT_IDLE",
     "NOT_INITIALIZED",
+    "NO_RUN",
     "NO_SESSION",
     "PARSE_ERROR",
+    "RUN_ELSEWHERE",
+    "RUN_STATE",
     "STOPPED",
     "Id",
     "MalformedLineError",
@@ -67,6 +70,12 @@ STOPPED = 1004
 """The agent has stopped for good."""
 LEAVING = 1005
 """The program is leaving, and what was asked for was broken off."""
+NO_RUN = 1006
+"""There is no such workflow run in this workspace."""
+RUN_STATE = 1007
+"""The workflow cannot do that in its current state."""
+RUN_ELSEWHERE = 1008
+"""Another process owns the workflow run."""
 
 Id = int | str
 """What a request is known by. Each side numbers its own."""

@@ -43,7 +43,7 @@ pub use store::{
     AnalysisIndex, Collected, Kind, Log, Store, CACHE_BYTES, CACHE_COUNT, MOST_STAGED, PIXELS_DIR,
 };
 pub use tile::{Format, Tile};
-pub use unnamed::UNNAMED_FOR;
+pub use unnamed::{SEEN_WITHIN, UNNAMED_FOR};
 
 /// The side of a tile, in its samples.
 pub const TILE: u32 = 256;

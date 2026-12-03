@@ -1049,13 +1049,15 @@ impl Store {
     ///
     /// A file that nothing keeps goes into the record the first time that a collection sees it
     /// so, at `now`, and is deleted only by a later collection, once it has been unnamed for 30
-    /// days by the clock; one that is named again leaves the record (see `unnamed`). The record
+    /// days by the clock with no gap of more than [`crate::SEEN_WITHIN`] between two collections
+    /// that saw it so; one that is named again leaves the record (see `unnamed`). The record
     /// is written whole before anything is deleted. Nothing is deleted while anything is staged,
     /// nor of a store of no folder. Files that are not the store's, links and folders that are
     /// links are left as they are.
     ///
     /// # Errors
-    /// Nothing is deleted on any error: [`PixelsError::Missing`], a set or an analysis that
+    /// Nothing is deleted on any error, and what `keep` names leaves the record all the same:
+    /// [`PixelsError::Missing`], a set or an analysis that
     /// `required` names, or a tile of a kept set, is not there; a set or an analysis that is kept
     /// and is there cannot be read; [`PixelsError::Io`]: a file or a folder of the store cannot
     /// be looked at, or listed, or is a link, or the record cannot be read or written.
@@ -1066,7 +1068,7 @@ impl Store {
         before: SystemTime,
         now: SystemTime,
     ) -> Result<Collected, PixelsError> {
-        let mut collected = Collected::default();
+        let collected = Collected::default();
         let Some(root) = &self.root else {
             return Ok(collected);
         };
@@ -1079,6 +1081,24 @@ impl Store {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(collected),
             Err(error) => return Err(error.into()),
         }
+        let swept = self.collect_in(root, keep, required, (before, now), collected);
+        if swept.is_err() {
+            // What the project names now leaves the record on every path: a collection that
+            // stops on an error must not leave it to be deleted by a later one.
+            self.forget_named(root, keep);
+        }
+        swept
+    }
+
+    /// [`Store::collect`] in the folder `root` of the store, which is there.
+    fn collect_in<S: BuildHasher, R: BuildHasher>(
+        &self,
+        root: &Path,
+        keep: &HashSet<Digest, S>,
+        required: &HashSet<Digest, R>,
+        (before, now): (SystemTime, SystemTime),
+        mut collected: Collected,
+    ) -> Result<Collected, PixelsError> {
         for digest in required {
             if !present(root, Kind::Set, digest)? && !present(root, Kind::Analysis, digest)? {
                 return Err(PixelsError::Missing(*digest));
@@ -1110,6 +1130,25 @@ impl Store {
         }
         sweep_parts(&root.join(PART_DIR), before, &mut collected)?;
         Ok(collected)
+    }
+
+    /// The record of the files that nothing named, without those that `keep` or this session
+    /// names, written again where that takes any out; as far as it can be, as nothing is
+    /// deleted after it.
+    fn forget_named<S: BuildHasher>(&self, root: &Path, keep: &HashSet<Digest, S>) {
+        let Ok(record) = self.read_unnamed(root) else {
+            return;
+        };
+        let touched = self.touched();
+        let named: HashSet<String> = keep.iter().chain(&touched).map(Digest::hex).collect();
+        let mut next = record.clone();
+        next.retain(|key, _| {
+            key.split_once('/')
+                .is_none_or(|(_, hex)| !named.contains(hex))
+        });
+        if next != record {
+            let _ = self.write_unnamed(root, &next);
+        }
     }
 
     /// `keep`, what was touched and what the index names, with what the kept sets and analyses

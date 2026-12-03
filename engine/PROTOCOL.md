@@ -4180,7 +4180,9 @@ of every step that can be undone or redone, and those that the store wrote, read
 session, with the sets and the analyses that they name; no file is deleted that is younger than
 the start. Even then a file is deleted only once it has been unnamed for 30 days: the first
 collection that finds it unnamed writes when into `pixels/index/unnamed.json`, a later one deletes
-it once 30 days have passed since by the clock, and one that finds it named again takes it out of
+it once 30 days have passed since by the clock, with no more than a week between two collections
+that found it unnamed (a longer gap starts its clock again), and one that finds it named again,
+even one that fails, takes it out of
 that record (a record that is lost or cannot be read starts every clock again, and a time in it
 that is still to come is taken as now). Nothing at all is deleted in a session that found no
 `project.json` when it opened the project, or whose journal held edits that the project lacks; nor

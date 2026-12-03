@@ -37,7 +37,9 @@
 //! - It deletes a file only once it has been unnamed for 30 days
 //!   ([`columbina_pixels::UNNAMED_FOR`]): the first collection that sees a file unnamed writes
 //!   when into `pixels/index/unnamed.json`, and a later one deletes it once 30 days have passed
-//!   since by the clock; one that is named again in between leaves the record. So an older
+//!   since by the clock, seen unnamed by collections no more than a week apart
+//!   ([`columbina_pixels::SEEN_WITHIN`]); one that is named again in between leaves the record,
+//!   on every path, a collection that fails too. So an older
 //!   `project.json` that is put back on day 29 deletes nothing that the newer one named.
 //!
 //! Content addressing makes a file written in an older session come back unchanged, so the
@@ -1180,6 +1182,13 @@ mod tests {
         assert_eq!((collected.files, collected.waiting), (0, 1));
         // Looked at by its path: `has` would touch it, and keep it.
         assert!(store.path_of(Kind::Set, &unkept).unwrap().is_file());
+        // Seen unnamed by a collection every five days, no more than `SEEN_WITHIN` apart.
+        let day = Duration::from_hours(24);
+        for days in [5, 10, 15, 20, 25] {
+            let at = later + day * days;
+            let seen = collect_garbage(&store, &project, &project, &steps, later, at).unwrap();
+            assert_eq!((seen.files, seen.waiting), (0, 1), "day {days}");
+        }
         let month = later + columbina_pixels::UNNAMED_FOR;
         let collected = collect_garbage(&store, &project, &project, &steps, later, month).unwrap();
         assert_eq!((collected.files, collected.waiting), (1, 0));

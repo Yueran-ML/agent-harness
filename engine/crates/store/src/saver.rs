@@ -123,6 +123,8 @@ struct Shared {
     /// What saves a project whole: [`Store::save`], or what a test puts in its place.
     write: Box<Writer>,
     limits: Limits,
+    /// How long after the last change a cheap snapshot is written: [`QUICK_SNAPSHOT_IDLE`].
+    quick: Duration,
     state: Mutex<State>,
     /// Told whenever the state changes.
     changed: Condvar,
@@ -413,7 +415,13 @@ impl Saver {
         limits: Limits,
         report: impl FnMut(StoreError) + Send + 'static,
     ) -> io::Result<Saver> {
-        Saver::with_all(store, period, limits, report, Box::new(Store::save))
+        Saver::with_all(
+            store,
+            (period, QUICK_SNAPSHOT_IDLE),
+            limits,
+            report,
+            Box::new(Store::save),
+        )
     }
 
     /// [`Saver::with_period`], with what saves a project whole given, so that the tests can
@@ -425,13 +433,33 @@ impl Saver {
         report: impl FnMut(StoreError) + Send + 'static,
         write: Box<Writer>,
     ) -> io::Result<Saver> {
-        Saver::with_all(store, period, Limits::default(), report, write)
+        Saver::with_all(
+            store,
+            (period, QUICK_SNAPSHOT_IDLE),
+            Limits::default(),
+            report,
+            write,
+        )
     }
 
-    /// [`Saver::with_limits`], with what saves a project whole given.
+    /// [`Saver::with_period`], with how long a cheap snapshot waits for no change given in the
+    /// place of [`QUICK_SNAPSHOT_IDLE`], so that the tests need not wait for half a minute.
+    #[cfg(test)]
+    fn with_quick(store: Store, period: Duration, quick: Duration) -> io::Result<Saver> {
+        Saver::with_all(
+            store,
+            (period, quick),
+            Limits::default(),
+            |_| {},
+            Box::new(Store::save),
+        )
+    }
+
+    /// [`Saver::with_limits`], with what saves a project whole given, and the period with how
+    /// long a cheap snapshot waits for no change ([`QUICK_SNAPSHOT_IDLE`]).
     fn with_all(
         store: Store,
-        period: Duration,
+        (period, quick): (Duration, Duration),
         limits: Limits,
         report: impl FnMut(StoreError) + Send + 'static,
         write: Box<Writer>,
@@ -440,6 +468,7 @@ impl Saver {
             store,
             write,
             limits,
+            quick,
             state: Mutex::new(State {
                 pending: None,
                 entries: Vec::new(),
@@ -632,7 +661,7 @@ fn run(shared: &Shared, period: Duration, mut report: impl FnMut(StoreError)) {
                         .whole_took
                         .is_some_and(|took| took < Duration::from_secs(1))
                 {
-                    QUICK_SNAPSHOT_IDLE
+                    shared.quick
                 } else {
                     shared.limits.idle
                 };
@@ -828,9 +857,15 @@ mod tests {
 
     #[test]
     fn a_cheap_snapshot_is_written_after_thirty_seconds_without_an_edit() {
+        // Thirty seconds in the engine; here a tenth of a second stands for them.
         let dir = tempfile::tempdir().unwrap();
         let (store, _) = Store::open(dir.path()).unwrap();
-        let saver = Saver::with_period(store, Duration::from_millis(1), |_| {}).unwrap();
+        assert_eq!(QUICK_SNAPSHOT_IDLE, Duration::from_secs(30));
+        let engines = Saver::new(store.clone(), |_| {}).unwrap();
+        assert_eq!(engines.shared.quick, QUICK_SNAPSHOT_IDLE);
+        drop(engines);
+        let quick = Duration::from_millis(100);
+        let saver = Saver::with_quick(store, Duration::from_millis(1), quick).unwrap();
         let mut history = columbina_model::History::new(Project::sample());
         saver.changed(history.snapshot());
         saver.flush().unwrap();
@@ -846,7 +881,7 @@ mod tests {
         saver.committed(history.snapshot(), changed.next_id, &changed.done);
         assert!(saver.settle());
         assert_eq!(saved(dir.path()), Project::sample());
-        let until = Instant::now() + Duration::from_secs(35);
+        let until = Instant::now() + quick + Duration::from_secs(5);
         while saver.saves() < 2 && Instant::now() < until {
             thread::sleep(Duration::from_millis(20));
         }

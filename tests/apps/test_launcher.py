@@ -1020,7 +1020,7 @@ def test_the_program_of_a_conversation_can_be_printed_instead_of_run(
 
     entries = {entry["id"]: entry for entry in yaml.safe_load(capsys.readouterr().out)}
     assert code == 0
-    assert list(entries)[-15:] == [
+    assert list(entries)[-16:] == [
         "commands",
         "command-tools",
         "command-permissions",
@@ -1035,6 +1035,7 @@ def test_the_program_of_a_conversation_can_be_printed_instead_of_run(
         "command-fork",
         "command-skills",
         "command-mcp",
+        "command-workflows",
         "frontend",
     ]
     assert entries["frontend"] == {
@@ -1168,7 +1169,7 @@ def test_the_program_that_serves_can_be_printed_instead_of_run(
 
     entries = {entry["id"]: entry for entry in yaml.safe_load(capsys.readouterr().out)}
     assert code == 0
-    assert list(entries)[-15:] == [
+    assert list(entries)[-16:] == [
         "commands",
         "command-tools",
         "command-permissions",
@@ -1182,6 +1183,7 @@ def test_the_program_that_serves_can_be_printed_instead_of_run(
         "command-todos",
         "command-skills",
         "command-mcp",
+        "command-workflows",
         "schedules",
         "frontend",
     ]

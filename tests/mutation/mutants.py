@@ -9802,7 +9802,7 @@ _CLI = (
     mutant(
         "the line below the prompt is empty",
         CLI_FRONTEND,
-        "        return status(\n            session,\n            self._model,\n            sandbox,\n            busy=self._prompt.busy,\n            mode=mode,\n            meter=self._ctx.get(TOKEN_METER),\n            spending=self._ctx.get(SPENDING),\n        )\n",
+        "        return status(\n            session,\n            self._model,\n            sandbox,\n            busy=self._prompt.busy,\n            mode=mode,\n            meter=self._ctx.get(TOKEN_METER),\n            spending=self._ctx.get(SPENDING),\n            runs=self._runs_of(session),\n        )\n",
         '        return ""\n',
     ),
     mutant(
@@ -24807,7 +24807,7 @@ _EFFORT = (
     mutant(
         "the agent at the terminal is told of the team at the level of the config",
         CLI_FRONTEND,
-        "        return told_at(self._chosen_effort(), agent.session) if agent is self._agent else None\n",
+        "        return told_at(level, agent.session) if agent is self._agent else None\n",
         '        return told_at("default", agent.session) if agent is self._agent else None\n',
     ),
     mutant(

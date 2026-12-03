@@ -1,0 +1,177 @@
+"""The command that lists the workflows of a directory, shows one, and controls it.
+
+This module is a plugin. Loading it registers the command ``/workflows``.
+
+``/workflows`` lists the runs of the directory, the newest first. ``show``,
+``log``, ``stop``, ``pause``, ``continue``, ``resume`` and ``skip`` take the id
+of a run: the whole id, its last eight letters, or the beginning of either, as
+long as it names one run. ``continue`` may raise the spending cap, and
+``resume`` takes up a run that the user stopped: both are asked for by the
+person, which no model can do through the tool.
+
+Only the commands are needed when the plugin is loaded. Where the workflows
+are not loaded, the command is there all the same and says so: nothing waits
+for a service that is switched off.
+"""
+
+import math
+from collections.abc import Sequence
+from datetime import datetime
+
+from columbina.agent import Agent
+from columbina.commands import COMMANDS, Command
+from columbina.kernel import Context
+from columbina.prices import Spent
+from columbina.workflows.directives import CURRENCIES, MONEY
+from columbina.workflows.script import ScriptInvalid
+from columbina.workflows.service import WORKFLOWS, Workflows
+from columbina.workflows.types import RunError
+from columbina.workflows.views import AgentRow, RunSummary
+
+__all__ = ["apply", "inject", "name"]
+
+name = "command-workflows"
+inject = (COMMANDS,)
+
+_USAGE = (
+    "Usage: /workflows [list | show ID | log ID | stop ID | pause ID | "
+    "continue ID [CAP] | resume ID | skip ID KEY_OR_LABEL]"
+)
+_LISTED = 20
+"""How many runs the list shows, the newest first."""
+_ROWS = 200
+"""How many agents of a run are shown."""
+_LOG = 100
+"""How many lines of the log of a run are shown, the last ones."""
+
+
+def _header(run: RunSummary) -> str:
+    counts = run.counts
+    done = counts.done + counts.cached + counts.skipped
+    held = "" if run.held is None else f"  held: {run.held.why}"
+    money = Spent({item.currency: item.amount for item in run.spent}).told() or "—"
+    started = datetime.fromtimestamp(run.started_at / 1000).strftime("%H:%M")
+    return (
+        f"{run.run_id}  {run.name}  {run.status}  {done}/{run.agents}"
+        f"{held}  {money}  started {started}"
+    )
+
+
+def _identified(runs: Sequence[RunSummary], prefix: str) -> str:
+    for run in runs:
+        if run.run_id == prefix:
+            return run.run_id
+    matches = [
+        run.run_id
+        for run in runs
+        if run.run_id.startswith(prefix) or run.run_id.rsplit("-", 1)[-1].startswith(prefix)
+    ]
+    if not matches:
+        raise RunError("NO_RUN", f"No workflow matches {prefix!r}.")
+    if len(matches) != 1:
+        raise RunError("RUN_STATE", f"The workflow id {prefix!r} is ambiguous; use a longer id.")
+    return matches[0]
+
+
+def _shown(run: RunSummary, rows: Sequence[AgentRow]) -> str:
+    lines = [_header(run)]
+    if run.held is not None:
+        lines.append(f"Held: {run.held.said}")
+    if run.detail:
+        lines.append(run.detail)
+    for phase in run.phases:
+        lines.append(
+            f"{phase.title}: {phase.done}/{phase.total} done, {phase.running} running, "
+            f"{phase.failed} failed, {phase.queued} queued"
+        )
+        if phase.detail:
+            lines.append(f"  {phase.detail}")
+    lines.append("state  label  model  steps  tool  why")
+    lines.extend(
+        f"{row.state}  {row.label}  {row.model or '—'}  {row.steps}  "
+        f"{row.tool or '—'}  {row.why or '—'}"
+        for row in rows[:_ROWS]
+    )
+    if len(rows) > _ROWS:
+        lines.append(f"… {len(rows) - _ROWS} more")
+    return "\n".join(lines)
+
+
+def _cap(text: str) -> dict[str, float]:
+    # MONEY owns the syntax and currency aliases; a command omits the task's +.
+    match = MONEY.fullmatch("+" + text)
+    if match is None:
+        raise ValueError("CAP must be an amount such as $40, ¥50, or 40 USD, without +.")
+    prefix, first, second, suffix = match.groups()
+    amount = float(first or second)
+    if not math.isfinite(amount):
+        raise ValueError("CAP must be finite.")
+    return {CURRENCIES[(prefix or suffix).lower()]: amount}
+
+
+def _key(rows: Sequence[AgentRow], named: str) -> str:
+    for row in rows:
+        if row.key == named:
+            return row.key
+    matches = [row.key for row in rows if row.label == named]
+    if not matches:
+        raise RunError("RUN_STATE", f"No agent has the key or label {named!r}.")
+    if len(matches) != 1:
+        raise RunError("RUN_STATE", f"The label {named!r} is ambiguous; use the agent's key.")
+    return matches[0]
+
+
+async def _run(workflows: Workflows, agent: Agent, rest: str) -> str:
+    words = rest.split(maxsplit=2)
+    if not words or words == ["list"]:
+        runs = await workflows.listed(agent.cwd)
+        newest = sorted(runs, key=lambda run: (run.started_at, run.run_id), reverse=True)[:_LISTED]
+        return "\n".join(_header(run) for run in newest) or "No workflows in this workspace."
+    verb = words[0]
+    if len(words) < 2 or verb not in {"show", "log", "stop", "pause", "continue", "resume", "skip"}:
+        return _USAGE
+    extra = words[2] if len(words) == 3 else ""
+    if (extra and verb not in {"continue", "skip"}) or (verb == "skip" and not extra):
+        return _USAGE
+    caps = _cap(extra) if verb == "continue" and extra else None
+    run_id = _identified(await workflows.listed(agent.cwd, superseded=True), words[1])
+    if verb in {"show", "log", "skip"}:
+        summary, rows, log, _, _ = await workflows.detail(agent.cwd, run_id)
+        if verb == "show":
+            return _shown(summary, rows)
+        if verb == "log":
+            return "\n".join(log[-_LOG:]) or "No log lines for this workflow."
+        workflows.skip(run_id, _key(rows, extra))
+        return f"Skipping {extra} in workflow {run_id}."
+    if verb == "resume":
+        run = await workflows.resume(agent.cwd, run_id, parent=agent, user_requested=True)
+        return f"Workflow {run_id} resumed as {run.id}."
+    if verb == "stop":
+        workflows.stop(run_id)
+        return f"Stopping workflow {run_id}."
+    if verb == "pause":
+        workflows.pause(run_id)
+        return f"Paused workflow {run_id}."
+    workflows.proceed(run_id, caps)
+    return f"Continued workflow {run_id}."
+
+
+def apply(ctx: Context, config: object) -> None:
+    """Register the command without making workflows a required dependency."""
+
+    async def execute(agent: Agent, rest: str) -> str:
+        workflows = ctx.get(WORKFLOWS)
+        if workflows is None:
+            return "Workflows are disabled."
+        try:
+            return await _run(workflows, agent, rest)
+        except (RunError, ValueError) as error:
+            return str(error)
+        except ScriptInvalid as error:
+            return f"The script of the workflow cannot run:\n{error}"
+
+    ctx.use(COMMANDS).registry.add(
+        ctx,
+        "workflows",
+        Command(execute, "List the workflows of this directory, show one, or control it."),
+    )

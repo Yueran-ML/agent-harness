@@ -7,6 +7,7 @@ import json
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -144,6 +145,25 @@ async def test_user_stop_needs_an_explicit_frontend_resume(desk: Desk) -> None:
     )
     assert (await desk.done(resumed)).status == "completed"
     assert json.loads(desk.files(resumed).result.read_text()) == 7
+
+
+@pytest.mark.parametrize("cause", ["user", "process"])
+async def test_a_stop_cut_short_by_a_crash_still_needs_an_explicit_frontend_resume(
+    desk: Desk, cause: Literal["user", "process"]
+) -> None:
+    old = await failed(desk)
+    files = desk.files(old)
+    # The process died while it was cleaning up the stop: the record is still live on disk.
+    desk.store.write(
+        files,
+        desk.store.read(files).model_copy(update={"status": "stopping", "stop_cause": cause}),
+    )
+    with pytest.raises(RunError, match="explicit frontend"):
+        await desk.service.resume(desk.harness.cwd, old.id, parent=desk.parent)
+    repaired = desk.store.read(files)
+    assert (repaired.status, repaired.stop_cause) == ("interrupted", cause)
+    assert repaired.resumed_by is None
+    assert len(desk.store.listed(desk.harness.cwd)) == 1
 
 
 @pytest.mark.parametrize("old_text", ["", "missing", "1"])

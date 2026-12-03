@@ -352,6 +352,18 @@ def test_crash_marking_requires_lock_and_preserves_lineage(tmp_path: Path) -> No
     acquired.release()
 
 
+@pytest.mark.parametrize("cause", ["user", "process", "spend", "failure"])
+def test_a_crash_while_stopping_keeps_who_stopped_the_run(
+    tmp_path: Path, cause: Literal["user", "process", "spend", "failure"]
+) -> None:
+    store = RunStore(tmp_path / "runs")
+    record = sample(tmp_path).model_copy(update={"status": "stopping", "stop_cause": cause})
+    files = store.create(record, "script", None)
+    repaired = store.interrupted(files, record)
+    assert (repaired.status, repaired.stop_cause) == ("interrupted", cause)
+    assert store.read(files).stop_cause == cause
+
+
 def test_crash_write_failure_releases_the_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

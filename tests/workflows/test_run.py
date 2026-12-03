@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Literal
@@ -32,7 +33,13 @@ from columbina.workflows import run as run_module
 from columbina.workflows.config import Config
 from columbina.workflows.events import RunAnswer, WorkflowUsageEvent
 from columbina.workflows.isolation import IsolationUsage
-from columbina.workflows.journal import JournalFile, Replay, read_journal
+from columbina.workflows.journal import (
+    FinishedLine,
+    JournalFile,
+    JournalLine,
+    Replay,
+    read_journal,
+)
 from columbina.workflows.records import (
     PhaseRecord,
     RunFiles,
@@ -991,6 +998,56 @@ async def test_internal_runner_fault_cancels_script_and_finishes_failed(factory:
     assert end.status == "failed"
     assert end.detail == "internal runner fault"
     assert run.record.stop_cause == "failure"
+
+
+class BreaksWhenStopped(FakeRunner):
+    """An agent whose runner fails while the run is being stopped."""
+
+    async def run(self, ctx: RunContext, order: AgentOrder) -> AgentResult:
+        self.entered.put_nowait(order)
+        ctx.started(order.key, "breaks", ctx.parent.cwd, None, "p/m")
+        with suppress(asyncio.CancelledError):
+            await asyncio.Event().wait()
+        raise RuntimeError("the runner broke while it stopped")
+
+
+@pytest.mark.parametrize("fault", ["runner", "journal", "record"])
+@pytest.mark.parametrize("cause", ["user", "process", "spend"])
+async def test_a_fault_during_a_stop_never_relabels_who_stopped_the_run(
+    factory: Factory,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: str,
+    cause: Literal["user", "process", "spend"],
+) -> None:
+    runner = BreaksWhenStopped() if fault == "runner" else FakeRunner()
+    run = factory.make("return await agent('wait')", runner=runner)
+    if fault == "journal":
+        append = JournalFile.append
+
+        def failing(journal: JournalFile, line: JournalLine) -> None:
+            if isinstance(line, FinishedLine) and line.status == "stopped":
+                raise OSError("the journal could not be finished")
+            append(journal, line)
+
+        monkeypatch.setattr(JournalFile, "append", failing)
+    elif fault == "record":
+        write = factory.store.write
+
+        def refused(files: RunFiles, record: RunRecord) -> None:
+            if record.status == "stopped":
+                raise RunStoreError("the record could not be written")
+            write(files, record)
+
+        monkeypatch.setattr(factory.store, "write", refused)
+    run.begin()
+    await asyncio.wait_for(runner.entered.get(), GUARD_SECONDS)
+    run.stop("stopped on purpose", cause=cause)
+    await asyncio.wait_for(
+        asyncio.gather(run.ended(), run.cleaned(), return_exceptions=True), GUARD_SECONDS
+    )
+    assert run.status == "failed"
+    assert run.record.stop_cause == cause
+    assert factory.store.read(factory.files(run)).stop_cause == cause
 
 
 async def test_multiple_approval_questions_remain_waiting_until_all_answers_arrive(

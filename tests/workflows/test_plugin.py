@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import sys
@@ -469,6 +470,79 @@ async def test_unloading_stops_a_live_run_and_waits_until_its_agent_has_let_go(
     assert "workflow" not in harness.tools.registry
     # A run that the program stopped opens no new turn of its parent.
     assert ended_turns(parent) == 1
+
+
+class BreaksWhenStopped:
+    """A runner whose one agent fails inside the runner itself once the run is stopped."""
+
+    def __init__(self) -> None:
+        self.entered = asyncio.Event()
+
+    async def run(self, ctx: RunContext, order: AgentOrder) -> AgentResult:
+        await ctx.gate(order.key)
+        ctx.started(order.key, "child-0", ctx.parent.cwd, None, "fake")
+        self.entered.set()
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.Event().wait()
+        raise RuntimeError("the runner broke while it stopped")
+
+
+@pytest.mark.parametrize("cause", ["user", "process"])
+async def test_a_stop_whose_cleanup_a_crash_cut_short_is_not_resumed_by_the_model(
+    harness: Harness, cause: str
+) -> None:
+    await plugins(harness, *SECURITY)
+    _, service = await loaded(harness)
+    parent = await harness.agent(session_id="parent")
+    service.adopted(parent)
+    store = RunStore(service.config.home)
+    record = sample(harness.cwd).model_copy(
+        update={"status": "stopping", "stop_cause": cause, "parent_session": parent.id}
+    )
+    files = store.create(record, SOURCE, {"answer": 42})
+
+    listed = await service.listed(harness.cwd)
+    outcome = await call(harness, parent.session, "workflow", resume=record.id)
+
+    assert [(one.run_id, one.status) for one in listed] == [(record.id, "interrupted")]
+    assert store.read(files).stop_cause == cause
+    assert outcome.error is not None
+    assert outcome.error.code == "WORKFLOW_RUN_STATE"
+    assert store.read(files).resumed_by is None
+    assert service.live() == ()
+
+
+async def test_a_user_stop_that_meets_a_fault_is_not_resumed_by_the_model(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    breaking = BreaksWhenStopped()
+    runner_for_every_run(monkeypatch, breaking)
+    await plugins(harness, *SECURITY)
+    _, service = await loaded(harness, background=True)
+    parent = await harness.agent(
+        Reply(calls=(Call(name="workflow", arguments={"script": DELEGATING}, call_id="start"),)),
+        Reply(text="It runs."),
+        session_id="parent",
+    )
+    service.adopted(parent)
+    parent.followup("Start a workflow.")
+    await idle(parent)
+    await asyncio.wait_for(breaking.entered.wait(), GUARD_SECONDS)
+    (run,) = service.live()
+    files = RunStore(service.config.home).files(harness.cwd, run.id)
+
+    service.stop(run.id)
+    await asyncio.wait_for(service.wait_cleaned(run.id), GUARD_SECONDS)
+    record = RunStore(service.config.home).read(files)
+    outcome = await call(harness, parent.session, "workflow", resume=run.id)
+
+    assert (record.status, record.stop_cause) == ("failed", "user")
+    assert outcome.error is not None
+    assert outcome.error.code == "WORKFLOW_RUN_STATE"
+    assert RunStore(service.config.home).read(files).resumed_by is None
+    # The notice of a run that the user stopped opens no new turn of its parent.
+    assert ended_turns(parent) == 1
+    assert harness.model.remaining == 0
 
 
 # The files of runs

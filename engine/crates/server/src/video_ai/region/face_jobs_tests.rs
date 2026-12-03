@@ -236,7 +236,9 @@ fn check_tracked_project(project: Project) {
     let series = Series::open(&queue.parts.stores, &id, CHUNK, ENCODING).unwrap();
     let first = required.runs().first().unwrap()[0];
     let last = required.runs().last().unwrap()[1];
-    if !effect.media.facts.video.as_ref().unwrap().still {
+    if effect.media.facts.video.as_ref().unwrap().still {
+        assert_eq!(required.runs(), [[0, 0]]);
+    } else {
         let body =
             columbina_model::keyframes::KeyClock::of(effect.clip, &project, effect.timeline.rate)
                 .shown()
@@ -250,8 +252,6 @@ fn check_tracked_project(project: Project) {
             series.get(first).unwrap().is_none(),
             "a single step must not become a full track"
         );
-    } else {
-        assert_eq!(required.runs(), [[0, 0]]);
     }
     queue.track("both", pick.frame);
     for frame in first..=last {

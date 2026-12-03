@@ -321,13 +321,13 @@ async fn the_luts_of_an_export_keep_every_script_and_replace_none_unless_that_is
     let engine = engine(dir.path(), &["--headless", "--idle-seconds", "1"]).await;
     let mut agent = engine.client("agent").await;
     // A timeline and a clip named in other scripts than the Latin.
-    let mut named = timeline("$t");
-    named["name"] = json!("剪辑 カット: 1");
+    let mut other_scripts = timeline("$t");
+    other_scripts["name"] = json!("剪辑 カット: 1");
     let id = "镜头1";
     let applied = agent
         .apply(json!([
             { "op": "add_media", "media": media("$m", film.to_str().unwrap()) },
-            { "op": "add_timeline", "timeline": named },
+            { "op": "add_timeline", "timeline": other_scripts },
             { "op": "insert_clip", "timeline": "$t", "track": "$v", "clip": clip(id, "$m", 0, 50) },
         ]))
         .await;

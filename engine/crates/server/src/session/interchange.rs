@@ -340,6 +340,36 @@ struct Cube<'a> {
 /// every one.
 const NAMED_IN_MESSAGE: usize = 8;
 
+/// Refuse with `luts_exist`, naming every one, where one of `cubes` is there. One that cannot
+/// be looked at is taken to be there: nothing is written over unasked.
+fn none_there(cubes: &[Cube<'_>]) -> Result<(), Fault> {
+    let there: Vec<&Cube<'_>> = cubes
+        .iter()
+        .filter(|cube| !matches!(cube.file.try_exists(), Ok(false)))
+        .collect();
+    if there.is_empty() {
+        return Ok(());
+    }
+    let mut shown: Vec<&str> = there
+        .iter()
+        .take(NAMED_IN_MESSAGE)
+        .map(|cube| cube.name.as_str())
+        .collect();
+    if there.len() > NAMED_IN_MESSAGE {
+        shown.push("…");
+    }
+    let message = format!(
+        "{} of the {} LUTs of this export are there already ({}): ask with luts.replace to \
+         replace them",
+        there.len(),
+        cubes.len(),
+        shown.join(", ")
+    );
+    let files: Vec<&Path> = there.iter().map(|cube| cube.file.as_path()).collect();
+    Err(Fault::new(rpc::REFUSED, message)
+        .with_data(json!({"reason": "luts_exist", "files": files, "of": cubes.len()})))
+}
+
 /// Bake the grade of each graded clip of the timeline that `asked` names into a cube of 33
 /// points in `folder`, named by the timeline and the clip (`Cut.c7.cube`), and by a number
 /// where another has that name (`Cut.a_b-2.cube`): of the track of an EDL or of CDLs, and else
@@ -411,31 +441,7 @@ fn luts_of(
     }
     let replace = asked.luts.as_ref().is_some_and(|luts| luts.replace);
     if !replace {
-        // One that cannot be looked at is taken to be there: nothing is written over unasked.
-        let there: Vec<&Cube<'_>> = cubes
-            .iter()
-            .filter(|cube| !matches!(cube.file.try_exists(), Ok(false)))
-            .collect();
-        if !there.is_empty() {
-            let mut names: Vec<&str> = there
-                .iter()
-                .take(NAMED_IN_MESSAGE)
-                .map(|cube| cube.name.as_str())
-                .collect();
-            if there.len() > NAMED_IN_MESSAGE {
-                names.push("…");
-            }
-            let message = format!(
-                "{} of the {} LUTs of this export are there already ({}): ask with \
-                 luts.replace to replace them",
-                there.len(),
-                cubes.len(),
-                names.join(", ")
-            );
-            let files: Vec<&Path> = there.iter().map(|cube| cube.file.as_path()).collect();
-            return Err(Fault::new(rpc::REFUSED, message)
-                .with_data(json!({"reason": "luts_exist", "files": files, "of": cubes.len()})));
-        }
+        none_there(&cubes)?;
     }
     for cube in cubes {
         let place = Place::Item {

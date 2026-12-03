@@ -1094,7 +1094,7 @@ fn a_waiting_job_read_from_the_file_shows_what_its_settings_write_and_is_still_i
     // The engine that starts next makes them again of its settings, and tells it.
     let bench = Bench::open(dir);
     until(|| bench.job(&id).output.as_deref() == Some(real.as_str()));
-    assert_eq!(bench.job(&id).files, [real.clone()]);
+    assert_eq!(bench.job(&id).files, std::slice::from_ref(&real));
     assert_eq!(bench.file()["jobs"][0]["output"], json!(real));
     until(|| {
         bench

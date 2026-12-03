@@ -139,6 +139,10 @@ struct Shared {
 /// What saves a project of a store whole.
 type Writer = dyn Fn(&Store, &Project) -> Result<(), StoreError> + Send + Sync;
 
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "four independent flags of one saver, read and set under one lock"
+)]
 struct State {
     /// The latest project that has not yet been kept, shared with whoever gave it.
     pending: Option<Arc<Project>>,
@@ -165,6 +169,8 @@ struct State {
     saves: u64,
     /// Cost of the last successful whole write; unknown until this saver has made one.
     whole_took: Option<Duration>,
+    /// Whether a whole write was asked for when the window left the front, and has not been
+    /// made yet.
     snapshot_due: bool,
     /// Whether the saver is being dropped.
     stop: bool,

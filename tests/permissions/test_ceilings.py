@@ -326,7 +326,7 @@ class OwnedRestriction:
         self.owned = owned
 
     def check(self, access: Access) -> Refuse | None:
-        return Refuse("owned") if access.session is self.owned else None
+        return Refuse("owned", "DENIED") if access.session is self.owned else None
 
     def inactive(self, session: Session) -> bool:
         return session is not self.owned
@@ -477,4 +477,4 @@ async def test_a_failed_artifact_adapter_refuses_the_read_instead_of_trying_a_la
     outcome = await under.call("read", path=str(target))
     assert outcome.error is not None
     assert outcome.error.code == "CHECK_FAILED"
-    assert "ownership unavailable" in outcome.error.message
+    assert "ownership unavailable" in outcome.error.reason

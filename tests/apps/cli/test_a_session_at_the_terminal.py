@@ -181,6 +181,7 @@ def test_the_program_that_is_shipped_has_its_commands(
         "/tools        List the tools of the agent, and how their calls went.\n"
         "/verdict      Say whether the last turn did what was asked: /verdict right|wrong "
         "[NOTE].\n"
+        "/workflows    List the workflows of this directory, show one, or control it.\n"
     ) in printed()
 
 

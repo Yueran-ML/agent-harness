@@ -448,6 +448,25 @@ fn a_copy_whose_name_is_taken_by_a_read_only_file_is_made_under_the_next_name() 
 
 #[cfg(windows)]
 #[test]
+fn a_copy_is_kept_and_logged_in_a_folder_whose_name_is_not_unicode() {
+    use std::os::windows::ffi::OsStringExt;
+    let parent = tempfile::tempdir().unwrap();
+    // A name of Windows that holds half of a surrogate pair: no text, and no UTF-8.
+    let dir = parent
+        .path()
+        .join(std::ffi::OsString::from_wide(&[0x66, 0xD800]));
+    fs::create_dir(&dir).unwrap();
+    let (store, _) = Store::open(&dir).unwrap();
+    store.save(&Project::sample()).unwrap();
+    let journal = refused_journal(&store);
+    let (opened, _) = Store::open(&dir).unwrap();
+    let backup = &opened.recovered_journals()[0];
+    assert_eq!(backup.reason, BackupReason::Refused);
+    assert_eq!(fs::read(&backup.path).unwrap(), journal);
+}
+
+#[cfg(windows)]
+#[test]
 fn a_copy_whose_name_is_held_by_another_program_is_made_under_the_next_name() {
     use std::os::windows::fs::OpenOptionsExt;
     let (dir, store) = saved();

@@ -210,9 +210,15 @@ fn preserve(
                 reason,
                 missing,
             };
+            // The path as text, whatever it holds: `json!` of a path that is not Unicode panics.
+            let logged = serde_json::json!({
+                "path": backup.path.to_string_lossy(),
+                "reason": backup.reason,
+                "missing": backup.missing,
+            });
             eprintln!(
                 "{}",
-                serde_json::json!({"kind": "journal_preserved", "backup": backup})
+                serde_json::json!({"kind": "journal_preserved", "backup": logged})
             );
             return Ok(backup);
         }

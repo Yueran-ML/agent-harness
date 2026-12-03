@@ -3443,7 +3443,7 @@ async fn hello(
         let state = engine.state.lock().await;
         for backup in &engine.recovered_journals {
             state.tell_connection(connection.id, "engine.error", &json!({
-                "kind": "journal", "reason": backup.reason, "path": backup.path,
+                "kind": "journal", "reason": backup.reason, "path": backup.path.to_string_lossy(),
                 "message": format!(
                     "Some journal edits could not be restored. The original journal is kept at {}.",
                     backup.path.display()

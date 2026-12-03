@@ -605,9 +605,13 @@ pub async fn call(
     let answered = answered?;
     if method == "app.presence" {
         let said: Said = rpc::params(method, r#"{"front": true, "idle_ms": 1200}"#, params)?;
-        if !said.front {
-            let state = engine.state.lock().await;
-            if let Some(saver) = &state.saver {
+        // Said every two seconds: the saver asks for a snapshot only as the window leaves the
+        // front, not each time that it says that it is behind.
+        let state = engine.state.lock().await;
+        if let Some(saver) = &state.saver {
+            if said.front {
+                saver.foregrounded();
+            } else {
                 saver.backgrounded();
             }
         }

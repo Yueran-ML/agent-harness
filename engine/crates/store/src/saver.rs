@@ -172,6 +172,9 @@ struct State {
     /// Whether a whole write was asked for when the window left the front, and has not been
     /// made yet.
     snapshot_due: bool,
+    /// Whether the window was in front when it last said: only leaving the front asks for a
+    /// snapshot, not each time that it says again that it is behind.
+    front: bool,
     /// Whether the saver is being dropped.
     stop: bool,
 }
@@ -449,6 +452,7 @@ impl Saver {
                 saves: 0,
                 whole_took: None,
                 snapshot_due: false,
+                front: true,
                 stop: false,
             }),
             changed: Condvar::new(),
@@ -547,8 +551,13 @@ impl Saver {
 
     /// Queue a cheap whole snapshot when the desktop leaves the front. This never blocks
     /// the RPC on disk work, and an unknown or costly snapshot keeps the normal idle policy.
+    /// Only the change from the front asks for it: the desktop says that it is behind every
+    /// two seconds, and the edits made while it is (by the agent) are kept by their records.
     pub fn backgrounded(&self) {
         let mut state = self.shared.lock();
+        if !std::mem::replace(&mut state.front, false) {
+            return;
+        }
         if state
             .whole_took
             .is_some_and(|took| took < Duration::from_secs(1))
@@ -559,6 +568,12 @@ impl Saver {
             drop(state);
             self.shared.changed.notify_all();
         }
+    }
+
+    /// The desktop is in front again: the next time that it leaves the front asks for a
+    /// snapshot ([`Saver::backgrounded`]).
+    pub fn foregrounded(&self) {
+        self.shared.lock().front = true;
     }
 
     /// How many times the saver has written the project whole.
@@ -757,6 +772,58 @@ mod tests {
                 assert_eq!(saved(dir.path()), *history.project());
             }
         }
+    }
+
+    #[test]
+    fn only_leaving_the_front_snapshots_and_saying_again_that_it_is_behind_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = Store::open(dir.path()).unwrap();
+        let saver = Saver::with_period(store, Duration::from_millis(1), |_| {}).unwrap();
+        let mut history = columbina_model::History::new(Project::sample());
+        saver.changed(history.snapshot());
+        saver.flush().unwrap();
+        let before = saver.saves();
+        let reached = |count: u64| {
+            let until = Instant::now() + Duration::from_secs(5);
+            while saver.saves() < count && Instant::now() < until {
+                thread::sleep(Duration::from_millis(5));
+            }
+            saver.saves()
+        };
+        // Edits while the window is behind, as the agent makes them, and the desktop saying every
+        // two seconds that it is behind: one snapshot, as it left the front.
+        for turn in 0..6 {
+            let applied = if turn % 2 == 0 {
+                history
+                    .apply(
+                        vec![Op::RemoveClip {
+                            timeline: "t1".into(),
+                            id: "c1".into(),
+                        }],
+                        "agent",
+                    )
+                    .unwrap()
+            } else {
+                history.undo("agent").unwrap().unwrap()
+            };
+            saver.committed(history.snapshot(), applied.next_id, &applied.done);
+            assert!(saver.settle());
+            saver.backgrounded();
+            if turn == 0 {
+                assert_eq!(reached(before + 1), before + 1);
+            }
+        }
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(
+            saver.saves(),
+            before + 1,
+            "the edits are kept by their records"
+        );
+        // In front again, and behind once more: one more.
+        saver.foregrounded();
+        saver.backgrounded();
+        assert_eq!(reached(before + 2), before + 2);
+        assert_eq!(saved(dir.path()), *history.project());
     }
 
     #[test]

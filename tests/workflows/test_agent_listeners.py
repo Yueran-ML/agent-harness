@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 import pytest
+from pydantic import BaseModel
 
 import columbina.approval
 import columbina.fs
@@ -464,6 +465,61 @@ async def test_equal_approval_questions_serialize_and_only_standing_grant_reuses
     assert made.run.granted("danger", "target") == (answer == "allowed-for-run")
     assert questions.empty()
     assert not ordinary
+
+
+class Aimed(BaseModel):
+    target: str
+
+
+async def test_a_yes_for_the_run_covers_every_call_of_a_tool_that_asks_first(
+    harness: Harness,
+) -> None:
+    made = await approval_bench(harness)
+    outcomes: list[Outcome] = []
+
+    async def execute(args: Aimed, run: ToolRun) -> str:
+        # The question that the permissions ask of such a tool: a yes covers any call of it.
+        request = ApprovalRequest(
+            run.session,
+            run.call_id,
+            "outside",
+            "send",
+            "asks first",
+            args.target,
+            "any call of outside",
+        )
+        outcome = await harness.ctx.use(APPROVAL).ask(harness.ctx, request)
+        outcomes.append(outcome)
+        return outcome
+
+    harness.tools.add(
+        harness.ctx,
+        Tool(
+            name="outside",
+            description="Send",
+            parameters=Aimed,
+            execute=execute,
+            asks_first="It sends things elsewhere.",
+        ),
+    )
+    questions: list[RunQuestion] = []
+
+    def ask(question: RunQuestion) -> RunAnswer:
+        questions.append(question)
+        return "allowed-for-run"
+
+    harness.ctx.on(WORKFLOW_ASK, ask)
+    harness.model.add(
+        Reply(calls=(Call(name="outside", arguments={"target": "first"}),)),
+        Reply(calls=(Call(name="outside", arguments={"target": "second"}),)),
+        Reply(text="sent"),
+    )
+    assert (await made.result()).outcome == "done"
+    assert len(questions) == 1
+    assert questions[0].run_standing == "any call of outside"
+    assert outcomes == ["allowed-once", "allowed-once"]
+    assert made.run.granted("outside", None)
+    assert not made.run.granted("outside", "first")
 
 
 @pytest.mark.parametrize("existing", [False, True])

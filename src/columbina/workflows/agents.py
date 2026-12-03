@@ -872,11 +872,15 @@ class WorkflowAgents:
         ref = self._owner(request.session)
         if ref is None:
             return None
-        if request.standing is not None and ref.run.granted(request.tool, request.target):
+        known = self._tools.registry.get(request.tool)
+        # A yes for the run covers what the question offered: every call of a tool
+        # that asks first (as Permissions.grant keeps it), else this target alone.
+        target = None if known is not None and known.asks_first is not None else request.target
+        if request.standing is not None and ref.run.granted(request.tool, target):
             return "allowed-once"
 
         async def ask() -> RunAnswer | None:
-            if request.standing is not None and ref.run.granted(request.tool, request.target):
+            if request.standing is not None and ref.run.granted(request.tool, target):
                 return "allowed-for-run"
             answer = await self._ctx.serial(
                 WORKFLOW_ASK,
@@ -898,10 +902,10 @@ class WorkflowAgents:
             )
 
         with self._waiting(request.session):
-            answer = await ref.run.asked(request.tool, request.target, ask)
+            answer = await ref.run.asked(request.tool, target, ask)
         if answer == "allowed-for-run":
             if request.standing is not None:
-                ref.run.grant(request.tool, request.target)
+                ref.run.grant(request.tool, target)
             return "allowed-once"
         return "unavailable" if answer is None else answer
 

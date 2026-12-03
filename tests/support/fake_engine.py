@@ -6956,13 +6956,16 @@ def main(argv: list[str]) -> int:
         print("hello there" if mode == "babble" else json.dumps(said), flush=True)
         time.sleep(60)
         return 0
-    if mode == "recovering":
-        for _ in range(16):
-            print(
-                json.dumps({"event": "project_recovery", "phase": "reading"}),
-                file=sys.stderr,
-                flush=True,
-            )
+    if mode in ("recovering", "stuck"):
+        # Reading the project: "recovering" makes progress, "stuck" says that it is alive and
+        # reading, but its count does not grow (a read that hangs).
+        for at in range(16 if mode == "recovering" else 600):
+            reading = {
+                "event": "project_recovery",
+                "phase": "reading",
+                "progress": at + 1 if mode == "recovering" else 1,
+            }
+            print(json.dumps(reading), file=sys.stderr, flush=True)
             time.sleep(0.1)
     if mode == "silent":
         time.sleep(60)

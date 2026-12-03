@@ -319,6 +319,26 @@ fn a_journal_of_another_snapshot_or_of_another_schema_is_not_read() {
 }
 
 #[test]
+fn opening_a_project_counts_the_bytes_that_it_reads_and_the_records_that_it_does_again() {
+    let (dir, store) = saved();
+    let mut history = History::new(Project::sample());
+    let revisions = edit(&mut history);
+    journal_of(&store).append(&payloads(&revisions)).unwrap();
+    let file = fs::metadata(store.project_path()).unwrap().len();
+    let journal = fs::metadata(store.journal_path()).unwrap().len();
+    let before = reading_progress();
+    let (_, project) = Store::open(dir.path()).unwrap();
+    assert_eq!(&project, history.project());
+    // At least: other tests of this process may read projects at the same time.
+    assert!(
+        reading_progress() - before >= file + journal + wide(revisions.len()),
+        "{} of {file} + {journal} bytes and {} records",
+        reading_progress() - before,
+        revisions.len()
+    );
+}
+
+#[test]
 fn a_journal_of_whole_records_with_no_project_json_beside_it_is_kept_and_told_of() {
     let (dir, store) = saved();
     let mut history = History::new(Project::sample());

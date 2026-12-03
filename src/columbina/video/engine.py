@@ -210,7 +210,12 @@ _CONNECT_SECONDS = 5.0
 """How long connecting may take: a pipe of Windows that is busy is tried again for ever."""
 
 _LISTENING_SECONDS = 20.0
-"""How long an engine that was started may take to say where it listens."""
+"""How long an engine that was started may take to say where it listens: again after each step
+that it says it made in reading the project (``project_recovery`` with a ``progress`` that grew),
+up to ``_RECOVERY_MOST_SECONDS`` in all."""
+
+_RECOVERY_MOST_SECONDS = 600.0
+"""The longest that an engine that keeps reading its project is waited for: ten minutes."""
 
 _TRIES = 8
 """How many times an engine is looked for and started before it is given up."""
@@ -3501,43 +3506,61 @@ def _first_line(process: "subprocess.Popen[bytes]") -> bytes:
         stdout.close()
 
 
-def _recovery_progress(log: IO[bytes], offset: int) -> tuple[int, bool]:
-    """Read only new startup log bytes through a separate handle, never moving stderr's offset."""
+def _recovery_progress(log: IO[bytes], offset: int) -> tuple[int, int]:
+    """The end of the log, and the highest ``progress`` of reading the project logged after it.
+
+    That is -1 where none was logged after ``offset``. The log is read through a handle of its
+    own, never moving stderr's offset.
+    """
     if not isinstance(log.name, (str, bytes)):
-        return offset, False
+        return offset, -1
     try:
         with Path(os.fsdecode(log.name)).open("rb") as reading:
             end = reading.seek(0, os.SEEK_END)
             reading.seek(max(offset, end - 65536))
             lines = reading.read(65536).splitlines()
     except OSError:
-        return offset, False
+        return offset, -1
+    highest = -1
     for line in lines:
         try:
             item = json.loads(line)
         except (ValueError, UnicodeDecodeError):
             continue
-        if (
+        if not (
             isinstance(item, dict)
             and item.get("event") == "project_recovery"
             and item.get("phase") == "reading"
         ):
-            return end, True
-    return end, False
+            continue
+        count = cast("dict[str, Any]", item).get("progress")
+        if isinstance(count, int) and not isinstance(count, bool):
+            highest = max(highest, count)
+    return end, highest
 
 
 async def _listening_after_recovery(process: "subprocess.Popen[bytes]", log: IO[bytes]) -> bytes:
-    """Keep waiting while a live engine reports that it is reading the project or replaying."""
+    """Keep waiting while a live engine says that it goes on reading the project.
+
+    It goes on where its count of what it has read grew since the last look. A read that hangs
+    (a share that does not answer) says nothing new, and the wait ends
+    ``_RECOVERY_MOST_SECONDS`` after the start in any case.
+    """
     first = asyncio.create_task(asyncio.to_thread(_first_line, process))
+    clock = asyncio.get_running_loop().time
+    until = clock() + _RECOVERY_MOST_SECONDS
     offset = 0
+    progressed = 0
     try:
         while True:
-            done, _ = await asyncio.wait({first}, timeout=_LISTENING_SECONDS)
+            left = until - clock()
+            done, _ = await asyncio.wait({first}, timeout=max(0.0, min(_LISTENING_SECONDS, left)))
             if done:
                 return first.result()
-            offset, progress = await asyncio.to_thread(_recovery_progress, log, offset)
-            if process.poll() is not None or not progress:
+            offset, count = await asyncio.to_thread(_recovery_progress, log, offset)
+            if process.poll() is not None or count <= progressed or left <= _LISTENING_SECONDS:
                 raise TimeoutError
+            progressed = count
     finally:
         if not first.done():
             first.cancel()

@@ -1676,6 +1676,8 @@ async def test_an_engine_that_cannot_be_reached_is_given_up(
         ("babble", "did not say where it listens in protocol 2, at an add", None),
         ("elsewhere", r"where an engine listens: b'{\"listening\"", None),
         ("silent", "did not say where it listens within 0.5 seconds", None),
+        # Alive and saying that it reads, but its count of what it has read does not grow.
+        ("stuck", "did not say where it listens within 0.5 seconds", None),
     ],
 )
 async def test_an_engine_that_cannot_start_says_why(

@@ -59,20 +59,44 @@ function engineHarness(system: {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('starting the engine of a project', () => {
-  it('keeps a live recovery past twenty seconds and stops extending when progress ends', async () => {
+  it('keeps a recovery that makes progress past twenty seconds, and stops waiting when its count stops growing', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const engine = engineHarness({ starts: ['silent'] });
     const opening = engine.open();
     const refused = expect(opening).rejects.toThrow('made no startup progress');
     await settle();
     const child = engine.world.children[0];
-    for (let at = 0; at < 6; at += 1) {
+    const reading = (progress: number) => Buffer.from(`{"event":"project_recovery","phase":"reading","progress":${progress}}\n`);
+    for (let at = 1; at <= 6; at += 1) {
       await vi.advanceTimersByTimeAsync(5_000);
+      child.stderr.emit('data', reading(at * 1000));
+    }
+    expect(engine.kill).not.toHaveBeenCalled();
+    // A read that hangs: the engine is alive and says so, but its count does not grow.
+    for (let at = 0; at < 3; at += 1) {
+      await vi.advanceTimersByTimeAsync(5_000);
+      child.stderr.emit('data', reading(6000));
       child.stderr.emit('data', Buffer.from('{"event":"project_recovery","phase":"reading"}\n'));
     }
     expect(engine.kill).not.toHaveBeenCalled();
-    child.stderr.emit('data', Buffer.from('{"event":"other"}\n'));
-    await vi.advanceTimersByTimeAsync(20_001);
+    await vi.advanceTimersByTimeAsync(5_001);
+    await refused;
+    expect(engine.kill).toHaveBeenCalledOnce();
+  });
+
+  it('waits for a recovery that keeps making progress ten minutes at most', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const engine = engineHarness({ starts: ['silent'] });
+    const opening = engine.open();
+    const refused = expect(opening).rejects.toThrow('did not say where it listens within 600 seconds');
+    await settle();
+    const child = engine.world.children[0];
+    for (let at = 1; at < 120; at += 1) {
+      await vi.advanceTimersByTimeAsync(5_000);
+      child.stderr.emit('data', Buffer.from(`{"event":"project_recovery","phase":"reading","progress":${at}}\n`));
+    }
+    expect(engine.kill).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5_000);
     await refused;
     expect(engine.kill).toHaveBeenCalledOnce();
   });

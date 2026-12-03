@@ -66,12 +66,43 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use columbina_model::{apply_done, Op, OpError, Project, SCHEMA};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::store::{replace, retrying, StoreError};
+
+/// How far this process has come in reading projects: the bytes of `project.json` and of
+/// journals read, and the records done again. It only grows, so that whoever waits for a
+/// project to open can tell a read that goes on from one that hangs.
+static READ: AtomicU64 = AtomicU64::new(0);
+
+/// How far this process has come in reading projects (see `READ`): a count that grows while a
+/// project and its journal are read and replayed, and stands still while a read hangs.
+#[must_use]
+pub fn reading_progress() -> u64 {
+    READ.load(Ordering::Relaxed)
+}
+
+/// The bytes of the file at `path`, read a mebibyte at a time, each counted in
+/// [`reading_progress`] as it is read; an error as [`fs::read`] gives it.
+pub(crate) fn read_counted(path: &Path) -> io::Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let mut bytes = Vec::new();
+    let mut block = vec![0_u8; 1 << 20];
+    loop {
+        let read = match file.read(&mut block) {
+            Ok(0) => return Ok(bytes),
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        bytes.extend_from_slice(&block[..read]);
+        READ.fetch_add(wide(read), Ordering::Relaxed);
+    }
+}
 
 /// The name of the file that holds the journal of the project.
 pub const JOURNAL_FILE: &str = "project.journal";
@@ -497,6 +528,7 @@ fn replay(project: &mut Project, records: &[Record<'_>]) -> usize {
         if entry.replay(project).is_err() {
             return at;
         }
+        READ.fetch_add(1, Ordering::Relaxed);
     }
     records.len()
 }
@@ -537,7 +569,7 @@ pub(crate) fn recover(
         backups: Vec::new(),
     };
     let path = dir.join(JOURNAL_FILE);
-    let bytes = match fs::read(&path) {
+    let bytes = match read_counted(&path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(recovered),
         Err(source) => return Err(StoreError::Read { path, source }),

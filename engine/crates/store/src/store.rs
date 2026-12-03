@@ -313,7 +313,7 @@ impl Store {
         digest: bool,
     ) -> Result<Option<Opened>, StoreError> {
         let path = self.project_path();
-        let bytes = match fs::read(&path) {
+        let bytes = match crate::journal::read_counted(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(source) => return Err(StoreError::Read { path, source }),

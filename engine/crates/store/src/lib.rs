@@ -36,8 +36,8 @@ mod saver;
 mod store;
 
 pub use journal::{
-    digest, entry, BackupReason, Digest, Entry, JournalBackup, JOURNAL_FILE, JOURNAL_REFUSED,
-    JOURNAL_TMP,
+    digest, entry, reading_progress, BackupReason, Digest, Entry, JournalBackup, JOURNAL_FILE,
+    JOURNAL_REFUSED, JOURNAL_TMP,
 };
 pub use lock::{Lock, LockError, LockInfo, GUARD_FILE, LOCK_FILE};
 pub use saver::{

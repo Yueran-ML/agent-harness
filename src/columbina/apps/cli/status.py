@@ -10,7 +10,13 @@ How much the conversation comes to is what the next request will send. Where
 the program has an estimate of that, the estimate is shown, with a mark that
 says so: it goes down at once when the conversation is made shorter. Without
 one, what is shown is what the last request sent, as the service counted it.
+
+Workflows that the conversation runs are counted at the end: how many of
+the agents of one are through and how many are at work, or how many runs
+there are where there are several.
 """
+
+from collections.abc import Sequence
 
 from columbina.llm import CallConfig
 from columbina.plan import planning
@@ -23,6 +29,7 @@ from columbina.session import (
     Session,
 )
 from columbina.token_meter import TokenMeter
+from columbina.workflows.views import RunSummary
 
 __all__ = ["status"]
 
@@ -69,6 +76,7 @@ def status(
     mode: Mode | None = None,
     meter: TokenMeter | None = None,
     spending: Spending | None = None,
+    runs: Sequence[RunSummary] = (),
 ) -> str:
     """Return the status line of a session.
 
@@ -82,6 +90,8 @@ def status(
             names none, and the permissions know which one it will be.
         meter: The estimate of the size of sessions, if the program has one.
         spending: What the requests of sessions cost, if the program knows.
+        runs: The runs of workflows that the session began and that have not ended. An agent
+            whose result was taken from an earlier run, or that was skipped, is through.
     """
     parts = [model.model]
     if planning(session):
@@ -102,6 +112,15 @@ def status(
     money = "" if spending is None else spending.of(session).told()
     if money:
         parts.append(f"~{money}")
+    if len(runs) == 1:
+        run = runs[0]
+        done = run.counts.done + run.counts.cached + run.counts.skipped
+        progress = f"workflow {run.name} {done}/{run.agents}, {run.counts.running} running"
+        if run.status in {"paused", "held", "stopping"}:
+            progress += f", {run.status}"
+        parts.append(progress)
+    elif runs:
+        parts.append(f"{len(runs)} workflows running")
     if busy:
         parts.append("esc stops")
     return _BETWEEN.join(parts)

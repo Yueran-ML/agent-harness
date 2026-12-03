@@ -702,7 +702,7 @@ def test_symbols_are_chosen_by_what_the_screen_can_show() -> None:
             call=chr(0x25CF), done=chr(0x2713), failed=chr(0x2717), steer=chr(0xBB)
         )
         assert Symbols.of(narrow.terminal) == Symbols(
-            call="*", done="ok", failed="failed", steer=chr(0xBB)
+            call="*", done="ok", failed="failed", steer=chr(0xBB), workflow="*"
         )
 
 

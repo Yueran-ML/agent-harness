@@ -1,0 +1,5 @@
+● workflow review
+    (the workflow review runs in the background as wr-20261202T010000-abcdef01: /workflows show wr-20261202T010000-abcdef01 shows it)
+◆ the workflow review ended: completed, 37 of 40 agents done, 2 failed, 1 skipped, after 1 min 1 s, about $1.25
+● workflow resume wr-20261202T010000-abcdef01
+◆ the workflow review ended: stopped, 37 of 40 agents done, 2 failed, 1 skipped, after 1 min 1 s, about $1.25

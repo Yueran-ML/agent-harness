@@ -20,6 +20,11 @@ shown from its chunks, because nothing else is quick enough.
 
 Escape stops the turn that is running. A call that needs a yes is asked
 about at the prompt.
+
+Workflows that the agent runs go on in the background. The line below the
+prompt says how far those of the conversation have come, and a question of
+one of their agents is asked at the prompt like any other, in turn. Leaving
+would stop them, so the user is asked before.
 """
 
 import asyncio
@@ -44,7 +49,7 @@ from columbina.agent import (
 )
 from columbina.approval import APPROVAL_ASK
 from columbina.apps import FRONTEND
-from columbina.apps.cli.approval import Responder
+from columbina.apps.cli.approval import Responder, RunResponder
 from columbina.apps.cli.prompt import Prompt
 from columbina.apps.cli.status import status
 from columbina.apps.cli.terminal import TERMINAL, real
@@ -74,12 +79,26 @@ from columbina.session import (
     SESSIONS,
     TURN,
     Committed,
+    Session,
     SessionError,
     Sessions,
     TurnEndEvent,
     TurnStartEvent,
 )
 from columbina.token_meter import TOKEN_METER
+from columbina.workflows.events import (
+    WORKFLOW_ASK,
+    WORKFLOW_ENDED,
+    WORKFLOW_UPDATE,
+    RunAnswer,
+    RunEnded,
+    RunQuestion,
+    RunUpdate,
+)
+from columbina.workflows.run import Run
+from columbina.workflows.service import WORKFLOWS, Workflows
+from columbina.workflows.types import LIVE
+from columbina.workflows.views import RunSummary
 
 __all__ = ["Cli", "Config", "apply", "inject", "name"]
 
@@ -96,6 +115,8 @@ _NO_TERMINAL = (
 )
 
 HeardT = TypeVar("HeardT")
+
+logger = logging.getLogger(__name__)
 
 
 class Config(BaseModel):
@@ -184,6 +205,10 @@ class Cli:
         self._turning = False
         # The command that is being carried out.
         self._command: asyncio.Future[None] | None = None
+        # Runs of workflows go on in the background, in whichever session began them.
+        ctx.on(WORKFLOW_UPDATE, self._workflow_update)
+        ctx.on(WORKFLOW_ENDED, self._workflow_update)
+        ctx.on(WORKFLOW_ASK, self._workflow_ask)
 
     async def run(self) -> int:
         """Hold the conversation until the user leaves.
@@ -248,12 +273,55 @@ class Cli:
             mode=mode,
             meter=self._ctx.get(TOKEN_METER),
             spending=self._ctx.get(SPENDING),
+            runs=self._runs_of(session),
+        )
+
+    def _runs_of(self, session: Session) -> tuple[RunSummary, ...]:
+        """The runs that the conversation of a session began and that have not ended."""
+        workflows = self._ctx.get(WORKFLOWS)
+        if workflows is None:
+            return ()
+        return tuple(
+            run.summary() for run in _running(workflows) if run.parent_session_id == session.id
         )
 
     async def leave(self, agent: Agent, rest: str) -> str:
-        """Carry out the command that ends the conversation."""
+        """Carry out the command that ends the conversation.
+
+        Leaving stops the runs of workflows that this program holds, so the
+        user is asked first. A no keeps the conversation. A yes stops them,
+        and the conversation ends when each has put its work away: a run says
+        that it is stopping meanwhile.
+        """
+        workflows = self._ctx.get(WORKFLOWS)
+        running = () if workflows is None else _running(workflows)
+        if workflows is not None and running:
+            prompt = self._prompt
+            assert prompt is not None
+            if await prompt.ask("yn", "[y/n]", [Text(_asked_to_leave(len(running)))]) != "y":
+                return ""
+            await _stopped(workflows, prompt)
         self._leaving = True
         return ""
+
+    def _workflow_update(self, update: RunUpdate | RunEnded) -> None:
+        """Draw the line below the prompt again when a run of the conversation moves on."""
+        if (
+            self._prompt is not None
+            and self._agent is not None
+            and update.summary.session_id == self._agent.id
+        ):
+            self._prompt.refresh()
+
+    async def _workflow_ask(self, question: RunQuestion) -> RunAnswer | None:
+        """Put the question of an agent of a run to the person, in turn with the others.
+
+        A run asks whatever conversation the terminal is with by then. Once
+        the user leaves, nobody answers.
+        """
+        if self._prompt is None or self._leaving:
+            return None
+        return await RunResponder(self._prompt)(question)
 
     async def model(self, agent: Agent, rest: str) -> str:
         """Carry out the command that shows the model, or names another one."""
@@ -285,12 +353,22 @@ class Cli:
             return self._effort
         return effort_of(self._config.model.reasoning, self._style())
 
+    def effort_for(self, agent: Agent) -> Effort | None:
+        """Return the chosen level only for the agent of this conversation."""
+        return self._chosen_effort() if agent is self._agent else None
+
     async def how_to_work(self, agent: Agent) -> str | None:
         """Tell the agent of the conversation how to work at the level of effort, and no other.
 
         A subagent, or an agent that the conversation has left, is told nothing.
+        Where the workflows are loaded, ultra is ultracode, which they tell of
+        themselves: this says nothing of it then, but still that the team of
+        an earlier ultra no longer holds.
         """
-        return told_at(self._chosen_effort(), agent.session) if agent is self._agent else None
+        level = self._chosen_effort()
+        if level == "ultra" and self._ctx.get(WORKFLOWS) is not None:
+            level = "default"
+        return told_at(level, agent.session) if agent is self._agent else None
 
     def _call(self) -> CallConfig:
         """The model that a request of this run asks, and how much it asks it to reason.
@@ -367,7 +445,24 @@ class Cli:
                     continue
                 line, typed = typed.result(), None
                 if line is None:
-                    break
+                    workflows = self._ctx.get(WORKFLOWS)
+                    if workflows is None or not _running(workflows):
+                        self._leaving = True
+                        break
+                    # Ctrl+D closed the prompt, and the question about the runs needs one.
+                    typed = asyncio.ensure_future(prompt.line())
+                    leaving = asyncio.ensure_future(self.leave(agent, ""))
+                    try:
+                        await asyncio.wait({typed, leaving}, return_when=asyncio.FIRST_COMPLETED)
+                        if leaving.done():
+                            leaving.result()
+                        else:
+                            # The input itself has gone away; there is nobody left to ask.
+                            self._leaving = True
+                    finally:
+                        leaving.cancel()
+                        await asyncio.gather(leaving, return_exceptions=True)
+                    continue
                 lines.append(line)
             return 0
         finally:
@@ -403,6 +498,9 @@ class Cli:
         """Make an agent the one of the conversation, and listen to what happens to it."""
         self._agent = agent
         self._transcript = Transcript(self._symbols)
+        workflows = self._ctx.get(WORKFLOWS)
+        if workflows is not None:
+            workflows.adopted(agent)
         prompt.show(recap(agent.session.events, self._symbols))
         prompt.partial = self._transcript.partial
         agent.ctx.on(SESSION_EVENT, self._heard(agent, self._event))
@@ -542,6 +640,49 @@ class Cli:
         """
         self._unwatch()
         return await _ended(self._agent)
+
+
+def _running(workflows: Workflows) -> tuple[Run, ...]:
+    """The runs of this program that have not ended, of every conversation."""
+    return tuple(run for run in workflows.live() if run.status in LIVE)
+
+
+def _asked_to_leave(running: int) -> str:
+    """The question that is put before the program leaves with runs that have not ended."""
+    if running == 1:
+        return (
+            "1 workflow is running. Leave and stop it? "
+            "It can be resumed with /workflows resume ID. [y/n]"
+        )
+    return (
+        f"{running} workflows are running. Leave and stop them? "
+        "They can be resumed with /workflows resume ID. [y/n]"
+    )
+
+
+async def _stopped(workflows: Workflows, prompt: Prompt) -> None:
+    """Stop every run of this program, and wait until each has put its work away.
+
+    A run that is stopping already, or that has ended and is still telling
+    its conversation, is waited for and not stopped a second time. One that
+    could not be stopped or not end properly is logged, and the others are
+    stopped all the same: the user asked to leave.
+    """
+    runs = workflows.live()
+    for run in runs:
+        if run.status in LIVE and run.status != "stopping":
+            try:
+                workflows.stop(run.id)
+            except Exception:
+                logger.exception("The workflow %s could not be stopped", run.id)
+    prompt.refresh()
+    prompt.show([Text("(stopping the workflows. They are putting their work away.)", style=_NOTE)])
+    ended = await asyncio.gather(
+        *(workflows.wait_cleaned(run.id) for run in runs), return_exceptions=True
+    )
+    for run, outcome in zip(runs, ended, strict=True):
+        if isinstance(outcome, BaseException):
+            logger.error("The workflow %s did not end properly: %s", run.id, outcome)
 
 
 async def _ended(agent: Agent | None) -> Exception | None:

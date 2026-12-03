@@ -783,35 +783,19 @@ fn the_plane_of_a_tracked_frame_is_its_matte_and_an_untracked_one_is_off() {
     assert!(Arc::ptr_eq(&plane, &same));
 }
 
-/// A render request takes the nested source through decoding, grading, compositing and the
-/// encoder. Only the model's tracked matte is supplied by the test; no scene or layer metadata
-/// is passed to the grader. The preview uses the same project through the scene resolver.
-#[test]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one nested project and its real preview/export paths"
-)]
-fn a_nested_export_uses_its_inner_masks_and_an_untracked_preview_stays_provisional() {
-    use columbina_media::{Converter, Hardware, VideoDecoder};
+/// t1 of 64 × 36, its clip c1 six frames of the media at `path` from its frame 4, graded by a
+/// corrector that raises red by 40 inside a Magic Mask (`mask_of(901)`); and t9, of the same
+/// size, whose clip c9 is cut from t1's V1 from its frame 1. The mask's object is tracked at
+/// source frame 5 alone, the left half of the picture: what frame 0 of t9 shows. The adjacent
+/// frame is deliberately untracked: taking either timeline's frame for a source frame cannot
+/// find it. For the tests of the export here and of playback (`play::timeline`).
+pub(crate) fn nested_masked(parts: &VideoParts, path: &std::path::Path) -> Project {
     use columbina_model::{Clip, Time, Timeline, Track, TrackKind};
 
-    use crate::gpu::Graphics;
-    use crate::grading::{Grading, LutPlaces};
-    use crate::play::sources::Sources;
-    use crate::render::{Renders, Request};
-    use crate::test_media::{self, Sample};
-
-    let Some(gpu) = columbina_compose::gpu_for_tests() else {
-        return;
-    };
-    let Some(media) = test_media::media(Sample::Fhd) else {
-        return;
-    };
-    let engine = engine();
     let mask = mask_of(901);
     let mut project = project_with(mask.clone());
-    project.media[0].path = media.path.to_string_lossy().into_owned();
-    project.media[0].facts = columbina_media::probe(&media.path).unwrap();
+    project.media[0].path = path.to_string_lossy().into_owned();
+    project.media[0].facts = columbina_media::probe(path).unwrap();
     let rate = project.media[0].facts.video.as_ref().unwrap().rate;
     let source_time = |frame| Time {
         ticks: rate.ticks_of(frame, rate.num * 1024),
@@ -835,13 +819,39 @@ fn a_nested_export_uses_its_inner_masks_and_an_untracked_preview_stays_provision
             Clip::of_nested("c9", "t1", "V1", source_time(1), 0, 2),
         ])]);
     project.timelines.push(outer.into());
-    let id = mask_series(&engine.parts.ai, &project, &project.media[0], &mask);
-    let series = Series::open(&engine.parts.stores, &id, CHUNK, ENCODING).unwrap();
-    // Outer frame 0 is inner frame 1, which reads source frame 5. The adjacent frame is
-    // deliberately untracked: using either timeline's frame as a source frame cannot pass.
+    let id = mask_series(&parts.ai, &project, &project.media[0], &mask);
+    let series = Series::open(&parts.stores, &id, CHUNK, ENCODING).unwrap();
+    // Outer frame 0 is inner frame 1, which reads source frame 5.
     series.put(5, &item_of(&left_column())).unwrap();
     series.flush().unwrap();
-    let project = Arc::new(project);
+    project
+}
+
+/// A render request takes the nested source through decoding, grading, compositing and the
+/// encoder. Only the model's tracked matte is supplied by the test; no scene or layer metadata
+/// is passed to the grader. The preview uses the same project through the scene resolver.
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one nested project and its real preview/export paths"
+)]
+fn a_nested_export_uses_its_inner_masks_and_an_untracked_preview_stays_provisional() {
+    use columbina_media::{Converter, Hardware, VideoDecoder};
+
+    use crate::gpu::Graphics;
+    use crate::grading::{Grading, LutPlaces};
+    use crate::play::sources::Sources;
+    use crate::render::{Renders, Request};
+    use crate::test_media::{self, Sample};
+
+    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        return;
+    };
+    let Some(media) = test_media::media(Sample::Fhd) else {
+        return;
+    };
+    let engine = engine();
+    let project = Arc::new(nested_masked(&engine.parts, &media.path));
     let output = tempfile::tempdir().unwrap();
     let exported = |timeline: &str, from: i64| {
         let path = output.path().join(format!("{timeline}.mov"));

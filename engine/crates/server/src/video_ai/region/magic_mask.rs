@@ -1906,4 +1906,4 @@ fn made_now(parts: &VideoParts, ask: &PlaneAsk<'_>, series: &Series) -> Option<(
 
 #[cfg(test)]
 #[path = "magic_mask_tests.rs"]
-mod tests;
+pub(crate) mod tests;

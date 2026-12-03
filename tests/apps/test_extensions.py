@@ -129,7 +129,14 @@ def test_a_model_is_told_of_a_skill_loads_it_and_reads_the_file_that_it_points_t
     # for, in one line. What the skill says costs nothing yet.
     first = said_by_the_user(models[0].requests[0])
     (told,) = (text for text in first if text.startswith('<context source="skills">'))
-    assert told.splitlines()[-2:] == [f"- release-notes: {NOTES}", "</context>"]
+    # The skill that says how to write a workflow comes with the program, and is listed too.
+    assert told.splitlines()[-3:] == [
+        f"- release-notes: {NOTES}",
+        "- workflow-authoring: How to write a script for the tool workflow — the language, "
+        "the primitives, resume, the quality patterns and examples. Load it before you write "
+        "the first script of a conversation.",
+        "</context>",
+    ]
     assert first[-1] == TASK
     assert "codename" not in "\n".join(first)
     (text, failed), read = results(reported)

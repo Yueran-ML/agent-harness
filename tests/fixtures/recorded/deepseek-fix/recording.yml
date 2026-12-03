@@ -27,6 +27,9 @@ profile:
       disabled: true
     - id: lsp
       disabled: true
+    # Nor were workflows: their tool, and the skill that says how to write one.
+    - id: workflows
+      disabled: true
     - id: permissions
       config:
         preset: workspace-write

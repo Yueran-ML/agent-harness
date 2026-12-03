@@ -752,9 +752,15 @@ impl Engine {
                 state: Arc::clone(&self.state),
                 pixels: Arc::clone(self.pixels()),
                 ai: Arc::clone(self.ai()),
-                stores: Arc::new(crate::video_ai::store::Stores::open(Path::new(
-                    &self.project,
-                ))),
+                // It keeps free on the disk what the render cache keeps free (Kept free on
+                // the disk, `cache.budget`), as that is set at the time.
+                stores: Arc::new(crate::video_ai::store::Stores::open_keeping(
+                    Path::new(&self.project),
+                    self.cache_folder
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .kept_free(),
+                )),
                 jobs: Arc::clone(&self.video_jobs),
                 project: PathBuf::from(&self.project),
                 runtime: tokio::runtime::Handle::current(),

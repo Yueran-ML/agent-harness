@@ -22,6 +22,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -181,6 +182,9 @@ pub struct Folder {
     failed: Option<String>,
     /// The room, where there is no store to keep it.
     budget: Budget,
+    /// What is kept free on the volume (`free_bytes` of the budget, Kept free on the disk),
+    /// shared with the derived cache of video AI, which keeps to it too ([`Folder::kept_free`]).
+    kept_free: Arc<AtomicU64>,
     /// What tells which entries the timelines of a project ask for (`crate::cache_render`);
     /// none until the engine gives it, and then none until a table of keys was made: every
     /// entry is then taken as asked for.
@@ -248,6 +252,7 @@ impl Folder {
             store: None,
             failed: None,
             budget,
+            kept_free: Arc::new(AtomicU64::new(budget.free_bytes)),
             live: None,
         };
         // A cache folder that a link or a junction leads out of the project is not opened: the
@@ -262,6 +267,12 @@ impl Folder {
             Err(error) => folder.failed = Some(error.to_string()),
         }
         folder
+    }
+
+    /// What is kept free on the volume, as the budget says it now and whenever it is set again
+    /// (`cache.budget`): the derived cache of video AI keeps to it as the render cache does.
+    pub(crate) fn kept_free(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.kept_free)
     }
 
     /// The cache folder as the system finds it, where it is there and is in the project itself.
@@ -328,6 +339,7 @@ impl Folder {
     /// unused.
     pub fn set_budget(&mut self, budget: Budget, volume: &dyn Volume, project: &Project) {
         self.budget = budget;
+        self.kept_free.store(budget.free_bytes, Ordering::Relaxed);
         self.used();
         let live = self.live_keys(project);
         if let Some(store) = &self.store {

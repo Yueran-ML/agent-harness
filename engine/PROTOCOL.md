@@ -4940,8 +4940,9 @@ result made on one device is never shown for the other, and one made again with 
 another series. A trim, a move or a copy of a clip keeps the series of its media, and the clips of
 one media share them.
 
-The cache keeps at most 64 GiB and leaves 20 GiB free on the volume (what the render cache leaves
-free unless told otherwise): the chunks read least lately go first, never those of a series being
+The cache keeps at most 64 GiB and leaves free on the volume what the render cache leaves free
+(`free_bytes` of `cache.budget`, Kept free on the disk: 20 GiB unless told), as it is set at the
+time that a chunk is written or room is made: the chunks read least lately go first, never those of a series being
 written. A chunk that no deleting would make room for is not written, and no chunk is deleted for
 it. Where the volume does not say what is free, no chunk is written, and none is deleted for the
 sake of the volume. The pictures that playback reads ahead are kept in memory (1 GiB).
@@ -12636,7 +12637,7 @@ made as it is asked for; one that is being stopped then is made again next.
 cache (`render`), the proxies (`proxies`), the thumbnails (`thumbs`) and the waveforms
 (`waveforms`), and may hold other folders. The entries and the proxies together may take
 `project_bytes` (100 GiB unless told), and `free_bytes` (20 GiB unless told) are left free on
-the volume whatever the room of the project: where either is reached, no entry is written, and
+the volume whatever the room of the project (by the cache of AI too, below `video.cache`): where either is reached, no entry is written, and
 entries are deleted to make room (those that no timeline asks for, then the longest unused,
 those that the user marked last). Proxies, thumbnails and waveforms are counted and never
 deleted for room.

@@ -4,6 +4,7 @@
 //! store (§5).
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -33,7 +34,7 @@ fn media(n: u8) -> String {
 /// What the cache of these tests keeps to: its volume not asked.
 fn limits() -> Limits {
     Limits {
-        keep_free: 0,
+        keep_free: Arc::new(AtomicU64::new(0)),
         ..Limits::of_project()
     }
 }
@@ -372,6 +373,42 @@ impl columbina_cache::Volume for Free {
 }
 
 #[test]
+fn the_cache_keeps_free_on_the_disk_what_the_render_cache_keeps_free_as_it_is_set() {
+    let project = tempfile::tempdir().unwrap();
+    // The cache of the project and its budget, as the engine makes them: one folder.
+    let mut room =
+        crate::cache_room::Folder::open(project.path(), columbina_cache::Budget::default());
+    let kept_free = room.kept_free();
+    assert_eq!(
+        kept_free.load(Ordering::Relaxed),
+        columbina_cache::FREE_BYTES
+    );
+    let stores = Stores::with_limits(
+        project.path(),
+        Limits {
+            keep_free: kept_free,
+            volume: Arc::new(Free(1 << 30)),
+            ..Limits::of_project()
+        },
+    );
+    // 1 GiB is free, and 20 GiB are to be kept free: nothing is written.
+    let id = SeriesId::new("stems", &media(7), json!({"process": "voice"}));
+    let refused = Series::open(&stores, &id, 1, Encoding::Raw)
+        .unwrap()
+        .put(0, &bytes_of(0, 1000))
+        .unwrap_err();
+    assert!(matches!(refused, StoreError::Full), "{refused}");
+    // Kept free on the disk set to 1 MiB (`cache.budget`): the AI cache keeps to it at once.
+    let budget = columbina_cache::Budget {
+        free_bytes: 1 << 20,
+        ..columbina_cache::Budget::default()
+    };
+    room.set_budget(budget, &Free(1 << 30), &columbina_model::Project::sample());
+    written(&stores, &id, 1000);
+    assert!(folder(project.path(), &id).join("c0.bin").is_file());
+}
+
+#[test]
 fn trimming_leaves_free_what_the_volume_is_to_keep() {
     let (dir, stores) = store();
     let older = SeriesId::new("stems", &media(7), json!({"process": "voice"}));
@@ -384,7 +421,7 @@ fn trimming_leaves_free_what_the_volume_is_to_keep() {
     let tight = Stores::with_limits(
         dir.path(),
         Limits {
-            keep_free: keep,
+            keep_free: Arc::new(AtomicU64::new(keep)),
             volume: Arc::new(Free(keep - 500)),
             ..Limits::of_project()
         },
@@ -404,7 +441,7 @@ fn trimming_leaves_free_what_the_volume_is_to_keep() {
     let enough = Stores::with_limits(
         dir.path(),
         Limits {
-            keep_free: keep,
+            keep_free: Arc::new(AtomicU64::new(keep)),
             volume: Arc::new(Free(keep + 500)),
             ..Limits::of_project()
         },

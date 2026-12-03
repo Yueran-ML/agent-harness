@@ -42,6 +42,10 @@ _BACKGROUND = (
     "and you are told in a message of its own when it has ended."
 )
 _FOREGROUND = "This call returns when the run has ended, with what it gave back."
+_FOR_A_PERSON = frozenset({"user", "process", "spend"})
+"""Stop causes after which only a person, through a frontend, may take a run's script up again."""
+_PASSED_ON = frozenset({"WORKFLOW_UNAVAILABLE", "WORKFLOW_RUN_STATE"})
+"""Failures of reading a script that keep their own code instead of WORKFLOW_UNREADABLE."""
 _ABOUT = (
     "Run a workflow: a script that hands the parts of a task to many agents at once and puts "
     "together what they give back. The script is a small kind of Python: load the skill "
@@ -210,20 +214,35 @@ class WorkflowTool:
             Access(run.session, run.cwd, where, "read", "read", named=False, call_id=run.call_id)
         )
 
-    async def _file(self, path: str, run: ToolRun) -> tuple[str, RunSource]:
+    async def _file(
+        self, path: str, run: ToolRun, *, resuming: bool = False
+    ) -> tuple[str, RunSource]:
         try:
             permit = self._permit(path, run)
             where = permit.access.where
             workspace = await asyncio.to_thread(self._store.workspace(run.cwd).resolve)
             candidate = where.path
             saved: RunRecord | None = None
-            if Path(path).is_absolute() and candidate.is_relative_to(workspace):
+            if candidate.is_relative_to(workspace):
                 relative = candidate.relative_to(workspace)
-                if len(relative.parts) != 2 or relative.name != "script.py":
+                named = len(relative.parts) == 2 and relative.name == "script.py"
+                if Path(path).is_absolute() and not named:
                     raise ToolFailure("Name a run's saved script.py.", code="WORKFLOW_UNREADABLE")
-                record = await asyncio.to_thread(self._record, run.cwd, relative.parts[0])
-                if await asyncio.to_thread(self._store.owns, run.cwd, record.id, run.session.id):
-                    saved = record
+                if named:
+                    record = await asyncio.to_thread(self._record, run.cwd, relative.parts[0])
+                    # A new run from that script would restart, with a fresh chain
+                    # ceiling, what a person stopped: the model may not do that.
+                    if not resuming and record.stop_cause in _FOR_A_PERSON:
+                        raise ToolFailure(
+                            "The user or program stopped this run, or it reached its "
+                            "spending cap. Only an explicit frontend request may run its "
+                            "script again.",
+                            code="WORKFLOW_RUN_STATE",
+                        )
+                    if Path(path).is_absolute() and await asyncio.to_thread(
+                        self._store.owns, run.cwd, record.id, run.session.id
+                    ):
+                        saved = record
             if saved is not None:
                 source = RunSource("resumed", str(candidate), None, saved.source.may_choose_model)
             else:
@@ -231,7 +250,7 @@ class WorkflowTool:
             text = await asyncio.to_thread(_bounded, permit)
             return text, source
         except (OSError, UnicodeError, ValueError, ToolFailure) as error:
-            if isinstance(error, ToolFailure) and error.code == "WORKFLOW_UNAVAILABLE":
+            if isinstance(error, ToolFailure) and error.code in _PASSED_ON:
                 raise
             raise ToolFailure(str(error), code="WORKFLOW_UNREADABLE") from None
 
@@ -276,7 +295,7 @@ class WorkflowTool:
             else:
                 assert previous is not None
                 files = self._store.files(run.cwd, previous.id)
-                text, saved_source = await self._file(str(files.script), run)
+                text, saved_source = await self._file(str(files.script), run, resuming=True)
                 source = RunSource(
                     "resumed",
                     str(files.script),
@@ -307,7 +326,7 @@ class WorkflowTool:
         except EditsInvalid as error:
             raise ToolFailure(str(error), code="WORKFLOW_EDITS") from None
         except ToolFailure as error:
-            if error.code == "WORKFLOW_UNAVAILABLE":
+            if error.code in _PASSED_ON:
                 raise
             raise ToolFailure(str(error), code="WORKFLOW_UNREADABLE") from None
         except (OSError, UnicodeError, ValueError) as error:

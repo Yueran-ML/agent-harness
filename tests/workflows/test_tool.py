@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -452,6 +453,41 @@ async def test_saved_run_script_keeps_its_model_authority(
     assert result.error is None
     assert at.service.requests[0].source.may_choose_model is authority
     assert at.service.requests[0].script.source == SOURCE
+
+
+@pytest.mark.parametrize("relative", [False, True])
+@pytest.mark.parametrize("cause", ["user", "process", "spend"])
+async def test_model_cannot_restart_a_stopped_run_from_its_saved_script(
+    harness: Harness, cause: StopCause, relative: bool
+) -> None:
+    at = await bench(harness, consent=False)
+    record = at.previous(
+        status="stopped",
+        stop_cause=cause,
+        source=SourceRecord(kind="inline", may_choose_model=True),
+    )
+    path = at.service.store.files(harness.cwd, record.id).script
+    written = os.path.relpath(path, harness.cwd) if relative else str(path)
+    result = await at.call(script_path=written)
+    assert result.error is not None
+    assert result.error.code == "WORKFLOW_RUN_STATE"
+    assert "explicit frontend request" in result.text
+    assert at.questions == at.service.requests == at.service.resumes == []
+
+
+@pytest.mark.parametrize("name", ["script.py", "log.txt"])
+async def test_a_relative_path_into_the_runs_is_read_as_a_project_file(
+    harness: Harness, name: str
+) -> None:
+    at = await bench(harness, consent=False)
+    record = at.previous(source=SourceRecord(kind="inline", may_choose_model=True))
+    path = at.service.store.files(harness.cwd, record.id).directory / name
+    path.write_text(SOURCE, encoding="utf-8")
+    result = await at.call(script_path=os.path.relpath(path, harness.cwd))
+    assert result.error is None
+    request = at.service.requests[0]
+    assert (request.source.kind, request.source.may_choose_model) == ("file", False)
+    assert request.script.source == SOURCE
 
 
 @pytest.mark.parametrize("name", ["log.txt", "deep/script.py", "script.py"])

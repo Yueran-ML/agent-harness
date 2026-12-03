@@ -6,7 +6,6 @@ import asyncio
 import json
 import logging
 import os
-import shutil
 import time
 import weakref
 from collections.abc import Callable, Mapping, Sequence
@@ -16,7 +15,7 @@ from typing import TYPE_CHECKING, cast
 
 from pydantic import JsonValue
 
-from columbina import worktrees
+from columbina import programs, worktrees
 from columbina.agent import Agent, Agents
 from columbina.agent.inbox import InboxSplicedEvent
 from columbina.apps.effort import style_of
@@ -47,7 +46,7 @@ from columbina.subagents.types import SubagentType
 from columbina.tools import TOOLS, ToolFailure
 
 from .config import Config
-from .directives import TASK
+from .directives import TASK, TaskState
 from .events import (
     WORKFLOW_ENDED,
     WORKFLOW_UPDATE,
@@ -157,17 +156,39 @@ def _rows(record: RunRecord) -> tuple[AgentRow, ...]:
     )
 
 
+def git_program(cwd: Path) -> str | None:
+    """Return the git that workflows run: from the search path, never from the project."""
+    return programs.found("git", os.environ.get("PATH", ""), outside=[cwd, root_of(cwd)])
+
+
 def _checkout(cwd: Path) -> tuple[Path | None, Path | None, str | None]:
     top = root_of(cwd)
     if not (top / ".git").exists():
         return None, None, None
-    git = shutil.which("git")
+    git = git_program(cwd)
     try:
         common = worktrees.common_top(cwd)
         base = None if git is None else worktrees.head(git, top)
     except worktrees.WorktreeError:
         return top, None, None
     return top, common, base
+
+
+def ceilings(
+    config: Config, task: TaskState, previous: RunRecord | None = None
+) -> tuple[dict[str, float], dict[str, float]]:
+    """Return the chain and task spending ceilings that a start, or a resume of previous, applies.
+
+    A resume keeps its chain's recorded ceilings; the task's directives set the task's.
+    """
+    caps = dict(config.caps if previous is None else previous.caps)
+    task_caps = dict(config.task_caps)
+    # Directives come only from the original user event, never workflow followups.
+    named = {money.currency: money.amount for money in task.caps}
+    if previous is None:
+        caps.update(named)
+    task_caps.update(named)
+    return caps, task_caps
 
 
 def _narrow(current: PolicyLease, previous: RunRecord) -> PolicyLease:
@@ -373,13 +394,7 @@ class Workflows:
         now = time.time_ns() // 1_000_000
         id = new_run_id(now)
         task = TASK.of(parent.session)
-        caps = dict(self.config.caps if previous is None else previous.caps)
-        task_caps = dict(self.config.task_caps)
-        # Directives come only from the original user event, never workflow followups.
-        named = {money.currency: money.amount for money in task.caps}
-        if previous is None:
-            caps.update(named)
-        task_caps.update(named)
+        caps, task_caps = ceilings(self.config, task, previous)
         meta = request.script.meta
         return RunRecord(
             id=id,
@@ -783,7 +798,8 @@ class Workflows:
         record = record.model_copy(
             update={
                 "status": "interrupted",
-                "stop_cause": "crash",
+                # A run that a person or the program was stopping stays theirs.
+                "stop_cause": record.stop_cause or "crash",
                 "ended_at": now,
                 "held": None,
                 "agents": rows,
@@ -805,8 +821,12 @@ class Workflows:
         args: JsonValue | None = None,
         args_given: bool = False,
         user_requested: bool = False,
+        call_id: str | None = None,
     ) -> Run:
-        """Claim one ended run and durably link its sole successor before executing it."""
+        """Claim one ended run and durably link its sole successor before executing it.
+
+        call_id names the tool call that resumes it, so its progress is shown under that call.
+        """
         self.bind_optional()
         if parent is None:
             raise RunError(
@@ -864,7 +884,7 @@ class Workflows:
                     selected = replace(selected, kind="resumed")
                 chosen_args = args if args_given else _args(files.args)
                 chosen_args = cast(JsonValue, json.loads(json.dumps(chosen_args, allow_nan=False)))
-                request = StartRequest(script, selected, chosen_args)
+                request = StartRequest(script, selected, chosen_args, call_id)
                 lease = _narrow(info.policy, previous)
                 visible = info.tools
                 if previous.tools is not None:
@@ -943,14 +963,20 @@ class Workflows:
                 if record.id in self._live:
                     kept.append((files, self._live[record.id].record))
                     continue
-                if self._prepared(record):
-                    recovered = await self._prepared_again(files, record)
-                    if recovered is not None:
-                        kept.append((files, recovered))
-                else:
-                    kept.append(
-                        (files, await asyncio.to_thread(self._store.interrupted, files, record))
-                    )
+                try:
+                    if self._prepared(record):
+                        recovered = await self._prepared_again(files, record)
+                        if recovered is None:
+                            continue
+                    else:
+                        recovered = await asyncio.to_thread(self._store.interrupted, files, record)
+                except Exception:
+                    # One record that cannot be recovered is listed as it stands on disk,
+                    # and never keeps the others from being listed or adopted.
+                    logger.exception("Could not recover workflow %s", record.id)
+                    run = self._live.get(record.id)
+                    recovered = record if run is None else run.record
+                kept.append((files, recovered))
             return kept
 
     async def _prepared_again(self, files: RunFiles, record: RunRecord) -> RunRecord | None:
@@ -1060,10 +1086,14 @@ class Workflows:
         self._adopted[agent.id] = agent
         self._prepared_ready.discard(agent.id)
         self.bind_optional()
+        self._adopting(agent)
+
+    def _adopting(self, agent: Agent) -> asyncio.Task[None]:
         task = asyncio.create_task(self._adopt(agent))
         self._ready[agent] = task
         self._adoptions.add(task)
         task.add_done_callback(self._adoption_finished)
+        return task
 
     def _adoption_finished(self, task: asyncio.Task[None]) -> None:
         self._adoptions.discard(task)
@@ -1076,10 +1106,19 @@ class Workflows:
         if task is not None:
             try:
                 await asyncio.shield(task)
-            except Exception as error:
-                raise RunError(
-                    "RUN_STATE", f"Workflow recovery has not completed: {error}"
-                ) from error
+            except Exception:
+                # A failed recovery is not remembered: it is tried again now, and
+                # again at the next start if it fails once more.
+                self._eligible(parent)
+                again = self._ready.get(parent)
+                if again is None or again is task:
+                    again = self._adopting(parent)
+                try:
+                    await asyncio.shield(again)
+                except Exception as error:
+                    raise RunError(
+                        "RUN_STATE", f"Workflow recovery has not completed: {error}"
+                    ) from error
         self._eligible(parent)
 
     async def _adopt(self, agent: Agent) -> None:

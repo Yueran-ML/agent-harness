@@ -626,7 +626,8 @@ class RunStore:
             changed = current.model_copy(
                 update={
                     "status": "interrupted",
-                    "stop_cause": "crash",
+                    # A run that a person or the program was stopping stays theirs.
+                    "stop_cause": current.stop_cause or "crash",
                     "ended_at": now,
                     "held": None,
                     "agents": rows,

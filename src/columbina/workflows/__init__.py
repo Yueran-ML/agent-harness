@@ -16,16 +16,13 @@ been cleaned up; only then do its tools, listeners and entries go.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
-from columbina import programs
 from columbina.agent import AGENTS, REQUEST, Agent, ContextSource
 from columbina.fs import FS, Access, locate
 from columbina.kernel import Context
 from columbina.llm import LLM
 from columbina.permissions import PERMISSIONS
-from columbina.project import root_of
 from columbina.session import SESSIONS
 from columbina.skills import SKILLS
 from columbina.subagents import SUBAGENTS
@@ -51,7 +48,7 @@ from .events import (
 from .isolation import Isolation
 from .mode import SKILL_DIRECTORY, Mode
 from .records import RunStore, RunStoreError
-from .service import WORKFLOWS, StartRequest, Workflows
+from .service import WORKFLOWS, StartRequest, Workflows, git_program
 from .structured import StructuredAnswers
 from .tool import WorkflowTool
 from .types import EditsInvalid, RunError
@@ -111,11 +108,6 @@ OPTIONAL = "workflows-optional"
 
 _ENTRY = "workflows"
 """The name of this plugin's entries in the registries of other services."""
-
-
-def git_program(cwd: Path) -> str | None:
-    """Return the git that isolated agents use: from the search path, never from the project."""
-    return programs.found("git", os.environ.get("PATH", ""), outside=[cwd, root_of(cwd)])
 
 
 class _Composition:

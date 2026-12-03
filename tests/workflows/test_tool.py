@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -74,6 +75,7 @@ class FakeRun:
         self.cleaned = asyncio.Event()
         self.stopped: list[str] = []
         self.cleanup_error: Exception | None = None
+        self.stop_error: Exception | None = None
         if not blocked:
             self.finished.set()
             self.cleaned.set()
@@ -83,6 +85,11 @@ class FakeRun:
         return RunEnd(self.record.status, None, "answer", None, summary_of(self.record, here=True))
 
     def stop(self, why: str, *, cause: StopCause = "user") -> None:
+        # Run.stop refuses a run that is stopping already or has ended.
+        if self.record.status not in LIVE or self.record.status == "stopping":
+            raise RunError("RUN_STATE", "the workflow is not running")
+        if self.stop_error is not None:
+            raise self.stop_error
         self.stopped.append(why)
         self.record = self.record.model_copy(update={"status": "stopped", "stop_cause": cause})
         self.finished.set()
@@ -152,6 +159,7 @@ class FakeService:
         args: JsonValue | None = None,
         args_given: bool = False,
         user_requested: bool = False,
+        call_id: str | None = None,
     ) -> Run:
         from columbina.workflows.service import StartRequest
 
@@ -170,9 +178,10 @@ class FakeService:
                 "args_given": args_given,
                 "user_requested": user_requested,
                 "edits": edits,
+                "call_id": call_id,
             }
         )
-        return self._made(parent, StartRequest(script, source, args))
+        return self._made(parent, StartRequest(script, source, args, call_id))
 
     async def wait_cleaned(self, run_id: str) -> None:
         self.waits += 1
@@ -446,6 +455,41 @@ async def test_saved_run_script_keeps_its_model_authority(
     assert at.service.requests[0].script.source == SOURCE
 
 
+@pytest.mark.parametrize("relative", [False, True])
+@pytest.mark.parametrize("cause", ["user", "process", "spend"])
+async def test_model_cannot_restart_a_stopped_run_from_its_saved_script(
+    harness: Harness, cause: StopCause, relative: bool
+) -> None:
+    at = await bench(harness, consent=False)
+    record = at.previous(
+        status="stopped",
+        stop_cause=cause,
+        source=SourceRecord(kind="inline", may_choose_model=True),
+    )
+    path = at.service.store.files(harness.cwd, record.id).script
+    written = os.path.relpath(path, harness.cwd) if relative else str(path)
+    result = await at.call(script_path=written)
+    assert result.error is not None
+    assert result.error.code == "WORKFLOW_RUN_STATE"
+    assert "explicit frontend request" in result.text
+    assert at.questions == at.service.requests == at.service.resumes == []
+
+
+@pytest.mark.parametrize("name", ["script.py", "log.txt"])
+async def test_a_relative_path_into_the_runs_is_read_as_a_project_file(
+    harness: Harness, name: str
+) -> None:
+    at = await bench(harness, consent=False)
+    record = at.previous(source=SourceRecord(kind="inline", may_choose_model=True))
+    path = at.service.store.files(harness.cwd, record.id).directory / name
+    path.write_text(SOURCE, encoding="utf-8")
+    result = await at.call(script_path=os.path.relpath(path, harness.cwd))
+    assert result.error is None
+    request = at.service.requests[0]
+    assert (request.source.kind, request.source.may_choose_model) == ("file", False)
+    assert request.script.source == SOURCE
+
+
 @pytest.mark.parametrize("name", ["log.txt", "deep/script.py", "script.py"])
 async def test_run_directory_exception_is_only_a_known_saved_script(
     harness: Harness, name: str
@@ -525,6 +569,9 @@ async def test_only_unchanged_eligible_resume_reuses_consent(
     resumed = at.service.resumes[0]
     assert resumed["user_requested"] is False
     assert resumed["args_given"] is True
+    # The resume is shown under the tool call that asked for it.
+    assert resumed["call_id"] == "tool-1"
+    assert at.service.runs[0].record.call_id == "tool-1"
     assert resumed["edits"] == ()
     assert resumed["args"] == (None if "args" in change else {"before": 3})
 
@@ -545,6 +592,21 @@ async def test_resume_needs_consent_outside_its_original_failure(
     result = await at.call(resume=record.id)
     assert result.error is None
     assert len(at.questions) == 1
+
+
+async def test_resume_preview_shows_the_chain_ceiling_that_will_apply(harness: Harness) -> None:
+    at = await bench(harness)
+    record = at.previous(caps={"USD": 9.0}, task_caps={"USD": 9.0})
+    at.parent.session.append(UserMessageEvent(message=user("Go on +$3"), source="user"))
+    # Changed arguments make the resume a question, so its preview is shown.
+    result = await at.call(resume=record.id, args={"before": 4})
+    assert result.error is None
+    data = data_of(at.questions[0].target)
+    assert data["chain_caps"] == {"USD": 9.0}
+    assert data["task_caps"] == {"USD": 3.0}
+    inline = await at.call(script=SOURCE)
+    assert inline.error is None
+    assert data_of(at.questions[1].target)["chain_caps"] == {"USD": 3.0}
 
 
 @pytest.mark.parametrize("cause", ["user", "process"])
@@ -699,6 +761,33 @@ async def test_cancellation_shields_cleanup_even_from_a_second_stop(
     made.cleaned.set()
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(working, GUARD_SECONDS)
+    assert at.outcomes == []
+
+
+@pytest.mark.parametrize("refusal", ["stopping", "ended", "storage"])
+async def test_cancelling_a_run_that_cannot_be_stopped_still_waits_for_its_cleanup(
+    harness: Harness, refusal: str
+) -> None:
+    at = await bench(harness, background=False, consent=False)
+    at.service.blocked = True
+    working = asyncio.create_task(at.call(script=SOURCE))
+    await asyncio.wait_for(at.service.started.wait(), GUARD_SECONDS)
+    made = at.service.runs[0]
+    if refusal == "storage":
+        made.stop_error = OSError("the stop could not be saved")
+    else:
+        # A foreground hold stops its run by itself; a run may also end just then.
+        status = "stopping" if refusal == "stopping" else "completed"
+        made.record = made.record.model_copy(update={"status": status})
+    working.cancel()
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert not working.done()
+    assert made.stopped == []
+    made.cleaned.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(working, GUARD_SECONDS)
+    assert at.service.waits == 1
     assert at.outcomes == []
 
 

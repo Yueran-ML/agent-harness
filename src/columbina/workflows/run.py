@@ -819,10 +819,15 @@ class Run:
                 self.grant(tool, target)
             return answer
 
+    def _cause(self, cause: StopCause) -> StopCause:
+        """Keep the first cause: a user, process or spend stop is never relabelled later."""
+        return self._record.stop_cause or cause
+
     def _fatal(self, error: BaseException) -> None:
         if self._failure is None:
             self._failure = error
-        self._record = self._record.model_copy(update={"stop_cause": "failure"})
+        # A fault met while stopping does not change who stopped the run.
+        self._record = self._record.model_copy(update={"stop_cause": self._cause("failure")})
         if self.status in LIVE and self.status != "stopping":
             try:
                 self.stop(str(error), cause="failure")
@@ -911,7 +916,7 @@ class Run:
                 self._state("stopping", detail="the program ended")
         except (Exception, ScriptLimit) as error:
             self._failure = error
-            self._record = self._record.model_copy(update={"stop_cause": "failure"})
+            self._record = self._record.model_copy(update={"stop_cause": self._cause("failure")})
         finally:
             self.scheduler.cancel()
             if self._timer is not None:
@@ -1033,7 +1038,7 @@ class Run:
                     update={
                         "status": "failed",
                         "detail": str(failure),
-                        "stop_cause": "failure",
+                        "stop_cause": self._cause("failure"),
                         "ended_at": self._deps.clock(),
                     }
                 )
@@ -1054,7 +1059,7 @@ class Run:
                         update={
                             "status": "failed",
                             "detail": str(failure),
-                            "stop_cause": "failure",
+                            "stop_cause": self._cause("failure"),
                             "ended_at": self._deps.clock(),
                         }
                     )
@@ -1064,7 +1069,11 @@ class Run:
             except Exception as error:
                 failure = error
                 self._record = self._record.model_copy(
-                    update={"status": "failed", "detail": str(error), "stop_cause": "failure"}
+                    update={
+                        "status": "failed",
+                        "detail": str(error),
+                        "stop_cause": self._cause("failure"),
+                    }
                 )
             finally:
                 try:

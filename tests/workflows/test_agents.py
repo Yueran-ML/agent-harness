@@ -639,13 +639,44 @@ async def test_busy_or_locked_session_never_creates_another_writer(
         session = other.session
     else:
         session = harness.sessions.create(harness.ctx, harness.cwd, session_id="occupied")
-    with pytest.raises(RunError, match=r"busy|locked"):
-        await made.result(
-            replace(made.order(), resumption=Resumption(session.id, str(harness.cwd), None))
-        )
+    result = await made.result(
+        replace(made.order(), resumption=Resumption(session.id, str(harness.cwd), None))
+    )
+    # Only this agent fails: its run goes on with the others.
+    assert result.outcome == "failed"
+    assert result.reason is not None
+    assert ("busy" if live else "locked") in result.reason
     assert not made.run.children
     assert not harness.model.requests
     assert not session.closed
+
+
+@pytest.mark.parametrize("problem", ["read path", "working directory", "loop"])
+async def test_a_setup_problem_of_one_agent_fails_that_agent_alone(
+    harness: Harness, problem: str
+) -> None:
+    made = await bench(harness)
+    order = made.order()
+    if problem == "read path":
+        order = replace(order, read=(str(harness.cwd / "missing.txt"),))
+    elif problem == "working directory":
+        order = replace(order, cwd=str(harness.cwd / "missing"))
+    else:
+        made.run.parent = replace(made.run.parent, loop="missing-loop")
+        order = replace(order, resumption=Resumption("earlier", str(harness.cwd), None))
+    result = await made.result(order)
+    assert result.outcome == "failed"
+    assert result.value is None
+    expected = {
+        "read path": "the read path",
+        "working directory": "the working directory",
+        "loop": "its earlier session cannot start",
+    }[problem]
+    assert expected in (result.reason or "")
+    assert "[Review]" in (result.reason or "")
+    assert not harness.model.requests
+    assert all(child.session.closed for child in made.run.children)
+    assert made.run.permits == 0
 
 
 async def test_read_roots_recheck_parent_lease_for_each_descendant(harness: Harness) -> None:
@@ -924,10 +955,12 @@ async def test_locked_retained_checkout_never_runs_cleanup(harness: Harness) -> 
     bound = made.runner.for_run(
         made.run.id, usage=IsolationUsage(calls=1, kept=(note,)), changed=saved.append
     )
-    with pytest.raises(RunError, match="locked"):
-        await bound.run(
-            made.run, replace(made.order(), resumption=Resumption(session.id, str(path), note))
-        )
+    result = await bound.run(
+        made.run, replace(made.order(), resumption=Resumption(session.id, str(path), note))
+    )
+    assert result.outcome == "failed"
+    assert "locked" in (result.reason or "")
+    assert result.worktree == note
     assert path.is_dir()
     assert not session.closed
     assert not saved

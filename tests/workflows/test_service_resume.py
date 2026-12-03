@@ -7,6 +7,7 @@ import json
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -100,6 +101,28 @@ async def test_resume_claim_is_unique_and_link_is_durable_before_begin(
     assert len(desk.store.listed(desk.harness.cwd)) == 2
 
 
+@pytest.mark.parametrize("call_id", [None, "resume-call"])
+async def test_a_resume_is_shown_under_the_call_that_asked_for_it(
+    desk: Desk, call_id: str | None
+) -> None:
+    old = await failed(desk)
+    if call_id is None:
+        resumed = await desk.service.resume(desk.harness.cwd, old.id, parent=desk.parent)
+    else:
+        resumed = await desk.service.resume(
+            desk.harness.cwd, old.id, parent=desk.parent, call_id=call_id
+        )
+    saved = await desk.done(resumed)
+    started = [
+        event.data
+        for event in desk.parent.session.events
+        if isinstance(event.data, WorkflowStartedEvent) and event.data.run_id == resumed.id
+    ]
+    assert saved.call_id == call_id
+    assert [event.call_id for event in started] == [call_id]
+    assert resumed.summary().call_id == call_id
+
+
 async def test_resume_cannot_take_a_locked_record(desk: Desk) -> None:
     old = await failed(desk)
     lock = desk.store.lock(desk.files(old))
@@ -144,6 +167,25 @@ async def test_user_stop_needs_an_explicit_frontend_resume(desk: Desk) -> None:
     )
     assert (await desk.done(resumed)).status == "completed"
     assert json.loads(desk.files(resumed).result.read_text()) == 7
+
+
+@pytest.mark.parametrize("cause", ["user", "process"])
+async def test_a_stop_cut_short_by_a_crash_still_needs_an_explicit_frontend_resume(
+    desk: Desk, cause: Literal["user", "process"]
+) -> None:
+    old = await failed(desk)
+    files = desk.files(old)
+    # The process died while it was cleaning up the stop: the record is still live on disk.
+    desk.store.write(
+        files,
+        desk.store.read(files).model_copy(update={"status": "stopping", "stop_cause": cause}),
+    )
+    with pytest.raises(RunError, match="explicit frontend"):
+        await desk.service.resume(desk.harness.cwd, old.id, parent=desk.parent)
+    repaired = desk.store.read(files)
+    assert (repaired.status, repaired.stop_cause) == ("interrupted", cause)
+    assert repaired.resumed_by is None
+    assert len(desk.store.listed(desk.harness.cwd)) == 1
 
 
 @pytest.mark.parametrize("old_text", ["", "missing", "1"])
@@ -409,13 +451,18 @@ async def test_started_crash_successor_is_interrupted_without_automatic_fork(des
 
 async def test_unlinked_preparation_with_unknown_files_is_retained(desk: Desk) -> None:
     old = await failed(desk)
-    files, _ = prepared(desk, old, linked=False)
+    files, successor = prepared(desk, old, linked=False)
     extra = files.directory / "keep-this.txt"
     extra.write_text("work that must survive", encoding="utf-8")
-    with pytest.raises(RunError, match="contains other files"):
-        await desk.service.listed(desk.harness.cwd)
+    # The retained preparation is listed as it stands, beside the run it came from.
+    listed = await desk.service.listed(desk.harness.cwd, superseded=True)
+    assert {(item.run_id, item.status) for item in listed} == {
+        (old.id, "failed"),
+        (successor.id, "starting"),
+    }
     assert extra.read_text() == "work that must survive"
     assert files.record.exists()
+    assert not any(id == successor.id for id, _, _ in desk.runner.bindings)
 
 
 async def test_resume_at_a_different_workspace_never_searches_for_the_record(

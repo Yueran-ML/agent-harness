@@ -101,6 +101,28 @@ async def test_resume_claim_is_unique_and_link_is_durable_before_begin(
     assert len(desk.store.listed(desk.harness.cwd)) == 2
 
 
+@pytest.mark.parametrize("call_id", [None, "resume-call"])
+async def test_a_resume_is_shown_under_the_call_that_asked_for_it(
+    desk: Desk, call_id: str | None
+) -> None:
+    old = await failed(desk)
+    if call_id is None:
+        resumed = await desk.service.resume(desk.harness.cwd, old.id, parent=desk.parent)
+    else:
+        resumed = await desk.service.resume(
+            desk.harness.cwd, old.id, parent=desk.parent, call_id=call_id
+        )
+    saved = await desk.done(resumed)
+    started = [
+        event.data
+        for event in desk.parent.session.events
+        if isinstance(event.data, WorkflowStartedEvent) and event.data.run_id == resumed.id
+    ]
+    assert saved.call_id == call_id
+    assert [event.call_id for event in started] == [call_id]
+    assert resumed.summary().call_id == call_id
+
+
 async def test_resume_cannot_take_a_locked_record(desk: Desk) -> None:
     old = await failed(desk)
     lock = desk.store.lock(desk.files(old))

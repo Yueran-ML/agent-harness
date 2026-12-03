@@ -821,8 +821,12 @@ class Workflows:
         args: JsonValue | None = None,
         args_given: bool = False,
         user_requested: bool = False,
+        call_id: str | None = None,
     ) -> Run:
-        """Claim one ended run and durably link its sole successor before executing it."""
+        """Claim one ended run and durably link its sole successor before executing it.
+
+        call_id names the tool call that resumes it, so its progress is shown under that call.
+        """
         self.bind_optional()
         if parent is None:
             raise RunError(
@@ -880,7 +884,7 @@ class Workflows:
                     selected = replace(selected, kind="resumed")
                 chosen_args = args if args_given else _args(files.args)
                 chosen_args = cast(JsonValue, json.loads(json.dumps(chosen_args, allow_nan=False)))
-                request = StartRequest(script, selected, chosen_args)
+                request = StartRequest(script, selected, chosen_args, call_id)
                 lease = _narrow(info.policy, previous)
                 visible = info.tools
                 if previous.tools is not None:

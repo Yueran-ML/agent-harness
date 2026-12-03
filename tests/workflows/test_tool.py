@@ -158,6 +158,7 @@ class FakeService:
         args: JsonValue | None = None,
         args_given: bool = False,
         user_requested: bool = False,
+        call_id: str | None = None,
     ) -> Run:
         from columbina.workflows.service import StartRequest
 
@@ -176,9 +177,10 @@ class FakeService:
                 "args_given": args_given,
                 "user_requested": user_requested,
                 "edits": edits,
+                "call_id": call_id,
             }
         )
-        return self._made(parent, StartRequest(script, source, args))
+        return self._made(parent, StartRequest(script, source, args, call_id))
 
     async def wait_cleaned(self, run_id: str) -> None:
         self.waits += 1
@@ -531,6 +533,9 @@ async def test_only_unchanged_eligible_resume_reuses_consent(
     resumed = at.service.resumes[0]
     assert resumed["user_requested"] is False
     assert resumed["args_given"] is True
+    # The resume is shown under the tool call that asked for it.
+    assert resumed["call_id"] == "tool-1"
+    assert at.service.runs[0].record.call_id == "tool-1"
     assert resumed["edits"] == ()
     assert resumed["args"] == (None if "args" in change else {"before": 3})
 

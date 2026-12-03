@@ -482,6 +482,7 @@ class WorkflowTool:
                     source=prepared.source,
                     args=value,
                     args_given=True,
+                    call_id=call.call_id,
                 )
         except RunError as error:
             raise _run_error(error) from None

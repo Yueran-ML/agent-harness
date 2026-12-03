@@ -74,6 +74,7 @@ class FakeRun:
         self.cleaned = asyncio.Event()
         self.stopped: list[str] = []
         self.cleanup_error: Exception | None = None
+        self.stop_error: Exception | None = None
         if not blocked:
             self.finished.set()
             self.cleaned.set()
@@ -83,6 +84,11 @@ class FakeRun:
         return RunEnd(self.record.status, None, "answer", None, summary_of(self.record, here=True))
 
     def stop(self, why: str, *, cause: StopCause = "user") -> None:
+        # Run.stop refuses a run that is stopping already or has ended.
+        if self.record.status not in LIVE or self.record.status == "stopping":
+            raise RunError("RUN_STATE", "the workflow is not running")
+        if self.stop_error is not None:
+            raise self.stop_error
         self.stopped.append(why)
         self.record = self.record.model_copy(update={"status": "stopped", "stop_cause": cause})
         self.finished.set()
@@ -714,6 +720,33 @@ async def test_cancellation_shields_cleanup_even_from_a_second_stop(
     made.cleaned.set()
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(working, GUARD_SECONDS)
+    assert at.outcomes == []
+
+
+@pytest.mark.parametrize("refusal", ["stopping", "ended", "storage"])
+async def test_cancelling_a_run_that_cannot_be_stopped_still_waits_for_its_cleanup(
+    harness: Harness, refusal: str
+) -> None:
+    at = await bench(harness, background=False, consent=False)
+    at.service.blocked = True
+    working = asyncio.create_task(at.call(script=SOURCE))
+    await asyncio.wait_for(at.service.started.wait(), GUARD_SECONDS)
+    made = at.service.runs[0]
+    if refusal == "storage":
+        made.stop_error = OSError("the stop could not be saved")
+    else:
+        # A foreground hold stops its run by itself; a run may also end just then.
+        status = "stopping" if refusal == "stopping" else "completed"
+        made.record = made.record.model_copy(update={"status": status})
+    working.cancel()
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert not working.done()
+    assert made.stopped == []
+    made.cleaned.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(working, GUARD_SECONDS)
+    assert at.service.waits == 1
     assert at.outcomes == []
 
 

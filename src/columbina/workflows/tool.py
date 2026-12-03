@@ -438,7 +438,15 @@ class WorkflowTool:
         return not self._workflows.config.consent or self._workflows.mode.on(parent)
 
     async def _cancelled(self, run: Run) -> None:
-        run.stop("the turn was stopped")
+        try:
+            run.stop("the turn was stopped")
+        except RunError:
+            # It is stopping already (a foreground hold stops it) or has ended:
+            # its own cleanup is still waited for below.
+            pass
+        except Exception:
+            # A stop that could not be saved still cancels the run's work.
+            logger.exception("a workflow could not be stopped when its tool call was cancelled")
         waiting = asyncio.create_task(self._workflows.wait_cleaned(run.id))
         while not waiting.done():
             try:

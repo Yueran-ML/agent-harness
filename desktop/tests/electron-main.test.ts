@@ -325,6 +325,20 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
       drive.set(path.resolve(to), { size: String(text).length });
       files.set(path.resolve(to), String(text));
     }),
+    // A file put in the place of another, which it replaces, and a file removed.
+    rename: vi.fn(async (from: string, to: string) => {
+      const text = files.get(path.resolve(from));
+      const found = drive.get(path.resolve(from));
+      if (text === undefined || found === undefined) throw missing(from);
+      files.delete(path.resolve(from));
+      drive.delete(path.resolve(from));
+      files.set(path.resolve(to), text);
+      drive.set(path.resolve(to), found);
+    }),
+    rm: vi.fn(async (file: string, _options?: { force?: boolean }) => {
+      files.delete(path.resolve(file));
+      drive.delete(path.resolve(file));
+    }),
   };
   const notifications: any[] = [];
   class TestNotification extends EventEmitter {
@@ -6397,6 +6411,44 @@ describe('the engine of the studio', () => {
     expect(other.answer).toEqual({ ok: false, error: refused });
     expect(other.calls).toHaveLength(1);
     expect(shell.dialog.showMessageBox.mock.calls.length).toBe(asked + 3);
+  });
+
+  it('writes a text file beside its place and then puts it there, so that a file that Save As replaces stays as it was where that fails', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    const target = path.resolve('/cuts/Interview.srt');
+    shell.files.set(target, 'what was there');
+    shell.drive.set(target, { size: 14 });
+    const save = async () => {
+      shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: target });
+      return shell.invoke('engine-save-text-file', { language: 'en', kind: 'subtitles', name: 'Interview.srt', text: 'the new subtitles' });
+    };
+    const beside = () => [...shell.files.keys()].filter(file => path.dirname(file) === path.dirname(target));
+    // The disk fills up while the file of its own is written: the file is as it was, and nothing is left beside it.
+    shell.disk.writeFile.mockRejectedValueOnce(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }));
+    expect(await save()).toMatchObject({ ok: false, error: { message: 'ENOSPC: no space left on device' } });
+    expect(shell.files.get(target)).toBe('what was there');
+    expect(shell.disk.rename).not.toHaveBeenCalled();
+    const [first] = shell.disk.writeFile.mock.calls.at(-1)!;
+    expect(path.dirname(first)).toBe(path.dirname(target));
+    expect(first).not.toBe(target);
+    expect(shell.disk.rm).toHaveBeenLastCalledWith(first, { force: true });
+    expect(beside()).toEqual([target]);
+    // It is written, but cannot be put in the place of the file: the file is as it was, and what was written beside it is removed.
+    shell.disk.rename.mockRejectedValueOnce(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }));
+    expect(await save()).toMatchObject({ ok: false, error: { message: 'EPERM: operation not permitted' } });
+    expect(shell.files.get(target)).toBe('what was there');
+    const [second, written, options] = shell.disk.writeFile.mock.calls.at(-1)!;
+    expect([written, options]).toEqual(['the new subtitles', { encoding: 'utf8', flag: 'wx', flush: true }]);
+    expect(second).not.toBe(first);
+    expect(shell.disk.rename).toHaveBeenLastCalledWith(second, target);
+    expect(beside()).toEqual([target]);
+    // Written whole, it replaces the file, and nothing is left beside it.
+    expect(await save()).toEqual({ ok: true, result: { path: target } });
+    expect(shell.files.get(target)).toBe('the new subtitles');
+    const [third] = shell.disk.writeFile.mock.calls.at(-1)!;
+    expect(shell.disk.rename).toHaveBeenLastCalledWith(third, target);
+    expect(beside()).toEqual([target]);
   });
 
   it('lets a transaction of the page name no file: no media that it adds, and no proxy that it sets', async () => {

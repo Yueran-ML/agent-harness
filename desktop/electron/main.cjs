@@ -4,7 +4,7 @@ const { createInterface } = require('node:readline');
 const {
   constants, createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync,
 } = require('node:fs');
-const { copyFile, mkdir, open, readdir, realpath, stat, writeFile } = require('node:fs/promises');
+const { copyFile, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } = require('node:fs/promises');
 // The disk as it is. The `fs` of Electron takes an archive (`.asar`), which is a file, for a folder, and keeps to what it first
 // found there.
 const { realpathSync: realpathOnDisk, statSync: statOnDisk } = require('original-fs');
@@ -1961,6 +1961,30 @@ function fileNameOf(name) {
 function textKindOf(kind, kinds) {
   if (typeof kind !== 'string' || !Object.hasOwn(kinds, kind)) throw new Error('Name a kind of text file of the AI tools.');
   return kinds[kind];
+}
+/** How many files were written whole, so that the file of its own of the next is named as none before it. */
+let wholeWrites = 0;
+/**
+ * Write `text` to `file` whole: into a new file of its own beside it, flushed to the disk, which is then renamed
+ * over it. So nothing reads half of it, and where the writing fails (a full disk, a program that stops) a file
+ * that was there stays as it was. The file of its own is removed where it was made and could not be put in place;
+ * one of that name that was there already is not touched.
+ */
+async function writeTextWhole(file, text) {
+  wholeWrites += 1;
+  const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}-${wholeWrites}.part`);
+  try {
+    await writeFile(temporary, text, { encoding: 'utf8', flag: 'wx', flush: true });
+  } catch (error) {
+    if (error?.code !== 'EEXIST') await rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
+  try {
+    await rename(temporary, file);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 /**
  * The name that Save As offers for a text file of the AI tools: the name that the page gave, made a name of a file, with its own
@@ -4061,7 +4085,8 @@ function installHandlers() {
     });
     if (chosen.canceled) return { ok: true, result: null };
     if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
-    return answered(writeFile(chosen.filePath, text, 'utf8').then(() => ({ path: chosen.filePath })));
+    // Written beside the file and then put in its place: a file that Save As replaces stays as it was if that fails.
+    return answered(writeTextWhole(chosen.filePath, text).then(() => ({ path: chosen.filePath })));
   });
   // --- The AI models (spec of the photo tiers, §12.7). The page names a model or a runtime by its id, and no file, no address and no
   // folder: the engine says what an entry is and where its files go (`ai.models`), and the shell fetches them from the hosts that may

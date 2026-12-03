@@ -508,7 +508,7 @@ async def toured(
     store = RunStore(home)
     run_files = store.files(harness.cwd, run_id)
     record = store.read(run_files)
-    assert record.status == "completed"
+    assert record.status == "completed", record
     assert len(record.agents) == 1
     child_id = record.agents[0].session_id
     assert child_id is not None

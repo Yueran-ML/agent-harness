@@ -900,11 +900,14 @@ after it as a record at the end of `project.journal` beside it (the `done` and `
 `project.changed`, flushed at most every 500 ms), and writes `project.json` again only as it
 ends, once the journal holds more than 64 MiB or 50 000 records, and once nothing has changed
 for 5 minutes. If the last successful whole write took less than one second, this idle wait
-is 30 seconds; `app.presence` with `front: false` also queues a whole snapshot in that case.
+is 30 seconds; the first `app.presence` with `front: false` after one with `front: true` (the
+window leaving the front) also queues a whole snapshot in that case, and the next ones do not.
 An unknown or costly write keeps the five-minute policy. The journal then begins again.
-While opening, the engine emits `{"event":"project_recovery","phase":"reading"}` on stderr
-every five seconds. Clients extend their 20-second startup wait while these reports continue
-and the process lives. Stdout's first listening line is unchanged. A recovery taking at least
+While opening, the engine emits `{"event":"project_recovery","phase":"reading","progress":N}`
+on stderr every five seconds, `N` a count of the bytes read and the records done again that
+only grows. Clients extend their 20-second startup wait while `N` grows and the process lives,
+for 10 minutes at most: a read that hangs is not waited for. Stdout's first listening line is
+unchanged. A recovery taking at least
 20 seconds queues a snapshot after opening, so the next start need not replay it again.
 Opening a project reads `project.json` and does
 the whole records of the journal to it: a record at the end that was not written whole is

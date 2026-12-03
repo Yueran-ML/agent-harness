@@ -3506,7 +3506,7 @@ def _recovery_progress(log: IO[bytes], offset: int) -> tuple[int, bool]:
     if not isinstance(log.name, (str, bytes)):
         return offset, False
     try:
-        with open(log.name, "rb") as reading:
+        with Path(os.fsdecode(log.name)).open("rb") as reading:
             end = reading.seek(0, os.SEEK_END)
             reading.seek(max(offset, end - 65536))
             lines = reading.read(65536).splitlines()

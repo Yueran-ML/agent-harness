@@ -530,7 +530,10 @@ async def test_late_readers_can_show_the_preserved_journal_warning(tmp_path: Pat
             "kind": "journal",
             "reason": "refused",
             "path": "C:/film/project.journal.refused",
-            "message": "Some edits could not be restored. Original journal: C:/film/project.journal.refused",
+            "message": (
+                "Some edits could not be restored. Original journal: "
+                "C:/film/project.journal.refused"
+            ),
         }
         fake.say(
             json.dumps({"jsonrpc": "2.0", "method": "engine.error", "params": params}).encode()

@@ -547,10 +547,16 @@ pub(crate) fn recover(
         (None, _) => Some(BackupReason::Unknown),
     };
     if let Some(reason) = reason {
-        let missing = reason == BackupReason::Schema
-            && header.is_some_and(|(_, base)| {
-                Some(base) == snapshot && record_at(&bytes, HEAD, &base, 1).is_some()
-            });
+        // Edits are certainly missing where whole records of this project's snapshot cannot be
+        // read, and where whole records were kept of a snapshot that is not there at all.
+        let missing = header.is_some_and(|(_, base)| {
+            let whole = record_at(&bytes, HEAD, &base, 1).is_some();
+            match reason {
+                BackupReason::Schema => Some(base) == snapshot && whole,
+                BackupReason::Snapshot => snapshot.is_none() && whole,
+                _ => false,
+            }
+        });
         recovered
             .backups
             .push(preserve(dir, &bytes, reason, missing)?);

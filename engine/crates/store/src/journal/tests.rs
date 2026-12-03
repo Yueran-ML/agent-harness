@@ -319,6 +319,33 @@ fn a_journal_of_another_snapshot_or_of_another_schema_is_not_read() {
 }
 
 #[test]
+fn a_journal_of_whole_records_with_no_project_json_beside_it_is_kept_and_told_of() {
+    let (dir, store) = saved();
+    let mut history = History::new(Project::sample());
+    let revisions = edit(&mut history);
+    journal_of(&store).append(&payloads(&revisions)).unwrap();
+    let records = fs::read(store.journal_path()).unwrap();
+    // The file of the project is gone (a copy of the folder that left it out): its edits are
+    // certainly not in the project that is opened, a new one.
+    fs::remove_file(store.project_path()).unwrap();
+    let (opened, project) = Store::open(dir.path()).unwrap();
+    assert_eq!(project, Project::new());
+    let backup = &opened.recovered_journals()[0];
+    assert_eq!(backup.reason, BackupReason::Snapshot);
+    assert!(backup.missing, "the user is told of the edits kept aside");
+    assert_eq!(fs::read(&backup.path).unwrap(), records);
+
+    // A journal of only part of a record and no file: nothing whole is missing.
+    let (dir, store) = saved();
+    journal_of(&store).append(&payloads(&revisions)).unwrap();
+    let whole = fs::read(store.journal_path()).unwrap();
+    fs::write(store.journal_path(), &whole[..HEAD + 10]).unwrap();
+    fs::remove_file(store.project_path()).unwrap();
+    let (opened, _) = Store::open(dir.path()).unwrap();
+    assert!(!opened.recovered_journals()[0].missing);
+}
+
+#[test]
 fn different_refusals_keep_different_copies_and_reopening_reuses_identical_bytes() {
     let (dir, store) = saved();
     let mut copies = Vec::new();

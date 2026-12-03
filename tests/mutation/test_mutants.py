@@ -5,6 +5,7 @@ the lists from going stale: when the code under a mutant changes, the mutant
 has to be changed with it.
 """
 
+import warnings
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,25 @@ def test_the_text_that_a_mutant_replaces_occurs_exactly_once(mutant: Mutant) -> 
         assert source.count(old) == 1
         assert new != old
         source = source.replace(old, new)
+
+
+PYTHON = [(name, mutant) for name, mutant in EVERY if mutant.path.endswith(".py")]
+
+
+@pytest.mark.parametrize(
+    "mutant", [mutant for _, mutant in PYTHON], ids=[f"{name}: {m.name}" for name, m in PYTHON]
+)
+def test_a_mutant_of_python_leaves_python(mutant: Mutant) -> None:
+    # One that cannot be compiled fails every test that imports it, and so proves nothing of
+    # what its name says. What the compiler only warns of (a string called, say) is what some
+    # mutants are for.
+    source = (ROOT / mutant.path).read_text(encoding="utf-8")
+    for old, new in mutant.changes:
+        source = source.replace(old, new)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        compile(source, mutant.path, "exec")
 
 
 def test_the_mutants_of_a_set_have_names_of_their_own() -> None:

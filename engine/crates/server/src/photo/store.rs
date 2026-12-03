@@ -25,7 +25,20 @@
 //! It runs only where the variable `COLUMBINA_PIXELS_GARBAGE` is `1`. Else the files that nothing
 //! names any more stay, and `pixels` only grows: a `project.json` that is missing or older (a
 //! checkout of git, a copy put back), or a folder that a sync has brought only in part, names too
-//! little, and what the garbage deletes for that cannot be had back.
+//! little, and what the garbage deletes for that cannot be had back. Where it runs, it guards
+//! against each of these:
+//!
+//! - It deletes nothing in a session that opened no `project.json` (a new, empty project names
+//!   nothing), nor in one whose journal held edits that the project lacks (kept beside it, and
+//!   naming what the project does not).
+//! - It deletes nothing where a set or an analysis that the project names is not there
+//!   ([`required_of`]), or a tile of a set that is kept, or where any file cannot be looked at
+//!   for another reason than that it is not there.
+//! - It deletes a file only once it has been unnamed for 30 days
+//!   ([`columbina_pixels::UNNAMED_FOR`]): the first collection that sees a file unnamed writes
+//!   when into `pixels/index/unnamed.json`, and a later one deletes it once 30 days have passed
+//!   since by the clock; one that is named again in between leaves the record. So an older
+//!   `project.json` that is put back on day 29 deletes nothing that the newer one named.
 //!
 //! Content addressing makes a file written in an older session come back unchanged, so the
 //! garbage keeps all that this session may name: what the project as it was opened and as it is
@@ -608,31 +621,70 @@ pub fn keep_named(text: &[u8], into: &mut HashSet<Digest>) {
     }
 }
 
+/// Every set and analysis of the pixel store that `project` names, put into `into`: the hashes
+/// of the layers, masks and selections of every version of every photo (`layers::hashes`), the
+/// transcript and the beats of each media, and the voice prints and the face library of the
+/// project. Each must be there for the garbage to delete anything.
+pub fn required_of(project: &Project, into: &mut HashSet<Digest>) {
+    let mut add = |digits: &str| {
+        if let Some(digest) = Digest::parse(digits) {
+            into.insert(digest);
+        }
+    };
+    for photo in &project.photos {
+        for look in &photo.versions {
+            for hash in columbina_model::layers::hashes(look) {
+                add(hash.0.as_str());
+            }
+        }
+    }
+    for media in &project.media {
+        if let Some(transcript) = &media.ai.transcript {
+            add(transcript.digest.as_str());
+        }
+        if let Some(beats) = &media.ai.beats {
+            add(beats.digest.as_str());
+        }
+    }
+    for digits in [&project.ai.voices, &project.ai.faces]
+        .into_iter()
+        .flatten()
+    {
+        add(digits.as_str());
+    }
+}
+
 /// The garbage of `store`, once (photo spec §5.6): kept are the digests that the project as it
 /// was opened (`opened`), the project now (`now`) and `steps` (the JSON of the operations of every
 /// step that can be undone or redone, `History::steps`) name, and every digest that the store
 /// touched in this session; what they name is followed by the store, and the files of it that
-/// are not kept and were last written before `started` are deleted.
+/// are not kept, were last written before `started` and have been unnamed for 30 days by the
+/// record of the store, the clock being `at`, are deleted. What either project names
+/// ([`required_of`]) must be there.
 ///
 /// # Errors
 /// A project cannot be written as JSON, or what [`Store::collect`] fails with (nothing is
-/// deleted where a set or an analysis that is kept and is there cannot be read).
+/// deleted then: where a set or an analysis that the projects name, or a tile of a kept set, is
+/// not there, or a file cannot be looked at, or a kept set or analysis cannot be read).
 pub fn collect_garbage(
     store: &Store,
     opened: &Project,
     now: &Project,
     steps: &[u8],
     started: SystemTime,
+    at: SystemTime,
 ) -> Result<Collected, PixelsError> {
     let mut keep = HashSet::new();
+    let mut required = HashSet::new();
     for project in [opened, now] {
         let text =
             serde_json::to_vec(project).map_err(|error| PixelsError::Format(error.to_string()))?;
         keep_named(&text, &mut keep);
+        required_of(project, &mut required);
     }
     keep_named(steps, &mut keep);
     keep.extend(store.touched());
-    store.collect(&keep, started)
+    store.collect(&keep, &required, started, at)
 }
 
 /// The project now, and the JSON of the operations of every step of its history that can be
@@ -648,6 +700,10 @@ pub struct Garbage {
     /// When the engine started: no file written since is deleted.
     pub started: SystemTime,
     pub now: Now,
+    /// Why this session names too little for the garbage to delete anything, where it does: no
+    /// `project.json` was there when the project was opened, or its journal held edits that
+    /// the project lacks.
+    pub skipped: Option<&'static str>,
 }
 
 impl Garbage {
@@ -664,13 +720,18 @@ impl Garbage {
             }
             if !store.staging() && jobs.hold_for_garbage() {
                 let collected = (self.now)().map(|(now, steps)| {
-                    collect_garbage(&store, &self.opened, &now, &steps, self.started)
+                    let at = SystemTime::now();
+                    collect_garbage(&store, &self.opened, &now, &steps, self.started, at)
                 });
                 jobs.release_for_garbage();
                 match collected {
                     Some(Ok(collected)) => log(
                         "pixels_garbage",
-                        &json!({"files": collected.files, "bytes": collected.bytes}),
+                        &json!({
+                            "files": collected.files,
+                            "bytes": collected.bytes,
+                            "waiting": collected.waiting,
+                        }),
                     ),
                     Some(Err(error)) => log(
                         "pixels_garbage_failed",
@@ -692,7 +753,8 @@ fn asked(value: Option<&OsStr>) -> bool {
 }
 
 /// Collect the garbage of a session on a thread of its own, once its time has come; nothing
-/// where [`GARBAGE_VARIABLE`] does not ask for it, nor of a store of no folder.
+/// where [`GARBAGE_VARIABLE`] does not ask for it, nor of a store of no folder, nor where the
+/// session names too little (`skipped`, which is logged).
 pub fn start_garbage(garbage: Garbage) {
     if !asked(std::env::var_os(GARBAGE_VARIABLE).as_deref())
         || garbage
@@ -700,6 +762,10 @@ pub fn start_garbage(garbage: Garbage) {
             .upgrade()
             .is_none_or(|store| store.root().is_none())
     {
+        return;
+    }
+    if let Some(reason) = garbage.skipped {
+        log("pixels_garbage_skipped", &json!({"reason": reason}));
         return;
     }
     let spawned = std::thread::Builder::new()
@@ -731,8 +797,8 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::{
-        analysis_key, asked, check_named, collect_garbage, keep_named, named_by, open, Named,
-        Source,
+        analysis_key, asked, check_named, collect_garbage, keep_named, named_by, open, required_of,
+        Named, Source,
     };
     use crate::rpc::Fault;
 
@@ -1107,14 +1173,48 @@ mod tests {
             }),
         };
         let steps = serde_json::to_vec(&step).unwrap();
-        // Every file of the store is older than a start an hour from now.
+        // Every file of the store is older than a start an hour from now; the unkept set is
+        // seen unnamed first then, and deleted by a collection 30 days later.
         let later = SystemTime::now() + Duration::from_hours(1);
-        let collected = collect_garbage(&store, &project, &project, &steps, later).unwrap();
-        assert_eq!(collected.files, 1);
+        let collected = collect_garbage(&store, &project, &project, &steps, later, later).unwrap();
+        assert_eq!((collected.files, collected.waiting), (0, 1));
+        // Looked at by its path: `has` would touch it, and keep it.
+        assert!(store.path_of(Kind::Set, &unkept).unwrap().is_file());
+        let month = later + columbina_pixels::UNNAMED_FOR;
+        let collected = collect_garbage(&store, &project, &project, &steps, later, month).unwrap();
+        assert_eq!((collected.files, collected.waiting), (1, 0));
         for kept in [opened, redo, touched] {
             assert!(store.has(Kind::Set, &kept), "{kept:?}");
         }
         assert!(!store.has(Kind::Set, &unkept));
+    }
+
+    #[test]
+    fn the_garbage_deletes_nothing_where_a_set_that_the_project_names_is_not_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let earlier = Store::open(dir.path()).unwrap();
+        let unkept = earlier.put_set(&TileSet::new(Format::R8, 4, 1, 1)).unwrap();
+        drop(earlier);
+        let store = Store::open(dir.path()).unwrap();
+        // The selection names a set that a sync has not brought yet.
+        let absent = TileSet::new(Format::R8, 9, 1, 1).digest();
+        let mut project = photographed();
+        look_of(&mut project).selection = Some(Selection {
+            mask: Hash(absent.hex()),
+        });
+        let mut required = HashSet::new();
+        required_of(&project, &mut required);
+        assert_eq!(required, HashSet::from([absent]));
+        let later = SystemTime::now() + Duration::from_hours(1);
+        let month = later + columbina_pixels::UNNAMED_FOR;
+        for at in [later, month] {
+            let refused = collect_garbage(&store, &project, &project, b"", later, at);
+            assert!(
+                matches!(refused, Err(PixelsError::Missing(missing)) if missing == absent),
+                "{refused:?}"
+            );
+        }
+        assert!(store.has(Kind::Set, &unkept));
     }
 
     #[test]
@@ -1123,8 +1223,15 @@ mod tests {
         let store = Store::open(dir.path()).unwrap();
         let written = store.put_set(&TileSet::new(Format::R8, 5, 1, 1)).unwrap();
         let project = photographed();
-        let collected =
-            collect_garbage(&store, &project, &project, b"", SystemTime::UNIX_EPOCH).unwrap();
+        let collected = collect_garbage(
+            &store,
+            &project,
+            &project,
+            b"",
+            SystemTime::UNIX_EPOCH,
+            SystemTime::now() + columbina_pixels::UNNAMED_FOR,
+        )
+        .unwrap();
         assert_eq!(collected.files, 0);
         assert!(store.has(Kind::Set, &written));
     }

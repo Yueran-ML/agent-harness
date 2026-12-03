@@ -4175,7 +4175,16 @@ start of the engine, a minute after the project is opened, while no job runs and
 under way: kept are the hashes that the project names as it was opened and as it is then, those
 of every step that can be undone or redone, and those that the store wrote, read or held in this
 session, with the sets and the analyses that they name; no file is deleted that is younger than
-the start.
+the start. Even then a file is deleted only once it has been unnamed for 30 days: the first
+collection that finds it unnamed writes when into `pixels/index/unnamed.json`, a later one deletes
+it once 30 days have passed since by the clock, and one that finds it named again takes it out of
+that record (a record that is lost or cannot be read starts every clock again, and a time in it
+that is still to come is taken as now). Nothing at all is deleted in a session that found no
+`project.json` when it opened the project, or whose journal held edits that the project lacks; nor
+where a set or an analysis that the project names, or a tile of a set that is kept, is not there,
+or where a file cannot be looked at for another reason. The engine logs what it deleted
+(`pixels_garbage`, with `files`, `bytes` and `waiting`, the files that wait for their 30 days),
+that it deleted nothing and why (`pixels_garbage_failed`, `pixels_garbage_skipped`).
 
 **The pixel store, as the engine checks it.** A refusal of the pixels that a transaction names
 also gives the place of the operation in it (`index`) and the `hash`; `pixels_format` the

@@ -10,7 +10,8 @@
 //!   lie on the picture is told by its cell alone.
 //! - [`Store`]: where the files are (`<project>/pixels`), what is staged in memory under
 //!   provisional digests while a stroke is drawn, the caches, the pyramids of tiles ([`Mips`]),
-//!   the index of analyses and the garbage.
+//!   the index of analyses and the garbage, which deletes a file only once it has been unnamed
+//!   for [`UNNAMED_FOR`].
 //! - [`read_rgba`], [`read_r8`], [`read_field`], [`write_rgba`], [`write_r8`], [`write_field`]: a
 //!   rectangle of samples read from a set or written into one, across its tiles, at a level of
 //!   its pyramid.
@@ -29,6 +30,7 @@ mod region;
 mod set;
 mod store;
 mod tile;
+mod unnamed;
 
 use std::sync::OnceLock;
 
@@ -41,6 +43,7 @@ pub use store::{
     AnalysisIndex, Collected, Kind, Log, Store, CACHE_BYTES, CACHE_COUNT, MOST_STAGED, PIXELS_DIR,
 };
 pub use tile::{Format, Tile};
+pub use unnamed::UNNAMED_FOR;
 
 /// The side of a tile, in its samples.
 pub const TILE: u32 = 256;

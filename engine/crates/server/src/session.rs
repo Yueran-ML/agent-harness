@@ -352,12 +352,18 @@ impl Engine {
         setup: transport::Setup,
         proxy_setup: &proxy::Setup,
     ) -> Engine {
-        let recovered_journals = saver
+        let recovered_journals: Vec<columbina_store::JournalBackup> = saver
             .recovered_journals()
             .iter()
             .filter(|backup| backup.missing)
             .cloned()
             .collect();
+        // What the garbage of the pixel store must not trust to name all that the folder needs.
+        let garbage_skipped = match (saver.read_a_file(), recovered_journals.is_empty()) {
+            (false, _) => Some("there was no project.json when the project was opened"),
+            (true, false) => Some("the journal held edits that the project lacks, kept beside it"),
+            (true, true) => None,
+        };
         let proxies = Proxies::new(proxy_setup, Path::new(&project));
         // The pixel store of the project, what runs the models and the jobs on photos (photo spec
         // §5, §11, §12); and when the engine started: the garbage of the store, where it is asked
@@ -587,9 +593,9 @@ impl Engine {
             },
         );
         let streams = facts::Reader::start(&state, limits);
-        // Delete the files of the pixel store that nothing of this session names, a minute after
-        // the project is opened (photo spec §5.6): only where `COLUMBINA_PIXELS_GARBAGE` is `1`,
-        // since a project that is missing, older or only partly synced names too little.
+        // Delete the files of the pixel store that nothing of this session names and that have
+        // been unnamed for 30 days, a minute after the project is opened (photo spec §5.6): only
+        // where `COLUMBINA_PIXELS_GARBAGE` is `1`, and never in a session that names too little.
         crate::photo::store::start_garbage(crate::photo::store::Garbage {
             store: Arc::downgrade(&pixels),
             jobs: Arc::downgrade(&photo_jobs),
@@ -603,6 +609,7 @@ impl Engine {
                     Some((locked.history.snapshot(), steps_json(&locked.history)))
                 }
             }),
+            skipped: garbage_skipped,
         });
         let engine = Engine {
             state,

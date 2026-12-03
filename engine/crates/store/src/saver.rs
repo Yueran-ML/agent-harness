@@ -109,6 +109,12 @@ impl Saver {
     pub fn recovered_journals(&self) -> &[crate::JournalBackup] {
         self.shared.store.recovered_journals()
     }
+
+    /// Whether `project.json` was there, and was read, when the store was opened.
+    #[must_use]
+    pub fn read_a_file(&self) -> bool {
+        self.shared.store.read_a_file()
+    }
 }
 
 /// What a saver and its thread share.

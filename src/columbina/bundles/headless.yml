@@ -3,6 +3,15 @@
 # unless a rule allows it.
 extends: base
 patch:
+  # Nobody is there to answer: the tool waits for a run, the agents of a run ask nobody, and
+  # a run starts without a question, within the caps on what it may spend.
+  - id: workflows
+    config:
+      home: ${COLUMBINA_HOME}/runs
+      saved: ${COLUMBINA_HOME}/workflows
+      background: false
+      approvals: never
+      consent: false
   - insert:
       - id: frontend
         plugin: columbina.apps.headless

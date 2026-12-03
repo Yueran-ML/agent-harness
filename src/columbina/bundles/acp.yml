@@ -2,6 +2,14 @@
 # such as Zed holds conversations through, over the Agent Client Protocol.
 extends: base
 patch:
+  # The editor waits for an answer of the tool, so a run is waited for, and its agents ask
+  # nobody. Starting a run is asked about as in a conversation at the terminal.
+  - id: workflows
+    config:
+      home: ${COLUMBINA_HOME}/runs
+      saved: ${COLUMBINA_HOME}/workflows
+      background: false
+      approvals: never
   - insert:
       - id: frontend
         plugin: columbina.apps.acp

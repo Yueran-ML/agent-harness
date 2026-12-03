@@ -385,6 +385,7 @@ def test_the_composition_can_be_printed_instead_of_run(
         "subagents",
         "subagent-spawn",
         "tool-subagent",
+        "workflows",
         "mcp",
         "pets",
         "video",
@@ -1136,6 +1137,8 @@ def test_a_conversation_in_no_project_changes_nothing_and_is_told_where_it_is(
         "subagents",
         "subagent-spawn",
         "tool-subagent",
+        "workflows",
+        "command-workflows",
     ]
     assert [entry for entry in off if entries[entry].get("disabled")] == off
     # It reads, and it has what the user keeps for every conversation.

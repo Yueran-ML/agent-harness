@@ -20,6 +20,8 @@ patch:
     disabled: true
   - id: tool-subagent
     disabled: true
+  - id: workflows
+    disabled: true
   - id: mcp
     disabled: true
   - id: hooks

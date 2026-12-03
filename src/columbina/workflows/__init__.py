@@ -1,1 +1,212 @@
-"""Scripts that give parts of a task to agents and keep their results."""
+"""Workflows: scripts that hand the parts of a task to many agents, and the mode ultracode.
+
+This module is the plugin. It needs only the agents, the sessions, the tools and
+the models. Everything else it works with is optional and looked up when it is
+needed: the files, the permissions, the skills, the subagents, the language
+servers and the approval. A service that is loaded after this plugin still gets
+its entries before its first use, because they are bound again, at most once
+for each service instance, by a context source that comes before every other,
+when a call of the tool is prepared, when a run starts and when a frontend
+adopts a conversation. An operation that needs a service of security which is
+not there is refused with a named failure; it never leaves the plugin waiting.
+
+When the plugin is unloaded it stops every run first and waits until each has
+been cleaned up; only then do its tools, listeners and entries go.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from columbina import programs
+from columbina.agent import AGENTS, REQUEST, Agent, ContextSource
+from columbina.fs import FS, Access, locate
+from columbina.kernel import Context
+from columbina.llm import LLM
+from columbina.permissions import PERMISSIONS
+from columbina.project import root_of
+from columbina.session import SESSIONS
+from columbina.skills import SKILLS
+from columbina.subagents import SUBAGENTS
+from columbina.tools import TOOLS, ToolFailure
+
+from .agents import WorkflowAgents
+from .config import Config
+from .directives import TASK, TaskState
+from .events import (
+    WORKFLOW_ASK,
+    WORKFLOW_ENDED,
+    WORKFLOW_EVENTS,
+    WORKFLOW_UPDATE,
+    RunAnswer,
+    RunEnded,
+    RunQuestion,
+    RunUpdate,
+    WorkflowAgentEvent,
+    WorkflowEndedEvent,
+    WorkflowStartedEvent,
+    WorkflowUsageEvent,
+)
+from .isolation import Isolation
+from .mode import SKILL_DIRECTORY, Mode
+from .records import RunStore, RunStoreError
+from .service import WORKFLOWS, StartRequest, Workflows
+from .structured import StructuredAnswers
+from .tool import WorkflowTool
+from .types import EditsInvalid, RunError
+from .views import (
+    AgentRow,
+    BudgetView,
+    Counts,
+    FallbackView,
+    HeldView,
+    PhaseView,
+    RunSummary,
+    summary_of,
+)
+
+__all__ = [
+    "OPTIONAL",
+    "TASK",
+    "WORKFLOWS",
+    "WORKFLOW_ASK",
+    "WORKFLOW_ENDED",
+    "WORKFLOW_EVENTS",
+    "WORKFLOW_UPDATE",
+    "AgentRow",
+    "BudgetView",
+    "Config",
+    "Counts",
+    "EditsInvalid",
+    "FallbackView",
+    "HeldView",
+    "Mode",
+    "PhaseView",
+    "RunAnswer",
+    "RunEnded",
+    "RunError",
+    "RunQuestion",
+    "RunSummary",
+    "RunUpdate",
+    "StartRequest",
+    "TaskState",
+    "WorkflowAgentEvent",
+    "WorkflowEndedEvent",
+    "WorkflowStartedEvent",
+    "WorkflowUsageEvent",
+    "Workflows",
+    "apply",
+    "git_program",
+    "inject",
+    "name",
+    "summary_of",
+]
+
+name = "workflows"
+inject = (AGENTS, SESSIONS, TOOLS, LLM)
+
+OPTIONAL = "workflows-optional"
+"""The context source that binds the optional services before every other source is asked."""
+
+_ENTRY = "workflows"
+"""The name of this plugin's entries in the registries of other services."""
+
+
+def git_program(cwd: Path) -> str | None:
+    """Return the git that isolated agents use: from the search path, never from the project."""
+    return programs.found("git", os.environ.get("PATH", ""), outside=[cwd, root_of(cwd)])
+
+
+class _Composition:
+    """The entries of one service instance in the registries of optional services."""
+
+    def __init__(
+        self, ctx: Context, workflows: Workflows, store: RunStore, tool: WorkflowTool
+    ) -> None:
+        self.ctx = ctx
+        self.workflows = workflows
+        self.store = store
+        self.tool = tool
+
+    async def before_context(self, agent: Agent) -> str | None:
+        """Bind what has come since, before any other source or tool of the turn runs."""
+        self.workflows.bind_optional()
+        return None
+
+    def artifact(self, access: Access) -> bool:
+        """Grant a read of the files of a run of this conversation or of its resume chain.
+
+        A workflow agent reads those of the chain of the run that owns it. Nothing
+        here asks a permission or a grant, writes a record or opens a parent: the
+        record chain itself says who owns a run, read again for every access.
+        """
+        if access.kind != "read":
+            return False
+        try:
+            path = locate(access.cwd, access.where.written).path
+            relative = path.relative_to(self.store.home.resolve())
+            if len(relative.parts) < 2:
+                return False
+            owner = self.workflows.owner(access.session)
+            if owner is None:
+                cwd, parent, owner_id = access.cwd, access.session.id, None
+            else:
+                record = owner.run.record
+                cwd, parent, owner_id = Path(record.cwd), record.parent_session, record.id
+            run_id = relative.parts[1]
+            if not path.is_relative_to(self.store.files(cwd, run_id).directory.resolve()):
+                return False
+            return self.store.owns(cwd, run_id, parent, owner_run_id=owner_id)
+        except (OSError, RuntimeError, ValueError, ToolFailure, RunStoreError):
+            return False
+
+    def bind(self) -> None:
+        """Add this instance's entries to the optional services that are there and lack them."""
+        fs = self.ctx.get(FS)
+        if fs is not None and fs.grants.get(_ENTRY) != self.artifact:
+            fs.grants.add(self.ctx, _ENTRY, self.artifact)
+        permissions = self.ctx.get(PERMISSIONS)
+        if permissions is not None:
+            if permissions.consents.get(_ENTRY) != self.tool.consent:
+                permissions.consents.add(self.ctx, _ENTRY, self.tool.consent)
+            if permissions.lease_read_grants.get(_ENTRY) != self.artifact:
+                permissions.lease_read_grants.add(self.ctx, _ENTRY, self.artifact)
+        skills = self.ctx.get(SKILLS)
+        if skills is not None and skills.packaged.get(_ENTRY) != SKILL_DIRECTORY:
+            skills.packaged.add(self.ctx, _ENTRY, SKILL_DIRECTORY)
+
+
+def apply(ctx: Context, config: Config) -> None:
+    """Provide the workflows, with no optional service among what the plugin waits for."""
+    agents, sessions, tools = ctx.use(AGENTS), ctx.use(SESSIONS), ctx.use(TOOLS)
+    # Everything below is registered in one scope that is made first, so that it is undone
+    # last: entries bound lazily later belong to it too, and stay until every run is clean.
+    bound = ctx.scope(ctx.scope_key)
+    sessions.declare(bound, *WORKFLOW_EVENTS)
+    store = RunStore(config.home)
+    mode = Mode(bound, guideline=config.guideline, keyword=config.keyword)
+    structured = StructuredAnswers()
+    runner = WorkflowAgents(
+        bound,
+        agents=agents,
+        subagents=ctx.get(SUBAGENTS),
+        tools=tools,
+        isolation=Isolation(git_program),
+        structured=structured,
+        config=config,
+    )
+    workflows = Workflows(
+        bound, config, agents=agents, sessions=sessions, runner=runner, mode=mode, store=store
+    )
+    tool = WorkflowTool(bound, workflows, agents, store)
+    composition = _Composition(bound, workflows, store, tool)
+    workflows.set_optional(composition.bind)
+    tools.add(bound, tool.tool, structured.tool())
+    agents.context.add(bound, OPTIONAL, ContextSource(composition.before_context, 0, "note"))
+    agents.context.add(bound, "ultracode", mode.source())
+    bound.on(REQUEST, mode.requested)
+    workflows.bind_optional()
+    ctx.provide(WORKFLOWS, workflows)
+    # Undone first: the runs stop and are cleaned up while their tools and entries are there.
+    ctx.effect(lambda: workflows.close)

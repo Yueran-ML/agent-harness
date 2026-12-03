@@ -259,7 +259,7 @@ class _Edit(_Params):
 
 
 class _Resume(_Run):
-    edits: list[_Edit] = Field(default_factory=list)
+    edits: list[_Edit] = []
 
 
 class _Skip(_Run):
@@ -1110,7 +1110,7 @@ class Server:
             return
         payload: dict[str, object] = {"run": update.summary.to_json()}
         if update.summary.run_id in self._watched_runs:
-            payload["agents"] = [row.to_json() for row in update.agents]
+            payload["agents"] = [row.to_json() for row in update.rows]
         self._send(told("workflow.update", text(payload)))
 
     def _workflow_done(self, ended: RunEnded) -> None:

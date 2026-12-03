@@ -57,9 +57,8 @@ from support.loop import Harness, user
 from workflows.test_records import sample
 
 if TYPE_CHECKING:
-    from columbina.workflows.service import StartRequest, Workflows
-
     from columbina.workflows.run import Run
+    from columbina.workflows.service import StartRequest, Workflows
 
 # A deadlock guard for broken tests; no product latency or performance claim.
 GUARD_SECONDS = 5

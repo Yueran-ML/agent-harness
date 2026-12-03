@@ -542,9 +542,7 @@ class TaskSpendStore:
                 certain = assistant and reported
                 if assistant:
                     reported = False
-                uncertain = (
-                    _tokens(usage) == 0 and not certain and (known is None or known.unknown)
-                )
+                uncertain = _tokens(usage) == 0 and not certain and (known is None or known.unknown)
                 _fold(
                     state,
                     mark.owner,

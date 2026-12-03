@@ -788,3 +788,24 @@ async def test_a_failed_recovery_is_tried_again_rather_than_remembered(
     runs = await asyncio.gather(desk.start("return 2"), desk.start("return 3"))
     assert failures == []
     assert [(await desk.done(run)).status for run in runs] == ["completed", "completed"]
+
+
+async def test_a_recovery_that_fails_again_is_refused_by_name_and_tried_at_the_next_start(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await desk.done(await desk.start("return 1"))
+    original = TaskSpendStore.reconcile
+    failures = [OSError("the spending store could not be read") for _ in range(2)]
+
+    async def flaky(store: TaskSpendStore, scope: SpendScope, sessions: Sequence[str]) -> None:
+        if failures:
+            raise failures.pop()
+        await original(store, scope, sessions)
+
+    monkeypatch.setattr(TaskSpendStore, "reconcile", flaky)
+    desk.service.adopted(desk.parent)
+    with pytest.raises(RunError, match="recovery has not completed") as refused:
+        await desk.start("return 2")
+    assert refused.value.code == "RUN_STATE"
+    assert failures == []
+    assert (await desk.done(await desk.start("return 3"))).status == "completed"

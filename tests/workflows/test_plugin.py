@@ -472,6 +472,43 @@ async def test_unloading_stops_a_live_run_and_waits_until_its_agent_has_let_go(
     assert ended_turns(parent) == 1
 
 
+async def test_one_agent_that_cannot_be_set_up_fails_alone_and_its_run_goes_on(
+    harness: Harness,
+) -> None:
+    await plugins(harness, *SECURITY)
+    _, service = await loaded(harness)
+    two = (
+        'META = {"name": "two", "description": "Ask two agents."}\n'
+        'first = await agent("Read the notes", label="reader", read=["missing-notes.txt"])\n'
+        'second = await agent("Answer", label="answerer")\n'
+        "return [first, second]\n"
+    )
+    parent = await harness.agent(
+        Reply(calls=(Call(name="workflow", arguments={"script": two}, call_id="start"),)),
+        Reply(text="the answer"),
+        Reply(text="One agent could not start."),
+        session_id="parent",
+    )
+    service.adopted(parent)
+
+    parent.followup("Use a workflow.")
+    await idle(parent)
+
+    events = [event.data for event in parent.session.events]
+    (started,) = (data for data in events if isinstance(data, WorkflowStartedEvent))
+    store = RunStore(service.config.home)
+    files = store.files(harness.cwd, started.run_id)
+    record = store.read(files)
+    assert record.status == "completed-with-failures"
+    assert [(row.label, row.state) for row in record.agents] == [
+        ("reader", "failed"),
+        ("answerer", "done"),
+    ]
+    assert "does not exist" in (record.agents[0].why or "")
+    assert json.loads(files.result.read_text(encoding="utf-8")) == [None, "the answer"]
+    assert harness.model.remaining == 0
+
+
 class BreaksWhenStopped:
     """A runner whose one agent fails inside the runner itself once the run is stopped."""
 

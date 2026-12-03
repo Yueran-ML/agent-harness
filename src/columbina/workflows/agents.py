@@ -160,6 +160,10 @@ class _Active:
     timed_out: bool = False
 
 
+class _SetupError(Exception):
+    """One agent cannot be set up: that agent fails, and its run goes on."""
+
+
 @dataclass
 class _Control:
     stopping: bool = False
@@ -303,7 +307,7 @@ class WorkflowAgents:
             await ctx.gate(order.key)
             resume = order.resumption
             if resume is not None and resume.session_id in self._agents.live:
-                raise RunError("RUN_STATE", f"[{order.label}] its earlier session is busy")
+                raise _SetupError(f"[{order.label}] its earlier session is busy")
             cwd = ctx.parent.cwd if order.cwd is None else Path(order.cwd)
             if not cwd.is_absolute():
                 cwd = ctx.parent.cwd / cwd
@@ -361,22 +365,19 @@ class WorkflowAgents:
                 note = await isolation.made(ctx.parent.top, made_name, ctx.parent.base)
                 cwd = await asyncio.to_thread(isolation.cwd_in, note, ctx.parent.top, cwd)
             if not await asyncio.to_thread(cwd.is_dir):
-                raise RunError(
-                    "RUN_STATE", f"[{order.label}] the working directory {cwd} is missing"
-                )
+                raise _SetupError(f"[{order.label}] the working directory {cwd} is missing")
             spec = await self._spec(ctx, order, cwd)
             with lane("workflow"):
                 if resume is not None:
                     try:
                         agent = await self._agents.resume(ctx.scope, spec, resume.session_id)
                     except SessionLockedError as error:
-                        raise RunError(
-                            "RUN_STATE", f"[{order.label}] its earlier session is locked: {error}"
+                        raise _SetupError(
+                            f"[{order.label}] its earlier session is locked: {error}"
                         ) from error
                     except AgentError as error:
-                        raise RunError(
-                            "RUN_STATE",
-                            f"[{order.label}] its earlier session cannot start: {error}",
+                        raise _SetupError(
+                            f"[{order.label}] its earlier session cannot start: {error}"
                         ) from error
                     except UnreadableSessionError as error:
                         ctx.log(
@@ -424,6 +425,8 @@ class WorkflowAgents:
             stopped = True
         except IsolationError as error:
             note = error.note or note
+            problem = str(error)
+        except _SetupError as error:
             problem = str(error)
         except (RunError, ToolFailure):
             raise
@@ -984,9 +987,8 @@ class WorkflowAgents:
                         code="WORKFLOW_READ_DENIED",
                     )
                 if not where.path.exists():
-                    raise ToolFailure(
-                        f"[{active.order.label}] the read path {where.path} does not exist",
-                        code="WORKFLOW_READ_DENIED",
+                    raise _SetupError(
+                        f"[{active.order.label}] the read path {where.path} does not exist"
                     )
                 roots.append(_ReadRoot(where.path, where.path.is_dir()))
             return tuple(roots)

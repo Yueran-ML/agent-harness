@@ -57,7 +57,7 @@ use crate::grading::LutPlaces;
 use crate::rpc::{self, Fault};
 
 /// What `timeline.export` takes.
-const EXPORT_TAKES: &str = r#"{"timeline":"t1","format":"otio"|"edl"|"fcpxml"|"marker_edl"|"marker_csv"|"cdl"|"ccc","track"?:"V1","cdl"?:"comments"|"reference","path"?:"<file>","replace"?:false,"luts"?:{"folder":"<folder>"},"flatten"?:false}"#;
+const EXPORT_TAKES: &str = r#"{"timeline":"t1","format":"otio"|"edl"|"fcpxml"|"marker_edl"|"marker_csv"|"cdl"|"ccc","track"?:"V1","cdl"?:"comments"|"reference","path"?:"<file>","replace"?:false,"luts"?:{"folder":"<folder>","replace"?:false},"flatten"?:false}"#;
 
 /// What `timeline.import` takes.
 const IMPORT_TAKES: &str = r#"{"path":"<file>","format"?:"otio"|"otioz"|"edl"|"fcpxml","rate"?:{"num":25,"den":1},"start"?:90000,"name"?:"Reel 2","revision"?:12,"cdl"?:"apply","dry"?:false}"#;
@@ -118,6 +118,10 @@ struct Export {
 struct Luts {
     /// The folder, which is there.
     folder: String,
+    /// Whether a LUT that is there is written over: the `replace` of the export is of the file
+    /// of the timeline alone.
+    #[serde(default)]
+    replace: bool,
 }
 
 /// What is done with the CDLs that a file says of its clips.
@@ -323,27 +327,31 @@ fn cdls_of(
     Ok((cdls, notes))
 }
 
-/// The name of a timeline, or the id of a clip, as a part of the name of a file: what is
-/// neither a letter nor a digit of ASCII nor `-` is `_`, as the ids of the CDLs of an EDL are
-/// written. Either may be any text: written so, it leads out of no folder.
-fn plain_name(name: &str) -> String {
-    name.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
+/// A LUT that an export bakes: the track and the clip whose grade it is, its file, and the
+/// name of its file.
+struct Cube<'a> {
+    track: &'a str,
+    clip: &'a str,
+    file: PathBuf,
+    name: String,
 }
+
+/// The most names of LUTs that are there that a refusal says in its message: its data names
+/// every one.
+const NAMED_IN_MESSAGE: usize = 8;
 
 /// Bake the grade of each graded clip of the timeline that `asked` names into a cube of 33
 /// points in `folder`, named by the timeline and the clip (`Cut.c7.cube`), and by a number
 /// where another has that name (`Cut.a_b-2.cube`): of the track of an EDL or of CDLs, and else
-/// of every track of picture. Each is baked as `grade.export_lut` bakes the grade of a clip, at
-/// its first frame. What was written, and a note for each: one that cannot be baked is noted
-/// with why, and the others are written.
+/// of every track of picture. The names keep the letters of every script, as the films of an
+/// export of each clip are named (`render::safe_name`). Each is baked as `grade.export_lut`
+/// bakes the grade of a clip, at its first frame. What was written, and a note for each: one
+/// that cannot be baked is noted with why, and the others are written.
+///
+/// A LUT that is there is replaced only where `luts.replace` asks for it: the `replace` of the
+/// export is of the file of the timeline alone. Where one is there and may not be replaced,
+/// nothing is written, and the refusal (`luts_exist`) names every one that is there, so that a
+/// client can ask once before it asks again with `luts.replace`.
 fn luts_of(
     project: &Project,
     dir: &Path,
@@ -377,53 +385,93 @@ fn luts_of(
         })
         .collect();
     // The names that are given, in lower case, as one that differs in case alone is the same
-    // file on Windows.
+    // file on Windows and on macOS.
     let mut given = BTreeSet::new();
+    let mut cubes = vec![];
     for track in tracks {
         for clip in track.clips.iter().filter(|clip| !clip.grade.is_empty()) {
-            let stem = format!("{}.{}", plain_name(&timeline.name), plain_name(&clip.id));
+            let stem = format!(
+                "{}.{}",
+                crate::render::safe_name(&timeline.name),
+                crate::render::safe_name(&clip.id)
+            );
             let mut name = format!("{stem}.cube");
             let mut number = 2;
-            while !given.insert(name.to_ascii_lowercase()) {
+            while !given.insert(name.to_lowercase()) {
                 name = format!("{stem}-{number}.cube");
                 number += 1;
             }
-            let place = Place::Item {
-                track: track.id.clone(),
-                item: clip.id.clone(),
-            };
-            let file = folder.join(&name);
-            let baked = file
-                .to_str()
-                .ok_or_else(|| "its path is not text".to_owned());
-            let baked = baked.and_then(|path| {
-                let request = crate::lut_export::Request {
-                    grade: Target::Clip {
-                        timeline: timeline.id.clone(),
-                        clip: clip.id.clone(),
-                    },
-                    node: None,
-                    size: 33,
-                    path: path.to_owned(),
-                    frame: None,
-                    replace: asked.replace,
-                };
-                crate::lut_export::export(project, dir, places, &request)
-                    .map_err(|fault| fault.message)
-            });
-            let reason = match baked {
-                Ok(_) => {
-                    written.push(json!({"track": track.id, "clip": clip.id, "path": file}));
-                    format!("its grade is written as the LUT {name}")
-                }
-                Err(message) => format!("its grade could not be written as a LUT: {message}"),
-            };
-            notes.push(Note {
-                kind: NoteKind::Grade,
-                place,
-                reason,
+            cubes.push(Cube {
+                track: &track.id,
+                clip: &clip.id,
+                file: folder.join(&name),
+                name,
             });
         }
+    }
+    let replace = asked.luts.as_ref().is_some_and(|luts| luts.replace);
+    if !replace {
+        // One that cannot be looked at is taken to be there: nothing is written over unasked.
+        let there: Vec<&Cube<'_>> = cubes
+            .iter()
+            .filter(|cube| !matches!(cube.file.try_exists(), Ok(false)))
+            .collect();
+        if !there.is_empty() {
+            let mut names: Vec<&str> = there
+                .iter()
+                .take(NAMED_IN_MESSAGE)
+                .map(|cube| cube.name.as_str())
+                .collect();
+            if there.len() > NAMED_IN_MESSAGE {
+                names.push("…");
+            }
+            let message = format!(
+                "{} of the {} LUTs of this export are there already ({}): ask with \
+                 luts.replace to replace them",
+                there.len(),
+                cubes.len(),
+                names.join(", ")
+            );
+            let files: Vec<&Path> = there.iter().map(|cube| cube.file.as_path()).collect();
+            return Err(Fault::new(rpc::REFUSED, message)
+                .with_data(json!({"reason": "luts_exist", "files": files, "of": cubes.len()})));
+        }
+    }
+    for cube in cubes {
+        let place = Place::Item {
+            track: cube.track.to_owned(),
+            item: cube.clip.to_owned(),
+        };
+        let baked = cube
+            .file
+            .to_str()
+            .ok_or_else(|| "its path is not text".to_owned());
+        let baked = baked.and_then(|path| {
+            let request = crate::lut_export::Request {
+                grade: Target::Clip {
+                    timeline: timeline.id.clone(),
+                    clip: cube.clip.to_owned(),
+                },
+                node: None,
+                size: 33,
+                path: path.to_owned(),
+                frame: None,
+                replace,
+            };
+            crate::lut_export::export(project, dir, places, &request).map_err(|fault| fault.message)
+        });
+        let reason = match baked {
+            Ok(_) => {
+                written.push(json!({"track": cube.track, "clip": cube.clip, "path": cube.file}));
+                format!("its grade is written as the LUT {}", cube.name)
+            }
+            Err(message) => format!("its grade could not be written as a LUT: {message}"),
+        };
+        notes.push(Note {
+            kind: NoteKind::Grade,
+            place,
+            reason,
+        });
     }
     Ok((written, notes))
 }
@@ -1131,7 +1179,7 @@ mod tests {
         };
         // The one clip of picture that is graded, named by the timeline and the clip.
         let (written, notes) = luts_of(&project, dir.path(), &places, &asked, dir.path()).unwrap();
-        let file = dir.path().join("Timeline_1.c1.cube");
+        let file = dir.path().join("Timeline 1.c1.cube");
         assert_eq!(
             written,
             [json!({"track": "V1", "clip": "c1", "path": file})]
@@ -1150,21 +1198,37 @@ mod tests {
             told,
             [(
                 NoteKind::Grade,
-                "its grade is written as the LUT Timeline_1.c1.cube"
+                "its grade is written as the LUT Timeline 1.c1.cube"
             )]
         );
-        // A cube that is there is not written over unless that is asked for, which is noted.
-        let (again, notes) = luts_of(&project, dir.path(), &places, &asked, dir.path()).unwrap();
-        assert_eq!(again, [] as [Value; 0]);
-        assert!(notes[0]
-            .reason
-            .starts_with("its grade could not be written as a LUT"));
+        // A cube that is there is not written over unless `luts.replace` asks for it, whatever
+        // the `replace` of the export says: nothing is written, and the refusal names it.
+        std::fs::write(&file, "a LUT of the user").unwrap();
         let over = Export {
             replace: true,
             ..asked
         };
+        let refused = luts_of(&project, dir.path(), &places, &over, dir.path())
+            .err()
+            .unwrap();
+        assert_eq!(refused.code, rpc::REFUSED);
+        assert_eq!(
+            refused.data.unwrap(),
+            json!({"reason": "luts_exist", "files": [file], "of": 1})
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "a LUT of the user");
+        let over = Export {
+            luts: Some(Luts {
+                folder: String::new(),
+                replace: true,
+            }),
+            ..over
+        };
         let (again, _) = luts_of(&project, dir.path(), &places, &over, dir.path()).unwrap();
         assert_eq!(again.len(), 1);
+        assert!(std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("LUT_3D_SIZE 33"));
         // A folder that is not there is refused.
         let nowhere = dir.path().join("nowhere");
         let refused = luts_of(&project, dir.path(), &places, &over, &nowhere);
@@ -1172,7 +1236,9 @@ mod tests {
             refused.err().unwrap().data.unwrap()["reason"],
             "not_a_folder"
         );
-        assert_eq!(plain_name("My cut: 2"), "My_cut__2");
+        // A name keeps the letters of every script, as the films of an export of each clip do.
+        assert_eq!(crate::render::safe_name("My cut: 2"), "My cut_ 2");
+        assert_eq!(crate::render::safe_name(" 剪辑/カット. "), "剪辑_カット");
         let params = r#"{"path":"C:/cut.edl","cdl":"apply","name":"Reel 2"}"#;
         let asked: Import = serde_json::from_str(params).unwrap();
         assert_eq!(asked.cdl, Some(CdlUse::Apply));
@@ -1191,14 +1257,15 @@ mod tests {
         let folder = dir.path().join("luts");
         std::fs::create_dir(&folder).unwrap();
         // As they are, the first two lead out of the folder, the second on Windows to a file
-        // that is no `.cube`, and the last three are one name once they are cleaned.
+        // that is no `.cube`, and the last three are one name once they are cleaned (and, but
+        // for their case, the last two are one name in themselves).
         let ids = ["x/../../look", "x/../../look\0", "a/b", "a_b", "A_B"];
         let names = [
-            "Timeline_1.x_______look.cube",
-            "Timeline_1.x_______look_.cube",
-            "Timeline_1.a_b.cube",
-            "Timeline_1.a_b-2.cube",
-            "Timeline_1.A_B-3.cube",
+            "Timeline 1.x_.._.._look.cube",
+            "Timeline 1.x_.._.._look_.cube",
+            "Timeline 1.a_b.cube",
+            "Timeline 1.a_b-2.cube",
+            "Timeline 1.A_B-3.cube",
         ];
         let mut project = Project::sample();
         let mut primaries = Primaries::default();

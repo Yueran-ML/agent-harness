@@ -189,9 +189,11 @@ async def exported(
     cdl: str | None = None,
     luts: Path | None = None,
     replace: bool = False,
+    replace_luts: bool = False,
 ) -> dict[str, Any]:
     """Write ``timeline`` to ``path`` as ``format``, and tell what the file does not carry.
 
+    ``replace`` writes over the file alone, and ``replace_luts`` over the cubes in ``luts``.
     The folders of the file and of the LUTs are made where they are not there. The receipt is
     ``{"path", "format", "timeline", "not_carried", "project_only"?, "luts"?}``:
     ``not_carried`` is what the file lacks of the timeline and ``project_only`` what no format
@@ -218,6 +220,7 @@ async def exported(
         cdl=cdl,
         luts=luts,
         replace=replace,
+        replace_luts=replace_luts,
     )
     result: dict[str, Any] = {
         "path": str(said.get("path", path)),

@@ -4249,6 +4249,7 @@ class Engine:
         cdl: Literal["comments", "reference"] | None = None,
         luts: str | Path | None = None,
         replace: bool = False,
+        replace_luts: bool = False,
     ) -> dict[str, Any]:
         """Write a timeline as a file that other editors read; nothing of the project changes.
 
@@ -4257,7 +4258,9 @@ class Engine:
         writes the CDL of each clip with its event, as comments or by reference to the
         collection that ``ccc`` writes. ``luts`` is a folder, which is there, where the whole
         grade of each graded clip that is written is baked into a ``.cube`` of 33 points.
-        ``path`` is absolute, as ``luts`` is; without it the text is answered.
+        ``path`` is absolute, as ``luts`` is; without it the text is answered. ``replace``
+        writes over the file alone; a cube that is there is written over only with
+        ``replace_luts``.
 
         The answer is ``{"path" | "text", "notes", "beyond", "luts"?}``: ``notes`` is what the
         file does not carry of the timeline and ``beyond`` what the project has that no format
@@ -4266,8 +4269,9 @@ class Engine:
 
         Raises:
             EngineError: The timeline, its track or a path is refused (``-32602``), the file is
-                there without ``replace`` or is one that the project names as media or a proxy
-                (``-32001``), or it cannot be written (``-32002``).
+                there without ``replace`` or is one that the project names as media or a proxy,
+                or a cube is there without ``replace_luts`` (``-32001``, ``luts_exist`` with
+                ``files``; nothing is written), or it cannot be written (``-32002``).
         """
         method = "timeline.export"
         params: dict[str, Any] = {"timeline": timeline, "format": format}
@@ -4278,7 +4282,10 @@ class Engine:
         if cdl is not None:
             params["cdl"] = cdl
         if luts is not None:
-            params["luts"] = {"folder": str(luts)}
+            folder: dict[str, Any] = {"folder": str(luts)}
+            if replace_luts:
+                folder["replace"] = True
+            params["luts"] = folder
         if replace:
             params["replace"] = True
         return _object(await self._call(method, params), method)

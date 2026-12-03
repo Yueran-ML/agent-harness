@@ -3550,11 +3550,14 @@ function installHandlers() {
   // a name for the file that was chosen, which is worth nothing but here, until another is chosen.
   const EXCHANGE_WORDS = {
     en: { importTimeline: 'Import Timeline', exportTimeline: 'Export Timeline', exportMarkers: 'Export Markers', timelines: 'Timelines',
-      markerList: 'Marker list', chooseLuts: 'Choose a folder for the LUTs of the clips' },
+      markerList: 'Marker list', chooseLuts: 'Choose a folder for the LUTs of the clips',
+      replaceLuts: (there, all) => `${there} of the ${all} LUTs of this export are there already. Replace them?` },
     ja: { importTimeline: 'タイムラインを読み込む', exportTimeline: 'タイムラインを書き出す', exportMarkers: 'マーカーを書き出す', timelines: 'タイムライン',
-      markerList: 'マーカーリスト', chooseLuts: 'クリップの LUT を書き出すフォルダーを選択' },
+      markerList: 'マーカーリスト', chooseLuts: 'クリップの LUT を書き出すフォルダーを選択',
+      replaceLuts: (there, all) => `この書き出しの ${all} 個の LUT のうち ${there} 個がすでにあります。置き換えますか？` },
     'zh-CN': { importTimeline: '导入时间线', exportTimeline: '导出时间线', exportMarkers: '导出标记', timelines: '时间线',
-      markerList: '标记列表', chooseLuts: '选择存放片段 LUT 的文件夹' },
+      markerList: '标记列表', chooseLuts: '选择存放片段 LUT 的文件夹',
+      replaceLuts: (there, all) => `这次导出的 ${all} 个 LUT 里已有 ${there} 个。要替换它们吗？` },
   };
   // What a timeline is read from, by what the name of its file ends with: an `.xml` is taken as the
   // FCPXML that Final Cut Pro once named so, and an `.fcpxmld` is a folder with one in it.
@@ -3668,13 +3671,32 @@ function installHandlers() {
       if (lutFolder === undefined) return { ok: true, result: null };
       if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
     }
-    // Save As asked before a file there is replaced; the engine replaces only a file.
-    return answered(open.session.call('timeline.export', {
+    // Save As asked before a file there is replaced; the engine replaces only a file. A LUT that is there is
+    // replaced only on a yes to the question that names it, asked once: the engine refuses the export, writing
+    // nothing, and names the LUTs that are there (`luts_exist`); without the yes nothing is exported.
+    const params = (replaceLuts) => ({
       timeline, format: asked.format, path: chosen.filePath, replace: true,
       ...(track === undefined ? {} : { track }), ...(cdl === undefined ? {} : { cdl }),
-      ...(lutFolder === undefined ? {} : { luts: { folder: lutFolder } }),
+      ...(lutFolder === undefined ? {} : { luts: replaceLuts ? { folder: lutFolder, replace: true } : { folder: lutFolder } }),
       ...(flatten === true && asked.format === 'fcpxml' ? { flatten: true } : {}),
-    }));
+    });
+    const first = await answered(open.session.call('timeline.export', params(false)));
+    const said = first.ok || lutFolder === undefined ? null : first.error.data;
+    const there = said?.reason === 'luts_exist' && Array.isArray(said.files)
+      ? said.files.filter((file) => typeof file === 'string' && path.isAbsolute(file)) : [];
+    if (there.length === 0) return first;
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    const all = Number.isSafeInteger(said.of) && said.of >= there.length ? said.of : there.length;
+    const leaves = there.map((file) => path.basename(file));
+    const shared = WORDS[spoken(asked.language)];
+    const answer = await dialog.showMessageBox(window, {
+      type: 'warning', buttons: [shared.replace, shared.cancel], defaultId: 1, cancelId: 1, noLink: true,
+      message: words.replaceLuts(there.length, all),
+      detail: [...leaves.slice(0, 8), ...(leaves.length > 8 ? ['…'] : [])].join('\n'),
+    });
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    if (answer?.response !== 0) return { ok: true, result: null };
+    return answered(open.session.call('timeline.export', params(true)));
   });
   ipcMain.handle('columbina:engine-render', async (event, asked) => {
     checkSender(event);

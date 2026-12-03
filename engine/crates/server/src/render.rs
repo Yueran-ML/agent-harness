@@ -52,6 +52,8 @@ use crate::srt;
 use crate::video_ai::draw::{self, Wanted};
 use crate::video_ai::Hooks;
 
+pub(crate) use clips::safe_name;
+
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {

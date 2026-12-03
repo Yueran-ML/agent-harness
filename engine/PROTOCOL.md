@@ -222,7 +222,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `timeline.clips` | `{"timeline": "t1", "track"?: "V1", "range"?: {"from": 0, "to": 250}, "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "clips": [clip_or_cue, ...]}`: a page of the clips and the cues of one timeline, each as the project writes it, with its `"track"` (see below) |
 | `timeline.sync_bin` | `{"timeline": "t1", "at": 120, "limit"?: 100}` | `{"revision": n, "reference": {"track", "clip", "media", "timecode": {"frame", "nominal"}} \| null, "why"?: "nothing_at" \| "no_timecode", "of"?, "total": k, "media": [{"media", "name", "frame", "at": {"ticks", "scale"}, "camera"?, "angle"?, "current"?: true}, ...]}`: what the Sync Bin shows at frame `at` (see below) |
 | `media.list` | none, or `{"bin"?: "b1" \| "root", "search"?: "text", "smart_bin"?: "f1", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "media": [media, ...]}`: a page of the media of the project, each as the project writes it (see below) |
-| `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>"}, "flatten"?: false}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
+| `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>", "replace"?: false}, "flatten"?: false}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
 | `multicam.create` | `{"media": ["m1", "m2"], "sync": "timecode" \| "in" \| "out" \| "sound", "name"?: "Multicam 1", "bin"?: "b1", "angle_names"?: "sequential" \| "angle" \| "camera" \| "name", "same_camera"?: {"reel", "camera", "folder"}, "revision"?: n}` | as `transaction.apply`, and `"timeline": "t3", "unsynced": [{"media", "reason"}, ...], "alignments": [{"media", "offset": {"ticks", "scale"}, "confidence"}, ...]`: a multicam clip of the media, each an angle of its own in the order given, laid on one clock by their timecode (or the time reference of sound alone), their marks in or out; one step to undo (see Making a multicam clip). By `sound`, `{"job": "sync-1"}` at once, then `sync.analysis`, whose `done` holds the same (see Sync by sound as a job) |
 | `multicam.viewer` | `{"on": true, "side"?: 2, "page"?: 0, "large"?: false}` | `{"monitor": "timeline", "multicam": {...} \| null}`: the Multicam Viewer, the angles of the multicam clip under the playhead of the timeline monitor as a grid of `side` × `side` cells in the view of the source monitor, the page `page` of them; `{"on": false}` gives the view back to the source monitor. `side` is 1, 2 or 3, or 4 where `large` is true (`-32602` `reason: side`); a headless engine answers `-32601`. The answer is `multicam` of the state of the timeline monitor (see The Multicam Viewer) |
 | `timeline.auto_align` | `{"timeline": "t1", "clips": ["c1", "c2", ...], "by": "timecode" \| "waveform", "revision"?: n}` | as `transaction.apply`, and `"reference": "c1", "aligned": [{"clip", "delta", "confidence"}, ...], "unsynced": [{"clip", "reason"}, ...]`: Auto Align Clips, the clips moved onto the one of the first track; one step to undo. By `waveform`, `{"job": "sync-2"}` at once, then `sync.analysis` (see Sync by sound as a job) |
@@ -1630,15 +1630,22 @@ A CDL says the Primaries of one node, and no more of a grade. With `luts`, the w
 each graded clip that is written goes with the file as a LUT: a `.cube` of 33 points, baked as
 `grade.export_lut` bakes the grade of a clip (at the first frame of the clip, with what that
 method leaves out of a LUT left out), in `folder`, which is absolute and is there. Each is named
-by the timeline and the clip, `<name of the timeline>.<id of the clip>.cube`, with every
-character of the name and of the id that is neither a letter nor a digit of ASCII nor `-`
-written as `_`, so that neither leads out of `folder`. Where that gives clips one name, in any
-case of its letters, each but the first has a number before `.cube` (`Cut.a_b-2.cube`). The
-clips are those of the track of an EDL or of CDLs, and else those of `track`, or of every
-track of picture where none is named. `luts` in the answer lists what was written,
+by the timeline and the clip, `<name of the timeline>.<id of the clip>.cube`, each named as
+the films of an export of each clip are: the letters of every script are kept, each control
+character and each of `<>:"/\|?*` is `_`, it is of 120 characters at most, a dot or a space
+at either end is left out, and one left empty is `clip`; so neither leads out of `folder`.
+Where that gives clips one name, in any case of its letters, each but the first has a number
+before `.cube` (`Cut.a_b-2.cube`). The clips are those of the track of an EDL or of CDLs, and
+else those of `track`, or of every track of picture where none is named. A LUT that is there
+is replaced only with `"replace": true` of `luts`, which is `false` where it is left out: the
+`replace` of the export is of the file of the timeline alone. Where one is there and is not
+to be replaced, nothing is written, neither a LUT nor the file, and it is refused as `refused`
+(`luts_exist`, with `files`, the path of each LUT that is there, and `of`, how many LUTs the
+export would write), so that a client may ask once, naming them, and ask again with
+`"replace": true`. `luts` in the answer lists what was written,
 `{"track": "V1", "clip": "c7", "path": "<file>"}` each, and a note of the kind `grade` says the
-name of the LUT of each clip; a clip whose grade cannot be baked, or whose LUT is there and is
-not to be replaced, has a note with why, and the others are written.
+name of the LUT of each clip; a clip whose grade cannot be baked has a note with why, and the
+others are written.
 
 With `path`, which is absolute, the text is written there and the path is answered. It is
 written beside its place and then moved there, so that nothing reads half of it; where that
@@ -1691,7 +1698,8 @@ timecode (`timeline`), a timeline with no track of picture (`track`), a track th
 picture (`edl`), a path that is not absolute (`relative`) and a folder of `luts` that is not
 there (`not_a_folder`); as `refused` for a file that is there (`exists`) and, with `replace`
 too, for one that the project names as media or a proxy (`source`, with `path` and `media`),
-which are both looked for before a LUT is written; and as `cannot_read` for a file that cannot
+which are both looked for before a LUT is written, and for LUTs that are there (`luts_exist`,
+above); and as `cannot_read` for a file that cannot
 be written (`write`), as one whose path holds a NUL cannot.
 
 ### `timeline.import`

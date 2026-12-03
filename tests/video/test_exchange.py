@@ -216,6 +216,53 @@ async def test_an_edl_takes_its_track_and_its_cdls_and_the_luts_of_its_clips_go_
     assert refused.error.code == "VIDEO_EDL"
 
 
+async def test_replace_writes_over_the_file_alone_and_replace_luts_over_the_cubes(
+    studio: tuple[Desk, Fake],
+) -> None:
+    desk, fake = studio
+    await seed(desk, fake)
+    result(await desk.call("video_exchange", action="export", path="cuts/a.otio", luts="looks"))
+    cube = desk.work / "looks/Cut.c20.cube"
+    cube.write_text("a LUT of the user", encoding="utf-8")
+    # The replace of the export does not reach the cube that is there: the engine names it, and
+    # neither it nor the file is written.
+    (desk.work / "cuts/a.otio").write_text("what was there", encoding="utf-8")
+    refused = await desk.call(
+        "video_exchange", action="export", path="cuts/a.otio", luts="looks", replace=True
+    )
+    assert refused.error is not None
+    assert refused.error.code == "VIDEO_LUTS_EXIST", refused.text
+    assert "luts" in fake.exchanged[-1][1]
+    assert "replace" not in fake.exchanged[-1][1]["luts"]
+    assert cube.read_text(encoding="utf-8") == "a LUT of the user"
+    assert (desk.work / "cuts/a.otio").read_text(encoding="utf-8") == "what was there"
+    # replace_luts asks for it, and only then is the cube written over.
+    told = result(
+        await desk.call(
+            "video_exchange",
+            action="export",
+            path="cuts/a.otio",
+            luts="looks",
+            replace=True,
+            replace_luts=True,
+        )
+    )
+    assert told["luts"]["first"] == ["Cut.c20.cube"]
+    assert fake.exchanged[-1][1]["luts"]["replace"] is True
+    assert cube.read_text(encoding="utf-8").startswith("LUT_3D_SIZE 33")
+    # It is of the cubes of luts alone, and of no import.
+    asked = len(fake.exchanged)
+    for wrong, said in [
+        ({"action": "export", "replace_luts": True}, "name luts too"),
+        ({"action": "import", "path": "cut.xml", "replace_luts": True}, "replace_luts: of an"),
+    ]:
+        failed = await desk.call("video_exchange", **wrong)
+        assert failed.error is not None, wrong
+        assert failed.error.code == "VIDEO_EXCHANGE", failed.text
+        assert said in failed.text, failed.text
+    assert len(fake.exchanged) == asked
+
+
 async def test_what_is_wrong_with_an_export_is_said_before_the_engine_is_asked(
     studio: tuple[Desk, Fake], tmp_path: Path
 ) -> None:

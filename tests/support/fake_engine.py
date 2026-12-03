@@ -328,6 +328,17 @@ _STUDIO_PRESETS = (
 """The render presets of the studio, as the engine's tests keep them: the fake has no copy."""
 
 
+def _safe_name(name: str) -> str:
+    """``name`` as the engine names a file after it (``render::safe_name``).
+
+    The letters of every script are kept, each control and each character that Windows refuses
+    in a name is ``_``; at most 120 characters, without a dot or a space at either end, and
+    ``clip`` where nothing is left.
+    """
+    safe = re.sub(r'[\x00-\x1f\x7f-\x9f<>:"/\\|?*]', "_", name[:120]).strip(". ")
+    return safe or "clip"
+
+
 def _even_side(side: object) -> bool:
     """Whether ``side`` is a side of the picture of a file: even, from 2 to 16384."""
     if not isinstance(side, int) or isinstance(side, bool):
@@ -1526,16 +1537,23 @@ class Fake:
                 told = {"reason": "not_a_folder", "path": str(folder)}
                 raise RefusedError(-32602, f"{folder} is not a folder", told)
             cubes: list[dict[str, Any]] = []
-            plain = re.sub("[^A-Za-z0-9-]", "_", found["name"])
+            plain = _safe_name(found["name"])
             for track in pictures:
                 for clip in track.get("clips", []):
                     grade = cast("dict[str, Any]", clip.get("grade") or {})
                     if not grade.get("nodes"):
                         continue
-                    named = re.sub("[^A-Za-z0-9-]", "_", clip["id"])
-                    cube = folder / f"{plain}.{named}.cube"
-                    cube.write_text("LUT_3D_SIZE 33\n", encoding="utf-8")
+                    cube = folder / f"{plain}.{_safe_name(clip['id'])}.cube"
                     cubes.append({"track": track["id"], "clip": clip["id"], "path": str(cube)})
+            # A cube that is there is written over only with the replace of luts, and else
+            # nothing is written at all.
+            there = [cube["path"] for cube in cubes if Path(cube["path"]).exists()]
+            if there and not luts.get("replace"):
+                told = {"reason": "luts_exist", "files": there, "of": len(cubes)}
+                message = f"{len(there)} of the {len(cubes)} LUTs of this export are there already"
+                raise RefusedError(-32001, message, told)
+            for cube in cubes:
+                Path(cube["path"]).write_text("LUT_3D_SIZE 33\n", encoding="utf-8")
             result["luts"] = cubes
         if params.get("path") is None:
             result["text"] = text

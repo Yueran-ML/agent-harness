@@ -145,9 +145,28 @@ fn same_bytes(file: &mut File, bytes: &[u8]) -> io::Result<bool> {
     Ok(true)
 }
 
+/// Whether the file that is at `path` already holds `bytes` and could be flushed. Anything else
+/// (another kind of file, other bytes, a file that cannot be read, or opened for writing to be
+/// flushed: read-only, or held by another program) only means that this name is not the copy,
+/// so that the next one is tried: none of them may keep a project from opening.
+fn same_and_flushed(path: &Path, bytes: &[u8]) -> bool {
+    if !fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file()) {
+        return false;
+    }
+    let same = File::open(path).and_then(|mut file| same_bytes(&mut file, bytes));
+    same.unwrap_or(false)
+        && OpenOptions::new()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.sync_all())
+            .is_ok()
+}
+
 /// Keep the bytes before any destructive recovery step. A failed or partial copy stays for
 /// inspection; a later attempt uses another name. Identical complete copies are reused only
-/// after another successful flush, so a previous flush failure cannot authorize truncation.
+/// after another successful flush, so a previous flush failure cannot authorize truncation. A
+/// name whose file cannot be read or flushed is passed over ([`same_and_flushed`]): only a new
+/// copy that cannot be made and flushed is an error.
 fn preserve(
     dir: &Path,
     bytes: &[u8],
@@ -170,15 +189,7 @@ fn preserve(
                     Ok(true)
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                    if !fs::symlink_metadata(&path)?.file_type().is_file() {
-                        return Ok(false);
-                    }
-                    let mut file = OpenOptions::new().read(true).write(true).open(&path)?;
-                    if !same_bytes(&mut file, bytes)? {
-                        return Ok(false);
-                    }
-                    file.sync_all()?;
-                    Ok(true)
+                    Ok(same_and_flushed(&path, bytes))
                 }
                 Err(error) => Err(error),
             }

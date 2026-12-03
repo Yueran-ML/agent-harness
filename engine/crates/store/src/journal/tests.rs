@@ -351,11 +351,9 @@ fn different_refusals_keep_different_copies_and_reopening_reuses_identical_bytes
     assert!(copies.iter().all(|path| path.is_file()));
 }
 
-#[cfg(windows)]
-#[test]
-fn a_backup_that_cannot_be_opened_or_flushed_prevents_cutting_the_only_journal() {
-    use std::os::windows::fs::OpenOptionsExt;
-    let (dir, store) = saved();
+/// A journal of `store` whose one whole record the project refuses: opening it copies it to
+/// `project.journal.refused[.N]` and cuts it.
+fn refused_journal(store: &Store) -> Vec<u8> {
     let mut journal = head(&store.base().unwrap()).to_vec();
     let payload = entry(
         3,
@@ -367,6 +365,66 @@ fn a_backup_that_cannot_be_opened_or_flushed_prevents_cutting_the_only_journal()
     .unwrap();
     journal.extend(frame(&store.base().unwrap(), 1, &payload).unwrap());
     fs::write(store.journal_path(), &journal).unwrap();
+    journal
+}
+
+/// The read-only mark of the file at `path` set or cleared.
+#[allow(
+    clippy::permissions_set_readonly_false,
+    reason = "a copy of a journal that another user left read-only, and its mark cleared again"
+)]
+fn read_only(path: &Path, on: bool) {
+    let mut permissions = fs::metadata(path).unwrap().permissions();
+    permissions.set_readonly(on);
+    fs::set_permissions(path, permissions).unwrap();
+}
+
+/// A copy of the journal under the next name, flushed, and the journal cut only then: whatever
+/// the file is that has the first name, the project opens.
+fn opened_with_the_next_copy(dir: &Path, store: &Store, journal: &[u8], first: &Path) {
+    let (opened, project) = Store::open(dir).unwrap();
+    assert_eq!(project, Project::sample());
+    let backup = &opened.recovered_journals()[0];
+    assert_eq!(backup.path, dir.join(format!("{JOURNAL_REFUSED}.1")));
+    assert_ne!(backup.path, first);
+    assert!(backup.missing);
+    assert_eq!(fs::read(&backup.path).unwrap(), journal);
+    assert_eq!(
+        fs::metadata(store.journal_path()).unwrap().len(),
+        wide(HEAD)
+    );
+}
+
+#[test]
+fn a_copy_whose_name_is_taken_by_a_read_only_file_is_made_under_the_next_name() {
+    // Another user's read-only copy of other bytes, as a backup put back leaves it.
+    let (dir, store) = saved();
+    let journal = refused_journal(&store);
+    let taken = dir.path().join(JOURNAL_REFUSED);
+    fs::write(&taken, b"a journal of another day").unwrap();
+    read_only(&taken, true);
+    opened_with_the_next_copy(dir.path(), &store, &journal, &taken);
+    assert_eq!(fs::read(&taken).unwrap(), b"a journal of another day");
+    read_only(&taken, false);
+
+    // The same bytes, read-only: it cannot be opened to be flushed, so it is not taken for the
+    // copy either, and a new one is written beside it.
+    let (dir, store) = saved();
+    let journal = refused_journal(&store);
+    let taken = dir.path().join(JOURNAL_REFUSED);
+    fs::write(&taken, &journal).unwrap();
+    read_only(&taken, true);
+    opened_with_the_next_copy(dir.path(), &store, &journal, &taken);
+    assert_eq!(fs::read(&taken).unwrap(), journal);
+    read_only(&taken, false);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_copy_whose_name_is_held_by_another_program_is_made_under_the_next_name() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (dir, store) = saved();
+    let journal = refused_journal(&store);
     let backup = dir.path().join(JOURNAL_REFUSED);
     fs::write(&backup, &journal).unwrap();
     let exclusive = OpenOptions::new()
@@ -375,14 +433,8 @@ fn a_backup_that_cannot_be_opened_or_flushed_prevents_cutting_the_only_journal()
         .share_mode(0)
         .open(&backup)
         .unwrap();
-    assert!(matches!(
-        Store::open(dir.path()),
-        Err(StoreError::Write { .. })
-    ));
-    assert_eq!(fs::read(store.journal_path()).unwrap(), journal);
+    opened_with_the_next_copy(dir.path(), &store, &journal, &backup);
     drop(exclusive);
-    let (opened, _) = Store::open(dir.path()).unwrap();
-    assert_eq!(opened.recovered_journals()[0].path, backup);
     assert_eq!(fs::read(backup).unwrap(), journal);
 }
 

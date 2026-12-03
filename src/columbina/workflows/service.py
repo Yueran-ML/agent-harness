@@ -46,7 +46,7 @@ from columbina.subagents.types import SubagentType
 from columbina.tools import TOOLS, ToolFailure
 
 from .config import Config
-from .directives import TASK
+from .directives import TASK, TaskState
 from .events import (
     WORKFLOW_ENDED,
     WORKFLOW_UPDATE,
@@ -172,6 +172,23 @@ def _checkout(cwd: Path) -> tuple[Path | None, Path | None, str | None]:
     except worktrees.WorktreeError:
         return top, None, None
     return top, common, base
+
+
+def ceilings(
+    config: Config, task: TaskState, previous: RunRecord | None = None
+) -> tuple[dict[str, float], dict[str, float]]:
+    """Return the chain and task spending ceilings that a start, or a resume of previous, applies.
+
+    A resume keeps its chain's recorded ceilings; the task's directives set the task's.
+    """
+    caps = dict(config.caps if previous is None else previous.caps)
+    task_caps = dict(config.task_caps)
+    # Directives come only from the original user event, never workflow followups.
+    named = {money.currency: money.amount for money in task.caps}
+    if previous is None:
+        caps.update(named)
+    task_caps.update(named)
+    return caps, task_caps
 
 
 def _narrow(current: PolicyLease, previous: RunRecord) -> PolicyLease:
@@ -377,13 +394,7 @@ class Workflows:
         now = time.time_ns() // 1_000_000
         id = new_run_id(now)
         task = TASK.of(parent.session)
-        caps = dict(self.config.caps if previous is None else previous.caps)
-        task_caps = dict(self.config.task_caps)
-        # Directives come only from the original user event, never workflow followups.
-        named = {money.currency: money.amount for money in task.caps}
-        if previous is None:
-            caps.update(named)
-        task_caps.update(named)
+        caps, task_caps = ceilings(self.config, task, previous)
         meta = request.script.meta
         return RunRecord(
             id=id,

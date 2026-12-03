@@ -547,6 +547,21 @@ async def test_resume_needs_consent_outside_its_original_failure(
     assert len(at.questions) == 1
 
 
+async def test_resume_preview_shows_the_chain_ceiling_that_will_apply(harness: Harness) -> None:
+    at = await bench(harness)
+    record = at.previous(caps={"USD": 9.0}, task_caps={"USD": 9.0})
+    at.parent.session.append(UserMessageEvent(message=user("Go on +$3"), source="user"))
+    # Changed arguments make the resume a question, so its preview is shown.
+    result = await at.call(resume=record.id, args={"before": 4})
+    assert result.error is None
+    data = data_of(at.questions[0].target)
+    assert data["chain_caps"] == {"USD": 9.0}
+    assert data["task_caps"] == {"USD": 3.0}
+    inline = await at.call(script=SOURCE)
+    assert inline.error is None
+    assert data_of(at.questions[1].target)["chain_caps"] == {"USD": 3.0}
+
+
 @pytest.mark.parametrize("cause", ["user", "process"])
 async def test_model_cannot_resume_a_user_or_process_stop(
     harness: Harness, cause: StopCause

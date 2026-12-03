@@ -340,13 +340,12 @@ class WorkflowTool:
         previous: RunRecord | None,
         changed: bool,
     ) -> str:
+        from .service import ceilings
+
         config = self._workflows.config
         task = TASK.of(parent.session)
-        caps = dict(config.caps if previous is None else previous.caps)
-        task_caps = dict(config.task_caps)
-        directives = {item.currency: item.amount for item in task.caps}
-        caps.update(directives)
-        task_caps.update(directives)
+        # The very rule that the service applies when it records the run.
+        caps, task_caps = ceilings(config, task, previous)
         spending = self._ctx.get(SPENDING)
         named_models = tuple(dict.fromkeys((parent.spec.model.model, *script.models)))
         unpriced = [

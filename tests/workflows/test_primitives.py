@@ -406,9 +406,7 @@ async def test_run_authority_and_budget_rejections_happen_only_when_pending_begi
     ctx: Context, tmp_path: Path
 ) -> None:
     for kind in ("WorkflowError", "BudgetExceeded"):
-        error = ScriptError(
-            cast("Literal['WorkflowError', 'BudgetExceeded']", kind), "begin refused"
-        )
+        error = ScriptError(kind, "begin refused")
         runtime = Runtime(ctx, tmp_path)
         runtime.reject = lambda _request, error=error: error
         assert await runtime.execute("agent('not begun', read=['private'])\nreturn 7") == 7

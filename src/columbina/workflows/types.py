@@ -316,8 +316,8 @@ class RunError(Exception):
     def __init__(
         self, code: RunErrorCode, message: str, *, tool_code: ToolErrorCode | None = None
     ) -> None:
-        self.code = code
-        self.tool_code = tool_code
+        self.code: RunErrorCode = code
+        self.tool_code: ToolErrorCode | None = tool_code
         super().__init__(message)
 
 

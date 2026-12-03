@@ -201,7 +201,7 @@ class _Bound:
 
         control = _Control()
         task = asyncio.create_task(
-            self.runner._run(ctx, order, self.isolation, name, self.run_name, control)
+            self.runner.run_owned(ctx, order, self.isolation, name, self.run_name, control)
         )
         while True:
             try:
@@ -284,7 +284,7 @@ class WorkflowAgents:
             ctx.scope.effect(lambda: forget)
         return await runner.run(ctx, order)
 
-    async def _run(
+    async def run_owned(
         self,
         ctx: RunContext,
         order: AgentOrder,
@@ -293,6 +293,7 @@ class WorkflowAgents:
         run_name: str,
         control: _Control,
     ) -> AgentResult:
+        """Run one agent of a run to its end, with its isolation and its controls."""
         agent: Agent | None = None
         active: _Active | None = None
         note: WorktreeNote | None = None

@@ -195,7 +195,7 @@ class Isolation:
             )
         number = int(name.rsplit("-", 1)[-1]) if self._run_id is not None else None
         issued = number in self._reserved
-        if issued and number is not None:
+        if issued:
             self._reserved.discard(number)
         git = self._program(top)
         lock = await self.repository(top)

@@ -29,6 +29,10 @@ from columbina.workflows.structured import (
 from support.loop import Harness, idle
 
 
+def keys(value: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    return value
+
+
 def shape(**changes: JsonValue) -> dict[str, JsonValue]:
     return {"type": "object", "properties": {}, **changes}
 
@@ -80,51 +84,53 @@ def test_invalid_roots_and_non_json_data_are_explained(value: object, part: str)
 
 @pytest.mark.parametrize(
     ("keyword", "value"),
-    [
-        ("type", []),
-        ("type", [[]]),
-        ("type", {}),
-        ("type", ["string", "unknown"]),
-        ("enum", "abc"),
-        ("enum", []),
-        ("required", [False]),
-        ("required", {}),
-        ("properties", []),
-        ("properties", {"x": 0}),
-        ("$defs", []),
-        ("definitions", []),
-        ("items", 1),
-        ("additionalProperties", []),
-        ("not", "a"),
-        ("allOf", []),
-        ("anyOf", {}),
-        ("oneOf", [1]),
-        ("minItems", True),
-        ("maxItems", -1),
-        ("minLength", 1.5),
-        ("maxLength", "3"),
-        ("minimum", "1"),
-        ("maximum", False),
-        ("exclusiveMinimum", []),
-        ("exclusiveMaximum", None),
-        ("multipleOf", 0),
-        ("multipleOf", -1),
-        ("uniqueItems", 1),
-        ("readOnly", "yes"),
-        ("writeOnly", 0),
-        ("deprecated", None),
-        ("description", 1),
-        ("title", []),
-        ("$schema", False),
-        ("$id", 0),
-        ("$comment", {}),
-        ("format", False),
-        ("examples", {}),
-        ("$ref", 1),
-        ("pattern", "["),
-        ("pattern", 1),
-        ("unchecked", True),
-    ],
+    list[tuple[str, JsonValue]](
+        [
+            ("type", []),
+            ("type", [[]]),
+            ("type", {}),
+            ("type", ["string", "unknown"]),
+            ("enum", "abc"),
+            ("enum", []),
+            ("required", [False]),
+            ("required", {}),
+            ("properties", []),
+            ("properties", {"x": 0}),
+            ("$defs", []),
+            ("definitions", []),
+            ("items", 1),
+            ("additionalProperties", []),
+            ("not", "a"),
+            ("allOf", []),
+            ("anyOf", {}),
+            ("oneOf", [1]),
+            ("minItems", True),
+            ("maxItems", -1),
+            ("minLength", 1.5),
+            ("maxLength", "3"),
+            ("minimum", "1"),
+            ("maximum", False),
+            ("exclusiveMinimum", []),
+            ("exclusiveMaximum", None),
+            ("multipleOf", 0),
+            ("multipleOf", -1),
+            ("uniqueItems", 1),
+            ("readOnly", "yes"),
+            ("writeOnly", 0),
+            ("deprecated", None),
+            ("description", 1),
+            ("title", []),
+            ("$schema", False),
+            ("$id", 0),
+            ("$comment", {}),
+            ("format", False),
+            ("examples", {}),
+            ("$ref", 1),
+            ("pattern", "["),
+            ("pattern", 1),
+            ("unchecked", True),
+        ]
+    ),
 )
 def test_nested_keyword_values_are_checked(keyword: str, value: JsonValue) -> None:
     schema = shape(properties={"nested": {keyword: value}})
@@ -195,7 +201,7 @@ def test_schema_limit_counts_compact_utf8_json_including_escaping(text: str) -> 
 
 def test_huge_strings_and_containers_stop_at_the_byte_budget() -> None:
     assert "64 KiB" in "\n".join(schema_problems(shape(description="x" * 100_000)))
-    assert "64 KiB" in "\n".join(schema_problems(shape(default=[0] * 100_000)))
+    assert "64 KiB" in "\n".join(schema_problems(shape(default=list[JsonValue]([0] * 100_000))))
 
 
 def test_large_integer_data_is_counted_without_changing_global_decimal_limits() -> None:
@@ -267,7 +273,8 @@ def test_recursive_looking_literals_are_data_not_references() -> None:
 def test_small_reference_dag_that_expands_beyond_limit_has_an_explicit_error() -> None:
     definitions: dict[str, JsonValue] = {"n0": {"type": "string", "description": "x" * 256}}
     for index in range(1, 10):
-        definitions[f"n{index}"] = {"anyOf": [{"$ref": f"#/$defs/n{index - 1}"}] * 2}
+        reference: JsonValue = {"$ref": f"#/$defs/n{index - 1}"}
+        definitions[f"n{index}"] = {"anyOf": [reference, reference]}
     schema = shape(properties={"answer": {"$ref": "#/$defs/n9"}}, **{"$defs": definitions})
     assert encoded_size(schema) < 65536
     assert "expanded schema exceeds 64 KiB" in "\n".join(schema_problems(schema))
@@ -288,7 +295,7 @@ def test_references_are_inlined_and_snapshots_have_no_cross_property_aliases(pla
     definition: dict[str, JsonValue] = {"type": "array", "items": {"type": "string"}}
     schema = shape(
         properties={"a": {"$ref": f"#/{place}/value"}, "b": {"$ref": f"#/{place}/value"}},
-        **{place: {"value": definition}},
+        **keys({place: {"value": definition}}),
     )
     before = copy.deepcopy(schema)
     result = sent_schema(schema, "other")
@@ -322,10 +329,12 @@ def test_pure_boolean_references_and_chained_references() -> None:
             "no": {"$ref": "#/$defs/no"},
             "text": {"$ref": "#/$defs/indirect"},
         },
-        **{
-            "$defs": {"yes": True, "no": False, "indirect": {"$ref": "#/definitions/text"}},
-            "definitions": {"text": {"type": "string"}},
-        },
+        **keys(
+            {
+                "$defs": {"yes": True, "no": False, "indirect": {"$ref": "#/definitions/text"}},
+                "definitions": {"text": {"type": "string"}},
+            }
+        ),
     )
     assert sent_schema(schema, "other") == shape(
         properties={"yes": True, "no": False, "text": {"type": "string"}}
@@ -335,7 +344,7 @@ def test_pure_boolean_references_and_chained_references() -> None:
 def test_reference_annotations_override_descriptions_without_losing_google_type() -> None:
     schema = shape(
         properties={"x": {"$ref": "#/$defs/text", "description": "specific"}},
-        **{"$defs": {"text": {"type": "string", "description": "general", "pattern": "^x"}}},
+        **keys({"$defs": {"text": {"type": "string", "description": "general", "pattern": "^x"}}}),
     )
     assert sent_schema(schema, "google") == shape(
         properties={"x": {"type": "string", "description": "specific"}}
@@ -348,7 +357,7 @@ def test_reference_object_constraints_keep_their_own_property_scope(
 ) -> None:
     schema = shape(
         properties={"value": {"$ref": "#/$defs/object", **own}},
-        **{"$defs": {"object": {"properties": {"x": True}, "additionalProperties": False}}},
+        **keys({"$defs": {"object": {"properties": {"x": True}, "additionalProperties": False}}}),
     )
     expanded = sent_schema(schema, "other")
     for value in ({}, {"x": 1}, {"y": 2}, {"x": 1, "y": 2}):
@@ -887,7 +896,11 @@ async def test_cancelled_call_before_execution_does_not_publish_an_answer(
     answers = StructuredAnswers()
     answers.expect("child", number_shape())
     run = invocation(ctx, tmp_path)
-    task = asyncio.create_task(answers.tool().execute(JsonArguments({"count": 2}), run))
+
+    async def call() -> str:
+        return await answers.tool().execute(JsonArguments({"count": 2}), run)
+
+    task = asyncio.create_task(call())
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

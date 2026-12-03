@@ -338,7 +338,7 @@ async def test_live_limit_is_checked_after_concurrent_authority_capture(desk: De
 
 
 async def test_optional_binding_can_repeat_and_cannot_recurse(desk: Desk) -> None:
-    called = []
+    called: list[str] = []
 
     def bind() -> None:
         called.append("bound")

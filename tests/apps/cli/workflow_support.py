@@ -202,6 +202,7 @@ class FrontendWorkflows(Workflows):
         args: JsonValue | None = None,
         args_given: bool = False,
         user_requested: bool = False,
+        call_id: str | None = None,
     ) -> Run:
         self.calls.append(("resume", cwd, run_id, parent, user_requested))
         if self.refused is not None:

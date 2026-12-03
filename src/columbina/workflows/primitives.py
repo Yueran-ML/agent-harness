@@ -315,7 +315,7 @@ class _Primitives:
                 self._shown(self.host.phase.get() if phase is None else phase),
                 schema,
                 model,
-                cast(Effort | None, effort),
+                effort,
                 agent_type,
                 cast(Literal["worktree"] | None, isolation),
                 read_paths,
@@ -493,9 +493,7 @@ class _Primitives:
 
         async def begin() -> object:
             try:
-                script, source = await self.run.resolve(
-                    cast(str | None, name), cast(str | None, path)
-                )
+                script, source = await self.run.resolve(name, path)
             except ScriptInvalid as error:
                 raise ScriptError(
                     "WorkflowError", "the nested script is invalid:\n" + error.told(10), where

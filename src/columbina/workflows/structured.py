@@ -129,7 +129,7 @@ def _json_copy(value: object, label: str, *, bounded: bool = True) -> JsonValue:
             mapping = cast("dict[object, object]", item)
             target: dict[str, JsonValue] = {}
             entries = cast("Iterator[tuple[str | int, object]]", iter(mapping.items()))
-            frames.append(_CopyFrame(item, entries, target))
+            frames.append(_CopyFrame(mapping, entries, target))
             if budget is None:
                 copied[identity] = target
             return target

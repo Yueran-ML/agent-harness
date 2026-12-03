@@ -728,7 +728,7 @@ class Workshop:
 
 
 @contextlib.asynccontextmanager
-async def composed(harness: Harness) -> AsyncIterator[Workshop]:
+async def composed(harness: Harness) -> AsyncGenerator[Workshop]:
     """Load what the workflows need, and the workflows with the config of ``acp.yml``."""
     for plugin in (columbina.fs, columbina.sandbox, columbina.approval, columbina.permissions):
         await harness.ctx.plugin(plugin)

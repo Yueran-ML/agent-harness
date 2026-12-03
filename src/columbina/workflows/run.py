@@ -139,7 +139,8 @@ class Run:
     ) -> None:
         self._deps, self._script, self._args = deps, script, args
         self.source, self.parent, self.scope, self.limits = source, parent, scope, limits
-        self.budget_total, self.spent0, self.approvals = budget_total, spent0, approvals
+        self.budget_total, self.spent0 = budget_total, spent0
+        self.approvals: Literal["ask", "never"] = approvals
         self._record = record.model_copy(
             update={"caps": dict(caps), "budget_total": budget_total, "spent0": spent0}
         )

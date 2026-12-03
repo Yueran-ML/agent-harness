@@ -231,7 +231,11 @@ async def test_the_plugin_waits_for_the_core_services_alone(harness: Harness) ->
 
     assert columbina.workflows.inject == (AGENTS, SESSIONS, TOOLS, LLM)
     assert fiber.state is FiberState.ACTIVE
-    assert all(harness.ctx.get(key) is None for key in (FS, PERMISSIONS, SKILLS, SUBAGENTS, LSP))
+    assert harness.ctx.get(FS) is None
+    assert harness.ctx.get(PERMISSIONS) is None
+    assert harness.ctx.get(SKILLS) is None
+    assert harness.ctx.get(SUBAGENTS) is None
+    assert harness.ctx.get(LSP) is None
     assert service.config.background is False
     assert harness.tools.visible() == frozenset({"workflow"})
     assert harness.tools.registry["structured_output"].hidden
@@ -642,7 +646,11 @@ async def test_a_conversation_reads_the_files_of_its_own_runs_and_of_no_other_ru
 async def test_a_workflow_agent_reads_the_files_of_its_own_run_within_the_captured_rules(
     harness: Harness, monkeypatch: pytest.MonkeyPatch, rule: str | None
 ) -> None:
-    monkeypatch.setattr(columbina.workflows.service, "new_run_id", lambda now: FIXED_RUN)
+
+    def fixed_id(now_ms: int) -> str:
+        return FIXED_RUN
+
+    monkeypatch.setattr(columbina.workflows.service, "new_run_id", fixed_id)
     if rule is not None:
         (harness.cwd / ".columbina").mkdir()
         (harness.cwd / ".columbina" / "permissions.yml").write_text(

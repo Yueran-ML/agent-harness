@@ -86,6 +86,14 @@ class WorkflowArgs(BaseModel):
     )
     _prepared: _Prepared | None = PrivateAttr(default=None)
 
+    def frozen(self) -> _Prepared | None:
+        """Return what the preparation of this call froze, if anything."""
+        return self._prepared
+
+    def freeze(self, prepared: _Prepared | None) -> None:
+        """Keep what the preparation of this call froze, or forget it."""
+        self._prepared = prepared
+
 
 @dataclass(frozen=True, slots=True)
 class _Prepared:
@@ -256,7 +264,7 @@ class WorkflowTool:
 
     async def prepare_target(self, args: WorkflowArgs, run: ToolRun) -> str:
         """Read only: freeze everything a later approval authorizes on this call's arguments."""
-        args._prepared = None
+        args.freeze(None)
         parent = self._parent(run)
         _rules(args)
         permissions = self._ctx.get(PERMISSIONS)
@@ -336,17 +344,19 @@ class WorkflowTool:
             for key in ("script", "script_path", "name", "edits", "args")
         )
         target = self._preview(parent, script, source, value, previous, changed)
-        args._prepared = _Prepared(
-            run.session,
-            run.call_id,
-            run.cwd,
-            args.model_dump_json(),
-            script,
-            source,
-            frozen_args,
-            previous,
-            changed,
-            target,
+        args.freeze(
+            _Prepared(
+                run.session,
+                run.call_id,
+                run.cwd,
+                args.model_dump_json(),
+                script,
+                source,
+                frozen_args,
+                previous,
+                changed,
+                target,
+            )
         )
         return target
 
@@ -367,7 +377,7 @@ class WorkflowTool:
         caps, task_caps = ceilings(config, task, previous)
         spending = self._ctx.get(SPENDING)
         named_models = tuple(dict.fromkeys((parent.spec.model.model, *script.models)))
-        unpriced = [
+        unpriced: list[JsonValue] = [
             model
             for model in named_models
             if spending is None or spending.prices.of(parent.spec.model.provider, model) is None
@@ -379,7 +389,7 @@ class WorkflowTool:
             "script": script.source,
             "args": args,
             "phases": [asdict(phase) for phase in script.meta.phases],
-            "models": list(script.models),
+            "models": [*script.models],
             "default_model": parent.spec.model.model,
             "services": [parent.spec.model.provider, *config.allowed_services],
             "unpriced": unpriced,
@@ -396,8 +406,8 @@ class WorkflowTool:
             "kept_worktrees": config.kept_worktrees,
             "min_free_bytes": config.min_free_bytes,
             "copied_bytes": config.copied_bytes,
-            "task_caps": task_caps,
-            "chain_caps": caps,
+            "task_caps": dict[str, JsonValue](task_caps),
+            "chain_caps": dict[str, JsonValue](caps),
             "fallback_tokens": config.fallback_tokens
             if previous is None
             else min(config.fallback_tokens, previous.fallback_tokens),
@@ -422,7 +432,7 @@ class WorkflowTool:
 
     @staticmethod
     def _prepared(args: WorkflowArgs, run: ToolRun) -> _Prepared:
-        value = args._prepared
+        value = args.frozen()
         if (
             value is None
             or value.session is not run.session
@@ -510,7 +520,7 @@ class WorkflowTool:
         except EditsInvalid as error:
             raise ToolFailure(str(error), code="WORKFLOW_EDITS") from None
         finally:
-            args._prepared = None
+            args.freeze(None)
         warning = _args_warning(value)
         if self._workflows.config.background:
             answer = (

@@ -464,7 +464,11 @@ async def toured(
     agent = await harness.agents.resume(ctx, workflow_spec, "tour")
     await ctx.plugin(columbina.prices)
     run_id = "wr-20261010T000000-5eed5eed"
-    monkeypatch.setattr(columbina.workflows.service, "new_run_id", lambda now: run_id)
+
+    def fixed_id(now_ms: int) -> str:
+        return run_id
+
+    monkeypatch.setattr(columbina.workflows.service, "new_run_id", fixed_id)
     timed = SimpleNamespace(time_ns=lambda: clock.now * 1_000_000, monotonic=time.monotonic)
     monkeypatch.setattr(columbina.workflows.service, "time", timed)
     home = harness.cwd.parent / "runs"

@@ -6,7 +6,7 @@ import io
 import json
 import subprocess
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -312,7 +312,7 @@ class Workshop:
 
 
 @contextlib.asynccontextmanager
-async def composed(harness: Harness, **rules: tuple[str, ...]) -> AsyncIterator[Workshop]:
+async def composed(harness: Harness, **rules: tuple[str, ...]) -> AsyncGenerator[Workshop]:
     """Load what the workflows need, and the workflows with the config of ``headless.yml``.
 
     The runs are kept in the working directory, where the rules let a saved script be read.

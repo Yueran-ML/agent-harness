@@ -18,13 +18,21 @@ with ``session/request_permission``, and only an option that allows is a yes.
 
 The prompt may carry text, links to resources and resources whose text is embedded. Pictures
 and sound are not taken, and the editor is told so at the beginning.
+
+Where the workflows are loaded, each session is held by this frontend, so that its agent may
+run workflows. The editor is asked before a run begins, as for any call that needs a yes; the
+agents of the run ask nobody. The call that started a run waits for it, and at most every three
+seconds the editor is told on that call how many of its agents are done. A cancel stops the turn,
+and with it the run. A run that ended while nobody held the conversation may open a turn of its
+own to tell of it, and a prompt is answered with how its own turn ended.
 """
 
 import asyncio
 import json
 import logging
 import sys
-from collections.abc import AsyncIterator, Awaitable, Callable
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -63,12 +71,17 @@ from columbina.session import (
     SESSION_EVENT,
     TURN,
     Committed,
+    EventData,
     SessionError,
+    SessionEvent,
     ToolCallEvent,
     ToolResultEvent,
     TurnEndEvent,
+    UserMessageEvent,
 )
 from columbina.tools import TOOLS
+from columbina.workflows.events import WORKFLOW_UPDATE, RunUpdate
+from columbina.workflows.service import WORKFLOWS
 
 __all__ = [
     "PROTOCOL",
@@ -115,6 +128,12 @@ _TITLE_CHARACTERS = 80
 
 _LAST_WORK_SECONDS = 1.0
 """How long the prompts are given to be answered when the editor has left."""
+
+_PROGRESS_SECONDS = 3.0
+"""How long a run waits after the editor was told how it is getting on before it is told again."""
+
+_NOTICE = "workflow"
+"""The source of what a workflow tells the conversation that it belongs to."""
 
 _NO_TERMINAL = (
     "columbina: acp talks over its standard input and output, and this process has none: {}"
@@ -230,6 +249,30 @@ def title_of(tool: str, arguments: str) -> str:
     return f"{tool}: {line}"
 
 
+def _now() -> float:
+    """Return the time by which the progress of runs is spaced out, in seconds."""
+    return time.monotonic()
+
+
+def _prompt_end(events: Iterable[SessionEvent[EventData]]) -> TurnEndEvent | None:
+    """Return how the turn that a prompt opened ended, if one did.
+
+    A turn that a notice of a run opens is not the prompt's: a turn that holds no notice, or
+    that holds what the editor gave, is. The last such turn counts.
+    """
+    ended: TurnEndEvent | None = None
+    sources: set[str] = set()
+    for event in events:
+        data = event.data
+        if isinstance(data, UserMessageEvent):
+            sources.add(data.source)
+        elif isinstance(data, TurnEndEvent):
+            if "user" in sources or _NOTICE not in sources:
+                ended = data
+            sources = set()
+    return ended
+
+
 def stop_of(ended: TurnEndEvent | None) -> str:
     """Say why a turn stopped, as the protocol says it.
 
@@ -257,6 +300,9 @@ class Server:
         self._working: set[asyncio.Future[None]] = set()
         self._questions: dict[Id, asyncio.Future[Response]] = {}
         self._asked = 0
+        self._told: dict[str, float] = {}
+        # Runs are told of at the root, outside the scope of any agent.
+        ctx.on(WORKFLOW_UPDATE, self._progress)
         self._methods: dict[str, tuple[type[_Params], Callable[[Any, Id], Awaitable[str]]]] = {
             "initialize": (_Initialize, self._initialize),
             "session/new": (_New, self._new),
@@ -410,6 +456,11 @@ class Server:
             raise RpcError(INTERNAL_ERROR, f"The session cannot be begun: {error}.") from None
         self._held[agent.id] = held = _Held(agent)
         self._listen(held)
+        workflows = self._ctx.get(WORKFLOWS)
+        if workflows is not None:
+            # Only a conversation that a frontend holds may run workflows, and the notices
+            # that runs owe it are given to it from now on.
+            workflows.adopted(agent)
         return text({"sessionId": agent.id})
 
     async def _prompt(self, params: _Prompt, id: Id) -> str:
@@ -436,12 +487,7 @@ class Server:
             await agent.when_idle()
         except Exception as error:
             raise RpcError(INTERNAL_ERROR, f"The agent has stopped: {error}.") from None
-        ended = [
-            event.data
-            for event in agent.session.events[began:]
-            if isinstance(event.data, TurnEndEvent)
-        ]
-        return stop_of(next(reversed(ended), None))
+        return stop_of(_prompt_end(agent.session.events[began:]))
 
     # What happens in a session
 
@@ -519,6 +565,32 @@ class Server:
                     "content": [{"type": "content", "content": {"type": "text", "text": output}}],
                 },
             )
+
+    def _progress(self, update: RunUpdate) -> None:
+        """Tell the editor how a run is getting on, on the call that waits for it."""
+        summary = update.summary
+        held = self._held.get(summary.session_id)
+        if held is None or summary.call_id is None or summary.call_id not in held.calls:
+            return
+        now = _now()
+        last = self._told.get(summary.run_id)
+        if last is not None and now - last < _PROGRESS_SECONDS:
+            return
+        self._told[summary.run_id] = now
+        counts = summary.counts
+        said = (
+            f"{summary.name}: {counts.done} of {summary.agents} agents done, "
+            f"{counts.running} running"
+        )
+        self._update(
+            held.agent,
+            {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": summary.call_id,
+                "status": "in_progress",
+                "content": [{"type": "content", "content": {"type": "text", "text": said}}],
+            },
+        )
 
     # Questions
 

@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -16,7 +17,7 @@ import columbina.apps.acp
 import columbina.fs
 import columbina.permissions
 import columbina.sandbox
-from columbina.agent import STREAM, Agent, StreamFrame
+from columbina.agent import PRE_STEP, STREAM, Agent, Reject, StepDecision, StepInfo, StreamFrame
 from columbina.approval import APPROVAL, ApprovalRequest, Outcome
 from columbina.apps import FRONTEND
 from columbina.apps.acp import said_in, stop_of, title_of
@@ -24,16 +25,28 @@ from columbina.apps.launcher import main
 from columbina.apps.serve import wire as wire_module
 from columbina.apps.serve.rpc import INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, RpcError
 from columbina.apps.serve.wire import WIRE
-from columbina.llm import LlmFailure, TextBlock, TextDelta
+from columbina.kernel import Next
+from columbina.llm import LlmFailure, TextBlock, TextDelta, Usage
 from columbina.llm.adapters.scripted import Call, Reply
 from columbina.permissions import PERMISSIONS
 from columbina.session import SESSION_EVENT, Committed, TurnEndEvent
 from columbina.tools import Tool, ToolRun
+from columbina.workflows.config import Config as WorkflowsConfig
+from columbina.workflows.events import WORKFLOW_EVENTS, WORKFLOW_UPDATE, RunUpdate
+from columbina.workflows.mode import Mode
+from columbina.workflows.records import RunRecord, RunStore
+from columbina.workflows.service import WORKFLOWS, Workflows
+from columbina.workflows.tool import WorkflowTool
+from columbina.workflows.views import BudgetView, Counts, FallbackView, RunSummary
 from support.launch import profile
 from support.loop import MODEL, Harness
 from support.wires import Far
+from workflows.test_service import Runner
 
 LOGGER = "columbina.apps.acp"
+
+# Guessed bounds, never run yet: a guard against a test that hangs, not a limit of the product.
+GUARD_SECONDS = 10
 
 
 class Looked(BaseModel):
@@ -695,3 +708,276 @@ def test_the_program_for_an_editor_needs_a_wire(
 
     assert main(["acp", "--cwd", str(work)]) == 2
     assert "'columbina acp' talks over its standard input and output" in capsys.readouterr().err
+
+
+# Workflows
+
+
+@dataclass
+class Workshop:
+    """The workflows as ``acp.yml`` loads them, composed here with that config by hand."""
+
+    service: Workflows
+    store: RunStore
+    runner: Runner
+
+    async def records(self, cwd: Path) -> list[RunRecord]:
+        """Return the records of the runs of a working directory, the newest first."""
+        listed = await self.service.listed(cwd, superseded=True)
+        return [self.store.read(self.store.files(cwd, one.run_id)) for one in listed]
+
+
+@contextlib.asynccontextmanager
+async def composed(harness: Harness) -> AsyncIterator[Workshop]:
+    """Load what the workflows need, and the workflows with the config of ``acp.yml``."""
+    for plugin in (columbina.fs, columbina.sandbox, columbina.approval, columbina.permissions):
+        await harness.ctx.plugin(plugin)
+    harness.sessions.declare(harness.ctx, *WORKFLOW_EVENTS)
+    home = harness.cwd / "runs"
+    config = WorkflowsConfig(home=home, background=False, approvals="never")
+    store = RunStore(home)
+    runner = Runner()
+    service = Workflows(
+        harness.ctx,
+        config,
+        agents=harness.agents,
+        sessions=harness.sessions,
+        runner=runner,
+        mode=Mode(harness.ctx, guideline=config.guideline),
+        store=store,
+    )
+    harness.ctx.provide(WORKFLOWS, service)
+    tool = WorkflowTool(harness.ctx, service, harness.agents, store)
+    harness.tools.add(harness.ctx, tool.tool)
+    harness.ctx.use(PERMISSIONS).consents.add(harness.ctx, "workflows", tool.consent)
+    try:
+        yield Workshop(service, store, runner)
+    finally:
+        await service.close()
+
+
+META = 'META = {"name": "check", "description": "Check the work in parts."}\n'
+
+
+def started(body: str) -> Call:
+    """Return the call of the tool that runs a workflow with this body."""
+    return Call(name="workflow", arguments={"script": META + body}, call_id="w1")
+
+
+def prompted(editor: Editor, session: str) -> int:
+    return editor.far.ask(
+        "session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": "Check."}]}
+    )
+
+
+async def question_of(editor: Editor) -> dict[str, Any]:
+    """Wait for the one question that the editor is asked, and return it."""
+    await editor.far.until(lambda: editor.far.asked() != [])
+    (asked,) = editor.far.asked()
+    return asked
+
+
+def answered(editor: Editor, asked: dict[str, Any], option: str) -> None:
+    editor.far.reply(asked["id"], {"outcome": {"outcome": "selected", "optionId": option}})
+
+
+def in_progress(editor: Editor) -> list[tuple[str, str]]:
+    return [
+        (update["toolCallId"], update["content"][0]["content"]["text"])
+        for update in editor.updates("tool_call_update")
+        if update["status"] == "in_progress"
+    ]
+
+
+async def test_the_editor_is_asked_before_a_workflow_begins_and_a_yes_runs_it_on_its_call(
+    harness: Harness,
+) -> None:
+    async with composed(harness) as shop, editing(harness) as editor:
+        harness.model.add(Reply(calls=(started("return 'checked'"),)), Reply(text="Done."))
+        session = await editor.session()
+        asked = prompted(editor, session)
+
+        question = await question_of(editor)
+
+        assert question["method"] == "session/request_permission"
+        call = question["params"]["toolCall"]
+        assert call["toolCallId"] == "w1"
+        assert call["title"].startswith("workflow: Start a workflow.")
+        assert await shop.records(harness.cwd) == []
+        answered(editor, question, "allow")
+        answer = await editor.far.answer(asked)
+        assert answer["result"] == {"stopReason": "end_turn"}
+        (record,) = await shop.records(harness.cwd)
+        assert record.status == "completed"
+        assert (record.delivery, record.approvals) == ("foreground", "never")
+        (done,) = [
+            update
+            for update in editor.updates("tool_call_update")
+            if update["status"] == "completed"
+        ]
+        assert done["toolCallId"] == "w1"
+        assert '"result":"checked"' in done["content"][0]["content"]["text"]
+
+
+async def test_a_no_from_the_editor_begins_no_workflow(harness: Harness) -> None:
+    async with composed(harness) as shop, editing(harness) as editor:
+        harness.model.add(Reply(calls=(started("return 1"),)), Reply(text="Not run."))
+        session = await editor.session()
+        asked = prompted(editor, session)
+
+        answered(editor, await question_of(editor), "reject")
+
+        answer = await editor.far.answer(asked)
+        assert answer["result"] == {"stopReason": "end_turn"}
+        assert await shop.records(harness.cwd) == []
+        (refused,) = editor.updates("tool_call_update")
+        assert (refused["toolCallId"], refused["status"]) == ("w1", "failed")
+
+
+async def test_the_editor_is_told_on_its_call_how_a_workflow_is_getting_on(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The clock stands still: the editor is told once and no more.
+    monkeypatch.setattr(columbina.apps.acp, "_now", lambda: 100.0)
+    async with composed(harness) as shop, editing(harness) as editor:
+        harness.model.add(Reply(calls=(started("return await agent('look')"),)), Reply(text="Ok."))
+        session = await editor.session()
+        asked = prompted(editor, session)
+        answered(editor, await question_of(editor), "allow")
+        order = await asyncio.wait_for(shop.runner.delegate.entered.get(), GUARD_SECONDS)
+
+        told = in_progress(editor)
+        shop.runner.delegate.release(order.key)
+
+        assert (await editor.far.answer(asked))["result"] == {"stopReason": "end_turn"}
+        assert told == [("w1", "check: 0 of 0 agents done, 0 running")]
+        assert in_progress(editor) == told
+        statuses = [update["status"] for update in editor.updates("tool_call_update")]
+        assert statuses == ["in_progress", "completed"]
+
+
+def summary(run_id: str, session_id: str, call_id: str | None, *, done: int = 0) -> RunSummary:
+    """Return the snapshot of a run, as the workflows tell of one."""
+    return RunSummary(
+        run_id=run_id,
+        session_id=session_id,
+        call_id=call_id,
+        name="check",
+        description="Check the work in parts.",
+        status="running",
+        held=None,
+        detail=None,
+        started_at=0,
+        ended_at=None,
+        phases=(),
+        counts=Counts(done=done, running=2),
+        agents=5,
+        usage=Usage(),
+        spent=(),
+        unpriced=(),
+        caps=(),
+        chain_spent=(),
+        task_spent=(),
+        task_caps=(),
+        fallback=FallbackView(limit=1_000_000, chain_used=0, task_used=0, unknown=False),
+        budget=BudgetView(total=None, spent=0),
+        log=(),
+        here=True,
+        resumed_from=None,
+        resumed_by=None,
+        script="script.py",
+    )
+
+
+class Nothing(BaseModel):
+    pass
+
+
+async def test_progress_is_told_on_an_open_call_at_most_every_three_seconds_for_each_run(
+    editor: Editor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [100.0]
+    monkeypatch.setattr(columbina.apps.acp, "_now", lambda: clock[0])
+    over = asyncio.Event()
+
+    async def waits(args: Nothing, run: ToolRun) -> str:
+        await over.wait()
+        return "over"
+
+    harness = editor.harness
+    harness.tools.add(
+        harness.ctx, Tool(name="wait", description="Wait.", parameters=Nothing, execute=waits)
+    )
+    harness.model.add(Reply(calls=(Call(name="wait", call_id="c1"),)), Reply(text="Done."))
+    session = await editor.session()
+    asked = prompted(editor, session)
+    await editor.far.until(lambda: editor.updates("tool_call") != [])
+
+    def tell(
+        run_id: str, at: float, *, held: str = session, call: str | None = "c1", done: int = 0
+    ) -> None:
+        clock[0] = at
+        harness.ctx.emit(WORKFLOW_UPDATE, RunUpdate(summary(run_id, held, call, done=done), ()))
+
+    tell("wr-1", 100.0, done=1)
+    tell("wr-1", 102.9, done=2)
+    tell("wr-2", 102.9)
+    tell("wr-1", 103.0, done=3)
+    # Nothing is told on a call that is not open, of a run with no call, or elsewhere.
+    tell("wr-3", 200.0, call="c9")
+    tell("wr-4", 200.0, call=None)
+    tell("wr-5", 200.0, held="elsewhere")
+    over.set()
+    assert (await editor.far.answer(asked))["result"] == {"stopReason": "end_turn"}
+    tell("wr-6", 300.0)
+
+    assert in_progress(editor) == [
+        ("c1", "check: 1 of 5 agents done, 2 running"),
+        ("c1", "check: 0 of 5 agents done, 2 running"),
+        ("c1", "check: 3 of 5 agents done, 2 running"),
+    ]
+
+
+async def test_a_cancel_stops_the_turn_and_with_it_the_workflow(harness: Harness) -> None:
+    async with composed(harness) as shop, editing(harness) as editor:
+        harness.model.add(Reply(calls=(started("return await agent('look')"),)))
+        session = await editor.session()
+        asked = prompted(editor, session)
+        answered(editor, await question_of(editor), "allow")
+        await asyncio.wait_for(shop.runner.delegate.entered.get(), GUARD_SECONDS)
+        (live,) = shop.service.live()
+
+        editor.far.say(
+            {"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session}}
+        )
+
+        answer = await editor.far.answer(asked)
+        assert answer["result"] == {"stopReason": "cancelled"}
+        # The prompt is answered once the run has stopped and let go.
+        assert shop.service.live() == ()
+        record = shop.store.read(shop.store.files(harness.cwd, live.id))
+        assert (record.status, record.stop_cause) == ("stopped", "user")
+
+
+async def test_a_prompt_is_answered_with_how_its_own_turn_ended(editor: Editor) -> None:
+    async def notice(info: StepInfo, proceed: Next[StepInfo, StepDecision]) -> StepDecision:
+        if info.turn == 2:
+            return Reject(reason="the notice is not taken up")
+        if info.step == 1:
+            # A run that ended while nobody held the conversation tells of it now.
+            info.agent.followup("A workflow has ended.", source="workflow")
+        return await proceed(info)
+
+    editor.harness.ctx.on(PRE_STEP, notice)
+    editor.harness.model.add(Reply(text="Done."))
+    session = await editor.session()
+
+    answer = await editor.far.answer(prompted(editor, session))
+
+    assert answer["result"] == {"stopReason": "end_turn"}
+    ended = [
+        event.data
+        for event in editor.agent().session.events
+        if isinstance(event.data, TurnEndEvent)
+    ]
+    assert [end.reason for end in ended] == ["completed", "blocked"]

@@ -35,8 +35,11 @@
 //!   that is silent is left as it is.
 //!
 //! Before measuring, the assistant makes every envelope and stem needed by the proposed mix,
-//! against that same snapshot. It runs these dependencies inline: waiting on another processor
-//! job while holding the processor lane would deadlock. Failure leaves the project unchanged.
+//! against that same snapshot. It runs these dependencies inline: waiting on another job while
+//! holding its own lane would deadlock. So that a model of stems that runs on the card never
+//! runs beside a job of the card's lane, the assistant takes the card's lane wherever one does
+//! (`mixing::lane`), and what the dependencies tell of their progress is its own. Failure leaves
+//! the project unchanged.
 
 #![allow(
     clippy::cast_precision_loss,

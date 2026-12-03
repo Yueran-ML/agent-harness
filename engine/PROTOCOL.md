@@ -11670,7 +11670,11 @@ itself, then put in its place) each time a job is added, changed, moved, taken a
 ends; a change that cannot be written is refused with `-32002` and `{"reason":"renders","path"}`.
 The table survives the engine: a job that the file says was rendering when the engine starts is
 `interrupted`, never `rendering`, and so is the job that renders when the engine is asked to end.
-A file that is no table of this format is set aside as `renders.json.unreadable`, not written
+The `output` and `files` that the file says of each job that waits are not taken as they are: as
+the engine starts, they are made again of the job's settings, as `render.queue.change` makes
+them (none where the settings make nothing), the file is written with them, and
+`render.queue.changed` tells it; what another program wrote there is never shown as a target. A
+file that is no table of this format is set aside as `renders.json.unreadable`, not written
 over, and the queue starts empty; `set_aside` names it until the engine ends.
 
 **The name of the file.** The name of the file of a job of a timeline (not its folder, nor its

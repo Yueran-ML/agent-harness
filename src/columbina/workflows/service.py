@@ -6,7 +6,6 @@ import asyncio
 import json
 import logging
 import os
-import shutil
 import time
 import weakref
 from collections.abc import Callable, Mapping, Sequence
@@ -16,7 +15,7 @@ from typing import TYPE_CHECKING, cast
 
 from pydantic import JsonValue
 
-from columbina import worktrees
+from columbina import programs, worktrees
 from columbina.agent import Agent, Agents
 from columbina.agent.inbox import InboxSplicedEvent
 from columbina.apps.effort import style_of
@@ -157,11 +156,16 @@ def _rows(record: RunRecord) -> tuple[AgentRow, ...]:
     )
 
 
+def git_program(cwd: Path) -> str | None:
+    """Return the git that workflows run: from the search path, never from the project."""
+    return programs.found("git", os.environ.get("PATH", ""), outside=[cwd, root_of(cwd)])
+
+
 def _checkout(cwd: Path) -> tuple[Path | None, Path | None, str | None]:
     top = root_of(cwd)
     if not (top / ".git").exists():
         return None, None, None
-    git = shutil.which("git")
+    git = git_program(cwd)
     try:
         common = worktrees.common_top(cwd)
         base = None if git is None else worktrees.head(git, top)

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import sys
 from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -16,6 +18,7 @@ import columbina.approval
 import columbina.fs
 import columbina.permissions
 import columbina.sandbox
+from columbina import worktrees
 from columbina.agent import Agent
 from columbina.agent.inbox import INBOX, InboxSplicedEvent
 from columbina.kernel import Context
@@ -710,3 +713,37 @@ async def test_owned_artifact_location_does_not_bypass_explicit_read_rules(
     await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
     with pytest.raises(OSError, match="prevents this unnamed read"):
         await run.resolve(None, str(desk.files(first).script))
+
+
+def planted_git(directory: Path) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    program = directory / ("git.exe" if sys.platform == "win32" else "git")
+    program.write_bytes(b"")
+    program.chmod(0o755)
+    return program
+
+
+@pytest.mark.parametrize("elsewhere", [False, True])
+async def test_the_recorded_base_never_comes_from_a_git_planted_in_the_project(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch, elsewhere: bool
+) -> None:
+    project = desk.harness.cwd
+    (project / ".git").mkdir()
+    planted_git(project)
+    planted_git(project / "bin")
+    tools = planted_git(project.parent / "tools")
+    search = [str(project / "bin"), *([str(tools.parent)] if elsewhere else [])]
+    monkeypatch.setenv("PATH", os.pathsep.join(search))
+    # Windows looks for a program in the current directory before the search path.
+    monkeypatch.chdir(project)
+    used: list[str] = []
+
+    def head(git: str, path: Path) -> str:
+        used.append(git)
+        return "c0ffee"
+
+    monkeypatch.setattr(worktrees, "head", head)
+    record = await desk.done(await desk.start())
+    assert record.status == "completed"
+    assert used == ([str(tools)] if elsewhere else [])
+    assert record.base == ("c0ffee" if elsewhere else None)

@@ -959,14 +959,20 @@ class Workflows:
                 if record.id in self._live:
                     kept.append((files, self._live[record.id].record))
                     continue
-                if self._prepared(record):
-                    recovered = await self._prepared_again(files, record)
-                    if recovered is not None:
-                        kept.append((files, recovered))
-                else:
-                    kept.append(
-                        (files, await asyncio.to_thread(self._store.interrupted, files, record))
-                    )
+                try:
+                    if self._prepared(record):
+                        recovered = await self._prepared_again(files, record)
+                        if recovered is None:
+                            continue
+                    else:
+                        recovered = await asyncio.to_thread(self._store.interrupted, files, record)
+                except Exception:
+                    # One record that cannot be recovered is listed as it stands on disk,
+                    # and never keeps the others from being listed or adopted.
+                    logger.exception("Could not recover workflow %s", record.id)
+                    run = self._live.get(record.id)
+                    recovered = record if run is None else run.record
+                kept.append((files, recovered))
             return kept
 
     async def _prepared_again(self, files: RunFiles, record: RunRecord) -> RunRecord | None:
@@ -1076,10 +1082,14 @@ class Workflows:
         self._adopted[agent.id] = agent
         self._prepared_ready.discard(agent.id)
         self.bind_optional()
+        self._adopting(agent)
+
+    def _adopting(self, agent: Agent) -> asyncio.Task[None]:
         task = asyncio.create_task(self._adopt(agent))
         self._ready[agent] = task
         self._adoptions.add(task)
         task.add_done_callback(self._adoption_finished)
+        return task
 
     def _adoption_finished(self, task: asyncio.Task[None]) -> None:
         self._adoptions.discard(task)
@@ -1092,10 +1102,19 @@ class Workflows:
         if task is not None:
             try:
                 await asyncio.shield(task)
-            except Exception as error:
-                raise RunError(
-                    "RUN_STATE", f"Workflow recovery has not completed: {error}"
-                ) from error
+            except Exception:
+                # A failed recovery is not remembered: it is tried again now, and
+                # again at the next start if it fails once more.
+                self._eligible(parent)
+                again = self._ready.get(parent)
+                if again is None or again is task:
+                    again = self._adopting(parent)
+                try:
+                    await asyncio.shield(again)
+                except Exception as error:
+                    raise RunError(
+                        "RUN_STATE", f"Workflow recovery has not completed: {error}"
+                    ) from error
         self._eligible(parent)
 
     async def _adopt(self, agent: Agent) -> None:

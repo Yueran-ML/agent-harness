@@ -6,7 +6,7 @@ import asyncio
 import json
 import os
 import sys
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypeVar
@@ -44,6 +44,7 @@ from columbina.workflows.mode import Mode
 from columbina.workflows.records import RunFiles, RunRecord, RunStore, UsageRecord
 from columbina.workflows.run import Run
 from columbina.workflows.service import StartRequest, Workflows
+from columbina.workflows.spending import SpendScope, TaskSpendStore
 from columbina.workflows.types import (
     AgentOrder,
     AgentRef,
@@ -747,3 +748,43 @@ async def test_the_recorded_base_never_comes_from_a_git_planted_in_the_project(
     assert record.status == "completed"
     assert used == ([str(tools)] if elsewhere else [])
     assert record.base == ("c0ffee" if elsewhere else None)
+
+
+async def test_one_record_that_cannot_be_recovered_is_listed_as_it_stands(desk: Desk) -> None:
+    done = await desk.start("return 1")
+    await desk.done(done)
+    broken = await desk.start("return 2")
+    files = desk.files(broken)
+    desk.store.write(files, (await desk.done(broken)).model_copy(update={"status": "running"}))
+    # Its lock cannot be taken, so the crash cannot be marked on it.
+    files.lock.unlink()
+    files.lock.mkdir()
+    listed = await desk.service.listed(desk.harness.cwd)
+    assert {(one.run_id, one.status) for one in listed} == {
+        (done.id, "completed"),
+        (broken.id, "running"),
+    }
+    summary, _, _, _, _ = await desk.service.detail(desk.harness.cwd, done.id)
+    assert summary.status == "completed"
+    desk.service.adopted(desk.parent)
+    later = await desk.start("return 3")
+    assert (await desk.done(later)).status == "completed"
+
+
+async def test_a_failed_recovery_is_tried_again_rather_than_remembered(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await desk.done(await desk.start("return 1"))
+    original = TaskSpendStore.reconcile
+    failures = [OSError("the spending store could not be read")]
+
+    async def flaky(store: TaskSpendStore, scope: SpendScope, sessions: Sequence[str]) -> None:
+        if failures:
+            raise failures.pop()
+        await original(store, scope, sessions)
+
+    monkeypatch.setattr(TaskSpendStore, "reconcile", flaky)
+    desk.service.adopted(desk.parent)
+    runs = await asyncio.gather(desk.start("return 2"), desk.start("return 3"))
+    assert failures == []
+    assert [(await desk.done(run)).status for run in runs] == ["completed", "completed"]

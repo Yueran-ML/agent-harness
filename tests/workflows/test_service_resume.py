@@ -429,13 +429,18 @@ async def test_started_crash_successor_is_interrupted_without_automatic_fork(des
 
 async def test_unlinked_preparation_with_unknown_files_is_retained(desk: Desk) -> None:
     old = await failed(desk)
-    files, _ = prepared(desk, old, linked=False)
+    files, successor = prepared(desk, old, linked=False)
     extra = files.directory / "keep-this.txt"
     extra.write_text("work that must survive", encoding="utf-8")
-    with pytest.raises(RunError, match="contains other files"):
-        await desk.service.listed(desk.harness.cwd)
+    # The retained preparation is listed as it stands, beside the run it came from.
+    listed = await desk.service.listed(desk.harness.cwd, superseded=True)
+    assert {(item.run_id, item.status) for item in listed} == {
+        (old.id, "failed"),
+        (successor.id, "starting"),
+    }
     assert extra.read_text() == "work that must survive"
     assert files.record.exists()
+    assert not any(id == successor.id for id, _, _ in desk.runner.bindings)
 
 
 async def test_resume_at_a_different_workspace_never_searches_for_the_record(

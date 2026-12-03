@@ -5,6 +5,7 @@ use std::io::Cursor;
 
 use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Limits};
 
+use super::exif_bound::bounded;
 use super::{Channels, Format, Orientation, Pixels, Samples, Still, MOST_BYTES};
 use crate::MediaError;
 
@@ -26,14 +27,17 @@ pub(super) fn decode(bytes: &[u8], format: Format) -> Result<Still, MediaError> 
             ))
         }
     };
-    // Of a TIFF, its first directory and those it points to hold its EXIF.
-    let container = if format == Format::Tiff {
+    // Of a TIFF, its first directory and those it points to hold its EXIF. EXIF that says more
+    // than a photo has is not read at all (`exif_bound`).
+    let read = if format == Format::Tiff {
         exif::Reader::new()
             .read_from_container(&mut Cursor::new(bytes))
             .ok()
     } else {
         None
     };
+    let refused = read.as_ref().is_some_and(|read| !bounded(read));
+    let container = read.filter(|_| !refused);
     if container.as_ref().is_some_and(is_dng) {
         return Err(MediaError::Unsupported(
             "it is camera raw (DNG), which is not read as a still".into(),
@@ -47,6 +51,7 @@ pub(super) fn decode(bytes: &[u8], format: Format) -> Result<Still, MediaError> 
     let icc = decoder.icc_profile().map_err(failed)?;
     let exif = match &container {
         Some(read) => exif_of_tiff(read),
+        None if refused => None,
         None => decoder.exif_metadata().map_err(failed)?.map(without_prefix),
     }
     .filter(|exif| !exif.is_empty());
@@ -90,8 +95,12 @@ const TIFF_TAGS: [u16; 8] = [
 /// The EXIF of a TIFF, written as a structure of TIFF of its own: the tags of its first
 /// directory that are of the photograph ([`TIFF_TAGS`]), and its directories of EXIF, of GPS
 /// and of interoperability, without the tags of its pixels, its ICC profile (which is read
-/// apart) or anything else of the file. None where it has none of them.
+/// apart) or anything else of the file. None where it has none of them, or says more than a
+/// photo has ([`bounded`]).
 fn exif_of_tiff(read: &exif::Exif) -> Option<Vec<u8>> {
+    if !bounded(read) {
+        return None;
+    }
     let kept: Vec<&exif::Field> = read
         .fields()
         .filter(|field| field.ifd_num == exif::In::PRIMARY)
@@ -124,9 +133,9 @@ pub(crate) fn exif_of_raw(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Whether the EXIF of a TIFF says that it is camera raw: DNG, whose first directory may be a
-/// small picture before the raw one.
+/// small picture before the raw one. Only EXIF that is [`bounded`] is looked at whole.
 fn is_dng(read: &exif::Exif) -> bool {
-    read.fields().any(|field| field.tag.number() == 0xc612)
+    bounded(read) && read.fields().any(|field| field.tag.number() == 0xc612)
 }
 
 /// The pixels of a picture that `image` read, at its depth.

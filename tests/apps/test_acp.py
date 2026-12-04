@@ -1132,12 +1132,20 @@ async def a_waiting_call(
 async def test_the_plan_of_a_run_is_told_whole_on_its_call_and_only_when_it_changes(
     editor: Editor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The clock stands still: how the run is getting on is told once, with its first plan.
-    monkeypatch.setattr(columbina.apps.acp, "_now", lambda: 100.0)
+    # The clock stands still while the call is open: how the run is getting on is told once,
+    # with its first plan.
+    clock = [100.0]
+    monkeypatch.setattr(columbina.apps.acp, "_now", lambda: clock[0])
     session, asked, over = await a_waiting_call(editor)
 
-    def tell(*phases: PhaseView, held: str = session, call: str = "c1") -> None:
-        update = RunUpdate(summary("wr-1", held, call, phases=phases), ())
+    def tell(
+        *phases: PhaseView,
+        run: str = "wr-1",
+        held: str = session,
+        call: str = "c1",
+        status: RunStatus = "running",
+    ) -> None:
+        update = RunUpdate(summary(run, held, call, phases=phases, status=status), ())
         editor.harness.ctx.emit(WORKFLOW_UPDATE, update)
 
     finding = phase("Find", total=1, running=1)
@@ -1146,8 +1154,8 @@ async def test_the_plan_of_a_run_is_told_whole_on_its_call_and_only_when_it_chan
     tell(phase("Find", total=1, queued=1), phase("Verify"))
     tell(finding, phase("Verify"))
     # Nothing is told on a call that is not open, or elsewhere.
-    tell(finding, phase("Verify", total=1), call="c9")
-    tell(finding, phase("Verify", total=1), held="elsewhere")
+    tell(finding, phase("Verify", total=1), run="wr-2", call="c9")
+    tell(finding, phase("Verify", total=1), run="wr-3", held="elsewhere")
     tell(
         phase("Find", total=1, done=1),
         phase("Verify", total=1, running=1),
@@ -1155,11 +1163,22 @@ async def test_the_plan_of_a_run_is_told_whole_on_its_call_and_only_when_it_chan
     )
     over.set()
     assert (await editor.far.answer(asked))["result"] == {"stopReason": "end_turn"}
+    # The call may be answered before the run is told to have ended: its plan is still told,
+    # to its end, but how it is getting on is not.
+    clock[0] = 200.0
+    found = phase("Find", total=1, done=1)
+    tell(found, phase("Verify", total=1, done=1), phase("Agents", total=1, running=1))
+    ended = (found, phase("Verify", total=1, done=1), phase("Agents", total=1, done=1))
+    tell(*ended, status="completed")
+    # A run that has ended is forgotten.
+    tell(phase("Find"))
 
     assert [update["entries"] for update in editor.updates("plan")] == [
         [entry("Find", "pending"), entry("Verify", "pending")],
         [entry("Find", "in_progress"), entry("Verify", "pending")],
         [entry("Find", "completed"), entry("Verify", "in_progress"), entry("Agents", "pending")],
+        [entry("Find", "completed"), entry("Verify", "completed"), entry("Agents", "in_progress")],
+        [entry("Find", "completed"), entry("Verify", "completed"), entry("Agents", "completed")],
     ]
     # The plan of an update comes before how the run is getting on.
     assert kinds(editor) == [
@@ -1170,6 +1189,8 @@ async def test_the_plan_of_a_run_is_told_whole_on_its_call_and_only_when_it_chan
         "plan",
         "tool_call_update",
         "agent_message_chunk",
+        "plan",
+        "plan",
     ]
 
 
@@ -1179,6 +1200,12 @@ PHASED = (
 )
 
 _RANK = {"pending": 0, "in_progress": 1, "completed": 2}
+
+
+async def gone(shop: Workshop) -> None:
+    """Wait until the runs of this process have ended and been told to have ended."""
+    for run in shop.service.live():
+        await asyncio.wait_for(shop.service.wait_cleaned(run.id), GUARD_SECONDS)
 
 
 def statuses(editor: Editor) -> list[tuple[str, ...]]:
@@ -1216,6 +1243,7 @@ async def test_the_plan_of_a_workflow_follows_its_phases_until_all_are_completed
         delegate.release(verify.key)
 
         assert (await editor.far.answer(asked))["result"] == {"stopReason": "end_turn"}
+        await gone(shop)
 
     told = statuses(editor)
     assert (told[0], told[-1]) == (("pending", "pending"), ("completed", "completed"))
@@ -1229,9 +1257,6 @@ async def test_the_plan_of_a_workflow_follows_its_phases_until_all_are_completed
     for before, after in itertools.pairwise(told):
         assert before != after
         assert all(_RANK[was] <= _RANK[now] for was, now in zip(before, after, strict=True))
-    # The last plan is told before the call is told completed.
-    tail = [kind for kind in kinds(editor) if kind in {"plan", "tool_call_update"}]
-    assert tail[-2:] == ["plan", "tool_call_update"]
     assert editor.updates("tool_call_update")[-1]["status"] == "completed"
     assert editor.updates("subagent_update") == []
 
@@ -1250,15 +1275,15 @@ async def test_the_agents_of_a_run_are_told_as_sessions_each_time_that_what_is_t
 
     phases = (phase("Find", total=3, queued=1, running=1, done=1),)
 
-    def tell(status: RunStatus, call: str = "c1") -> None:
-        update = RunUpdate(summary("wr-1", session, call, status=status, phases=phases), rows)
+    def tell(status: RunStatus, call: str = "c1", run: str = "wr-1") -> None:
+        update = RunUpdate(summary(run, session, call, status=status, phases=phases), rows)
         editor.harness.ctx.emit(WORKFLOW_UPDATE, update)
 
     tell("running")
     tell("running")
     # A run that stops skips no agent any more.
     tell("stopping")
-    tell("running", "c9")
+    tell("running", "c9", "wr-2")
     over.set()
     assert (await editor.far.answer(asked))["result"] == {"stopReason": "end_turn"}
 
@@ -1335,6 +1360,9 @@ async def test_an_editor_that_takes_subagents_is_told_of_each_agent_and_a_cancel
         delegate.release(orders["two"].key)
 
         assert (await editor.far.answer(asked))["result"] == {"stopReason": "end_turn"}
+        await gone(shop)
+        # The agent keeps the session that the editor was told of, though the fake runner
+        # gives another in its result.
         assert last_told(editor, two) == told_agent(two, "two", "Agents", "idle", False)
         record = shop.store.read(shop.store.files(harness.cwd, live.id))
         assert record.status == "completed"
@@ -1384,10 +1412,10 @@ class Recorded(Far):
 
     def __init__(self) -> None:
         super().__init__()
-        self.lines: list[str] = []
+        self.sent: list[str] = []
 
     def send(self, line: str) -> None:
-        self.lines.append(line)
+        self.sent.append(line)
         super().send(line)
 
 
@@ -1448,4 +1476,4 @@ async def test_a_conversation_that_runs_no_workflow_is_told_byte_for_byte_as_bef
 
         await editor.far.answer(prompted(editor, session))
 
-        assert far.lines == as_always(session, harness.cwd)
+        assert far.sent == as_always(session, harness.cwd)

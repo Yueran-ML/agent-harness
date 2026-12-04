@@ -359,6 +359,8 @@ class Server:
         self._asked = 0
         self._told: dict[str, float] = {}
         self._subagents = False
+        # The runs that were told of on an open call and have not ended.
+        self._shown: set[str] = set()
         self._plans: dict[str, list[dict[str, str]]] = {}
         self._agents_told: dict[tuple[str, str], dict[str, Any]] = {}
         # The session of each agent of a run that the editor was told of: its run and its key.
@@ -647,16 +649,23 @@ class Server:
         """Tell the editor how a run is getting on, on the call that waits for it.
 
         The plan comes first, then each agent whose state changed where the editor takes
-        subagents, then how many agents are done, at most every three seconds.
+        subagents, then how many agents are done, at most every three seconds. The call may be
+        answered before the run is told to have ended: a run that was told of on its call is
+        told of to its end, but how many agents are done only while the call is open.
         """
         summary = update.summary
         held = self._held.get(summary.session_id)
-        if held is not None and summary.call_id is not None and summary.call_id in held.calls:
-            self._plan(held.agent, summary)
-            if self._subagents:
-                for row in update.rows:
-                    self._subagent(held.agent, summary, row)
-            self._getting_on(held.agent, summary)
+        if held is not None and summary.call_id is not None:
+            waiting = summary.call_id in held.calls
+            if waiting:
+                self._shown.add(summary.run_id)
+            if summary.run_id in self._shown:
+                self._plan(held.agent, summary)
+                if self._subagents:
+                    for row in update.rows:
+                        self._subagent(held.agent, summary, row)
+            if waiting:
+                self._getting_on(held.agent, summary)
         if summary.status in ENDED:
             self._forget(summary.run_id)
 
@@ -673,23 +682,27 @@ class Server:
         if row.session_id is None:
             # An agent without a session yet cannot be named to the editor.
             return
+        key = (summary.run_id, row.key)
+        before = self._agents_told.get(key)
+        # An agent keeps the session that the editor was first told of, whatever its result says.
+        session_id: str = row.session_id if before is None else before["sessionId"]
         told: dict[str, Any] = {
             "sessionUpdate": "subagent_update",
-            "sessionId": row.session_id,
+            "sessionId": session_id,
             "title": row.label,
             "description": row.phase or _NO_PHASE,
             "state": "running" if row.state in _ALIVE else "idle",
             "capabilities": {"cancel": row.state in _SKIPPABLE and summary.status in _SKIPPING},
         }
-        key = (summary.run_id, row.key)
-        self._children[row.session_id] = key
-        if self._agents_told.get(key) != told:
+        self._children[session_id] = key
+        if before != told:
             self._agents_told[key] = told
             self._update(agent, told)
 
     def _forget(self, run_id: str) -> None:
         """Forget what the editor was told of a run that has ended."""
         self._told.pop(run_id, None)
+        self._shown.discard(run_id)
         self._plans.pop(run_id, None)
         for key in [key for key in self._agents_told if key[0] == run_id]:
             del self._agents_told[key]

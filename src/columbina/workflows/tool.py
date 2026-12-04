@@ -25,7 +25,7 @@ from columbina.tools import Invocation, Tool, ToolFailure, ToolRun
 
 from .directives import TASK
 from .notices import ASKS_FIRST, SERVICE_DENIED, escaped, notice_of, service_denied
-from .records import RunRecord, RunStore, RunStoreError
+from .records import ConsentedRecord, RunRecord, RunStore, RunStoreError
 from .saved import NotSaved, SavedWorkflow, SavedWorkflowError
 from .script import MAX_SOURCE, Script, ScriptInvalid, parsed
 from .types import LIVE, EditsInvalid, RunError, RunSource
@@ -120,6 +120,7 @@ class _Prepared:
     previous: RunRecord | None
     changed: bool
     target: str
+    consented: tuple[ConsentedRecord, ...]
 
 
 def _rules(args: WorkflowArgs) -> None:
@@ -417,6 +418,11 @@ class WorkflowTool:
         target = self._preview(
             parent, script, source, value, previous, changed, landing, nested, args.reuse_all
         )
+        # What the preview showed of the saved workflows that the script runs by name.
+        consented = tuple(
+            ConsentedRecord.model_validate(one)
+            for one in cast(list[object], nested["nested_saved"])
+        )
         args.freeze(
             _Prepared(
                 run.session,
@@ -429,6 +435,7 @@ class WorkflowTool:
                 previous,
                 changed,
                 target,
+                consented,
             )
         )
         return target
@@ -580,6 +587,8 @@ class WorkflowTool:
         if previous is not None:
             return (
                 not prepared.changed
+                # Saved workflows that lead elsewhere than when the run was agreed to are shown.
+                and previous.consented in (None, prepared.consented)
                 and previous.parent_session == parent.session.id
                 and previous.status not in LIVE
                 and (
@@ -589,6 +598,26 @@ class WorkflowTool:
                 and previous.stop_cause not in {"user", "process", "spend"}
             )
         return not self._workflows.config.consent or self._workflows.mode.on(parent)
+
+    async def _unmoved(self, name: str, prepared: _Prepared, call: ToolRun) -> None:
+        """Refuse a saved workflow whose name leads elsewhere than when it was agreed to.
+
+        The script agreed to is the one that would run, frozen with the call; still, the user
+        agreed to the workflow that the name reached then, at that place and file, and is
+        asked again about what it reaches now.
+        """
+        try:
+            now = (await self._workflows.saved.chosen(call.cwd, name))[0].source()
+            told = f"{now.name} at {now.path}"
+        except NotSaved:
+            now, told = None, "no saved workflow"
+        if now != prepared.source:
+            raise ToolFailure(
+                f"The saved workflow {name!r} was agreed to as {prepared.source.name} at "
+                f"{prepared.source.path}, and the name now leads to {told}. Nothing was run: "
+                "call workflow again, so that the user is asked about what it runs now.",
+                code="WORKFLOW_MOVED",
+            )
 
     async def _cancelled(self, run: Run) -> None:
         try:
@@ -625,6 +654,8 @@ class WorkflowTool:
         # parent checkout too; a run let through unasked merges as its preview says.
         agreed = _agreed(call)
         try:
+            if args.name is not None:
+                await self._unmoved(args.name, prepared, call)
             if prepared.previous is None:
                 run = await self._workflows.start(
                     parent,
@@ -634,6 +665,7 @@ class WorkflowTool:
                         value,
                         call.call_id,
                         ask_merge=agreed,
+                        consented=prepared.consented,
                     ),
                 )
             else:
@@ -648,6 +680,7 @@ class WorkflowTool:
                     call_id=call.call_id,
                     reuse_all=args.reuse_all,
                     ask_merge=agreed,
+                    consented=prepared.consented,
                 )
         except RunError as error:
             raise _run_error(error) from None

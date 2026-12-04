@@ -52,7 +52,13 @@ from columbina.workflows.events import (
 from columbina.workflows.isolation import Isolation, IsolationUsage
 from columbina.workflows.journal import BegunLine, JournalFile, JournalLine, read_journal
 from columbina.workflows.mode import Mode
-from columbina.workflows.records import RunFiles, RunRecord, RunStore, UsageRecord
+from columbina.workflows.records import (
+    ConsentedRecord,
+    RunFiles,
+    RunRecord,
+    RunStore,
+    UsageRecord,
+)
 from columbina.workflows.run import Run
 from columbina.workflows.saved import SaveRefused
 from columbina.workflows.script import MAX_SOURCE
@@ -1659,7 +1665,7 @@ async def test_progress_drops_an_id_whose_run_is_no_longer_here(desk: Desk) -> N
     assert (await desk.done(run)).status == "completed"
 
 
-# A merge into the parent checkout
+# A merge into the parent checkout, and saved workflows that lead elsewhere
 
 
 def checkouts(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1789,3 +1795,81 @@ async def test_a_merge_is_asked_about_only_in_the_runs_own_adopted_conversation(
     assert await merging(cast("RunHandle", elsewhere), "pkg", desk.harness.cwd) is None
     await desk.parent.session.close()
     assert await merging(run, "pkg", desk.harness.cwd) is None
+
+
+async def started_with(desk: Desk, consented: tuple[ConsentedRecord, ...]) -> tuple[Run, str]:
+    """Start a run agreed to with these places, which waits on an agent before its nested call."""
+    body = "await agent('wait')\nawait workflow('judge')\nreturn 'ran'"
+    request = StartRequest(script(body), SOURCE, None, call_id="tool-call", consented=consented)
+    run = await desk.service.start(desk.parent, request)
+    order = await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    return run, order.key
+
+
+async def test_a_nested_name_that_leads_elsewhere_than_when_agreed_to_is_not_run(
+    desk: Desk,
+) -> None:
+    home = desk.harness.cwd.parent / "saved-home"
+    desk.service.saved.home = home
+    project = desk.harness.cwd / ".columbina" / "workflows"
+    # Nothing had the name when the run was agreed to; the user's own file comes after.
+    run, key = await started_with(desk, (ConsentedRecord(name="judge"),))
+    kept_workflow(home, "judge", "return 'the user'")
+    users = (await desk.service.saved.chosen(desk.harness.cwd, "judge"))[0].file
+    desk.runner.delegate.release(key)
+    record = await desk.done(run)
+    assert record.status == "failed"
+    assert (
+        f"workflow('judge') was agreed to as no saved workflow and now leads to the home file "
+        f"{users}: it is not run"
+    ) in (record.detail or "")
+    # Agreed to as the user's file, which is still the one: it runs.
+    agreed = (ConsentedRecord(name="judge", place="home", path=str(users)),)
+    run, key = await started_with(desk, agreed)
+    desk.runner.delegate.release(key)
+    record = await desk.done(run)
+    assert (record.status, record.consented) == ("completed", agreed)
+    assert not any("agreed to" in line for line in run.log_lines())
+    # A project file of the same name comes after the consent, before the nested call.
+    run, key = await started_with(desk, agreed)
+    kept_workflow(project, "judge", "return 'the project'")
+    found = (await desk.service.saved.chosen(desk.harness.cwd, "judge"))[0].file
+    desk.runner.delegate.release(key)
+    record = await desk.done(run)
+    told = (
+        f"workflow('judge') was agreed to as the home file {users} and now leads to the "
+        f"project file {found}: it is not run"
+    )
+    assert record.status == "failed"
+    assert told in (record.detail or "")
+    assert any(told in line for line in run.log_lines())
+    # A resume holds to the same consent, unless it is agreed to anew with the new place.
+    again = await desk.service.resume(desk.harness.cwd, run.id, parent=desk.parent)
+    held = await desk.done(again)
+    assert held.consented == agreed
+    assert told in (held.detail or "")
+    anew = (ConsentedRecord(name="judge", place="project", path=str(found)),)
+    third = await desk.service.resume(
+        desk.harness.cwd, again.id, parent=desk.parent, consented=anew
+    )
+    ran = await desk.done(third)
+    assert (ran.status, ran.consented) == ("completed", anew)
+    # Agreed to as the built-in one, which the project's file now shadows.
+    run, key = await started_with(desk, (ConsentedRecord(name="judge", place="builtin"),))
+    desk.runner.delegate.release(key)
+    record = await desk.done(run)
+    assert (
+        f"workflow('judge') was agreed to as the built-in one and now leads to the project "
+        f"file {found}: it is not run"
+    ) in (record.detail or "")
+
+
+async def test_a_record_without_consented_places_runs_nested_names_as_before(desk: Desk) -> None:
+    # Older records and requests hold no places: the name leads where it leads now.
+    kept_workflow(desk.harness.cwd / ".columbina" / "workflows", "judge", "return 'the project'")
+    run = await desk.start("return await workflow('judge')")
+    record = await desk.done(run)
+    assert record.consented is None
+    assert "consented" not in json.loads(desk.files(run).record.read_text())
+    assert record.status == "completed"
+    assert json.loads(desk.files(run).result.read_text()) == "the project"

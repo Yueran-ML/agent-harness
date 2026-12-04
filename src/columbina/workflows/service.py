@@ -68,6 +68,7 @@ from .journal import JournalFile, Replay, read_journal
 from .mode import Mode
 from .records import (
     CallRecord,
+    ConsentedRecord,
     CountsRecord,
     IsolationRecord,
     LimitsRecord,
@@ -129,6 +130,9 @@ class StartRequest:
     call_id: str | None = None
     ask_merge: bool = False
     """A person said yes to this run, so a merge into the parent checkout asks them too."""
+    consented: tuple[ConsentedRecord, ...] | None = None
+    """Where each saved workflow that the script names as text lay when the run was agreed to;
+    ``None`` checks nothing."""
 
 
 def _source(record: RunRecord) -> RunSource:
@@ -215,6 +219,30 @@ def ceilings(
         for currency, cap in previous.task_caps.items():
             task_caps[currency] = max(cap, task_caps.get(currency, cap))
     return caps, task_caps
+
+
+def _told(place: str | None, path: str | None) -> str:
+    if place is None:
+        return "no saved workflow"
+    return "the built-in one" if path is None else f"the {place} file {path}"
+
+
+def _moved(name: str, workflow: SavedWorkflow, consented: ConsentedRecord | None) -> str | None:
+    """Say how a saved workflow's name leads elsewhere than when its run was agreed to, if so.
+
+    The consent showed each name's place and file (``nested_saved``), not its content, and
+    the place and file are what must hold.
+    """
+    if consented is None:
+        return None
+    path = None if workflow.place == "builtin" else str(workflow.file)
+    if (workflow.place, path) == (consented.place, consented.path):
+        return None
+    return (
+        f"workflow({name!r}) was agreed to as {_told(consented.place, consented.path)} and now "
+        f"leads to {_told(workflow.place, path)}: it is not run. Run the workflow again, "
+        "so that the user is asked about what it runs now"
+    )
 
 
 def unreadable(workflow: SavedWorkflow, policy: PolicyLease, cwd: Path) -> str | None:
@@ -489,6 +517,7 @@ class Workflows:
             plan=info.plan,
             approvals=approvals,
             ask_merge=request.ask_merge and approvals == "ask",
+            consented=request.consented,
             limits=LimitsRecord(
                 concurrent=self.config.concurrent or max(1, min(16, (os.cpu_count() or 1) - 2)),
                 agents=self.config.agents,
@@ -885,20 +914,34 @@ class Workflows:
         """
         shown = frozenset(nested_names(request.script)[0])
         own = from_project(request.source)
+        agreed = {one.name: one for one in request.consented or ()}
 
         async def resolve(
             name: str | None, path: str | None, run: RunHandle
         ) -> tuple[Script, RunSource]:
-            return await self._resolve(name, path, run, project=own or name in shown)
+            consented = None if name is None else agreed.get(name)
+            return await self._resolve(
+                name, path, run, project=own or name in shown, consented=consented
+            )
 
         return resolve
 
     async def _resolve(
-        self, name: str | None, path: str | None, run: RunHandle, *, project: bool
+        self,
+        name: str | None,
+        path: str | None,
+        run: RunHandle,
+        *,
+        project: bool,
+        consented: ConsentedRecord | None = None,
     ) -> tuple[Script, RunSource]:
         if name is not None:
             try:
                 workflow, passed = await self.saved.chosen(run.parent.cwd, name, project=project)
+                moved = _moved(name, workflow, consented)
+                if moved is not None:
+                    run.log(moved)
+                    raise OSError(moved)
                 if passed is not None:
                     run.log(
                         f"workflow({name!r}) runs the {workflow.place} one and not the "
@@ -990,6 +1033,7 @@ class Workflows:
         call_id: str | None = None,
         reuse_all: bool = False,
         ask_merge: bool = False,
+        consented: tuple[ConsentedRecord, ...] | None = None,
     ) -> Run:
         """Claim one ended run and durably link its sole successor before executing it.
 
@@ -998,7 +1042,9 @@ class Workflows:
         (§17.4), except a merge(), which is performed again; the successor's record keeps it,
         so a recovered successor reuses alike. A merge into the parent checkout asks the user
         where a person said yes to this resume (ask_merge), asked for it in a frontend
-        (user_requested), or agreed to the run that it takes up.
+        (user_requested), or agreed to the run that it takes up. consented holds where the
+        saved workflows that the script names lay when the resume was agreed to; without it,
+        the successor holds to the places that its run was agreed to with.
         """
         self.bind_optional()
         if parent is None:
@@ -1064,6 +1110,7 @@ class Workflows:
                     chosen_args,
                     call_id,
                     ask_merge=ask_merge or user_requested or previous.ask_merge,
+                    consented=previous.consented if consented is None else consented,
                 )
                 lease = _narrow(info.policy, previous)
                 visible = info.tools
@@ -1208,7 +1255,13 @@ class Workflows:
             )
             self._store.write(files, record)
             script = parsed(_text(files.script), path=str(files.script))
-            request = StartRequest(script, _source(record), _args(files.args), record.call_id)
+            request = StartRequest(
+                script,
+                _source(record),
+                _args(files.args),
+                record.call_id,
+                consented=record.consented,
+            )
             replay = read_journal(old_files.journal, old.id)
             taken = lock
             lock = None

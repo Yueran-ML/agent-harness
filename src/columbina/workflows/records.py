@@ -125,6 +125,18 @@ class SourceRecord(DiskRecord, frozen=True):
     may_choose_model: bool = False
 
 
+class ConsentedRecord(DiskRecord, frozen=True):
+    """A saved workflow's name as the consent to a run showed it: its place and file then.
+
+    Both are ``None`` where no saved workflow had the name; the file is ``None`` for a built-in
+    one, as the preview tells it (``nested_saved``).
+    """
+
+    name: str
+    place: Literal["project", "home", "builtin"] | None = None
+    path: str | None = None
+
+
 class OriginsRecord(DiskRecord, frozen=True):
     """Absolute policy origins, independent of a live parent session."""
 
@@ -385,6 +397,12 @@ class RunRecord(DiskRecord, frozen=True):
     ask_merge: bool = Field(default=False, exclude_if=lambda value: not value)
     """A person agreed to the run where approvals ask, so a merge() into the parent checkout
     asks them first; written if so. Older records have none and merge without asking."""
+    consented: tuple[ConsentedRecord, ...] | None = Field(
+        default=None, exclude_if=lambda value: not value
+    )
+    """Where each saved workflow that the script names as text lay when the run was agreed to;
+    a nested call of another place is refused. Written if there is any: older records, and
+    runs of scripts that name none, have none and check nothing."""
     created_at: int
     started_at: int | None = None
     ended_at: int | None = None

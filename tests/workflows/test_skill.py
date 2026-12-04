@@ -82,7 +82,7 @@ def test_the_guide_says_where_a_saved_name_leads() -> None:
 
 
 class ExampleHost:
-    """Fake only the wave-two primitive boundary; the real interpreter runs the examples."""
+    """Fake only the primitive boundary, worktree() too; the real interpreter runs the examples."""
 
     def __init__(self, answer: Callable[[str], JsonValue]) -> None:
         self.answer = answer
@@ -90,6 +90,7 @@ class ExampleHost:
         self.options: list[dict[str, object]] = []
         self.logs: list[str] = []
         self.phases: list[str] = []
+        self.trees: list[str] = []
 
     async def tick(self) -> None:
         await asyncio.sleep(0)
@@ -165,6 +166,27 @@ class ExampleHost:
         caller.charge(64, where)
         return Pending("pipeline", begin, where)
 
+    async def worktree(
+        self, caller: Caller, args: tuple[object, ...], kwargs: dict[str, object], where: Where
+    ) -> object:
+        assert not kwargs
+        name = args[0]
+        assert isinstance(name, str)
+
+        async def begin() -> object:
+            self.trees.append(name)
+            made: JsonValue = {
+                "name": name,
+                "path": f"/trees/{name}",
+                "branch": f"columbina/{name}",
+                "base": "base",
+                "head": "base",
+            }
+            return await from_data(caller, made, where)
+
+        caller.charge(64, where)
+        return Pending(f"worktree:{name}", begin, where)
+
     async def phase(
         self, caller: Caller, args: tuple[object, ...], kwargs: dict[str, object], where: Where
     ) -> object:
@@ -189,6 +211,7 @@ class ExampleHost:
             "pipeline": Builtin("pipeline", self.pipeline),
             "phase": Builtin("phase", self.phase),
             "log": Builtin("log", self.log_message),
+            "worktree": Builtin("worktree", self.worktree),
         }
         return await Interpreter(parsed(example(name)), globals, self, limits=Limits()).run()
 
@@ -265,26 +288,37 @@ async def test_whole_migration_keeps_only_changes_and_checks_each_worktree(missi
         if label.startswith("change:"):
             if label == "change:c.py":
                 return None
-            return {"changed": not missing, "summary": "new()", "worktree": "/project/tree"}
+            # An agent that tells a path of its own is not believed: the script made the tree.
+            return {"changed": not missing, "summary": "new()", "worktree": "/elsewhere"}
         return None if label == "check:b.py" else {"ok": True, "why": "checked"}
 
     host = ExampleHost(answer)
     result = await host.run("migrate", {"old": "old", "new": "new"})
-    assert result == (
-        []
-        if missing
-        else [
-            {"file": "a.py", "summary": "new()", "worktree": "/project/tree", "ok": True},
-            {"file": "b.py", "summary": "new()", "worktree": "/project/tree", "ok": False},
-        ]
-    )
-    changes = [
-        options
+
+    def kept(index: int, file: str, ok: bool) -> JsonValue:
+        return {
+            "file": file,
+            "summary": "new()",
+            "worktree": f"/trees/m-{index}",
+            "branch": f"columbina/m-{index}",
+            "ok": ok,
+        }
+
+    assert result == ([] if missing else [kept(1, "a.py", True), kept(2, "b.py", False)])
+    assert sorted(host.trees) == ["m-1", "m-2", "m-3"]
+    # Each change and its check work in the one worktree that the script made for the place.
+    worked = {
+        label: cast(dict[str, JsonValue], options["cwd"])["path"]
         for label, options in zip(host.labels, host.options, strict=True)
-        if label.startswith("change:")
-    ]
-    assert len(changes) == 3
-    assert all(option["isolation"] == "worktree" for option in changes)
+        if label != "find"
+    }
+    files = ["a.py", "b.py", "c.py"]
+    expected = {f"change:{file}": f"/trees/m-{index}" for index, file in enumerate(files, 1)}
+    if not missing:
+        checked = enumerate(files[:2], 1)
+        expected |= {f"check:{file}": f"/trees/m-{index}" for index, file in checked}
+    assert worked == expected
+    assert all("isolation" not in options for options in host.options)
 
 
 async def test_migration_empty_and_explicit_cap() -> None:

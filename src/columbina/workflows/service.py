@@ -206,10 +206,11 @@ def ceilings(
 ) -> tuple[dict[str, float], dict[str, float]]:
     """Return the chain and task spending ceilings that a start, or a resume of previous, applies.
 
-    A resume keeps its chain's recorded ceilings; the task's directives set the task's. A
-    resume within the same task keeps each task ceiling that its run recorded higher, as a
-    person raises it by continuing the run with a higher cap: the resumed run does not stop
-    again at once at the ceiling that it was continued past. Another task starts afresh.
+    A resume keeps its chain's recorded ceilings; the configuration and the task's directives
+    set the task's. A resume within the same task keeps each task ceiling that a person raised
+    by continuing a run of the chain (``raised_task_caps``) where it is higher, so the resumed
+    run does not stop again at once at the ceiling that it was continued past; a ceiling that
+    the configuration lowered since is otherwise honoured. Another task starts afresh.
     """
     caps = dict(config.caps if previous is None else previous.caps)
     task_caps = dict(config.task_caps)
@@ -219,7 +220,7 @@ def ceilings(
         caps.update(named)
     task_caps.update(named)
     if previous is not None and previous.task_seq == task.begun_at:
-        for currency, cap in previous.task_caps.items():
+        for currency, cap in previous.raised_task_caps.items():
             task_caps[currency] = max(cap, task_caps.get(currency, cap))
     return caps, task_caps
 
@@ -505,6 +506,10 @@ class Workflows:
             ),
             chain_id=id if previous is None else previous.chain_id,
             task_caps=task_caps,
+            # What continuing raised stays with the chain while its task lasts.
+            raised_task_caps=previous.raised_task_caps
+            if previous is not None and previous.task_seq == task.begun_at
+            else {},
             fallback_tokens=self.config.fallback_tokens
             if previous is None
             else min(self.config.fallback_tokens, previous.fallback_tokens),

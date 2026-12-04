@@ -957,6 +957,7 @@ class Run:
         if self.status not in {"paused", "held"}:
             raise RunError("RUN_STATE", "only a paused or held workflow can continue")
         chain, task = dict(self._record.caps), dict(self._record.task_caps)
+        raised = dict(self._record.raised_task_caps)
         if caps is not None:
             for currency, cap in caps.items():
                 if not currency or not math.isfinite(cap) or cap < 0:
@@ -965,13 +966,17 @@ class Run:
                     )
                 if cap < chain.get(currency, 0) or cap < task.get(currency, 0):
                     raise RunError("RUN_STATE", "continuing a run cannot lower a spending ceiling")
-                chain[currency] = task[currency] = cap
+                chain[currency] = task[currency] = raised[currency] = cap
         if self._charges or (self._charging is not None and not self._charging.done()):
             raise RunError("RUN_STATE", "the latest request usage is still being recorded")
         reason = self._ceiling(chain, task)
         if reason is not None:
             raise RunError("RUN_STATE", reason)
-        self._record = self._record.model_copy(update={"caps": chain, "task_caps": task})
+        # What a person raised is recorded apart, so a resume in the same task keeps it and
+        # nothing else of this run's ceilings (service.ceilings).
+        self._record = self._record.model_copy(
+            update={"caps": chain, "task_caps": task, "raised_task_caps": raised}
+        )
         if self._auto is not None and self._auto is not asyncio.current_task():
             self._auto.cancel()
         for key, row in tuple(self._rows.items()):

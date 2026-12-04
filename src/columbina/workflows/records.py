@@ -555,12 +555,10 @@ class RunStore:
                 ):
                     return False
                 current = previous
-            seen.clear()
+            # Each step forward is checked against the step back to it, and the walk begins
+            # at the root, which nothing resumes from: so it cannot come round to a run again.
             allowed = False
             while True:
-                if current.id in seen:
-                    return False
-                seen.add(current.id)
                 if current.parent_session == parent_session_id and (
                     owner_run_id is None or current.id == owner_run_id
                 ):

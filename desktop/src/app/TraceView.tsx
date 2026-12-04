@@ -501,7 +501,8 @@ export function TraceView({ workspace, locale }: { workspace: TraceSource; local
 
 /**
  * The trace of one agent of a workflow, read only. Its events are read page by page from the
- * run, and again now and then while the agent is at work.
+ * run, and again now and then while the agent is at work. A read that fails is said for as long
+ * as reads fail; while the agent is at work, the same page is tried again after the same wait.
  */
 export function AgentTrace({ read, live, sessionId, locale }: {
   read(from: number): Promise<WorkflowAgentEvents | null>; live: boolean; sessionId: string; locale: string;
@@ -514,7 +515,12 @@ export function AgentTrace({ read, live, sessionId, locale }: {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const pull = async (from: number) => {
       let page: WorkflowAgentEvents | null;
-      try { page = await read(from); } catch { if (!gone) setFailed(true); return; }
+      try { page = await read(from); } catch {
+        if (gone) return;
+        setFailed(true);
+        if (live) timer = setTimeout(() => void pull(from), AGENT_POLL);
+        return;
+      }
       if (gone || page === null) return;
       const got = page.events;
       setFailed(false);
@@ -526,7 +532,8 @@ export function AgentTrace({ read, live, sessionId, locale }: {
     return () => { gone = true; clearTimeout(timer); };
   }, [read, live]);
   const projection = useMemo(() => projectEvents(events, !live), [events, live]);
-  if (failed) return <p className="workflow-held" role="alert">{words.hint.workflows['What this agent did cannot be read.']}</p>;
-  if (events.length === 0) return <p className="caption">{words.hint.workflows['Nothing is shown for this agent yet.']}</p>;
-  return <TraceView workspace={{ events, projection, sessionId }} locale={locale} />;
+  const failure = failed ? <p className="workflow-held" role="alert">{words.hint.workflows['What this agent did cannot be read.']}</p> : null;
+  if (events.length === 0) return failure ?? <p className="caption">{words.hint.workflows['Nothing is shown for this agent yet.']}</p>;
+  // What was read stays in sight, with its place and its filters, while a read fails.
+  return <>{failure}<TraceView workspace={{ events, projection, sessionId }} locale={locale} /></>;
 }

@@ -295,7 +295,7 @@ async def test_the_commands_control_a_real_run_and_only_raise_its_cap(harness: H
             agent,
             StartRequest(
                 script(
-                    'META = {"name": "pair","description": "Two readers."}\n'
+                    'META = {"name": "pair", "description": "Two readers."}\n'
                     "log('begun')\n"
                     "return await parallel([\n"
                     "    agent('first', label='reader one'),\n"

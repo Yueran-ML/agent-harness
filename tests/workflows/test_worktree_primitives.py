@@ -1439,3 +1439,68 @@ async def test_a_merge_asks_only_where_a_person_agreed_and_only_into_the_parent_
     assert end.status == "completed"
     assert cast(dict[str, JsonValue], end.result)["merged"] is True
     assert merging.asked == []
+
+
+async def test_a_merge_performed_again_that_adds_nothing_asks_nobody_and_new_work_is_asked_about(
+    factory: Factory, project: Path
+) -> None:
+    factory.merging = merging = Merging("allowed-once")
+    first = started(factory, FIX, Checkouts(commits("two.py")), ask_merge=True)
+    assert (await ended(first)).status == "completed"
+    # The worktree's commit was not in the parent checkout yet: the person was asked.
+    assert merging.asked == [(first.id, f"{SHORT}-pkg", project)]
+    head = git(project, "rev-parse", "HEAD")
+    merging.answer = "rejected"
+    second = started(
+        factory,
+        FIX,
+        Checkouts(),
+        usage=usage_of(first),
+        replay=journal(factory, first),
+        reuse_all=True,
+        ask_merge=True,
+    )
+    again = await ended(second)
+    # Performed again, the merge finds all of it there: nobody is asked, so no no fails it.
+    assert again.status == "completed"
+    assert len(merging.asked) == 1
+    assert git(project, "rev-parse", "HEAD") == head
+    assert (
+        f"[merge:{SHORT}-pkg] brings nothing new into the parent checkout {project}"
+        in "\n".join(again.summary.log)
+    )
+    # Work left in the worktree since would be committed by the merge: that is asked about.
+    (place(project, "pkg") / "three.py").write_text("three\n", encoding="utf-8")
+    third = started(
+        factory,
+        FIX,
+        Checkouts(),
+        usage=usage_of(second),
+        replay=journal(factory, second),
+        reuse_all=True,
+        ask_merge=True,
+    )
+    end = await ended(third)
+    assert end.status == "failed"
+    assert merging.asked[1:] == [(third.id, f"{SHORT}-pkg", project)]
+    assert git(project, "rev-parse", "HEAD") == head
+    assert not (project / "three.py").exists()
+
+
+def test_a_worktree_adds_nothing_only_when_it_is_clean_and_in_the_targets_history(
+    project: Path,
+) -> None:
+    assert GIT is not None
+    source = made(project, "a")
+    # Made from the parent's HEAD, it holds nothing that the parent lacks.
+    assert worktrees.already_merged(GIT, source, project)
+    (source / "two.py").write_text("two\n", encoding="utf-8")
+    assert not worktrees.already_merged(GIT, source, project)
+    git(source, "add", "two.py")
+    git(source, "commit", "--quiet", "-m", "two")
+    assert not worktrees.already_merged(GIT, source, project)
+    assert merge_of(source, None, project).merged
+    assert worktrees.already_merged(GIT, source, project)
+    # A commit of the parent's own since does not make the worktree's work new again.
+    git(project, "commit", "--allow-empty", "--quiet", "-m", "later")
+    assert worktrees.already_merged(GIT, source, project)

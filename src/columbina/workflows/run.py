@@ -610,7 +610,8 @@ class Run:
         label = f"merge:{worktree}"
         landed = False
         # A person agreed to this run where approvals ask: the parent checkout changes only
-        # with their yes to this merge as well (a merge that the journal gives is not asked).
+        # with their yes to this merge as well (a merge that the journal gives is not asked,
+        # nor one that would add nothing).
         asks = into is None and self._record.ask_merge and self.approvals == "ask"
 
         def idle() -> None:
@@ -634,7 +635,11 @@ class Run:
             nonlocal landed
             self._merging.extend(trees)
             try:
-                if asks:
+                if asks and await isolation.merges_nothing(worktree, top):
+                    # Performed again (reuse_all), it finds the work there already: a no
+                    # could not undo it, and git merges nothing.
+                    self.log(f"[{label}] brings nothing new into the parent checkout {top}")
+                elif asks:
                     await self._merge_agreed(worktree, top, label)
                 done = await isolation.merged(worktree, into, top, message=message)
             finally:

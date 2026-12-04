@@ -154,9 +154,21 @@ async def look(
     return Looked(receipt(told), tuple(kept))
 
 
+#: What the engine's refusal of a grade too long for the software adapter says (the message of
+#: ``engine.error`` of the kind ``software_grade``, which the refused frame's error holds). Asked
+#: again, the frame is refused again: only fewer correctors or a graphics card draw it.
+SOFTWARE_GRADE = "without a graphics card, a grade of more than "
+
+
 def hint_of(error: EngineError) -> str | None:
     """What a model can do about a refusal of a frame, where there is more to say."""
     data = error.data or {}
+    if data.get("kind") == "software_grade" or SOFTWARE_GRADE in str(error):
+        return (
+            "this computer draws without a graphics card, which cannot draw a grade this long: "
+            "reduce the correctors of the grade (video_grade_set), or use a computer with a "
+            "graphics card"
+        )
     hints = {
         "timeline": "video_info lists the timelines",
         "clip": (

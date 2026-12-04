@@ -164,6 +164,26 @@ async def test_a_refusal_of_the_engine_is_told_with_what_to_do(
     assert outcome.error.code == "VIDEO_DRAW"
     assert "the card could not draw the frame" in outcome.text
     assert "video_grade_scopes" in outcome.text
+    # A grade too long for the software adapter is refused however often it is asked: what to
+    # do is to reduce its correctors, or use a graphics card, not to try again.
+    refusal = (
+        "layer 0 cannot be drawn: without a graphics card, a grade of more than 7 correctors is "
+        "not drawn, and the grade of the clip, with those of its group, has 8: the software "
+        "adapter would draw it wrong or end the engine. It is drawn on a graphics card, or with "
+        "fewer correctors"
+    )
+    fake.refusals["timeline.thumbnail"] = {
+        "code": -32004,
+        "message": refusal,
+        "data": {"reason": "draw"},
+    }
+    outcome = await desk.call("video_look", frames=[3])
+    assert outcome.error is not None
+    assert outcome.error.code == "VIDEO_DRAW"
+    assert refusal in outcome.text
+    assert "reduce the correctors of the grade (video_grade_set)" in outcome.text
+    assert "a computer with a graphics card" in outcome.text
+    assert "try again" not in outcome.text
     del fake.refusals["timeline.thumbnail"]
 
     # A clip that is off is not seen, alone or on top.

@@ -3527,13 +3527,12 @@ def _recovery_progress(log: IO[bytes], offset: int) -> tuple[int, int]:
             item = json.loads(line)
         except (ValueError, UnicodeDecodeError):
             continue
-        if not (
-            isinstance(item, dict)
-            and item.get("event") == "project_recovery"
-            and item.get("phase") == "reading"
-        ):
+        if not isinstance(item, dict):
             continue
-        count = cast("dict[str, Any]", item).get("progress")
+        said = cast("dict[str, Any]", item)
+        if said.get("event") != "project_recovery" or said.get("phase") != "reading":
+            continue
+        count = said.get("progress")
         if isinstance(count, int) and not isinstance(count, bool):
             highest = max(highest, count)
     return end, highest

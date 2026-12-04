@@ -1261,6 +1261,7 @@ def test_the_program_that_serves_holds_a_conversation_over_the_wire_of_its_proce
         "todos",
         "tools",
         "verdict",
+        "workflows",
     ]
     assert (opened["result"]["session_id"], opened["result"]["resumed"]) == ("s-1", False)
     assert status["params"] == {

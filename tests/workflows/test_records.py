@@ -516,3 +516,30 @@ def test_a_linked_run_directory_cannot_borrow_a_record_identity(tmp_path: Path) 
     wanted.directory.parent.mkdir(parents=True)
     link_directory(wanted.directory, actual.files(tmp_path, record.id).directory)
     assert not store.owns(tmp_path, record.id, "parent")
+
+
+def test_a_linked_workspace_directory_has_no_artifact_authority(tmp_path: Path) -> None:
+    store = RunStore(tmp_path / "runs")
+    actual = RunStore(tmp_path / "elsewhere")
+    record = chain_of(actual, tmp_path, 1)[0]
+    assert actual.owns(tmp_path, record.id, "parent")
+    store.home.mkdir()
+    link_directory(store.workspace(tmp_path), actual.workspace(tmp_path))
+    assert store.files(tmp_path, record.id).record.exists()
+    assert not store.owns(tmp_path, record.id, "parent")
+
+
+def test_the_overflow_summary_replaces_only_its_own_tail(tmp_path: Path) -> None:
+    store = RunStore(tmp_path / "runs")
+    files = store.create(sample(tmp_path), "script", None)
+    store.log(files, "kept")
+    at = store.replace_log_tail(files, "the log is full: 1 more lines were dropped")
+    store.replace_log_tail(files, "the log is full: 2 more lines were dropped", after=at)
+    lines = files.log.read_text(encoding="utf-8").splitlines()
+    assert [line.split(" ", 1)[1] for line in lines] == [
+        "kept",
+        "the log is full: 2 more lines were dropped",
+    ]
+    with pytest.raises(RunStoreError, match="outside the file"):
+        store.replace_log_tail(files, "the log is full", after=files.log.stat().st_size + 1)
+    assert len(files.log.read_text(encoding="utf-8").splitlines()) == 2

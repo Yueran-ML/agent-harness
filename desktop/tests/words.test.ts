@@ -24,6 +24,7 @@ const catalogues: [name: string, messages: Messages][] = [['English', en], ['Chi
 // is 12.4K in English and 1.2万 in Chinese and Japanese.
 const samples: Record<string, unknown[][]> = {
   'hint.studio.journalBackup': [['C:\\film\\project.journal.refused'], ['D:/项目/project.journal.schema']],
+  'hint.studio.softwareGrade': [[8, 7], [14, 13], [1, 0]],
   'duration': [[0.5], [1], [42], [60], [125], [3600], [3725]],
   'tool.exited': [[1], [137]],
   'tool.timedOut.command': [[0.5], [120]],

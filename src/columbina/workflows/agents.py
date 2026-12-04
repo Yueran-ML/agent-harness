@@ -936,6 +936,11 @@ class WorkflowAgents:
                     f"{note.branch}, at {note.path}. Change files there freely; "
                     "the script decides later what becomes of them."
                 )
+            elif active.order.cwd is not None:
+                lines.append(
+                    f"You work in a worktree that the script made, at {active.order.cwd}. "
+                    "Other agents of the script may work there too; the script merges it later."
+                )
             if active.reads:
                 lines.append(
                     "These files outside your working directory may be read: "

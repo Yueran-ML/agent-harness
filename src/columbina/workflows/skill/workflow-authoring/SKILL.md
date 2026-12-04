@@ -62,6 +62,10 @@ This is a deterministic subset of Python, interpreted rather than executed by Py
 
 `workflow(name=None, args=None, *, path=None)` returns a pending nested workflow's data result. Its result can be None if that script returns None. Choose exactly one of a saved name or a path; nesting is only one level deep. Unknown names, unreadable files, invalid scripts and deeper nesting raise WorkflowError. Saved names and extra tiers may be unavailable; use only features this program exposes. The nested script shares limits, budget, scheduler and spend ceilings with its parent. Example expression: `checks = await workflow(path="checks/seams.py", args={"base": "main"})`.
 
+### worktree and merge
+
+`worktree(name, base=None)` returns a pending dict with the name, path, branch, base and head of a worktree that the script owns. The name has 1 to 31 characters of a-z, 0-9, ".", "_" and "-", and is not digits alone; base is a Git ref and defaults to the run's recorded base. The same name and base give the same worktree again, also after a resume; the same name with another base raises WorkflowError. `agent(..., cwd=tree)` runs an agent in that worktree, at the subdirectory matching the parent's directory. Several agents may share it, so cwd= does not go with isolation=. `merge(tree, into=None)` commits the worktree's work with the user's Git identity and merges it with --no-ff. With `into=` it goes into another worktree of the script, whose own work is committed first. Without it, it goes into the parent checkout recorded when the worktree was made, which must still be on that branch, descend from the recorded head and be clean. It returns `{"merged": ..., "head": ..., "conflicts": [...]}`: a conflict is aborted and listed, not raised. A missing Git identity, a changed parent checkout, a read-only or plan-mode run, and Git settings that would run a program (filters, merge drivers, signing) raise WorkflowError. Both calls are journaled like agent calls, so a resume reuses their values without acting again. The worktrees stay after the run and count against the retained-worktree and copy allowances. Example expression: `tree = await worktree("parser")`.
+
 ## 5. Barriers or not
 
 Prefer pipeline for item-by-item stages: one file's reviewer need not wait for another file's writer. Use a barrier when the next step genuinely needs every result. Examples are whole-set deduplication, a dry-round decision and a prompt comparing all findings. `await parallel([...])` forms that barrier; only then construct the next phase. Parallel execution does not mean arbitrary replay order: deliveries are journaled deterministically.
@@ -76,11 +80,36 @@ Use a schema when later script decisions depend on specific fields. The schema i
 
 ## 8. Isolation
 
-Use `isolation="worktree"` when agents change files in parallel. The parent must be a Git repository with a commit; every child starts from the recorded base. A clean worktree is removed after the call. A changed one is committed and kept. Failed commit or cleanup leaves the directory recorded with the reason; inspect it before retrying. The notice lists kept worktrees and branches so their changes are not lost. Give `read=[...]` for briefs outside the child tree; the parent's read policy still applies. Merge afterwards with `columbina worktrees merge`, or a later workflow agent using Git with user consent. Default merge checks the recorded parent checkout, branch and head, not just the common repository. When that metadata is missing, specify the actual target checkout explicitly. Without isolation, agents write in the conversation's directory and /rewind includes their changes. Isolation is not additional permission: deny/ask rules and the parent's project policy still hold.
+Use `isolation="worktree"` when agents change files in parallel. The parent must be a Git repository with a commit; every child starts from the recorded base. A clean worktree is removed after the call. A changed one is committed and kept. Failed commit or cleanup leaves the directory recorded with the reason; inspect it before retrying. The notice lists kept worktrees and branches so their changes are not lost. Give `read=[...]` for briefs outside the child tree; the parent's read policy still applies. Merge an isolated agent's kept worktree afterwards with `columbina worktrees merge`, or a later workflow agent using Git with user consent; `merge()` takes only the script's own worktrees. Default merge checks the recorded parent checkout, branch and head, not just the common repository. When that metadata is missing, specify the actual target checkout explicitly. Without isolation, agents write in the conversation's directory and /rewind includes their changes. Isolation is not additional permission: deny/ask rules and the parent's project policy still hold.
+
+### Integration worktrees
+
+When packages build on each other, give each its own `worktree()` and merge it into one integration worktree as soon as it is done. Right after each merge, a seam-check agent works in the integration worktree: it builds and tests the combination and fixes what the packages broke between them. A conflict leaves the package's worktree as it was, with its work committed; log it instead of forcing the merge. Merge the integration worktree into the parent checkout only when the user asked for the work to land there; otherwise return its branch.
+
+```python
+META = {
+    "name": "integrate",
+    "description": "Build each package in its own worktree and check every seam as it merges.",
+}
+integration = await worktree("integration")
+for package in args["packages"]:
+    tree = await worktree(package["name"])
+    await agent(package["brief"], label=package["name"], cwd=tree)
+    merged = await merge(tree, into=integration)
+    if not merged["merged"]:
+        log(f"{package['name']} conflicts in {merged['conflicts']}; kept at {tree['branch']}")
+        continue
+    await agent(
+        f"Build and test the merged packages; fix what {package['name']} broke.",
+        label=f"seam {package['name']}",
+        cwd=integration,
+    )
+return await merge(integration) if args.get("land") else integration["branch"]
+```
 
 ## 9. Models and effort
 
-The parent's model and reasoning are inherited unless an allowed option changes them. Use `effort="low"` for mechanical stages and high levels for difficult judgments. Accepted effort names are off, low, medium, high, xhigh and max. A model name selects another model of the same service when available. Do not disclose prompts to another provider without explicit user authorization. A project script cannot choose models; that restriction also follows nested project scripts. Another service or cwd selection may belong to a later tier and be rejected by this program.
+The parent's model and reasoning are inherited unless an allowed option changes them. Use `effort="low"` for mechanical stages and high levels for difficult judgments. Accepted effort names are off, low, medium, high, xhigh and max. A model name selects another model of the same service when available. Do not disclose prompts to another provider without explicit user authorization. A project script cannot choose models; that restriction also follows nested project scripts. Another service may belong to a later tier and be rejected by this program; cwd= takes only a value of `worktree()`.
 
 ## 10. Budget and money
 

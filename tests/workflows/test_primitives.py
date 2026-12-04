@@ -173,6 +173,13 @@ class Runtime(FakeContext):
             )
         return await self.scheduler.result(key)
 
+    async def worktree(self, name: str, base: str | None, where: Where) -> JsonValue:
+        # The real run makes worktrees (tests/workflows/test_worktree_primitives.py).
+        raise ScriptError("WorkflowError", f"this fake makes no worktree {name}", where)
+
+    async def merge(self, worktree: str, into: str | None, where: Where) -> JsonValue:
+        raise ScriptError("WorkflowError", f"this fake merges no worktree {worktree}", where)
+
     async def resolve(self, name: str | None, path: str | None) -> tuple[Script, RunSource]:
         self.resolved.append((name, path))
         found = self.nested.get(name if name is not None else cast(str, path))

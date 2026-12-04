@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -32,6 +33,8 @@ from .script.values import (
 from .types import AgentResult, Effort, ParentInfo, RunLimits, RunSource
 
 _EFFORTS = ("off", "low", "medium", "high", "xhigh", "max")
+_WORKTREE = re.compile(r"[a-z0-9][a-z0-9._-]{0,30}")
+_WORKTREE_VALUE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +51,7 @@ class AgentCall:
     isolation: Literal["worktree"] | None
     read: tuple[str, ...]
     cwd: str | None
+    """The name of the script's worktree the agent works in; the run maps it to a path."""
     may_choose_model: bool
 
 
@@ -108,6 +112,14 @@ class PrimitiveRun(Protocol):
 
     async def resolve(self, name: str | None, path: str | None) -> tuple[Script, RunSource]:
         """Resolve a nested script using the parent's authority and source policy."""
+        ...
+
+    async def worktree(self, name: str, base: str | None, where: Where) -> JsonValue:
+        """Make or give again a journaled worktree that the script owns."""
+        ...
+
+    async def merge(self, worktree: str, into: str | None, where: Where) -> JsonValue:
+        """Merge a script's worktree, journaled; a conflict is a value, not an error."""
         ...
 
 
@@ -200,6 +212,22 @@ def _cut(text: str, most: int) -> str:
     return text if len(text) <= most else text[: most - 1] + "…"
 
 
+def _worktree_of(value: object, name: str, where: Where) -> str:
+    """Read the name of a worktree() value; the run checks that the script owns it."""
+    if type(value) is not dict:
+        raise ScriptError(
+            "WorkflowError",
+            f"{name} takes a value that worktree() gave, not {type_name(value)}",
+            where,
+        )
+    named = cast(dict[object, object], value).get("name")
+    if not isinstance(named, str) or _WORKTREE_VALUE.fullmatch(named) is None:
+        raise ScriptError(
+            "WorkflowError", f"{name} takes a value that worktree() gave: it has no name", where
+        )
+    return named
+
+
 class _Primitives:
     def __init__(
         self, run: PrimitiveRun, host: ScriptHost, nested: str | None, may_choose_model: bool
@@ -272,10 +300,11 @@ class _Primitives:
         if isolation is not None and isolation != "worktree":
             raise ScriptError("WorkflowError", 'isolation must be None or "worktree"', where)
         agent_type = None if kind is None else _str(kind, "agent_type", where)
-        if cwd is not None:
+        worktree = None if cwd is None else _worktree_of(cwd, "cwd=", where)
+        if worktree is not None and isolation is not None:
             raise ScriptError(
                 "WorkflowError",
-                "cwd= goes with worktree(), which this program cannot do yet",
+                "cwd= already gives the agent the script's worktree: leave isolation= out",
                 where,
             )
         paths: list[str] = []
@@ -318,7 +347,7 @@ class _Primitives:
                 agent_type,
                 cast(Literal["worktree"] | None, isolation),
                 read_paths,
-                None,
+                worktree,
                 self.may_choose_model,
             )
             result = await self.run.call(request, where)
@@ -469,6 +498,53 @@ class _Primitives:
         self.host.log(await text.finish())
         return None
 
+    async def worktree(
+        self, caller: Caller, args: tuple[object, ...], kwargs: dict[str, object], where: Where
+    ) -> object:
+        name_value, base_value = _bound(args, kwargs, ("name", "base"), (None,), where)
+        name = _str(name_value, "name", where)
+        if _WORKTREE.fullmatch(name) is None:
+            raise ScriptError(
+                "WorkflowError",
+                "a worktree's name has 1 to 31 characters of a-z, 0-9, '.', '_' and '-', "
+                "and begins with a letter or digit",
+                where,
+            )
+        if name.isdigit():
+            raise ScriptError(
+                "WorkflowError",
+                "a worktree's name of digits alone is kept for isolated agents: add a letter",
+                where,
+            )
+        base = None if base_value is None else _str(base_value, "base", where)
+        if base is not None and (
+            not 1 <= len(base) <= 200 or base.startswith("-") or any(c.isspace() for c in base)
+        ):
+            raise ScriptError(
+                "WorkflowError",
+                "a base is a Git ref of 1 to 200 characters, without blanks or a leading '-'",
+                where,
+            )
+
+        async def begin() -> object:
+            return await from_data(caller, await self.run.worktree(name, base, where), where)
+
+        return self._pending(caller, f"worktree:{name}", begin, where)
+
+    async def merge(
+        self, caller: Caller, args: tuple[object, ...], kwargs: dict[str, object], where: Where
+    ) -> object:
+        value, into_value = _bound(args, kwargs, ("worktree", "into"), (None,), where)
+        source = _worktree_of(value, "merge", where)
+        into = None if into_value is None else _worktree_of(into_value, "into=", where)
+        if into == source:
+            raise ScriptError("WorkflowError", "a worktree cannot be merged into itself", where)
+
+        async def begin() -> object:
+            return await from_data(caller, await self.run.merge(source, into, where), where)
+
+        return self._pending(caller, f"merge:{source}", begin, where)
+
     async def workflow(
         self, caller: Caller, args: tuple[object, ...], kwargs: dict[str, object], where: Where
     ) -> object:
@@ -558,8 +634,10 @@ async def globals_for(
         ("log", primitives.log),
         ("print", primitives.print),
         ("workflow", primitives.workflow),
+        ("worktree", primitives.worktree),
+        ("merge", primitives.merge),
     )
-    caller.charge(64 + 16 * 10 + 64 * 9, NOWHERE)
+    caller.charge(64 + 16 * 12 + 64 * 11, NOWHERE)
     globals: dict[str, object] = {name: Builtin(name, native) for name, native in entries}
     globals["args"] = await from_data(caller, args, NOWHERE)
     globals["budget"] = BudgetValue(run.budget_total, lambda: run.spent0 + run.delivered_output)

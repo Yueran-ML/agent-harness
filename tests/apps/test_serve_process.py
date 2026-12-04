@@ -282,6 +282,8 @@ FIRST_TURN = [
     "session.event user/message",
     # The catalogue of skills, which holds the packaged skill of workflows.
     "session.event user/message",
+    # The catalogue of saved workflows, which holds the built-in ones.
+    "session.event user/message",
     "session.event agent/inbox/spliced",
     "session.event user/message",
     "session.event checkpoint",

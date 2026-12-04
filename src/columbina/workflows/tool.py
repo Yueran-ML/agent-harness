@@ -16,13 +16,14 @@ from columbina import worktrees
 from columbina.agent import Agent, Agents
 from columbina.fs import FS, Access, Permit, locate
 from columbina.kernel import Context
+from columbina.llm.others import named
 from columbina.permissions import PERMISSIONS, PolicyLease, RuleSet
 from columbina.prices import SPENDING
 from columbina.project_policy import ProjectOrigins
 from columbina.tools import Invocation, Tool, ToolFailure, ToolRun
 
 from .directives import TASK
-from .notices import ASKS_FIRST, escaped, notice_of
+from .notices import ASKS_FIRST, SERVICE_DENIED, escaped, notice_of, service_denied
 from .records import RunRecord, RunStore, RunStoreError
 from .saved import NotSaved, SavedWorkflow, SavedWorkflowError
 from .script import MAX_SOURCE, Script, ScriptInvalid, parsed
@@ -423,11 +424,26 @@ class WorkflowTool:
         # The very rule that the service applies when it records the run.
         caps, task_caps = ceilings(config, task, previous)
         spending = self._ctx.get(SPENDING)
-        named_models = tuple(dict.fromkeys((parent.spec.model.model, *script.models)))
+        own = parent.spec.model.provider
+        # The models that the script writes, by the service that each one would ask. A project's
+        # script asks only the parent's service: its models are passed over when it runs.
+        services: dict[str, list[str]] = {own: [parent.spec.model.model]}
+        for written in script.models:
+            service, model = named(written)
+            if service is not None and service != own and not source.may_choose_model:
+                continue
+            chosen = services.setdefault(own if service is None else service, [])
+            if model not in chosen:
+                chosen.append(model)
+        others = [service for service in services if service != own]
+        for service in others:
+            if service not in config.allowed_services:
+                raise ToolFailure(service_denied(service, own), code=SERVICE_DENIED)
         unpriced: list[JsonValue] = [
-            model
-            for model in named_models
-            if spending is None or spending.prices.of(parent.spec.model.provider, model) is None
+            model if service == own else f"{service}/{model}"
+            for service, models in services.items()
+            for model in models
+            if spending is None or spending.prices.of(service, model) is None
         ]
         data: dict[str, JsonValue] = {
             "name": script.meta.name,
@@ -438,7 +454,11 @@ class WorkflowTool:
             "phases": [asdict(phase) for phase in script.meta.phases],
             "models": [*script.models],
             "default_model": parent.spec.model.model,
-            "services": [parent.spec.model.provider, *config.allowed_services],
+            "services": [
+                {"service": service, "models": list[JsonValue](models)}
+                for service, models in services.items()
+            ],
+            "allowed_services": list[JsonValue](config.allowed_services),
             "unpriced": unpriced,
             "dynamic_models": script.dynamic_models,
             "dynamic_isolation": script.dynamic_isolation,
@@ -480,6 +500,14 @@ class WorkflowTool:
         if source.kind == "saved":
             policy = f"It is the saved workflow {escaped(source.name)}. {policy}"
         checkouts = ""
+        if others:
+            checkouts += (
+                f"Its agents send their prompts, with the user's request and what they read, to "
+                f"{escaped(list[JsonValue](others))} as well as to {escaped(own)}. "
+            )
+        if script.dynamic_models and source.may_choose_model and config.allowed_services:
+            allowed = escaped(list[JsonValue](config.allowed_services))
+            checkouts += f"A model that it computes may also be one of {allowed}. "
         if script.worktrees:
             checkouts += "It may make Git worktrees, which stay after the run. "
         if script.merges:

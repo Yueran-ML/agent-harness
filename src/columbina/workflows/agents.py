@@ -167,10 +167,17 @@ async def refused_service(ctx: Context, config: Config, run: RunContext, model: 
         return denied
     if await _available(ctx, service):
         return None
-    usable = await _usable(ctx, allowed_services(config, parent))
+    allowed = allowed_services(config, parent)
+    usable = await _usable(ctx, allowed)
     return (
         f"there is no usable service {service!r} for the model {model!r}: it is not known, or "
-        "no key is stored for it. Services that can be used: " + ", ".join(usable)
+        "no key is stored for it. "
+        + (
+            "Services that can be used: " + ", ".join(usable)
+            if usable
+            else "None of the services that may receive the prompts of this run can be used "
+            f"now ({', '.join(allowed)}): enter a key for one of them with 'columbina setup'."
+        )
     )
 
 

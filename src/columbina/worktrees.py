@@ -46,6 +46,7 @@ __all__ = [
     "Merge",
     "Worktree",
     "WorktreeError",
+    "adopted",
     "changed",
     "commit_of",
     "committed",
@@ -53,6 +54,7 @@ __all__ = [
     "copy_size",
     "head",
     "identified",
+    "landing",
     "listed",
     "made",
     "merged",
@@ -863,6 +865,63 @@ def made(
     return Worktree(name, path, branch, tuple(copying), copied)
 
 
+def adopted(git: str, cwd: Path, name: str, commit: str) -> Worktree | None:
+    """Take back a worktree that :func:`made` finished but whose caller never recorded it.
+
+    It is taken back only when it is verifiably that one: registered by Git without a link on
+    the way, on its branch ``columbina/<name>``, with a parent record that names the actual
+    checkout of ``cwd``, at ``commit``, clean, and holding every copy that its project lists.
+    None when there is no worktree of that name.
+
+    Raises:
+        WorktreeError: There is one, and it cannot be shown to be that one. The message names
+            its path and how to remove it.
+    """
+    top = _top(git, cwd)
+    path = top / PLACE / name
+    if not os.path.lexists(path):
+        return None
+    branch = BRANCHES + name
+
+    def refused(why: str) -> WorktreeError:
+        return WorktreeError(
+            f"There is a worktree {name} at {path} that no run recorded, and {why}. If it holds "
+            f"nothing you need, remove it with 'columbina worktrees remove {name} --force' "
+            "(its files and branch go with it), then try again."
+        )
+
+    if not _plain(path) or registered_root(path) != path:
+        raise refused("Git does not register it there, or a link is on the way")
+    if not any(one.path == path.resolve() and one.branch == branch for one in listed(git, cwd)):
+        raise refused(f"it is not on the branch {branch}")
+    parent = _checkout(git, cwd)
+    try:
+        recorded = _parent(path)
+    except WorktreeError as error:
+        raise refused(str(error)) from error
+    if recorded is None or _absolute(recorded[0]) != parent:
+        raise refused(f"its parent record does not name the checkout {parent}")
+    if head(git, path) != commit:
+        raise refused(f"it is not at the commit {commit}")
+    if _git(git, path, "status", "--porcelain"):
+        raise refused("it has changes")
+    for relative, size in _copy_plan(parent, _included(git, parent)).items():
+        copy = path / relative
+        if not _plain(copy) or not copy.exists() or size not in (None, copy.stat().st_size):
+            raise refused(f"its copy of {relative} is missing or incomplete")
+    return Worktree(name, path, branch)
+
+
+def landing(git: str, cwd: Path) -> tuple[Path, str]:
+    """Return the actual checkout of a directory and the branch it is on ("" when detached).
+
+    Raises:
+        WorktreeError: ``cwd`` is in no repository of git.
+    """
+    top = _checkout(git, cwd)
+    return top, _git(git, top, "branch", "--show-current")
+
+
 def listed(git: str, cwd: Path) -> list[Worktree]:
     """Return the worktrees of the tasks of the project of a directory.
 
@@ -974,11 +1033,13 @@ class Merge:
         merged: Whether the target's branch now holds the work.
         head: The target's commit after the merge; None when it was not merged.
         conflicts: The files that conflicted; the merge was aborted and nothing changed.
+        branch: The target's branch.
     """
 
     merged: bool
     head: str | None
     conflicts: tuple[str, ...]
+    branch: str = ""
 
 
 def commit_of(git: str, cwd: Path, ref: str) -> str:
@@ -1069,7 +1130,7 @@ def merged_into(
         raise WorktreeError(f"{into} changed while the merge was prepared; nothing was merged.")
     done, _, said = _tried(git, into, "merge", "--no-ff", "--no-edit", "-m", message, source_branch)
     if done:
-        return Merge(True, head(git, into), ())
+        return Merge(True, head(git, into), (), branch)
     if not _tried(git, into, "rev-parse", "-q", "--verify", "MERGE_HEAD")[0]:
         raise WorktreeError(f"{source_branch} was not merged into {into}: {said}")
     _, unmerged, _ = _tried(git, into, "diff", "--name-only", "--diff-filter=U", "-z")
@@ -1077,7 +1138,7 @@ def merged_into(
     aborted, _, why = _tried(git, into, "merge", "--abort")
     if not aborted:
         raise WorktreeError(f"The conflicting merge into {into} could not be aborted: {why}")
-    return Merge(False, None, conflicts)
+    return Merge(False, None, conflicts, branch)
 
 
 def removed(git: str, cwd: Path, name: str, *, force: bool = False) -> Worktree:

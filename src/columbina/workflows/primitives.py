@@ -516,6 +516,13 @@ class _Primitives:
                 "a worktree's name of digits alone is kept for isolated agents: add a letter",
                 where,
             )
+        if ".." in name or name.endswith((".", ".lock")):
+            # Git refuses such a branch name, and a trailing '.' would be dropped from the path.
+            raise ScriptError(
+                "WorkflowError",
+                "a worktree's name has no '..' and does not end in '.' or '.lock'",
+                where,
+            )
         base = None if base_value is None else _str(base_value, "base", where)
         if base is not None and (
             not 1 <= len(base) <= 200 or base.startswith("-") or any(c.isspace() for c in base)

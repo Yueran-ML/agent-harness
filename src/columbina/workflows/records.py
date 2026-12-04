@@ -304,6 +304,7 @@ class WorktreeLine(DiskRecord, frozen=True):
     base: str
     head: str | None
     kept: bool
+    ref: str | None = None
 
     @classmethod
     def of(cls, note: WorktreeNote) -> Self:
@@ -315,11 +316,14 @@ class WorktreeLine(DiskRecord, frozen=True):
             base=note.base,
             head=note.head,
             kept=note.kept,
+            ref=note.ref,
         )
 
     def runtime(self) -> WorktreeNote:
         """Recover a checkout note."""
-        return WorktreeNote(self.name, self.branch, self.path, self.base, self.head, self.kept)
+        return WorktreeNote(
+            self.name, self.branch, self.path, self.base, self.head, self.kept, self.ref
+        )
 
 
 class NoticeRecord(DiskRecord, frozen=True):

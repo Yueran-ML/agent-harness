@@ -17,7 +17,9 @@
 //                                                 docs/cc-by-sa-3.0.txt); `none` for none
 //   --ort=<dir>           COLUMBINA_ORT           onnxruntime.dll, LICENSE and ThirdPartyNotices.txt of
 //                                                 ONNX Runtime 1.32.0 for the processor, win-x64 (the lib/
-//                                                 and the root of its official zip, laid flat); `none` for none
+//                                                 and the root of its official zip, or runtimes/win-x64/native/
+//                                                 and the root of its NuGet package Microsoft.ML.OnnxRuntime,
+//                                                 laid flat); `none` for none
 // What is missing ends the packaging, saying what. No folder of a machine is taken by default for
 // Lensfun or ONNX Runtime: each is named, or packaged without by `none`.
 //
@@ -29,7 +31,8 @@
 // database is never kept in git.
 //
 // ONNX Runtime. The models of the Photo page run on the processor with onnxruntime.dll of ONNX
-// Runtime 1.32.0 (its CPU build of Windows on x64), in resources/engine/onnxruntime/, which the engine
+// Runtime 1.32.0 (its CPU build of Windows on x64, as its official zip or its NuGet package
+// Microsoft.ML.OnnxRuntime brings it), in resources/engine/onnxruntime/, which the engine
 // loads itself when a model first runs: it is in no table of imports of the engine, and is copied
 // as DXC is. Its LICENSE (MIT) and ThirdPartyNotices.txt go into licenses/ONNXRuntime/. The build of
 // DirectML, for the graphics card, is not shipped: it is downloaded when the graphics card is chosen.
@@ -480,7 +483,7 @@ export function locateOrt({ args = process.argv.slice(2), env = process.env } = 
   }
   const version = ORT_VERSION.join('.');
   if (!given) {
-    throw new Error(`There is no ONNX Runtime named to bring beside the engine: name the folder that holds onnxruntime.dll, LICENSE and ThirdPartyNotices.txt of ONNX Runtime ${version} for the processor (the lib/ and the root of onnxruntime-win-x64-${version}.zip of its release, laid flat) with --ort= or COLUMBINA_ORT, or package without it with --ort=none.`);
+    throw new Error(`There is no ONNX Runtime named to bring beside the engine: name the folder that holds onnxruntime.dll, LICENSE and ThirdPartyNotices.txt of ONNX Runtime ${version} for the processor (the lib/ and the root of onnxruntime-win-x64-${version}.zip of its release, or runtimes/win-x64/native/ and the root of its NuGet package Microsoft.ML.OnnxRuntime ${version}, laid flat) with --ort= or COLUMBINA_ORT, or package without it with --ort=none.`);
   }
   const named = path.resolve(given);
   // A development names the DLL itself, as the engine takes COLUMBINA_ORT: its folder is meant.

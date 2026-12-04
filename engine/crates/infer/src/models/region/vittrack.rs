@@ -8,11 +8,12 @@
 //! are given as `OpenCV` gives them: blue, green and red, each channel k less the mean of
 //! `ImageNet`'s channel k and over its deviation, in the order of `OpenCV`'s blob (which keeps
 //! the picture's blue first; spec §8.2 assumed red, green and blue of 0..255, which the
-//! tracker that the model was published with does not give). The model gives `score_map`
-//! `[1, 1, 16, 16]`, `size_map` and `offset_map` `[1, 2, 16, 16]`; the best cell is that of the
-//! highest score weighed by a Hann window of 16 each way, its box centred at `(column + offset,
-//! row + offset) / 16` of the search and of its size, both mapped back into the picture, then
-//! held within it, at least 10 pixels of it a side.
+//! tracker that the model was published with does not give). The model gives the score map
+//! `[1, 1, 16, 16]`, the size map and the offset map `[1, 2, 16, 16]`, which the file names
+//! `output1`, `output2` and `output3` and which are found by their places; the best cell is
+//! that of the highest score weighed by a Hann window of 16 each way, its box centred at
+//! `(column + offset, row + offset) / 16` of the search and of its size, both mapped back into
+//! the picture, then held within it, at least 10 pixels of it a side.
 
 use columbina_pixels::Plane;
 

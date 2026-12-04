@@ -146,10 +146,10 @@
       "memory": 536870912,
       "files": [
         {
-          "name": "migan_pipeline_v2.onnx", "size": null, "sha256": null,
+          "name": "migan_pipeline_v2.onnx", "size": 28079181, "sha256": "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b",
           "urls": [
             "<mirror>migan-1-migan_pipeline_v2.onnx",
-            "https://huggingface.co/andraniksargsyan/migan/resolve/main/migan_pipeline_v2.onnx"
+            "https://huggingface.co/andraniksargsyan/migan/resolve/406830d0fa60666da0071c342ad2fbc8f30c5c64/migan_pipeline_v2.onnx"
           ],
           "inputs": [
             {"name": "image", "type": "u8", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 255]},
@@ -159,8 +159,8 @@
             {"name": "result", "type": "u8", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 255]}
           ]
         },
-        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>migan-1-LICENSE"], "role": "licence"},
-        {"name": "LICENSE-WEIGHTS", "size": null, "sha256": null, "urls": ["<mirror>migan-1-LICENSE-WEIGHTS"], "role": "licence"}
+        {"name": "LICENSE", "size": 1083, "sha256": "674e33456b8d03693b84ab305aa7372d93c91e68b234651b0adad106d518e6eb", "urls": ["<mirror>migan-1-LICENSE"], "role": "licence"},
+        {"name": "LICENSE-WEIGHTS", "size": 1083, "sha256": "674e33456b8d03693b84ab305aa7372d93c91e68b234651b0adad106d518e6eb", "urls": ["<mirror>migan-1-LICENSE-WEIGHTS"], "role": "licence"}
       ]
     },
     {
@@ -173,10 +173,10 @@
       "memory": 805306368,
       "files": [
         {
-          "name": "efficient_sam_vitt_encoder.onnx", "size": null, "sha256": null,
+          "name": "efficient_sam_vitt_encoder.onnx", "size": 24799761, "sha256": "84ed466ffcc5c1f8d08409bc34a23bb364ab2c15e402cb12d4335a42be0e0951",
           "urls": [
             "<mirror>efficientsam_ti-1-efficient_sam_vitt_encoder.onnx",
-            "https://huggingface.co/spaces/yunyangx/EfficientSAM/resolve/main/efficientsam_ti_encoder.onnx"
+            "https://huggingface.co/spaces/yunyangx/EfficientSAM/resolve/d8dbb1eee73bfb3392aa6f6e8944aeb13f3f4036/efficientsam_ti_encoder.onnx"
           ],
           "inputs": [
             {"name": "batched_images", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1]}
@@ -186,10 +186,10 @@
           ]
         },
         {
-          "name": "efficient_sam_vitt_decoder.onnx", "size": null, "sha256": null,
+          "name": "efficient_sam_vitt_decoder.onnx", "size": 16565728, "sha256": "a62f8fa5ea080447c0689418d69e58f1e83e0b7adf9c142e2bd9bcc8045c0b11",
           "urls": [
             "<mirror>efficientsam_ti-1-efficient_sam_vitt_decoder.onnx",
-            "https://huggingface.co/spaces/yunyangx/EfficientSAM/resolve/main/efficientsam_ti_decoder.onnx"
+            "https://huggingface.co/spaces/yunyangx/EfficientSAM/resolve/d8dbb1eee73bfb3392aa6f6e8944aeb13f3f4036/efficientsam_ti_decoder.onnx"
           ],
           "inputs": [
             {"name": "image_embeddings", "type": "f32", "shape": [1, 256, 64, 64], "layout": "nchw"},
@@ -202,7 +202,7 @@
             {"name": "iou_predictions", "type": "f32", "shape": [1, 1, 3]}
           ]
         },
-        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>efficientsam_ti-1-LICENSE"], "role": "licence"}
+        {"name": "LICENSE", "size": 11357, "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4", "urls": ["<mirror>efficientsam_ti-1-LICENSE"], "role": "licence"}
       ]
     },
     {
@@ -215,10 +215,10 @@
       "memory": 2147483648,
       "files": [
         {
-          "name": "birefnet_lite.onnx", "size": null, "sha256": null,
+          "name": "birefnet_lite.onnx", "size": 224005088, "sha256": "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333",
           "urls": [
             "<mirror>birefnet_lite-1-birefnet_lite.onnx",
-            "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model.onnx"
+            "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/de15b22ba131738a16dff04aab8bdf8dc32e3ac1/onnx/model.onnx"
           ],
           "inputs": [
             {"name": "input_image", "type": "f32", "shape": [1, 3, 1024, 1024], "layout": "nchw", "range": [-2.1179, 2.64]}
@@ -227,7 +227,7 @@
             {"name": "output_image", "type": "f32", "shape": [1, 1, 1024, 1024], "layout": "nchw"}
           ]
         },
-        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>birefnet_lite-1-LICENSE"], "role": "licence"}
+        {"name": "LICENSE", "size": 1066, "sha256": "92a7089e0915fc32bc40067560b398f1e6a7a5958abd7d04eda393629a5acefb", "urls": ["<mirror>birefnet_lite-1-LICENSE"], "role": "licence"}
       ]
     },
     {
@@ -236,12 +236,16 @@
       "title": "MODNet",
       "purpose": ["people"],
       "licence": "Apache-2.0",
+      "notice": "ONNX export by Xenova of MODNet (photographic portrait matting), huggingface.co/Xenova/modnet.",
       "source": "https://github.com/ZHKKKe/MODNet",
       "memory": 536870912,
       "files": [
         {
-          "name": "modnet_photographic_portrait_matting.onnx", "size": null, "sha256": null,
-          "urls": ["<mirror>modnet-1-modnet_photographic_portrait_matting.onnx"],
+          "name": "modnet_photographic_portrait_matting.onnx", "size": 25888640, "sha256": "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9",
+          "urls": [
+            "<mirror>modnet-1-modnet_photographic_portrait_matting.onnx",
+            "https://huggingface.co/Xenova/modnet/resolve/fa2fa546052fba4c08921230a26cc69a333fca12/onnx/model.onnx"
+          ],
           "inputs": [
             {"name": "input", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [-1, 1]}
           ],
@@ -249,7 +253,7 @@
             {"name": "output", "type": "f32", "shape": [1, 1, -1, -1], "layout": "nchw", "range": [0, 1]}
           ]
         },
-        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>modnet-1-LICENSE"], "role": "licence"}
+        {"name": "LICENSE", "size": 11357, "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4", "urls": ["<mirror>modnet-1-LICENSE"], "role": "licence"}
       ]
     },
     {
@@ -304,13 +308,13 @@
       "title": "Silero VAD v5",
       "purpose": ["video:transcribe", "video:speakers", "video:subtitles", "video:remove_silence", "video:checkerboard", "video:smart_switch", "video:leveler"],
       "licence": "MIT",
-      "notice": "Silero VAD v5 by the Silero Team.",
+      "notice": "Silero VAD v5.1.2 by the Silero Team.",
       "source": "https://github.com/snakers4/silero-vad",
       "memory": 33554432,
       "devices": "cpu",
       "files": [
         {
-          "name": "silero_vad.onnx", "size": null, "sha256": null,
+          "name": "silero_vad.onnx", "size": 2327524, "sha256": "2623a2953f6ff3d2c1e61740c6cdb7168133479b267dfef114a4a3cc5bdd788f",
           "urls": ["<mirror>silero_vad-1-silero_vad.onnx"],
           "inputs": [
             {"name": "input", "type": "f32", "shape": [1, 576], "range": [-1, 1]},
@@ -322,7 +326,7 @@
             {"name": "stateN", "type": "f32", "shape": [2, 1, 128]}
           ]
         },
-        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>silero_vad-1-LICENSE"], "role": "licence"}
+        {"name": "LICENSE", "size": 1075, "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b", "urls": ["<mirror>silero_vad-1-LICENSE"], "role": "licence"}
       ]
     },
     {
@@ -778,19 +782,19 @@
       "devices": "cpu",
       "files": [
         {
-          "name": "object_tracking_vittrack_2023sep.onnx", "size": null, "sha256": null,
+          "name": "object_tracking_vittrack_2023sep.onnx", "size": 714726, "sha256": "2990f0b7cd44d92afa48cd97db6de7be113fc1d9594fddb74e2725c10478e91d",
           "urls": ["<mirror>vittrack-1-object_tracking_vittrack_2023sep.onnx"],
           "inputs": [
-            {"name": "template", "type": "f32", "shape": [1, 3, 128, 128], "layout": "nchw", "range": [0, 255]},
-            {"name": "search", "type": "f32", "shape": [1, 3, 256, 256], "layout": "nchw", "range": [0, 255]}
+            {"name": "template", "type": "f32", "shape": [1, 3, 128, 128], "layout": "nchw", "range": [-2.1179, 2.64]},
+            {"name": "search", "type": "f32", "shape": [1, 3, 256, 256], "layout": "nchw", "range": [-2.1179, 2.64]}
           ],
           "outputs": [
-            {"name": "score_map", "type": "f32", "shape": [1, 1, 16, 16], "layout": "nchw"},
-            {"name": "size_map", "type": "f32", "shape": [1, 2, 16, 16], "layout": "nchw"},
-            {"name": "offset_map", "type": "f32", "shape": [1, 2, 16, 16], "layout": "nchw"}
+            {"name": "output1", "type": "f32", "shape": [1, 1, 16, 16], "layout": "nchw"},
+            {"name": "output2", "type": "f32", "shape": [1, 2, 16, 16], "layout": "nchw"},
+            {"name": "output3", "type": "f32", "shape": [1, 2, 16, 16], "layout": "nchw"}
           ]
         },
-        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>vittrack-1-LICENSE"], "role": "licence"}
+        {"name": "LICENSE", "size": 11358, "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30", "urls": ["<mirror>vittrack-1-LICENSE"], "role": "licence"}
       ]
     },
     {

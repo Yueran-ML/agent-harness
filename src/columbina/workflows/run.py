@@ -178,6 +178,8 @@ class Run:
         self._waiting: dict[str, set[str]] = {}
         self._machine: dict[str, str] = {}
         """What each agent waits for on the machine now, as its row shows it, by its key."""
+        self._before_wait: dict[str, str | None] = {}
+        """What the row of each agent that waits on the machine showed before, by its key."""
         self._charges: deque[_Charge] = deque()
         self._charging: asyncio.Task[None] | None = None
         self._charge_failure: BaseException | None = None
@@ -932,19 +934,25 @@ class Run:
         """Show on an agent's row what it waits for on the machine; None: it waits no longer.
 
         A held agent's row keeps the reason of its hold and shows the wait once it goes on.
-        A wait that ends clears only the words that it put there. A key of no agent of the
-        run shows nothing.
+        A wait that ends takes back only the words that it put there, and gives the row the
+        words it showed before the wait. A key of no agent of the run shows nothing.
         """
         row = self._rows.get(key)
         if row is None:
             return
         shown = self._machine.pop(key, None)
+        before = self._before_wait.pop(key, None)
         if why is not None and row.state in _ACTIVE:
             self._machine[key] = why
-            if row.state != "held":
+            if row.state == "held":
+                self._before_wait[key] = before
+            else:
+                # Words of a wait that goes on into another are not what the row showed before.
+                ours = shown is not None and row.why == shown
+                self._before_wait[key] = before if ours else row.why
                 self._row(key, why=why)
         elif shown is not None and row.why == shown:
-            self._row(key, why=None)
+            self._row(key, why=before)
         self._changed()
 
     def _enter_hold(self, key: str | None, held: Held) -> None:

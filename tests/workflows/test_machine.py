@@ -820,6 +820,45 @@ async def test_a_wait_that_ends_during_a_hold_leaves_the_reason_of_the_hold(
     assert (await factory.finish(run)).status == "completed"
 
 
+# The row of a running agent says something of its own; nothing in the run writes such words
+# yet, so the test puts them there.
+BEFORE = "reading the plan"
+
+
+async def test_a_wait_gives_the_row_back_what_it_said_before_the_wait(factory: Factory) -> None:
+    run, runner, key = await running_agent(factory)
+    run._row(key, why=BEFORE)  # pyright: ignore[reportPrivateUsage]
+    run.waits(key, HEAVY_WAIT)
+    assert run.rows()[0].why == HEAVY_WAIT
+    run.waits(key, QUIET_WAIT)
+    assert run.rows()[0].why == QUIET_WAIT
+    run.waits(key, None)
+    assert run.rows()[0].why == BEFORE
+    run.waits(key, None)
+    assert run.rows()[0].why == BEFORE
+    runner.release(key)
+    assert (await factory.finish(run)).status == "completed"
+
+
+async def test_a_wait_that_goes_on_over_a_hold_gives_the_row_back_what_it_said_before(
+    factory: Factory,
+) -> None:
+    run, runner, key = await running_agent(factory)
+    run._row(key, why=BEFORE)  # pyright: ignore[reportPrivateUsage]
+    run.waits(key, HEAVY_WAIT)
+    holding = asyncio.create_task(run.hold(key, Held("rate", "p", "slow down", None)))
+    await until(lambda: run.rows()[0].state == "held")
+    run.waits(key, QUIET_WAIT)
+    assert run.rows()[0].why == "slow down"
+    run.proceed()
+    await asyncio.wait_for(holding, GUARD_SECONDS)
+    assert run.rows()[0].why == QUIET_WAIT
+    run.waits(key, None)
+    assert run.rows()[0].why == BEFORE
+    runner.release(key)
+    assert (await factory.finish(run)).status == "completed"
+
+
 async def test_an_ended_agent_shows_no_wait(factory: Factory) -> None:
     run, runner, key = await running_agent(factory)
     runner.release(key)

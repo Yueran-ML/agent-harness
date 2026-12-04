@@ -36,6 +36,7 @@ from columbina.workflows.isolation import Isolation, IsolationError, IsolationUs
 from columbina.workflows.journal import Replay, read_journal
 from columbina.workflows.keys import (
     KEY_VERSION,
+    MERGES,
     CallContent,
     Keys,
     MergeContent,
@@ -48,6 +49,7 @@ from columbina.workflows.script.syntax import GLOBALS
 from columbina.workflows.types import AgentOrder, AgentResult, RunContext, RunEnd, WorktreeNote
 from support.git_repos import GIT, apart, git, needs_git
 from support.loop import Harness
+from support.workflows import result as answer_of
 from workflows.test_agents import TrackingRun, bench
 from workflows.test_primitives import Answers
 from workflows.test_run import Factory
@@ -124,8 +126,9 @@ def started(
     usage: IsolationUsage | None = None,
     replay: Replay | None = None,
     kept: int = 64,
+    reuse_all: bool = False,
 ) -> Run:
-    run = factory.make(body, runner=runner, replay=replay, chain=CHAIN)
+    run = factory.make(body, runner=runner, replay=replay, chain=CHAIN, reuse_all=reuse_all)
     config = factory.config.model_copy(update={"min_free_bytes": 0, "kept_worktrees": kept})
     runner.isolation = Isolation(lambda cwd: GIT).for_run(
         run.id, config, usage=usage or IsolationUsage(), changed=run.isolation_changed
@@ -181,6 +184,7 @@ def test_worktree_and_merge_keys_are_versioned_by_kind_and_hash_what_the_script_
     assert joined.canonical() == '{"into":null,"worktree":"c0ffee01-pkg"}'
     assert digest(made).startswith(f"{KEY_VERSION}w:")
     assert digest(joined).startswith(f"{KEY_VERSION}m:")
+    assert digest(joined).startswith(MERGES)
     assert digest(replace(made, base="main")) != digest(made)
     assert digest(replace(joined, into="c0ffee01-integration")) != digest(joined)
     # The same canonical text as an agent's call can never share a key with it.
@@ -1065,6 +1069,94 @@ async def test_a_merge_into_the_parent_checkout_is_in_the_runs_log_and_summary(
         f"[merge:{SHORT}-integration] merged into the parent checkout {project} "
         f"by an earlier run: {head}"
     ]
+
+
+FIX = "w = await worktree('pkg')\nfixed = await agent('fix', cwd=w)\nreturn [fixed, await merge(w)]"
+"""A script whose agent works in a worktree that it then merges into the parent checkout."""
+
+
+def commits(name: str) -> Callable[[AgentOrder], None]:
+    def work(order: AgentOrder) -> None:
+        assert order.cwd is not None
+        writes(name)(order)
+        git(Path(order.cwd), "add", name)
+        git(Path(order.cwd), "commit", "--quiet", "-m", f"add {name}")
+
+    return work
+
+
+@pytest.mark.parametrize("reuse_all", [False, True])
+async def test_a_resume_merges_the_work_of_an_agent_that_failed_before_the_recorded_merge(
+    factory: Factory, project: Path, reuse_all: bool
+) -> None:
+    broke = Checkouts()
+    broke.answers["fix"] = replace(answer_of("fix"), outcome="failed", value=None, reason="broke")
+    first = started(factory, FIX, broke)
+    end = await ended(first)
+    assert end.status == "completed-with-failures"
+    fixed, value = cast(list[JsonValue], end.result)
+    # The worktree held nothing new, so the recorded merge brought nothing over.
+    assert fixed is None
+    assert cast(dict[str, JsonValue], value)["merged"] is True
+    assert not (project / "two.py").exists()
+    # The resume runs the failed agent again, which now commits its work in the worktree.
+    second = started(
+        factory,
+        FIX,
+        Checkouts(commits("two.py")),
+        usage=usage_of(first),
+        replay=journal(factory, first),
+        reuse_all=reuse_all,
+    )
+    again = await ended(second)
+    assert again.status == "completed"
+    fixed, value = cast(list[JsonValue], again.result)
+    assert fixed == "fix"
+    head = git(project, "rev-parse", "HEAD")
+    # The new commit reaches the parent checkout, by a merge of this run, under either reuse.
+    assert git(project, "show", "HEAD:two.py") == "new"
+    assert value == {"merged": True, "head": head, "conflicts": []}
+    assert [line for line in again.summary.log if "parent checkout" in line] == [
+        f"[merge:{SHORT}-pkg] merged into the branch main of the parent checkout {project}: {head}"
+    ]
+    assert taken_from(factory, second) == {"agent": None, "worktree": first.id, "merge": None}
+
+
+async def test_a_resume_with_reuse_of_all_merges_again_without_a_second_merge_commit(
+    factory: Factory, project: Path
+) -> None:
+    first = started(factory, FIX, Checkouts(commits("two.py")))
+    end = await ended(first)
+    head = git(project, "rev-parse", "HEAD")
+    second = started(
+        factory,
+        FIX,
+        Checkouts(),
+        usage=usage_of(first),
+        replay=journal(factory, first),
+        reuse_all=True,
+    )
+    again = await ended(second)
+    # The agent's answer comes from the record; the merge is done again and finds it all there.
+    assert again.result == end.result
+    assert git(project, "rev-parse", "HEAD") == head
+    assert [line for line in again.summary.log if "parent checkout" in line] == [
+        f"[merge:{SHORT}-pkg] merged into the branch main of the parent checkout {project}: {head}"
+    ]
+    # Only the merge was done again; the agent's call and the worktree came from the record.
+    assert taken_from(factory, second) == {"agent": first.id, "worktree": first.id, "merge": None}
+    assert second.record.counts.cached == 1
+
+
+def taken_from(factory: Factory, run: Run) -> dict[str, str | None]:
+    """Which run each call's journaled end came from, by kind: None where this run did it."""
+    kinds = {f"{KEY_VERSION}:": "agent", f"{KEY_VERSION}w:": "worktree", MERGES: "merge"}
+    found: dict[str, str | None] = {}
+    for key, call in journal(factory, run).calls.items():
+        assert call.ended is not None
+        (kind,) = [name for prefix, name in kinds.items() if key.startswith(prefix)]
+        found[kind] = call.ended.taken_from
+    return found
 
 
 async def test_a_conflicting_merge_into_the_parent_checkout_tells_nothing_landed(

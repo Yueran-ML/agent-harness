@@ -29175,6 +29175,161 @@ _PETS = (
     ),
 )
 
+WORKFLOW_POOL = "src/columbina/workflows/pool.py"
+WORKFLOW_AGENTS = "src/columbina/workflows/agents.py"
+WORKFLOW_RUN = "src/columbina/workflows/run.py"
+WORKFLOW_CONFIG = "src/columbina/workflows/config.py"
+
+_MACHINE = (
+    # Quiet hours
+    mutant(
+        "quiet hours over midnight are taken as hours within a day",
+        WORKFLOW_POOL,
+        "            else minute >= self.start or minute < self.end\n",
+        "            else minute >= self.start and minute < self.end\n",
+    ),
+    mutant(
+        "quiet hours within a day begin a minute late",
+        WORKFLOW_POOL,
+        "            self.start <= minute < self.end\n",
+        "            self.start < minute < self.end\n",
+    ),
+    mutant(
+        "the end of quiet hours over midnight is taken on the day that they began",
+        WORKFLOW_POOL,
+        "        if ends <= at:\n",
+        "        if False:\n",
+    ),
+    mutant(
+        "the wait for the end of the quiet hours sleeps through them without a look at the clock",
+        WORKFLOW_POOL,
+        "            await self.sleep(min(left, LOOK_AGAIN_SECONDS))\n",
+        "            await self.sleep(left)\n",
+    ),
+    mutant(
+        "an agent says that it waits for the quiet hours outside them",
+        WORKFLOW_POOL,
+        "        if quiet is None or quiet.left(quiet.now()) == 0:\n",
+        "        if quiet is None:\n",
+    ),
+    # The clock of a run in the quiet hours
+    mutant(
+        "a run rests while another agent of it works",
+        WORKFLOW_POOL,
+        "            self._resting(self._calming and not working)\n",
+        "            self._resting(self._calming)\n",
+    ),
+    mutant(
+        "a run is not told that its last working agent ended in the quiet hours",
+        WORKFLOW_POOL,
+        "            if self._calming:\n"
+        "                # The last agent that worked has ended while the next waits for the quiet hours.\n"
+        "                self._rest()\n",
+        "",
+    ),
+    mutant(
+        "a run goes on resting once the quiet hours are over",
+        WORKFLOW_POOL,
+        "            self._calming = False\n            self._rest()\n",
+        "            self._calming = False\n",
+    ),
+    mutant(
+        "the clock of a run counts the quiet hours",
+        WORKFLOW_RUN,
+        '        return self.status == "running" and not self._resting\n',
+        '        return self.status == "running"\n',
+    ),
+    mutant(
+        "the time before a run rests is not counted",
+        WORKFLOW_RUN,
+        "            self._elapsed_ms += max(0, now - self._clock_at)\n"
+        "        self._clock_at = now\n"
+        "        self._resting = resting\n",
+        "            pass\n        self._clock_at = now\n        self._resting = resting\n",
+    ),
+    # What a row says of a wait on the machine
+    mutant(
+        "a wait that ends leaves its row saying nothing",
+        WORKFLOW_RUN,
+        "            self._row(key, why=before)\n",
+        "            self._row(key, why=None)\n",
+    ),
+    mutant(
+        "a wait that goes on over a hold forgets what its row said before",
+        WORKFLOW_RUN,
+        '            if row.state == "held":\n                self._before_wait[key] = before\n',
+        '            if row.state == "held":\n                pass\n',
+    ),
+    mutant(
+        "a wait that goes on into another gives its row back the words of the first",
+        WORKFLOW_RUN,
+        "                self._before_wait[key] = before if ours else row.why\n",
+        "                self._before_wait[key] = row.why\n",
+    ),
+    # Heavy commands
+    mutant(
+        "a heavy command waits into the time that the shell has to stop it",
+        WORKFLOW_AGENTS,
+        "        return max(0.0, limit - asked - GRACE_SECONDS)\n",
+        "        return max(0.0, limit - asked)\n",
+    ),
+    mutant(
+        "a heavy command that asks for more than the most is taken to run that long",
+        WORKFLOW_AGENTS,
+        "        asked = min(args.timeout_seconds or DEFAULT_SECONDS, MAX_SECONDS)\n",
+        "        asked = args.timeout_seconds or DEFAULT_SECONDS\n",
+    ),
+    mutant(
+        "a heavy command that says no time is taken to run as long as the most",
+        WORKFLOW_AGENTS,
+        "        asked = min(args.timeout_seconds or DEFAULT_SECONDS, MAX_SECONDS)\n",
+        "        asked = min(args.timeout_seconds or MAX_SECONDS, MAX_SECONDS)\n",
+    ),
+    mutant(
+        "a heavy command of a tool without a limit waits without end beside a limit of every tool",
+        WORKFLOW_AGENTS,
+        "            limit = self._tools.timeout_seconds\n",
+        "            pass\n",
+    ),
+    mutant(
+        "a heavy pattern speaks only of the whole line",
+        WORKFLOW_AGENTS,
+        "    spoken_of = (command, *(apart or ()))\n",
+        "    spoken_of = (command,)\n",
+    ),
+    mutant(
+        "a heavy command keeps the lock once it has ended",
+        WORKFLOW_AGENTS,
+        "        try:\n            return await proceed(invocation)\n        finally:\n            lock.release()\n",
+        "        return await proceed(invocation)\n",
+    ),
+    mutant(
+        "a heavy command of a conversation of no workflow takes the lock",
+        WORKFLOW_AGENTS,
+        "            ref is None\n            or not isinstance(args, ShellArgs)\n",
+        "            False\n            or not isinstance(args, ShellArgs)\n",
+    ),
+    mutant(
+        "the row of an agent that waited for the heavy lock goes on saying that it waits",
+        WORKFLOW_AGENTS,
+        "        finally:\n            if busy:\n                ref.run.waits(ref.key, None)\n",
+        "        finally:\n            pass\n",
+    ),
+    # The settings file
+    mutant(
+        "true and false are taken for amounts",
+        WORKFLOW_CONFIG,
+        "    return isinstance(value, int | float) and not isinstance(value, bool)\n",
+        "    return isinstance(value, int | float)\n",
+    ),
+    mutant(
+        "a settings file as large as the bound is not read",
+        WORKFLOW_CONFIG,
+        "    if len(raw) > MAX_SETTINGS_BYTES:\n",
+        "    if len(raw) >= MAX_SETTINGS_BYTES:\n",
+    ),
+)
+
 
 SETS: dict[str, MutantSet] = {
     "withheld": MutantSet(
@@ -29428,6 +29583,7 @@ SETS: dict[str, MutantSet] = {
         ),
         _ANTHROPIC_APPS,
     ),
+    "machine": MutantSet(("tests/workflows/test_machine.py",), _MACHINE),
 }
 """The sets of mutants, by the name that ``mutate.py`` takes."""
 

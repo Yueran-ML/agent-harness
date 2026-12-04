@@ -397,7 +397,7 @@ fn start(options: &Options, dir: &Path, address: &Address) -> Ending {
         |project| opening::owned_files_only(project, dir),
     );
     drop(reading);
-    let long_recovery = began.elapsed() >= std::time::Duration::from_secs(20);
+    let long_recovery = recovery::snapshot_after_opening(began.elapsed());
     let (store, project) = match opened {
         Ok(opened) => opened,
         Err(error) => return Ending::Failed(error.to_string()),

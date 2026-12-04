@@ -907,8 +907,9 @@ While opening, the engine emits `{"event":"project_recovery","phase":"reading","
 on stderr every five seconds, `N` a count of the bytes read and the records done again that
 only grows. Clients extend their 20-second startup wait while `N` grows and the process lives,
 for 10 minutes at most: a read that hangs is not waited for. Stdout's first listening line is
-unchanged. A recovery taking at least
-20 seconds queues a snapshot after opening, so the next start need not replay it again.
+unchanged. An opening taking at least
+5 seconds (the budget of an opening) queues a snapshot after opening, so the next start need not
+replay the journal again.
 Opening a project reads `project.json` and does
 the whole records of the journal to it: a record at the end that was not written whole is
 preserved before truncation, and a journal of another `project.json` is preserved without replay (with `\r\n` for each `\n`, as

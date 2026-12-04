@@ -1224,7 +1224,12 @@ async def test_the_preview_says_that_a_script_may_merge_into_the_parent_checkout
         git(harness.cwd, "commit", "--allow-empty", "--quiet", "-m", "first")
         git(harness.cwd, "checkout", "--quiet", "-b", "feature")
     elif where == "no git":
-        monkeypatch.setattr(service_module, "git_program", lambda cwd: None)
+
+        def no_git(cwd: Path) -> str | None:
+            del cwd
+            return None
+
+        monkeypatch.setattr(service_module, "git_program", no_git)
     at = await bench(harness)
     outcome = await at.call(script=MERGING)
     assert outcome.error is None

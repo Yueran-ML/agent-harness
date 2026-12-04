@@ -1976,10 +1976,11 @@ picture.
   engine draws in software (`gpu_upgraded` once one is taken). A known fault: drawn in software
   on Windows (WARP), as on a machine without a graphics card, a long grade comes out wrong
   without an error (or ends the engine). So there the engine does not draw a grade longer than
-  WARP was measured to draw right: the frame, the still or the export that needs it fails with an
-  error that says so (`without a graphics card, a grade of more than N correctors ... is not
-  drawn ...`), it is told once as `engine.error` of the kind `software_grade`, and stderr has
-  `grade_refused_in_software` (`drawn`, `correctors`, `most`). The clip's grade counts with its
+  WARP was measured to draw right: the load of the transport, the frame, the still or the export
+  that needs it fails with an error that says so (`without a graphics card, a grade of more than
+  N correctors ... is not drawn ...`; reason `draw` for the transport), it is told once as
+  `engine.error` of the kind `software_grade`, and stderr has `grade_refused_in_software`
+  (`drawn`, `correctors`, `most`). The clip's grade counts with its
   group's; each corrector counts once in a title, a colour or the timeline grade and twice in a
   clip of media, more with a qualifier, a Magic Mask or an effect. With the DXC that the desktop
   brings, up to 13 plain correctors are drawn on a title, a colour or the timeline, 6 on a clip

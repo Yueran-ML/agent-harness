@@ -29,7 +29,7 @@ from columbina.places import Root
 from columbina.prices import Money
 from columbina.project_policy import ORIGINS, ProjectOrigins
 from columbina.sandbox import SANDBOX
-from columbina.session import Session, ToolResultEvent, UserMessageEvent
+from columbina.session import Session, ToolResultEvent, TurnStartEvent, UserMessageEvent
 from columbina.subagents import SUBAGENTS, Subagents
 from columbina.subagents.types import Found, SubagentType
 from columbina.tools import Tool, ToolFailure, ToolRun
@@ -484,7 +484,9 @@ async def test_wrong_shape_can_be_corrected_in_real_loop(harness: Harness) -> No
 @pytest.mark.parametrize(
     ("reply", "reason"),
     [
-        (Reply(), "it ended its turn without an answer"),
+        # An empty reply is the provider's failure (EMPTY_RESPONSE); a reply of
+        # nothing but blanks is a turn that ended with no answer.
+        (Reply(text="  "), "it ended its turn without an answer"),
         (
             Reply(text="partial", failure=LlmFailure(code="BROKEN", message="provider failed")),
             "provider failed",
@@ -501,7 +503,7 @@ async def test_incomplete_output_never_becomes_a_value(
     assert result.value is None
     assert result.reason is not None
     assert reason in result.reason
-    if reply.text:
+    if reply.text.strip():
         assert reply.text in result.reason
     assert made.run.permits == 0
     assert made.run.releases == 1
@@ -608,7 +610,10 @@ async def test_unreadable_resume_starts_fresh_with_original_prompt(
 ) -> None:
     made = await bench(harness)
     if missing == "corrupt":
-        previous = await harness.agent(session_id="earlier")
+        # A session is put on the disk with its first event.
+        previous = await harness.agent(Reply(text="old answer"), session_id="earlier")
+        previous.followup("old task")
+        await idle(previous)
         await previous.close()
         directory = harness.sessions.directory(harness.cwd, "earlier")
         (directory / "session.v1.jsonl").write_text("broken\n", encoding="utf-8")
@@ -639,6 +644,8 @@ async def test_busy_or_locked_session_never_creates_another_writer(
         session = other.session
     else:
         session = harness.sessions.create(harness.ctx, harness.cwd, session_id="occupied")
+        # Its file and its lock are taken with its first event.
+        session.append(TurnStartEvent(turn=1))
     result = await made.result(
         replace(made.order(), resumption=Resumption(session.id, str(harness.cwd), None))
     )
@@ -951,6 +958,8 @@ async def test_locked_retained_checkout_never_runs_cleanup(harness: Harness) -> 
         path.name, "columbina/" + path.name, str(path), "old-base", "old-head", True
     )
     session = harness.sessions.create(harness.ctx, path, session_id="locked")
+    # Its file and its lock are taken with its first event.
+    session.append(TurnStartEvent(turn=1))
     saved: list[IsolationUsage] = []
     bound = made.runner.for_run(
         made.run.id, usage=IsolationUsage(calls=1, kept=(note,)), changed=saved.append

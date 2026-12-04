@@ -44,7 +44,7 @@ def test_guide_is_packaged_complete_and_every_block_validates() -> None:
     headings = re.findall(r"^## (\d+)\. (.+)$", text, re.MULTILINE)
     assert [int(number) for number, _ in headings] == list(range(1, 15))
     scripts = blocks()
-    assert len(scripts) == 11
+    assert len(scripts) == 12
     names = [parsed(source).meta.name for source in scripts]
     assert names[-3:] == ["review-changes", "research", "migrate"]
     assert len(set(names)) == len(names)

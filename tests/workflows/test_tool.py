@@ -40,7 +40,7 @@ from columbina.workflows import tool as workflow_module
 from columbina.workflows.config import Config
 from columbina.workflows.mode import Mode
 from columbina.workflows.notices import ASKS_FIRST, UNTRUSTED
-from columbina.workflows.records import RunRecord, RunStore, SourceRecord
+from columbina.workflows.records import ConsentedRecord, RunRecord, RunStore, SourceRecord
 from columbina.workflows.saved import BUILTIN, SavedWorkflows
 from columbina.workflows.script import MAX_SOURCE, Script, ScriptInvalid
 from columbina.workflows.tool import ARGS_WARNING, WorkflowArgs, WorkflowTool
@@ -162,6 +162,8 @@ class FakeService:
         user_requested: bool = False,
         call_id: str | None = None,
         reuse_all: bool = False,
+        ask_merge: bool = False,
+        consented: tuple[ConsentedRecord, ...] | None = None,
     ) -> Run:
         from columbina.workflows.service import StartRequest
 
@@ -182,6 +184,8 @@ class FakeService:
                 "edits": edits,
                 "call_id": call_id,
                 "reuse_all": reuse_all,
+                "ask_merge": ask_merge,
+                "consented": consented,
             }
         )
         return self._made(parent, StartRequest(script, source, args, call_id))
@@ -1325,7 +1329,8 @@ async def test_the_preview_says_that_a_script_may_merge_into_the_parent_checkout
     assert "It may make Git worktrees, which stay after the run." in question.target
     assert (
         "It may merge them with a commit into the branch of the parent checkout "
-        "(merge_target), without asking again." in question.target
+        "(merge_target): where a person agrees to this run, each such merge asks them first."
+        in question.target
     )
 
 
@@ -1404,3 +1409,164 @@ async def test_a_script_without_worktrees_says_nothing_of_them(harness: Harness)
     assert data["merge_target"] is None
     assert question.target is not None
     assert "worktrees" not in question.target.split("<workflow-preview>", 1)[0]
+
+
+# A person who agreed to a run, and the places of the saved workflows that it was agreed to with
+
+
+@pytest.mark.parametrize(
+    ("how", "asked"),
+    [
+        ("question", True),
+        ("consent off", False),
+        ("allow rule", False),
+        ("ultracode", False),
+        ("ask rule", True),
+    ],
+)
+async def test_only_a_run_that_a_person_said_yes_to_asks_before_merging_into_the_parent(
+    harness: Harness, how: str, asked: bool
+) -> None:
+    at = await bench(
+        harness,
+        consent=how != "consent off",
+        permission_config={"allow": ["workflow"]}
+        if how == "allow rule"
+        else {"ask": ["workflow"]}
+        if how == "ask rule"
+        else None,
+    )
+    if how in ("ultracode", "ask rule"):
+        # An explicit ask rule is asked about even while ultracode is on.
+        at.parent.session.append(UserMessageEvent(message=user("ultracode land it"), source="user"))
+    outcome = await at.call(script=MERGING)
+    assert outcome.error is None
+    assert len(at.questions) == int(asked)
+    (request,) = at.service.requests
+    assert request.ask_merge is asked
+
+
+async def test_a_resume_asks_before_merging_where_a_person_said_yes_to_the_resume(
+    harness: Harness,
+) -> None:
+    at = await bench(harness)
+    record = at.previous()
+    # An unchanged resume of a failure goes on unasked; changed arguments are asked about.
+    assert (await at.call(resume=record.id)).error is None
+    assert (await at.call(resume=record.id, args={"before": 4})).error is None
+    assert len(at.questions) == 1
+    assert [resume["ask_merge"] for resume in at.service.resumes] == [False, True]
+
+
+async def test_a_no_to_the_run_leaves_no_yes_for_a_later_call(harness: Harness) -> None:
+    at = await bench(harness)
+    at.answer = "rejected"
+    refused = await at.call(script=MERGING)
+    assert refused.error is not None
+    at.answer = "allowed-once"
+    assert (await at.call(script=MERGING)).error is None
+    (request,) = at.service.requests
+    assert request.ask_merge is True
+
+
+def saved_file(directory: Path, name: str) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    file = directory / f"{name}.md"
+    file.write_bytes(
+        f"---\nname: {name}\ndescription: The project's own.\n---\n\n```python\n".encode()
+        + SOURCE.replace('"review"', f'"{name}"').encode()
+        + b"```\n"
+    )
+    return file
+
+
+@pytest.mark.parametrize("change", ["shadowed", "removed"])
+async def test_a_saved_workflow_whose_name_leads_elsewhere_after_consent_is_not_run(
+    harness: Harness, change: str
+) -> None:
+    at = await bench(harness)
+    project = harness.cwd / ".columbina" / "workflows"
+    # A name of the built-in one, and a name that only the project has.
+    name = "judge" if change == "shadowed" else "local"
+    if change == "removed":
+        saved_file(project, name)
+
+    async def meanwhile() -> None:
+        # While the user reads the question, the name comes to lead elsewhere.
+        if change == "shadowed":
+            saved_file(project, name)
+        else:
+            (project / f"{name}.md").unlink()
+
+    at.during_ask = meanwhile
+    refused = await at.call(name=name, args={"claim": "x"})
+    assert refused.error is not None
+    assert refused.error.code == "WORKFLOW_MOVED"
+    agreed = "builtin:judge" if change == "shadowed" else "local"
+    assert f"The saved workflow {name!r} was agreed to as {agreed} at " in refused.text
+    now = "judge at " if change == "shadowed" else "no saved workflow."
+    assert f"and the name now leads to {now}" in refused.text
+    assert "call workflow again, so that the user is asked about what it runs now" in refused.text
+    assert at.service.requests == []
+    if change == "shadowed":
+        # Called again, it is asked about as it stands now, and runs.
+        at.during_ask = None
+        assert (await at.call(name=name, args={"claim": "x"})).error is None
+        assert at.service.requests[0].source.name == "judge"
+
+
+async def test_the_places_of_the_nested_saved_workflows_are_what_the_run_holds_to(
+    harness: Harness,
+) -> None:
+    at = await bench(harness)
+    project = saved_file(harness.cwd / ".columbina" / "workflows", "judge")
+    nesting = (
+        'META = {"name": "outer", "description": "Run others."}\n'
+        'await workflow("judge")\nreturn await workflow("absent")\n'
+    )
+    assert (await at.call(script=nesting)).error is None
+    (request,) = at.service.requests
+    assert request.consented is not None
+    judge, absent = request.consented
+    assert (judge.name, judge.place) == ("judge", "project")
+    assert judge.path is not None
+    assert Path(judge.path).samefile(project)
+    assert absent == ConsentedRecord(name="absent")
+
+
+NESTING = (
+    'META = {"name": "review", "description": "Review a change."}\nreturn await workflow("judge")\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("consented", "asked"),
+    [(None, False), ("builtin", False), ("project", True)],
+)
+async def test_an_unchanged_resume_is_asked_about_where_a_nested_name_leads_elsewhere(
+    harness: Harness, consented: str | None, asked: bool
+) -> None:
+    at = await bench(harness)
+    places = (
+        None
+        if consented is None
+        else (
+            ConsentedRecord(name="judge", place="builtin")
+            if consented == "builtin"
+            else ConsentedRecord(name="judge", place="project", path=str(harness.cwd / "gone.md")),
+        )
+    )
+    record = sample(at.parent.cwd, "99999999").model_copy(
+        update={
+            "status": "failed",
+            "stop_cause": "failure",
+            "parent_session": at.parent.session.id,
+            "source": SourceRecord(kind="file", may_choose_model=False),
+            "consented": places,
+        }
+    )
+    at.service.store.create(record, NESTING, None)
+    assert (await at.call(resume=record.id)).error is None
+    assert len(at.questions) == int(asked)
+    (resume,) = at.service.resumes
+    assert resume["consented"] == (ConsentedRecord(name="judge", place="builtin"),)

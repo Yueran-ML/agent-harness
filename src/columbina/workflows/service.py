@@ -11,13 +11,14 @@ import weakref
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import JsonValue
 
 from columbina import programs, worktrees
 from columbina.agent import Agent, Agents
 from columbina.agent.inbox import InboxSplicedEvent
+from columbina.approval import ApprovalRequest
 from columbina.apps.effort import style_of
 from columbina.fs import FS, locate
 from columbina.kernel import Context, ServiceKey
@@ -51,9 +52,12 @@ from .agents import refused_service
 from .config import Config
 from .directives import TASK, TaskState
 from .events import (
+    WORKFLOW_ASK,
     WORKFLOW_ENDED,
     WORKFLOW_UPDATE,
+    RunAnswer,
     RunEnded,
+    RunQuestion,
     RunUpdate,
     WorkflowAgentEvent,
     WorkflowEndedEvent,
@@ -64,6 +68,7 @@ from .journal import JournalFile, Replay, read_journal
 from .mode import Mode
 from .records import (
     CallRecord,
+    ConsentedRecord,
     CountsRecord,
     IsolationRecord,
     LimitsRecord,
@@ -123,6 +128,11 @@ class StartRequest:
     source: RunSource
     args: JsonValue
     call_id: str | None = None
+    ask_merge: bool = False
+    """A person said yes to this run, so a merge into the parent checkout asks them too."""
+    consented: tuple[ConsentedRecord, ...] | None = None
+    """Where each saved workflow that the script names as text lay when the run was agreed to;
+    ``None`` checks nothing."""
 
 
 def _source(record: RunRecord) -> RunSource:
@@ -193,7 +203,10 @@ def ceilings(
 ) -> tuple[dict[str, float], dict[str, float]]:
     """Return the chain and task spending ceilings that a start, or a resume of previous, applies.
 
-    A resume keeps its chain's recorded ceilings; the task's directives set the task's.
+    A resume keeps its chain's recorded ceilings; the task's directives set the task's. A
+    resume within the same task keeps each task ceiling that its run recorded higher, as a
+    person raises it by continuing the run with a higher cap: the resumed run does not stop
+    again at once at the ceiling that it was continued past. Another task starts afresh.
     """
     caps = dict(config.caps if previous is None else previous.caps)
     task_caps = dict(config.task_caps)
@@ -202,7 +215,34 @@ def ceilings(
     if previous is None:
         caps.update(named)
     task_caps.update(named)
+    if previous is not None and previous.task_seq == task.begun_at:
+        for currency, cap in previous.task_caps.items():
+            task_caps[currency] = max(cap, task_caps.get(currency, cap))
     return caps, task_caps
+
+
+def _told(place: str | None, path: str | None) -> str:
+    if place is None:
+        return "no saved workflow"
+    return "the built-in one" if path is None else f"the {place} file {path}"
+
+
+def _moved(name: str, workflow: SavedWorkflow, consented: ConsentedRecord | None) -> str | None:
+    """Say how a saved workflow's name leads elsewhere than when its run was agreed to, if so.
+
+    The consent showed each name's place and file (``nested_saved``), not its content, and
+    the place and file are what must hold.
+    """
+    if consented is None:
+        return None
+    path = None if workflow.place == "builtin" else str(workflow.file)
+    if (workflow.place, path) == (consented.place, consented.path):
+        return None
+    return (
+        f"workflow({name!r}) was agreed to as {_told(consented.place, consented.path)} and now "
+        f"leads to {_told(workflow.place, path)}: it is not run. Run the workflow again, "
+        "so that the user is asked about what it runs now"
+    )
 
 
 def unreadable(workflow: SavedWorkflow, policy: PolicyLease, cwd: Path) -> str | None:
@@ -430,6 +470,12 @@ class Workflows:
         task = TASK.of(parent.session)
         caps, task_caps = ceilings(self.config, task, previous)
         meta = request.script.meta
+        approvals: Literal["ask", "never"] = (
+            "never"
+            if self.config.approvals == "never"
+            or (previous is not None and previous.approvals == "never")
+            else "ask"
+        )
         return RunRecord(
             id=id,
             name=meta.name,
@@ -469,10 +515,9 @@ class Workflows:
             loop=info.loop,
             sandbox=info.sandbox,
             plan=info.plan,
-            approvals="never"
-            if self.config.approvals == "never"
-            or (previous is not None and previous.approvals == "never")
-            else "ask",
+            approvals=approvals,
+            ask_merge=request.ask_merge and approvals == "ask",
+            consented=request.consented,
             limits=LimitsRecord(
                 concurrent=self.config.concurrent or max(1, min(16, (os.cpu_count() or 1) - 2)),
                 agents=self.config.agents,
@@ -559,6 +604,7 @@ class Workflows:
                 config=self.config,
                 services=lambda run, model: refused_service(self._ctx, self.config, run, model),
                 steer=self._steer_agent,
+                merging=self._merging_asked,
             )
             run = Run(
                 deps,
@@ -811,6 +857,33 @@ class Workflows:
     async def _readable(self, run: RunHandle, written: str) -> str | None:
         return Permissions.lease_readable(run.parent.policy, run.parent.cwd, written)
 
+    async def _merging_asked(self, run: RunHandle, worktree: str, top: Path) -> RunAnswer | None:
+        """Put one merge into the parent checkout to the user, as the questions of agents go.
+
+        It is asked in the run's own conversation, once it is adopted; nobody answers before.
+        """
+        parent = self._adopted.get(run.parent_session_id)
+        if parent is None or parent.session.closed:
+            return None
+        label = f"merge:{worktree}"
+        target = f"merge the worktree {worktree} into the parent checkout {top}"
+        request = ApprovalRequest(
+            session=parent.session,
+            call_id=f"{run.id}:{label}",
+            tool="workflow",
+            summary=f"workflow: {target}",
+            reason=(
+                f"The workflow {run.name} commits the work of its worktree {worktree} into the "
+                f"branch of the parent checkout {top}. Nothing is merged without a yes."
+            ),
+            target=target,
+        )
+        # No agent asks: the key is empty, and no yes for the rest of the run is offered.
+        question = RunQuestion(
+            request, run.id, run.name, run.parent_session_id, "", label, None, None
+        )
+        return await self._ctx.serial(WORKFLOW_ASK, question)
+
     async def _origins(self, child: Session, parent: ParentInfo) -> Callable[[], None]:
         permissions = self._ctx.get(PERMISSIONS)
         agent = self._agents.live.get(child.id)
@@ -841,20 +914,34 @@ class Workflows:
         """
         shown = frozenset(nested_names(request.script)[0])
         own = from_project(request.source)
+        agreed = {one.name: one for one in request.consented or ()}
 
         async def resolve(
             name: str | None, path: str | None, run: RunHandle
         ) -> tuple[Script, RunSource]:
-            return await self._resolve(name, path, run, project=own or name in shown)
+            consented = None if name is None else agreed.get(name)
+            return await self._resolve(
+                name, path, run, project=own or name in shown, consented=consented
+            )
 
         return resolve
 
     async def _resolve(
-        self, name: str | None, path: str | None, run: RunHandle, *, project: bool
+        self,
+        name: str | None,
+        path: str | None,
+        run: RunHandle,
+        *,
+        project: bool,
+        consented: ConsentedRecord | None = None,
     ) -> tuple[Script, RunSource]:
         if name is not None:
             try:
                 workflow, passed = await self.saved.chosen(run.parent.cwd, name, project=project)
+                moved = _moved(name, workflow, consented)
+                if moved is not None:
+                    run.log(moved)
+                    raise OSError(moved)
                 if passed is not None:
                     run.log(
                         f"workflow({name!r}) runs the {workflow.place} one and not the "
@@ -945,12 +1032,19 @@ class Workflows:
         user_requested: bool = False,
         call_id: str | None = None,
         reuse_all: bool = False,
+        ask_merge: bool = False,
+        consented: tuple[ConsentedRecord, ...] | None = None,
     ) -> Run:
         """Claim one ended run and durably link its sole successor before executing it.
 
         call_id names the tool call that resumes it, so its progress is shown under that call.
         reuse_all reuses every done or skipped call whose key comes again, wherever it stands
-        (§17.4); the successor's record keeps it, so a recovered successor reuses alike.
+        (§17.4), except a merge(), which is performed again; the successor's record keeps it,
+        so a recovered successor reuses alike. A merge into the parent checkout asks the user
+        where a person said yes to this resume (ask_merge), asked for it in a frontend
+        (user_requested), or agreed to the run that it takes up. consented holds where the
+        saved workflows that the script names lay when the resume was agreed to; without it,
+        the successor holds to the places that its run was agreed to with.
         """
         self.bind_optional()
         if parent is None:
@@ -1010,7 +1104,14 @@ class Workflows:
                     selected = replace(selected, kind="resumed")
                 chosen_args = args if args_given else _args(files.args)
                 chosen_args = cast(JsonValue, json.loads(json.dumps(chosen_args, allow_nan=False)))
-                request = StartRequest(script, selected, chosen_args, call_id)
+                request = StartRequest(
+                    script,
+                    selected,
+                    chosen_args,
+                    call_id,
+                    ask_merge=ask_merge or user_requested or previous.ask_merge,
+                    consented=previous.consented if consented is None else consented,
+                )
                 lease = _narrow(info.policy, previous)
                 visible = info.tools
                 if previous.tools is not None:
@@ -1154,7 +1255,13 @@ class Workflows:
             )
             self._store.write(files, record)
             script = parsed(_text(files.script), path=str(files.script))
-            request = StartRequest(script, _source(record), _args(files.args), record.call_id)
+            request = StartRequest(
+                script,
+                _source(record),
+                _args(files.args),
+                record.call_id,
+                consented=record.consented,
+            )
             replay = read_journal(old_files.journal, old.id)
             taken = lock
             lock = None

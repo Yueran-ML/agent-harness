@@ -1370,7 +1370,8 @@ async def test_the_preview_of_a_script_that_merges_and_runs_a_saved_workflow_tel
     assert question.target is not None
     assert (
         "It may merge them with a commit into the branch of the parent checkout "
-        "(merge_target), without asking again." in question.target
+        "(merge_target): where a person agrees to this run, each such merge asks them first."
+        in question.target
     )
 
 

@@ -196,4 +196,10 @@ export interface WorkflowAgent {
 export interface WorkflowUpdate { run: WorkflowRun; agents?: WorkflowAgent[] }
 export interface WorkflowDone { run_id: string; session_id: string; name: string; status: WorkflowStatus; detail: string | null }
 export interface WorkflowDetail { run: WorkflowRun; agents: WorkflowAgent[]; log: string[]; script: string; args: unknown }
+/** Where a saved workflow lies: the project, the user's own directory, or the program. */
+export type SavedWorkflowPlace = 'project' | 'home' | 'builtin';
+/** A saved workflow; `shadowed` where one of the same name in an earlier place is run instead. */
+export interface SavedWorkflow {
+  name: string; description: string; when_to_use: string | null; place: SavedWorkflowPlace; shadowed?: boolean;
+}
 export interface ApprovalWithdrawn { request_id: RpcId }

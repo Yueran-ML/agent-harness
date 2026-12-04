@@ -107,6 +107,8 @@ class Service {
     ['workflow/continue', () => ({})],
     ['workflow/skip', () => ({})],
     ['workflow/resume', () => ({ run_id: 'wr-new' })],
+    ['workflow/saved', () => ({ workflows: [] })],
+    ['workflow/save', () => ({ path: 'F:/work/.columbina/workflows/kept.md' })],
     ['session/cancel', () => ({})],
     ['session/command', () => ({ text: '' })],
     ['shutdown', () => ({})],
@@ -296,6 +298,29 @@ describe('workflow RPC state in the workspace', () => {
     await act(async () => { await page.now().openFolder('F:\\next'); listing.resolve({ runs: [run({ run_id: 'wr-new' })] }); await resuming; });
     expect(service.of('workflow/get')).toEqual([]);
     expect(page.now().runs.order).toEqual([]);
+  });
+
+  it('lists and saves the saved workflows, and runs one through the conversation', async () => {
+    const old = new Service();
+    old.greeting = { ...hello, features: undefined };
+    const before = await started(old);
+    await act(async () => { await before.now().listSaved(); await before.now().saveRun('wr-1', 'kept', false, false); });
+    expect(old.asked.some(one => one.method.startsWith('workflow/'))).toBe(false);
+    before.unmount();
+    const page = await started();
+    const saved = [{ name: 'review', description: 'Review.', when_to_use: null, place: 'builtin' as const }];
+    page.service.handlers.set('workflow/saved', () => ({ workflows: saved }));
+    page.service.handlers.set('session/prompt', () => ({}));
+    await act(async () => { await page.now().listSaved(); });
+    expect(page.now().savedWorkflows).toEqual(saved);
+    await act(async () => { await page.now().saveRun('wr-1', 'kept', true, false); });
+    expect(page.service.of('workflow/save')).toEqual([{ run_id: 'wr-1', name: 'kept', home: true, replace: false }]);
+    expect(page.service.of('workflow/saved')).toHaveLength(2);
+    page.service.handlers.set('workflow/save', () => { throw new Error('A saved workflow kept is there already.'); });
+    await expect(page.now().saveRun('wr-1', 'kept', false, false)).rejects.toThrow('is there already');
+    expect(page.service.of('workflow/saved')).toHaveLength(2);
+    await act(async () => { await page.now().runSaved('builtin:review'); });
+    expect(page.service.of('session/prompt')).toEqual([{ text: 'Run the saved workflow builtin:review' }]);
   });
 
   it('leaves the state intact when Resume is refused', async () => {

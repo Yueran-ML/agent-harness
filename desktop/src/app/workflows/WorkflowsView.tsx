@@ -1,17 +1,90 @@
 import { useState } from 'react';
-import type { WorkflowDetail, WorkflowRun } from '../../protocol';
+import type { SavedWorkflow, WorkflowDetail, WorkflowRun } from '../../protocol';
 import { useWords } from '../locale';
 import { useRunClock } from './RunCard';
 import { RunQuestions } from './RunQuestions';
 import { RunTree } from './RunTree';
 import { heldKey, isLive, moneyText, statusKey, type WorkflowsViewProps } from './runs';
 
-function RunDetail({ run, ...props }: Omit<WorkflowsViewProps, 'detail'> & { run: WorkflowRun; detail: WorkflowDetail }) {
+/** What the view does with saved workflows. A view given none of these shows none of them. */
+export interface SavedWorkflowsProps {
+  saved?: SavedWorkflow[];
+  /** Save a run's script as a workflow, and tell whether it was saved. */
+  onSave?(id: string, name: string, home: boolean, replace: boolean): Promise<boolean>;
+  /** Have the conversation run a saved workflow by the name that reaches it. */
+  onRunSaved?(name: string): void;
+}
+
+const SAVED_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
+/** Whether a name can be the name of a saved workflow on every system, as the service decides it. */
+export const validSavedName = (name: string) => SAVED_NAME.test(name) && !DEVICE.test(name.split('.')[0]);
+/** The name that reaches a saved workflow: a built-in one passed over for another has its prefix. */
+export const savedName = (workflow: SavedWorkflow) =>
+  workflow.place === 'builtin' && workflow.shadowed ? `builtin:${workflow.name}` : workflow.name;
+
+function SaveForm({ run, saved, onSave, onSaved }: {
+  run: WorkflowRun; saved: SavedWorkflow[]; onSave: NonNullable<SavedWorkflowsProps['onSave']>; onSaved(): void;
+}) {
+  const words = useWords();
+  const labels = words.label.workflows;
+  const hints = words.hint.workflows;
+  const [name, setName] = useState(validSavedName(run.name) ? run.name : '');
+  const [home, setHome] = useState(false);
+  const [replace, setReplace] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const valid = validSavedName(name);
+  // Only one of the same place is written over: a saved workflow of another place is shadowed or shadows.
+  const taken = saved.some(one => one.name === name && one.place === (home ? 'home' : 'project'));
+  const ready = valid && (!taken || replace) && !saving;
+  return <form className="workflow-save-form" data-test="workflow-save-form" aria-label={labels['Save as workflow']} onSubmit={event => {
+    event.preventDefault();
+    if (!ready) return;
+    setSaving(true);
+    void onSave(run.run_id, name, home, replace).then(done => { setSaving(false); if (done) onSaved(); }, () => setSaving(false));
+  }}>
+    <label>{labels.Name}
+      <input value={name} required spellCheck={false} aria-invalid={name !== '' && !valid ? true : undefined}
+        onChange={event => setName(event.target.value)} />
+    </label>
+    <label><input type="checkbox" checked={home} onChange={event => setHome(event.target.checked)} />{labels['For all projects']}</label>
+    <label><input type="checkbox" checked={replace} onChange={event => setReplace(event.target.checked)} />{labels.Replace}</label>
+    {name !== '' && !valid && <p className="workflow-held" role="alert">
+      {hints['A name is made of lower-case letters, digits, dots, dashes and underscores, begins with a letter or a digit, and has at most 64 characters.']}
+    </p>}
+    {valid && taken && !replace && <p className="workflow-held" role="alert">
+      {hints['A saved workflow of this name is there already. Choose Replace to write over it, or give another name.']}
+    </p>}
+    <button type="submit" className="btn" disabled={!ready}>{labels.Save}</button>
+  </form>;
+}
+
+function SavedList({ saved, onRunSaved }: { saved: SavedWorkflow[]; onRunSaved?(name: string): void }) {
+  const words = useWords();
+  const labels = words.label.workflows;
+  const where = (workflow: SavedWorkflow) => workflow.place === 'project' ? labels['This project']
+    : workflow.place === 'home' ? labels['All projects'] : labels['Built in'];
+  return <section className="workflow-saved" data-test="workflow-saved" aria-label={labels.Saved}><h3>{labels.Saved}</h3>
+    <ul>{saved.map(workflow => {
+      // One passed over in the project or the user's own directory cannot be reached by any name.
+      const reached = !workflow.shadowed || workflow.place === 'builtin';
+      return <li key={`${workflow.place}:${workflow.name}`}>
+        <strong>{savedName(workflow)}</strong> <small>{where(workflow)}</small>
+        {workflow.shadowed && <> <small>{labels['Passed over']}</small></>}
+        <p>{workflow.when_to_use ?? workflow.description}</p>
+        {reached && onRunSaved && <button type="button" className="btn" onClick={() => onRunSaved(savedName(workflow))}>{labels.Run}</button>}
+      </li>;
+    })}</ul>
+  </section>;
+}
+
+function RunDetail({ run, ...props }: Omit<WorkflowsViewProps, 'detail'> & SavedWorkflowsProps & { run: WorkflowRun; detail: WorkflowDetail }) {
   const words = useWords();
   const labels = words.label.workflows;
   const [scriptShown, setScriptShown] = useState(false);
   const [wholeLog, setWholeLog] = useState(false);
   const [caps, setCaps] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
   const live = isLive(run);
   const elsewhere = live && !run.here;
   const now = useRunClock(live);
@@ -73,7 +146,11 @@ function RunDetail({ run, ...props }: Omit<WorkflowsViewProps, 'detail'> & { run
       <button type="button" className="btn btn-quiet" aria-expanded={scriptShown} onClick={() => setScriptShown(shown => !shown)}>
         {scriptShown ? labels['Hide the script'] : labels['Show the script']}
       </button>
+      {props.onSave && <button type="button" className="btn btn-quiet" aria-expanded={saving} onClick={() => setSaving(shown => !shown)}>
+        {labels['Save as workflow']}
+      </button>}
     </div>
+    {saving && props.onSave && <SaveForm run={run} saved={props.saved ?? []} onSave={props.onSave} onSaved={() => setSaving(false)} />}
     {scriptShown && <section aria-label={labels.Script}><pre className="block workflow-script" tabIndex={0}>{detail.script}</pre></section>}
     {log.length > 0 && <section className="workflow-log" aria-label={labels.Log}><h3>{labels.Log}</h3>
       <pre className="block" tabIndex={0}>{log.join('\n')}</pre>
@@ -84,7 +161,7 @@ function RunDetail({ run, ...props }: Omit<WorkflowsViewProps, 'detail'> & { run
   </section>;
 }
 
-export function WorkflowsView(props: WorkflowsViewProps) {
+export function WorkflowsView(props: WorkflowsViewProps & SavedWorkflowsProps) {
   const words = useWords();
   const labels = words.label.workflows;
   const runs = props.state.order.map(id => props.state.runs[id]).sort((one, other) => other.started_at - one.started_at);
@@ -93,7 +170,8 @@ export function WorkflowsView(props: WorkflowsViewProps) {
     const group = groups.get(run.session_id);
     if (group) group.push(run); else groups.set(run.session_id, [run]);
   }
-  if (runs.length === 0) return <p className="workflow-empty">{words.hint.workflows['No workflow has run in this project yet.']}</p>;
+  const savedList = props.saved && <SavedList saved={props.saved} onRunSaved={props.onRunSaved} />;
+  if (runs.length === 0) return <>{savedList}<p className="workflow-empty">{words.hint.workflows['No workflow has run in this project yet.']}</p></>;
   const selected = props.detail ? props.state.runs[props.detail.run.run_id] ?? props.detail.run : null;
   return <div className="workflows-view" data-test="workflows-view">
     <nav className="workflow-runs" aria-label={labels.Workflows}>
@@ -106,6 +184,7 @@ export function WorkflowsView(props: WorkflowsViewProps) {
           {run.resumed_from && <small>{labels['Resumes an earlier run']}</small>}
         </button>)}
       </section>)}
+      {savedList}
     </nav>
     {selected && props.detail ? <RunDetail key={selected.run_id} {...props} detail={props.detail} run={selected} />
       : <p className="workflow-empty">{words.hint.workflows['Choose a run on the left to see its agents.']}</p>}

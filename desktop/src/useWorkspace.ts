@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { skillsOf } from './app/tell';
 import type {
-  ApprovalRequest, ApprovalWithdrawn, Hello, RpcId, RpcMessage, ScheduleDone, SessionEvent, SessionStatus, SessionSummary, SkillSummary,
-  StreamNotification, WorkflowDetail, WorkflowDone, WorkflowRun, WorkflowUpdate,
+  ApprovalRequest, ApprovalWithdrawn, Hello, RpcId, RpcMessage, SavedWorkflow, ScheduleDone, SessionEvent, SessionStatus, SessionSummary,
+  SkillSummary, StreamNotification, WorkflowDetail, WorkflowDone, WorkflowRun, WorkflowUpdate,
 } from './protocol';
 import { emptyPreview, projectEvents, reduceChunk } from './state';
 import { createElectronTransport, RpcClient } from './transport';
@@ -33,6 +33,7 @@ export function useWorkspace() {
   const [runs, setRuns] = useState<RunsState>(emptyRuns);
   const [runQuestions, setRunQuestions] = useState<PendingRunQuestion[]>([]);
   const [runDetail, setRunDetail] = useState<WorkflowDetail | null>(null);
+  const [savedWorkflows, setSavedWorkflows] = useState<SavedWorkflow[]>([]);
   const [runNotices, setRunNotices] = useState<WorkflowNotice[]>([]);
   const noticeNumber = useRef(0);
   const doneNoticed = useRef(new Set<string>());
@@ -406,6 +407,7 @@ export function useWorkspace() {
     changeRuns(emptyRuns);
     changeQuestions([]);
     setRunDetail(null);
+    setSavedWorkflows([]);
     setRunNotices([]);
     doneNoticed.current.clear();
     workflows.current = false;
@@ -698,6 +700,23 @@ export function useWorkspace() {
     return sent(() => command(text.trim(), quiet));
   }, [command, prompt, sent]);
 
+  /** Ask for the saved workflows anew: the ones of the project, the user's and the built-in ones. */
+  const listSaved = useCallback(async () => {
+    const rpc = client.current;
+    if (!rpc || !workflows.current) return;
+    let listed: { workflows: SavedWorkflow[] };
+    try { listed = await rpc.request<{ workflows: SavedWorkflow[] }>('workflow/saved'); }
+    catch (problem) { if (client.current === rpc) throw problem; return; }
+    if (client.current === rpc) setSavedWorkflows(listed.workflows);
+  }, []);
+  /** Save the script of a run as a workflow: the person's doing, never the model's. */
+  const saveRun = useCallback(async (id: string, name: string, home: boolean, replace: boolean) => {
+    await runAction('workflow/save', id, { name, home, replace });
+    await listSaved();
+  }, [listSaved, runAction]);
+  /** Have the conversation run a saved workflow: the model gives the args that it asks for. */
+  const runSaved = useCallback((name: string) => prompt(`Run the saved workflow ${name}`), [prompt]);
+
   const cancel = useCallback(async () => {
     if (!client.current) return;
     setCancelling(true);
@@ -798,6 +817,7 @@ export function useWorkspace() {
     cancelling, error, closed, lastWords, openedAt, folder, chat, recent, services, checkingServices, skills, mode, projection,
     scheduled, runs, runQuestions, runDetail, runNotices, consumeRunNotices, askingToClose,
     listRuns, getRun, watchRuns, stopRun, pauseRun, continueRun, resumeRun, skipAgent, answerRunQuestion,
+    savedWorkflows, listSaved, saveRun, runSaved,
     cancelClosing, stopAndContinue,
     reading, openSession, send, prompt, cancel, answer, command, pickFolder, pickRecent, openFolder, openChat, setUpService,
     refreshServices, cancelStart,

@@ -21,6 +21,7 @@ from columbina.llm.others import named
 from columbina.permissions import PERMISSIONS, PolicyLease, RuleSet
 from columbina.prices import SPENDING
 from columbina.project_policy import ProjectOrigins
+from columbina.session import ToolCallEvent
 from columbina.tools import Invocation, Tool, ToolFailure, ToolRun
 
 from .directives import TASK
@@ -209,14 +210,21 @@ def _agreed(run: ToolRun) -> bool:
     """Whether a person said yes to this very call: the answer to its question is in the log.
 
     Mode consent, an allow rule or a grant lets a call through unasked, and a session whose
-    approvals are "never" refuses it: none of them leaves a yes there.
+    approvals are "never" refuses it: none of them leaves a yes there. Only what follows the
+    latest record of a call with this id counts: a service may give a later call an id that
+    an earlier one had, and a yes to that one is none to this.
     """
-    return any(
-        isinstance(event.data, ApprovalDecidedEvent)
-        and event.data.call_id == run.call_id
-        and event.data.outcome == "allowed-once"
-        for event in run.session.events
-    )
+    for event in reversed(run.session.events):
+        data = event.data
+        if isinstance(data, ToolCallEvent) and data.call_id == run.call_id:
+            return False
+        if (
+            isinstance(data, ApprovalDecidedEvent)
+            and data.call_id == run.call_id
+            and data.outcome == "allowed-once"
+        ):
+            return True
+    return False
 
 
 def _args_warning(value: JsonValue) -> str:

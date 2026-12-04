@@ -26,7 +26,7 @@ from columbina.agent import AGENTS, Agent, ContextSource
 from columbina.builtin_tools import read, write
 from columbina.fs import FS
 from columbina.kernel import Fiber, FiberState
-from columbina.llm import LLM, ToolCallBlock
+from columbina.llm import LLM, ToolCallBlock, Usage
 from columbina.llm.adapters.scripted import Call, Reply
 from columbina.lsp import LSP
 from columbina.permissions import PERMISSIONS
@@ -82,14 +82,15 @@ OPTIONAL_PLUGINS: tuple[ModuleType, ...] = (
 SOURCE = 'META = {"name": "review", "description": "Review a change."}\nreturn args\n'
 ASKING = (
     'META = {"name": "review", "description": "Review a change."}\n'
-    'return agent("Find the answer", schema={"type": "object", '
+    'return await agent("Find the answer", schema={"type": "object", '
     '"properties": {"answer": {"type": "integer"}}, "required": ["answer"]})\n'
 )
 DELEGATING = (
     'META = {"name": "find", "description": "Find something."}\n'
-    'return agent("Find", label="finder")\n'
+    'return await agent("Find", label="finder")\n'
 )
 FIXED_RUN = "wr-20261204T000000-c0ffee00"
+USED = Usage(input_tokens=20, output_tokens=5)
 WINDOWS = sys.platform == "win32"
 
 
@@ -669,12 +670,19 @@ async def test_a_workflow_agent_reads_the_files_of_its_own_run_within_the_captur
             results[data.message.call_id] = None if data.error is None else data.error.code
 
     harness.ctx.on(SESSION_EVENT, heard)
-    reading = 'META = {"name": "read", "description": "Read the run."}\nreturn agent("Read")\n'
+    reading = (
+        'META = {"name": "read", "description": "Read the run."}\nreturn await agent("Read")\n'
+    )
     parent = await harness.agent(
         Reply(calls=(Call(name="workflow", arguments={"script": reading}, call_id="start"),)),
-        Reply(calls=(Call(name="read", arguments={"path": str(own)}, call_id="own"),)),
-        Reply(calls=(Call(name="read", arguments={"path": str(rival)}, call_id="rival"),)),
-        Reply(text="Read."),
+        # The agent's replies say what they used: a reply of unknown usage holds the next
+        # request of the run, and a foreground run that is held stops.
+        Reply(calls=(Call(name="read", arguments={"path": str(own)}, call_id="own"),), usage=USED),
+        Reply(
+            calls=(Call(name="read", arguments={"path": str(rival)}, call_id="rival"),),
+            usage=USED,
+        ),
+        Reply(text="Read.", usage=USED),
         Reply(text="Done."),
         session_id="parent",
     )
@@ -683,7 +691,9 @@ async def test_a_workflow_agent_reads_the_files_of_its_own_run_within_the_captur
     parent.followup("Read with a workflow.")
     await idle(parent)
 
-    assert results == {"own": None if rule is None else "DENIED", "rival": "DENIED"}
+    # What the run did is told when the agent did not make both reads.
+    ran = store.read(store.files(harness.cwd, FIXED_RUN))
+    assert results == {"own": None if rule is None else "DENIED", "rival": "DENIED"}, ran
     assert harness.model.remaining == 0
 
 

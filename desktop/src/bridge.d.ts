@@ -36,6 +36,8 @@ export interface ColumbinaBridge {
   keepOpen(): Promise<void>;
   /** Retry native shutdown after the page has confirmed and awaited workflow cleanup. */
   closeAfterRuns(): Promise<void>;
+  /** Put the window away in the tray while workflows go on, calling off a close that waits. */
+  toTray(): Promise<void>;
   /**
    * Draw the frame of the window in a theme, and open in it at the next start: one of the two, or
    * a theme of the user's own by its file, which the shell reads. It fails for one that cannot be used.

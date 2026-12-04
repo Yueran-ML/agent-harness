@@ -2730,6 +2730,15 @@ function installHandlers() {
     quitting = true;
     requestWindowClose();
   });
+  // Closing was called off for workflows that go on in the tray: nothing is closing any more,
+  // and a later close, from the window or from the tray, asks the page again.
+  ipcMain.handle('columbina:to-tray', (event) => {
+    checkSender(event);
+    clearTimeout(closeTimer);
+    exiting = false;
+    quitting = false;
+    toTray();
+  });
   ipcMain.handle('columbina:local-music', async (event) => {
     checkSender(event);
     const musicPath = path.join(realpathSync(app.getPath('userData')), 'music', 'somnias-a-luna.m4a');

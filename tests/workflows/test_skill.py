@@ -81,6 +81,13 @@ def test_the_guide_says_where_a_saved_name_leads() -> None:
         assert phrase in nested
 
 
+def test_the_guide_says_that_a_resume_that_reuses_all_performs_every_merge_again() -> None:
+    text = GUIDE.read_text(encoding="utf-8")
+    merging = next(line for line in text.splitlines() if line.startswith("`worktree(name"))
+    assert "so a resume reuses their values without acting again, except that a resume " in merging
+    assert "that reuses all performs every merge again." in merging
+
+
 class ExampleHost:
     """Fake only the primitive boundary, worktree() too; the real interpreter runs the examples."""
 

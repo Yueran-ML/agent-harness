@@ -519,7 +519,7 @@ async fn a_grade_too_long_for_the_software_adapter_is_refused_and_told_and_a_car
     .await;
     let mut desktop = engine.client("desktop").await;
     let mut agent = engine.client("agent").await;
-    let ids: Vec<String> = (0..=most).map(|n| format!("n{n}")).collect();
+    let ids: Vec<String> = (0..=most).map(|n| format!("warm-{n}")).collect();
     let nodes = ids
         .iter()
         .map(|id| {
@@ -548,13 +548,15 @@ async fn a_grade_too_long_for_the_software_adapter_is_refused_and_told_and_a_car
         }}]))
         .await["names"]
         .clone();
-    desktop
-        .result(
+    // Loading draws the frame at the playhead: on WARP the load is refused, and nothing is loaded.
+    let loaded = desktop
+        .call(
             "transport.load",
             Some(json!({"monitor":"timeline", "timeline":names["$timeline"]})),
         )
         .await;
     if !software {
+        assert!(loaded.get("error").is_none(), "{loaded}");
         let drawn = digest(&mut desktop).await;
         assert!(!grey(&drawn["pixels"][0]), "{drawn}");
         let told: Vec<Value> = desktop.take_notifications();
@@ -565,12 +567,8 @@ async fn a_grade_too_long_for_the_software_adapter_is_refused_and_told_and_a_car
         );
         return;
     }
-    let error = desktop
-        .error(
-            "transport.frame_digest",
-            Some(json!({"monitor":"timeline"})),
-        )
-        .await;
+    let error = &loaded["error"];
+    assert_eq!(error["data"]["reason"], "draw", "{loaded}");
     let message = error["message"].as_str().unwrap();
     assert!(message.contains("without a graphics card"), "{error}");
     assert!(message.contains(&format!("has {}", most + 1)), "{error}");
@@ -585,12 +583,13 @@ async fn a_grade_too_long_for_the_software_adapter_is_refused_and_told_and_a_car
         );
     }
     // Asked again, it is refused again, and not told again.
-    desktop
+    let again = desktop
         .error(
-            "transport.frame_digest",
-            Some(json!({"monitor":"timeline"})),
+            "transport.load",
+            Some(json!({"monitor":"timeline", "timeline":names["$timeline"]})),
         )
         .await;
+    assert_eq!(again["message"], message, "{again}");
     assert!(desktop
         .take_notifications()
         .iter()

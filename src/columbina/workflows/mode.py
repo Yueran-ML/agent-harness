@@ -44,12 +44,21 @@ SKILL_DIRECTORY = Path(__file__).parent / "skill"
 
 
 class Mode:
-    """Read standing effort and task keywords without changing either choice."""
+    """Read standing effort and task keywords without changing either choice.
 
-    def __init__(self, ctx: Context, *, guideline: int, keyword: bool = True) -> None:
+    Where the user switched the workflows off in the settings (``enabled``), the mode is
+    never on: its source says nothing, not even that it is over, and no request reasons
+    more for it. Where only the word is switched off (``keyword``), it does not count, and
+    a standing ``ultra`` still does.
+    """
+
+    def __init__(
+        self, ctx: Context, *, guideline: int, keyword: bool = True, enabled: bool = True
+    ) -> None:
         self._ctx = ctx
         self._guideline = guideline
         self._keyword = keyword
+        self._enabled = enabled
 
     def standing(self, agent: Agent) -> bool:
         """Whether the frontend holds ultra for this conversation."""
@@ -58,12 +67,14 @@ class Mode:
 
     def keyword(self, session: Session) -> bool:
         """Whether the current task keyword is enabled in this configuration."""
-        return self._keyword and keyword_on(session)
+        return self._enabled and self._keyword and keyword_on(session)
 
     def on(self, agent: Agent) -> bool:
         """Whether this parent conversation should use workflows at full depth."""
-        return agent.session.delegation_depth == 0 and (
-            self.standing(agent) or self.keyword(agent.session)
+        return (
+            self._enabled
+            and agent.session.delegation_depth == 0
+            and (self.standing(agent) or self.keyword(agent.session))
         )
 
     def text(self) -> str:
@@ -86,7 +97,8 @@ class Mode:
         return False
 
     async def _render(self, agent: Agent) -> str | None:
-        if agent.session.delegation_depth != 0:
+        if not self._enabled or agent.session.delegation_depth != 0:
+            # Switched off, the workflows tell nothing: the tool says so where it is called.
             return None
         if self.on(agent):
             return self.text()

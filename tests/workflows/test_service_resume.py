@@ -16,7 +16,7 @@ from columbina.plan import PlanModeEvent
 from columbina.sandbox import SANDBOX
 from columbina.session import Session, UserMessageEvent
 from columbina.session.lock import FileLock
-from columbina.workflows.config import Config
+from columbina.workflows.config import SWITCHED_OFF, Config
 from columbina.workflows.directives import TASK, TaskState
 from columbina.workflows.events import WorkflowStartedEvent
 from columbina.workflows.journal import BegunLine, IssuedLine, JournalLine, read_journal
@@ -450,6 +450,40 @@ async def test_linked_preparation_waits_for_live_parent_readoption(
     await until(lambda: any(id == successor.id for id, _, _ in desk.runner.bindings))
     await desk.service.wait_cleaned(successor.id)
     assert desk.store.read(files).status == "completed"
+
+
+async def test_switched_off_a_prepared_successor_waits_and_begins_once_switched_on(
+    desk: Desk,
+) -> None:
+    old = await failed(desk)
+    files, successor = prepared(desk, old, linked=True)
+    desk.service.config.enabled = False
+    listed = await desk.service.listed(desk.harness.cwd)
+    assert [(item.run_id, item.status) for item in listed if item.run_id == successor.id] == [
+        (successor.id, "starting")
+    ]
+    assert not any(id == successor.id for id, _, _ in desk.runner.bindings)
+    assert desk.store.read(files).status == "starting"
+    # The next start of the program reads the settings anew: switched on, it begins.
+    desk.service.config.enabled = True
+    await desk.service.listed(desk.harness.cwd)
+    await desk.service.wait_cleaned(successor.id)
+    assert desk.store.read(files).status == "completed"
+    assert sum(id == successor.id for id, _, _ in desk.runner.bindings) == 1
+
+
+async def test_switched_off_no_frontend_resumes_or_starts_a_run(desk: Desk) -> None:
+    old = await failed(desk)
+    desk.service.config.enabled = False
+    with pytest.raises(RunError, match="switched off in the settings") as resumed:
+        await desk.service.resume(desk.harness.cwd, old.id, parent=desk.parent, user_requested=True)
+    with pytest.raises(RunError, match="switched off in the settings") as started:
+        await desk.start()
+    assert resumed.value.code == started.value.code == "RUN_STATE"
+    assert str(resumed.value) == SWITCHED_OFF
+    assert desk.store.read(desk.files(old)).resumed_by is None
+    assert len(desk.store.listed(desk.harness.cwd)) == 1
+    assert desk.service.live() == ()
 
 
 async def test_started_crash_successor_is_interrupted_without_automatic_fork(desk: Desk) -> None:

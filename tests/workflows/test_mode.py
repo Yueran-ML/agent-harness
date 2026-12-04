@@ -162,3 +162,63 @@ async def test_keyword_unknown_style_keeps_configured_reasoning(
     monkeypatch.setattr("columbina.workflows.mode.keyword_on", keyword_present)
     mode = Mode(harness.ctx, guideline=10)
     assert mode.call_of(agent) == agent.spec.model
+
+
+# Switched off in the settings (§17.10 C1)
+
+
+async def test_switched_off_the_mode_is_never_on_says_nothing_and_leaves_reasoning(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from columbina.llm import LLM
+
+    harness.ctx.use(LLM).adapters.add(harness.ctx, "thinking", Thinking(harness.model))
+    agent = await harness.agent(
+        model=CallConfig(provider="thinking", model="initial", reasoning="low")
+    )
+    # The word stands in the task, and later the frontend holds ultra: neither counts.
+    monkeypatch.setattr("columbina.workflows.mode.keyword_on", keyword_present)
+    on = Mode(harness.ctx, guideline=10)
+    off = Mode(harness.ctx, guideline=10, enabled=False)
+    assert on.on(agent)
+    assert on.keyword(agent.session)
+    assert on.call_of(agent) == agent.spec.model.model_copy(update={"reasoning": "max"})
+    assert not off.on(agent)
+    assert not off.keyword(agent.session)
+    assert off.call_of(agent) is agent.spec.model
+    selected = agent.spec.model.model_copy(update={"model": "plan"})
+
+    async def proceed(draft: RequestDraft) -> CallConfig:
+        return selected
+
+    assert await off.requested(RequestDraft(agent, 1, 1, 1, agent.spec.model), proceed) is selected
+    assert await off.source().render(agent) is None
+    # Not even the end of ultracode is said where its text is in view: nothing is said.
+    said(agent.session, on.text())
+    assert await on.source().render(agent) == on.text()
+    assert await off.source().render(agent) is None
+    harness.ctx.provide(FRONTEND, Frontend("ultra"))
+    assert off.standing(agent)
+    assert not off.on(agent)
+    assert await off.source().render(agent) is None
+
+
+async def test_switched_off_the_keyword_alone_leaves_standing_ultra_and_the_reasoning(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from columbina.llm import LLM
+
+    harness.ctx.use(LLM).adapters.add(harness.ctx, "thinking", Thinking(harness.model))
+    agent = await harness.agent(
+        model=CallConfig(provider="thinking", model="initial", reasoning="low")
+    )
+    monkeypatch.setattr("columbina.workflows.mode.keyword_on", keyword_present)
+    mode = Mode(harness.ctx, guideline=10, keyword=False, enabled=True)
+    assert not mode.on(agent)
+    assert await mode.source().render(agent) is None
+    assert mode.call_of(agent) is agent.spec.model
+    harness.ctx.provide(FRONTEND, Frontend("ultra"))
+    assert mode.on(agent)
+    assert await mode.source().render(agent) == mode.text()
+    # A standing ultra reasons as the frontend asks; the mode adds nothing to it.
+    assert mode.call_of(agent) is agent.spec.model

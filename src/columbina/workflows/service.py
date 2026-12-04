@@ -21,6 +21,7 @@ from columbina.agent.inbox import InboxSplicedEvent
 from columbina.approval import ApprovalRequest
 from columbina.apps.effort import style_of
 from columbina.fs import FS, locate
+from columbina.hooks import MOMENT, Moment
 from columbina.kernel import Context, ServiceKey
 from columbina.llm import LLM, LlmError
 from columbina.llm.adapters.openai_chat import OpenAIChat
@@ -49,7 +50,7 @@ from columbina.subagents.types import SubagentType
 from columbina.tools import TOOLS, ToolFailure
 
 from .agents import refused_service
-from .config import Config
+from .config import SWITCHED_OFF, Config
 from .directives import TASK, TaskState
 from .events import (
     WORKFLOW_ASK,
@@ -329,6 +330,8 @@ class Workflows:
         self._output: dict[tuple[str, int], int] = {}
         self._usage: dict[str, tuple[str, int, int]] = {}
         self._ticker: asyncio.Task[None] | None = None
+        self._moments: dict[str, asyncio.Task[None]] = {}
+        """The last hooks told of a moment of each run, while they run (§17.10 C2)."""
         self._optional: Callable[[], None] | None = None
         self._binding = False
         self._closing = False
@@ -379,6 +382,9 @@ class Workflows:
             self._binding = False
 
     def _eligible(self, parent: Agent) -> None:
+        if not self._config.enabled:
+            # Also what a frontend asks: the user switched the workflows off, not the model.
+            raise RunError("RUN_STATE", SWITCHED_OFF)
         if self._closing:
             raise RunError("RUN_STATE", "The workflow service is closing.")
         if self._adopted.get(parent.id) is not parent or parent.session.closed:
@@ -661,6 +667,8 @@ class Workflows:
                         resumed_from=record.resumed_from,
                     )
                 )
+                # Told where the mark is written, so once for each run.
+                self._moment(parent, run.id, "WorkflowStart", {"run_id": run.id, "name": run.name})
             finishing = asyncio.create_task(self._finished(run))
             self._finishing[run.id] = finishing
             finishing.add_done_callback(lambda task: self._finished_task(run.id, task))
@@ -1256,8 +1264,10 @@ class Workflows:
                 parent is None
                 or parent.session.closed
                 or self._closing
+                or not self._config.enabled
                 or parent.id not in self._prepared_ready
             ):
+                # Kept as it was prepared; switched on again, the next adoption begins it.
                 return record
             self._room(parent)
             info = await self._parent(parent, record)
@@ -1525,7 +1535,17 @@ class Workflows:
             None,
         )
         if marker is None:
-            marker = session.append(self._ended_event(record, files)).seq
+            ended = self._ended_event(record, files)
+            marker = session.append(ended).seq
+            # Told where the mark is written: a delivery completed after a crash finds it.
+            told: dict[str, JsonValue] = {
+                "run_id": record.id,
+                "name": record.name,
+                "status": record.status,
+            }
+            if ended.result is not None:
+                told["result"] = ended.result
+            self._moment(parent, record.id, "WorkflowEnd", told)
         after: list[EventData] = []
         for event in session.events[marker + 1 :]:
             if isinstance(event.data, WorkflowEndedEvent):
@@ -1566,6 +1586,32 @@ class Workflows:
                 parent.inject(text, source="workflow")
             else:
                 parent.followup(text, source="workflow")
+
+    def _moment(
+        self, parent: Agent, run_id: str, event: str, told: Mapping[str, JsonValue]
+    ) -> None:
+        """Run the hooks of a moment of a run for its conversation, after those of its start.
+
+        Neither the run nor what its conversation is told waits for them, and nobody is given
+        what they write. The service waits for them when it closes.
+        """
+        before = self._moments.get(run_id)
+        moment = Moment(parent.session, parent.cwd, event, dict(told))
+
+        async def tell() -> None:
+            if before is not None:
+                # The hooks of a start finish before those of the end of that run begin.
+                await asyncio.wait((before,))
+            await self._ctx.parallel(MOMENT, moment)
+
+        task = asyncio.create_task(tell())
+        self._moments[run_id] = task
+        task.add_done_callback(lambda done: self._moment_told(run_id, done))
+
+    def _moment_told(self, run_id: str, task: asyncio.Task[None]) -> None:
+        # The kernel logs a listener that fails, so nothing of a hook ends this task with it.
+        if self._moments.get(run_id) is task:
+            del self._moments[run_id]
 
     async def _deliver_parent(self, parent: Agent) -> None:
         # A partial delivery is completed before the next workflow's marker is appended.
@@ -1627,6 +1673,9 @@ class Workflows:
             for result in results:
                 if isinstance(result, BaseException):
                     logger.error("Workflow cleanup reported: %s", result)
+        # The ends of the runs that were stopped above are told to the hooks as well.
+        while telling := [task for task in self._moments.values() if not task.done()]:
+            await asyncio.gather(*telling, return_exceptions=True)
         if self._ticker is not None:
             self._dirty.clear()
             await self._ticker

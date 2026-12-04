@@ -2,7 +2,8 @@
 
 A hook is a command. The program runs it when something happens: a session
 begins, the user says something, a tool is about to be called or has been,
-the agent is about to stop. What the command answers can hold a call back,
+the agent is about to stop, a workflow of the conversation begins or has
+ended. What the command answers can hold a call back,
 have somebody asked about it, or tell the model something. What happens at
 each of these moments is in :mod:`columbina.hooks`. This module only reads
 the files in which hooks are written down, and keeps the record of which
@@ -64,6 +65,7 @@ __all__ = [
     "EVENTS",
     "MAX_FILE_BYTES",
     "MAX_TIMEOUT",
+    "RUN_EVENTS",
     "TOOL_EVENTS",
     "Group",
     "Hook",
@@ -79,7 +81,11 @@ __all__ = [
     "trusted",
 ]
 
-EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")
+RUN_EVENTS = ("WorkflowStart", "WorkflowEnd")
+"""The moments of a workflow of a conversation: it begins, and it has ended. Another plugin
+tells of them, and what their hooks write is given to nobody."""
+
+EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", *RUN_EVENTS)
 """The moments at which hooks run."""
 
 TOOL_EVENTS = ("PreToolUse", "PostToolUse")

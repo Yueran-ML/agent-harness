@@ -24,6 +24,7 @@ __all__ = [
     "MAX_HEAVY",
     "MAX_SETTINGS_BYTES",
     "SETTINGS_KEYS",
+    "SWITCHED_OFF",
     "Config",
     "quiet_minutes",
     "settled",
@@ -37,6 +38,10 @@ _PATTERN_CHARACTERS = 200
 
 MAX_SETTINGS_BYTES = 64 * 1024
 """A settings file that is larger is not read."""
+
+SWITCHED_OFF = "Workflows are switched off in the settings."
+"""Why no workflow starts where the settings say ``enabled: false``: a call of the tool
+(``WORKFLOW_OFF``) and a frontend's resume are told it alike."""
 
 SETTINGS_KEYS = (
     "heavy",

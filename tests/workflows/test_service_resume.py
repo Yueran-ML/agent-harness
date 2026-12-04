@@ -453,7 +453,7 @@ async def test_linked_preparation_waits_for_live_parent_readoption(
 
 
 async def test_switched_off_a_prepared_successor_waits_and_begins_once_switched_on(
-    desk: Desk,
+    desk: Desk, caplog: pytest.LogCaptureFixture
 ) -> None:
     old = await failed(desk)
     files, successor = prepared(desk, old, linked=True)
@@ -464,6 +464,8 @@ async def test_switched_off_a_prepared_successor_waits_and_begins_once_switched_
     ]
     assert not any(id == successor.id for id, _, _ in desk.runner.bindings)
     assert desk.store.read(files).status == "starting"
+    # It was kept back, and not refused by a start that the recovery logged and passed over.
+    assert "Could not recover" not in caplog.text
     # The next start of the program reads the settings anew: switched on, it begins.
     desk.service.config.enabled = True
     await desk.service.listed(desk.harness.cwd)

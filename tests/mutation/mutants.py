@@ -29378,8 +29378,8 @@ _SWITCHES = (
     mutant(
         "the plugin does not hand the switch of the settings to the mode",
         WORKFLOW_PLUGIN,
-        "        bound, guideline=config.guideline, keyword=config.keyword, enabled=config.enabled\n",
-        "        bound, guideline=config.guideline, keyword=config.keyword\n",
+        "    mode = Mode(bound, guideline=config.guideline, keyword=config.keyword, enabled=config.enabled)\n",
+        "    mode = Mode(bound, guideline=config.guideline, keyword=config.keyword)\n",
     ),
     mutant(
         "a call of the tool switched off is not told where it was switched off",
@@ -29435,6 +29435,12 @@ _SWITCHES = (
         WORKFLOW_SERVICE,
         "        while telling := [task for task in self._moments.values() if not task.done()]:\n",
         "        while telling := []:\n",
+    ),
+    mutant(
+        "the hooks of ends that outlast the deadline are waited for without a word",
+        WORKFLOW_SERVICE,
+        "            if pending and not warned:\n                warned = True\n",
+        "            if False:\n                warned = True\n",
     ),
     mutant(
         "a moment of a workflow is told to the hooks of a delegated session",

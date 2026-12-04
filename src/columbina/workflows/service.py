@@ -1674,8 +1674,18 @@ class Workflows:
                 if isinstance(result, BaseException):
                     logger.error("Workflow cleanup reported: %s", result)
         # The ends of the runs that were stopped above are told to the hooks as well.
+        warned = False
         while telling := [task for task in self._moments.values() if not task.done()]:
-            await asyncio.gather(*telling, return_exceptions=True)
+            _, pending = await asyncio.wait(
+                telling, timeout=None if warned else CLEANUP_WARNING_SECONDS
+            )
+            if pending and not warned:
+                warned = True
+                logger.warning(
+                    "Still waiting for the hooks of %s workflows after %s seconds",
+                    len(pending),
+                    CLEANUP_WARNING_SECONDS,
+                )
         if self._ticker is not None:
             self._dirty.clear()
             await self._ticker

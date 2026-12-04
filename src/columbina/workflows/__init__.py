@@ -189,9 +189,7 @@ def apply(ctx: Context, config: Config) -> None:
     bound = ctx.scope(ctx.scope_key)
     sessions.declare(bound, *WORKFLOW_EVENTS)
     store = RunStore(config.home)
-    mode = Mode(
-        bound, guideline=config.guideline, keyword=config.keyword, enabled=config.enabled
-    )
+    mode = Mode(bound, guideline=config.guideline, keyword=config.keyword, enabled=config.enabled)
     structured = StructuredAnswers()
     runner = WorkflowAgents(
         bound,

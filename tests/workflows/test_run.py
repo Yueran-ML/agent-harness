@@ -191,7 +191,7 @@ class Factory:
             self.spending,
             self.balance,
             self.config,
-            self.steer,
+            steer=self.steer,
         )
         run = Run(
             deps,

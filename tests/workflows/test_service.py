@@ -533,10 +533,13 @@ async def test_begin_storage_error_still_waits_for_owned_cleanup_and_releases_lo
         await desk.start()
     runs = desk.service.live()
     assert len(runs) == 1
-    with pytest.raises(OSError, match="begin journal failed"):
-        await desk.service.wait_cleaned(runs[0].id)
+    # The start told the failure; the cleanup that follows it completes, as the run's own
+    # test of a failed begin has it, and leaves the failure in the record.
+    await asyncio.wait_for(desk.service.wait_cleaned(runs[0].id), GUARD_SECONDS)
     assert desk.service.live() == ()
-    assert desk.store.read(desk.files(runs[0])).status == "failed"
+    record = desk.store.read(desk.files(runs[0]))
+    assert (record.status, record.stop_cause) == ("failed", "failure")
+    assert "begin journal failed" in (record.detail or "")
     lock = desk.store.lock(desk.files(runs[0]))
     assert lock is not None
     lock.release()

@@ -158,6 +158,10 @@ class Run:
         self._rows: dict[str, AgentRecord] = {}
         self._orders: dict[str, AgentOrder] = {}
         self._outcomes: dict[str, AgentResult] = {}
+        self._trees: dict[str, str] = {}
+        """The script's worktree that each live-issued agent works in, by the agent's key."""
+        self._merging: list[str] = []
+        """The worktrees of the merges going on now, once for each merge."""
         self._identity: dict[str, tuple[str, Path, WorktreeNote | None]] = {}
         self._owners: dict[str, str] = {}
         self._cursors: dict[str, int] = {}
@@ -389,8 +393,12 @@ class Run:
             )
         return isolation, top
 
-    async def _authority(self, request: AgentCall, where: Where) -> str | None:
-        """Check begin-time options; return the path of the script's worktree for cwd=."""
+    async def _authority(self, request: AgentCall, where: Where, *, cached: bool) -> str | None:
+        """Check begin-time options; return the path of the script's worktree for cwd=.
+
+        A cached call is delivered from the journal and works nowhere, so its worktree is
+        neither checked nor mapped: a resume gives its result even after the worktree went.
+        """
         if request.isolation is not None and (self.parent.top is None or self.parent.base is None):
             raise ScriptError(
                 "WorkflowError",
@@ -413,8 +421,15 @@ class Run:
                 raise ScriptError(
                     "WorkflowError", f"the parent cannot read {path!r}: {reason}", where
                 )
-        if request.cwd is None:
+        if request.cwd is None or cached:
             return None
+        if request.cwd in self._merging:
+            raise ScriptError(
+                "WorkflowError",
+                f"the worktree {request.cwd} is being merged: await the merge before an agent "
+                "works there",
+                where,
+            )
         isolation, top = self._checkouts(where)
         try:
             note = isolation.owned(request.cwd)
@@ -427,15 +442,6 @@ class Run:
         """Admit a call once, then let the scheduler determine its delivery time."""
         async with self._issue:
             await self._wait_running()
-            cwd = await self._authority(request, where)
-            count = len(self._orders)
-            if count >= self.limits.agents:
-                reason = (
-                    f"the run has issued {self.limits.agents} agents, the most there may be: "
-                    "log what was left out"
-                )
-                self.log(reason)
-                raise ScriptError("WorkflowError", reason, where)
             content = CallContent(
                 request.prompt,
                 cast(JsonValue, request.schema),
@@ -448,6 +454,15 @@ class Run:
             )
             key = self._keys.preview(content)
             decision = self.scheduler.preview(key)
+            cwd = await self._authority(request, where, cached=decision.cached is not None)
+            count = len(self._orders)
+            if count >= self.limits.agents:
+                reason = (
+                    f"the run has issued {self.limits.agents} agents, the most there may be: "
+                    "log what was left out"
+                )
+                self.log(reason)
+                raise ScriptError("WorkflowError", reason, where)
             if decision.cached is None:
                 output = self._deps.task_output(self)
                 if self.budget_total is not None and output >= self.budget_total:
@@ -500,6 +515,8 @@ class Run:
                 queued_at=self._deps.clock(),
             )
             if decision.cached is None:
+                if request.cwd is not None:
+                    self._trees[key] = request.cwd
                 self._pool.submit(order)
             else:
                 ended = decision.cached.ended
@@ -561,23 +578,66 @@ class Run:
             )
         isolation, top = self._checkouts(where)
         message = f"{worktree}: the work of the workflow {self.name} ({self.id})"
+        trees = (worktree,) if into is None else (worktree, into)
+        label = f"merge:{worktree}"
+        landed = False
+
+        def idle() -> None:
+            # Work still going on in either worktree would be merged half done.
+            busy = sorted(
+                {
+                    self._rows[key].label
+                    for key, tree in self._trees.items()
+                    if tree in trees and self._rows[key].state in _ACTIVE
+                }
+            )
+            if busy:
+                raise ScriptError(
+                    "WorkflowError",
+                    f"[{label}] agents still work there: {', '.join(busy)}. "
+                    "Await them before the merge",
+                    where,
+                )
 
         async def merged() -> JsonValue:
-            done = await isolation.merged(worktree, into, top, message=message)
+            nonlocal landed
+            self._merging.extend(trees)
+            try:
+                done = await isolation.merged(worktree, into, top, message=message)
+            finally:
+                for tree in trees:
+                    self._merging.remove(tree)
+            if into is None and done.merged:
+                landed = True
+                self.log(
+                    f"[{label}] merged into the branch {done.branch} of the parent checkout "
+                    f"{top}: {done.head}"
+                )
             return {"merged": done.merged, "head": done.head, "conflicts": list(done.conflicts)}
 
-        return await self._effect(MergeContent(worktree, into), f"merge:{worktree}", merged, where)
+        value = await self._effect(MergeContent(worktree, into), label, merged, where, idle)
+        if into is None and not landed and cast(dict[str, JsonValue], value)["merged"] is True:
+            head = cast(dict[str, JsonValue], value)["head"]
+            self.log(f"[{label}] merged into the parent checkout {top} by an earlier run: {head}")
+        return value
 
     async def _effect(
-        self, content: Content, label: str, act: Callable[[], Awaitable[JsonValue]], where: Where
+        self,
+        content: Content,
+        label: str,
+        act: Callable[[], Awaitable[JsonValue]],
+        where: Where,
+        admitted: Callable[[], None] = lambda: None,
     ) -> JsonValue:
         """Issue, journal and deliver a worktree operation in the order of agent calls.
 
-        A recorded "done" value is reused without acting again; a failure is journaled as
-        "failed", ends reuse on a resume, and raises WorkflowError in the script.
+        admitted refuses the operation before it is issued. A recorded "done" value is reused
+        without acting again; a failure is journaled as "failed", ends reuse on a resume, and
+        raises WorkflowError in the script.
         """
         async with self._issue:
             await self._wait_running()
+            admitted()
             key = self._keys.preview(content)
             decision = self.scheduler.preview(key)
             assert self._keys.key(content) == key

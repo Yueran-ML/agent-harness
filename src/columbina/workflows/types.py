@@ -84,6 +84,8 @@ class WorktreeNote:
     base: str
     head: str | None
     kept: bool
+    ref: str | None = None
+    """For a script's worktree, the base as the script named it: a ref may move later."""
 
 
 @dataclass(frozen=True, slots=True)

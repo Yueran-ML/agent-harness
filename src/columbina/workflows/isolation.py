@@ -215,12 +215,21 @@ class Isolation:
             return await self._create(git, top, name, base, calls=calls, kept=False)
 
     async def _create(
-        self, git: str, top: Path, name: str, base: str, *, calls: int, kept: bool
+        self,
+        git: str,
+        top: Path,
+        name: str,
+        base: str,
+        *,
+        calls: int,
+        kept: bool,
+        ref: str | None = None,
     ) -> WorktreeNote:
         """Make a checkout within the copy allowance; the caller holds both locks.
 
         An agent's checkout is reserved with kept=False until it finishes; a script's
-        worktree is kept from the start, at its base, until the user cleans it up.
+        worktree is kept from the start, at its base, until the user cleans it up, and
+        remembers the ref that the script named as its base.
         """
         head = base if kept else None
         try:
@@ -239,7 +248,7 @@ class Isolation:
             self._save(reserved)
 
             def created(made: worktrees.Worktree) -> None:
-                note = WorktreeNote(made.name, made.branch, str(made.path), base, head, kept)
+                note = WorktreeNote(made.name, made.branch, str(made.path), base, head, kept, ref)
                 try:
                     self._save(
                         replace(
@@ -265,14 +274,14 @@ class Isolation:
         except (OSError, worktrees.WorktreeError) as error:
             if isinstance(error, worktrees.WorktreeError) and error.retained is not None:
                 left = error.retained
-                note = WorktreeNote(left.name, left.branch, str(left.path), base, None, True)
+                note = WorktreeNote(left.name, left.branch, str(left.path), base, None, True, ref)
                 try:
                     self._retained(note)
                 except IsolationError as recording:
                     raise IsolationError(f"{error}; {recording}", note=note) from error
                 raise IsolationError(str(error), note=note) from error
             raise IsolationError(str(error)) from error
-        return WorktreeNote(made.name, made.branch, str(made.path), base, head, kept)
+        return WorktreeNote(made.name, made.branch, str(made.path), base, head, kept, ref)
 
     def cwd_in(self, note: WorktreeNote, top: Path, cwd: Path) -> Path:
         """Map an actual parent-checkout subdirectory into its isolated checkout."""
@@ -434,8 +443,12 @@ class Isolation:
     async def opened(self, top: Path, name: str, base: str) -> WorktreeNote:
         """Make a script's worktree from a base, or give the one of that name and base again.
 
-        The note's head is the worktree's current commit. A script's worktrees count against
-        the retained-worktree and copy allowances, and stay until the user cleans them up.
+        The base is matched as the script named it, so a branch that has moved since (by a
+        merge(), say) still gives the same worktree; a base named otherwise must name the
+        commit that the worktree was made from. A worktree that a crash left unrecorded is
+        taken back only where it is verifiably this one (worktrees.adopted). The note's head is
+        the worktree's current commit. A script's worktrees count against the retained-worktree
+        and copy allowances, and stay until the user cleans them up.
         """
         if self._run_id is None:
             raise IsolationError("A script's worktree needs a run that records its checkouts.")
@@ -445,24 +458,34 @@ class Isolation:
             if self._broken:
                 raise IsolationError("Isolation persistence failed; no worktree can be made.")
             try:
-                commit = await _thread(lambda: worktrees.commit_of(git, top, base))
                 found = next((one for one in self._usage.kept if one.name == name), None)
                 if found is None:
+                    commit = await _thread(lambda: worktrees.commit_of(git, top, base))
                     if len(self._usage.kept) + 1 > self._kept:
                         raise IsolationError(
                             f"This run already retains {self._kept} worktrees. "
                             "List and explicitly clean up unwanted checkouts first."
                         )
-                    return await self._create(
-                        git, top, name, commit, calls=self._usage.calls, kept=True
+                    orphan = await _thread(lambda: worktrees.adopted(git, top, name, commit))
+                    if orphan is None:
+                        return await self._create(
+                            git, top, name, commit, calls=self._usage.calls, kept=True, ref=base
+                        )
+                    # Its copies were reserved before the crash: the allowance is not charged again.
+                    note = WorktreeNote(
+                        orphan.name, orphan.branch, str(orphan.path), commit, commit, True, base
                     )
+                    self._retained(note)
+                    return note
                 existing: WorktreeNote = found
                 await _thread(lambda: self._authority(git, existing))
-                if existing.base != commit:
-                    raise IsolationError(
-                        f"The worktree {name} was made from {existing.base}, not from {base} "
-                        f"({commit}): give the other base another name."
-                    )
+                if existing.ref != base:
+                    commit = await _thread(lambda: worktrees.commit_of(git, top, base))
+                    if existing.base != commit:
+                        raise IsolationError(
+                            f"The worktree {name} was made from {existing.base}, not from {base} "
+                            f"({commit}): give the other base another name."
+                        )
                 now = await _thread(lambda: worktrees.head(git, Path(existing.path)))
                 return replace(existing, head=now)
             except (OSError, worktrees.WorktreeError) as error:

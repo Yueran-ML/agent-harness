@@ -1200,3 +1200,64 @@ async def test_preview_reports_known_and_unknown_prices_without_a_service_reques
     assert result.error is None
     assert data_of(at.questions[0].target)["unpriced"] == []
     assert "money totals are estimates" in (at.questions[0].target or "")
+
+
+MERGING = (
+    'META = {"name": "land", "description": "Land a package."}\n'
+    "tree = await worktree('pkg')\n"
+    "return await merge(tree)\n"
+)
+
+
+@pytest.mark.parametrize("where", ["repository", "no repository", "no git"])
+async def test_the_preview_says_that_a_script_may_merge_into_the_parent_checkouts_branch(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, where: str
+) -> None:
+    from columbina.workflows import service as service_module
+    from support.git_repos import GIT, apart, git
+
+    if where == "repository":
+        if GIT is None:
+            pytest.skip("git is not installed here")
+        apart(monkeypatch, tmp_path)
+        git(harness.cwd, "init", "--quiet")
+        git(harness.cwd, "commit", "--allow-empty", "--quiet", "-m", "first")
+        git(harness.cwd, "checkout", "--quiet", "-b", "feature")
+    elif where == "no git":
+
+        def no_git(cwd: Path) -> str | None:
+            del cwd
+            return None
+
+        monkeypatch.setattr(service_module, "git_program", no_git)
+    at = await bench(harness)
+    outcome = await at.call(script=MERGING)
+    assert outcome.error is None
+    (question,) = at.questions
+    data = data_of(question.target)
+    assert data["worktrees"] is data["merges"] is True
+    assert data["isolation"] is False
+    if where == "repository":
+        target = data["merge_target"]
+        assert Path(target["top"]).samefile(harness.cwd)
+        assert target["branch"] == "feature"
+    else:
+        assert data["merge_target"] is None
+    assert question.target is not None
+    assert "It may make Git worktrees, which stay after the run." in question.target
+    assert (
+        "It may merge them with a commit into the branch of the parent checkout "
+        "(merge_target), without asking again." in question.target
+    )
+
+
+async def test_a_script_without_worktrees_says_nothing_of_them(harness: Harness) -> None:
+    at = await bench(harness)
+    outcome = await at.call(script=SOURCE)
+    assert outcome.error is None
+    (question,) = at.questions
+    data = data_of(question.target)
+    assert data["worktrees"] is data["merges"] is False
+    assert data["merge_target"] is None
+    assert question.target is not None
+    assert "worktrees" not in question.target.split("<workflow-preview>", 1)[0]

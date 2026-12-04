@@ -20,6 +20,11 @@ _HANDLER = (
 )
 _RAISE = 'raise WorkflowError("what went wrong").'
 _ASYNC_CALLS = frozenset({"agent", "parallel", "pipeline", "workflow"})
+_OWN_NAMES = frozenset({"worktree", "merge"})
+"""Primitives whose names a script may give a function of its own: a bare call of that is right."""
+_MAKES = frozenset({"worktree", "workflow"})
+_MERGES = frozenset({"merge", "workflow"})
+"""Names whose use may make worktrees, or merge them; a nested workflow may do either."""
 _QUOTE = re.compile("^[rRuUbBfF]*('''|\"\"\"|'|\")")
 _ALLOWED = STATEMENTS | EXPRESSIONS | OTHER_NODES
 _REFUSED_NODES: dict[type[ast.AST], str] = {
@@ -58,6 +63,8 @@ class Script:
     isolates: bool
     dynamic_models: bool = False
     dynamic_isolation: bool = False
+    worktrees: bool = False
+    merges: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +92,8 @@ class _Check:
         self.isolates = False
         self.dynamic_models = False
         self.dynamic_isolation = False
+        self.worktrees = False
+        self.merges = False
         if meta is not None:
             for phase in meta.phases:
                 if phase.model is not None and phase.model not in self.models:
@@ -98,6 +107,8 @@ class _Check:
                 self.bound.add(node.name)
                 if isinstance(node, ast.AsyncFunctionDef):
                     self.async_names.add(node.name)
+        # A name the script binds itself is its own, unless it is an async def (added above).
+        self.async_names |= _OWN_NAMES - self.bound
 
     def problem(self, node: ast.AST, message: str) -> None:
         self.problems.append(Problem(where_of(node), message))
@@ -209,6 +220,9 @@ class _Check:
             if node.id == "agent" and not (isinstance(parent, ast.Call) and parent.func is node):
                 # Passing the callable through a variable hides its eventual keyword arguments.
                 self.dynamic_models = self.dynamic_isolation = True
+            # Called or passed on as a value: either way the run may make or merge worktrees.
+            self.worktrees |= node.id in _MAKES
+            self.merges |= node.id in _MERGES
             if (
                 node.id == "WorkflowError"
                 and node.id not in self.bound
@@ -366,4 +380,6 @@ def parsed(source: str, *, path: str = "<script>") -> Script:
         check.isolates,
         check.dynamic_models,
         check.dynamic_isolation,
+        check.worktrees,
+        check.merges,
     )

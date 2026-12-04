@@ -15246,7 +15246,7 @@ _HOOKS = (
     mutant(
         "the run of a hook is not written into the log of its session",
         HOOKS_PLUGIN,
-        "            session.append(HookInvokedEvent(event=event, command=hook.command))\n",
+        "            self._logged(session, HookInvokedEvent(event=event, command=hook.command))\n",
         "",
     ),
     mutant(
@@ -29451,8 +29451,20 @@ _SWITCHES = (
     mutant(
         "the hooks of a moment of a workflow are read from what was read before",
         HOOKS_PLUGIN,
+        "        await self._run(session, moment.cwd, moment.event, lambda: told, anew=True, kept=False)\n",
+        "        await self._run(session, moment.cwd, moment.event, lambda: told, kept=False)\n",
+    ),
+    mutant(
+        "a moment of a workflow puts the hooks that it read in the place of those of the turn",
+        HOOKS_PLUGIN,
+        "        await self._run(session, moment.cwd, moment.event, lambda: told, anew=True, kept=False)\n",
         "        await self._run(session, moment.cwd, moment.event, lambda: told, anew=True)\n",
-        "        await self._run(session, moment.cwd, moment.event, lambda: told)\n",
+    ),
+    mutant(
+        "the hooks of a conversation that has closed are not run",
+        HOOKS_PLUGIN,
+        "        if not session.closed:\n            session.append(data)\n",
+        "        session.append(data)\n",
     ),
     mutant(
         "the hooks do not listen for the moments of a workflow",

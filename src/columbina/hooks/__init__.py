@@ -347,7 +347,9 @@ class _Bridge:
                 groups[event] = (*groups.get(event, ()), *listed)
         return _Loaded(project, groups)
 
-    async def _hooks(self, session: Session, cwd: Path, *, anew: bool) -> _Loaded:
+    async def _hooks(
+        self, session: Session, cwd: Path, *, anew: bool, kept: bool = True
+    ) -> _Loaded:
         origin = ORIGINS.get(session)
         # A delegated session may outlive its parent. Check the parent's current
         # file and trust on each call, including changes made within a turn.
@@ -355,10 +357,23 @@ class _Bridge:
         if loaded is None or loaded.origin is not origin:
             policy_cwd = cwd if origin is None else origin.parent_cwd
             read = await asyncio.to_thread(self._read, policy_cwd)
-            loaded = self._loaded[session] = replace(read, origin=origin)
+            loaded = replace(read, origin=origin)
+            if kept:
+                # What a turn read holds for the rest of it; a moment of a workflow keeps out.
+                self._loaded[session] = loaded
         return loaded
 
     # Running them
+
+    @staticmethod
+    def _logged(session: Session, data: EventData) -> None:
+        """Write the run of a hook into the log of its session, while that is open.
+
+        A frontend closes a conversation as soon as its workflows are cleaned up, and the
+        hooks of their ends may still be running then: they run all the same, unwritten.
+        """
+        if not session.closed:
+            session.append(data)
 
     def _transcript(self, session: Session, cwd: Path) -> Path | None:
         try:
@@ -385,7 +400,7 @@ class _Bridge:
         """
         result = Result("failed")
         try:
-            session.append(HookInvokedEvent(event=event, command=hook.command))
+            self._logged(session, HookInvokedEvent(event=event, command=hook.command))
             began = _now()
             try:
                 result = await run(
@@ -399,7 +414,8 @@ class _Bridge:
                 )
             finally:
                 # Also when the turn was cancelled meanwhile and the hook with it.
-                session.append(
+                self._logged(
+                    session,
                     HookResultEvent(
                         event=event,
                         command=hook.command,
@@ -407,7 +423,7 @@ class _Bridge:
                         exit_code=result.exit_code,
                         duration_ms=round((_now() - began) * 1000),
                         reason=result.reason,
-                    )
+                    ),
                 )
             for warning in result.warnings:
                 logger.warning("the %s hook %r: %s", event, hook.command, warning)
@@ -430,6 +446,7 @@ class _Bridge:
         names: tuple[str, ...] = (),
         *,
         anew: bool = False,
+        kept: bool = True,
     ) -> Result:
         """Run the hooks of a moment and return what they come to. This fails for nobody.
 
@@ -441,10 +458,11 @@ class _Bridge:
                 It is asked only if there is a hook to tell.
             names: The names that the tool of this moment goes by, if it has one.
             anew: Whether the hook files are read again first.
+            kept: Whether what was read again holds for what follows in the turn.
         """
         results: list[Result] = []
         try:
-            loaded = await self._hooks(session, cwd, anew=anew)
+            loaded = await self._hooks(session, cwd, anew=anew, kept=kept)
             groups = [
                 group
                 for group in loaded.groups.get(event, ())
@@ -494,7 +512,8 @@ class _Bridge:
             return
         told = dict(moment.told)
         # What they answered stands in the log of the session, and is acted on by nobody.
-        await self._run(session, moment.cwd, moment.event, lambda: told, anew=True)
+        # What they are read from is theirs alone: a turn under way keeps the hooks it read.
+        await self._run(session, moment.cwd, moment.event, lambda: told, anew=True, kept=False)
 
     def _waiting(self, session: Session) -> list[int]:
         """Return where the inputs of a person lie that no model was sent and no hook let through.

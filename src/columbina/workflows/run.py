@@ -454,6 +454,11 @@ class Run:
             )
             self._orders[key] = order
             self._phase_used(request.phase)
+            self.scheduler.issue(
+                key, index=count, label=request.label, phase=request.phase, decision=decision
+            )
+            await self._journal.sync()
+            # The row appears with the pool's job: a queued row can always be skipped.
             self._rows[key] = AgentRecord(
                 key=key,
                 index=count,
@@ -462,10 +467,6 @@ class Run:
                 state="cached" if decision.cached is not None else "queued",
                 queued_at=self._deps.clock(),
             )
-            self.scheduler.issue(
-                key, index=count, label=request.label, phase=request.phase, decision=decision
-            )
-            await self._journal.sync()
             if decision.cached is None:
                 self._pool.submit(order)
             else:

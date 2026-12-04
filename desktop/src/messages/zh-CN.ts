@@ -2162,6 +2162,7 @@ export const zhCN: Messages = {
       journalRefused: '打开项目时，部分编辑未能恢复。',
       journalSchema: '部分编辑使用另一版本的日志保存，未能恢复。',
       journalBackup: (path: string) => `原始编辑日志已保留在 ${path}。`,
+      softwareGrade: (correctors: number, most: number) => `没有显卡时，超过 ${most} 个校正器的调色无法安全绘制，这个调色有 ${correctors} 个，所以没有绘制。请减少校正器，或换一台有显卡的电脑。`,
       proxyFailed: 'Proxy 没能生成。',
       useProxies: 'Proxy 是便于拖动预览的素材副本，会自动生成。',
       source: {

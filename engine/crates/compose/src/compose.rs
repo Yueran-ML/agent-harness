@@ -2001,6 +2001,9 @@ pub struct Compositor {
     builder: Builder<PipelineKey>,
     /// The pipelines that could not be made, and why.
     failed: HashMap<PipelineKey, String>,
+    /// Whether a program of colour too long for the software adapter is drawn there all the
+    /// same ([`Compositor::draw_long_grades_in_software`]), as it is not by default.
+    long_grades_in_software: bool,
     /// Whether a frame is drawn without waiting for the pipelines of its programs of colour
     /// ([`Compositor::compile_in_background`]).
     background: bool,
@@ -2270,6 +2273,7 @@ impl Compositor {
             pipelines: HashMap::new(),
             builder: Builder::new(Arc::clone(&gpu)),
             failed: HashMap::new(),
+            long_grades_in_software: false,
             background: false,
             shown_layers: HashMap::new(),
             shown_stages: [None, None],
@@ -2374,6 +2378,14 @@ impl Compositor {
     pub fn compile_in_background(&mut self, wake: impl Fn() + Send + Sync + 'static) {
         self.background = true;
         self.builder.wake_with(Arc::new(wake));
+    }
+
+    /// Draw on the software adapter the programs of colour that are too long for it as well
+    /// ([`crate::software`]), which come out wrong there or end the process: for the measurement
+    /// of how long they may be (`tests/software_grades.rs`), never for the engine.
+    #[doc(hidden)]
+    pub fn draw_long_grades_in_software(&mut self) {
+        self.long_grades_in_software = true;
     }
 
     /// Compose `scene` into `target` as [`Compositor::render`] does, but waiting for the
@@ -5695,6 +5707,13 @@ impl Compositor {
         if self.builder.is_pending(&key) {
             return Ok(false);
         }
+        if let Some(refusal) = program.and_then(|number| self.refused(pipe, number)) {
+            // Not made, and not asked for again: so the layer or the colour of the frame is
+            // not drawn, and the frame fails as one whose pipeline could not be made does.
+            self.gpu.refuse(&refusal);
+            self.failed.insert(key, refusal.message.clone());
+            return Err(refusal.message);
+        }
         if let Some(number) = program {
             let kinds = &self.programs[number].textures;
             if !self.colour_layouts.contains_key(kinds) {
@@ -5780,6 +5799,25 @@ impl Compositor {
         }
         self.builder.ask(key, making);
         Ok(false)
+    }
+
+    /// Why the program of colour `number` is not drawn by `pipe` here: on the software adapter,
+    /// it has more correctors than that draws ([`crate::software`]). None on a card.
+    fn refused(&self, pipe: Pipe, number: usize) -> Option<crate::software::Refusal> {
+        if !self.gpu.is_software() || self.long_grades_in_software {
+            return None;
+        }
+        // The fault is WARP's, which draws only with Direct3D 12; another adapter in software
+        // (llvmpipe, with Vulkan) was not measured, and draws what it is given.
+        let compiler = crate::software::Compiler::of(self.gpu.shader_compiler()?);
+        let drawn = match pipe {
+            Pipe::Stage => crate::software::Drawn::Timeline,
+            Pipe::Rgba | Pipe::RgbaBlended => crate::software::Drawn::Layer,
+            // Pictures, and what else a program of colour might be drawn by: what does the
+            // colour at two places.
+            _ => crate::software::Drawn::Picture,
+        };
+        crate::software::refusal(compiler, drawn, self.programs[number].correctors)
     }
 
     /// Keep the pipelines made, and why those that were not could not be.

@@ -401,6 +401,8 @@ impl Engine {
             video: Some(video_hooks.clone()),
         }));
         let graphics = Graphics::new();
+        // A grade too long for the software adapter is told to every client, once of each.
+        graphics.tell_refusals(refusal_teller(&state, limits));
         let viewer = Viewer::new(headless, Arc::clone(&graphics));
         let analysis = Analysis::new(
             Path::new(&project),
@@ -1481,6 +1483,37 @@ fn tell_named(state: &Mutex<State>, method: &str, params: &serde_json::Value, li
     for (id, kind) in kicked {
         log_kicked(id, Some(kind), limits);
     }
+}
+
+/// What tells every connection that said hello of a grade that the software adapter does not draw
+/// (`engine.error` of the kind `software_grade`), as [`Graphics::tell_refusals`] calls it. That
+/// is on the thread that draws, which may be one of the runtime, where the state is not to be
+/// waited for: so it is told from a thread of its own.
+fn refusal_teller(state: &Arc<Mutex<State>>, limits: Limits) -> crate::gpu::Teller {
+    let state = Arc::downgrade(state);
+    Arc::new(move |refusal: &columbina_compose::Refusal| {
+        let params = json!({
+            "message": refusal.message,
+            "kind": "software_grade",
+            "drawn": refusal.drawn.name(),
+            "correctors": refusal.correctors,
+            "most": refusal.most,
+        });
+        let state = state.clone();
+        let spawned = std::thread::Builder::new()
+            .name("columbina-tell-refusal".into())
+            .spawn(move || {
+                if let Some(state) = state.upgrade() {
+                    tell_named(&state, "engine.error", &params, limits);
+                }
+            });
+        if let Err(error) = spawned {
+            log(
+                "grade_refusal_not_told",
+                &json!({ "message": error.to_string() }),
+            );
+        }
+    })
 }
 
 /// The writer of the sidecars of camera raw of an engine, through the sources of the process,

@@ -605,6 +605,26 @@ impl Plan {
         })
     }
 
+    /// Its correctors, which its body does one after another (a disabled one is a pass), and
+    /// how many of them have a qualifier, and a Magic Mask or an effect.
+    pub(crate) fn correctors(&self) -> crate::Correctors {
+        let mut correctors = crate::Correctors::default();
+        for step in &self.steps {
+            if let Step::Corrector {
+                qualifier,
+                magic,
+                effect,
+                ..
+            } = step
+            {
+                correctors.all += 1;
+                correctors.qualified += usize::from(*qualifier);
+                correctors.with_models += usize::from(magic.is_some() || effect.is_some());
+            }
+        }
+        correctors
+    }
+
     /// Whether its operation reads where the pixel lies: for its windows, or for the planes of
     /// its Magic Masks and effects.
     pub(crate) fn positional(&self) -> bool {

@@ -275,6 +275,7 @@ impl CardLuts {
             neighbourhoods: Vec::new(),
             spatial: false,
             planes: Vec::new(),
+            correctors: crate::Correctors::default(),
         }
     }
 

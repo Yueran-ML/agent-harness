@@ -2511,6 +2511,7 @@ export const en = {
       journalRefused: 'Some edits could not be restored when this project opened.',
       journalSchema: 'Some edits were saved by another journal version and could not be restored.',
       journalBackup: (path: string) => `The original edit journal is preserved at ${path}.`,
+      softwareGrade: (correctors: number, most: number) => `Without a graphics card, a grade of more than ${most} correctors cannot be drawn safely, and this one has ${correctors}, so it is not drawn. Use fewer correctors, or a computer with a graphics card.`,
       proxyFailed: 'The proxy could not be made.',
       useProxies: 'Proxies are copies of the media that are quick to scrub. They are made automatically.',
       source: {

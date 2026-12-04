@@ -1974,10 +1974,18 @@ picture.
   10 s after a card was lost only a card is taken, since a driver that resets brings it back; then
   the software adapter is taken if there is no card, and a card is looked for every 30 s while the
   engine draws in software (`gpu_upgraded` once one is taken). A known fault: drawn in software
-  on Windows (WARP), as on a machine without a graphics card, the colour of a clip with about
-  eight correctors or more (those of its group included), or of a timeline or a photo with as
-  many, may come out wrong, in an export too and without an error, or end the engine. Eight was
-  measured on a plain colour; for footage the number may be smaller, and it has not been measured.
+  on Windows (WARP), as on a machine without a graphics card, a long grade comes out wrong
+  without an error (or ends the engine). So there the engine does not draw a grade longer than
+  WARP was measured to draw right: the load of the transport, the frame, the still or the export
+  that needs it fails with an error that says so (`without a graphics card, a grade of more than
+  N correctors ... is not drawn ...`; reason `draw` for the transport), it is told once as
+  `engine.error` of the kind `software_grade`, and stderr has `grade_refused_in_software`
+  (`drawn`, `correctors`, `most`). The clip's grade counts with its
+  group's; each corrector counts once in a title, a colour or the timeline grade and twice in a
+  clip of media, more with a qualifier, a Magic Mask or an effect. With the DXC that the desktop
+  brings, up to 13 plain correctors are drawn on a title, a colour or the timeline, 6 on a clip
+  of media, 10 and 5 with qualifiers; with FXC, 7 and 3, 5 and 2. A graphics card draws every
+  grade.
   A surface that is lost is made again. These are logged on stderr (`view_ready`, `view_stalled`,
   `view_recovered`, `view_device_lost`, `view_surface_lost`, `view_error`, `gpu_error`), with
   `view_attached` and `view_detached`; `view_display` says what a view shows each time it
@@ -10705,7 +10713,7 @@ real ids. For example:
 | method | params |
 |---|---|
 | `project.changed` | `{"revision": n, "base"?: b, "by": "<kind>", "made_by": "<kind>", "done": [op, ...], "next_id": k}` (`base` where several changes of a gesture are told together, see Gestures) |
-| `engine.error` | `{"message": "...", "kind": "save"}`, `{"message", "kind": "sidecar", "media": "m3", "path": "<file>"}` (see Camera raw), or `{"message", "kind": "journal", "reason": "refused" | "schema", "path": "<preserved journal>"}` |
+| `engine.error` | `{"message": "...", "kind": "save"}`, `{"message", "kind": "sidecar", "media": "m3", "path": "<file>"}` (see Camera raw), or `{"message", "kind": "journal", "reason": "refused" | "schema", "path": "<preserved journal>"}`, or `{"message", "kind": "software_grade", "drawn": "layer" \| "picture" \| "timeline", "correctors": n, "most": m}` (see The view) |
 | `transport.state` | the state of the transport (see The transport) |
 | `engine.yielding` | `{"to": "desktop"}`: the engine is about to end, to yield the project to the desktop's engine (see `engine.yield`) |
 | `media.proxy` | `{"media": "m1", "state": "queued" \| "running" \| "done" \| "failed", "progress": 0.5, "message"?: "..."}` (see Proxies) |
@@ -10754,6 +10762,14 @@ real ids. For example:
 - `engine.error` with `kind: "sidecar"`: the sidecar of the file of `media` (at `path`) could not
   be written; the settings are kept in the project all the same. It is told once of each media,
   until its sidecar is written again.
+- `engine.error` with `kind: "software_grade"`: on the software adapter (WARP, a machine without a
+  graphics card), a grade of more correctors than it draws right was not drawn (see the known
+  fault under the view). `drawn` says what would have drawn it: `layer` (a title or a colour),
+  `picture` (a clip of media) or `timeline` (the timeline grade); `correctors` how many its
+  program has, the clip's grade with its group's, and `most` how many that adapter draws. It is
+  told once of each message for as long as the engine draws on that adapter; the frame or export
+  that met it fails with an error that ends with the same `message`. The desktop says it in the
+  user's language; other clients can display `message`.
 
 ## Security
 

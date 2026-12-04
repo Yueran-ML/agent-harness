@@ -472,3 +472,126 @@ async fn a_grade_whose_shape_changes_while_it_plays_holds_no_frame_up() {
         assert!(grey(pixel), "{after}");
     }
 }
+
+/// The next `engine.error` of the kind `software_grade` that `client` is told, of those that came
+/// or come.
+async fn told_too_long(client: &mut Client) -> Value {
+    loop {
+        let said = if client.notifications.is_empty() {
+            client.message().await
+        } else {
+            client.notifications.remove(0)
+        };
+        if said["method"] == "engine.error" && said["params"]["kind"] == "software_grade" {
+            return said["params"].clone();
+        }
+    }
+}
+
+/// Without a graphics card, a grade of more correctors than the software adapter draws is not
+/// drawn: the frame is refused with why, and every client is told, once, what it has and what
+/// is drawn (`engine.error` of the kind `software_grade`). A card draws it, and nothing is told.
+#[tokio::test]
+async fn a_grade_too_long_for_the_software_adapter_is_refused_and_told_and_a_card_draws_it() {
+    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        return;
+    };
+    // The engine chooses the compiler of its shaders as this process does (neither has DXC
+    // beside it, so only the variable names it): the bound of WARP's, and of FXC on a card.
+    // Another software adapter (llvmpipe) draws it as a card does.
+    let compiler = gpu.shader_compiler().map(columbina_compose::Compiler::of);
+    let software = gpu.is_software() && compiler.is_some();
+    drop(gpu);
+    let most = columbina_compose::software::most(
+        compiler.unwrap_or(columbina_compose::Compiler::Fxc),
+        columbina_compose::Drawn::Layer,
+        columbina_compose::Correctors {
+            all: 1,
+            qualified: 0,
+            with_models: 0,
+        },
+    );
+    let dir = project_dir();
+    let engine = engine(
+        dir.path(),
+        &["--no-proxies", "--sound", "null", "--test-hooks"],
+    )
+    .await;
+    let mut desktop = engine.client("desktop").await;
+    let mut agent = engine.client("agent").await;
+    let ids: Vec<String> = (0..=most).map(|n| format!("warm-{n}")).collect();
+    let nodes = ids
+        .iter()
+        .map(|id| {
+            let mut node = Node::corrector(id);
+            if let NodeKind::Corrector(settings) = &mut node.kind {
+                settings.primaries.gain.y = Param::Fixed(1.01);
+            }
+            node
+        })
+        .collect();
+    let mut links = vec![Link::rgb("source", ids[0].clone())];
+    links.extend(
+        ids.windows(2)
+            .map(|pair| Link::rgb(pair[0].clone(), pair[1].clone())),
+    );
+    links.push(Link::rgb(ids[most].clone(), "output"));
+    let mut colour = clip("$colour", "unused", 0, 30);
+    colour["source"] = json!({"kind":"color","color":"#c86e28ff"});
+    colour["grade"] = json!(Grade { nodes, links });
+    let names = desktop
+        .apply(json!([{"op":"add_timeline", "timeline":{
+            "id":"$timeline", "name":"Long", "width":64, "height":36,
+            "rate":{"num":25,"den":1}, "sample_rate":48000,
+            "tracks":[{"id":"$v", "kind":"video", "name":"Picture", "enabled":true,
+                "locked":false, "clips":[colour], "transitions":[]}]
+        }}]))
+        .await["names"]
+        .clone();
+    // Loading draws the frame at the playhead: on WARP the load is refused, and nothing is loaded.
+    let loaded = desktop
+        .call(
+            "transport.load",
+            Some(json!({"monitor":"timeline", "timeline":names["$timeline"]})),
+        )
+        .await;
+    if !software {
+        assert!(loaded.get("error").is_none(), "{loaded}");
+        let drawn = digest(&mut desktop).await;
+        assert!(!grey(&drawn["pixels"][0]), "{drawn}");
+        let told: Vec<Value> = desktop.take_notifications();
+        assert!(
+            told.iter()
+                .all(|said| said["params"]["kind"] != "software_grade"),
+            "{told:?}"
+        );
+        return;
+    }
+    let error = &loaded["error"];
+    assert_eq!(error["data"]["reason"], "draw", "{loaded}");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("without a graphics card"), "{error}");
+    assert!(message.contains(&format!("has {}", most + 1)), "{error}");
+    for client in [&mut desktop, &mut agent] {
+        let told = told_too_long(client).await;
+        assert_eq!(told["drawn"], "layer", "{told}");
+        assert_eq!(told["correctors"], most + 1, "{told}");
+        assert_eq!(told["most"], most, "{told}");
+        assert!(
+            message.ends_with(told["message"].as_str().unwrap()),
+            "{told}"
+        );
+    }
+    // Asked again, it is refused again, and not told again.
+    let again = desktop
+        .error(
+            "transport.load",
+            Some(json!({"monitor":"timeline", "timeline":names["$timeline"]})),
+        )
+        .await;
+    assert_eq!(again["message"], message, "{again}");
+    assert!(desktop
+        .take_notifications()
+        .iter()
+        .all(|said| said["params"]["kind"] != "software_grade"));
+}

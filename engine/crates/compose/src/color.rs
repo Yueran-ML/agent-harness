@@ -252,6 +252,31 @@ pub struct ColorOp {
     pub spatial: bool,
     /// The bitmaps that it reads, made on the processor ([`crate::plane`]).
     pub planes: Vec<Arc<Plane>>,
+    /// The correctors of a grade that its body does: none but in the operation of a grade
+    /// ([`crate::grade`]). The software adapter draws a program of only so many
+    /// ([`Compositor`](crate::Compositor)).
+    pub correctors: Correctors,
+}
+
+/// How many correctors of grades an operation or a program does, and how many of them have a
+/// qualifier, and a Magic Mask or an effect, which lengthen the code of each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Correctors {
+    pub all: usize,
+    pub qualified: usize,
+    pub with_models: usize,
+}
+
+impl Correctors {
+    /// Those of `self` and of `other` together.
+    #[must_use]
+    pub fn and(self, other: Correctors) -> Correctors {
+        Correctors {
+            all: self.all + other.all,
+            qualified: self.qualified + other.qualified,
+            with_models: self.with_models + other.with_models,
+        }
+    }
 }
 
 /// A stage of colour: its operations, in the order they are done. None is the identity: nothing
@@ -301,6 +326,8 @@ pub struct LayerColor {
 pub(crate) struct Program {
     pub code: String,
     pub textures: Vec<TextureKind>,
+    /// The correctors of its operations.
+    pub correctors: Correctors,
 }
 
 /// What a program reads for one draw: its parameters, its textures, and then the planes that it
@@ -574,10 +601,14 @@ pub(crate) fn program_layout(
         // A binding of storage is never empty.
         inputs.params.push([0.0; 4]);
     }
+    let correctors = ops
+        .iter()
+        .fold(Correctors::default(), |sum, op| sum.and(op.correctors));
     Some((
         Program {
             code,
             textures: kinds,
+            correctors,
         },
         inputs,
         reads,
@@ -947,6 +978,7 @@ mod tests {
         let program = Program {
             code: "fn colour(x) {}".into(),
             textures: Vec::new(),
+            correctors: Correctors::default(),
         };
         assert_eq!(with_program(shader, &program), "a\nfn colour(x) {}\nb");
     }

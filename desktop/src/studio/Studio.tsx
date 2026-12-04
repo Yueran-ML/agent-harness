@@ -325,7 +325,12 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   const shownProblem: Problem | null = problem
     ?? (recovery ? { said: recovery.reason === 'schema' ? words.hint.studio.journalSchema : words.hint.studio.journalRefused,
       detail: words.hint.studio.journalBackup(recovery.path ?? '') } : null)
-    ?? (snapshot.error !== null && snapshot.error !== putAway ? { said: words.hint.studio.engineError, detail: sentenceOf(snapshot.error) } : null);
+    ?? (snapshot.error !== null && snapshot.error !== putAway ? {
+      said: snapshot.softwareGrade?.message === snapshot.error
+        ? words.hint.studio.softwareGrade(snapshot.softwareGrade.correctors ?? 0, snapshot.softwareGrade.most ?? 0)
+        : words.hint.studio.engineError,
+      detail: sentenceOf(snapshot.error),
+    } : null);
   const dismiss = () => {
     if (problem) setProblem(null);
     else if (recovery) setDismissedJournals(previous => [...previous, recoveryKey(recovery.path)]);

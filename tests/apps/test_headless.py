@@ -567,6 +567,26 @@ async def test_progress_is_told_at_most_every_five_seconds_for_each_run(
     assert told == [progress("wr-1", 1), progress("wr-2", 0), progress("wr-1", 3)]
 
 
+async def test_progress_is_spaced_out_by_the_clock_of_the_machine(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness.model.add(Reply(text="Done.", hold=True))
+    runner = await frontend(harness, session_id="s-1", json_lines=True)
+    running = asyncio.ensure_future(runner.run())
+    await asyncio.wait_for(harness.model.held(), GUARD_SECONDS)
+    capsys.readouterr()
+
+    for done in (1, 2):
+        told = summary("wr-1", "s-1", done=done, running=2, agents=5)
+        harness.ctx.emit(WORKFLOW_UPDATE, RunUpdate(told, ()))
+    told = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    harness.model.release()
+
+    assert await asyncio.wait_for(running, GUARD_SECONDS) == 0
+    # Far less than five seconds go by between the two updates.
+    assert told == [progress("wr-1", 1)]
+
+
 async def test_progress_is_not_told_without_lines_of_json(
     harness: Harness, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -15,7 +15,9 @@ from pydantic import JsonValue
 
 from columbina.approval import ApprovalAskedEvent, ApprovalDecidedEvent
 from columbina.kernel import Context
+from columbina.kernel.fiber import Fiber
 from columbina.llm import AssistantMessage, LlmFailure, ToolMessage, Usage
+from columbina.places import Root
 from columbina.prices import Money, SpentElsewhereEvent
 from columbina.session import (
     CORE_EVENTS,
@@ -28,18 +30,21 @@ from columbina.session import (
     ToolCallEvent,
     ToolResultEvent,
 )
+from columbina.session.lock import FileLock
 from columbina.subagents.types import SubagentType
 from columbina.workflows import run as run_module
 from columbina.workflows.config import Config
 from columbina.workflows.events import RunAnswer, WorkflowUsageEvent
 from columbina.workflows.isolation import IsolationUsage
 from columbina.workflows.journal import (
+    BegunLine,
     FinishedLine,
     JournalFile,
     JournalLine,
     Replay,
     read_journal,
 )
+from columbina.workflows.pool import AgentPool
 from columbina.workflows.records import (
     PhaseRecord,
     RunFiles,
@@ -50,7 +55,7 @@ from columbina.workflows.records import (
 from columbina.workflows.run import Run
 from columbina.workflows.script import Script
 from columbina.workflows.script.values import Limits
-from columbina.workflows.spending import SpendScope, SpendSnapshot, TaskSpendStore
+from columbina.workflows.spending import SpendPermit, SpendScope, SpendSnapshot, TaskSpendStore
 from columbina.workflows.types import (
     LIVE,
     AgentOrder,
@@ -310,6 +315,7 @@ async def test_return_data_persists_result_summary_and_releases_lock(factory: Fa
     assert run.rows() == ()
     assert run.spent_of("missing") == (Usage(), (), ())
     assert run.owns("unrelated") is None
+    assert run.directory == factory.files(run).directory
     lock = factory.store.lock(factory.files(run))
     assert lock is not None
     lock.release()
@@ -1076,7 +1082,8 @@ async def test_multiple_approval_questions_remain_waiting_until_all_answers_arri
 
 
 @pytest.mark.parametrize(
-    "arguments", ["not json", "[]", '{"query":"find"}', '{"command":"' + "x" * 200 + '"}']
+    "arguments",
+    ["not json", "[]", '{"timeout":5}', '{"query":"find"}', '{"command":"' + "x" * 200 + '"}'],
 )
 async def test_tool_progress_is_bounded_and_cleared_by_result(
     factory: Factory, arguments: str
@@ -1089,7 +1096,7 @@ async def test_tool_progress_is_bounded_and_cleared_by_result(
     assert len(row.doing) <= 80
     if arguments == '{"query":"find"}':
         assert row.doing == "shell: find"
-    elif arguments in {"[]", "not json"}:
+    elif arguments in {"[]", "not json", '{"timeout":5}'}:
         assert row.doing == "shell"
     runner.emit(run, ToolResultEvent(message=ToolMessage(call_id="tool", content=())))
     assert run.rows()[0].doing is None
@@ -1249,3 +1256,567 @@ async def test_final_journal_sync_keeps_public_and_durable_status_live_until_cle
     lock = factory.store.lock(factory.files(run))
     assert lock is not None
     lock.release()
+
+
+def task_named(name: str) -> asyncio.Task[object]:
+    return next(task for task in asyncio.all_tasks() if task.get_name() == name)
+
+
+async def test_a_usable_agent_type_is_passed_on_to_the_agent(factory: Factory) -> None:
+    root = Root(factory.path / "kinds", "home", own=True)
+    factory.kinds_found["reviewer"] = SubagentType(
+        "reviewer", "Reviews.", None, None, None, None, root.path / "reviewer.md", root
+    )
+    runner = Answers()
+    run = factory.make("return await agent('work', agent_type='reviewer')", runner=runner)
+    run.begin()
+    assert (await factory.finish(run)).result == "work"
+    assert [order.agent_type for order in runner.orders] == ["reviewer"]
+
+
+async def test_output_delivered_while_a_call_waits_out_a_pause_counts_before_it_is_issued(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = Answers()
+    run = factory.make("return await agent('late')", runner=runner, budget=10)
+    original = factory.spending.claim
+    claims = 0
+    released: list[int] = []
+
+    async def claim(
+        scope: SpendScope,
+        caps: Mapping[str, float],
+        task_caps: Mapping[str, float],
+        fallback_tokens: int,
+    ) -> SpendPermit:
+        nonlocal claims
+        claims += 1
+        permit = await original(scope, caps, task_caps, fallback_tokens)
+        taken = claims
+        if claims == 1:
+            # The run is paused while the call holds its permit, and the task's
+            # other work spends the rest of the budget in the meantime.
+            run.pause()
+            factory.output = 10
+
+        async def release() -> None:
+            released.append(taken)
+            await permit.release()
+
+        return SpendPermit(release)
+
+    monkeypatch.setattr(factory.spending, "claim", claim)
+    run.begin()
+    await until(lambda: claims == 1 and run.status == "paused")
+    await asyncio.sleep(0)
+    assert runner.orders == []
+    run.proceed()
+    end = await factory.finish(run)
+    assert end.status == "failed"
+    assert "output budget is spent" in (end.detail or "")
+    # The permit taken while paused was given back, and none was taken once the
+    # budget was spent.
+    assert claims == 1
+    assert released == [1]
+    assert runner.orders == []
+
+
+async def test_a_permit_claimed_as_the_run_is_paused_is_given_back_and_claimed_again(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = Answers()
+    run = factory.make("return await agent('late')", runner=runner)
+    original = factory.spending.claim
+    claims = 0
+    released: list[int] = []
+
+    async def claim(
+        scope: SpendScope,
+        caps: Mapping[str, float],
+        task_caps: Mapping[str, float],
+        fallback_tokens: int,
+    ) -> SpendPermit:
+        nonlocal claims
+        claims += 1
+        permit = await original(scope, caps, task_caps, fallback_tokens)
+        taken = claims
+        if claims == 1:
+            run.pause()
+
+        async def release() -> None:
+            released.append(taken)
+            await permit.release()
+
+        return SpendPermit(release)
+
+    monkeypatch.setattr(factory.spending, "claim", claim)
+    run.begin()
+    await until(lambda: released == [1])
+    assert run.status == "paused"
+    assert runner.orders == []
+    run.proceed()
+    end = await factory.finish(run)
+    assert end.result == "late"
+    assert claims == 2
+    assert released[0] == 1
+    assert [order.prompt for order in runner.orders] == ["late"]
+
+
+async def test_a_path_the_parent_may_read_is_passed_on_to_the_agent(factory: Factory) -> None:
+    runner = Answers()
+    run = factory.make("return await agent('work', read=['notes.txt'])", runner=runner)
+    run.begin()
+    assert (await factory.finish(run)).result == "work"
+    assert factory.reads == ["notes.txt"]
+    assert [order.read for order in runner.orders] == [("notes.txt",)]
+
+
+async def test_an_agent_that_has_finished_cannot_pass_the_gate_again(factory: Factory) -> None:
+    runner = FakeRunner()
+    run = factory.make("await agent('first')\nreturn await agent('second')", runner=runner)
+    run.begin()
+    await until(lambda: len(runner.orders) == 1)
+    first = runner.orders[0].key
+    runner.release(first)
+    await until(lambda: len(runner.orders) == 2)
+    assert run.status == "running"
+    with pytest.raises(asyncio.CancelledError):
+        await run.gate(first)
+    runner.release(runner.orders[1].key)
+    assert (await factory.finish(run)).result == "second"
+
+
+async def test_a_hold_asked_for_while_the_run_stops_records_no_hold(factory: Factory) -> None:
+    run, _runner, key = await with_events(factory)
+    run.stop("stopped first")
+    with pytest.raises(asyncio.CancelledError):
+        await run.hold(key, Held("limit", "p", "late quota", None))
+    assert run.record.held is None
+    end = await factory.finish(run)
+    assert end.status == "stopped"
+    assert end.detail == "stopped first"
+    assert run.record.held is None
+
+
+async def test_a_run_cannot_continue_while_its_latest_usage_is_being_recorded(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, runner, _key = await with_events(factory)
+    original = factory.spending.fold
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def fold(
+        scope: SpendScope,
+        session_id: str,
+        seq: int,
+        usage: Usage,
+        money: tuple[Money, ...],
+        unpriced: tuple[str, ...],
+        unknown: bool,
+    ) -> None:
+        entered.set()
+        await release.wait()
+        return await original(scope, session_id, seq, usage, money, unpriced, unknown)
+
+    monkeypatch.setattr(factory.spending, "fold", fold)
+    run.pause()
+    runner.emit(run, header())
+    runner.emit(run, reply(1_000_000))
+    await asyncio.wait_for(entered.wait(), GUARD_SECONDS)
+    with pytest.raises(RunError, match="still being recorded"):
+        run.proceed()
+    assert run.status == "paused"
+    release.set()
+    await until(lambda: run.record.chain_spent == {"USD": 2})
+    run.proceed()
+    assert run.status == "running"
+    runner.release_child.set()
+    assert (await factory.finish(run)).status == "completed"
+
+
+async def test_a_stop_before_begin_whose_journal_cannot_begin_still_cleans_up(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = factory.make("return 1")
+    append = JournalFile.append
+
+    def failing(journal: JournalFile, line: JournalLine) -> None:
+        if isinstance(line, BegunLine):
+            raise OSError("the journal could not be begun")
+        append(journal, line)
+
+    monkeypatch.setattr(JournalFile, "append", failing)
+    with pytest.raises(OSError, match="could not be begun"):
+        run.stop("before it began")
+    end = await factory.finish(run)
+    assert end.status == "failed"
+    assert end.detail == "the journal could not be begun"
+    assert run.record.stop_cause == "user"
+    lock = factory.store.lock(factory.files(run))
+    assert lock is not None
+    lock.release()
+
+
+class FaultsTogether(FakeRunner):
+    """Agents that wait for each other, then fail one after the other."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.both = asyncio.Event()
+        self.raised: list[str] = []
+
+    async def run(self, ctx: RunContext, order: AgentOrder) -> AgentResult:
+        self.orders.append(order)
+        ctx.started(order.key, f"faulty-{order.index}", ctx.parent.cwd, None, "p/m")
+        if len(self.orders) == 2:
+            self.both.set()
+        await self.both.wait()
+        self.raised.append(f"{order.prompt} broke")
+        raise RuntimeError(self.raised[-1])
+
+
+async def test_a_second_fault_keeps_the_first_as_the_reason(factory: Factory) -> None:
+    runner = FaultsTogether()
+    run = factory.make("return await parallel([agent('one'), agent('two')])", runner=runner)
+    run.begin()
+    end = await factory.finish(run)
+    assert len(runner.raised) == 2
+    assert end.status == "failed"
+    assert end.detail == runner.raised[0]
+    assert run.record.stop_cause == "failure"
+
+
+async def test_a_fault_whose_stop_cannot_be_written_still_ends_the_run(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = factory.make("return await agent('broken')", runner=BrokenRunner())
+    write = factory.store.write
+
+    def refused(files: RunFiles, record: RunRecord) -> None:
+        if record.status == "stopping":
+            raise RunStoreError("the stop could not be written")
+        write(files, record)
+
+    monkeypatch.setattr(factory.store, "write", refused)
+    run.begin()
+    await asyncio.wait_for(
+        asyncio.gather(run.ended(), run.cleaned(), return_exceptions=True), GUARD_SECONDS
+    )
+    assert run.status == "failed"
+    assert run.record.stop_cause == "failure"
+    assert factory.store.read(factory.files(run)).status == "failed"
+    lock = factory.store.lock(factory.files(run))
+    assert lock is not None
+    lock.release()
+
+
+async def test_a_run_cancelled_as_the_program_ends_is_stopped_by_the_process(
+    factory: Factory,
+) -> None:
+    run, _runner, _key = await with_events(factory)
+    # The event loop cancels every task this way when the program ends.
+    task_named(f"workflow:{run.id}").cancel()
+    end = await factory.finish(run)
+    assert end.status == "stopped"
+    assert end.detail == "the program ended"
+    assert run.record.stop_cause == "process"
+
+
+class StopsOnce(AgentPool):
+    """A pool that stops once, and cannot stop again after the run has failed."""
+
+    stopped = False
+
+    async def stop(self, *, held: bool = False) -> None:
+        await super().stop(held=held)
+        if self.stopped:
+            raise RuntimeError("the pool could not stop again")
+        self.stopped = True
+
+
+@pytest.mark.parametrize("part", ["pool", "scope"])
+async def test_a_cleanup_part_that_fails_after_a_failure_is_reported_by_cleaned(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch, part: str
+) -> None:
+    if part == "pool":
+        monkeypatch.setattr(run_module, "AgentPool", StopsOnce)
+    run = factory.make("return 1")
+
+    def unwritable(files: RunFiles, value: JsonValue) -> None:
+        raise RunStoreError("cannot write result")
+
+    monkeypatch.setattr(factory.store, "result", unwritable)
+    dispose = Fiber.dispose
+
+    async def unclosable(fiber: Fiber) -> None:
+        await dispose(fiber)
+        if part == "scope" and fiber is run.scope.fiber:
+            raise OSError("the run's scope could not be closed")
+
+    monkeypatch.setattr(Fiber, "dispose", unclosable)
+    run.begin()
+    with pytest.raises(RunStoreError, match="cannot write result"):
+        await asyncio.wait_for(run.ended(), GUARD_SECONDS)
+    reason = "the pool could not stop again" if part == "pool" else "the run's scope"
+    with pytest.raises((RuntimeError, OSError), match=reason):
+        await asyncio.wait_for(run.cleaned(), GUARD_SECONDS)
+    assert run.status == "failed"
+    assert reason in (factory.store.read(factory.files(run)).detail or "")
+    lock = factory.store.lock(factory.files(run))
+    assert lock is not None
+    lock.release()
+
+
+async def test_a_lock_that_cannot_be_given_up_is_reported_by_cleaned(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    taken: list[FileLock] = []
+    take = factory.store.lock
+
+    def taking(files: RunFiles) -> FileLock | None:
+        lock = take(files)
+        assert lock is not None
+        taken.append(lock)
+        return lock
+
+    monkeypatch.setattr(factory.store, "lock", taking)
+    run = factory.make("return 1")
+    (owned,) = taken
+    release = FileLock.release
+
+    def stuck(lock: FileLock) -> None:
+        release(lock)
+        if lock is owned:
+            raise OSError("the lock could not be given up")
+
+    monkeypatch.setattr(FileLock, "release", stuck)
+    run.begin()
+    assert (await asyncio.wait_for(run.ended(), GUARD_SECONDS)).status == "completed"
+    with pytest.raises(OSError, match="could not be given up"):
+        await asyncio.wait_for(run.cleaned(), GUARD_SECONDS)
+    assert factory.store.read(factory.files(run)).status == "completed"
+    # The lock was given up all the same, so it can be taken again.
+    again = factory.store.lock(factory.files(run))
+    assert again is not None
+    again.release()
+
+
+class Untold(list[tuple[str, str]]):
+    """A frontend that cannot be told that a run has ended."""
+
+    def append(self, item: tuple[str, str]) -> None:
+        if item[1] not in LIVE:
+            raise RuntimeError("the frontend could not be told")
+        super().append(item)
+
+
+async def test_a_frontend_that_cannot_be_told_of_the_end_is_reported_by_cleaned(
+    factory: Factory,
+) -> None:
+    factory.changed = Untold()
+    run = factory.make("return 1")
+    run.begin()
+    assert (await asyncio.wait_for(run.ended(), GUARD_SECONDS)).status == "completed"
+    with pytest.raises(RuntimeError, match="could not be told"):
+        await asyncio.wait_for(run.cleaned(), GUARD_SECONDS)
+    assert factory.store.read(factory.files(run)).status == "completed"
+    lock = factory.store.lock(factory.files(run))
+    assert lock is not None
+    lock.release()
+
+
+async def test_the_run_clock_is_read_again_when_its_wait_runs_out(factory: Factory) -> None:
+    runner = EventRunner(factory.ctx)
+    limits = RunLimits(3, 100, 4096, 300, 60, 0.05, Limits())
+    run = factory.make("return await agent('work')", runner=runner, limits=limits)
+    run.begin()
+    await asyncio.wait_for(runner.ready.wait(), GUARD_SECONDS)
+    # Nothing tells the run that time went by: only its own wait running out finds it.
+    factory.clock.advance(100)
+    end = await factory.finish(run)
+    assert end.status == "failed"
+    assert "longer than 0.05 seconds" in (end.detail or "")
+
+
+async def test_a_reset_that_comes_after_the_run_was_stopped_does_not_continue_it(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timer = ClockSleep(factory.clock)
+    monkeypatch.setattr(run_module, "sleep", timer)
+    run, _runner, key = await with_events(factory)
+    held = asyncio.create_task(run.hold(key, Held("limit", "p", "reset", factory.clock() + 60_000)))
+    assert await asyncio.wait_for(timer.entered.get(), GUARD_SECONDS) == 90
+    timer.releases.put_nowait(None)
+    run.stop("stopped while waiting for the reset")
+    end = await factory.finish(run)
+    assert end.status == "stopped"
+    assert end.detail == "stopped while waiting for the reset"
+    with pytest.raises(asyncio.CancelledError):
+        await held
+
+
+async def test_a_balance_wait_does_not_begin_for_a_run_already_stopped(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timer = ClockSleep(factory.clock)
+    monkeypatch.setattr(run_module, "sleep", timer)
+    run, _runner, key = await with_events(factory)
+    held = asyncio.create_task(run.hold(key, Held("limit", "deepseek", "balance", None)))
+    await until(lambda: run.status == "held")
+    run.stop("stopped before the balance was asked for")
+    end = await factory.finish(run)
+    assert end.status == "stopped"
+    assert timer.entered.empty()
+    assert factory.balance_calls == []
+    with pytest.raises(asyncio.CancelledError):
+        await held
+
+
+async def test_a_balance_found_after_the_run_was_stopped_does_not_continue_it(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timer = ClockSleep(factory.clock)
+    monkeypatch.setattr(run_module, "sleep", timer)
+
+    async def balance(provider: str) -> bool | None:
+        run.stop("stopped while the balance was asked for")
+        return True
+
+    monkeypatch.setattr(factory, "balance", balance)
+    run, _runner, key = await with_events(factory)
+    held = asyncio.create_task(run.hold(key, Held("limit", "deepseek", "balance", None)))
+    assert await asyncio.wait_for(timer.entered.get(), GUARD_SECONDS) == 600
+    timer.releases.put_nowait(None)
+    end = await factory.finish(run)
+    assert end.status == "stopped"
+    assert end.detail == "stopped while the balance was asked for"
+    with pytest.raises(asyncio.CancelledError):
+        await held
+
+
+async def test_continuing_by_hand_ends_the_wait_for_a_reset(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timer = ClockSleep(factory.clock)
+    monkeypatch.setattr(run_module, "sleep", timer)
+    run, runner, key = await with_events(factory)
+    held = asyncio.create_task(run.hold(key, Held("limit", "p", "reset", factory.clock() + 60_000)))
+    assert await asyncio.wait_for(timer.entered.get(), GUARD_SECONDS) == 90
+    waiting = task_named(f"continue:{run.id}")
+    before = factory.clock()
+    run.proceed()
+    await asyncio.wait_for(waiting, GUARD_SECONDS)
+    # The wait ended quietly and never ran its course.
+    assert not waiting.cancelled()
+    assert factory.clock() == before
+    await asyncio.wait_for(held, GUARD_SECONDS)
+    assert run.status == "running"
+    runner.release_child.set()
+    assert (await factory.finish(run)).status == "completed"
+
+
+async def test_a_permit_whose_allowance_cannot_be_read_is_given_back(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, runner, key = await with_events(factory)
+    claim, snapshot = factory.spending.claim, factory.spending.snapshot
+    given_back: list[str] = []
+    claimed = False
+    broken = True
+
+    async def claiming(
+        scope: SpendScope,
+        caps: Mapping[str, float],
+        task_caps: Mapping[str, float],
+        fallback_tokens: int,
+    ) -> SpendPermit:
+        nonlocal claimed
+        permit = await claim(scope, caps, task_caps, fallback_tokens)
+        claimed = True
+
+        async def release() -> None:
+            given_back.append("permit")
+            await permit.release()
+
+        return SpendPermit(release)
+
+    async def unreadable(scope: SpendScope) -> tuple[SpendSnapshot, SpendSnapshot]:
+        # The allowance can be read until a permit has been claimed.
+        if broken and claimed:
+            raise OSError("the allowance could not be read")
+        return await snapshot(scope)
+
+    monkeypatch.setattr(factory.spending, "claim", claiming)
+    monkeypatch.setattr(factory.spending, "snapshot", unreadable)
+    with pytest.raises(OSError, match="could not be read"):
+        await run.request_permit(key)
+    assert given_back == ["permit"]
+    broken = False
+    permit = await asyncio.wait_for(run.request_permit(key), GUARD_SECONDS)
+    await permit.release()
+    assert given_back == ["permit", "permit"]
+    runner.release_child.set()
+    assert (await factory.finish(run)).status == "completed"
+
+
+async def test_an_aside_after_a_settled_pair_is_priced_as_any_other(factory: Factory) -> None:
+    run, runner, key = await with_events(factory)
+    runner.emit(run, header())
+    runner.emit(
+        run,
+        SpentElsewhereEvent(
+            purpose="summary", amounts=(Money(currency="USD", amount=3),), unpriced=()
+        ),
+    )
+    runner.emit(run, AsideEvent(purpose="summary", usage=Usage(output_tokens=99)))
+    await until(lambda: not run.record.fallback.unknown)
+    # The summary's own cost was paid elsewhere once; this second one is priced.
+    runner.emit(run, AsideEvent(purpose="summary", usage=Usage(output_tokens=1_000_000)))
+    await settle_usage(run, key)
+    assert run.record.money == {"USD": 5}
+    runner.release_child.set()
+    await factory.finish(run)
+
+
+async def test_events_of_a_skipped_agent_leave_its_row_as_it_ended(factory: Factory) -> None:
+    run, runner, key = await with_events(factory)
+    run.skip(key)
+    await until(lambda: run.rows()[0].state == "skipped")
+    before = run.rows()[0]
+    runner.emit(run, StepStartEvent(turn=1, step=1))
+    runner.emit(run, ToolCallEvent(call_id="late", name="read", arguments="{}"))
+    assert run.rows()[0] == before
+    await factory.finish(run)
+
+
+class Interrupted(BaseException):
+    """An interruption that is no error, as KeyboardInterrupt is."""
+
+
+class InterruptedOnStop(AgentPool):
+    """A pool whose agents stop, after which the cleanup is interrupted."""
+
+    async def stop(self, *, held: bool = False) -> None:
+        await super().stop(held=held)
+        raise Interrupted("the cleanup was interrupted")
+
+
+async def test_a_cleanup_interrupted_before_the_run_ended_keeps_the_record_last_written(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_module, "AgentPool", InterruptedOnStop)
+    run, _runner, _key = await with_events(factory)
+    run.stop("by hand")
+    await until(lambda: any(task.get_name() == f"finish:{run.id}" for task in asyncio.all_tasks()))
+    with pytest.raises(Interrupted):
+        await asyncio.wait_for(task_named(f"finish:{run.id}"), GUARD_SECONDS)
+    await asyncio.wait_for(run.cleaned(), GUARD_SECONDS)
+    # No terminal record was formed, so none is invented: a restart reconciles this one.
+    stored = factory.store.read(factory.files(run))
+    assert (stored.status, stored.detail, stored.stop_cause) == ("stopping", "by hand", "user")
+    assert stored.ended_at is None
+    lock = factory.store.lock(factory.files(run))
+    assert lock is not None
+    lock.release()
+    # The script never reached its end, so nothing waits on ended() past this test.
+    factory.runs.remove(run)

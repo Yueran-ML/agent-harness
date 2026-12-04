@@ -10,6 +10,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, replace
+from itertools import takewhile
 from pathlib import Path
 from typing import Literal, cast
 
@@ -834,12 +835,9 @@ class Run:
             try:
                 self.stop(str(error), cause="failure")
             except Exception as failure:
-                # A failed write must still cancel script work. The cleanup owner retains
-                # the lock and reports the storage failure through cleaned().
+                # stop() cancels script work in its finally even when its write fails. The
+                # cleanup owner retains the lock and reports the storage failure through cleaned().
                 self._failure = failure
-                self.scheduler.cancel()
-                if self._task is not None:
-                    self._task.cancel()
 
     def begin(self) -> None:
         """Start the script in its own task, after the service makes its ownership durable."""
@@ -938,10 +936,10 @@ class Run:
             if not stopped:
                 self._state("stopping", detail="finishing agent cleanup")
             await self._pool.stop(held=self._held_when_stopped)
-            for handle in self.scheduler.unfinished():
-                if handle.future is not None:
-                    with suppress(asyncio.CancelledError, Exception, ScriptLimit):
-                        await handle.future
+            # Every handle the scheduler holds was given its task when it was spawned.
+            for task in [handle.future for handle in self.scheduler.unfinished() if handle.future]:
+                with suppress(asyncio.CancelledError, Exception, ScriptLimit):
+                    await task
             await self._accounted()
             for key, row in tuple(self._rows.items()):
                 if row.state in _ACTIVE:
@@ -1238,9 +1236,7 @@ class Run:
     @staticmethod
     def _aside_marker(committed: Committed, purpose: str) -> tuple[int, SpentElsewhereEvent] | None:
         pending: deque[tuple[int, SpentElsewhereEvent]] = deque()
-        for event in committed.session.events:
-            if event.seq >= committed.event.seq:
-                break
+        for event in takewhile(lambda one: one.seq < committed.event.seq, committed.session.events):
             if isinstance(event.data, SpentElsewhereEvent) and event.data.purpose == purpose:
                 pending.append((event.seq, event.data))
             elif isinstance(event.data, AsideEvent) and event.data.purpose == purpose and pending:
@@ -1274,9 +1270,7 @@ class Run:
             isinstance(data, AsideEvent) and data.purpose == "workflow"
         ):
             model: tuple[str, str] | None = None
-            for earlier in committed.session.events:
-                if earlier.seq >= event.seq:
-                    break
+            for earlier in takewhile(lambda one: one.seq < event.seq, committed.session.events):
                 if isinstance(earlier.data, RequestHeaderEvent):
                     config = earlier.data.config
                     model = config.provider, config.model

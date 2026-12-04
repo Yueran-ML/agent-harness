@@ -478,3 +478,34 @@ async def test_a_failed_artifact_adapter_refuses_the_read_instead_of_trying_a_la
     assert outcome.error is not None
     assert outcome.error.code == "CHECK_FAILED"
     assert "ownership unavailable" in outcome.error.reason
+
+
+async def test_a_parent_directory_that_cannot_be_named_refuses_every_mapped_file(
+    ctx: Context, tmp_path: Path
+) -> None:
+    at = await bench(ctx, tmp_path)
+    lease = await captured(at)
+    directory = at.work.parent / "checkout"
+    directory.mkdir()
+    session = at.sessions.create(at.ctx, directory)
+    at.sandbox.set_mode(session, "workspace-write")
+    at.approval.set_policy(session, "ask")
+    # No path holds this character. It stands for any name of the parent's directory
+    # that this machine refuses, such as a link on Windows that leads to another machine.
+    unnamed = replace(
+        lease.origins, parent_cwd=Path(f"{at.work}{chr(0)}gone"), mapped_cwd=directory
+    )
+    remove_origins = ORIGINS.install(session, unnamed)
+    at.ctx.effect(lambda: remove_origins)
+    remove_lease = at.permissions.install_lease(session, lease)
+    at.ctx.effect(lambda: remove_lease)
+    await at.permissions.share(session, at.work)
+    under = replace(at, work=directory, session=session)
+    under.put("src/a.txt")
+    # Neither the call nor the file seam judges the file by a place it cannot find.
+    assert await under.code("read", path="src/a.txt") == "INVALID_PATH"
+    access = Access(session, directory, locate(directory, "src/a.txt"), "read", "read")
+    refusal = under.permissions.restricts(access)
+    assert refusal is not None
+    assert refusal.code == "INVALID_PATH"
+    assert not under.ran

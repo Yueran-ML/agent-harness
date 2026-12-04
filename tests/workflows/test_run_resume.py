@@ -294,7 +294,7 @@ async def test_runtime_authority_is_checked_at_begin_not_pending_construction(
     factory.denied["private"] = "private policy"
     factory.parent = replace(factory.parent, top=None, base=None)
     runner = Answers()
-    lazy = factory.make(f"{call}\nreturn 1", runner=runner)
+    lazy = factory.make(f"pending = {call}\nreturn 1", runner=runner)
     lazy.begin()
     assert (await factory.finish(lazy)).result == 1
     assert runner.orders == []

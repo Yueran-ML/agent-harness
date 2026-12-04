@@ -264,8 +264,10 @@ async def test_bad_primitive_arguments_fail_at_the_call_without_issuing_an_agent
     ctx: Context, tmp_path: Path, source: str, kind: str, message: str
 ) -> None:
     runtime = Runtime(ctx, tmp_path)
+    # Assigned, never awaited: a bare agent(...) statement is refused when the script is
+    # checked (§4), and these arguments fail at the call itself.
     with pytest.raises(ScriptError, match=message) as caught:
-        await runtime.execute(source)
+        await runtime.execute(f"pending = {source}")
     assert caught.value.kind == kind
     assert caught.value.where.line == 2
     assert runtime.requests == []
@@ -280,7 +282,7 @@ async def test_item_limits_are_checked_before_any_work_is_started(
     runtime.limits = replace(runtime.limits, items=2)
     tail = ", str" if name == "pipeline" else ""
     with pytest.raises(ScriptError, match="takes at most 2 items") as caught:
-        await runtime.execute(f"{name}([1, 2, 3]{tail})")
+        await runtime.execute(f"pending = {name}([1, 2, 3]{tail})")
     assert caught.value.kind == "WorkflowError"
     assert runtime.logs == [
         f"{name} takes at most 2 items: split the work, and log what is left out"
@@ -377,7 +379,7 @@ async def test_invalid_schemas_are_workflow_errors_before_pending_execution(
 ) -> None:
     runtime = Runtime(ctx, tmp_path)
     with pytest.raises(ScriptError, match="schema") as caught:
-        await runtime.execute(f"agent('work', schema={shape})")
+        await runtime.execute(f"pending = agent('work', schema={shape})")
     assert caught.value.kind == "WorkflowError"
     assert runtime.requests == []
 
@@ -409,7 +411,9 @@ async def test_run_authority_and_budget_rejections_happen_only_when_pending_begi
         error = ScriptError(kind, "begin refused")
         runtime = Runtime(ctx, tmp_path)
         runtime.reject = lambda _request, error=error: error
-        assert await runtime.execute("agent('not begun', read=['private'])\nreturn 7") == 7
+        assert (
+            await runtime.execute("pending = agent('not begun', read=['private'])\nreturn 7") == 7
+        )
         assert runtime.requests == []
         runtime = Runtime(ctx, tmp_path)
         runtime.reject = lambda _request, error=error: error
@@ -587,7 +591,10 @@ async def test_unawaited_pending_and_unfinished_start_tasks_remain_visible_to_th
     ctx: Context, tmp_path: Path
 ) -> None:
     runtime = Runtime(ctx, tmp_path)
-    assert await runtime.execute("agent('not begun')\nstart(agent('started'))\nreturn 3") == 3
+    assert (
+        await runtime.execute("pending = agent('not begun')\nstart(agent('started'))\nreturn 3")
+        == 3
+    )
     assert runtime.counters.made == 2
     assert runtime.counters.begun == 1
     assert len(runtime.abandoned) == 1
@@ -786,7 +793,10 @@ async def test_named_nested_workflows_without_a_phase_show_their_name(
 
 async def test_a_nested_workflow_cannot_start_a_third_level(ctx: Context, tmp_path: Path) -> None:
     runtime = Runtime(ctx, tmp_path)
-    runtime.nested["inner"] = script("workflow('third')"), RunSource("saved", None, "inner", True)
+    runtime.nested["inner"] = (
+        script("await workflow('third')"),
+        RunSource("saved", None, "inner", True),
+    )
     with pytest.raises(ScriptError, match="nested workflow cannot"):
         await runtime.execute("await workflow('inner')")
     assert runtime.resolved == [("inner", None)]

@@ -11,9 +11,9 @@ describe('workflow words', () => {
   it('has the same labels and sentences in all three catalogues', () => {
     for (const labels of [workflowsLabelsZh, workflowsLabelsJa]) expect(Object.keys(labels)).toEqual(Object.keys(workflowsLabelsEn));
     for (const hints of [workflowsHintsZh, workflowsHintsJa]) expect(Object.keys(hints)).toEqual(Object.keys(workflowsHintsEn));
-    // 11 labels and 2 sentences of these are the saved workflows', 3 labels the composer's and the tray's.
+    // 11 labels and 3 sentences of these are the saved workflows', 3 labels the composer's and the tray's.
     expect(Object.keys(workflowsLabelsEn)).toHaveLength(89);
-    expect(Object.keys(workflowsHintsEn)).toHaveLength(22);
+    expect(Object.keys(workflowsHintsEn)).toHaveLength(23);
   });
   it('places labels and sentences where the shared wording checks see them', () => {
     for (const [catalogue, labels, hints] of [

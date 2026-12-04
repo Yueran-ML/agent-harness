@@ -89,6 +89,7 @@ const entries = {
   "Passed over": ["被同名的覆盖", "同名のものが優先"],
   "A saved workflow of this name is there already. Choose Replace to write over it, or give another name.": ["已经有一个同名的已保存工作流。勾选“覆盖同名的”来替换它，或者换个名字。", "同じ名前の保存済みワークフローがすでにあります。「同名のものを置き換える」を選んで上書きするか、別の名前にしてください。"],
   "A name is made of lower-case letters, digits, dots, dashes and underscores, begins with a letter or a digit, and has at most 64 characters.": ["名称只能用小写字母、数字、点、连字符和下划线，以字母或数字开头，最多 64 个字符。", "名前に使えるのは小文字、数字、ピリオド、ハイフン、アンダースコアで、英字か数字で始まり、64 文字までです。"],
+  "The script of the run was not saved as a workflow.": ["这次运行的脚本没有另存为工作流。", "この実行のスクリプトはワークフローとして保存されませんでした。"],
   // The composer and the tray.
   "Ultracode for this task": ["本任务使用 Ultracode", "このタスクで Ultracode を使用"],
   "Budget of this task": ["本任务的预算", "このタスクの予算"],

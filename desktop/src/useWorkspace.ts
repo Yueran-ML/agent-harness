@@ -709,11 +709,16 @@ export function useWorkspace() {
     catch (problem) { if (client.current === rpc) throw problem; return; }
     if (client.current === rpc) setSavedWorkflows(listed.workflows);
   }, []);
-  /** Save the script of a run as a workflow: the person's doing, never the model's. */
+  /**
+   * Save the script of a run as a workflow: the person's doing, never the model's. It fails,
+   * and is never taken as saved, where no service of workflows is there to write it.
+   */
   const saveRun = useCallback(async (id: string, name: string, home: boolean, replace: boolean) => {
-    await runAction('workflow/save', id, { name, home, replace });
-    await listSaved();
-  }, [listSaved, runAction]);
+    const rpc = client.current;
+    if (!rpc || !workflows.current) throw new Error('No service of workflows is there to save the run.');
+    await rpc.request('workflow/save', { run_id: id, name, home, replace });
+    if (client.current === rpc) await listSaved();
+  }, [listSaved]);
   /** Have the conversation run a saved workflow: the model gives the args that it asks for. */
   const runSaved = useCallback((name: string) => prompt(`Run the saved workflow ${name}`), [prompt]);
 

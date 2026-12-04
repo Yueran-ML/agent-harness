@@ -491,6 +491,7 @@ describe('saved workflows in the workflows view', () => {
   ];
   const taken = 'A saved workflow of this name is there already. Choose Replace to write over it, or give another name.';
   const rule = 'A name is made of lower-case letters, digits, dots, dashes and underscores, begins with a letter or a digit, and has at most 64 characters.';
+  const notSaved = 'The script of the run was not saved as a workflow.';
 
   it.each(['en', 'zh', 'ja'])('lists where each lies and runs those that a name reaches in %s', language => {
     const words = messagesFor(language);
@@ -551,6 +552,27 @@ describe('saved workflows in the workflows view', () => {
     expect(marked('workflow-save-form')).toEqual([]);
   });
 
+  it.each(['en', 'zh', 'ja'])('says in the form that a save failed until the next one succeeds in %s', async language => {
+    const words = messagesFor(language);
+    const told = words.hint.workflows[notSaved];
+    const onSave = vi.fn<(id: string, name: string, home: boolean, replace: boolean) => Promise<boolean>>()
+      .mockRejectedValueOnce(new Error('No service of workflows is there to save the run.'))
+      .mockResolvedValueOnce(true);
+    render(<Words.Provider value={words}>
+      <WorkflowsView {...viewProps(run({ name: 'kept' }))} saved={saved} onSave={onSave} />
+    </Words.Provider>);
+    fireEvent.click(screen.getByRole('button', { name: words.label.workflows['Save as workflow'] }));
+    const form = one('workflow-save-form');
+    const save = within(form).getByRole('button', { name: words.label.workflows.Save }) as HTMLButtonElement;
+    await act(async () => { fireEvent.click(save); });
+    expect(within(form).getByRole('alert').textContent).toBe(told);
+    expect(marked('workflow-save-form')).toHaveLength(1);
+    expect(save.disabled).toBe(false);
+    await act(async () => { fireEvent.click(save); });
+    expect(onSave).toHaveBeenCalledTimes(2);
+    expect(marked('workflow-save-form')).toEqual([]);
+  });
+
   it('writes over a saved workflow only with Replace, and keeps the form when it is not saved', async () => {
     const onSave = vi.fn(async () => false);
     render(<WorkflowsView {...viewProps(run({ name: 'Not a name' }))} saved={saved} onSave={onSave} />);
@@ -568,6 +590,7 @@ describe('saved workflows in the workflows view', () => {
     await act(async () => { fireEvent.click(save); });
     expect(onSave).toHaveBeenCalledExactlyOnceWith('run', 'review', false, true);
     expect(marked('workflow-save-form')).toHaveLength(1);
+    expect(within(form).getByRole('alert').textContent).toBe(notSaved);
     expect(save.disabled).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Save as workflow' }));
     expect(marked('workflow-save-form')).toEqual([]);

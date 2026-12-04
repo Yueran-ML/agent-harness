@@ -819,6 +819,8 @@ class FakeWorkflows:
         self.resumed: list[Resumed] = []
         self.cleaned = asyncio.Event()
         self.cleaned.set()
+        # Set once the server waits for a run to be cleaned up: no message tells of that.
+        self.waiting = asyncio.Event()
         self.summary = summary_of(sample(cwd), here=True)
 
     def _called(self, name: str, *args: object) -> None:
@@ -845,6 +847,7 @@ class FakeWorkflows:
 
     async def wait_cleaned(self, run_id: str) -> None:
         self._called("wait_cleaned", run_id)
+        self.waiting.set()
         await self.cleaned.wait()
 
     def pause(self, run_id: str) -> None:
@@ -1035,9 +1038,12 @@ async def test_a_stop_answers_after_cleanup_and_asks_only_a_run_that_can_stop(
     faked.run.status = status
     fake.calls.clear()
     fake.cleaned.clear()
+    fake.waiting.clear()
     request = faked.far.ask("workflow/stop", {"run_id": id})
     try:
-        await faked.far.until(lambda: ("wait_cleaned", (id,)) in fake.calls)
+        # The server sends nothing while it waits, so the wait is told by the service itself.
+        await asyncio.wait_for(fake.waiting.wait(), GUARD_SECONDS)
+        assert ("wait_cleaned", (id,)) in fake.calls
         assert await faked.far.result("workflow/watch", {"run_ids": []}) == {}
         assert faked.far.answers(request) == []
     finally:

@@ -21,6 +21,8 @@ from apps.cli.workflow_support import INLINE, RUN_ID, FrontendWorkflows, row, se
 from columbina.commands import COMMANDS, Commands
 from columbina.commands import workflows as workflow_commands
 from columbina.kernel import FiberState
+from columbina.llm import UserMessage
+from columbina.llm.adapters.scripted import Reply
 from columbina.prices import Money
 from columbina.session import UserMessageEvent
 from columbina.workflows.script import ScriptInvalid
@@ -284,7 +286,8 @@ async def test_the_commands_control_a_real_run_and_only_raise_its_cap(harness: H
     service, runner = real.service, real.runner.delegate
     commands = await loaded(harness)
     harness.ctx.provide(WORKFLOWS, service)
-    agent = await harness.agent()
+    # The answer of the conversation to the notice of the run, once the run has ended.
+    agent = await harness.agent(Reply(text="Noted."))
     agent.session.append(UserMessageEvent(message=user("Review this project.")))
     service.adopted(agent)
     try:
@@ -330,6 +333,14 @@ async def test_the_commands_control_a_real_run_and_only_raise_its_cap(harness: H
         assert await commands.run(agent, f"/workflows stop {short}") == (
             f"There is no live workflow {run.id} in this process."
         )
-        assert harness.model.requests == []
+        # The run ended by itself, so its notice opened one turn of the conversation; none of
+        # the commands asked the model anything.
+        await asyncio.wait_for(agent.when_idle(), WAIT)
+        (request,) = harness.model.requests
+        notice = request.messages[-1]
+        assert isinstance(notice, UserMessage)
+        told = "".join(block.text for block in notice.content)
+        assert told.endswith("</workflow-output>")
+        assert run.id in told
     finally:
         await service.close()

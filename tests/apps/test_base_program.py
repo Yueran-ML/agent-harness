@@ -141,8 +141,8 @@ def test_the_model_is_offered_the_tools_of_the_base_program(program: Program) ->
         "github_comment",
         "todo_write",
         "skill",
-        "subagent",
         "workflow",
+        "subagent",
         shell.NAME,
     ]
 
@@ -388,8 +388,8 @@ def test_without_the_permissions_and_the_shell_tool_the_other_tools_are_there(
         "github_comment",
         "todo_write",
         "skill",
-        "subagent",
         "workflow",
+        "subagent",
     ]
 
 

@@ -562,8 +562,14 @@ _PRICES_STATS_VERDICTS = (
     mutant(
         "workflow child spending is charged in addition to the parent",
         STATS,
-        '    if not any(event.type == "workflow/agent" for event in events):\n',
+        "    if not delegated:\n",
         "    if True:\n",
+    ),
+    mutant(
+        "what the session of a subagent spent is charged in addition to its parent",
+        STATS,
+        "    if not delegated:\n",
+        '    if not any(event.type == "workflow/agent" for event in events):\n',
     ),
     mutant(
         "what is found kept costs nothing unless the price says",

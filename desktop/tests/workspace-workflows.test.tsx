@@ -994,6 +994,8 @@ describe('workflow controls through the actual page', () => {
     heldPage.workspace = workspace;
     const page = render(<App />);
     fireEvent.click(marked('view-workflows'));
+    // Opening the view asks for the saved workflows of the workspace that the tests make.
+    expect(workspace.listSaved).toHaveBeenCalled();
     await act(async () => { vi.advanceTimersByTime(501); });
     fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
     expect(answer).toHaveBeenCalledWith(9, 'allowed-once', false);

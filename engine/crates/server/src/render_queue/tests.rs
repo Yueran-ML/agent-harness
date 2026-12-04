@@ -1071,6 +1071,46 @@ fn the_engine_ending_keeps_the_job_that_renders_as_interrupted() {
 }
 
 #[test]
+fn a_waiting_job_read_from_the_file_shows_what_its_settings_write_and_is_still_in_the_way() {
+    let bench = Bench::new();
+    let added = bench.add(&[bench.film("Cut.mp4")]).unwrap();
+    let id = added[0].id.clone();
+    let real = bench.out("Cut.mp4");
+    assert_eq!(bench.job(&id).output.as_deref(), Some(real.as_str()));
+    // Another program writes a target of its own into renders.json while no engine runs.
+    bench.queue.stop();
+    let dir = bench.dir;
+    let project = dir.path().join("project");
+    let (mut table, _) = table::read(&project);
+    let forged = dir
+        .path()
+        .join("out")
+        .join("Forged.mp4")
+        .to_string_lossy()
+        .into_owned();
+    table.jobs[0].output = Some(forged.clone());
+    table.jobs[0].files = vec![forged.clone()];
+    table::write(&project, &table).unwrap();
+    // The engine that starts next makes them again of its settings, and tells it.
+    let bench = Bench::open(dir);
+    until(|| bench.job(&id).output.as_deref() == Some(real.as_str()));
+    assert_eq!(bench.job(&id).files, std::slice::from_ref(&real));
+    assert_eq!(bench.file()["jobs"][0]["output"], json!(real));
+    until(|| {
+        bench
+            .told
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(method, _)| method == CHANGED)
+    });
+    // A job of the same file is in its way, as before; one of the forged file is not.
+    let refused = bench.add(&[bench.film("Cut.mp4")]).unwrap_err();
+    assert_eq!(reason(&refused), "duplicate");
+    bench.add(&[bench.film("Forged.mp4")]).unwrap();
+}
+
+#[test]
 fn the_queue_waits_for_an_export_that_is_not_its_own() {
     let bench = Bench::new();
     bench.add(&[bench.film("A.mp4")]).unwrap();

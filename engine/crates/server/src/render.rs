@@ -52,6 +52,8 @@ use crate::srt;
 use crate::video_ai::draw::{self, Wanted};
 use crate::video_ai::Hooks;
 
+pub(crate) use clips::safe_name;
+
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
@@ -2621,6 +2623,10 @@ pub(crate) fn shown_by(
 /// each layer of media drawn through the seam of the pictures that models make
 /// ([`draw::source`]), by the hooks and for whom the readers of `sources` were given them; a
 /// layer of a Smooth Cut with the other side's picture read by its own clip.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one match over the kinds of a layer, each kind a few lines"
+)]
 pub(crate) fn scene_of_told(
     project: &Project,
     timeline: &columbina_model::Timeline,
@@ -2692,6 +2698,8 @@ pub(crate) fn scene_of_told(
                 let inner = Inner {
                     scene: within.scene,
                     clips: within.clips,
+                    sources: within.sources,
+                    stabilize: within.stabilize,
                     frame,
                 };
                 (Source::Scene(Box::new(inner)), LayerColor::default(), None)

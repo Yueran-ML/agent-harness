@@ -1141,6 +1141,13 @@ class _Exchange(_Timeline):
             "clip, named <timeline>.<clip id>.cube."
         ),
     )
+    replace_luts: bool = Field(
+        default=False,
+        description=(
+            "export with luts: write over .cube files that are there; replace is of the "
+            "timeline's file alone."
+        ),
+    )
     name: str | None = Field(
         default=None, min_length=1, description="import: the name of the new timeline."
     )
@@ -1182,9 +1189,13 @@ def _exchange_paths(
     ]
     if args.action == "import" and args.replace:
         wrong.append("replace")
+    if args.action == "import" and args.replace_luts:
+        wrong.append("replace_luts")
     if wrong:
         other = "export" if args.action == "import" else "import"
         raise exchange.ExchangeError(f"{', '.join(wrong)}: of an {other}, not of an {args.action}")
+    if args.replace_luts and args.luts is None:
+        raise exchange.ExchangeError("replace_luts is of the cubes in luts: name luts too")
     if args.action == "import" and args.path is None:
         raise exchange.ExchangeError("an import takes path: the file of the timeline to add")
     kind: Literal["read", "write"] = "read" if args.action == "import" else "write"
@@ -1232,6 +1243,7 @@ async def _exchanged(
         cdl=args.cdl,
         luts=luts,
         replace=args.replace,
+        replace_luts=args.replace_luts,
     )
 
 
@@ -2356,7 +2368,8 @@ _EXCHANGE = (
     "export writes it to path as format: otio (OpenTimelineIO, the whole timeline), fcpxml "
     "(FCPXML 1.10), edl (CMX 3600, one video track; cdl adds each clip's ASC CDL), marker_edl "
     "or marker_csv (its markers as a list), cdl or ccc (the CDLs of a track's clips alone); "
-    "luts adds a .cube of each graded clip. An existing file needs replace=true. Nothing of "
+    "luts adds a .cube of each graded clip. An existing file needs replace=true, existing "
+    ".cubes replace_luts=true. Nothing of "
     "the project changes. import adds the timeline of an .otio, .otioz, .edl, .fcpxml, "
     ".fcpxmld or .xml (FCPXML), and the media files it names that the project lacks, as one "
     "undo step; media whose files are missing stays offline and its clips are left out. No "

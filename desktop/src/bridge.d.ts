@@ -371,8 +371,9 @@ export interface EngineBridge {
   /**
    * Export Timeline (Reference Manual 20, p. 4091): let the user choose a file in Save As, `name` suggested, with the ending of the
    * format, and write the timeline named there as that format (`timeline.export`); with `luts`, a folder is asked for after it,
-   * where the grade of each graded clip is baked into a LUT. The answer tells what the file does not carry. The result is null
-   * where nothing was chosen.
+   * where the grade of each graded clip is baked into a LUT; where LUTs of those names are there, the shell asks once, naming
+   * them, before they are replaced. The answer tells what the file does not carry. The result is null where nothing was chosen
+   * or the LUTs were not to be replaced.
    */
   exportTimeline?(asked: TimelineExportAsked): Promise<EngineAnswer<TimelineExported | null>>;
   /**

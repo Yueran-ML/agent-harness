@@ -12,8 +12,9 @@
 //!
 //! # Room
 //!
-//! At most [`ROOM`] (64 GiB), and the volume keeps [`columbina_cache::FREE_BYTES`] free
-//! whatever that room. Room is made by deleting chunk files of any series but those being
+//! At most [`ROOM`] (64 GiB), and the volume keeps free what the budget of the render cache
+//! keeps free (Kept free on the disk, `free_bytes` of `cache.budget`; at first
+//! [`columbina_cache::FREE_BYTES`]) whatever that room, as it is set at the time of each look. Room is made by deleting chunk files of any series but those being
 //! written (a series is being written while a [`Series`] of it that was put to is open), the
 //! least recently read first, by the time of their last read, which reading sets on the file at
 //! most once a minute (a file written was read as it was written). The room is looked at before
@@ -42,6 +43,7 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{
     Arc, Condvar, Mutex, MutexGuard, Once, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
     Weak,
@@ -103,12 +105,13 @@ fn write_lock(files: &RwLock<()>) -> RwLockWriteGuard<'_, ()> {
     files.write().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What the cache keeps to: its room, what the volume keeps free (0: the volume is not asked),
-/// the memory of its decoded items, and what tells how much of the volume is free.
+/// What the cache keeps to: its room, what the volume keeps free (0: the volume is not asked;
+/// shared with the budget of the render cache, which may set it again at any time), the memory
+/// of its decoded items, and what tells how much of the volume is free.
 #[derive(Clone)]
 pub(crate) struct Limits {
     pub(crate) room: u64,
-    pub(crate) keep_free: u64,
+    pub(crate) keep_free: Arc<AtomicU64>,
     pub(crate) memory: u64,
     pub(crate) volume: Arc<dyn Volume + Send + Sync>,
 }
@@ -119,10 +122,15 @@ impl Limits {
     pub(crate) fn of_project() -> Limits {
         Limits {
             room: ROOM,
-            keep_free: columbina_cache::FREE_BYTES,
+            keep_free: Arc::new(AtomicU64::new(columbina_cache::FREE_BYTES)),
             memory: MEMORY,
             volume: Arc::new(SystemVolume),
         }
+    }
+
+    /// What the volume keeps free now.
+    fn keep_free(&self) -> u64 {
+        self.keep_free.load(Ordering::Relaxed)
     }
 }
 
@@ -317,12 +325,24 @@ impl Stores {
         Stores::made(project.to_path_buf(), None, Limits::of_project())
     }
 
+    /// The derived cache of the project in the folder `project`, as [`Stores::open`] makes it,
+    /// keeping free on the volume what `kept_free` says at each look: what the budget of the
+    /// render cache keeps free (`crate::cache_room::Folder::kept_free`).
+    #[must_use]
+    pub fn open_keeping(project: &Path, kept_free: Arc<AtomicU64>) -> Stores {
+        let limits = Limits {
+            keep_free: kept_free,
+            ..Limits::of_project()
+        };
+        Stores::made(project.to_path_buf(), None, limits)
+    }
+
     /// A cache of the tests': kept in a temporary folder of its own, deleted with it, its volume
     /// not asked.
     #[must_use]
     pub fn in_memory() -> Stores {
         let limits = Limits {
-            keep_free: 0,
+            keep_free: Arc::new(AtomicU64::new(0)),
             ..Limits::of_project()
         };
         match tempfile::tempdir() {
@@ -1082,7 +1102,7 @@ impl Inner {
 
     /// What the volume of `root` has free, where it is asked and says.
     fn free_of(&self, root: &Path) -> Option<u64> {
-        if self.limits.keep_free == 0 {
+        if self.limits.keep_free() == 0 {
             return None;
         }
         self.limits.volume.free_bytes(root).ok()
@@ -1091,7 +1111,7 @@ impl Inner {
     /// Whether `more` bytes written to a cache that holds `bytes`, on a volume with `free` free,
     /// would take it over `room` or keep too little free.
     fn over(&self, bytes: u64, free: Option<u64>, more: u64, room: u64) -> bool {
-        let keep = self.limits.keep_free;
+        let keep = self.limits.keep_free();
         bytes.saturating_add(more) > room
             || (keep > 0 && free.is_none_or(|free| free < keep.saturating_add(more)))
     }

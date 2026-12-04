@@ -1,8 +1,8 @@
 //! What the engine takes away from a project as it opens it (see `Store::open_with`): of the
 //! files that it makes of media, the proxies and the scaled files (Super Scale), each that the
 //! project names and that is not where the engine keeps them. The engine reads such a file in
-//! place of its media, and deletes it once it makes another: a project written by hand or by
-//! another program, or a journal beside it, cannot have it do so to a file elsewhere.
+//! place of its media, and may delete proxies once it makes another. Finished Super Scale files
+//! are retained. A project or journal cannot have the engine use another file as its own.
 //!
 //! [`owned_files_only_json`] makes the change to the JSON of a project that is read from its
 //! JSON, and [`owned_files_only`] makes it to a project that is read straight from the bytes of

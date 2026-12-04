@@ -25,7 +25,7 @@ export const INSPECTOR_TABS: readonly InspectorTab[] = ['raw', 'photo', 'beauty'
  */
 export function PhotoInspector({
   tab, onTab, bridge, session, revision, look, photo, media, picture, mediaById, chosen, reader, onEdit, onApply, onProblem, layer, onOpenInColor,
-  tool, jobs,
+  tool, jobs, onLayer,
 }: {
   tab: InspectorTab; onTab: (tab: InspectorTab) => void;
   /** The engine, the revision of the project as the copy has it, and what tells the look of the current photo from another. */
@@ -45,6 +45,7 @@ export function PhotoInspector({
    * photo, or of its adjustment layer `layer` (the Photo tab of one).
    */
   layer: string | null;
+  onLayer?: (layer: string) => void;
   onOpenInColor?: (photo: string, album: string | null, layer?: string) => void;
   /** The tool and the jobs of the page, for the Beauty tab. */
   tool: PhotoTool;
@@ -85,7 +86,7 @@ export function PhotoInspector({
             ? <RawTab bridge={bridge} session={session} revision={revision} photo={photo} media={mediaById} onProblem={onProblem} />
             : tab === 'beauty'
               ? <BeautyTab bridge={bridge} session={session} revision={revision} photo={photo} look={look} onApply={onApply}
-                onProblem={onProblem} tool={tool} jobs={jobs} />
+                onProblem={onProblem} tool={tool} jobs={jobs} layer={layer} onLayer={onLayer} />
               : <EffectsTab bridge={bridge} session={session} revision={revision} photo={photo} look={look} chosen={chosen}
                 onProblem={onProblem} />}
     </div>

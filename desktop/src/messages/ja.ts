@@ -2239,6 +2239,9 @@ export const ja: Messages = {
       loadFailed: 'このメディアを開けませんでした。',
       failed: 'エンジンが操作を実行できませんでした。',
       engineError: 'スタジオのエンジンが問題を報告しました。',
+      journalRefused: 'プロジェクトを開く際に、一部の編集を復元できませんでした。',
+      journalSchema: '一部の編集は別バージョンのログで保存されており、復元できませんでした。',
+      journalBackup: (path: string) => `元の編集ログは ${path} に保存されています。`,
       proxyFailed: 'プロキシを作成できませんでした。',
       useProxies: 'プロキシは、スクラブしやすいメディアのコピーです。自動で作成されます。',
       source: {

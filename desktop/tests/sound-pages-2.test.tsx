@@ -20,7 +20,7 @@ import {
   AudioAssistantDialog, DELIVERY_STANDARDS, STANDARD_NAMES, mixedItems, standardOf,
 } from '../src/studio/fairlight/ai/AudioAssistantDialog';
 import {
-  DialogueMatcherDialog, beforeOf, chosenClips, firstReference, firstTicked, isProfile, looksMatched, matcherStore, neutralOf, removeOps,
+  DialogueMatcherDialog, beforeOf, chosenClips, firstReference, firstTicked, isProfile, matcherStore, removeOps,
   restoreOps, reverbText, type CapturedProfile,
 } from '../src/studio/fairlight/ai/DialogueMatcherDialog';
 import { missingFor } from '../src/studio/fairlight/ai/soundJobs';
@@ -139,7 +139,7 @@ describe('the words of the sound pages of wave 4', () => {
       for (const part of soundAiHintsJa[sentence].split('。').filter(Boolean)) expect(part, sentence).toMatch(polite);
     }
     // A number beside Chinese or Japanese has a blank before and after it, as the catalogues write one.
-    expect(soundAiHintsZh['Of a clip matched before the project was opened, Remove sets the volume to 0 dB and turns the equaliser off.']).toContain('设为 0 dB');
+    expect(soundAiHintsZh['Remove is available only for profiles applied since this project was opened.']).toContain('本次打开项目后');
     expect(soundAiLabelsJa['Version {n}'].replace('{n}', '3')).toBe('バージョン 3');
   });
 });
@@ -339,7 +339,7 @@ describe('the Dialogue Matcher worked out without the page', () => {
     expect(isProfile(null)).toBe(false);
   });
 
-  it('puts back what a clip had before its profile, sending only what differs, and of one matched before sets its volume to 0 dB and its equaliser off', () => {
+  it('puts back recorded settings and preserves every setting when no matching history is available', () => {
     const before = of('c1', 'm1', { gain_db: -2, eq: defaultEq(true), ai: { sound: separator(0) } });
     const kept = beforeOf(before);
     expect(kept).toEqual({ gain_db: -2, eq: defaultEq(true), sound: separator(0) });
@@ -357,13 +357,11 @@ describe('the Dialogue Matcher worked out without the page', () => {
       .toEqual([{ op: 'set_clip_ai', timeline: 't1', clip: 'c1', sound: null }]);
     expect(restoreOps('t1', of('c1', 'm1', { eq: fitted }), { gain_db: 0, eq: null, sound: null }))
       .toEqual([{ op: 'set_clip', timeline: 't1', id: 'c1', eq: defaultEq(true) }]);
-    // Of a clip of which nothing was kept and that looks matched: its volume back at 0 dB and its equaliser off; keys of volume and
-    // the sound by models stay. One that does not look matched (an equaliser set by hand, or none) is left as it is.
-    expect([looksMatched(matched), looksMatched(of('c1', 'm1', { eq: byHand })), looksMatched(of('c1', 'm1', { eq: { ...fitted, on: false } }))])
-      .toEqual([true, false, false]);
-    expect(neutralOf(matched)).toEqual({ gain_db: 0, eq: { ...fitted, on: false }, sound: separator(-6) });
-    expect(restoreOps('t1', matched, undefined)).toEqual([{ op: 'set_clip', timeline: 't1', id: 'c1', gain_db: 0, eq: { ...fitted, on: false } }]);
-    expect(restoreOps('t1', of('c1', 'm1', { gain_db: { keys: [] }, eq: fitted }), undefined)).toEqual([{ op: 'set_clip', timeline: 't1', id: 'c1', eq: { ...fitted, on: false } }]);
+    // EQ shape is not proof of a match. Without history, scalar/keyed gain, EQ and model sound all stay.
+    expect(restoreOps('t1', matched, undefined)).toEqual([]);
+    expect(restoreOps('t1', of('c1', 'm1', { gain_db: -6, eq: fitted }), undefined)).toEqual([]);
+    expect(restoreOps('t1', of('c1', 'm1', { eq: { ...fitted, on: false } }), undefined)).toEqual([]);
+    expect(restoreOps('t1', of('c1', 'm1', { gain_db: { keys: [] }, eq: fitted }), undefined)).toEqual([]);
     expect(restoreOps('t1', of('c1', 'm1', { gain_db: 3, eq: byHand }), undefined)).toEqual([]);
     expect(restoreOps('t1', of('c1', 'm1', { gain_db: 3 }), undefined)).toEqual([]);
     // Remove of several clips: each its own, in the order given, but a clip on a locked track.
@@ -374,7 +372,6 @@ describe('the Dialogue Matcher worked out without the page', () => {
     expect(removeOps('t1', chosenClips(shown, ['c1', 'c2', 'c3', 'c4']), id => (id === 'c1' ? kept : undefined))).toEqual([
       { op: 'set_clip', timeline: 't1', id: 'c1', gain_db: -2, eq: defaultEq(true) },
       { op: 'set_clip_ai', timeline: 't1', clip: 'c1', sound: separator(0) },
-      { op: 'set_clip', timeline: 't1', id: 'c2', gain_db: 0, eq: { ...fitted, on: false } },
     ]);
   });
 

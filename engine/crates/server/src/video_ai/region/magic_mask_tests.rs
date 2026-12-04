@@ -783,6 +783,191 @@ fn the_plane_of_a_tracked_frame_is_its_matte_and_an_untracked_one_is_off() {
     assert!(Arc::ptr_eq(&plane, &same));
 }
 
+/// t1 of 64 × 36, its clip c1 six frames of the media at `path` from its frame 4, graded by a
+/// corrector that raises red by 40 inside a Magic Mask (`mask_of(901)`); and t9, of the same
+/// size, whose clip c9 is cut from t1's V1 from its frame 1. The mask's object is tracked at
+/// source frame 5 alone, the left half of the picture: what frame 0 of t9 shows. The adjacent
+/// frame is deliberately untracked: taking either timeline's frame for a source frame cannot
+/// find it. For the tests of the export here and of playback (`play::timeline`).
+pub(crate) fn nested_masked(parts: &VideoParts, path: &std::path::Path) -> Project {
+    use columbina_model::{Clip, Time, Timeline, Track, TrackKind};
+
+    let mask = mask_of(901);
+    let mut project = project_with(mask.clone());
+    project.media[0].path = path.to_string_lossy().into_owned();
+    project.media[0].facts = columbina_media::probe(path).unwrap();
+    let rate = project.media[0].facts.video.as_ref().unwrap().rate;
+    // A clip of media counts its source in the media's scale; a nested clip in the container's
+    // `rate.num × 1024`.
+    let scale = project.media[0].facts.duration.scale;
+    let media_time = |frame| Time {
+        ticks: rate.ticks_of(frame, scale),
+        scale,
+    };
+    let source_time = |frame| Time {
+        ticks: rate.ticks_of(frame, rate.num * 1024),
+        scale: rate.num * 1024,
+    };
+    let leaf = &mut project.timelines[0];
+    (leaf.width, leaf.height, leaf.rate) = (64, 36, rate);
+    leaf.tracks.retain(|track| track.kind == TrackKind::Video);
+    let clip = &mut leaf.tracks[0].clips[0];
+    clip.start = 0;
+    clip.length = 6;
+    *clip.source_in_mut().unwrap() = media_time(4);
+    let NodeKind::Corrector(corrector) = &mut clip.grade.nodes[0].kind else {
+        panic!("the masked corrector");
+    };
+    corrector.primaries.offset.r = 40.0.into();
+    let mut outer = Timeline::new("t9", "Nested mask", rate);
+    (outer.width, outer.height) = (64, 36);
+    outer.tracks =
+        columbina_model::shared::shared(vec![Track::new("V9", TrackKind::Video).with_clips(vec![
+            Clip::of_nested("c9", "t1", "V1", source_time(1), 0, 2),
+        ])]);
+    project.timelines.push(outer.into());
+    let id = mask_series(&parts.ai, &project, &project.media[0], &mask);
+    let series = Series::open(&parts.stores, &id, CHUNK, ENCODING).unwrap();
+    // Outer frame 0 is inner frame 1, which reads source frame 5.
+    series.put(5, &item_of(&left_column())).unwrap();
+    series.flush().unwrap();
+    project
+}
+
+/// How `graded` differs from `source`, pictures of RGBA8 `width` pixels wide: the red raised in
+/// all over the left quarter, where the object of [`nested_masked`] is, at the pixels whose red
+/// the source leaves room to raise (below 200), with how many those are; and the largest change
+/// of a channel over the right quarter, where it is not.
+pub(crate) fn graded_against(graded: &[u8], source: &[u8], width: usize) -> (i64, i64, i16) {
+    let (mut raised, mut counted, mut most) = (0, 0, 0);
+    let pixels = graded
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(source.as_chunks::<4>().0);
+    for (at, (graded, source)) in pixels.enumerate() {
+        let x = at % width;
+        if x < width / 4 && source[0] < 200 {
+            raised += i64::from(graded[0]) - i64::from(source[0]);
+            counted += 1;
+        } else if x >= width - width / 4 {
+            most = most.max(most_apart(graded, source));
+        }
+    }
+    (raised, counted, most)
+}
+
+/// The largest difference of a channel between the pictures (or pixels) `a` and `b`.
+pub(crate) fn most_apart(a: &[u8], b: &[u8]) -> i16 {
+    a.iter()
+        .zip(b)
+        .map(|(&a, &b)| (i16::from(a) - i16::from(b)).abs())
+        .max()
+        .unwrap_or(0)
+}
+
+/// A render request takes the nested source through decoding, grading, compositing and the
+/// encoder. Only the model's tracked matte is supplied by the test; no scene or layer metadata
+/// is passed to the grader. The preview uses the same project through the scene resolver.
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one nested project and its real preview/export paths"
+)]
+fn a_nested_export_uses_its_inner_masks_and_an_untracked_preview_stays_provisional() {
+    use columbina_media::{Converter, Hardware, VideoDecoder};
+
+    use crate::gpu::Graphics;
+    use crate::grading::{Grading, LutPlaces};
+    use crate::play::sources::Sources;
+    use crate::render::{Renders, Request};
+    use crate::test_media::{self, Sample};
+
+    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        return;
+    };
+    let Some(media) = test_media::media(Sample::Fhd) else {
+        return;
+    };
+    let engine = engine();
+    let project = Arc::new(nested_masked(&engine.parts, &media.path));
+    let output = tempfile::tempdir().unwrap();
+    // The same project with the clip's grade taken away: what the source is, keyed or not.
+    let mut plain = (*project).clone();
+    plain.timelines[0].tracks[0].clips[0].grade = Grade::default();
+    let plain = Arc::new(plain);
+    let exported = |project: &Arc<Project>, timeline: &str, from: i64, name: &str| {
+        let path = output.path().join(format!("{name}.mov"));
+        let (send, receive) = std::sync::mpsc::channel();
+        let renders = Renders::new(
+            output.path(),
+            Graphics::new(),
+            LutPlaces::with_library(output.path(), vec![]),
+            Arc::new(move |message| {
+                let _ = send.send(message.clone());
+            }),
+        );
+        renders.use_video(engine.hooks.clone());
+        let request: Request = serde_json::from_value(json!({
+            "timeline": timeline, "path": path, "codec": "prores", "quality": "high",
+            "range": {"from": from, "to": from + 1}, "use_render_cache": false,
+        }))
+        .unwrap();
+        let launch = renders.prepare(Arc::clone(project), request).unwrap();
+        let job = launch.job.clone();
+        launch.start();
+        // What the renders tell is the progress of a job itself, `{job, state, ...}`.
+        loop {
+            let message = receive
+                .recv_timeout(std::time::Duration::from_mins(2))
+                .unwrap();
+            if message["job"] == job.as_str()
+                && message.get("state").is_some_and(|state| state != "running")
+            {
+                renders.stop();
+                assert_eq!(message["state"], "done", "{message}");
+                break;
+            }
+        }
+        let mut decoder = VideoDecoder::open(&path, Hardware::Off).unwrap();
+        Converter::new()
+            .rgba_scaled(&decoder.decoded_at(0).unwrap(), 64, 36)
+            .unwrap()
+            .data
+    };
+    let direct = exported(&project, "t1", 1, "direct");
+    let nested = exported(&project, "t9", 0, "nested");
+    let source = exported(&plain, "t1", 1, "source");
+    // Measured on the software adapter (2026-12-04): the nested picture, drawn into a canvas of
+    // its own first, is within 4 code values of the direct one after ProRes, on 489 of 2304
+    // pixels and on both halves alike; the bound keeps a margin. A grade lost on the keyed
+    // side would differ by what it raises.
+    let apart = most_apart(&nested, &direct);
+    assert!(
+        apart <= 6,
+        "nesting preserves the masked grade in the encoded picture: {apart} apart"
+    );
+    // The source is not neutral (the sample's bars), so the grade is told by what it changed
+    // (guessed until measured): red raised on the keyed left, the right as the source is.
+    let (raised, counted, right) = graded_against(&direct, &source, 64);
+    assert!(
+        counted > 0 && raised >= 3 * counted,
+        "red raised by {raised} over {counted} pixels"
+    );
+    assert!(right <= 6, "the unkeyed right changed by {right}");
+
+    let mut sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
+    sources.set_video(engine.hooks.clone(), Wanted::Preview);
+    let mut grading = Grading::new(LutPlaces::with_library(output.path(), vec![]));
+    grading.set_video(engine.hooks.clone(), Wanted::Preview);
+    grading.update(&gpu, &project, 1);
+    for (frame, pending) in [(0, false), (1, true)] {
+        let mut told =
+            crate::render::scene_told(&project, &project.timelines[1], frame, &sources).unwrap();
+        assert_eq!(told.grade(&project, &grading, frame), pending);
+    }
+}
+
 #[test]
 fn a_stroke_of_the_frame_paints_its_plane_and_none_other() {
     let engine = engine();

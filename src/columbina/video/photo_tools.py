@@ -379,7 +379,7 @@ class _PhotoRetouch(_Photo):
 
 
 class _PhotoBeauty(_Photo):
-    action: Literal["faces", "auto", "set", "analyze"] = "faces"
+    action: Literal["faces", "auto", "set", "analyze", "skin"] = "faces"
     style: Literal["natural", "refined"] | None = None
     strength: float | None = Field(default=None, ge=0, le=1)
     deform: bool = Field(default=False, description="auto: also reshape faces as the style does.")
@@ -1442,6 +1442,12 @@ async def _beautified(args: _PhotoBeauty, engine: Engine) -> dict[str, Any]:
     """The beauty of a photo: its faces told, one-click beauty, its items set, faces analysed."""
     if args.action == "faces":
         return await _faces_told(engine, args.photo)
+    if args.action == "skin":
+        skin: dict[str, Any] = {"kind": "skin"}
+        if args.strength is not None:
+            skin["strength"] = args.strength
+        finished = await _job(engine, args.photo, skin)
+        return {**_ended(finished), "photo": args.photo, "layer": _result(finished).get("layer")}
     if args.action == "analyze":
         finished = await _job(engine, args.photo, {"kind": "analyze", "force": True})
         return {**_ended(finished), **await _faces_told(engine, args.photo)}
@@ -1822,7 +1828,7 @@ _BEAUTY = (
     "eyes, teeth, blemishes off|red|red_and_dark, moles} and reshape {eyes, face, chin, body, "
     "legs, protect 1|2, all_faces, person}, of faces on their own where faces names them; off "
     "and on turn faces off and on. Setting legs or person writes the person's band from the "
-    "analysis. Tells per face what changed."
+    "analysis. Tells per face what changed. skin: a masked smoothing layer at strength (0-1)."
 )
 
 _EXPORT = (

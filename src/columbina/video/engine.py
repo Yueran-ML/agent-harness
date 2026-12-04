@@ -210,7 +210,12 @@ _CONNECT_SECONDS = 5.0
 """How long connecting may take: a pipe of Windows that is busy is tried again for ever."""
 
 _LISTENING_SECONDS = 20.0
-"""How long an engine that was started may take to say where it listens."""
+"""How long an engine that was started may take to say where it listens: again after each step
+that it says it made in reading the project (``project_recovery`` with a ``progress`` that grew),
+up to ``_RECOVERY_MOST_SECONDS`` in all."""
+
+_RECOVERY_MOST_SECONDS = 600.0
+"""The longest that an engine that keeps reading its project is waited for: ten minutes."""
 
 _TRIES = 8
 """How many times an engine is looked for and started before it is given up."""
@@ -3501,6 +3506,65 @@ def _first_line(process: "subprocess.Popen[bytes]") -> bytes:
         stdout.close()
 
 
+def _recovery_progress(log: IO[bytes], offset: int) -> tuple[int, int]:
+    """The end of the log, and the highest ``progress`` of reading the project logged after it.
+
+    That is -1 where none was logged after ``offset``. The log is read through a handle of its
+    own, never moving stderr's offset.
+    """
+    if not isinstance(log.name, (str, bytes)):
+        return offset, -1
+    try:
+        with Path(os.fsdecode(log.name)).open("rb") as reading:
+            end = reading.seek(0, os.SEEK_END)
+            reading.seek(max(offset, end - 65536))
+            lines = reading.read(65536).splitlines()
+    except OSError:
+        return offset, -1
+    highest = -1
+    for line in lines:
+        try:
+            item = json.loads(line)
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if not isinstance(item, dict):
+            continue
+        said = cast("dict[str, Any]", item)
+        if said.get("event") != "project_recovery" or said.get("phase") != "reading":
+            continue
+        count = said.get("progress")
+        if isinstance(count, int) and not isinstance(count, bool):
+            highest = max(highest, count)
+    return end, highest
+
+
+async def _listening_after_recovery(process: "subprocess.Popen[bytes]", log: IO[bytes]) -> bytes:
+    """Keep waiting while a live engine says that it goes on reading the project.
+
+    It goes on where its count of what it has read grew since the last look. A read that hangs
+    (a share that does not answer) says nothing new, and the wait ends
+    ``_RECOVERY_MOST_SECONDS`` after the start in any case.
+    """
+    first = asyncio.create_task(asyncio.to_thread(_first_line, process))
+    clock = asyncio.get_running_loop().time
+    until = clock() + _RECOVERY_MOST_SECONDS
+    offset = 0
+    progressed = 0
+    try:
+        while True:
+            left = until - clock()
+            done, _ = await asyncio.wait({first}, timeout=max(0.0, min(_LISTENING_SECONDS, left)))
+            if done:
+                return first.result()
+            offset, count = await asyncio.to_thread(_recovery_progress, log, offset)
+            if process.poll() is not None or count <= progressed or left <= _LISTENING_SECONDS:
+                raise TimeoutError
+            progressed = count
+    finally:
+        if not first.done():
+            first.cancel()
+
+
 def _ended_with(process: "subprocess.Popen[bytes]", log: IO[bytes]) -> tuple[int, list[bytes]]:
     """Wait for an engine to end, and return its exit code and the last lines that it logged.
 
@@ -3614,6 +3678,7 @@ class Engine:
         self._asked: dict[int, _Asked] = {}
         self._ids = itertools.count(1)
         self._readers: weakref.WeakSet[Changes] = weakref.WeakSet()
+        self._journal_errors: dict[str, Changed] = {}
         self._revision = -1
         self._session = 0
         self._sound_cache: dict[str, tuple[int, dict[str, Any]]] = {}
@@ -4206,6 +4271,7 @@ class Engine:
         cdl: Literal["comments", "reference"] | None = None,
         luts: str | Path | None = None,
         replace: bool = False,
+        replace_luts: bool = False,
     ) -> dict[str, Any]:
         """Write a timeline as a file that other editors read; nothing of the project changes.
 
@@ -4214,7 +4280,9 @@ class Engine:
         writes the CDL of each clip with its event, as comments or by reference to the
         collection that ``ccc`` writes. ``luts`` is a folder, which is there, where the whole
         grade of each graded clip that is written is baked into a ``.cube`` of 33 points.
-        ``path`` is absolute, as ``luts`` is; without it the text is answered.
+        ``path`` is absolute, as ``luts`` is; without it the text is answered. ``replace``
+        writes over the file alone; a cube that is there is written over only with
+        ``replace_luts``.
 
         The answer is ``{"path" | "text", "notes", "beyond", "luts"?}``: ``notes`` is what the
         file does not carry of the timeline and ``beyond`` what the project has that no format
@@ -4223,8 +4291,9 @@ class Engine:
 
         Raises:
             EngineError: The timeline, its track or a path is refused (``-32602``), the file is
-                there without ``replace`` or is one that the project names as media or a proxy
-                (``-32001``), or it cannot be written (``-32002``).
+                there without ``replace`` or is one that the project names as media or a proxy,
+                or a cube is there without ``replace_luts`` (``-32001``, ``luts_exist`` with
+                ``files``; nothing is written), or it cannot be written (``-32002``).
         """
         method = "timeline.export"
         params: dict[str, Any] = {"timeline": timeline, "format": format}
@@ -4235,7 +4304,10 @@ class Engine:
         if cdl is not None:
             params["cdl"] = cdl
         if luts is not None:
-            params["luts"] = {"folder": str(luts)}
+            folder: dict[str, Any] = {"folder": str(luts)}
+            if replace_luts:
+                folder["replace"] = True
+            params["luts"] = folder
         if replace:
             params["replace"] = True
         return _object(await self._call(method, params), method)
@@ -6468,11 +6540,18 @@ class Engine:
                     await self._call(cancel, {"job": job})
 
     def changes(self) -> Changes:
-        """What the engine tells from now on: every change of the project, and its other news."""
+        """Recovery warnings, then every new change of the project and its other news.
+
+        ``engine.error`` of kind ``journal`` includes a displayable ``message``, the backup
+        ``path`` and ``reason`` (``refused`` or ``schema``). A reader created after hello still
+        receives these warnings, so opening the connection cannot hide unrecovered edits.
+        """
         reader = Changes(self._readers)
         if self._closed:
             reader.end()
         else:
+            for warning in self._journal_errors.values():
+                reader.tell(warning)
             self._readers.add(reader)
         return reader
 
@@ -6609,9 +6688,7 @@ class Engine:
             # Its end is waited for, so that it is not left unwaited for, whoever ends first.
             threading.Thread(target=process.wait, daemon=True, name="engine-wait").start()
             try:
-                first = await asyncio.wait_for(
-                    asyncio.to_thread(_first_line, process), _LISTENING_SECONDS
-                )
+                first = await _listening_after_recovery(process, log)
             except TimeoutError:
                 process.kill()
                 raise EngineError(
@@ -6770,6 +6847,10 @@ class Engine:
         asked.answer.set_result(result)
 
     def _told(self, method: str, params: dict[str, Any]) -> None:
+        if method == "engine.error" and params.get("kind") == "journal":
+            path = params.get("path")
+            if isinstance(path, str):
+                self._journal_errors[path] = Changed(method, params)
         if method == "engine.yielding":
             # It ends next, for another engine to take the project over.
             self._yielded = True

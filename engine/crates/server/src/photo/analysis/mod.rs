@@ -687,14 +687,14 @@ fn reshape_hints(
         _ => None,
     })?;
     let field = prober.with(|drawer| {
-        let parts = StackParts {
+        let mut parts = StackParts {
             store,
             drawer,
             project,
             photo,
             look,
         };
-        stack::reshape::field(&parts, reshape)
+        stack::reshape::field(&mut parts, reshape)
     });
     match field {
         Ok(field) => Some(field.map_or((0, 0), |field| (field.bent, field.legs_faces))),

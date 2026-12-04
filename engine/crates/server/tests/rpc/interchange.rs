@@ -301,13 +301,93 @@ async fn an_export_replaces_a_file_whole_but_never_media_and_its_luts_stay_in_th
     let written = exported(&mut agent, &cut, "otio", more).await;
     assert_eq!(written["path"], json!(target));
     assert_eq!(json!(std::fs::read_to_string(&target).unwrap()), text);
-    let cube = "Cut.x_______look.cube";
+    let cube = "Cut.x_.._.._look.cube";
     assert_eq!(
         written["luts"],
         json!([{ "track": names["$v"], "clip": id, "path": luts.join(cube) }])
     );
     assert_eq!(listed(&luts), [cube]);
     assert_eq!(listed(output.path()), ["a.mp4", "cut.otio", "luts"]);
+}
+
+#[tokio::test]
+async fn the_luts_of_an_export_keep_every_script_and_replace_none_unless_that_is_asked_for() {
+    let dir = project_dir();
+    let output = project_dir();
+    let film = output.path().join("a.mp4");
+    std::fs::write(&film, "a film").unwrap();
+    let luts = output.path().join("luts");
+    std::fs::create_dir(&luts).unwrap();
+    let engine = engine(dir.path(), &["--headless", "--idle-seconds", "1"]).await;
+    let mut agent = engine.client("agent").await;
+    // A timeline and a clip named in other scripts than the Latin.
+    let mut other_scripts = timeline("$t");
+    other_scripts["name"] = json!("剪辑 カット: 1");
+    let id = "镜头1";
+    let applied = agent
+        .apply(json!([
+            { "op": "add_media", "media": media("$m", film.to_str().unwrap()) },
+            { "op": "add_timeline", "timeline": other_scripts },
+            { "op": "insert_clip", "timeline": "$t", "track": "$v", "clip": clip(id, "$m", 0, 50) },
+        ]))
+        .await;
+    let names = &applied["names"];
+    let cut = names["$t"].as_str().unwrap().to_owned();
+    let grade = json!({ "level": "clip", "timeline": cut, "clip": id });
+    let node = serde_json::to_value(columbina_model::Node::corrector("$node")).unwrap();
+    agent
+        .apply(
+            json!([{ "op": "add_node", "grade": grade, "node": node, "links": [
+            { "from": "source", "to": "$node", "kind": "rgb", "input": 0 },
+            { "from": "$node", "to": "output", "kind": "rgb", "input": 0 }] }]),
+        )
+        .await;
+    let target = output.path().join("cut.otio");
+    let more = json!({ "path": target, "luts": { "folder": luts } });
+    let written = exported(&mut agent, &cut, "otio", more).await;
+    let cube = "剪辑 カット_ 1.镜头1.cube";
+    assert_eq!(
+        written["luts"],
+        json!([{ "track": names["$v"], "clip": id, "path": luts.join(cube) }])
+    );
+    assert_eq!(listed(&luts), [cube]);
+
+    // The `replace` of the export is of its file alone: a LUT that is there is named in the
+    // refusal, and neither it nor the file of the timeline is written.
+    std::fs::write(luts.join(cube), "a LUT of the user").unwrap();
+    std::fs::write(&target, "what was there").unwrap();
+    let params = json!({
+        "timeline": cut, "format": "otio", "path": target, "replace": true,
+        "luts": { "folder": luts },
+    });
+    let refused = agent.error("timeline.export", Some(params)).await;
+    assert_eq!(refused["code"], -32001, "{refused}");
+    assert_eq!(refused["data"]["reason"], "luts_exist", "{refused}");
+    assert_eq!(
+        refused["data"]["files"],
+        json!([luts.join(cube)]),
+        "{refused}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(luts.join(cube)).unwrap(),
+        "a LUT of the user"
+    );
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "what was there");
+
+    // With `luts.replace` it is replaced, and the file of the timeline with it.
+    let more = json!({
+        "path": target, "replace": true, "luts": { "folder": luts, "replace": true },
+    });
+    let written = exported(&mut agent, &cut, "otio", more).await;
+    assert_eq!(
+        written["luts"].as_array().map(Vec::len),
+        Some(1),
+        "{written}"
+    );
+    let baked = std::fs::read_to_string(luts.join(cube)).unwrap();
+    assert!(baked.contains("LUT_3D_SIZE 33"), "{baked}");
+    assert_ne!(std::fs::read_to_string(&target).unwrap(), "what was there");
+    assert_eq!(listed(&luts), [cube]);
 }
 
 /// The first clip of the first track of the timeline `id` of the project.

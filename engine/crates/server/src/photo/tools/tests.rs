@@ -61,7 +61,7 @@ fn hash(digit: char) -> Hash {
     Hash(digit.to_string().repeat(64))
 }
 
-fn layer(id: &str, content: LayerContent) -> Layer {
+pub(super) fn layer(id: &str, content: LayerContent) -> Layer {
     Layer {
         id: id.into(),
         name: String::new(),
@@ -74,7 +74,7 @@ fn layer(id: &str, content: LayerContent) -> Layer {
     }
 }
 
-fn grade() -> Layer {
+pub(super) fn grade() -> Layer {
     layer("grade", LayerContent::Grade)
 }
 
@@ -124,7 +124,7 @@ fn rgba_set(store: &Store, size: (u32, u32), fill: [f32; 4]) -> Hash {
 }
 
 /// An `r8` set of `mask`'s size, its samples, stored.
-fn r8_set(store: &Store, mask: &Plane<u8>) -> Hash {
+pub(super) fn r8_set(store: &Store, mask: &Plane<u8>) -> Hash {
     let set = write_r8(
         store,
         &TileSet::new(Format::R8, mask.width, mask.height, 1),
@@ -137,7 +137,7 @@ fn r8_set(store: &Store, mask: &Plane<u8>) -> Hash {
 }
 
 /// A liquify field over a picture of `picture`, every corner sample displaced by `by`, stored.
-fn field_set(store: &Store, picture: (u32, u32), by: [f32; 2]) -> Hash {
+pub(super) fn field_set(store: &Store, picture: (u32, u32), by: [f32; 2]) -> Hash {
     let (width, height) = (picture.0.div_ceil(4) + 1, picture.1.div_ceil(4) + 1);
     let set = write_field(
         store,
@@ -177,7 +177,7 @@ fn r8_at(store: &Store, set: &Digest, (x, y): (i64, i64)) -> u8 {
 }
 
 /// A pointer of the view of `kind` at `picture` (grid pixels), of the mouse.
-fn pointer(kind: PointerKind, picture: (f64, f64)) -> Pointer {
+pub(super) fn pointer(kind: PointerKind, picture: (f64, f64)) -> Pointer {
     Pointer {
         kind,
         button: (kind == PointerKind::Down || kind == PointerKind::Up).then_some(Button::Left),
@@ -273,6 +273,7 @@ fn a_pointer_is_mapped_from_the_grid_to_the_picture_through_turns_flips_straight
             framing: &framing,
             legs: None,
             store: &store,
+            reshape: None,
         };
         for grid in [(0.5, 0.5), (17.25, 3.5), (120.0, 95.0)] {
             let mapped = input::mapped(&pointer(PointerKind::Move, grid), &mapping, None);
@@ -310,6 +311,7 @@ fn a_pointer_on_a_photo_turned_or_shown_at_half_is_where_the_picture_is_and_carr
         framing: &turned,
         legs: None,
         store: &store,
+        reshape: None,
     };
     let corner = input::mapped(&pointer(PointerKind::Move, (199.5, 0.5)), &mapping, None);
     assert!(near(corner.at, [0.5, 0.5], NEAR), "{:?}", corner.at);
@@ -362,6 +364,7 @@ fn the_legs_map_takes_a_point_below_the_band_up_by_the_rows_that_it_adds() {
         framing: &framing,
         legs: Some(&*legs),
         store: &store,
+        reshape: None,
     };
     assert_eq!(mapping.picture_size(), picture);
     // Above the band as it is; below it, up by the 12 rows that the legs add.
@@ -405,6 +408,7 @@ fn a_point_is_taken_through_a_liquify_layer_above_the_target_and_into_a_pixel_la
         framing: &framing,
         legs: None,
         store: &store,
+        reshape: None,
     };
     let at = (20.5, 30.5);
     let mapped = input::mapped(&pointer(PointerKind::Move, at), &mapping, Some("y1"));
@@ -874,6 +878,7 @@ fn the_ants_of_a_rectangle_selection_are_its_outline_on_the_grid() {
         framing: &framing,
         legs: None,
         store: &store,
+        reshape: None,
     };
     // The rectangle (10, 8) to (30, 20) of the picture, turned a quarter on a grid of 48 × 64:
     // (x, y) is drawn at (48 − y, x). Marching squares cut each corner by half a sample of the

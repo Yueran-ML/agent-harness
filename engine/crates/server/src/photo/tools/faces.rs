@@ -11,9 +11,8 @@
 //! engine puts in while the tool is bound is shown at the next move.
 //!
 //! The face chosen is kept, and drawn, until another is clicked, a click falls on no face, or the
-//! tool is reset or cancelled. The framework of tools (§7.9b) gives a tool no way yet to tell
-//! `photo.tool.state` a field of its own, so the `face` of the state waits for it: the tool keeps
-//! the face that it would tell.
+//! tool is reset or cancelled. Its selection is told in `photo.tool.state.face`, null when
+//! cleared, through the same sink as every tool's state.
 
 use std::sync::Arc;
 
@@ -100,11 +99,11 @@ impl Tool for Faces {
                 .map(str::to_owned);
             if face != self.chosen {
                 self.chosen = face;
-                return Ok(Changed::Marks);
+                return Ok(Changed::Face(self.chosen.clone()));
             }
         }
         Ok(if refreshed {
-            Changed::Marks
+            Changed::Face(self.chosen.clone())
         } else {
             Changed::Nothing
         })
@@ -116,7 +115,7 @@ impl Tool for Faces {
         _options: &Value,
     ) -> Result<Changed, ToolRefusal> {
         self.refresh(context);
-        Ok(Changed::Marks)
+        Ok(Changed::Face(self.chosen.clone()))
     }
 
     fn action(
@@ -128,7 +127,7 @@ impl Tool for Faces {
         let dropped =
             matches!(action, Action::Cancel | Action::Reset) && self.chosen.take().is_some();
         Ok(if refreshed || dropped {
-            Changed::Marks
+            Changed::Face(self.chosen.clone())
         } else {
             Changed::Nothing
         })

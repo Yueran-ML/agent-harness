@@ -459,7 +459,7 @@ _JSON_SCHEMA = (
         "an answer that fits is printed as the model wrote it",
         HEADLESS,
         "                answer = json.dumps(output, ensure_ascii=False)\n",
-        "",
+        "                pass\n",
     ),
     mutant(
         "the last line does not say what did not fit",
@@ -493,7 +493,7 @@ _CONTEXT_COMPACT = (
         "the names of the tools that were called are not kept",
         CONTEXT_COMMAND,
         "            names[data.call_id] = data.name\n",
-        "",
+        "            pass\n",
     ),
     mutant(
         "what is not on the surface is counted",

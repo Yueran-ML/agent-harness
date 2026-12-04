@@ -87,9 +87,9 @@ export function AiSelectActions({ control, jobs, mode }: {
   const photo = control.photo;
   const people = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
-  const start = (job: PhotoJobSpec, makesLayer = false) => {
+  const start = (job: PhotoJobSpec, name?: string) => {
     if (photo === null) return;
-    void jobs.start(photo, job, makesLayer ? { name: tools.Retouch } : {});
+    void jobs.start(photo, job, name === undefined ? {} : { name });
   };
   const chosen = control.chosen;
   const picking = (what: 'object' | 'sky') => chosen?.kind === 'ai_select' && optionOf(chosen.options, 'what') === what;
@@ -113,10 +113,12 @@ export function AiSelectActions({ control, jobs, mode }: {
     <button type="button" className="btn btn-quiet tool-ai-button" disabled={clickOff} aria-pressed={picking('sky')} onClick={() => byClick('sky')}
       data-test="ai-sky-click"><Cloud size={13} aria-hidden="true" />{ai['Sky by a click']}</button>
     <span className="tool-separator" aria-hidden="true" />
-    <button type="button" className="btn btn-quiet tool-ai-button" disabled={off} onClick={() => start({ kind: 'fill' }, true)}
+    <button type="button" className="btn btn-quiet tool-ai-button" disabled={off} onClick={() => start({ kind: 'fill' }, tools.Retouch)}
       data-test="ai-fill"><Puzzle size={13} aria-hidden="true" />{named['Content-Aware Fill']}</button>
-    <button type="button" className="btn btn-quiet tool-ai-button" disabled={off} onClick={() => start({ kind: 'remove' }, true)}
+    <button type="button" className="btn btn-quiet tool-ai-button" disabled={off} onClick={() => start({ kind: 'remove' }, tools.Retouch)}
       data-test="ai-remove"><Sparkles size={13} aria-hidden="true" />{ai['Remove (AI)']}</button>
+    <button type="button" className="btn btn-quiet tool-ai-button" disabled={off} onClick={() => start({ kind: 'skin' }, named['Skin smoothing'])}
+      data-test="ai-skin"><Sparkles size={13} aria-hidden="true" />{named['Skin smoothing']}</button>
     {menu !== null && <CoveringMenu menu={menu} onClose={() => setMenu(null)} />}
   </span>;
 }
@@ -161,10 +163,13 @@ export function PhotoMenu({ photo, picture, jobs, disabled = false }: {
   };
   const open = () => setMenu({
     ...below(button.current), label: title,
-    items: UPSCALE_FACTORS.map(factor => ({
+    items: [...UPSCALE_FACTORS.map(factor => ({
       id: `upscale-${factor}`, label: ai[factor === 2 ? 'Super Resolution ×2' : 'Super Resolution ×4'], disabled: photo === null,
       run: () => { void upscale(factor); },
-    })),
+    })), {
+      id: 'skin', label: words.label.studio.photoJobs['Skin smoothing'], disabled: photo === null,
+      run: () => { if (photo !== null) void jobs.start(photo, { kind: 'skin' }, { name: words.label.studio.photoJobs['Skin smoothing'] }); },
+    }],
   });
   return <>
     <button ref={button} type="button" className="photo-tool" disabled={disabled || photo === null} aria-haspopup="menu" aria-expanded={menu !== null}

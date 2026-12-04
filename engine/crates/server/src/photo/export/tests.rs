@@ -859,6 +859,29 @@ fn the_exif_of_a_file_is_read_from_its_container() {
     jpeg(&plain, (16, 8), [10, 20, 30], None);
     assert!(metadata::read(&plain).is_none());
     assert!(metadata::read(&dir.path().join("not there.jpg")).is_none());
+    // A TIFF of 8 KiB whose 4000 entries each say that their value is the 4 KiB at its start:
+    // its values are never made (16 MiB here; tens of gigabytes of a file of a megabyte).
+    let crafted = dir.path().join("crafted.tif");
+    std::fs::write(&crafted, crafted_tiff()).unwrap();
+    assert!(metadata::read(&crafted).is_none());
+}
+
+/// A little-endian TIFF of 8 KiB with one directory of 4000 entries, each of 1024 words that
+/// lie at the start of the file.
+fn crafted_tiff() -> Vec<u8> {
+    let entries: u16 = 4000;
+    let mut bytes = b"II*\0".to_vec();
+    bytes.extend_from_slice(&8_u32.to_le_bytes());
+    bytes.extend_from_slice(&entries.to_le_bytes());
+    for index in 0..entries {
+        bytes.extend_from_slice(&(0x2000 + index).to_le_bytes());
+        bytes.extend_from_slice(&4_u16.to_le_bytes());
+        bytes.extend_from_slice(&1024_u32.to_le_bytes());
+        bytes.extend_from_slice(&0_u32.to_le_bytes());
+    }
+    bytes.extend_from_slice(&0_u32.to_le_bytes());
+    bytes.resize(bytes.len().max(8 * 1024), 0);
+    bytes
 }
 
 // What photo.export is asked.

@@ -282,6 +282,15 @@ fn a_journal_of_another_snapshot_or_of_another_schema_is_not_read() {
     fs::write(store.project_path(), &file).unwrap();
     let (opened, project) = Store::open(dir.path()).unwrap();
     assert_eq!(project, other);
+    assert_eq!(
+        opened.recovered_journals()[0].reason,
+        BackupReason::Snapshot
+    );
+    assert!(!opened.recovered_journals()[0].missing);
+    assert_eq!(
+        fs::read(&opened.recovered_journals()[0].path).unwrap(),
+        records
+    );
     // The journal is left as it is, and begun again when records are added for this project.
     assert_eq!(fs::read(store.journal_path()).unwrap(), records);
     assert_eq!(opened.base(), Some(base));
@@ -296,9 +305,203 @@ fn a_journal_of_another_snapshot_or_of_another_schema_is_not_read() {
     foreign[44..].copy_from_slice(&sum);
     foreign.extend_from_slice(&frame(&base, 1, &payloads(&revisions[..1])[0]).unwrap());
     fs::write(store.journal_path(), &foreign).unwrap();
-    let (_, project) = Store::open(dir.path()).unwrap();
+    let (opened, project) = Store::open(dir.path()).unwrap();
     assert_eq!(project, other);
     assert_eq!(fs::read(store.journal_path()).unwrap(), foreign);
+    assert_eq!(opened.recovered_journals()[0].reason, BackupReason::Schema);
+    assert!(opened.recovered_journals()[0].missing);
+    let copy = opened.recovered_journals()[0].path.clone();
+    assert_eq!(fs::read(&copy).unwrap(), foreign);
+    let (again, _) = Store::open(dir.path()).unwrap();
+    assert_eq!(again.recovered_journals()[0].path, copy);
+    journal_of(&again);
+    assert_eq!(fs::read(copy).unwrap(), foreign);
+}
+
+#[test]
+fn opening_a_project_counts_the_bytes_that_it_reads_and_the_records_that_it_does_again() {
+    let (dir, store) = saved();
+    let mut history = History::new(Project::sample());
+    let revisions = edit(&mut history);
+    journal_of(&store).append(&payloads(&revisions)).unwrap();
+    let file = fs::metadata(store.project_path()).unwrap().len();
+    let journal = fs::metadata(store.journal_path()).unwrap().len();
+    let before = reading_progress();
+    let (_, project) = Store::open(dir.path()).unwrap();
+    assert_eq!(&project, history.project());
+    // At least: other tests of this process may read projects at the same time.
+    assert!(
+        reading_progress() - before >= file + journal + wide(revisions.len()),
+        "{} of {file} + {journal} bytes and {} records",
+        reading_progress() - before,
+        revisions.len()
+    );
+}
+
+#[test]
+fn a_journal_of_whole_records_with_no_project_json_beside_it_is_kept_and_told_of() {
+    let (dir, store) = saved();
+    let mut history = History::new(Project::sample());
+    let revisions = edit(&mut history);
+    journal_of(&store).append(&payloads(&revisions)).unwrap();
+    let records = fs::read(store.journal_path()).unwrap();
+    // The file of the project is gone (a copy of the folder that left it out): its edits are
+    // certainly not in the project that is opened, a new one.
+    fs::remove_file(store.project_path()).unwrap();
+    let (opened, project) = Store::open(dir.path()).unwrap();
+    assert_eq!(project, Project::new());
+    let backup = &opened.recovered_journals()[0];
+    assert_eq!(backup.reason, BackupReason::Snapshot);
+    assert!(backup.missing, "the user is told of the edits kept aside");
+    assert_eq!(fs::read(&backup.path).unwrap(), records);
+
+    // A journal of only part of a record and no file: nothing whole is missing.
+    let (dir, store) = saved();
+    journal_of(&store).append(&payloads(&revisions)).unwrap();
+    let whole = fs::read(store.journal_path()).unwrap();
+    fs::write(store.journal_path(), &whole[..HEAD + 10]).unwrap();
+    fs::remove_file(store.project_path()).unwrap();
+    let (opened, _) = Store::open(dir.path()).unwrap();
+    assert!(!opened.recovered_journals()[0].missing);
+}
+
+#[test]
+fn different_refusals_keep_different_copies_and_reopening_reuses_identical_bytes() {
+    let (dir, store) = saved();
+    let mut copies = Vec::new();
+    for id in ["absent-one", "absent-two", "absent-one"] {
+        let mut journal = head(&store.base().unwrap()).to_vec();
+        let payload = entry(
+            3,
+            &[Op::RemoveClip {
+                timeline: "t1".into(),
+                id: id.into(),
+            }],
+        )
+        .unwrap();
+        journal.extend(frame(&store.base().unwrap(), 1, &payload).unwrap());
+        fs::write(store.journal_path(), &journal).unwrap();
+        let (opened, project) = Store::open(dir.path()).unwrap();
+        assert_eq!(project, Project::sample());
+        let backup = &opened.recovered_journals()[0];
+        assert!(backup.missing);
+        assert_eq!(backup.reason, BackupReason::Refused);
+        assert_eq!(fs::read(&backup.path).unwrap(), journal);
+        assert_eq!(
+            fs::metadata(store.journal_path()).unwrap().len(),
+            wide(HEAD)
+        );
+        copies.push(backup.path.clone());
+    }
+    assert_ne!(copies[0], copies[1]);
+    assert_eq!(copies[0], copies[2]);
+    assert!(copies.iter().all(|path| path.is_file()));
+}
+
+/// A journal of `store` whose one whole record the project refuses: opening it copies it to
+/// `project.journal.refused[.N]` and cuts it.
+fn refused_journal(store: &Store) -> Vec<u8> {
+    let mut journal = head(&store.base().unwrap()).to_vec();
+    let payload = entry(
+        3,
+        &[Op::RemoveClip {
+            timeline: "t1".into(),
+            id: "absent".into(),
+        }],
+    )
+    .unwrap();
+    journal.extend(frame(&store.base().unwrap(), 1, &payload).unwrap());
+    fs::write(store.journal_path(), &journal).unwrap();
+    journal
+}
+
+/// The read-only mark of the file at `path` set or cleared.
+#[allow(
+    clippy::permissions_set_readonly_false,
+    reason = "a copy of a journal that another user left read-only, and its mark cleared again"
+)]
+fn read_only(path: &Path, on: bool) {
+    let mut permissions = fs::metadata(path).unwrap().permissions();
+    permissions.set_readonly(on);
+    fs::set_permissions(path, permissions).unwrap();
+}
+
+/// A copy of the journal under the next name, flushed, and the journal cut only then: whatever
+/// the file is that has the first name, the project opens.
+fn opened_with_the_next_copy(dir: &Path, store: &Store, journal: &[u8], first: &Path) {
+    let (opened, project) = Store::open(dir).unwrap();
+    assert_eq!(project, Project::sample());
+    let backup = &opened.recovered_journals()[0];
+    assert_eq!(backup.path, dir.join(format!("{JOURNAL_REFUSED}.1")));
+    assert_ne!(backup.path, first);
+    assert!(backup.missing);
+    assert_eq!(fs::read(&backup.path).unwrap(), journal);
+    assert_eq!(
+        fs::metadata(store.journal_path()).unwrap().len(),
+        wide(HEAD)
+    );
+}
+
+#[test]
+fn a_copy_whose_name_is_taken_by_a_read_only_file_is_made_under_the_next_name() {
+    // Another user's read-only copy of other bytes, as a backup put back leaves it.
+    let (dir, store) = saved();
+    let journal = refused_journal(&store);
+    let taken = dir.path().join(JOURNAL_REFUSED);
+    fs::write(&taken, b"a journal of another day").unwrap();
+    read_only(&taken, true);
+    opened_with_the_next_copy(dir.path(), &store, &journal, &taken);
+    assert_eq!(fs::read(&taken).unwrap(), b"a journal of another day");
+    read_only(&taken, false);
+
+    // The same bytes, read-only: it cannot be opened to be flushed, so it is not taken for the
+    // copy either, and a new one is written beside it.
+    let (dir, store) = saved();
+    let journal = refused_journal(&store);
+    let taken = dir.path().join(JOURNAL_REFUSED);
+    fs::write(&taken, &journal).unwrap();
+    read_only(&taken, true);
+    opened_with_the_next_copy(dir.path(), &store, &journal, &taken);
+    assert_eq!(fs::read(&taken).unwrap(), journal);
+    read_only(&taken, false);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_copy_is_kept_and_logged_in_a_folder_whose_name_is_not_unicode() {
+    use std::os::windows::ffi::OsStringExt;
+    let parent = tempfile::tempdir().unwrap();
+    // A name of Windows that holds half of a surrogate pair: no text, and no UTF-8.
+    let dir = parent
+        .path()
+        .join(std::ffi::OsString::from_wide(&[0x66, 0xD800]));
+    fs::create_dir(&dir).unwrap();
+    let (store, _) = Store::open(&dir).unwrap();
+    store.save(&Project::sample()).unwrap();
+    let journal = refused_journal(&store);
+    let (opened, _) = Store::open(&dir).unwrap();
+    let backup = &opened.recovered_journals()[0];
+    assert_eq!(backup.reason, BackupReason::Refused);
+    assert_eq!(fs::read(&backup.path).unwrap(), journal);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_copy_whose_name_is_held_by_another_program_is_made_under_the_next_name() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (dir, store) = saved();
+    let journal = refused_journal(&store);
+    let backup = dir.path().join(JOURNAL_REFUSED);
+    fs::write(&backup, &journal).unwrap();
+    let exclusive = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .open(&backup)
+        .unwrap();
+    opened_with_the_next_copy(dir.path(), &store, &journal, &backup);
+    drop(exclusive);
+    assert_eq!(fs::read(backup).unwrap(), journal);
 }
 
 /// The SHA-256 of `bytes`, of all of them.
@@ -441,6 +644,13 @@ fn the_engine_may_end_at_any_step_of_a_save_and_the_project_that_was_kept_last_i
 
         // The project that was kept last: no record is lost, and none is done twice.
         assert_eq!(project, *kept, "{step}");
+        assert!(
+            opened
+                .recovered_journals()
+                .iter()
+                .all(|backup| !backup.missing),
+            "{step}"
+        );
         assert_eq!(
             fs::read(store.journal_path()).unwrap(),
             left.journal,
@@ -954,6 +1164,55 @@ fn keep(size: Size, most: &Most) {
     let (_, again) = Store::open(dir.path()).unwrap();
     assert_eq!(&again, history.project(), "what was saved is read back");
     bounds.finish();
+}
+
+/// Run by name in the consolidated resource-gated measurements, like the existing L fixture.
+#[test]
+#[ignore = "large project recovery measurement; run explicitly with --ignored --nocapture"]
+fn a_limit_sized_ripple_journal_on_l_is_replayed_and_measured() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, project) = write_large(dir.path(), &Spec::of(Size::L), SEED).unwrap();
+    let ripple = session(&project)
+        .into_iter()
+        .find_map(|step| match step {
+            Step::Change {
+                name: "ripple",
+                change,
+            } => Some(change),
+            _ => None,
+        })
+        .unwrap();
+    let mut history = History::new(project);
+    let first = history
+        .change(vec![read(&ripple)], "desktop", |change, _| change)
+        .unwrap();
+    let undo = history.undo("desktop").unwrap().unwrap();
+    let pair = payloads(&[first.applied, undo]);
+    let mut journal = journal_of(&store);
+    while journal.bytes() < crate::JOURNAL_MOST_BYTES
+        && journal.records() < crate::JOURNAL_MOST_RECORDS
+    {
+        journal.append(&pair).unwrap();
+    }
+    let began = Instant::now();
+    let (opened, project) = Store::open(dir.path()).unwrap();
+    let replay = began.elapsed();
+    assert_eq!(&project, history.project());
+    assert_eq!(opened.recovered_journals(), []);
+    let began = Instant::now();
+    opened.save(&project).unwrap();
+    let save = began.elapsed();
+    let began = Instant::now();
+    let (_, again) = Store::open(dir.path()).unwrap();
+    assert_eq!(again, project);
+    eprintln!(
+        "recovery L: records={} journal_bytes={} replay_ms={} snapshot_ms={} reopened_ms={}",
+        journal.records(),
+        journal.bytes(),
+        replay.as_millis(),
+        save.as_millis(),
+        began.elapsed().as_millis()
+    );
 }
 
 #[test]

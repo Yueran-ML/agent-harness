@@ -325,6 +325,20 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
       drive.set(path.resolve(to), { size: String(text).length });
       files.set(path.resolve(to), String(text));
     }),
+    // A file put in the place of another, which it replaces, and a file removed.
+    rename: vi.fn(async (from: string, to: string) => {
+      const text = files.get(path.resolve(from));
+      const found = drive.get(path.resolve(from));
+      if (text === undefined || found === undefined) throw missing(from);
+      files.delete(path.resolve(from));
+      drive.delete(path.resolve(from));
+      files.set(path.resolve(to), text);
+      drive.set(path.resolve(to), found);
+    }),
+    rm: vi.fn(async (file: string, _options?: { force?: boolean }) => {
+      files.delete(path.resolve(file));
+      drive.delete(path.resolve(file));
+    }),
   };
   const notifications: any[] = [];
   class TestNotification extends EventEmitter {
@@ -6347,6 +6361,94 @@ describe('the engine of the studio', () => {
     shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: 'Cut.otio' });
     await expect(shell.invoke('engine-export-timeline', { timeline: 't1', format: 'otio' })).rejects.toThrow('Choose a whole path in Save As.');
     expect(main.written.length).toBe(sent);
+  });
+
+  it('asks once, naming them, before the LUTs of an export that are there are replaced, and replaces none without a yes', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    const otio = path.resolve('/cuts/Cut.otio');
+    const luts = path.resolve('/cuts/luts');
+    const cubes = ['剪辑.c1.cube', 'Cut.c2.cube'].map(leaf => path.join(luts, leaf));
+    // The engine refuses, writing nothing, while a LUT is there and `luts.replace` is not asked for.
+    server.answers.set('timeline.export', (params: { luts?: { replace?: boolean } }) => (params.luts?.replace === true
+      ? { result: { path: otio, notes: [], beyond: [], luts: [] } }
+      : { error: { code: -32001, message: '2 of the 3 LUTs of this export are there already', data: { reason: 'luts_exist', files: cubes, of: 3 } } }));
+    const exported = async (yes?: boolean) => {
+      shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: otio });
+      shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [luts] });
+      if (yes !== undefined) shell.dialog.showMessageBox.mockResolvedValueOnce({ response: yes ? 0 : 1 });
+      const before = main.written.length;
+      const answer = await shell.invoke('engine-export-timeline', { language: 'zh-CN', timeline: 't1', format: 'otio', luts: true });
+      const calls = main.written.slice(before).filter(each => each.method === 'timeline.export');
+      return { answer, calls: calls.map(each => each.params) };
+    };
+    // On a no, nothing is exported, and the question named the LUTs that are there, how many of how many, in the language of the page.
+    const asked = shell.dialog.showMessageBox.mock.calls.length;
+    const kept = await exported(false);
+    expect(kept.answer).toEqual({ ok: true, result: null });
+    expect(kept.calls).toEqual([{ timeline: 't1', format: 'otio', path: otio, replace: true, luts: { folder: luts } }]);
+    expect(shell.dialog.showMessageBox.mock.calls.length).toBe(asked + 1);
+    const [over, box] = shell.dialog.showMessageBox.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(box).toMatchObject({ type: 'warning', buttons: ['替换', '取消'], defaultId: 1, cancelId: 1,
+      message: '这次导出的 3 个 LUT 里已有 2 个。要替换它们吗？', detail: '剪辑.c1.cube\nCut.c2.cube' });
+    // Without an answer the question is not a yes.
+    expect((await exported()).answer).toEqual({ ok: true, result: null });
+    // On a yes the export is asked again, once, with `luts.replace`.
+    const replaced = await exported(true);
+    expect(replaced.answer).toEqual({ ok: true, result: { path: otio, notes: [], beyond: [], luts: [] } });
+    expect(replaced.calls).toEqual([
+      { timeline: 't1', format: 'otio', path: otio, replace: true, luts: { folder: luts } },
+      { timeline: 't1', format: 'otio', path: otio, replace: true, luts: { folder: luts, replace: true } },
+    ]);
+    expect(shell.dialog.showMessageBox.mock.calls.length).toBe(asked + 3);
+    // Any other refusal is handed on as it is, and nothing is asked.
+    const refused = { code: -32001, message: 'the file is there', data: { reason: 'exists', path: otio } };
+    server.answers.set('timeline.export', () => ({ error: refused }));
+    const other = await exported();
+    expect(other.answer).toEqual({ ok: false, error: refused });
+    expect(other.calls).toHaveLength(1);
+    expect(shell.dialog.showMessageBox.mock.calls.length).toBe(asked + 3);
+  });
+
+  it('writes a text file beside its place and then puts it there, so that a file that Save As replaces stays as it was where that fails', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    const target = path.resolve('/cuts/Interview.srt');
+    shell.files.set(target, 'what was there');
+    shell.drive.set(target, { size: 14 });
+    const save = async () => {
+      shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: target });
+      return shell.invoke('engine-save-text-file', { language: 'en', kind: 'subtitles', name: 'Interview.srt', text: 'the new subtitles' });
+    };
+    const beside = () => [...shell.files.keys()].filter(file => path.dirname(file) === path.dirname(target));
+    // The disk fills up while the file of its own is written: the file is as it was, and nothing is left beside it.
+    shell.disk.writeFile.mockRejectedValueOnce(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }));
+    expect(await save()).toMatchObject({ ok: false, error: { message: 'ENOSPC: no space left on device' } });
+    expect(shell.files.get(target)).toBe('what was there');
+    expect(shell.disk.rename).not.toHaveBeenCalled();
+    const [first] = shell.disk.writeFile.mock.calls.at(-1)!;
+    expect(path.dirname(first)).toBe(path.dirname(target));
+    expect(first).not.toBe(target);
+    expect(shell.disk.rm).toHaveBeenLastCalledWith(first, { force: true });
+    expect(beside()).toEqual([target]);
+    // It is written, but cannot be put in the place of the file: the file is as it was, and what was written beside it is removed.
+    shell.disk.rename.mockRejectedValueOnce(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }));
+    expect(await save()).toMatchObject({ ok: false, error: { message: 'EPERM: operation not permitted' } });
+    expect(shell.files.get(target)).toBe('what was there');
+    const [second, written, options] = shell.disk.writeFile.mock.calls.at(-1)!;
+    expect([written, options]).toEqual(['the new subtitles', { encoding: 'utf8', flag: 'wx', flush: true }]);
+    expect(second).not.toBe(first);
+    expect(shell.disk.rename).toHaveBeenLastCalledWith(second, target);
+    expect(beside()).toEqual([target]);
+    // Written whole, it replaces the file, and nothing is left beside it.
+    expect(await save()).toEqual({ ok: true, result: { path: target } });
+    expect(shell.files.get(target)).toBe('the new subtitles');
+    const [third] = shell.disk.writeFile.mock.calls.at(-1)!;
+    expect(shell.disk.rename).toHaveBeenLastCalledWith(third, target);
+    expect(beside()).toEqual([target]);
   });
 
   it('lets a transaction of the page name no file: no media that it adds, and no proxy that it sets', async () => {

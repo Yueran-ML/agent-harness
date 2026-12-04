@@ -7,6 +7,7 @@
 //! pixels/sets/<hh>/<hash>.json        a set: its canonical bytes
 //! pixels/analyses/<hh>/<hash>.json    an analysis: its bytes
 //! pixels/index/analyses.json          the analysis of each picture key (derived: may be lost)
+//! pixels/index/unnamed.json           when the garbage first saw each file unnamed (may be lost)
 //! pixels/.part/<random>.part          files being written
 //! ```
 //!
@@ -42,6 +43,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::json;
 
 use crate::mips::Mips;
+use crate::unnamed::{self, Record, Verdict, UNNAMED_FILE};
 use crate::{named_in, Digest, PixelsError, Placed, Tile, TileSet};
 
 /// The folder of the pixel store in the folder of a project.
@@ -113,6 +115,25 @@ pub struct Collected {
     pub files: u64,
     /// How many bytes they held.
     pub bytes: u64,
+    /// How many files that nothing names stay until they have been unnamed for 30 days
+    /// ([`crate::UNNAMED_FOR`]).
+    pub waiting: u64,
+}
+
+/// What a collection finds of the files of the store that nothing names, before it deletes any.
+struct Sweep<'a> {
+    /// What is kept: named, touched, or followed from either.
+    kept: &'a HashSet<Digest>,
+    /// When the engine started: a file written since is of this session.
+    before: SystemTime,
+    /// The clock now, in seconds since 1970.
+    now: u64,
+    /// The record as it was read.
+    record: &'a Record,
+    /// The record as it is written next: each file that nothing names and that stays.
+    next: Record,
+    /// The files whose time has come.
+    due: Vec<(Kind, Digest, PathBuf)>,
 }
 
 /// What the store tells the log of the engine through: an event and its fields, as
@@ -359,6 +380,20 @@ fn unmark(path: &Path) -> io::Result<()> {
         fs::set_permissions(path, permissions)?;
     }
     Ok(())
+}
+
+/// Whether the file of `digest` of `kind` is in the store in `root` (a plain file; its content is
+/// not looked at).
+///
+/// # Errors
+/// [`PixelsError::Io`]: it cannot be looked at for another reason than that it is not there, so
+/// that the garbage deletes nothing on a look that failed.
+fn present(root: &Path, kind: Kind, digest: &Digest) -> Result<bool, PixelsError> {
+    match fs::symlink_metadata(file_of(root, kind, digest)) {
+        Ok(meta) => Ok(meta.is_file()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Whether `path` is a folder of its own, not a link or a junction.
@@ -1003,24 +1038,37 @@ impl Store {
         self.state().touched.clone()
     }
 
-    /// The garbage (photo spec §5.6): the files of the store that are not kept and were last
-    /// written before `before` (the engine's start) deleted, their read-only mark cleared
-    /// first, with the files being written that were left from before it. Kept are `keep` (the
-    /// digests named by the project as it was opened and as it is, and by the steps that can be
-    /// undone and redone), everything [`Store::touched`], the analyses that the index names,
-    /// and what each kept set and analysis names, followed. Nothing is deleted while anything is
-    /// staged, nor of a store of no folder. Files that are not the store's, links and folders
-    /// that are links are left as they are.
+    /// The garbage (photo spec §5.6): the files of the store that nothing keeps, last written
+    /// before `before` (the engine's start), and unnamed for [`crate::UNNAMED_FOR`] by the record
+    /// of `pixels/index/unnamed.json`, deleted, their read-only mark cleared first, with the
+    /// files being written that were left from before it. Kept are `keep` (the digests named by
+    /// the project as it was opened and as it is, and by the steps that can be undone and
+    /// redone), everything [`Store::touched`], the analyses that the index names, and what each
+    /// kept set and analysis names, followed. `required` are the sets and analyses that the
+    /// project names: each must be there, as must each tile of each kept set that is there.
+    ///
+    /// A file that nothing keeps goes into the record the first time that a collection sees it
+    /// so, at `now`, and is deleted only by a later collection, once it has been unnamed for 30
+    /// days by the clock with no gap of more than [`crate::SEEN_WITHIN`] between two collections
+    /// that saw it so; one that is named again leaves the record (see `unnamed`). The record
+    /// is written whole before anything is deleted. Nothing is deleted while anything is staged,
+    /// nor of a store of no folder. Files that are not the store's, links and folders that are
+    /// links are left as they are.
     ///
     /// # Errors
-    /// A set or an analysis that is kept and is there cannot be read (nothing is deleted then);
-    /// [`PixelsError::Io`]: a folder of the store cannot be listed, or is a link.
-    pub fn collect<S: BuildHasher>(
+    /// Nothing is deleted on any error, and what `keep` names leaves the record all the same:
+    /// [`PixelsError::Missing`], a set or an analysis that
+    /// `required` names, or a tile of a kept set, is not there; a set or an analysis that is kept
+    /// and is there cannot be read; [`PixelsError::Io`]: a file or a folder of the store cannot
+    /// be looked at, or listed, or is a link, or the record cannot be read or written.
+    pub fn collect<S: BuildHasher, R: BuildHasher>(
         &self,
         keep: &HashSet<Digest, S>,
+        required: &HashSet<Digest, R>,
         before: SystemTime,
+        now: SystemTime,
     ) -> Result<Collected, PixelsError> {
-        let mut collected = Collected::default();
+        let collected = Collected::default();
         let Some(root) = &self.root else {
             return Ok(collected);
         };
@@ -1033,24 +1081,86 @@ impl Store {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(collected),
             Err(error) => return Err(error.into()),
         }
-        let kept = self.followed(keep)?;
+        let swept = self.collect_in(root, keep, required, (before, now), collected);
+        if swept.is_err() {
+            // What the project names now leaves the record on every path: a collection that
+            // stops on an error must not leave it to be deleted by a later one.
+            self.forget_named(root, keep);
+        }
+        swept
+    }
+
+    /// [`Store::collect`] in the folder `root` of the store, which is there.
+    fn collect_in<S: BuildHasher, R: BuildHasher>(
+        &self,
+        root: &Path,
+        keep: &HashSet<Digest, S>,
+        required: &HashSet<Digest, R>,
+        (before, now): (SystemTime, SystemTime),
+        mut collected: Collected,
+    ) -> Result<Collected, PixelsError> {
+        for digest in required {
+            if !present(root, Kind::Set, digest)? && !present(root, Kind::Analysis, digest)? {
+                return Err(PixelsError::Missing(*digest));
+            }
+        }
+        let kept = self.followed(root, keep)?;
+        let record = self.read_unnamed(root)?;
+        let mut sweep = Sweep {
+            kept: &kept,
+            before,
+            now: unnamed::seconds(now),
+            record: &record,
+            next: Record::new(),
+            due: vec![],
+        };
         for kind in [Kind::Tile, Kind::Set, Kind::Analysis] {
-            self.sweep(
-                &root.join(kind.folder()),
-                kind,
-                &kept,
-                before,
-                &mut collected,
-            )?;
+            self.unnamed_in(&root.join(kind.folder()), kind, &mut sweep)?;
+        }
+        let Sweep { next, due, .. } = sweep;
+        if next != record {
+            self.write_unnamed(root, &next)?;
+        }
+        collected.waiting = next.len() as u64;
+        for (kind, digest, path) in due {
+            if let Some(bytes) = self.deleted_untouched(kind, &digest, &path, before) {
+                collected.files += 1;
+                collected.bytes += bytes;
+            }
         }
         sweep_parts(&root.join(PART_DIR), before, &mut collected)?;
         Ok(collected)
     }
 
+    /// The record of the files that nothing named, without those that `keep` or this session
+    /// names, written again where that takes any out; as far as it can be, as nothing is
+    /// deleted after it.
+    fn forget_named<S: BuildHasher>(&self, root: &Path, keep: &HashSet<Digest, S>) {
+        let Ok(record) = self.read_unnamed(root) else {
+            return;
+        };
+        let touched = self.touched();
+        let named: HashSet<String> = keep.iter().chain(&touched).map(Digest::hex).collect();
+        let mut next = record.clone();
+        next.retain(|key, _| {
+            key.split_once('/')
+                .is_none_or(|(_, hex)| !named.contains(hex))
+        });
+        if next != record {
+            let _ = self.write_unnamed(root, &next);
+        }
+    }
+
     /// `keep`, what was touched and what the index names, with what the kept sets and analyses
     /// that are there name, followed to the end.
+    ///
+    /// # Errors
+    /// [`PixelsError::Missing`]: a tile of a kept set that is there is not there itself (the
+    /// set is broken, or has come in part); or a kept set or analysis cannot be read, or looked
+    /// at.
     fn followed<S: BuildHasher>(
         &self,
+        root: &Path,
         keep: &HashSet<Digest, S>,
     ) -> Result<HashSet<Digest>, PixelsError> {
         let mut kept: HashSet<Digest> = keep.iter().copied().collect();
@@ -1062,11 +1172,16 @@ impl Store {
             if !seen.insert(digest) {
                 continue;
             }
-            if self.on_disk(Kind::Set, &digest) {
+            if present(root, Kind::Set, &digest)? {
                 let set = self.set(&digest)?;
-                kept.extend(set.tiles.iter().map(|placed| placed.2));
+                for placed in &set.tiles {
+                    if !present(root, Kind::Tile, &placed.2)? {
+                        return Err(PixelsError::Missing(placed.2));
+                    }
+                    kept.insert(placed.2);
+                }
             }
-            if self.on_disk(Kind::Analysis, &digest) {
+            if present(root, Kind::Analysis, &digest)? {
                 let analysis = self.analysis(&digest)?;
                 for named in named_in(&analysis) {
                     kept.insert(named);
@@ -1077,15 +1192,10 @@ impl Store {
         Ok(kept)
     }
 
-    /// The files of `kind` in `dir` that are not kept and are older than `before` deleted.
-    fn sweep(
-        &self,
-        dir: &Path,
-        kind: Kind,
-        kept: &HashSet<Digest>,
-        before: SystemTime,
-        collected: &mut Collected,
-    ) -> Result<(), PixelsError> {
+    /// The files of `kind` in `dir` that are not kept, are not touched and were last written
+    /// before the start, judged by the record: put into the record that is written next, or
+    /// among the files whose time has come.
+    fn unnamed_in(&self, dir: &Path, kind: Kind, sweep: &mut Sweep<'_>) -> Result<(), PixelsError> {
         if !is_own_dir(dir) {
             return Ok(());
         }
@@ -1102,17 +1212,67 @@ impl Store {
                 let Some(digest) = named(&file, kind) else {
                     continue;
                 };
-                if prefix.len() != 2 || !digest.hex().starts_with(prefix) || kept.contains(&digest)
+                if prefix.len() != 2
+                    || !digest.hex().starts_with(prefix)
+                    || sweep.kept.contains(&digest)
+                    || self.state().touched.contains(&digest)
                 {
                     continue;
                 }
-                if let Some(bytes) = self.deleted_untouched(kind, &digest, &file, before) {
-                    collected.files += 1;
-                    collected.bytes += bytes;
+                let meta = match fs::symlink_metadata(&file) {
+                    Ok(meta) => meta,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                    Err(error) => return Err(error.into()),
+                };
+                let older = meta
+                    .modified()
+                    .is_ok_and(|modified| modified < sweep.before);
+                if !meta.is_file() || !older {
+                    continue;
+                }
+                let key = format!("{}/{}", kind.name(), digest.hex());
+                match unnamed::judged(sweep.record.get(&key).copied(), sweep.now) {
+                    Verdict::Wait(next) => {
+                        sweep.next.insert(key, next);
+                    }
+                    Verdict::Due => sweep.due.push((kind, digest, file)),
                 }
             }
         }
         Ok(())
+    }
+
+    /// The record of the files that nothing named (`pixels/index/unnamed.json`): empty where
+    /// there is none, and where it cannot be read as one (told of), which starts every clock
+    /// again.
+    ///
+    /// # Errors
+    /// [`PixelsError::Io`]: it is there and cannot be read.
+    fn read_unnamed(&self, root: &Path) -> Result<Record, PixelsError> {
+        let path = root.join(INDEX_DIR).join(UNNAMED_FILE);
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Record::new()),
+            Err(error) => return Err(error.into()),
+        };
+        Ok(unnamed::parsed(&bytes).unwrap_or_else(|| {
+            self.told(
+                "pixels_unnamed_unread",
+                &json!({"path": path.to_string_lossy()}),
+            );
+            Record::new()
+        }))
+    }
+
+    /// The record of the files that nothing named written whole.
+    fn write_unnamed(&self, root: &Path, record: &Record) -> Result<(), PixelsError> {
+        let bytes =
+            serde_json::to_vec(record).map_err(|error| PixelsError::Format(error.to_string()))?;
+        self.takes_writes()?;
+        self.own(root)?;
+        let dir = root.join(INDEX_DIR);
+        self.own(&dir)?;
+        self.put_whole(root, &dir.join(UNNAMED_FILE), &bytes)
     }
 
     /// The file of `digest` of `kind` at `path` deleted where it was last written before

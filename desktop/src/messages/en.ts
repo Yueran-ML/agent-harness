@@ -2508,6 +2508,9 @@ export const en = {
       loadFailed: 'This media could not be opened.',
       failed: 'The engine did not do what was asked.',
       engineError: 'The engine of the studio reported a problem.',
+      journalRefused: 'Some edits could not be restored when this project opened.',
+      journalSchema: 'Some edits were saved by another journal version and could not be restored.',
+      journalBackup: (path: string) => `The original edit journal is preserved at ${path}.`,
       proxyFailed: 'The proxy could not be made.',
       useProxies: 'Proxies are copies of the media that are quick to scrub. They are made automatically.',
       source: {

@@ -23,6 +23,7 @@
 //! EXIF, if it says one, is not followed, as HEIF has it).
 
 mod colour;
+mod exif_bound;
 mod heif;
 mod metadata;
 mod orientation;
@@ -33,6 +34,7 @@ mod ycc;
 use std::path::Path;
 
 pub use colour::{working, working_halves, WORKING};
+pub use exif_bound::bounded as exif_bounded;
 pub use metadata::{metadata, metadata_of_file, orientation_of_file, Gps, Metadata, Taken};
 pub use orientation::Orientation;
 pub use output::{code16, code8, Converter, Space};

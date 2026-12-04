@@ -604,6 +604,7 @@ impl Grading {
             scene,
             clips,
             frame,
+            ..
         } = inner;
         let media: Vec<Option<&str>> = clips
             .iter()
@@ -634,11 +635,44 @@ impl Grading {
     pub fn grade_layers(&self, scene: &mut Scene, layers: &[GradedLayer<'_>], frame: i64) -> bool {
         let clips: Vec<&str> = layers.iter().map(|layer| layer.clip).collect();
         self.grade(scene, &clips, frame);
-        let Some((project, _)) = &self.of else {
-            return false;
-        };
         let pending = Cell::new(false);
+        self.with_planes(scene, layers, frame, &pending);
+        pending.get()
+    }
+
+    /// Supply planes after the common colour/grade pass, including every nested scene.
+    /// The nested timeline frame and source metadata belong to that scene, not its parent.
+    fn with_planes(
+        &self,
+        scene: &mut Scene,
+        layers: &[GradedLayer<'_>],
+        frame: i64,
+        pending: &Cell<bool>,
+    ) {
+        let Some((project, _)) = &self.of else {
+            return;
+        };
         for (drawn, layer) in scene.layers.iter_mut().zip(layers) {
+            if let Source::Scene(inner) = drawn.source.own_mut() {
+                let nested: Vec<GradedLayer<'_>> = inner
+                    .clips
+                    .iter()
+                    .zip(&inner.sources)
+                    .zip(&inner.stabilize)
+                    .map(|((clip, shown), stabilize)| GradedLayer {
+                        clip,
+                        media: shown.as_ref().and_then(|(id, at)| {
+                            project
+                                .media
+                                .iter()
+                                .find(|media| media.id == *id)
+                                .map(|media| (&**media, *at))
+                        }),
+                        stabilize: *stabilize,
+                    })
+                    .collect();
+                self.with_planes(&mut inner.scene, &nested, inner.frame, pending);
+            }
             let Some(grades) = self.clips.get(layer.clip) else {
                 continue;
             };
@@ -666,10 +700,9 @@ impl Grading {
                 frame: frame_shown,
                 stabilize: layer.stabilize,
             };
-            let planes = |node: &str, kind: PlaneKind| self.plane_of(&asking, node, kind, &pending);
+            let planes = |node: &str, kind: PlaneKind| self.plane_of(&asking, node, kind, pending);
             drawn.color.grade = layer_with(grades, frame, &planes);
         }
-        pending.get()
     }
 
     /// The plane of `kind` of node `node` of the layer that `asking` says, through the hooks of
@@ -1440,6 +1473,8 @@ mod tests {
         let nested = Source::Scene(Box::new(Inner {
             scene: inner,
             clips: vec!["c3".into()],
+            sources: vec![None],
+            stabilize: vec![None],
             frame: 0,
         }));
         let mut scene = Scene {

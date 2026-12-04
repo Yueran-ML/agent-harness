@@ -420,16 +420,33 @@ fn the_garbage_keeps_what_is_kept_and_new_and_deletes_old_files_that_are_not() {
         .join("left.part");
     fs::write(&part, b"half").unwrap();
     let keep: HashSet<Digest> = [set, kept_tile, analysis].into_iter().collect();
+    let none: HashSet<Digest> = HashSet::new();
     let fresh = Store::open(project.path()).unwrap();
     assert_eq!(
-        fresh.collect(&keep, SystemTime::UNIX_EPOCH).unwrap(),
+        fresh
+            .collect(&keep, &none, SystemTime::UNIX_EPOCH, SystemTime::now())
+            .unwrap(),
         Collected::default()
     );
+    // The first collection that sees the loose tile unnamed keeps it, and the one a month later
+    // deletes it; the file being written that was left is deleted at once.
     let later = SystemTime::now() + Duration::from_hours(1);
-    let collected = fresh.collect(&keep, later).unwrap();
-    assert_eq!(collected.files, 2);
-    assert!(!writer.path_of(Kind::Tile, &loose).unwrap().exists());
+    let collected = fresh.collect(&keep, &none, later, later).unwrap();
+    assert_eq!((collected.files, collected.waiting), (1, 1));
+    assert!(writer.path_of(Kind::Tile, &loose).unwrap().is_file());
     assert!(!part.exists());
+    // Seen unnamed every five days (sessions of the project), it waits.
+    let day = Duration::from_hours(24);
+    for days in [5, 10, 15, 20, 25] {
+        let seen = fresh
+            .collect(&keep, &none, later, later + day * days)
+            .unwrap();
+        assert_eq!((seen.files, seen.waiting), (0, 1), "day {days}");
+    }
+    let month = later + UNNAMED_FOR;
+    let collected = fresh.collect(&keep, &none, later, month).unwrap();
+    assert_eq!((collected.files, collected.waiting), (1, 0));
+    assert!(!writer.path_of(Kind::Tile, &loose).unwrap().exists());
     let remaining = [
         (Kind::Tile, named),
         (Kind::Tile, kept_tile),
@@ -449,13 +466,207 @@ fn the_garbage_keeps_what_is_kept_and_new_and_deletes_old_files_that_are_not() {
     let touched = third.put_tile(&ramp(Format::R8, 9)).unwrap();
     let staged = third.stage_tile(ramp(Format::R8, 8));
     assert_eq!(
-        third.collect(&HashSet::new(), later).unwrap(),
+        third.collect(&none, &none, later, month).unwrap(),
         Collected::default()
     );
     third.unstage(&[staged]);
-    assert_eq!(third.collect(&HashSet::new(), later).unwrap().files, 6);
+    assert_eq!(
+        third.collect(&none, &none, later, month).unwrap().waiting,
+        6
+    );
+    for days in [5, 10, 15, 20, 25] {
+        let seen = third.collect(&none, &none, later, month + day * days);
+        assert_eq!(seen.unwrap().waiting, 6, "day {days}");
+    }
+    assert_eq!(
+        third
+            .collect(&none, &none, later, month + UNNAMED_FOR)
+            .unwrap()
+            .files,
+        6
+    );
     assert!(third.path_of(Kind::Tile, &touched).unwrap().is_file());
     assert!(!third.path_of(Kind::Set, &set).unwrap().exists());
+}
+
+/// The file at `path` deleted, its read-only mark cleared first (Windows deletes no read-only
+/// file).
+#[allow(
+    clippy::permissions_set_readonly_false,
+    reason = "to delete a file of the store as a sync or a person would"
+)]
+fn removed(path: &Path) {
+    let mut permissions = fs::metadata(path).unwrap().permissions();
+    permissions.set_readonly(false);
+    fs::set_permissions(path, permissions).unwrap();
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn the_garbage_deletes_nothing_where_a_named_set_or_a_tile_of_a_kept_set_is_not_there() {
+    let project = tempfile::tempdir().unwrap();
+    let writer = Store::open(project.path()).unwrap();
+    let tile = writer.put_tile(&ramp(Format::R8, 1)).unwrap();
+    let loose = writer.put_tile(&ramp(Format::R8, 2)).unwrap();
+    let other_tile = writer.put_tile(&ramp(Format::R8, 3)).unwrap();
+    let set = writer
+        .put_set(&TileSet::new(Format::R8, 10, 10, 1).with([(0, 0, Some(tile))]))
+        .unwrap();
+    let other = writer
+        .put_set(&TileSet::new(Format::R8, 20, 10, 1).with([(0, 0, Some(other_tile))]))
+        .unwrap();
+    let later = SystemTime::now() + Duration::from_hours(1);
+    let month = later + UNNAMED_FOR;
+    let named: HashSet<Digest> = [set].into_iter().collect();
+    let none: HashSet<Digest> = HashSet::new();
+    // A month ago, a collection saw the loose tile and the other set unnamed.
+    let first = Store::open(project.path()).unwrap();
+    assert_eq!(
+        first.collect(&named, &named, later, later).unwrap().waiting,
+        3
+    );
+    // The set that the project names is not there (a sync has brought its tiles alone): nothing
+    // is deleted, its tile least of all.
+    removed(&writer.path_of(Kind::Set, &set).unwrap());
+    let refused = Store::open(project.path())
+        .unwrap()
+        .collect(&named, &named, later, month);
+    assert!(
+        matches!(refused, Err(PixelsError::Missing(missing)) if missing == set),
+        "{refused:?}"
+    );
+    // A kept set is there, but a tile of it is not: nothing is deleted either.
+    let kept: HashSet<Digest> = [other].into_iter().collect();
+    removed(&writer.path_of(Kind::Tile, &other_tile).unwrap());
+    let refused = Store::open(project.path())
+        .unwrap()
+        .collect(&kept, &none, later, month);
+    assert!(
+        matches!(refused, Err(PixelsError::Missing(missing)) if missing == other_tile),
+        "{refused:?}"
+    );
+    for (kind, digest) in [(Kind::Tile, tile), (Kind::Tile, loose), (Kind::Set, other)] {
+        assert!(
+            writer.path_of(kind, &digest).unwrap().is_file(),
+            "{kind:?} {digest}"
+        );
+    }
+}
+
+#[test]
+fn a_file_named_again_leaves_the_record_and_a_lost_record_starts_every_clock_again() {
+    let project = tempfile::tempdir().unwrap();
+    let writer = Store::open(project.path()).unwrap();
+    let set = writer.put_set(&TileSet::new(Format::R8, 3, 1, 1)).unwrap();
+    let later = SystemTime::now() + Duration::from_hours(1);
+    let day = Duration::from_hours(24);
+    let none: HashSet<Digest> = HashSet::new();
+    let named: HashSet<Digest> = [set].into_iter().collect();
+    // Each collection as a session of its own makes it: one that touches nothing.
+    let collect = |keep: &HashSet<Digest>, at: SystemTime| {
+        Store::open(project.path())
+            .unwrap()
+            .collect(keep, keep, later, at)
+            .unwrap()
+    };
+    let record = project
+        .path()
+        .join("pixels")
+        .join("index")
+        .join("unnamed.json");
+    let key = format!("set/{}", set.hex());
+    // An older project.json, which names it not: it is recorded, and waits.
+    assert_eq!(collect(&none, later).waiting, 1);
+    assert!(fs::read_to_string(&record).unwrap().contains(&key));
+    // Day 29: the newer one is back, and names it: it leaves the record.
+    assert_eq!(collect(&named, later + day * 29), Collected::default());
+    assert!(!fs::read_to_string(&record).unwrap().contains(&key));
+    // The older one again on day 30: the clock starts from then, so on day 59 it is there.
+    assert_eq!(collect(&none, later + day * 30).waiting, 1);
+    let kept = collect(&none, later + day * 59);
+    assert_eq!((kept.files, kept.waiting), (0, 1));
+    // A record that is broken (or lost) starts every clock again.
+    fs::write(&record, b"broken").unwrap();
+    let kept = collect(&none, later + day * 61);
+    assert_eq!((kept.files, kept.waiting), (0, 1));
+    assert!(writer.path_of(Kind::Set, &set).unwrap().is_file());
+    // Seen unnamed every five days from then.
+    for days in [66, 71, 76, 81, 86] {
+        assert_eq!(collect(&none, later + day * days).waiting, 1, "day {days}");
+    }
+    // Unnamed for 30 days since by the record: it is deleted, and leaves the record.
+    let deleted = collect(&none, later + day * 91);
+    assert_eq!((deleted.files, deleted.waiting), (1, 0));
+    assert!(!writer.path_of(Kind::Set, &set).unwrap().exists());
+    assert!(!fs::read_to_string(&record).unwrap().contains(&key));
+}
+
+#[test]
+fn a_file_seen_unnamed_twice_a_month_apart_with_no_collection_between_is_not_deleted() {
+    // It may have been named all that month: a project.json put back for a while, then the
+    // older one again. No collection saw it named, so only the gap tells.
+    let project = tempfile::tempdir().unwrap();
+    let writer = Store::open(project.path()).unwrap();
+    let set = writer.put_set(&TileSet::new(Format::R8, 3, 1, 1)).unwrap();
+    let later = SystemTime::now() + Duration::from_hours(1);
+    let day = Duration::from_hours(24);
+    let none: HashSet<Digest> = HashSet::new();
+    let collect = |at: SystemTime| {
+        Store::open(project.path())
+            .unwrap()
+            .collect(&none, &none, later, at)
+            .unwrap()
+    };
+    assert_eq!(collect(later).waiting, 1);
+    let kept = collect(later + day * 31);
+    assert_eq!((kept.files, kept.waiting), (0, 1));
+    assert!(writer.path_of(Kind::Set, &set).unwrap().is_file());
+    // Its clock started again on day 31: on day 60, seen every week since, it is still there.
+    for days in [38, 45, 52, 59] {
+        assert_eq!(collect(later + day * days).files, 0, "day {days}");
+    }
+    assert!(writer.path_of(Kind::Set, &set).unwrap().is_file());
+    assert_eq!(collect(later + day * 61).files, 1);
+    assert_eq!(SEEN_WITHIN, day * 7);
+}
+
+#[test]
+fn a_collection_that_fails_takes_what_the_project_names_out_of_the_record() {
+    let project = tempfile::tempdir().unwrap();
+    let writer = Store::open(project.path()).unwrap();
+    let set = writer.put_set(&TileSet::new(Format::R8, 3, 1, 1)).unwrap();
+    let gone = writer.put_set(&TileSet::new(Format::R8, 5, 1, 1)).unwrap();
+    let later = SystemTime::now() + Duration::from_hours(1);
+    let day = Duration::from_hours(24);
+    let none: HashSet<Digest> = HashSet::new();
+    let record = project
+        .path()
+        .join("pixels")
+        .join("index")
+        .join("unnamed.json");
+    let key = format!("set/{}", set.hex());
+    // An older project.json named neither: both are in the record.
+    let first = Store::open(project.path()).unwrap();
+    assert_eq!(
+        first.collect(&none, &none, later, later).unwrap().waiting,
+        2
+    );
+    assert!(fs::read_to_string(&record).unwrap().contains(&key));
+    // The newer one names the set, and needs the other, which a sync has not brought back: the
+    // collection fails, deletes nothing, and the set it names leaves the record all the same.
+    removed(&writer.path_of(Kind::Set, &gone).unwrap());
+    let named: HashSet<Digest> = [set].into_iter().collect();
+    let required: HashSet<Digest> = [gone].into_iter().collect();
+    let refused =
+        Store::open(project.path())
+            .unwrap()
+            .collect(&named, &required, later, later + day);
+    assert!(
+        matches!(refused, Err(PixelsError::Missing(missing)) if missing == gone),
+        "{refused:?}"
+    );
+    assert!(!fs::read_to_string(&record).unwrap().contains(&key));
+    assert!(writer.path_of(Kind::Set, &set).unwrap().is_file());
 }
 
 #[test]

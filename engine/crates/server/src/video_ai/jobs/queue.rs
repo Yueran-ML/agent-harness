@@ -925,7 +925,7 @@ fn named(result: Value, names: &BTreeMap<String, String>) -> Value {
 
 /// Apply what `job` changes, where what it read is as it was (video spec §7.5): as one
 /// transaction of the client whose it is (the desktop's, of the engine's own), or as the engine's
-/// own change, which is no step.
+/// own change, which is no step. Finished Super Scale files are retained on every outcome.
 fn commit(parts: &VideoParts, job: &Queued, outcome: JobOutcome) -> Ended {
     let JobOutcome {
         changes,
@@ -956,9 +956,6 @@ fn commit(parts: &VideoParts, job: &Queued, outcome: JobOutcome) -> Ended {
         state.apply_for_named(asker, changes)
     };
     drop(state);
-    if applied.is_ok() && job.kind == "super_scale" {
-        crate::video_ai::made::super_scale::committed(parts, &project, &job.params);
-    }
     match applied {
         Ok((revision, names)) => Ended::Done {
             revision: Some(revision),

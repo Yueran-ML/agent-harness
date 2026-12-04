@@ -551,3 +551,39 @@ fn the_params_of_the_jobs_are_read_by_their_kind_and_others_refused() {
     .map(assistant::Standard::target);
     assert!(near(targets[0], -23.0) && near(targets[1], -24.0) && near(targets[2], -14.0));
 }
+
+#[test]
+fn the_assistant_runs_on_the_card_where_a_model_of_stems_does_and_music_edit_never() {
+    use columbina_infer::Device;
+
+    use crate::video_ai::jobs::Lane;
+
+    let assistant = json!({"kind": "audio_assistant", "timeline": "t1"});
+    let music = json!({"kind": "music_edit", "timeline": "t1", "clip": "c1", "length": 10});
+    // On the processor, all of them.
+    let cpu = |_: &str| Device::Cpu;
+    assert_eq!(super::lane_by(&assistant, cpu), Lane::Cpu);
+    assert_eq!(super::lane_by(&music, cpu), Lane::Cpu);
+    // Each of the models that decides where a job of stems runs, alone on the card: the
+    // assistant, which makes those stems on its own lane, takes the card's lane.
+    for on_card in ["uvr_mdx_voc_ft", "deepfilternet3", "spleeter_4stems"] {
+        let device = |model: &str| {
+            if model == on_card {
+                Device::Gpu
+            } else {
+                Device::Cpu
+            }
+        };
+        assert_eq!(super::lane_by(&assistant, device), Lane::Gpu, "{on_card}");
+        assert_eq!(super::lane_by(&music, device), Lane::Cpu, "{on_card}");
+    }
+    // A model that no job of stems is decided by (Silero, of the Leveler) changes nothing.
+    let silero = |model: &str| {
+        if model == "silero_vad" {
+            Device::Gpu
+        } else {
+            Device::Cpu
+        }
+    };
+    assert_eq!(super::lane_by(&assistant, silero), Lane::Cpu);
+}

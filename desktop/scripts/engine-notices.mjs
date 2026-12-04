@@ -255,8 +255,8 @@ export async function writeLensfunNotices({ out, licence, files, revision }) {
  * ONNX Runtime (https://onnxruntime.ai), copyright (c) Microsoft Corporation, under the MIT License:
  * the onnxruntime.dll of its official build for the processor on Windows x64, which the package
  * brings in resources/engine/onnxruntime/ and the engine loads when a model first runs
- * (engine/crates/infer). Its LICENSE and its ThirdPartyNotices.txt, of the same zip, are shipped
- * unchanged in licenses/ONNXRuntime/.
+ * (engine/crates/infer). Its LICENSE and its ThirdPartyNotices.txt, of the same zip or NuGet
+ * package, are shipped unchanged in licenses/ONNXRuntime/.
  */
 export const ORT_SOURCE = 'https://github.com/microsoft/onnxruntime';
 
@@ -280,8 +280,9 @@ export async function writeOrtNotices({ out, ort }) {
     '',
   ];
   return [
-    `\`onnxruntime/onnxruntime.dll\` is ONNX Runtime ${ort.version} for the processor, of \`onnxruntime-win-x64-${ort.version}.zip\``,
-    `of its release (${ORT_SOURCE}/releases/tag/v${ort.version}), unmodified. Its licence and the notices of the`,
+    `\`onnxruntime/onnxruntime.dll\` is ONNX Runtime ${ort.version} for the processor, Microsoft's build for Windows x64`,
+    `of its release (${ORT_SOURCE}/releases/tag/v${ort.version}) as \`onnxruntime-win-x64-${ort.version}.zip\` or the NuGet`,
+    `package \`Microsoft.ML.OnnxRuntime\` ${ort.version} (\`runtimes/win-x64/native/\`) brings it, unmodified. Its licence and the notices of the`,
     'software of others that it holds are copied unchanged into `licenses/ONNXRuntime/`.',
     '',
     ...needs,

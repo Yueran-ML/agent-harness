@@ -28,6 +28,7 @@ import {
 } from '../src/studio/photo/library';
 import { Studio, studioPages } from '../src/studio/Studio';
 import { createMockEngine } from '../src/mock';
+import type { AiModels } from '../src/studio/photoEngine';
 import { likeABrowser } from './mounted';
 
 let frames: FrameRequestCallback[];
@@ -103,6 +104,7 @@ function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<Media
   const unread = (photo: string) => ({ code: -32002, message: `the picture of ${photo} cannot be read`, data: { reason: 'not_found' } });
   const versionOf = (photo: string) => (project.photos ?? []).find(each => each.id === photo)?.version ?? 0;
   let revision = 0;
+  let jobs = 0;
   let refusal: Record<string, unknown> | null = null;
   let importing: Media[] = [];
   const past: Project[] = [];
@@ -155,6 +157,14 @@ function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<Media
         return { ok: true, result: { id, ...said } };
       }
       if (method === 'transport.state') return { ok: true, result: params?.monitor === 'timeline' ? { ...state, monitor: 'timeline' } : { ...state, monitor: 'source', media: null } };
+      if (method === 'photo.job') return { ok: true, result: { job: `pj${++jobs}` } };
+      if (method === 'ai.models') {
+        const listed: AiModels = {
+          runtime: { available: false, device: null, wanted: 'cpu', loaded: null, cpu: null, gpu: { installed: false, version: null }, memory: { models: 0 } },
+          runtimes: [], models: [],
+        };
+        return { ok: true, result: listed };
+      }
       if (method === 'photo.tool') {
         const tool = params?.tool as { kind: string } | null | undefined;
         return { ok: true, result: tool ? { binding: ++bound, kind: tool.kind } : { binding: null, kind: null } };
@@ -1052,6 +1062,27 @@ describe('before and after', () => {
 });
 
 describe('the tools of the Photo page', () => {
+  it.each([en, zhCN, ja])('starts skin smoothing from the real page and shows its job in the selected language', async (words) => {
+    const engine = await mount(projectOf(), words);
+    press('m', { code: 'KeyM' });
+    await settle();
+    expect(one('ai-skin').textContent).toBe(words.label.studio.photoJobs['Skin smoothing']);
+    fireEvent.click(one('ai-skin'));
+    await settle();
+    expect(calls(engine.bridge, 'photo.job').at(-1)).toEqual({ photo: 'p1', job: { kind: 'skin' }, name: words.label.studio.photoJobs['Skin smoothing'] });
+    fireEvent.click(one('photo-menu'));
+    fireEvent.click(screen.getByRole('menuitem', { name: words.label.studio.photoJobs['Skin smoothing'] }));
+    await settle();
+    expect(calls(engine.bridge, 'photo.job')).toHaveLength(2);
+    await act(async () => { await engine.event({ kind: 'notification', session: 1, method: 'photo.job.progress', params: { job: 'pj1', photo: 'p1', kind: 'skin', stage: 'queued', share: 0 } }); });
+    expect(marked('photo-job-kind').map(each => each.textContent)).toEqual(Array(2).fill(words.label.studio.photoJobs['Skin smoothing']));
+    await act(async () => { await engine.event({ kind: 'notification', session: 1, method: 'photo.job.finished', params: { job: 'pj1', photo: 'p1', kind: 'skin', outcome: 'failed', reason: 'model' } }); });
+    await settle();
+    expect(calls(engine.bridge, 'ai.models')).toHaveLength(1);
+    expect(marked('ai-runtime')).toHaveLength(1);
+    expect(document.body.textContent).toContain(words.hint.studio.photoJobs['A model that this needs is not installed.']);
+  });
+
   it('have their bar beside the view and their options above it while a photo is edited, none in the LightBox or while cropping', async () => {
     await mount();
     expect(one('photo-viewer').contains(one('photo-tool-bar'))).toBe(true);
@@ -1110,6 +1141,26 @@ describe('the tools of the Photo page', () => {
 });
 
 describe('the inspector', () => {
+  it('binds mask painting from both Beauty erase buttons through the real Photo page', async () => {
+    const made = photo('p1', 'm1');
+    made.versions[0].layers = [
+      { id: 'y2', name: 'Beauty', content: { kind: 'beauty', style: 'natural', strength: 1, smoothing: 0.5, texture: 1, brighten: 0.15, eyes: 0.25, teeth: 0.3, blemishes: 'red' } },
+      { id: 'y3', name: 'Reshape', content: { kind: 'reshape', style: 'natural', strength: 1, eyes: 0.2, face: 0.2, chin: 0, body: 0, legs: 0 } },
+      { id: 'grade', content: { kind: 'grade' } },
+    ];
+    const engine = await mount(projectOf({ photos: [made] }));
+    fireEvent.click(one('inspector-tab-beauty'));
+    await settle();
+    for (const [action, layer] of [['beauty-erase', 'y2'], ['beauty-erase-deformation', 'y3']]) {
+      expect(button(action).disabled).toBe(false);
+      fireEvent.click(one(action));
+      await settle();
+      expect(calls(engine.bridge, 'photo.tool').at(-1)).toMatchObject({ photo: 'p1', tool: { kind: 'brush', layer, target: 'mask', options: { colour: [0, 0, 0] } } });
+      expect(one(action).getAttribute('aria-pressed')).toBe('true');
+    }
+    expect(calls(engine.bridge, 'transaction.apply')).toEqual([]);
+  });
+
   it('has the tabs Raw, Photo, Beauty, Effects and File, Raw saying that a JPEG has nothing to develop, Photo its sliders, Beauty and Effects their own', async () => {
     await mount();
     const tabs = within(one('photo-inspector')).getAllByRole('tab');

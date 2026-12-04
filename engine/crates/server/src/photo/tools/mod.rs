@@ -47,6 +47,8 @@ pub mod target;
 mod tests;
 pub mod transform;
 pub mod wand;
+#[cfg(test)]
+mod warped_tests;
 
 use crate::photo::jobs::EngineParts;
 
@@ -172,6 +174,8 @@ pub enum Changed {
     Nothing,
     /// Only what it draws changed.
     Marks,
+    /// The face selected on the picture, or none after clicking outside it or resetting.
+    Face(Option<String>),
     /// What the photo shows changed: the look to show and the rectangles of the picture that
     /// changed (picture pixels: left, top, width and height).
     Pending {
@@ -259,6 +263,10 @@ impl ToolRefusal {
 
 /// A tool bound to the pointer of the timeline monitor, run on the photo monitor's thread.
 pub trait Tool: Send {
+    /// A committed pending look has been replaced by the project. Release previews that
+    /// only that look kept alive before the monitor checks the next stroke's budget.
+    fn settled(&mut self, _context: &ToolContext<'_>) {}
+
     /// What the tool does with a pointer of the view.
     ///
     /// # Errors
@@ -292,6 +300,11 @@ pub trait Tool: Send {
     /// What it draws now, in picture pixels.
     fn marks(&self, context: &ToolContext<'_>) -> ToolMarks;
 
+    /// A display-only tint while this tool is bound, also between strokes. It stages nothing.
+    fn tint(&self, _context: &ToolContext<'_>) -> Option<crate::photo::pending::Tint> {
+        None
+    }
+
     /// The system cursor shown: none for tools that draw a ring.
     fn cursor(&self) -> columbina_view::Cursor;
 }
@@ -302,6 +315,7 @@ pub trait Tool: Send {
 /// There is no such kind (`kind`), or its module refuses the spec on this look (its layer, its
 /// options).
 pub fn make(spec: &ToolSpec, context: &mut ToolContext<'_>) -> Result<Box<dyn Tool>, ToolRefusal> {
+    input::prepare(context);
     match spec.kind.as_str() {
         "brush" | "eraser" => brush::make(spec, context),
         "fill" => fill::make(spec, context),

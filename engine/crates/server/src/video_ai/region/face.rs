@@ -74,7 +74,6 @@ use columbina_infer::models::{blazeface, face_mesh, FaceBox, Mesh, Run};
 use columbina_infer::{Cancel, InferError, Input, Output, Runtime};
 use columbina_model::grade::ai::{FacePick, FaceRefinement, NodeEffect};
 use columbina_model::grade::{Node, Target};
-use columbina_model::keyframes::KeyClock;
 use columbina_model::photo_analysis::mesh as landmark;
 use columbina_model::resolve::Content;
 use columbina_model::span;
@@ -440,15 +439,12 @@ fn effect_of<'p>(project: &'p Project, target: &Value) -> Result<Effect<'p>, Job
     })
 }
 
-/// The first and the last source frame of `media` that `clip` of `timeline` shows: of a still,
-/// its one.
+/// The source span needed by the actual layers, including transition handles and the second
+/// frame of a blend. Tracking visits the intervening source frames too, to follow the face
+/// continuously across fast or nonmonotonic retimes; a still needs only its one frame.
 fn shown(project: &Project, timeline: &Timeline, clip: &Clip, media: &Media) -> Option<[i64; 2]> {
-    if media.facts.video.as_ref().is_some_and(|video| video.still) {
-        return Some([0, 0]);
-    }
-    KeyClock::of(clip, project, timeline.rate)
-        .shown()
-        .map(|(first, last)| [first, last])
+    let frames = super::shown_frames(project, timeline, clip, media);
+    Some([frames.runs().first()?[0], frames.runs().last()?[1]])
 }
 
 /// The frames a second of `rate`.
@@ -1335,6 +1331,27 @@ impl Track<'_> {
 /// starts (`no_face`); a model that is not installed (`model`); pictures that cannot be read
 /// (`failed`); a cancel (`cancelled`); and those of the series and the models.
 pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutcome, JobFailure> {
+    let parts = Arc::clone(&context.parts);
+    let cancel = context.cancel.clone();
+    let detector = run_of(&parts.ai, DETECTOR, &cancel);
+    let mesher = run_of(&parts.ai, MESH, &cancel);
+    let mut finder = Models {
+        detector: &detector,
+        mesh: &mesher,
+    };
+    run_with(context, params, &mut finder, |model| {
+        parts.ai.ready(model.id)
+    })
+}
+
+/// The production job with only model inference and availability supplied separately, so a
+/// queued request can exercise decoding, tracking, storage and drawing with fake models.
+fn run_with(
+    context: &mut VideoJobContext<'_>,
+    params: &Value,
+    finder: &mut dyn Finder,
+    ready: impl Fn(Model) -> bool,
+) -> Result<JobOutcome, JobFailure> {
     let asked: Fields = fields_of(params)?;
     let parts = Arc::clone(&context.parts);
     let project = parts.state.blocking_lock().snapshot();
@@ -1360,7 +1377,7 @@ pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutco
         )));
     }
     for model in [MESH, DETECTOR] {
-        if !parts.ai.ready(model.id) {
+        if !ready(model) {
             return Err(missing_model(model.id));
         }
     }
@@ -1370,13 +1387,6 @@ pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutco
     let mut frames =
         Frames::open(&project, effect.media, wanted()).map_err(|fault| unread(fault.message))?;
     let rate = per_second(frames.rate());
-    let cancel = context.cancel.clone();
-    let detector = run_of(&parts.ai, DETECTOR, &cancel);
-    let mesher = run_of(&parts.ai, MESH, &cancel);
-    let mut finder = Models {
-        detector: &detector,
-        mesh: &mesher,
-    };
     let mut pictures = Reader {
         source: &mut frames,
         kept: VecDeque::new(),
@@ -1392,7 +1402,7 @@ pub fn run(context: &mut VideoJobContext<'_>, params: &Value) -> Result<JobOutco
     let plan = passes(asked.direction, asked.frame, span);
     let mut track = Track {
         pictures: &mut pictures,
-        finder: &mut finder,
+        finder,
         held: &held,
         write: &mut write,
         watch: &mut watch,
@@ -1728,6 +1738,10 @@ pub async fn call(
         Err(refused) => Reply::Refused(refused),
     })
 }
+
+#[cfg(test)]
+#[path = "face_jobs_tests.rs"]
+mod job_tests;
 
 #[cfg(test)]
 #[allow(

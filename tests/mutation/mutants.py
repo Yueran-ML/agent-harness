@@ -5303,7 +5303,7 @@ _DOCKER_KEPT = (
         DOCKER,
         "            if self._kept.get(container.session) is container:\n"
         "                del self._kept[container.session]\n",
-        "",
+        "            if self._kept.get(container.session) is container:\n",
     ),
     mutant(
         "the input of what keeps a container is left open",
@@ -5388,8 +5388,7 @@ _DOCKER_KEPT = (
         DOCKER,
         "        await asyncio.gather(\n            *(\n"
         '                self._let_go(container, "the program ends")\n',
-        "        await asyncio.sleep(0)\n        (\n            *(\n"
-        '                (container, "the program ends")\n',
+        "        await asyncio.gather(\n            *(\n                asyncio.sleep(0)\n",
     ),
     mutant(
         "closing does not keep commands from being run",
@@ -20563,7 +20562,7 @@ _MCP = (
         "the count of failures never begins anew",
         MCP_CONNECTION,
         "                # as the first. Reconnecting for it happens only when a call is turned away.\n                failures = 0\n",
-        "                # as the first. Reconnecting for it happens only when a call is turned away.\n",
+        "                # as the first. Reconnecting for it happens only when a call is turned away.\n                pass\n",
     ),
     mutant(
         "a connection that lasted exactly as long as is asked does not count as one that lasted",
@@ -26317,7 +26316,7 @@ _ANTHROPIC = (
         "the tools and the instructions keep no breakpoint of their own",
         ANTHROPIC_MESSAGES,
         '            stable[-1]["cache_control"] = dict(control)\n',
-        "",
+        "            pass\n",
     ),
     mutant(
         "the breakpoint is put on the first tool",

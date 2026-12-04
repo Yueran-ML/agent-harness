@@ -15,18 +15,19 @@
 //!    stack;
 //! 5. through the inverse of a target pixel layer's transform (`ToolEvent::on_layer`).
 //!
-//! The warps read here are liquify layers, whose fields are in the pixel store; a reshape layer's
-//! field is made by the stack from its analysis (`stack::reshape::field`), which the mapping does
-//! not reach, so it is taken as moving nothing.
+//! Liquify fields are read from the pixel store. Reshape uses the field already prepared by
+//! drawing, binding the tool or starting the stroke, through `stack::reshape::field`. Moving a
+//! pointer neither reads an analysis nor constructs a field.
 
 use columbina_model::layers::{self, Hash, Layer, LayerContent};
 use columbina_model::Look;
 use columbina_pixels::{read_field, read_r8, Digest, Rect, Store};
-use columbina_view::Pointer;
+use columbina_view::{Pointer, PointerKind};
+use columbina_warp::Field;
 
 use super::{ToolContext, ToolEvent};
 use crate::photo::geometry::{self, Framing};
-use crate::photo::stack::LegsMap;
+use crate::photo::stack::{self, LegsMap};
 
 /// What the mapping reads: the look drawn, how it is framed (over the grown picture), its legs
 /// map and the pixel store that its warps' fields are read from.
@@ -36,6 +37,8 @@ pub struct Mapping<'a> {
     pub framing: &'a Framing,
     pub legs: Option<&'a LegsMap>,
     pub store: &'a Store,
+    /// The visible reshape's field, prepared through the drawing cache.
+    pub reshape: Option<&'a Field>,
 }
 
 impl<'a> Mapping<'a> {
@@ -47,6 +50,16 @@ impl<'a> Mapping<'a> {
             framing: context.framing,
             legs: context.legs,
             store: context.store,
+            reshape: stack::below(context.look).into_iter().find_map(|layer| {
+                let LayerContent::Reshape(settings) = &layer.content else {
+                    return None;
+                };
+                context
+                    .drawer
+                    .reshape
+                    .as_ref()?
+                    .field(context.project, context.photo, settings)
+            }),
         }
     }
 
@@ -113,11 +126,15 @@ impl<'a> Mapping<'a> {
             if !layer.visible {
                 continue;
             }
-            if let LayerContent::Liquify { field, .. } = &layer.content {
-                let k = layer.opacity * self.mask_at(layer, at);
-                let moved = self.field_at(field, at);
-                at = [at[0] + k * moved[0], at[1] + k * moved[1]];
-            }
+            let moved = match &layer.content {
+                LayerContent::Liquify { field, .. } => self.field_at(field, at),
+                LayerContent::Reshape(_) => self
+                    .reshape
+                    .map_or([0.0; 2], |field| field.at(at[0], at[1])),
+                _ => continue,
+            };
+            let k = layer.opacity * self.mask_at(layer, at);
+            at = [at[0] + k * moved[0], at[1] + k * moved[1]];
         }
         at
     }
@@ -143,8 +160,26 @@ impl<'a> Mapping<'a> {
 /// `pointer` as the bound tool takes it (the warps' fields read from `context.store`); the
 /// target layer is the spec's, or none. Its `grid` is the view's picture point.
 #[must_use]
-pub fn event_of(pointer: &Pointer, context: &ToolContext<'_>, target: Option<&str>) -> ToolEvent {
+pub fn event_of(
+    pointer: &Pointer,
+    context: &mut ToolContext<'_>,
+    target: Option<&str>,
+) -> ToolEvent {
+    if pointer.kind == PointerKind::Down {
+        prepare(context);
+    }
     mapped(pointer, &Mapping::of(context), target)
+}
+
+/// Prepare through the drawing code at binding and stroke start. A cached field is shared;
+/// a missing/mismatched analysis stays identity and never starts an analysis job.
+pub fn prepare(context: &mut ToolContext<'_>) {
+    let look = context.look;
+    for layer in stack::below(look) {
+        if let LayerContent::Reshape(settings) = &layer.content {
+            let _ = stack::reshape::field(&mut stack::StackParts::of(context), settings);
+        }
+    }
 }
 
 /// The grid point of a picture point (for the marks), through the legs map and the framing.

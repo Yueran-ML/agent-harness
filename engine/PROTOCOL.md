@@ -222,7 +222,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `timeline.clips` | `{"timeline": "t1", "track"?: "V1", "range"?: {"from": 0, "to": 250}, "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "clips": [clip_or_cue, ...]}`: a page of the clips and the cues of one timeline, each as the project writes it, with its `"track"` (see below) |
 | `timeline.sync_bin` | `{"timeline": "t1", "at": 120, "limit"?: 100}` | `{"revision": n, "reference": {"track", "clip", "media", "timecode": {"frame", "nominal"}} \| null, "why"?: "nothing_at" \| "no_timecode", "of"?, "total": k, "media": [{"media", "name", "frame", "at": {"ticks", "scale"}, "camera"?, "angle"?, "current"?: true}, ...]}`: what the Sync Bin shows at frame `at` (see below) |
 | `media.list` | none, or `{"bin"?: "b1" \| "root", "search"?: "text", "smart_bin"?: "f1", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "media": [media, ...]}`: a page of the media of the project, each as the project writes it (see below) |
-| `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>"}, "flatten"?: false}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
+| `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>", "replace"?: false}, "flatten"?: false}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
 | `multicam.create` | `{"media": ["m1", "m2"], "sync": "timecode" \| "in" \| "out" \| "sound", "name"?: "Multicam 1", "bin"?: "b1", "angle_names"?: "sequential" \| "angle" \| "camera" \| "name", "same_camera"?: {"reel", "camera", "folder"}, "revision"?: n}` | as `transaction.apply`, and `"timeline": "t3", "unsynced": [{"media", "reason"}, ...], "alignments": [{"media", "offset": {"ticks", "scale"}, "confidence"}, ...]`: a multicam clip of the media, each an angle of its own in the order given, laid on one clock by their timecode (or the time reference of sound alone), their marks in or out; one step to undo (see Making a multicam clip). By `sound`, `{"job": "sync-1"}` at once, then `sync.analysis`, whose `done` holds the same (see Sync by sound as a job) |
 | `multicam.viewer` | `{"on": true, "side"?: 2, "page"?: 0, "large"?: false}` | `{"monitor": "timeline", "multicam": {...} \| null}`: the Multicam Viewer, the angles of the multicam clip under the playhead of the timeline monitor as a grid of `side` × `side` cells in the view of the source monitor, the page `page` of them; `{"on": false}` gives the view back to the source monitor. `side` is 1, 2 or 3, or 4 where `large` is true (`-32602` `reason: side`); a headless engine answers `-32601`. The answer is `multicam` of the state of the timeline monitor (see The Multicam Viewer) |
 | `timeline.auto_align` | `{"timeline": "t1", "clips": ["c1", "c2", ...], "by": "timecode" \| "waveform", "revision"?: n}` | as `transaction.apply`, and `"reference": "c1", "aligned": [{"clip", "delta", "confidence"}, ...], "unsynced": [{"clip", "reason"}, ...]`: Auto Align Clips, the clips moved onto the one of the first track; one step to undo. By `waveform`, `{"job": "sync-2"}` at once, then `sync.analysis` (see Sync by sound as a job) |
@@ -899,9 +899,19 @@ clients; a client must not write `project.json` itself.
 after it as a record at the end of `project.journal` beside it (the `done` and `next_id` of
 `project.changed`, flushed at most every 500 ms), and writes `project.json` again only as it
 ends, once the journal holds more than 64 MiB or 50 000 records, and once nothing has changed
-for 5 minutes; the journal then begins again. Opening a project reads `project.json` and does
+for 5 minutes. If the last successful whole write took less than one second, this idle wait
+is 30 seconds; the first `app.presence` with `front: false` after one with `front: true` (the
+window leaving the front) also queues a whole snapshot in that case, and the next ones do not.
+An unknown or costly write keeps the five-minute policy. The journal then begins again.
+While opening, the engine emits `{"event":"project_recovery","phase":"reading","progress":N}`
+on stderr every five seconds, `N` a count of the bytes read and the records done again that
+only grows. Clients extend their 20-second startup wait while `N` grows and the process lives,
+for 10 minutes at most: a read that hangs is not waited for. Stdout's first listening line is
+unchanged. A recovery taking at least
+20 seconds queues a snapshot after opening, so the next start need not replay it again.
+Opening a project reads `project.json` and does
 the whole records of the journal to it: a record at the end that was not written whole is
-dropped, and a journal of another `project.json` is not read (with `\r\n` for each `\n`, as
+preserved before truncation, and a journal of another `project.json` is preserved without replay (with `\r\n` for each `\n`, as
 git for Windows checks it out by default, it is no other). So a program that reads
 `project.json` alone, without the engine, may read a project that is older than the one that
 the engine opens; a copy of a project is both files.
@@ -1623,15 +1633,22 @@ A CDL says the Primaries of one node, and no more of a grade. With `luts`, the w
 each graded clip that is written goes with the file as a LUT: a `.cube` of 33 points, baked as
 `grade.export_lut` bakes the grade of a clip (at the first frame of the clip, with what that
 method leaves out of a LUT left out), in `folder`, which is absolute and is there. Each is named
-by the timeline and the clip, `<name of the timeline>.<id of the clip>.cube`, with every
-character of the name and of the id that is neither a letter nor a digit of ASCII nor `-`
-written as `_`, so that neither leads out of `folder`. Where that gives clips one name, in any
-case of its letters, each but the first has a number before `.cube` (`Cut.a_b-2.cube`). The
-clips are those of the track of an EDL or of CDLs, and else those of `track`, or of every
-track of picture where none is named. `luts` in the answer lists what was written,
+by the timeline and the clip, `<name of the timeline>.<id of the clip>.cube`, each named as
+the films of an export of each clip are: the letters of every script are kept, each control
+character and each of `<>:"/\|?*` is `_`, it is of 120 characters at most, a dot or a space
+at either end is left out, and one left empty is `clip`; so neither leads out of `folder`.
+Where that gives clips one name, in any case of its letters, each but the first has a number
+before `.cube` (`Cut.a_b-2.cube`). The clips are those of the track of an EDL or of CDLs, and
+else those of `track`, or of every track of picture where none is named. A LUT that is there
+is replaced only with `"replace": true` of `luts`, which is `false` where it is left out: the
+`replace` of the export is of the file of the timeline alone. Where one is there and is not
+to be replaced, nothing is written, neither a LUT nor the file, and it is refused as `refused`
+(`luts_exist`, with `files`, the path of each LUT that is there, and `of`, how many LUTs the
+export would write), so that a client may ask once, naming them, and ask again with
+`"replace": true`. `luts` in the answer lists what was written,
 `{"track": "V1", "clip": "c7", "path": "<file>"}` each, and a note of the kind `grade` says the
-name of the LUT of each clip; a clip whose grade cannot be baked, or whose LUT is there and is
-not to be replaced, has a note with why, and the others are written.
+name of the LUT of each clip; a clip whose grade cannot be baked has a note with why, and the
+others are written.
 
 With `path`, which is absolute, the text is written there and the path is answered. It is
 written beside its place and then moved there, so that nothing reads half of it; where that
@@ -1684,7 +1701,8 @@ timecode (`timeline`), a timeline with no track of picture (`track`), a track th
 picture (`edl`), a path that is not absolute (`relative`) and a folder of `luts` that is not
 there (`not_a_folder`); as `refused` for a file that is there (`exists`) and, with `replace`
 too, for one that the project names as media or a proxy (`source`, with `path` and `media`),
-which are both looked for before a LUT is written; and as `cannot_read` for a file that cannot
+which are both looked for before a LUT is written, and for LUTs that are there (`luts_exist`,
+above); and as `cannot_read` for a file that cannot
 be written (`write`), as one whose path holds a NUL cannot.
 
 ### `timeline.import`
@@ -1766,6 +1784,16 @@ file says of each clip that was put, `{"clip": "c12", "cdl": {"slope": [r, g, b]
 has in the project, and `cdl_references` the id that the file names the CDL of a clip by in a
 collection beside it (`{"clip": "c12", "id": "Cut.001"}`), which the engine does not read.
 Both are empty for a file that is no EDL.
+
+A file that is not safe to read is refused, with what there is too much of. One longer than
+1 GiB is refused as `read` before any of it is read, but for an `.otioz`, which holds media.
+An FCPXML is refused as `not_a_timeline`. Its text is parsed only where it has at most
+16 777 216 `<` and `=`, 256 elements within one another, 256 attributes on one element, 256
+namespaces and 256 pieces of CDATA in a row, and where its DOCTYPE has no brackets, which
+entities are declared within. What a compound clip holds is read again wherever the clip is
+used. Counted as often as they are read, there are at most 1 000 000 elements of storylines,
+100 000 clips and transitions, 1 000 000 markers, keys and speed points, 100 000 notes, and
+1 GiB, and at most 64 elements within one another.
 
 It is refused as `invalid_params` for a name of nothing (`name`); as `cannot_read` for a file
 that cannot be read (`read`) or that is no timeline of its format (`not_a_timeline`); and as
@@ -3650,8 +3678,8 @@ view shows, when the view shows it made 16384 long (an export draws it whole). `
 `true`, while the picture shown is a draft (below), and `missing_luts` lists the LUTs of the
 grade and of the project's Lookup Tables that cannot be read, as the state of the timeline
 monitor lists those of its timeline. A photo that is not there is refused (`-32602`, `{"reason":
-"missing", "photo": id}`), and one whose picture cannot be read as `media.thumbnail` refuses
-media (`-32002`); nothing is shown then. A photo taken away from the project is shown no more:
+"missing", "photo": id}`); the photo shown before stays. One whose picture cannot be read is
+refused as `media.thumbnail` refuses media (`-32002`); nothing is shown then. A photo taken away from the project is shown no more:
 the monitor shows its timeline again. `-32601` in a headless engine.
 
 **Uncropped, to be cropped.** `viewer.photo {"photo": "p1", "uncropped": true}` shows the
@@ -4150,7 +4178,18 @@ start of the engine, a minute after the project is opened, while no job runs and
 under way: kept are the hashes that the project names as it was opened and as it is then, those
 of every step that can be undone or redone, and those that the store wrote, read or held in this
 session, with the sets and the analyses that they name; no file is deleted that is younger than
-the start.
+the start. Even then a file is deleted only once it has been unnamed for 30 days: the first
+collection that finds it unnamed writes when into `pixels/index/unnamed.json`, a later one deletes
+it once 30 days have passed since by the clock, with no more than a week between two collections
+that found it unnamed (a longer gap starts its clock again), and one that finds it named again,
+even one that fails, takes it out of
+that record (a record that is lost or cannot be read starts every clock again, and a time in it
+that is still to come is taken as now). Nothing at all is deleted in a session that found no
+`project.json` when it opened the project, or whose journal held edits that the project lacks; nor
+where a set or an analysis that the project names, or a tile of a set that is kept, is not there,
+or where a file cannot be looked at for another reason. The engine logs what it deleted
+(`pixels_garbage`, with `files`, `bytes` and `waiting`, the files that wait for their 30 days),
+that it deleted nothing and why (`pixels_garbage_failed`, `pixels_garbage_skipped`).
 
 **The pixel store, as the engine checks it.** A refusal of the pixels that a transaction names
 also gives the place of the operation in it (`index`) and the `hash`; `pixels_format` the
@@ -4281,8 +4320,12 @@ photo.tool {"photo", "tool": {"kind", "layer"?, "target"?: "pixels" | "mask", "n
 photo.tool.set {"binding", "options"}                 → {}       (the options given changed, the others kept)
 photo.tool.action {"binding", "action": "cancel" | "commit" | "clear_source" | "reset"}  → {"phase"}
 notification photo.tool.state {"binding", "photo", "kind", "phase": "idle" | "stroke" | "committing" | "done" | "refused" | "ended",
-  "revision"?, "reason"?, "layer"?, "source"?: [x, y], "selection"?: true | false, "face"?: id, "job"?: id}
+  "revision"?, "reason"?, "layer"?, "source"?: [x, y], "selection"?: true | false, "face"?: id | null, "job"?: id}
 ```
+
+The faces tool tells `face` when a face is clicked, and `null` when the selection is cleared
+by clicking outside the faces, resetting, cancelling, or replacing the analysis without that face.
+This only selects the face in the Beauty tab; it changes no project or undo history.
 
 `layer` is the layer that a tool works on, `target` its pixels or its mask for the brush, the
 eraser, the fill and the gradient, and `name` the name of a layer that the tool makes, in the
@@ -4809,9 +4852,9 @@ it changed nothing); `cancelled`, with the reason `cancelled`; or `failed`, with
 changed so that what it read is not as it was (nothing is applied), `refused` where the project
 refuses what it would apply (the refusal in `result`), `not_yet` for a kind that is not built yet,
 `failed` where it broke down, and the reasons of its kind (`no_media`, `no_speech`,
-`no_transcript`, `no_beats`, `language`; below). A kind that did its work in another way than
-asked says so in `reason` of an ending `done`: `vda_cpu`, the Better depth made by the model of
-Faster on the processor (see Depth Map and Relight).
+`no_transcript`, `no_beats`, `language`, `disk_space`; below). A kind that did its work in
+another way than asked says so in `reason` of an ending `done`: `vda_cpu`, the Better depth made
+by the model of Faster on the processor (see Depth Map and Relight).
 
 **Kinds.** `target`, of a kind that works on a node, is `{"grade": target, "node": id}` for a
 corrector of a clip's grade (a grade target as Grades names one), or
@@ -4902,8 +4945,9 @@ result made on one device is never shown for the other, and one made again with 
 another series. A trim, a move or a copy of a clip keeps the series of its media, and the clips of
 one media share them.
 
-The cache keeps at most 64 GiB and leaves 20 GiB free on the volume (what the render cache leaves
-free unless told otherwise): the chunks read least lately go first, never those of a series being
+The cache keeps at most 64 GiB and leaves free on the volume what the render cache leaves free
+(`free_bytes` of `cache.budget`, Kept free on the disk: 20 GiB unless told), as it is set at the
+time that a chunk is written or room is made: the chunks read least lately go first, never those of a series being
 written. A chunk that no deleting would make room for is not written, and no chunk is deleted for
 it. Where the volume does not say what is free, no chunk is written, and none is deleted for the
 sake of the volume. The pictures that playback reads ahead are kept in memory (1 GiB).
@@ -4974,8 +5018,8 @@ words of a subtitle (see Operations).
   `scaled` is the engine's own record of the file that the job `super_scale` made, which it sets
   as a change of its own (no step), as it sets a proxy; given by a client, or with media that
   `add_media` adds, it is refused unless its `path` is a file of `<project>/generated/` named as
-  that job names its files, `<media id>-ss<factor>-<12 hex>.mov` (`out_of_range` `scaled`). Every
-  other field is a step.
+  that job names its files, `<media id>-ss<factor>-<12 hex>.mov`, and ends in that name, not in
+  that of a link to the file (`out_of_range` `scaled`). Every other field is a step.
 - `set_clip_ai`: `motion` only of a clip of a track of picture (`out_of_range` `motion`); `sound`
   of any clip.
 - `set_project_ai` sets each list whole: a person whom media names stays among the people, named
@@ -5790,16 +5834,35 @@ its width and half its height; else none. A still, a title and media of sound al
 media of camera raw is refused it (`out_of_range` `super_scale`). The job `super_scale` (`{media}`)
 upscales every picture of the original by Real-ESRGAN (general, its noise reduction at `noise`),
 mixed with a Lanczos upscale by Sharpness, into a ProRes 422 HQ file of `<project>/generated/`,
-named `<media id>-ss<factor>-<12 hex>.mov` (no sound), and records it as the engine's own change,
-`set_media_ai {scaled}` (no step); the file of an older one is deleted once the new one is
-recorded, and only where it is a file of `<project>/generated/` named so. The engine asks it itself
-for each media whose Super Scale in force has no current file. While the file is current (made of
-the media's identity by the settings in force) it is read in place of the original, the same frames
-at the media's rate, and the clip is laid out as its media is; while it is not, the original is
-read and scaled as any picture is, provisional. An export asks for each file that its range needs
-before its first frame and waits for it, telling `render.progress` with `"stage": "super_scale"`;
-a job that fails fails the export.
+named `<media id>-ss<factor>-<12 hex>.mov` (no sound; the same name with `.part` after it until it
+is whole), and records it as the engine's own change, `set_media_ai {scaled}` (no step). The
+engine asks it itself for each media whose Super Scale in force has no current file. While the
+file is current (made of the media's identity by the settings in force) it is read in place of the
+original, the same frames at the media's rate, and the clip is laid out as its media is; while it
+is not, the original is read and scaled as any picture is, provisional. An export asks for each
+file that its range needs before its first frame and waits for it, telling `render.progress` with
+`"stage": "super_scale"`; a job that fails fails the export.
 
+The job keeps 20 GiB free on the volume of `generated/`. Before it writes anything, and every 64
+frames as it writes, it looks at what is free, and fails with the reason `disk_space`, its `.part`
+deleted, where less than that would be left beside the least that the frames still to be written
+take: a byte for every 128 pixels, as ProRes takes at least. Pictures of much detail take more than
+50 times as much, but what a file takes is known only as it is made, and one that would fit is
+never refused. What the `.part` of a job that failed so held, with the least that the frames left
+take, is the least that the whole file takes: until the engine ends, that file (of the same media
+and settings) is begun again only where there is room for as much. Where the volume does not say
+what is free, the job goes on.
+
+Finished files are retained, including older versions and files of jobs that were cancelled,
+stale, or refused. An older or partly synced project, a record filtered while opening by another
+path, or a journal that cannot currently be replayed may name them again. Neither opening a
+project nor completing a replacement deletes a finished file.
+
+After journal recovery and before any video job starts, abandoned `.mov.part` files are removed
+only where they are regular files, named as the temporary files of Super Scale, directly in the
+project's real `generated/` (no link or junction leading elsewhere), and not named by current
+media. With no media, nothing is removed. Successful removals log `scaled_deleted`; files that
+cannot be removed, including files held open by another program, stay without failing startup.
 **UltraNR** (Motion Effects, Spatial NR, pp. 3446–3451): a corrector's `motion`, honoured on the
 node of a clip's grade that the grade's source goes into first (the corrector whose RGB input 0 is
 linked from the source, the first such), where it is enabled; kept, and drawn nowhere, on any other
@@ -10642,7 +10705,7 @@ real ids. For example:
 | method | params |
 |---|---|
 | `project.changed` | `{"revision": n, "base"?: b, "by": "<kind>", "made_by": "<kind>", "done": [op, ...], "next_id": k}` (`base` where several changes of a gesture are told together, see Gestures) |
-| `engine.error` | `{"message": "...", "kind": "save"}`, or `{"message", "kind": "sidecar", "media": "m3", "path": "<file>"}` (see Camera raw) |
+| `engine.error` | `{"message": "...", "kind": "save"}`, `{"message", "kind": "sidecar", "media": "m3", "path": "<file>"}` (see Camera raw), or `{"message", "kind": "journal", "reason": "refused" | "schema", "path": "<preserved journal>"}` |
 | `transport.state` | the state of the transport (see The transport) |
 | `engine.yielding` | `{"to": "desktop"}`: the engine is about to end, to yield the project to the desktop's engine (see `engine.yield`) |
 | `media.proxy` | `{"media": "m1", "state": "queued" \| "running" \| "done" \| "failed", "progress": 0.5, "message"?: "..."}` (see Proxies) |
@@ -10665,7 +10728,7 @@ real ids. For example:
 | `automation.written` | `{"timeline", "punch", "lanes", "revision", "failed": [...]}`: a pass of the recording of automation, or a Punch In, written, to every connection (see Recording automation) |
 | `audio.analysis` | `{job, state: "running", done, total}` (seconds of sound measured, at most 4 a second), then `{job, state: "done", method, ...}`, `{job, state: "failed", message}` or `{job, state: "cancelled"}`: how an `audio.analyze`, `audio.normalize`, `audio.level_profile`, `audio.level_match` or `audio.noise_learn` goes and ends, to every connection (see Meters, loudness and the analysis of sound) |
 | `sync.analysis` | `{job, state: "running", read, files, matched, pairs, done, total}` (at most 4 a second), then `{job, state: "done", method, ...}`, `{job, state: "failed", message, ...}` or `{job, state: "cancelled"}`: how a sync by sound of `multicam.create`, `timeline.auto_align` or `media.auto_sync_audio` goes and ends, to every connection (see Sync by sound as a job) |
-| `photo.tool.state` | `{"binding", "photo", "kind", "phase": "idle" \| "stroke" \| "committing" \| "done" \| "refused" \| "ended", "revision"?, "reason"?, "layer"?, "source"?: [x, y], "selection"?: true \| false, "face"?: "f1", "job"?: "pj3"}`: how a tool of the Photo page that is bound stands, to the connection that bound it only (see Tools on photos) |
+| `photo.tool.state` | `{"binding", "photo", "kind", "phase": "idle" \| "stroke" \| "committing" \| "done" \| "refused" \| "ended", "revision"?, "reason"?, "layer"?, "source"?: [x, y], "selection"?: true \| false, "face"?: "f1" \| null, "job"?: "pj3"}`: how a tool of the Photo page that is bound stands, to the connection that bound it only (see Tools on photos) |
 | `photo.job.progress` | `{"job", "photo", "kind", "stage", "share"}`: how a job on a photo goes, from its stage `queued`, `share` 0 to 1, to the connection that asked it (see Jobs on photos) |
 | `photo.job.finished` | `{"job", "photo", "kind", "outcome": "done" \| "cancelled" \| "failed", "revision"?, "reason"?, "message"?, "result"?}`: how a job on a photo ended, to the connection that asked it (see Jobs on photos) |
 | `ai.changed` | `{}`: what `ai.models` answers has changed; call it again (see Inference) |
@@ -10680,6 +10743,12 @@ real ids. For example:
   applies to another revision (which the engine never sends on one connection), call
   `project.get` again. A client that does not read `base` stays right: it fetches the project
   again where a gesture's changes were told together.
+- `engine.error` with `kind: "journal"`: edits could not be replayed. After each successful
+  `hello`, that connection receives the recovery warnings with the absolute path of each
+  flushed original journal. The desktop localizes `reason` and shows the path; other clients
+  can display `message`. This notification can precede a shell's opened event and must survive
+  the initial project fetch. A journal already included in a new snapshot after a crash is
+  preserved without this warning. Failed preservation prevents discarding any journal bytes.
 - `engine.error` with `kind: "save"`: the project could not be saved; the engine keeps it and
   tries again, more slowly while it keeps failing (at least every 32 s).
 - `engine.error` with `kind: "sidecar"`: the sidecar of the file of `media` (at `path`) could not
@@ -10702,13 +10771,13 @@ come from anyone who commits to it; and any client may send transactions. So:
   deletion the same is checked again, and only a file (not a link) is deleted; anything else is
   left as it is (logged `proxy_not_deleted`).
 - **So are the files that Super Scale makes.** The engine reads the `scaled` file of media in
-  place of the media, and deletes it once it has made another. One is therefore taken only where
-  it is there and is a file `<media id>-ss<factor>-<12 hex>.mov` directly in
-  `<project>/generated`, compared as the system finds the paths. `set_media_ai` (or `add_media`)
-  with another is refused (`out_of_range` `scaled`); a project whose `project.json` or
-  `project.journal` names another is opened without it (logged `scaled_dropped`). Before each
-  deletion this is checked again, and that neither the file nor the folder is a link or a
-  junction; anything else is left as it is (logged `scaled_not_deleted`).
+  place of the media. A record is taken only where its path ends in the file's own name,
+  `<media id>-ss<factor>-<12 hex>.mov`, and the file lies directly in `<project>/generated`,
+  compared as the system finds the paths. `set_media_ai` (or `add_media`) with another is refused
+  (`out_of_range` `scaled`); a project whose `project.json` or `project.journal` names another
+  is opened without it (logged `scaled_dropped`). Finished files are retained for recovery.
+  Startup removes only unrecorded regular `.part` files in the real generated folder, as
+  described under Super Scale; it logs successful removals, not every retained file.
 - **The library of LUTs is listed within its roots.** `luts.list` reads the names of folders
   and files only under the folder of the project and the folders of the library, and the
   contents of the `.cube` files listed there (to tell their kind, never written). It does not go through a link or a junction, neither one that the `folder` asked for
@@ -11606,7 +11675,11 @@ itself, then put in its place) each time a job is added, changed, moved, taken a
 ends; a change that cannot be written is refused with `-32002` and `{"reason":"renders","path"}`.
 The table survives the engine: a job that the file says was rendering when the engine starts is
 `interrupted`, never `rendering`, and so is the job that renders when the engine is asked to end.
-A file that is no table of this format is set aside as `renders.json.unreadable`, not written
+The `output` and `files` that the file says of each job that waits are not taken as they are: as
+the engine starts, they are made again of the job's settings, as `render.queue.change` makes
+them (none where the settings make nothing), the file is written with them, and
+`render.queue.changed` tells it; what another program wrote there is never shown as a target. A
+file that is no table of this format is set aside as `renders.json.unreadable`, not written
 over, and the queue starts empty; `set_aside` names it until the engine ends.
 
 **The name of the file.** The name of the file of a job of a timeline (not its folder, nor its
@@ -12573,7 +12646,7 @@ made as it is asked for; one that is being stopped then is made again next.
 cache (`render`), the proxies (`proxies`), the thumbnails (`thumbs`) and the waveforms
 (`waveforms`), and may hold other folders. The entries and the proxies together may take
 `project_bytes` (100 GiB unless told), and `free_bytes` (20 GiB unless told) are left free on
-the volume whatever the room of the project: where either is reached, no entry is written, and
+the volume whatever the room of the project (by the cache of AI too, below `video.cache`): where either is reached, no entry is written, and
 entries are deleted to make room (those that no timeline asks for, then the longest unused,
 those that the user marked last). Proxies, thumbnails and waveforms are counted and never
 deleted for room.

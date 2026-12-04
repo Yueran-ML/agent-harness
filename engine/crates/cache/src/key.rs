@@ -75,7 +75,11 @@ use sha2::{Digest as _, Sha256};
 /// Cut, and the objects left empty by what is taken away taken away too.
 /// 4: composition textures and held intermediate pictures use the picture tent filter when
 /// the clip is shown smaller than its fitted size.
-pub const CACHE_VERSION: u32 = 4;
+/// 5: the clips inside a nested clip are graded with the planes of their nodes of models (Magic
+/// Mask and the others of the Color page), at the source frame that each layer draws.
+/// 6: Face Refinement tracks the handles of transitions, so that a clip in a transition is
+/// drawn with its face planes there too.
+pub const CACHE_VERSION: u32 = 6;
 
 /// The fields of a clip, as it is written, that decide no pixel: what it is known by and
 /// called, where it lies on its timeline, what it is linked to, whether it is on (a clip that

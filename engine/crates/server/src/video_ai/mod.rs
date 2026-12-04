@@ -177,7 +177,8 @@ fn given_id(id: &str) -> Option<&str> {
 }
 
 /// Whether `path` is a file that the Super Scale job made of the media `media` (of any media
-/// where none is given): absolute, a file that lies, its path made canonical (no `..`, link or
+/// where none is given), and ends in the name of that file, not in the name of a link to it or
+/// in its short name: absolute, a file that lies, its path made canonical (no `..`, link or
 /// junction leading out of it), directly in `generated`, the project's `generated/` as the system
 /// finds it, and named as the job names its files ([`scaled_name`]).
 pub(crate) fn scaled_file(generated: &Path, media: Option<&str>, path: &Path) -> bool {
@@ -187,10 +188,16 @@ pub(crate) fn scaled_file(generated: &Path, media: Option<&str>, path: &Path) ->
     let (Ok(file), Ok(folder)) = (path.canonicalize(), generated.canonicalize()) else {
         return false;
     };
+    // The path itself ends in that name, not in that of a link to the file or in its short name
+    // of Windows: the record names the same file that the job makes.
+    let says = |name: &str| {
+        path.to_str()
+            .is_some_and(|path| made::super_scale::called(path, name))
+    };
     let named = file
         .file_name()
         .and_then(OsStr::to_str)
-        .is_some_and(|name| scaled_name(name, media));
+        .is_some_and(|name| scaled_name(name, media) && says(name));
     named && file.parent() == Some(folder.as_path()) && file.is_file()
 }
 

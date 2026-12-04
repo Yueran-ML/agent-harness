@@ -2384,6 +2384,8 @@ export interface EngineErrorNotice {
   /** Of a sidecar of camera raw that could not be written (`kind` `sidecar`): its media, and the file that it lies beside. */
   media?: string;
   path?: string;
+  /** For journal recovery: complete edits that could not be applied, with the retained original in path. */
+  reason?: 'refused' | 'schema';
 }
 
 /** The result of `project.get`. */
@@ -5149,6 +5151,8 @@ export interface StudioSnapshot {
   error: string | null;
   /** Whether the headless engine of an agent is being asked to yield the project, until it is opened. */
   takingOver: boolean;
+  /** Recovery warnings survive the initial project fetch, and belong only to this engine session. */
+  recoveredJournals?: EngineErrorNotice[];
 }
 
 const NOTHING: StudioSnapshot = {
@@ -5180,6 +5184,8 @@ export class ProjectCopy {
   private fetchAgain = false;
   /** What was told while the project was being fetched. */
   private held: ProjectChanged[] = [];
+  /** Recovery can be reported by hello before the shell announces its new session. */
+  private pendingJournals = new Map<number, EngineErrorNotice[]>();
   /** Counted up whenever an engine is opened or ends, so that a fetch of an earlier one is let go. */
   private epoch = 0;
   /** Whether an engine is open, as the shell told: one was opened, and has not ended. */
@@ -5279,6 +5285,13 @@ export class ProjectCopy {
     // that comes after it is heard: one that is being opened, or could not be.
     const { session } = this.snapshot;
     if (typeof event.session === 'number' && session !== null && event.session < session) return;
+    if (event.kind === 'notification' && event.method === 'engine.error'
+      && event.params !== null && typeof event.params === 'object'
+      && (event.params as EngineErrorNotice).kind === 'journal'
+      && typeof event.session === 'number' && event.session !== session) {
+      this.pendingJournals.set(event.session, [...(this.pendingJournals.get(event.session) ?? []), event.params as EngineErrorNotice]);
+      return;
+    }
     if (event.kind !== 'opened' && event.kind !== 'taking-over' && event.kind !== 'error'
       && typeof event.session === 'number' && session !== null && event.session !== session) return;
     switch (event.kind) {
@@ -5291,7 +5304,9 @@ export class ProjectCopy {
           this.set({
             session: event.session, status: 'disconnected', revision: null, project: null, transports: { source: null, timeline: null }, proxies: {},
             views: { source: { state: 'none' }, timeline: { state: 'none' } }, error: null, takingOver: false,
+            recoveredJournals: this.pendingJournals.get(event.session) ?? [],
           });
+          for (const old of this.pendingJournals.keys()) if (old <= event.session) this.pendingJournals.delete(old);
         } else if (this.snapshot.takingOver) this.set({ takingOver: false });
         void this.refetch();
         return;
@@ -5334,7 +5349,11 @@ export class ProjectCopy {
     else if (method === 'media.proxy') {
       const told = params as ProxyEvent;
       this.set({ proxies: { ...this.snapshot.proxies, [told.media]: told } });
-    } else if (method === 'engine.error') this.set({ error: (params as EngineErrorNotice).message });
+    } else if (method === 'engine.error') {
+      const notice = params as EngineErrorNotice;
+      if (notice.kind === 'journal') this.set({ recoveredJournals: [...(this.snapshot.recoveredJournals ?? []), notice] });
+      else this.set({ error: notice.message });
+    }
   }
 
   private changed(change: ProjectChanged): void {

@@ -482,7 +482,8 @@ impl Queue {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Give the queue what renders its jobs, and start the thread that starts them.
+    /// Give the queue what renders its jobs, and start the thread that starts them, which first
+    /// makes again what each job that waits writes ([`Queue::refresh`]).
     pub fn attach(self: &Arc<Self>, runner: Arc<dyn Runner>) {
         let (wake, woken) = mpsc::channel();
         {
@@ -495,6 +496,10 @@ impl Queue {
         let thread = std::thread::Builder::new()
             .name("render-queue".into())
             .spawn(move || {
+                // On this thread, as the project may be held while the engine is made.
+                if let Some(queue) = queue.upgrade() {
+                    queue.refresh(runner.as_ref());
+                }
                 while woken.recv().is_ok() {
                     // However many times it was woken, it looks once.
                     while woken.try_recv().is_ok() {}
@@ -513,6 +518,75 @@ impl Queue {
                 &json!({"message": error.to_string()}),
             ),
         }
+    }
+
+    /// What each job that waits writes (`output`, `files`) made again of its settings, as
+    /// [`Queue::change`] makes it: a table read from `renders.json` says whatever was written
+    /// there, and the Deliver page shows what is made here, as the search for jobs that write
+    /// the same file goes on from it. A job whose settings make nothing (its timeline or its
+    /// photos are gone) keeps no target, and is refused where it starts. A job that was
+    /// changed or started meanwhile is left as that made it.
+    fn refresh(&self, runner: &dyn Runner) {
+        let waiting: Vec<Job> = self
+            .lock()
+            .table
+            .jobs
+            .iter()
+            .filter(|job| job.status == Status::Queued)
+            .cloned()
+            .collect();
+        if waiting.is_empty() {
+            return;
+        }
+        let (project, _) = (self.snapshot)();
+        let made: Vec<(Job, Option<String>, Vec<String>)> = waiting
+            .into_iter()
+            .map(|job| {
+                let asked = Asked {
+                    settings: &job.settings,
+                    preset: job.preset.as_deref(),
+                    project: &project,
+                    now: (self.clock)() + i64::from(job.utc_offset) * 60,
+                };
+                let (output, files) = match self.check(job.kind, &asked, Some(runner)) {
+                    Ok(found) => (
+                        Some(found.output.to_string_lossy().into_owned()),
+                        lossy(&found.files),
+                    ),
+                    Err(fault) => {
+                        log(
+                            "render_queue_unmade",
+                            &json!({"job": job.id, "message": fault.message}),
+                        );
+                        (None, Vec::new())
+                    }
+                };
+                (job, output, files)
+            })
+            .collect();
+        let note = {
+            let mut guard = self.lock();
+            let state = &mut *guard;
+            let mut changed = false;
+            for (before, output, files) in made {
+                let Some(at) = state.table.at(&before.id) else {
+                    continue;
+                };
+                let job = &mut state.table.jobs[at];
+                if *job != before || (job.output == output && job.files == files) {
+                    continue;
+                }
+                job.output = output;
+                job.files = files;
+                changed = true;
+            }
+            if !changed {
+                return;
+            }
+            self.keep(state);
+            Queue::listed(state)
+        };
+        (self.tell)(CHANGED, &note);
     }
 
     /// The engine is stopping: no job is started any more, and the job that renders, which the

@@ -52,6 +52,23 @@ const settle = async () => { for (let at = 0; at < 10; at += 1) await new Promis
 const change = (revision: number, next_id: number, ...done: Op[]): ProjectChanged => ({ revision, by: 'agent', made_by: 'agent', done, next_id });
 
 describe('the copy of the project', () => {
+  it('keeps hello recovery notices through the first fetch and only for their own session', async () => {
+    const engine = engineOf({ revision: 0, project: empty() });
+    const copy = new ProjectCopy(engine.bridge);
+    engine.opened(1);
+    await settle();
+    const warning = { kind: 'journal', reason: 'schema', path: 'C:/film/project.journal.schema', message: 'Edits could not be restored.' };
+    engine.tell({ kind: 'notification', session: 2, method: 'engine.error', params: warning });
+    expect(copy.getSnapshot().recoveredJournals ?? []).toEqual([]);
+    engine.opened(2);
+    await settle();
+    expect(copy.getSnapshot().recoveredJournals).toEqual([warning]);
+    engine.opened(3);
+    await settle();
+    engine.tell({ kind: 'notification', session: 2, method: 'engine.error', params: warning });
+    expect(copy.getSnapshot().recoveredJournals).toEqual([]);
+    copy.dispose();
+  });
   it('keeps the two monitors separate and clears both when the engine ends', async () => {
     const engine = engineOf({ revision: 0, project: empty() });
     const copy = new ProjectCopy(engine.bridge);

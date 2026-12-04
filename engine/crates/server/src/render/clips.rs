@@ -203,6 +203,14 @@ fn named(
             "clips: the name of the files is not empty and names no folder",
         ));
     }
+    Ok(safe_name(&name))
+}
+
+/// `name` as the name of a file in any folder, on any system: the letters of every script are
+/// kept, and each control character and each that Windows refuses in a name (`<>:"/\|?*`) is
+/// `_`. It is of 120 characters at most, and neither begins nor ends with a dot or a space; one
+/// that is left empty is `clip`. So it leads out of no folder.
+pub(crate) fn safe_name(name: &str) -> String {
     let safe: String = name
         .chars()
         .take(120)
@@ -215,11 +223,11 @@ fn named(
         })
         .collect();
     let safe = safe.trim_matches(['.', ' ']);
-    Ok(if safe.is_empty() {
+    if safe.is_empty() {
         "clip".to_owned()
     } else {
         safe.to_owned()
-    })
+    }
 }
 
 /// The name of the reel of the source of `clip`, as a file is named after it: what its media

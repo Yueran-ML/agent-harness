@@ -104,10 +104,38 @@ pub fn run_music_edit(
 }
 
 /// The lane of a job of this module: the processor's, where `YAMNet`, Beat This, Silero and the
-/// DSP run.
+/// DSP run; but the card's for the Audio Assistant where a model of stems runs there, as the
+/// assistant makes the stems that the mix it measures needs itself, on its own lane
+/// (`Voc_FT`, `DeepFilterNet3`, Spleeter: never beside a job of the card's lane).
 #[must_use]
-pub fn lane(_parts: &VideoParts, _params: &Value) -> Lane {
-    Lane::Cpu
+pub fn lane(parts: &VideoParts, params: &Value) -> Lane {
+    lane_by(params, |model| parts.ai.device_of(model))
+}
+
+/// [`lane`], where each model runs as `device` says.
+fn lane_by(params: &Value, device: impl Fn(&str) -> columbina_infer::Device) -> Lane {
+    use super::plan::Process;
+
+    let assistant = params.get("kind").and_then(Value::as_str) == Some("audio_assistant");
+    // The model that decides where a job of stems of each process runs (`stems::lane`).
+    let processes = [
+        Process::Voice { strong: true },
+        Process::Voice { strong: false },
+        Process::Separate,
+        Process::Remix,
+    ];
+    let card = assistant
+        && processes.iter().any(|process| {
+            process
+                .models()
+                .first()
+                .is_some_and(|model| device(model) == columbina_infer::Device::Gpu)
+        });
+    if card {
+        Lane::Gpu
+    } else {
+        Lane::Cpu
+    }
 }
 
 /// The series that a job of this module makes: none, the assistant's results being the

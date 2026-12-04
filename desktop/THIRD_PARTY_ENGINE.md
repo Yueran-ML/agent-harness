@@ -144,7 +144,8 @@ removing, super resolution and the analysis of faces) run with ONNX Runtime
 (https://onnxruntime.ai), copyright (c) Microsoft Corporation.
 
 - **Which build.** `onnxruntime/onnxruntime.dll` is ONNX Runtime 1.32.0 for the processor on
-  Windows x64, the `onnxruntime.dll` of `onnxruntime-win-x64-1.32.0.zip` of its release,
+  Windows x64, Microsoft's build of its release as `onnxruntime-win-x64-1.32.0.zip` or the NuGet
+  package `Microsoft.ML.OnnxRuntime` 1.32.0 (`runtimes/win-x64/native/`) brings it,
   unmodified, where the package brings it: *This build of ONNX Runtime* below says whether it
   does. The engine loads it when a model first runs. ONNX Runtime with DirectML, for the graphics
   card, is not in the package: it is downloaded when the graphics card is chosen, with its own

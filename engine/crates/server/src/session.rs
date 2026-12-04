@@ -179,6 +179,8 @@ pub struct Engine {
     photos: Arc<crate::photo::Prober>,
     /// Whether the engine is headless, as `hello` answers it.
     headless: bool,
+    /// Edits that recovery could not apply, delivered to every client after hello.
+    recovered_journals: Vec<columbina_store::JournalBackup>,
     /// Told when the engine is to end, having yielded the project to the desktop
     /// (`engine.yield`).
     pub yielded: Arc<Notify>,
@@ -350,6 +352,18 @@ impl Engine {
         setup: transport::Setup,
         proxy_setup: &proxy::Setup,
     ) -> Engine {
+        let recovered_journals: Vec<columbina_store::JournalBackup> = saver
+            .recovered_journals()
+            .iter()
+            .filter(|backup| backup.missing)
+            .cloned()
+            .collect();
+        // What the garbage of the pixel store must not trust to name all that the folder needs.
+        let garbage_skipped = match (saver.read_a_file(), recovered_journals.is_empty()) {
+            (false, _) => Some("there was no project.json when the project was opened"),
+            (true, false) => Some("the journal held edits that the project lacks, kept beside it"),
+            (true, true) => None,
+        };
         let proxies = Proxies::new(proxy_setup, Path::new(&project));
         // The pixel store of the project, what runs the models and the jobs on photos (photo spec
         // §5, §11, §12); and when the engine started: the garbage of the store, where it is asked
@@ -555,6 +569,9 @@ impl Engine {
                 hub: Some(cache_hub),
             }));
         }
+        // Abandoned temporary files of Super Scale are swept before any video job can start.
+        // Finished files stay for recovery, undo, or a later project sync.
+        crate::video_ai::made::super_scale::sweep(Path::new(&project), &project_now);
         proxies.start(
             &project_now,
             proxy::Hooks {
@@ -576,9 +593,9 @@ impl Engine {
             },
         );
         let streams = facts::Reader::start(&state, limits);
-        // Delete the files of the pixel store that nothing of this session names, a minute after
-        // the project is opened (photo spec §5.6): only where `COLUMBINA_PIXELS_GARBAGE` is `1`,
-        // since a project that is missing, older or only partly synced names too little.
+        // Delete the files of the pixel store that nothing of this session names and that have
+        // been unnamed for 30 days, a minute after the project is opened (photo spec §5.6): only
+        // where `COLUMBINA_PIXELS_GARBAGE` is `1`, and never in a session that names too little.
         crate::photo::store::start_garbage(crate::photo::store::Garbage {
             store: Arc::downgrade(&pixels),
             jobs: Arc::downgrade(&photo_jobs),
@@ -592,6 +609,7 @@ impl Engine {
                     Some((locked.history.snapshot(), steps_json(&locked.history)))
                 }
             }),
+            skipped: garbage_skipped,
         });
         let engine = Engine {
             state,
@@ -616,6 +634,7 @@ impl Engine {
             probe,
             photos,
             headless,
+            recovered_journals,
             yielded: Arc::new(Notify::new()),
             background,
             cache_folder,
@@ -733,9 +752,15 @@ impl Engine {
                 state: Arc::clone(&self.state),
                 pixels: Arc::clone(self.pixels()),
                 ai: Arc::clone(self.ai()),
-                stores: Arc::new(crate::video_ai::store::Stores::open(Path::new(
-                    &self.project,
-                ))),
+                // It keeps free on the disk what the render cache keeps free (Kept free on
+                // the disk, `cache.budget`), as that is set at the time.
+                stores: Arc::new(crate::video_ai::store::Stores::open_keeping(
+                    Path::new(&self.project),
+                    self.cache_folder
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .kept_free(),
+                )),
                 jobs: Arc::clone(&self.video_jobs),
                 project: PathBuf::from(&self.project),
                 runtime: tokio::runtime::Handle::current(),
@@ -3413,7 +3438,20 @@ async fn hello(
             headless: engine.headless,
         },
     );
-    Ok(engine.finish(state, connection, line))
+    let reply = engine.finish(state, connection, line);
+    if matches!(reply, Reply::Queued) {
+        let state = engine.state.lock().await;
+        for backup in &engine.recovered_journals {
+            state.tell_connection(connection.id, "engine.error", &json!({
+                "kind": "journal", "reason": backup.reason, "path": backup.path.to_string_lossy(),
+                "message": format!(
+                    "Some journal edits could not be restored. The original journal is kept at {}.",
+                    backup.path.display()
+                ),
+            }));
+        }
+    }
+    Ok(reply)
 }
 
 /// The answer to `project.get`.
@@ -3797,9 +3835,25 @@ impl State {
         tests::state()
     }
 
+    /// A state without background services, with the project used by a photo tool test.
+    pub(crate) fn with_project_for_tests(project: Project) -> State {
+        State {
+            history: History::new(project),
+            ..tests::state()
+        }
+    }
+
     /// Its history, for those tests.
     pub(crate) fn history_for_tests(&self) -> &History {
         &self.history
+    }
+
+    /// Undo a photo tool's applied step in tests that exercise the monitor without a session.
+    pub(crate) fn undo_for_tests(&mut self) {
+        self.history
+            .undo("desktop")
+            .expect("a step to undo")
+            .unwrap();
     }
 
     /// A connection of the agent that said hello as `id`, for the tests of what is told to

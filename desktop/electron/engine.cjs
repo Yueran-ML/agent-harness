@@ -12,8 +12,13 @@ const path = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
 
 const PROTOCOL = 2;
-/** How long an engine is given to say where it listens, in milliseconds. */
+/**
+ * How long an engine is given to say where it listens, in milliseconds; and again after each step that it says it
+ * has made in reading the project (`project_recovery` with a `progress` that grew), up to `RECOVERY_MOST_MS` in all.
+ */
 const LISTENING_MS = 20_000;
+/** The longest that an engine that keeps reading its project is waited for: ten minutes. */
+const RECOVERY_MOST_MS = 600_000;
 /** How long a connection is given to be made: a busy pipe of Windows is tried again for ever. */
 const CONNECT_MS = 5_000;
 /** How long an engine is given to end once its stdin is closed, and once it was killed. */
@@ -264,6 +269,21 @@ function start(options, rules) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let timer = null;
+    // A hung read (a share that does not answer) says nothing new: only a count that grows extends the wait.
+    const began = Date.now();
+    let progressed = 0;
+    const waiting = () => {
+      if (settled) return;
+      clearTimeout(timer);
+      const left = began + RECOVERY_MOST_MS - Date.now();
+      const capped = left <= LISTENING_MS;
+      timer = setTimeout(() => {
+        kill(child);
+        settle(reject, failure(capped
+          ? `The engine program ${program} did not say where it listens within ${RECOVERY_MOST_MS / 1000} seconds of reading the project.`
+          : `The engine program ${program} did not say where it listens within ${LISTENING_MS / 1000} seconds: it made no startup progress.`));
+      }, Math.max(0, Math.min(LISTENING_MS, left)));
+    };
     const settle = (act, value) => {
       if (settled) return;
       settled = true;
@@ -306,6 +326,14 @@ function start(options, rules) {
       for (const part of parts) {
         const line = part.trim();
         if (line) tail.push(line.slice(0, TAIL_LINE_CHARS));
+        try {
+          const said = JSON.parse(line);
+          const count = said?.event === 'project_recovery' && said.phase === 'reading' ? said.progress : undefined;
+          if (Number.isSafeInteger(count) && count > progressed && !started.ended) {
+            progressed = count;
+            waiting();
+          }
+        } catch { /* Other log lines do not extend startup. */ }
       }
       if (tail.length > TAIL_LINES) tail.splice(0, tail.length - TAIL_LINES);
     });
@@ -351,10 +379,7 @@ function start(options, rules) {
         settle(reject, error);
       }
     });
-    timer = setTimeout(() => {
-      kill(child);
-      settle(reject, failure(`The engine program ${program} did not say where it listens within ${LISTENING_MS / 1000} seconds.`));
-    }, LISTENING_MS);
+    waiting();
   });
 }
 

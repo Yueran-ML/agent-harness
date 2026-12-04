@@ -137,7 +137,8 @@ impl Original {
 }
 
 /// The EXIF of the file at `path`, as far as it can be read: none where it has none, or it
-/// cannot be read at all.
+/// cannot be read at all, or it says more than a photo has (more entries, or more bytes of
+/// values, than [`columbina_media::photo::exif_bounded`] lets be made at once).
 #[must_use]
 pub fn read(path: &Path) -> Option<Original> {
     let file = File::open(path).ok()?;
@@ -147,6 +148,9 @@ pub fn read(path: &Path) -> Option<Original> {
         .read_from_container(&mut reader)
         .or_else(|error| error.distill_partial_result(|_| {}))
         .ok()?;
+    if !columbina_media::photo::exif_bounded(&exif) {
+        return None;
+    }
     Some(Original {
         order: Order::of(exif.little_endian()),
         fields: exif

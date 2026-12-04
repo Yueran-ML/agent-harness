@@ -715,6 +715,23 @@ async def test_beauty_tells_its_faces_and_one_click_reports_per_face(
     assert "auto takes style" in refused.text
 
 
+async def test_skin_smoothing_runs_through_the_existing_beauty_tool_and_reports_its_layer(
+    studio: tuple[Desk, Fake],
+) -> None:
+    desk, fake = studio
+    asked = jobs(fake, lambda job: {"layer": "y90"})
+    told = result(await desk.call("photo_beauty", photo="p1", action="skin", strength=0.4))
+    assert asked[-1]["job"] == {"kind": "skin", "strength": 0.4}
+    assert told["layer"] == "y90"
+    assert told["photo"] == "p1"
+    result(await desk.call("photo_beauty", photo="p1", action="skin"))
+    assert asked[-1]["job"] == {"kind": "skin"}
+    jobs(fake, lambda job: {}, outcome="failed")
+    refused = await desk.call("photo_beauty", photo="p1", action="skin")
+    assert refused.error is not None
+    assert "a model is missing" in refused.text
+
+
 async def test_beauty_items_are_set_and_each_face_told_what_changed(
     studio: tuple[Desk, Fake],
 ) -> None:

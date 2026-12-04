@@ -230,6 +230,148 @@ fn nothing() -> JobOutcome {
     }
 }
 
+/// A real audio-assistant queue on a two-second WAV. Only Silero's probabilities are fake;
+/// the Leveler envelope, bus measurement and transaction all use the production paths.
+fn assistant_bench(speech_ready: bool, existing_leveler: bool) -> Option<Bench> {
+    use crate::test_media::{self, Sample};
+    use crate::video_ai::speech::transcribe::vad_id;
+    use crate::video_ai::store::{Encoding, Series};
+
+    let media = test_media::media(Sample::Wav)?;
+    let bench = bench(runner(run_kind), cpu(), no_trim(), no_wants());
+    let mut project = Project::sample();
+    project.media[0].path = media.path.to_string_lossy().into_owned();
+    project.media[0].facts = columbina_media::probe(&media.path).unwrap();
+    let timeline = &mut project.timelines[0];
+    timeline
+        .tracks
+        .retain(|track| track.kind == columbina_model::TrackKind::Audio);
+    let track = &mut timeline.tracks[0];
+    track.category = Some(columbina_model::audio::sound_ai::TrackCategory::Dialogue);
+    track.clips[0].start = 0;
+    track.clips[0].length = 50;
+    *track.clips[0].source_in_mut().unwrap() = columbina_model::Time {
+        ticks: 0,
+        scale: 25,
+    };
+    if existing_leveler {
+        track.audio.strip.sound_ai = Some(
+            serde_json::from_value(json!({
+                "dialogue_leveler": {"on": true, "output_gain_db": 6.0},
+            }))
+            .unwrap(),
+        );
+    }
+    if speech_ready {
+        let vad = Series::open(
+            &bench.parts.stores,
+            &vad_id(&project.media[0]),
+            4096,
+            Encoding::Packed,
+        )
+        .unwrap();
+        // 63 blocks of 32 ms cover the whole two-second WAV; every block is speech.
+        for block in 0..63 {
+            vad.put(block, &[255]).unwrap();
+        }
+        vad.flush().unwrap();
+    }
+    *bench.parts.state.blocking_lock() = crate::session::State::with_project_for_tests(project);
+    Some(bench)
+}
+
+#[test]
+fn an_audio_assistant_request_measures_its_completed_processing_in_a_cold_or_warm_cache() {
+    use crate::video_ai::sound::plan::{leveler_id, leveler_job, ENCODING, LEVELER_CHUNK, RATE};
+    use crate::video_ai::store::Series;
+    use columbina_model::audio::sound_ai::DialogueLeveler;
+
+    for existing in [false, true] {
+        let mut answers = Vec::new();
+        for warm in [false, true] {
+            let Some(bench) = assistant_bench(true, existing) else {
+                return;
+            };
+            let leveler = DialogueLeveler {
+                output_gain_db: if existing { 6.0 } else { 0.0 },
+                ..DialogueLeveler::default()
+            };
+            if warm {
+                bench.ask(leveler_job("m1", &leveler));
+                assert_eq!(bench.told.finished(1)[0]["outcome"], "done");
+            }
+            let job = bench
+                .ask(json!({"kind": "audio_assistant", "timeline": "t1", "standard": "streaming"}));
+            let notes = bench.told.finished(if warm { 2 } else { 1 });
+            let ended = notes.iter().find(|note| note["job"] == job).unwrap();
+            assert_eq!(ended["outcome"], "done", "{ended}");
+            let project = bench.parts.state.blocking_lock().snapshot();
+            let series = Series::open(
+                &bench.parts.stores,
+                &leveler_id(&project.media[0], &leveler, RATE),
+                LEVELER_CHUNK,
+                ENCODING,
+            )
+            .unwrap();
+            assert!(
+                series.has(0),
+                "the new mix was measured only after its envelope existed"
+            );
+            assert_eq!(
+                bench.revision(),
+                1,
+                "all assistant changes form one transaction"
+            );
+            let hooks = Hooks::default();
+            hooks.attach(&bench.parts);
+            crate::video_ai::sound::ensure_for_export(
+                &hooks,
+                &project,
+                "t1",
+                None,
+                Kind::Desktop,
+                &Cancel::new(),
+            )
+            .unwrap();
+            let loudness = crate::session::bus_loudness(
+                &project,
+                0,
+                &project.timelines[0].buses[0].id,
+                None,
+                &hooks,
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+            // Guessed until measured: mastering a steady tone should finish within 0.5 LU.
+            assert!(
+                (loudness + 14.0).abs() < 0.5,
+                "{loudness} LUFS, warm={warm}, existing={existing}"
+            );
+            answers.push(ended["result"]["bus"].clone());
+            bench.jobs.stop();
+        }
+        assert_eq!(
+            answers[0], answers[1],
+            "cache warmth cannot alter the mastering decision"
+        );
+    }
+}
+
+#[test]
+fn an_audio_assistant_request_with_missing_processing_changes_no_project_settings() {
+    let Some(bench) = assistant_bench(false, false) else {
+        return;
+    };
+    let before = bench.parts.state.blocking_lock().snapshot();
+    bench.ask(json!({"kind": "audio_assistant", "timeline": "t1", "standard": "streaming"}));
+    let ended = bench.told.finished(1);
+    assert_eq!(ended[0]["outcome"], "failed", "{ended:?}");
+    assert_eq!(ended[0]["reason"], "model");
+    assert_eq!(bench.revision(), 0);
+    assert_eq!(*bench.parts.state.blocking_lock().snapshot(), *before);
+    bench.jobs.stop();
+}
+
 /// The renaming of track `V1` of the sample project to `name`.
 fn renamed(name: &str) -> Value {
     json!({"op": "set_track", "timeline": "t1", "id": "V1", "name": name})
@@ -1186,12 +1328,14 @@ fn a_file_of_super_scale_is_taken_only_from_the_projects_generated_folder() {
         check_scaled(&set(&generated.join(name)), dir.path()),
         Ok(())
     );
-    let refused: [PathBuf; 5] = [
+    let refused: [PathBuf; 6] = [
         other.join(name),
         generated.join("..").join("other").join(name),
         generated.join("m2-ss2-0123456789ab.mov"),
         generated.join("m1-ss2-ffffffffffff.mov"),
         PathBuf::from("generated").join(name),
+        // Windows leaves the last dot out, and finds the file by another name than its own.
+        generated.join(format!("{name}.")),
     ];
     for path in refused {
         let fault = check_scaled(&set(&path), dir.path()).unwrap_err();
@@ -1241,6 +1385,74 @@ fn media_added_with_a_file_of_super_scale_is_refused_unless_the_file_is_one_of_g
             (json!("out_of_range"), json!("scaled"), json!(0)),
             "{id} {path:?}"
         );
+    }
+}
+
+/// The file that the jobs of [`scaler`] put in place.
+const SCALED: &str = "m1-ss2-0123456789ab.mov";
+
+/// A job `super_scale` that puts [`SCALED`] in place in the `generated/` of its project, whole,
+/// and gives its record for the media `media`: what it read is as it was where `fits`, and it is
+/// cancelled as it ends where `cancelled`.
+fn scaler(media: &'static str, fits: bool, cancelled: bool) -> Runner {
+    runner(move |context: &mut VideoJobContext<'_>, _: &Value| {
+        let generated = context.parts.project.join("generated");
+        let path = generated.join(SCALED);
+        std::fs::create_dir_all(&generated).unwrap();
+        std::fs::write(&path, b"made").unwrap();
+        if cancelled {
+            context.cancel.cancel();
+        }
+        Ok(JobOutcome {
+            changes: vec![json!({"op": "set_media_ai", "id": media, "scaled": scaled(&path)})],
+            check: Box::new(move |_: &Project| fits),
+            result: json!({ "path": path }),
+            unrecorded: true,
+        })
+    })
+}
+
+#[test]
+fn a_finished_super_scale_file_stays_when_cancelled_stale_refused_or_recorded() {
+    for (run, outcome, reason) in [
+        // The project changed meanwhile; it has no such media; the job was cancelled once the
+        // file was whole; and the record is the project's.
+        (scaler("m1", false, false), "failed", json!("stale")),
+        (scaler("gone", true, false), "failed", json!("refused")),
+        (scaler("m1", true, true), "cancelled", json!("cancelled")),
+        (scaler("m1", true, false), "done", Value::Null),
+    ] {
+        let bench = bench(run, cpu(), no_trim(), no_wants());
+        let file = bench.parts.project.join("generated").join(SCALED);
+        bench.ask(json!({"kind": "super_scale", "media": "m1"}));
+        let ended = bench.told.finished(1);
+        assert_eq!(ended[0]["outcome"], outcome);
+        assert_eq!(ended[0]["reason"], reason);
+        assert!(file.is_file(), "{outcome} {reason}");
+    }
+}
+
+#[test]
+fn a_file_of_super_scale_that_a_record_names_or_an_undo_may_name_stays_though_not_applied() {
+    for run in [scaler("m1", false, false), scaler("m1", true, true)] {
+        let bench = bench(run, cpu(), no_trim(), no_wants());
+        let file = bench.parts.project.join("generated").join(SCALED);
+        // Recorded by a step; then no longer, by another, which an undo takes back.
+        for (count, record) in [(1, scaled(&file)), (2, Value::Null)] {
+            bench
+                .parts
+                .state
+                .blocking_lock()
+                .apply_for(
+                    Kind::Agent,
+                    vec![json!({"op": "set_media_ai", "id": "m1", "scaled": record})],
+                )
+                .unwrap();
+            bench.ask(json!({"kind": "super_scale", "media": "m1"}));
+            let ended = bench.told.finished(count);
+            assert_ne!(ended[count - 1]["outcome"], "done");
+            assert!(file.is_file(), "{count}");
+        }
     }
 }
 

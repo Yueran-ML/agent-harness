@@ -36,9 +36,10 @@
 //! Only the records at the beginning that are whole: each with the number that follows the one
 //! before, all its bytes there, and its check right. Reading stops at the first that is not,
 //! which is what a record that was being written when the power failed looks like, and what is
-//! after it is dropped: that is never an error. A journal whose head names another snapshot than
-//! the one beside it, another schema, or is no head at all, holds nothing for this project and
-//! is left alone until the journal is next begun.
+//! after it is preserved before truncation. A journal whose head names another snapshot or
+//! schema, or has no readable head, is preserved before the next journal replaces it. Each
+//! copy is flushed and never overwrites a different copy. Only certainly missing edits are
+//! reported to clients; a journal left behind an already-written snapshot is not an alarm.
 //!
 //! # Why the order of the files is safe
 //!
@@ -63,14 +64,45 @@
 //! it is read, and cut off before the journal is added to again ([`Appender::open`]).
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use columbina_model::{apply_done, Op, OpError, Project, SCHEMA};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::store::{replace, retrying, StoreError};
+
+/// How far this process has come in reading projects: the bytes of `project.json` and of
+/// journals read, and the records done again. It only grows, so that whoever waits for a
+/// project to open can tell a read that goes on from one that hangs.
+static READ: AtomicU64 = AtomicU64::new(0);
+
+/// How far this process has come in reading projects (see `READ`): a count that grows while a
+/// project and its journal are read and replayed, and stands still while a read hangs.
+#[must_use]
+pub fn reading_progress() -> u64 {
+    READ.load(Ordering::Relaxed)
+}
+
+/// The bytes of the file at `path`, read a mebibyte at a time, each counted in
+/// [`reading_progress`] as it is read; an error as [`fs::read`] gives it.
+pub(crate) fn read_counted(path: &Path) -> io::Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let mut bytes = Vec::new();
+    let mut block = vec![0_u8; 1 << 20];
+    loop {
+        let read = match file.read(&mut block) {
+            Ok(0) => return Ok(bytes),
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        bytes.extend_from_slice(&block[..read]);
+        READ.fetch_add(wide(read), Ordering::Relaxed);
+    }
+}
 
 /// The name of the file that holds the journal of the project.
 pub const JOURNAL_FILE: &str = "project.journal";
@@ -81,6 +113,194 @@ pub const JOURNAL_TMP: &str = "project.journal.tmp";
 /// The name of the file that a journal is copied to, as it was, where one of its whole records
 /// could not be done to the project again, before it is cut off there as the project is opened.
 pub const JOURNAL_REFUSED: &str = "project.journal.refused";
+
+/// Why the original journal was retained before recovery could discard its bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackupReason {
+    /// Whole records could not be applied to this project.
+    Refused,
+    /// The journal uses another operation schema.
+    Schema,
+    /// The journal belongs to another snapshot, or no snapshot is present.
+    Snapshot,
+    /// Its header cannot be read as a journal header.
+    Unknown,
+    /// Bytes after the complete prefix were retained before truncation.
+    Tail,
+}
+
+impl BackupReason {
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::Refused => "refused",
+            Self::Schema => "schema",
+            Self::Snapshot => "snapshot",
+            Self::Unknown => "unknown",
+            Self::Tail => "tail",
+        }
+    }
+}
+
+/// An untouched copy of a journal, kept in the project's directory.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct JournalBackup {
+    /// The retained original, never overwritten or deleted by recovery.
+    pub path: PathBuf,
+    /// What prevented all of the journal from being used.
+    pub reason: BackupReason,
+    /// Whether whole edits are certainly absent from the opened project. A snapshot mismatch
+    /// alone does not prove that: a crash after saving the snapshot is normal.
+    pub missing: bool,
+}
+
+/// Recovery's project base, complete-record count and retained journals.
+pub(crate) struct Recovered {
+    pub records: usize,
+    pub base: Option<Digest>,
+    pub backups: Vec<JournalBackup>,
+}
+
+/// Compare existing copies by their bytes, in bounded blocks, without adding a content hash.
+fn same_bytes(file: &mut File, bytes: &[u8]) -> io::Result<bool> {
+    if file.metadata()?.len() != wide(bytes.len()) {
+        return Ok(false);
+    }
+    let mut block = [0_u8; 16 * 1024];
+    for part in bytes.chunks(block.len()) {
+        file.read_exact(&mut block[..part.len()])?;
+        if block[..part.len()] != *part {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether the file that is at `path` already holds `bytes` and could be flushed. Anything else
+/// (another kind of file, other bytes, a file that cannot be read, or opened for writing to be
+/// flushed: read-only, or held by another program) only means that this name is not the copy,
+/// so that the next one is tried: none of them may keep a project from opening.
+fn same_and_flushed(path: &Path, bytes: &[u8]) -> bool {
+    if !fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file()) {
+        return false;
+    }
+    let same = File::open(path).and_then(|mut file| same_bytes(&mut file, bytes));
+    same.unwrap_or(false)
+        && OpenOptions::new()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.sync_all())
+            .is_ok()
+}
+
+/// Keep the bytes before any destructive recovery step. A failed or partial copy stays for
+/// inspection; a later attempt uses another name. Identical complete copies are reused only
+/// after another successful flush, so a previous flush failure cannot authorize truncation. A
+/// name whose file cannot be read or flushed is passed over ([`same_and_flushed`]): only a new
+/// copy that cannot be made and flushed is an error.
+fn preserve(
+    dir: &Path,
+    bytes: &[u8],
+    reason: BackupReason,
+    missing: bool,
+) -> Result<JournalBackup, StoreError> {
+    let mut number = 0_u64;
+    loop {
+        let stem = format!("{JOURNAL_FILE}.{}", reason.suffix());
+        let path = dir.join(if number == 0 {
+            stem
+        } else {
+            format!("{stem}.{number}")
+        });
+        let keep = || -> io::Result<bool> {
+            match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(mut file) => {
+                    file.write_all(bytes)?;
+                    file.sync_all()?;
+                    Ok(true)
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    Ok(same_and_flushed(&path, bytes))
+                }
+                Err(error) => Err(error),
+            }
+        };
+        if keep().map_err(|source| StoreError::Write {
+            path: path.clone(),
+            source,
+        })? {
+            #[cfg(unix)]
+            File::open(dir)
+                .and_then(|file| file.sync_all())
+                .map_err(|source| StoreError::Write {
+                    path: dir.to_path_buf(),
+                    source,
+                })?;
+            let backup = JournalBackup {
+                path,
+                reason,
+                missing,
+            };
+            // The path as text, whatever it holds: `json!` of a path that is not Unicode panics.
+            let logged = serde_json::json!({
+                "path": backup.path.to_string_lossy(),
+                "reason": backup.reason,
+                "missing": backup.missing,
+            });
+            eprintln!(
+                "{}",
+                serde_json::json!({"kind": "journal_preserved", "backup": logged})
+            );
+            return Ok(backup);
+        }
+        number = number.checked_add(1).ok_or_else(|| StoreError::Write {
+            path,
+            source: io::Error::other("no unused journal backup name remains"),
+        })?;
+    }
+}
+
+/// A whole-save fallback must obey the same preservation rule as the appender. In particular,
+/// a failed backup must not turn an append failure into permission to replace the journal.
+pub(crate) fn before_snapshot(dir: &Path, base: Option<Digest>) -> Result<(), StoreError> {
+    let path = dir.join(JOURNAL_FILE);
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(source) => return Err(StoreError::Read { path, source }),
+    };
+    if bytes.len() <= HEAD {
+        return Ok(());
+    }
+    let reason = match header_of(&bytes) {
+        Some((schema, _)) if schema != SCHEMA => BackupReason::Schema,
+        Some((_, held)) if Some(held) == base => {
+            let whole =
+                records(&bytes, &held).and_then(|records| records.last().map(|record| record.end));
+            if whole == Some(bytes.len()) {
+                return Ok(());
+            }
+            BackupReason::Tail
+        }
+        Some(_) => BackupReason::Snapshot,
+        None => BackupReason::Unknown,
+    };
+    preserve(dir, &bytes, reason, false)?;
+    Ok(())
+}
+
+/// A checked header's schema and snapshot. Record framing can then be checked even when the
+/// current engine cannot apply that schema, without parsing its operations.
+fn header_of(bytes: &[u8]) -> Option<(u32, Digest)> {
+    let head = bytes.get(..HEAD)?;
+    if head[..8] != MAGIC || head[44..] != check(&[&head[..44]]) {
+        return None;
+    }
+    Some((
+        u32::from_le_bytes(head[8..12].try_into().ok()?),
+        head[12..44].try_into().ok()?,
+    ))
+}
 
 /// The digest of the file of a project ([`digest`]): what tells a snapshot from every other,
 /// whichever line ends its file has.
@@ -308,6 +528,7 @@ fn replay(project: &mut Project, records: &[Record<'_>]) -> usize {
         if entry.replay(project).is_err() {
             return at;
         }
+        READ.fetch_add(1, Ordering::Relaxed);
     }
     records.len()
 }
@@ -317,55 +538,92 @@ fn replay(project: &mut Project, records: &[Record<'_>]) -> usize {
 /// the snapshot, or none where there is no such file, or where the journal holds no record
 /// ([`held`]) and the digest was not taken for it.
 ///
-/// Gives how many whole records there were, done or not, and the snapshot that records may be
+/// Gives the preserved copies, how many whole records there were, and the snapshot that records may be
 /// added for: `snapshot` itself, or none where the project is to be written whole before any
 /// record is kept of it, as it is where there is no snapshot, and where the journal holds more
 /// than was done and could not be cut.
 ///
-/// - A journal that is not there, or is of another snapshot, does nothing.
+/// - A journal of another snapshot or schema is preserved without replaying it.
 /// - What follows the whole records, a record that was being written when the engine ended, is
-///   cut off.
+///   preserved and cut off.
 /// - A whole record that is not an entry, or that the project refuses, could only be made by a
 ///   fault of the engine or by another program: the records before it are done, the journal is
-///   copied as it was to `project.journal.refused`, and it is cut off before that record.
+///   copied as it was to a new `project.journal.refused[.N]`, then cut before that record.
 /// - A `project.journal.tmp` that a save left is taken away.
 ///
 /// # Errors
-/// The journal is there and cannot be read.
+/// The journal cannot be read, or its required copy cannot be written and flushed.
 pub(crate) fn recover(
     dir: &Path,
     snapshot: Option<Digest>,
     project: &mut Project,
-) -> Result<(usize, Option<Digest>), StoreError> {
+) -> Result<Recovered, StoreError> {
     let tmp = dir.join(JOURNAL_TMP);
     if fs::symlink_metadata(&tmp).is_ok_and(|meta| meta.is_file()) {
         // The next save writes over it anyway, so it does not matter if this fails.
         let _ = fs::remove_file(&tmp);
     }
-    let Some(base) = snapshot else {
-        return Ok((0, None));
+    let mut recovered = Recovered {
+        records: 0,
+        base: snapshot,
+        backups: Vec::new(),
     };
     let path = dir.join(JOURNAL_FILE);
-    let bytes = match fs::read(&path) {
+    let bytes = match read_counted(&path) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((0, Some(base))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(recovered),
         Err(source) => return Err(StoreError::Read { path, source }),
     };
-    let Some(records) = records(&bytes, &base) else {
-        return Ok((0, Some(base)));
+    if bytes.len() <= HEAD {
+        return Ok(recovered);
+    }
+    let header = header_of(&bytes);
+    let reason = match (header, snapshot) {
+        (Some((schema, _)), _) if schema != SCHEMA => Some(BackupReason::Schema),
+        (Some((_, old)), Some(base)) if old == base => None,
+        (Some(_), _) => Some(BackupReason::Snapshot),
+        (None, _) => Some(BackupReason::Unknown),
     };
+    if let Some(reason) = reason {
+        // Edits are certainly missing where whole records of this project's snapshot cannot be
+        // read, and where whole records were kept of a snapshot that is not there at all.
+        let missing = header.is_some_and(|(_, base)| {
+            let whole = record_at(&bytes, HEAD, &base, 1).is_some();
+            match reason {
+                BackupReason::Schema => Some(base) == snapshot && whole,
+                BackupReason::Snapshot => snapshot.is_none() && whole,
+                _ => false,
+            }
+        });
+        recovered
+            .backups
+            .push(preserve(dir, &bytes, reason, missing)?);
+        return Ok(recovered);
+    }
+    let base = snapshot.expect("a matching header needs a snapshot");
+    let Some(records) = records(&bytes, &base) else {
+        unreachable!("the complete current header was checked above");
+    };
+    recovered.records = records.len();
     let done = replay(project, &records);
     let whole = done.checked_sub(1).map_or(HEAD, |last| records[last].end);
     if whole == bytes.len() {
-        return Ok((records.len(), Some(base)));
+        return Ok(recovered);
     }
-    if done < records.len() {
-        let _ = fs::copy(&path, dir.join(JOURNAL_REFUSED));
-    }
+    let refused = done < records.len();
+    let reason = if refused {
+        BackupReason::Refused
+    } else {
+        BackupReason::Tail
+    };
+    recovered
+        .backups
+        .push(preserve(dir, &bytes, reason, refused)?);
     // Where it cannot be cut, no record is added to it: the project is written whole at its
     // first change, and this journal is then of another snapshot. Until then, opening the
     // directory again does what was done here.
-    Ok((records.len(), cut(&path, whole).is_ok().then_some(base)))
+    recovered.base = cut(&path, whole).is_ok().then_some(base);
+    Ok(recovered)
 }
 
 /// Cut the journal at `path` off after its first `length` bytes, and flush it.
@@ -434,10 +692,31 @@ impl Appender {
     pub(crate) fn open(dir: &Path, base: Digest) -> io::Result<Appender> {
         let path = dir.join(JOURNAL_FILE);
         let held = match fs::read(&path) {
-            Ok(bytes) => records(&bytes, &base).map(|records| {
-                let whole = records.last().map_or(HEAD, |last| last.end);
-                (records.len(), whole, bytes.len())
-            }),
+            Ok(bytes) => {
+                let records = records(&bytes, &base);
+                let whole = records
+                    .as_ref()
+                    .map(|records| records.last().map_or(HEAD, |last| last.end));
+                if bytes.len() > HEAD && whole.is_none_or(|whole| whole < bytes.len()) {
+                    let reason = if whole.is_some() {
+                        BackupReason::Tail
+                    } else {
+                        match header_of(&bytes) {
+                            Some((schema, _)) if schema != SCHEMA => BackupReason::Schema,
+                            Some(_) => BackupReason::Snapshot,
+                            None => BackupReason::Unknown,
+                        }
+                    };
+                    preserve(dir, &bytes, reason, false).map_err(io::Error::other)?;
+                }
+                records.map(|records| {
+                    (
+                        records.len(),
+                        whole.expect("records have a prefix"),
+                        bytes.len(),
+                    )
+                })
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),
         };

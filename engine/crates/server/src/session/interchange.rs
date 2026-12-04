@@ -45,7 +45,7 @@ use columbina_interchange::to_model::{self, Beside, Candidate, Inspected};
 use columbina_interchange::{fcpxml, from_model, otio};
 use columbina_model::grade::Target;
 use columbina_model::keyframes::KeyClock;
-use columbina_model::{Change, Media, Project, Rate};
+use columbina_model::{xml, Change, Media, Project, Rate};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -57,7 +57,7 @@ use crate::grading::LutPlaces;
 use crate::rpc::{self, Fault};
 
 /// What `timeline.export` takes.
-const EXPORT_TAKES: &str = r#"{"timeline":"t1","format":"otio"|"edl"|"fcpxml"|"marker_edl"|"marker_csv"|"cdl"|"ccc","track"?:"V1","cdl"?:"comments"|"reference","path"?:"<file>","replace"?:false,"luts"?:{"folder":"<folder>"},"flatten"?:false}"#;
+const EXPORT_TAKES: &str = r#"{"timeline":"t1","format":"otio"|"edl"|"fcpxml"|"marker_edl"|"marker_csv"|"cdl"|"ccc","track"?:"V1","cdl"?:"comments"|"reference","path"?:"<file>","replace"?:false,"luts"?:{"folder":"<folder>","replace"?:false},"flatten"?:false}"#;
 
 /// What `timeline.import` takes.
 const IMPORT_TAKES: &str = r#"{"path":"<file>","format"?:"otio"|"otioz"|"edl"|"fcpxml","rate"?:{"num":25,"den":1},"start"?:90000,"name"?:"Reel 2","revision"?:12,"cdl"?:"apply","dry"?:false}"#;
@@ -118,6 +118,10 @@ struct Export {
 struct Luts {
     /// The folder, which is there.
     folder: String,
+    /// Whether a LUT that is there is written over: the `replace` of the export is of the file
+    /// of the timeline alone.
+    #[serde(default)]
+    replace: bool,
 }
 
 /// What is done with the CDLs that a file says of its clips.
@@ -323,27 +327,61 @@ fn cdls_of(
     Ok((cdls, notes))
 }
 
-/// The name of a timeline, or the id of a clip, as a part of the name of a file: what is
-/// neither a letter nor a digit of ASCII nor `-` is `_`, as the ids of the CDLs of an EDL are
-/// written. Either may be any text: written so, it leads out of no folder.
-fn plain_name(name: &str) -> String {
-    name.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
+/// A LUT that an export bakes: the track and the clip whose grade it is, its file, and the
+/// name of its file.
+struct Cube<'a> {
+    track: &'a str,
+    clip: &'a str,
+    file: PathBuf,
+    name: String,
+}
+
+/// The most names of LUTs that are there that a refusal says in its message: its data names
+/// every one.
+const NAMED_IN_MESSAGE: usize = 8;
+
+/// Refuse with `luts_exist`, naming every one, where one of `cubes` is there. One that cannot
+/// be looked at is taken to be there: nothing is written over unasked.
+fn none_there(cubes: &[Cube<'_>]) -> Result<(), Fault> {
+    let there: Vec<&Cube<'_>> = cubes
+        .iter()
+        .filter(|cube| !matches!(cube.file.try_exists(), Ok(false)))
+        .collect();
+    if there.is_empty() {
+        return Ok(());
+    }
+    let mut shown: Vec<&str> = there
+        .iter()
+        .take(NAMED_IN_MESSAGE)
+        .map(|cube| cube.name.as_str())
+        .collect();
+    if there.len() > NAMED_IN_MESSAGE {
+        shown.push("…");
+    }
+    let message = format!(
+        "{} of the {} LUTs of this export are there already ({}): ask with luts.replace to \
+         replace them",
+        there.len(),
+        cubes.len(),
+        shown.join(", ")
+    );
+    let files: Vec<&Path> = there.iter().map(|cube| cube.file.as_path()).collect();
+    Err(Fault::new(rpc::REFUSED, message)
+        .with_data(json!({"reason": "luts_exist", "files": files, "of": cubes.len()})))
 }
 
 /// Bake the grade of each graded clip of the timeline that `asked` names into a cube of 33
 /// points in `folder`, named by the timeline and the clip (`Cut.c7.cube`), and by a number
 /// where another has that name (`Cut.a_b-2.cube`): of the track of an EDL or of CDLs, and else
-/// of every track of picture. Each is baked as `grade.export_lut` bakes the grade of a clip, at
-/// its first frame. What was written, and a note for each: one that cannot be baked is noted
-/// with why, and the others are written.
+/// of every track of picture. The names keep the letters of every script, as the films of an
+/// export of each clip are named (`render::safe_name`). Each is baked as `grade.export_lut`
+/// bakes the grade of a clip, at its first frame. What was written, and a note for each: one
+/// that cannot be baked is noted with why, and the others are written.
+///
+/// A LUT that is there is replaced only where `luts.replace` asks for it: the `replace` of the
+/// export is of the file of the timeline alone. Where one is there and may not be replaced,
+/// nothing is written, and the refusal (`luts_exist`) names every one that is there, so that a
+/// client can ask once before it asks again with `luts.replace`.
 fn luts_of(
     project: &Project,
     dir: &Path,
@@ -377,53 +415,69 @@ fn luts_of(
         })
         .collect();
     // The names that are given, in lower case, as one that differs in case alone is the same
-    // file on Windows.
+    // file on Windows and on macOS.
     let mut given = BTreeSet::new();
+    let mut cubes = vec![];
     for track in tracks {
         for clip in track.clips.iter().filter(|clip| !clip.grade.is_empty()) {
-            let stem = format!("{}.{}", plain_name(&timeline.name), plain_name(&clip.id));
+            let stem = format!(
+                "{}.{}",
+                crate::render::safe_name(&timeline.name),
+                crate::render::safe_name(&clip.id)
+            );
             let mut name = format!("{stem}.cube");
             let mut number = 2;
-            while !given.insert(name.to_ascii_lowercase()) {
+            while !given.insert(name.to_lowercase()) {
                 name = format!("{stem}-{number}.cube");
                 number += 1;
             }
-            let place = Place::Item {
-                track: track.id.clone(),
-                item: clip.id.clone(),
-            };
-            let file = folder.join(&name);
-            let baked = file
-                .to_str()
-                .ok_or_else(|| "its path is not text".to_owned());
-            let baked = baked.and_then(|path| {
-                let request = crate::lut_export::Request {
-                    grade: Target::Clip {
-                        timeline: timeline.id.clone(),
-                        clip: clip.id.clone(),
-                    },
-                    node: None,
-                    size: 33,
-                    path: path.to_owned(),
-                    frame: None,
-                    replace: asked.replace,
-                };
-                crate::lut_export::export(project, dir, places, &request)
-                    .map_err(|fault| fault.message)
-            });
-            let reason = match baked {
-                Ok(_) => {
-                    written.push(json!({"track": track.id, "clip": clip.id, "path": file}));
-                    format!("its grade is written as the LUT {name}")
-                }
-                Err(message) => format!("its grade could not be written as a LUT: {message}"),
-            };
-            notes.push(Note {
-                kind: NoteKind::Grade,
-                place,
-                reason,
+            cubes.push(Cube {
+                track: &track.id,
+                clip: &clip.id,
+                file: folder.join(&name),
+                name,
             });
         }
+    }
+    let replace = asked.luts.as_ref().is_some_and(|luts| luts.replace);
+    if !replace {
+        none_there(&cubes)?;
+    }
+    for cube in cubes {
+        let place = Place::Item {
+            track: cube.track.to_owned(),
+            item: cube.clip.to_owned(),
+        };
+        let baked = cube
+            .file
+            .to_str()
+            .ok_or_else(|| "its path is not text".to_owned());
+        let baked = baked.and_then(|path| {
+            let request = crate::lut_export::Request {
+                grade: Target::Clip {
+                    timeline: timeline.id.clone(),
+                    clip: cube.clip.to_owned(),
+                },
+                node: None,
+                size: 33,
+                path: path.to_owned(),
+                frame: None,
+                replace,
+            };
+            crate::lut_export::export(project, dir, places, &request).map_err(|fault| fault.message)
+        });
+        let reason = match baked {
+            Ok(_) => {
+                written.push(json!({"track": cube.track, "clip": cube.clip, "path": cube.file}));
+                format!("its grade is written as the LUT {}", cube.name)
+            }
+            Err(message) => format!("its grade could not be written as a LUT: {message}"),
+        };
+        notes.push(Note {
+            kind: NoteKind::Grade,
+            place,
+            reason,
+        });
     }
     Ok((written, notes))
 }
@@ -608,16 +662,23 @@ fn source_of(path: &Path) -> Option<Source> {
     }
 }
 
-/// The text of the file at `path`: of the `Info.fcpxml` in it, where it is a folder, as an
-/// `.fcpxmld` is.
-fn text_of(path: &Path) -> Result<String, Fault> {
+/// The text of the file at `path`, or of the `Info.fcpxml` in it, where it is a folder, as an
+/// `.fcpxmld` is. One that is longer than `most` bytes is refused before it is read.
+fn text_of(path: &Path, most: u64) -> Result<String, Fault> {
     let file = if path.is_dir() {
         path.join("Info.fcpxml")
     } else {
         path.to_owned()
     };
-    std::fs::read_to_string(&file)
-        .map_err(|error| cannot_read(&file.display().to_string(), "read", &error.to_string()))
+    let refused = |why: &str| cannot_read(&file.display().to_string(), "read", why);
+    let size = std::fs::metadata(&file)
+        .map_err(|error| refused(&error.to_string()))?
+        .len();
+    if size > most {
+        let why = format!("{size} bytes is longer than any timeline ({most} at most)");
+        return Err(refused(&why));
+    }
+    std::fs::read_to_string(&file).map_err(|error| refused(&error.to_string()))
 }
 
 /// What `text` says, read as `source`: an EDL at `rate`, from `start`, with its CDLs.
@@ -739,7 +800,8 @@ async fn import(
                 })
                 .map_err(|error| error.to_string())
         } else {
-            parsed(&text_of(&path)?, source, rate, start)
+            let text = text_of(&path, xml::LONGEST as u64)?;
+            parsed(&text, source, rate, start)
         };
         let mut said = said.map_err(|message| {
             let said = format!("{named} cannot be read as a timeline: {message}");
@@ -1004,6 +1066,31 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_is_longer_than_any_timeline_is_refused_before_it_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        // No text, so that it is refused as none where it is read.
+        let file = dir.path().join("cut.edl");
+        std::fs::write(&file, [0xff_u8; 8]).unwrap();
+        let why = |path: &Path, most: u64| {
+            let data = text_of(path, most).unwrap_err().data.unwrap();
+            assert_eq!(data["reason"], "read");
+            data["message"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(
+            why(&file, 7),
+            "8 bytes is longer than any timeline (7 at most)"
+        );
+        assert!(!why(&file, 8).contains("longer"), "{}", why(&file, 8));
+        // Of a folder it is the file in it that is too long, where there is one.
+        let folder = dir.path().join("cut.fcpxmld");
+        std::fs::create_dir(&folder).unwrap();
+        assert!(!why(&folder, 7).contains("longer"), "{}", why(&folder, 7));
+        std::fs::write(folder.join("Info.fcpxml"), "<fcpxml>").unwrap();
+        assert!(why(&folder, 7).starts_with("8 bytes is longer"));
+        assert_eq!(text_of(&folder, 8).unwrap(), "<fcpxml>");
+    }
+
+    #[test]
     fn a_timeline_is_written_as_each_format_with_what_the_file_does_not_carry() {
         let mut project = Project::sample();
         let asked = |format: Format, cdl: Option<Form>| Export {
@@ -1098,7 +1185,7 @@ mod tests {
         };
         // The one clip of picture that is graded, named by the timeline and the clip.
         let (written, notes) = luts_of(&project, dir.path(), &places, &asked, dir.path()).unwrap();
-        let file = dir.path().join("Timeline_1.c1.cube");
+        let file = dir.path().join("Timeline 1.c1.cube");
         assert_eq!(
             written,
             [json!({"track": "V1", "clip": "c1", "path": file})]
@@ -1117,21 +1204,37 @@ mod tests {
             told,
             [(
                 NoteKind::Grade,
-                "its grade is written as the LUT Timeline_1.c1.cube"
+                "its grade is written as the LUT Timeline 1.c1.cube"
             )]
         );
-        // A cube that is there is not written over unless that is asked for, which is noted.
-        let (again, notes) = luts_of(&project, dir.path(), &places, &asked, dir.path()).unwrap();
-        assert_eq!(again, [] as [Value; 0]);
-        assert!(notes[0]
-            .reason
-            .starts_with("its grade could not be written as a LUT"));
+        // A cube that is there is not written over unless `luts.replace` asks for it, whatever
+        // the `replace` of the export says: nothing is written, and the refusal names it.
+        std::fs::write(&file, "a LUT of the user").unwrap();
         let over = Export {
             replace: true,
             ..asked
         };
+        let refused = luts_of(&project, dir.path(), &places, &over, dir.path())
+            .err()
+            .unwrap();
+        assert_eq!(refused.code, rpc::REFUSED);
+        assert_eq!(
+            refused.data.unwrap(),
+            json!({"reason": "luts_exist", "files": [file], "of": 1})
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "a LUT of the user");
+        let over = Export {
+            luts: Some(Luts {
+                folder: String::new(),
+                replace: true,
+            }),
+            ..over
+        };
         let (again, _) = luts_of(&project, dir.path(), &places, &over, dir.path()).unwrap();
         assert_eq!(again.len(), 1);
+        assert!(std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("LUT_3D_SIZE 33"));
         // A folder that is not there is refused.
         let nowhere = dir.path().join("nowhere");
         let refused = luts_of(&project, dir.path(), &places, &over, &nowhere);
@@ -1139,7 +1242,9 @@ mod tests {
             refused.err().unwrap().data.unwrap()["reason"],
             "not_a_folder"
         );
-        assert_eq!(plain_name("My cut: 2"), "My_cut__2");
+        // A name keeps the letters of every script, as the films of an export of each clip do.
+        assert_eq!(crate::render::safe_name("My cut: 2"), "My cut_ 2");
+        assert_eq!(crate::render::safe_name(" 剪辑/カット. "), "剪辑_カット");
         let params = r#"{"path":"C:/cut.edl","cdl":"apply","name":"Reel 2"}"#;
         let asked: Import = serde_json::from_str(params).unwrap();
         assert_eq!(asked.cdl, Some(CdlUse::Apply));
@@ -1158,14 +1263,15 @@ mod tests {
         let folder = dir.path().join("luts");
         std::fs::create_dir(&folder).unwrap();
         // As they are, the first two lead out of the folder, the second on Windows to a file
-        // that is no `.cube`, and the last three are one name once they are cleaned.
+        // that is no `.cube`, and the last three are one name once they are cleaned (and, but
+        // for their case, the last two are one name in themselves).
         let ids = ["x/../../look", "x/../../look\0", "a/b", "a_b", "A_B"];
         let names = [
-            "Timeline_1.x_______look.cube",
-            "Timeline_1.x_______look_.cube",
-            "Timeline_1.a_b.cube",
-            "Timeline_1.a_b-2.cube",
-            "Timeline_1.A_B-3.cube",
+            "Timeline 1.x_.._.._look.cube",
+            "Timeline 1.x_.._.._look_.cube",
+            "Timeline 1.a_b.cube",
+            "Timeline 1.a_b-2.cube",
+            "Timeline 1.A_B-3.cube",
         ];
         let mut project = Project::sample();
         let mut primaries = Primaries::default();

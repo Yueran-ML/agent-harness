@@ -72,6 +72,8 @@ use std::fmt::Write as _;
 
 use columbina_model::grade::{Grade, NodeKind, Param, Primaries};
 
+use crate::xml;
+
 /// The weights of R, G and B in the luma of BT.709, which a CDL saturates about.
 pub const REC709_LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
@@ -1022,6 +1024,9 @@ pub enum CdlError {
     /// The text is not XML.
     #[error("the CDL is not XML: {0}")]
     Xml(String),
+    /// It is not safe to parse the text: what there is too much of.
+    #[error("the CDL is not safe to read: {0}")]
+    TooMuch(String),
     /// The XML has no `ColorCorrection`.
     #[error("the CDL has no ColorCorrection")]
     NoCorrection,
@@ -1233,10 +1238,11 @@ fn text_of<'a>(of: Option<roxmltree::Node<'a, '_>>, name: &str) -> Option<&'a st
 /// nodes are read under the names `ASC_SOP` and `ASC_SAT` as well.
 ///
 /// # Errors
-/// The text is not XML, it has no `ColorCorrection`, a list of numbers is not three numbers
-/// (one, for the saturation), or a number is one that a CDL may not have.
+/// The text is not safe to parse ([`columbina_model::xml`]) or not XML, it has no
+/// `ColorCorrection`, a list of numbers is not three numbers (one, for the saturation), or a
+/// number is one that a CDL may not have.
 pub fn read_xml(text: &str) -> Result<Vec<Correction>, CdlError> {
-    let document = roxmltree::Document::parse(text).map_err(|e| CdlError::Xml(e.to_string()))?;
+    let document = xml::parsed(text, CdlError::TooMuch, CdlError::Xml)?;
     let mut corrections = vec![];
     for element in document
         .descendants()
@@ -2103,6 +2109,8 @@ mod tests {
             read_xml("<ColorCorrection>"),
             Err(CdlError::Xml(_))
         ));
+        let deep = "<ColorCorrection>".repeat(10_000);
+        assert!(matches!(read_xml(&deep), Err(CdlError::TooMuch(_))));
         assert_eq!(read_xml("<Other/>"), Err(CdlError::NoCorrection));
         let with =
             |sop: &str| format!("<ColorCorrection><SOPNode>{sop}</SOPNode></ColorCorrection>");

@@ -53,6 +53,10 @@ pub struct Store {
     /// The snapshot that records may be added to the journal for (see [`Base`]). Shared by
     /// the clones of the store.
     base: Arc<Mutex<Base>>,
+    /// Originals retained while opening, including any edits not present in the opened project.
+    recovered_journals: Arc<[crate::journal::JournalBackup]>,
+    /// Whether `project.json` was there, and was read, when the store was opened.
+    read_a_file: bool,
 }
 
 /// What a store knows of the snapshot that records may be added to the journal for:
@@ -234,9 +238,11 @@ impl Store {
         prepare: impl FnOnce(&mut serde_json::Value),
         mut prepare_read: impl FnMut(&mut Project),
     ) -> Result<(Store, Project), StoreError> {
-        let store = Store {
+        let mut store = Store {
             dir: dir.into(),
             base: Arc::default(),
+            recovered_journals: Arc::default(),
+            read_a_file: false,
         };
         for path in [store.dir.clone(), store.cache_dir()] {
             fs::create_dir_all(&path).map_err(|source| StoreError::CreateDir { path, source })?;
@@ -245,23 +251,24 @@ impl Store {
         // taken, from the bytes that are read, only where there is a journal, which may hold
         // records to do to the project or be added to for it.
         let held = journal::held(&store.dir);
-        let (mut project, old, snapshot) =
-            store.read(prepare, &mut prepare_read, held != Held::Absent)?;
+        let read = store.read(prepare, &mut prepare_read, held != Held::Absent)?;
+        store.read_a_file = read.is_some();
+        let (mut project, old, snapshot) = read.unwrap_or_else(|| (Project::new(), None, None));
         let upgraded = old.is_some();
         if let Some((schema, bytes)) = old {
             store.keep_old(schema, &bytes)?;
         }
         // A journal of no record is not read: it holds nothing to do to the project.
-        let (records, recovered) = journal::recover(
+        let recovered = journal::recover(
             &store.dir,
             snapshot.filter(|_| held == Held::Records),
             &mut project,
         )?;
         // Done or not: one that was refused may have left a part of what it did.
-        if records > 0 {
+        if recovered.records > 0 {
             prepare_read(&mut project);
         }
-        let base = match (held, recovered) {
+        let base = match (held, recovered.base) {
             (Held::Bare, _) => snapshot.map_or(Base::Whole, Base::Known),
             (_, Some(digest)) => Base::Known(digest),
             (_, None) => Base::Whole,
@@ -269,6 +276,7 @@ impl Store {
         // A project of an earlier schema is written whole, in the schema of this engine, before
         // a record is kept of it: its file is not what this engine reads the records against.
         store.set_base(if upgraded { Base::Whole } else { base });
+        store.recovered_journals = recovered.backups.into();
         let tmp = store.dir.join(PROJECT_TMP);
         if fs::symlink_metadata(&tmp).is_ok_and(|meta| meta.is_file()) {
             // The next save writes over it anyway, so it does not matter if this fails.
@@ -277,9 +285,23 @@ impl Store {
         Ok((store, project))
     }
 
-    /// Read the project from its file, or make a new one where there is no file. Gives back the
-    /// schema and the file too where the project was of an earlier schema, and the digest of
-    /// the file where `digest` asks for it.
+    /// Whether `project.json` was there, and was read, when the store was opened: where it was
+    /// not, the project is a new one, which names nothing of what the folder may hold.
+    #[must_use]
+    pub fn read_a_file(&self) -> bool {
+        self.read_a_file
+    }
+
+    /// Journals retained while opening. Only an item whose `missing` is true warrants a
+    /// warning about absent edits; a snapshot mismatch after a crash is not such a warning.
+    #[must_use]
+    pub fn recovered_journals(&self) -> &[crate::journal::JournalBackup] {
+        &self.recovered_journals
+    }
+
+    /// Read the project from its file; none where there is no file. Gives back the schema and
+    /// the file too where the project was of an earlier schema, and the digest of the file where
+    /// `digest` asks for it.
     ///
     /// The file is read once, into its bytes, which are let go once the project is read from
     /// them (unless they are of an earlier schema, and are to be kept): a project of this schema
@@ -289,20 +311,18 @@ impl Store {
         prepare: impl FnOnce(&mut serde_json::Value),
         prepare_read: impl FnOnce(&mut Project),
         digest: bool,
-    ) -> Result<Opened, StoreError> {
+    ) -> Result<Option<Opened>, StoreError> {
         let path = self.project_path();
-        let bytes = match fs::read(&path) {
+        let bytes = match crate::journal::read_counted(&path) {
             Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Ok((Project::new(), None, None))
-            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(source) => return Err(StoreError::Read { path, source }),
         };
         let (straight, snapshot) = read_and_digest(&bytes, digest, |bytes| {
             Project::from_slice_with(bytes, prepare_read)
         });
         match straight {
-            Ok(Some(project)) => return Ok((project, None, snapshot)),
+            Ok(Some(project)) => return Ok(Some((project, None, snapshot))),
             Ok(None) => {}
             Err(source) => {
                 return Err(StoreError::NotAProject {
@@ -322,9 +342,11 @@ impl Store {
         };
         prepare(&mut value);
         match Project::from_value_upgrading(value) {
-            Ok((project, upgraded)) => {
-                Ok((project, upgraded.map(|schema| (schema, bytes)), snapshot))
-            }
+            Ok((project, upgraded)) => Ok(Some((
+                project,
+                upgraded.map(|schema| (schema, bytes)),
+                snapshot,
+            ))),
             Err(source) => Err(StoreError::NotAProject {
                 path,
                 source: Box::new(source),
@@ -445,6 +467,7 @@ impl Store {
         project: &Project,
         replace: impl FnOnce(&Path, &Path) -> io::Result<()>,
     ) -> Result<(), StoreError> {
+        journal::before_snapshot(&self.dir, self.base())?;
         let tmp = self.dir.join(PROJECT_TMP);
         let mut digest = None;
         let written = serde_json::to_vec_pretty(project)
@@ -618,6 +641,22 @@ mod tests {
         assert!(message.contains("the disk is gone"), "{message}");
         assert_eq!(fs::read(store.project_path()).unwrap(), before);
         assert!(!dir.path().join(PROJECT_TMP).exists());
+    }
+
+    #[test]
+    fn a_store_says_whether_it_read_a_project_json_and_a_saver_says_it_too() {
+        let dir = tempfile::tempdir().unwrap();
+        // None there: a new project, which names nothing of what the folder holds.
+        let (store, project) = Store::open(dir.path()).unwrap();
+        assert!(!store.read_a_file());
+        assert_eq!(project, Project::new());
+        store.save(&Project::sample()).unwrap();
+        // Still what was there when it was opened.
+        assert!(!store.read_a_file());
+        let (opened, _) = Store::open(dir.path()).unwrap();
+        assert!(opened.read_a_file());
+        let saver = crate::Saver::new(opened.clone(), |_| {}).unwrap();
+        assert!(saver.read_a_file());
     }
 
     #[test]

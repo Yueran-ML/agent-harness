@@ -522,6 +522,30 @@ async def test_what_is_not_a_message_is_passed_over(tmp_path: Path) -> None:
         await connected.aclose()
 
 
+async def test_late_readers_can_show_the_preserved_journal_warning(tmp_path: Path) -> None:
+    async with served(tmp_path / "film") as fake:
+        connected = await attached(tmp_path / "film")
+        first = connected.changes()
+        params = {
+            "kind": "journal",
+            "reason": "refused",
+            "path": "C:/film/project.journal.refused",
+            "message": (
+                "Some edits could not be restored. Original journal: "
+                "C:/film/project.journal.refused"
+            ),
+        }
+        fake.say(
+            json.dumps({"jsonrpc": "2.0", "method": "engine.error", "params": params}).encode()
+        )
+        assert (await next_of(first)).params == params
+        later = connected.changes()
+        warning = await next_of(later)
+        assert warning.method == "engine.error"
+        assert warning.params == params
+        await connected.aclose()
+
+
 async def test_a_change_that_was_missed_brings_the_whole_project_again(tmp_path: Path) -> None:
     async with served(tmp_path / "film") as fake:
         connected = await attached(tmp_path / "film")
@@ -1652,6 +1676,8 @@ async def test_an_engine_that_cannot_be_reached_is_given_up(
         ("babble", "did not say where it listens in protocol 2, at an add", None),
         ("elsewhere", r"where an engine listens: b'{\"listening\"", None),
         ("silent", "did not say where it listens within 0.5 seconds", None),
+        # Alive and saying that it reads, but its count of what it has read does not grow.
+        ("stuck", "did not say where it listens within 0.5 seconds", None),
     ],
 )
 async def test_an_engine_that_cannot_start_says_why(
@@ -1708,6 +1734,17 @@ async def test_a_program_that_is_not_there_cannot_be_started(tmp_path: Path) -> 
         await Engine.attach(tmp_path / "film", program=str(tmp_path / "no" / "engine"))
 
     assert failed.value.code == UNSTARTED
+
+
+async def test_a_live_recovery_can_outlast_the_initial_listening_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    as_program(monkeypatch, "recovering")
+    monkeypatch.setattr(engine, "_LISTENING_SECONDS", 0.5)
+    began = time.monotonic()
+    async with await attached(tmp_path / "film", idle_seconds=1) as connected:
+        assert connected.hello["protocol"] == 2
+        assert time.monotonic() - began >= 1.5
 
 
 async def test_an_engine_that_drops_the_hello_is_greeted_again(tmp_path: Path) -> None:

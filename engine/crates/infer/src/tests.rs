@@ -110,6 +110,17 @@ const CONVERTED: [&str; 6] = [
 
 const MIRROR: &str = "https://github.com/Yueran-ML/agent-harness/releases/download/ai-models-1/";
 
+/// The models of the first group that the author approved, downloaded and mirrored (2026-12-04):
+/// every file of theirs, the licence texts among them, is pinned; no other entry is yet.
+const PINNED: [&str; 6] = [
+    "migan",
+    "efficientsam_ti",
+    "birefnet_lite",
+    "modnet",
+    "silero_vad",
+    "vittrack",
+];
+
 /// The bytes of the file that run of the fake model: not a model, but of a known digest.
 const MODEL_BYTES: &[u8] = b"the bytes of a fake model";
 
@@ -308,28 +319,42 @@ fn the_inputs_of_the_registry_are_those_the_spec_assumes() {
 }
 
 #[test]
-fn every_file_of_the_registry_is_downloaded_from_the_mirror_first_and_is_not_pinned_yet() {
+fn every_file_is_fetched_from_the_mirror_first_and_those_of_the_first_group_alone_are_pinned() {
     let registry = Registry::builtin();
     assert_eq!(registry.mirror, MIRROR);
+    for id in PINNED {
+        assert!(registry.model(id).is_some(), "{id}");
+    }
     for (_, entry) in registry.entries() {
         assert_ne!(entry.files.len(), 0, "{}", entry.id);
+        let pinned = PINNED.contains(&entry.id.as_str());
         for file in &entry.files {
             let first = file.urls.first().unwrap_or_else(|| panic!("{}", file.name));
             let asset = format!("{MIRROR}{}-{}-{}", entry.id, entry.version, file.name);
             assert_eq!(*first, asset);
-            assert_eq!(
-                (file.size, file.sha256.as_deref()),
-                (None, None),
-                "{}",
-                file.name
-            );
+            if pinned {
+                let what = format!("{} {}", entry.id, file.name);
+                assert!(file.size.is_some_and(|size| size > 0), "{what}");
+                assert_eq!(file.sha256.as_deref().map(str::len), Some(64), "{what}");
+                // Where else a pinned file is fetched from is the revision that was checked.
+                for url in file.urls.iter().skip(1) {
+                    assert!(!url.contains("/resolve/main/"), "{what}: {url}");
+                }
+            } else {
+                assert_eq!(
+                    (file.size, file.sha256.as_deref()),
+                    (None, None),
+                    "{}",
+                    file.name
+                );
+            }
         }
-        assert!(!entry.pinned(), "{}", entry.id);
+        assert_eq!(entry.pinned(), pinned, "{}", entry.id);
     }
 }
 
 #[test]
-fn the_official_files_of_hugging_face_follow_the_mirror_where_they_are_published() {
+fn the_official_files_follow_the_mirror_where_they_are_published_on_a_host_that_is_fetched_from() {
     let registry = Registry::builtin();
     let second = |id: &str, file: &str| {
         registry
@@ -344,17 +369,53 @@ fn the_official_files_of_hugging_face_follow_the_mirror_where_they_are_published
     assert_eq!(
         second("birefnet_lite", "birefnet_lite.onnx").as_deref(),
         Some(
-            "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model.onnx"
+            "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/\
+             de15b22ba131738a16dff04aab8bdf8dc32e3ac1/onnx/model.onnx"
         )
     );
     assert_eq!(
         second("migan", "migan_pipeline_v2.onnx").as_deref(),
-        Some("https://huggingface.co/andraniksargsyan/migan/resolve/main/migan_pipeline_v2.onnx")
+        Some(
+            "https://huggingface.co/andraniksargsyan/migan/resolve/\
+             406830d0fa60666da0071c342ad2fbc8f30c5c64/migan_pipeline_v2.onnx"
+        )
     );
+    for (name, published) in [
+        (
+            "efficient_sam_vitt_encoder.onnx",
+            "efficientsam_ti_encoder.onnx",
+        ),
+        (
+            "efficient_sam_vitt_decoder.onnx",
+            "efficientsam_ti_decoder.onnx",
+        ),
+    ] {
+        let url = format!(
+            "https://huggingface.co/spaces/yunyangx/EfficientSAM/resolve/\
+             d8dbb1eee73bfb3392aa6f6e8944aeb13f3f4036/{published}"
+        );
+        assert_eq!(second("efficientsam_ti", name), Some(url));
+    }
+    // The file of MODNet is Xenova's export, which is published on Hugging Face alone.
     assert_eq!(
-        second("modnet", "modnet_photographic_portrait_matting.onnx"),
+        second("modnet", "modnet_photographic_portrait_matting.onnx").as_deref(),
+        Some(
+            "https://huggingface.co/Xenova/modnet/resolve/\
+             fa2fa546052fba4c08921230a26cc69a333fca12/onnx/model.onnx"
+        )
+    );
+    // Silero VAD, VitTrack and the licence texts are published on GitHub's hosts of raw files
+    // and of large files, which the desktop does not fetch from: they are on the mirror alone.
+    assert_eq!(second("silero_vad", "silero_vad.onnx"), None);
+    assert_eq!(
+        second("vittrack", "object_tracking_vittrack_2023sep.onnx"),
         None
     );
+    for id in PINNED {
+        for file in registry.model(id).unwrap().licence_files() {
+            assert_eq!(file.urls.len(), 1, "{id} {}", file.name);
+        }
+    }
 }
 
 #[test]
@@ -669,13 +730,18 @@ fn settings_that_cannot_be_read_leave_the_cpu_wanted() {
 }
 
 #[test]
-fn every_entry_of_the_registry_as_built_reports_unpinned_until_the_author_pins_it() {
+fn every_entry_as_built_is_missing_where_it_is_pinned_and_unpinned_where_it_is_not() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = Runtime::new(paths_in(dir.path()));
     let statuses = runtime.statuses();
     assert_eq!(statuses.len(), 1 + Registry::builtin().models.len());
     for status in statuses {
-        assert_eq!(status.state, State::Unpinned, "{}", status.id);
+        let expected = if PINNED.contains(&status.id.as_str()) {
+            State::Missing
+        } else {
+            State::Unpinned
+        };
+        assert_eq!(status.state, expected, "{}", status.id);
         assert!(!status.loaded, "{}", status.id);
         assert!(status.licence_missing, "{}", status.id);
         for file in &status.files {

@@ -36,7 +36,7 @@ const PART_FROM_WHOLE: f32 = 2e-3;
 
 /// A project with a still of `width` × `height` at `path` (its media `m9`), each pixel what
 /// `pixel` gives, and a photo `p1` of it.
-fn photo_project(
+pub(super) fn photo_project(
     path: &Path,
     (width, height): (u32, u32),
     pixel: impl Fn(u32, u32) -> [u8; 3],
@@ -76,7 +76,7 @@ fn desaturated() -> Grade {
 
 /// The worker of a photo monitor that no view is attached to, its LUTs looked for in `dir`, that
 /// gives the view `page` back as the page's own marks; and what sends it orders.
-fn worker(dir: &Path, page: Option<Arc<Marks>>) -> (Worker, mpsc::Sender<Order>) {
+pub(super) fn worker(dir: &Path, page: Option<Arc<Marks>>) -> (Worker, mpsc::Sender<Order>) {
     let (orders, inbox) = mpsc::channel();
     let graphics = Graphics::new();
     let parts = Parts {
@@ -199,6 +199,8 @@ fn bind_plain(worker: &mut Worker, binding: u64, heard: &Arc<Heard>) {
         handed: 0,
         landed: 0,
         cursor: None,
+        continuation: None,
+        ended_at_budget: false,
     });
 }
 
@@ -212,7 +214,7 @@ fn nothing_applied() -> Commit {
 }
 
 /// The left button pressed, the pointer moved with it held, or released, at `x` of the grid.
-fn pointer(kind: PointerKind, x: f64) -> Pointer {
+pub(super) fn pointer(kind: PointerKind, x: f64) -> Pointer {
     Pointer {
         kind,
         button: (kind != PointerKind::Move).then_some(Button::Left),
@@ -234,6 +236,95 @@ fn pointer(kind: PointerKind, x: f64) -> Pointer {
 /// The bits of each float, to compare pictures to the bit.
 fn bits(floats: &[f32]) -> Vec<u32> {
     floats.iter().copied().map(f32::to_bits).collect()
+}
+
+#[test]
+fn a_face_clicked_through_the_monitor_is_told_to_the_page_and_cleared_without_an_edit() {
+    use crate::photo::stack::beauty::samples;
+    use columbina_model::beauty::{Beauty, Style};
+    use columbina_model::layers::{Hash, LayerContent};
+
+    if columbina_compose::gpu_for_tests().is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = photo_project(&dir.path().join("still.png"), (64, 48), |_, _| [128; 3]);
+    let store = Arc::new(Store::in_memory());
+    let mut analysis = samples::analysis((64, 48), vec![samples::face("f1", [32.0, 24.0], 20.0)]);
+    analysis.key = crate::photo::store::analysis_key(&project, "p1").unwrap();
+    let beauty = Beauty {
+        analysis: Some(Hash(
+            store
+                .put_analysis(&serde_json::to_vec(&analysis).unwrap())
+                .unwrap()
+                .hex(),
+        )),
+        ..Beauty::styled(Style::Natural, 0.0)
+    };
+    let mut layer = columbina_model::layers::Layer::grade();
+    layer.id = "y1".into();
+    layer.content = LayerContent::Beauty(Box::new(beauty));
+    project.photos[0].current_mut().unwrap().layers =
+        vec![layer, columbina_model::layers::Layer::grade()];
+    let project = Arc::new(project);
+    let (mut worker, _orders) = worker(dir.path(), None);
+    worker.photo = Some("p1".into());
+    worker.project = Some(Arc::clone(&project));
+    let heard = Arc::new(Heard::default());
+    let mut turn = Turn::default();
+    worker
+        .bind(
+            7,
+            "p1",
+            ToolSpec {
+                kind: "faces".into(),
+                layer: None,
+                paint: Paint::Pixels,
+                name: None,
+                options: json!({}),
+            },
+            Arc::new(Sink {
+                heard: Arc::clone(&heard),
+            }),
+            Arc::clone(&store),
+            &mut turn,
+        )
+        .unwrap();
+    let clicked = Pointer {
+        picture: Some((32.0, 24.0)),
+        ..pointer(PointerKind::Down, 32.0)
+    };
+    worker.pointer(1, clicked, &mut turn);
+    assert_eq!(
+        heard.states().last(),
+        Some(&(7, json!({"phase": "idle", "face": "f1"})))
+    );
+    worker.pointer(
+        1,
+        Pointer {
+            picture: Some((2.0, 2.0)),
+            ..clicked
+        },
+        &mut turn,
+    );
+    assert_eq!(
+        heard.states().last(),
+        Some(&(7, json!({"phase": "idle", "face": null})))
+    );
+    worker.pointer(1, clicked, &mut turn);
+    worker
+        .ask(7, &mut turn, |tool, context| {
+            tool.action(context, Action::Reset)
+        })
+        .unwrap();
+    assert_eq!(
+        heard.states().last(),
+        Some(&(7, json!({"phase": "idle", "face": null})))
+    );
+    assert_eq!(heard.commits(), Vec::<(u64, u64)>::new());
+    assert!(Arc::ptr_eq(worker.project.as_ref().unwrap(), &project));
+    assert!(worker.pended.is_none());
+    assert!(!store.staging());
 }
 
 #[test]
@@ -806,6 +897,7 @@ fn a_partial_redraw_never_hands_the_view_a_picture_it_holds_and_keeps_that_pictu
                 output: Output::Shown,
                 showing: Showing::Graded,
                 pending: worker.pending_of("p1"),
+                tint: None,
             },
         )
         .unwrap()

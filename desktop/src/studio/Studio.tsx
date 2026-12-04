@@ -124,6 +124,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   const [problem, setProblem] = useState<Problem | null>(null);
   // What the engine said last that the user put away: it is not shown again until it says something else.
   const [putAway, setPutAway] = useState<string | null>(null);
+  const [dismissedJournals, setDismissedJournals] = useState<string[]>([]);
   // The monitor that the keys go to on the Edit page, and the timeline chosen there.
   const [focus, setFocus] = useState<Monitor>('timeline');
   const [chosenTimeline, setChosenTimeline] = useState<string | null>(null);
@@ -319,10 +320,15 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   };
 
   // What is said of what failed: what the page did, else what the engine said by itself.
+  const recoveryKey = (path: string | undefined) => `${snapshot.session}:${path}`;
+  const recovery = snapshot.recoveredJournals?.find(notice => !dismissedJournals.includes(recoveryKey(notice.path)));
   const shownProblem: Problem | null = problem
+    ?? (recovery ? { said: recovery.reason === 'schema' ? words.hint.studio.journalSchema : words.hint.studio.journalRefused,
+      detail: words.hint.studio.journalBackup(recovery.path ?? '') } : null)
     ?? (snapshot.error !== null && snapshot.error !== putAway ? { said: words.hint.studio.engineError, detail: sentenceOf(snapshot.error) } : null);
   const dismiss = () => {
     if (problem) setProblem(null);
+    else if (recovery) setDismissedJournals(previous => [...previous, recoveryKey(recovery.path)]);
     else setPutAway(snapshot.error);
   };
 

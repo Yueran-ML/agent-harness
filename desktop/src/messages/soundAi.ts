@@ -126,9 +126,9 @@ const entries = {
   'Remove puts back the volume, the equaliser and the sound by models that a clip had before its profile was applied.': [
     '移除会恢复片段在应用特征之前的音量、均衡器和模型处理声音的设置。', '削除すると、プロファイルを適用する前のクリップの音量、イコライザー、モデルによるサウンド処理の設定に戻します。',
   ],
-  'Of a clip matched before the project was opened, Remove sets the volume to 0 dB and turns the equaliser off.': [
-    '对于打开项目之前匹配过的片段，移除会把音量设为 0 dB，并关闭均衡器。',
-    'プロジェクトを開く前にマッチさせたクリップでは、削除すると音量を 0 dB にし、イコライザーをオフにします。',
+  'Remove is available only for profiles applied since this project was opened.': [
+    '仅可移除本次打开项目后应用的特征。',
+    '今回プロジェクトを開いてから適用したプロファイルのみ削除できます。',
   ],
   'Choose one or more clips of sound on the timeline.': ['请在时间线上选择一个或多个声音片段。', 'タイムラインでオーディオクリップを 1 つ以上選んでください。'],
   'A clip on a locked track is not changed.': ['锁定轨道上的片段不会被更改。', 'ロックされたトラックのクリップは変更されません。'],

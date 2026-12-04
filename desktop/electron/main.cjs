@@ -2091,7 +2091,9 @@ function workflowSettingsOf(given) {
 }
 /**
  * The settings of workflows as the file holds them: none where there is no file, those that were written here, or `other` for a
- * file that cannot be read or was not written as they are written here, which is not shown and not written over.
+ * file that cannot be read or was not written as they are written here, which is not shown and not written over. A file was
+ * written here where it is empty, or where its first line is `WORKFLOW_HEAD` and only settings follow; one of comments of the
+ * user alone is of another kind.
  */
 function readWorkflowSettings() {
   const file = workflowsFile();
@@ -2102,9 +2104,11 @@ function readWorkflowSettings() {
     return error?.code === 'ENOENT' ? { state: 'none', file, settings: {} } : { state: 'other', file };
   }
   if (utf8Bytes(text) > WORKFLOW_FILE_BYTES) return { state: 'other', file };
-  const lines = text.split('\n');
-  while (lines.length > 0 && lines[0].startsWith('#')) lines.shift();
-  const body = lines.join('\n').trim();
+  if (text.trim() === '') return { state: 'kept', file, settings: {} };
+  const [first, ...rest] = text.split('\n');
+  // The line is still the one written here where an editor ended it as Windows ends lines.
+  if (first.replace(/\r$/, '') !== WORKFLOW_HEAD) return { state: 'other', file };
+  const body = rest.join('\n').trim();
   if (body === '') return { state: 'kept', file, settings: {} };
   try {
     return { state: 'kept', file, settings: workflowSettingsOf(JSON.parse(body)) };

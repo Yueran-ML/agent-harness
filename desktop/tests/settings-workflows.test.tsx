@@ -119,6 +119,22 @@ describe('the part of the settings for workflows', () => {
     expect(marked('workflow-saved')).toEqual([]);
   });
 
+  it('keeps an amount of more places than cents that the file holds, and saves another change with it as it was', async () => {
+    const bridge = shell({ state: 'kept', file: FILE, settings: { caps: { USD: 0.125 }, task_caps: { CNY: 0.000001 } } });
+    await drawn();
+    expect(field('caps').value).toBe('USD 0.125');
+    expect(field('caps').getAttribute('aria-invalid')).not.toBe('true');
+    fireEvent.click(field('keyword'));
+    await act(async () => { fireEvent.click(one('workflow-save')); });
+    expect(marked('workflow-wrong')).toEqual([]);
+    expect(bridge.setWorkflowSettings).toHaveBeenCalledOnce();
+    expect(bridge.setWorkflowSettings.mock.calls[0][0]).toEqual({
+      enabled: true, keyword: false, caps: { USD: 0.125 }, task_caps: { CNY: 0.000001 },
+    });
+    expect(field('caps').value).toBe('USD 0.125');
+    expect(field('taskCaps').value).toBe('CNY 0.000001');
+  });
+
   it('saves only the two switches where every field is empty', async () => {
     const bridge = shell({ state: 'none', file: FILE, settings: {} });
     await drawn();
@@ -146,7 +162,9 @@ describe('the part of the settings for workflows', () => {
     ['caps', 'USD'],
     ['caps', 'USD -1'],
     ['caps', 'USD 1e3'],
-    ['caps', 'USD 1.234'],
+    ['caps', 'USD 0.0000001'],
+    ['caps', 'USD 1.'],
+    ['caps', 'USD .5'],
     ['caps', 'USD 1\nUSD 2'],
     ['caps', '20 USD'],
     ['caps', 'USD 1000000001'],

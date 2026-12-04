@@ -7554,10 +7554,36 @@ describe('the settings of workflows', () => {
     expect(shell.files.get(file)).toBe('heavy: [make]\n');
     expect(writesAtHome(shell)).toEqual([]);
     // JSON that holds what is not a setting is of another kind too, and so is a file larger than the service reads.
-    shell.files.set(file, '{"enabled": true, "home": "/x"}');
+    shell.files.set(file, `${HEAD}\n{"enabled": true, "home": "/x"}`);
     expect((await shell.invoke('workflow-settings')).state).toBe('other');
     shell.files.set(file, `${HEAD}\n{"enabled": true}${' '.repeat(64 * 1024)}`);
     expect((await shell.invoke('workflow-settings')).state).toBe('other');
+  });
+
+  it.each([
+    ['of notes of the user alone', '# my notes\n'],
+    ['of notes of the user before settings', '# my notes\n{"enabled": true}\n'],
+    ['of settings with no line that says what wrote them', '{"enabled": true}\n'],
+    ['of notes of the user after the line that says what wrote them', `${HEAD}\n# my notes\n{"enabled": true}\n`],
+  ])('show a file %s as one of another kind, and never write over it', async (_, text) => {
+    const shell = await shellHarness();
+    shell.files.set(file, text);
+    expect(await shell.invoke('workflow-settings')).toEqual({ state: 'other', file });
+    await expect(shell.invoke('set-workflow-settings', { enabled: false })).rejects.toThrow('not written over');
+    expect(shell.files.get(file)).toBe(text);
+    expect(writesAtHome(shell)).toEqual([]);
+  });
+
+  it('read a file that is empty, or whose line that says what wrote them ends as Windows ends lines, as written here', async () => {
+    const shell = await shellHarness();
+    for (const text of ['', ' \n\n']) {
+      shell.files.set(file, text);
+      expect(await shell.invoke('workflow-settings')).toEqual({ state: 'kept', file, settings: {} });
+    }
+    shell.files.set(file, `${HEAD}\r\n{"enabled": false}\r\n`);
+    expect(await shell.invoke('workflow-settings')).toEqual({ state: 'kept', file, settings: { enabled: false } });
+    await shell.invoke('set-workflow-settings', { enabled: true });
+    expect(shell.files.get(file)).toBe(`${HEAD}\n{\n  "enabled": true\n}\n`);
   });
 
   it('read a file with no setting in it as the program\'s own', async () => {

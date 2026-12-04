@@ -36,7 +36,7 @@ from columbina.hooks import MOMENT, HookInvokedEvent, HookResultEvent, Moment
 from columbina.hooks.config import Hook, trust
 from columbina.hooks.run import Result, read
 from columbina.kernel import Context, Next
-from columbina.llm import LLM, LlmRequest, UserMessage
+from columbina.llm import LLM, LlmRequest, ToolCallBlock, UserMessage
 from columbina.llm.adapters.scripted import Call, Reply, Scripted
 from columbina.project_policy import ProjectOrigins
 from columbina.session import ToolResultEvent, TurnEndEvent, UserMessageEvent
@@ -1719,3 +1719,37 @@ async def test_the_hook_file_is_read_anew_for_each_moment_of_a_workflow(
 
     assert [command for _, command, _ in ran.calls] == ["first", "second"]
     assert [told["run_id"] for told in ran.told("WorkflowStart")] == ["wr-1", "wr-2"]
+
+
+async def test_the_hooks_of_the_end_of_a_workflow_run_though_its_conversation_has_closed(
+    harness: Harness, tmp_path: Path, ran: Ran, caplog: pytest.LogCaptureFixture
+) -> None:
+    agent = await working(harness, tmp_path, at("WorkflowEnd", "ended"))
+    # A frontend closes the conversation as soon as its runs are cleaned up.
+    await agent.close()
+
+    ended = moment(agent, "WorkflowEnd", run_id="wr-1", name="review", status="stopped")
+    await harness.ctx.parallel(MOMENT, ended)
+
+    assert ran.events() == ["WorkflowEnd"]
+    assert logged(caplog, logging.ERROR) == []
+    assert not any(isinstance(event.data, HookInvokedEvent) for event in agent.session.events)
+
+
+async def test_a_moment_of_a_workflow_leaves_the_hooks_that_a_turn_read_to_that_turn(
+    harness: Harness, tmp_path: Path, ran: Ran
+) -> None:
+    agent = await working(
+        harness, tmp_path, at("PreToolUse", "first"), calls("note", text="x"), Reply(text="Noted.")
+    )
+    await turn(agent)
+    changed = {**at("PreToolUse", "second"), **at("WorkflowStart", "begun")}
+    hooks_file(tmp_path / "home" / "hooks.json", changed)
+
+    await harness.ctx.parallel(MOMENT, moment(agent, "WorkflowStart", run_id="wr-1", name="x"))
+    # A call after it, in the same turn, goes by the hooks that the turn read.
+    call = ToolCallBlock(call_id="later", name="note", arguments='{"text": "y"}')
+    outcome = await harness.tools.run(harness.ctx, call, ToolRun("later", agent.cwd, agent.session))
+
+    assert outcome.error is None
+    assert [command for _, command, _ in ran.calls] == ["first", "begun", "first"]

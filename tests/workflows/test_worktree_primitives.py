@@ -1504,3 +1504,49 @@ def test_a_worktree_adds_nothing_only_when_it_is_clean_and_in_the_targets_histor
     # A commit of the parent's own since does not make the worktree's work new again.
     git(project, "commit", "--allow-empty", "--quiet", "-m", "later")
     assert worktrees.already_merged(GIT, source, project)
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+async def test_a_yes_given_while_the_run_is_paused_merges_only_once_it_runs_again(
+    factory: Factory, project: Path, monkeypatch: pytest.MonkeyPatch, stopped: bool
+) -> None:
+    before = git(project, "rev-parse", "HEAD")
+    answered = asyncio.Event()
+
+    async def merging(run: RunHandle, worktree: str, top: Path) -> RunAnswer | None:
+        del worktree, top
+        # The person pauses the run while the question stands, then says yes.
+        cast(Run, run).pause()
+        answered.set()
+        return "allowed-once"
+
+    factory.merging = merging
+    runner = Checkouts(writes("two.py"))
+    run = started(factory, LANDING, runner, ask_merge=True)
+    isolation = runner.isolation
+    assert isolation is not None
+    original = isolation.merged
+    merges: list[str] = []
+
+    async def merged(source: str, into: str | None, top: Path, *, message: str) -> worktrees.Merge:
+        merges.append(source)
+        return await original(source, into, top, message=message)
+
+    monkeypatch.setattr(isolation, "merged", merged)
+    await asyncio.wait_for(answered.wait(), GUARD_SECONDS)
+    # The yes waits while the run is paused: nothing is merged.
+    assert run.status == "paused"
+    assert merges == []
+    if stopped:
+        run.stop("the user stopped it")
+        end = await ended(run)
+        assert end.status == "stopped"
+        assert merges == []
+        assert git(project, "rev-parse", "HEAD") == before
+        assert not (project / "two.py").exists()
+    else:
+        run.proceed()
+        end = await ended(run)
+        assert end.status == "completed"
+        assert merges == [f"{SHORT}-pkg"]
+        assert git(project, "show", "HEAD:two.py") == "new"

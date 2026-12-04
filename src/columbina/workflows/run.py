@@ -663,7 +663,9 @@ class Run:
         """Ask the user once about one merge into the parent checkout, holding no lock.
 
         Anything but a yes is an IsolationError: the merge is journaled as failed, so a
-        resume asks again and never takes it for done.
+        resume asks again and never takes it for done. A yes given while the run is paused
+        or held is acted on once it runs again, as the next call would be; a run stopped
+        meanwhile merges nothing.
         """
         self.log(f"[{label}] asks the user before it merges into the parent checkout {top}")
         ask = self._deps.merging
@@ -674,6 +676,7 @@ class Run:
                 f"{said} when asked to merge {worktree} into the parent checkout {top}; "
                 "nothing was merged"
             )
+        await self._wait_running()
 
     async def _effect(
         self,

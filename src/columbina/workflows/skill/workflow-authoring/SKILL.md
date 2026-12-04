@@ -60,7 +60,7 @@ This is a deterministic subset of Python, interpreted rather than executed by Py
 
 ### workflow
 
-`workflow(name=None, args=None, *, path=None)` returns a pending nested workflow's data result. Its result can be None if that script returns None. Choose exactly one of a saved name or a path; nesting is only one level deep. Unknown names, unreadable files, invalid scripts and deeper nesting raise WorkflowError. Saved names and extra tiers may be unavailable; use only features this program exposes. The nested script shares limits, budget, scheduler and spend ceilings with its parent. Example expression: `checks = await workflow(path="checks/seams.py", args={"base": "main"})`.
+`workflow(name=None, args=None, *, path=None)` returns a pending nested workflow's data result. Its result can be None if that script returns None. Choose exactly one of a saved name or a path; nesting is only one level deep. Unknown names, unreadable files, invalid scripts and deeper nesting raise WorkflowError. A name is looked for first in the project's `.columbina/workflows`, then among the user's saved workflows, then among the built-in ones; `builtin:<name>` always reaches the built-in one. A project's workflow cannot choose models. Write the name as text: the consent shows it with the workflow it reaches, and a name computed at run time does not reach the project's workflows unless this script is one of them. The nested script shares limits, budget, scheduler and spend ceilings with its parent. Example expression: `checks = await workflow(path="checks/seams.py", args={"base": "main"})`.
 
 ### worktree and merge
 

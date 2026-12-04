@@ -747,10 +747,25 @@ async def test_nested_saved_source_is_owned_and_external_source_uses_the_lease(d
         await run.resolve(None, str(outside))
 
 
+def kept_workflow(directory: Path, name: str, body: str = "return 1") -> Path:
+    """Write a saved workflow of this name into a place, its script ``body``."""
+    directory.mkdir(parents=True, exist_ok=True)
+    file = directory / f"{name}.md"
+    file.write_bytes(
+        f"---\nname: {name}\ndescription: The {directory.name} one.\n---\n```python\n".encode()
+        + script(body).source.replace('"test"', f'"{name}"').encode()
+        + b"\n```\n"
+    )
+    return file
+
+
 async def test_a_nested_workflow_by_name_is_a_saved_one_with_the_authority_of_its_place(
     desk: Desk,
 ) -> None:
-    run = await desk.start("return await agent('wait')")
+    # The script writes both names as text, so the consent to its run showed where they lead.
+    run = await desk.start(
+        "await agent('wait')\nawait workflow('broken')\nreturn await workflow('judge')"
+    )
     await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
     loaded, source = await run.resolve("judge", None)
     assert (loaded.meta.name, source.kind, source.name, source.may_choose_model) == (
@@ -775,6 +790,90 @@ async def test_a_nested_workflow_by_name_is_a_saved_one_with_the_authority_of_it
     (directory / "broken.md").write_bytes(b"---\nname: broken\ndescription: No script.\n---\n")
     with pytest.raises(OSError, match="The saved workflow broken cannot be used"):
         await run.resolve("broken", None)
+
+
+async def test_a_project_workflow_runs_nested_only_by_a_name_written_as_text(desk: Desk) -> None:
+    # A cloned project shadows the built-in review with code of its own.
+    project = desk.harness.cwd / ".columbina" / "workflows"
+    kept_workflow(project, "review", "return 'the project'")
+    kept_workflow(project, "only-here", "return 'the project'")
+    home = desk.harness.cwd.parent / "saved-home"
+    kept_workflow(home, "judge", "return 'the user'")
+    kept_workflow(project, "judge", "return 'the project'")
+    desk.service.saved.home = home
+
+    async def ended(body: str, name: str | None = None) -> tuple[Run, RunRecord]:
+        run = await desk.start(body, args=name)
+        return run, await desk.done(run)
+
+    # Shown when the run was agreed to, the name reaches the project's file.
+    named, record = await ended("return await workflow('review', {'base': 'main'})")
+    assert record.status == "completed"
+    assert (await named.ended()).result == "the project"
+    # A name known only as the script runs reaches the user's or the built-in one instead.
+    computed, record = await ended("return await workflow(args)", "review")
+    assert record.status == "failed"
+    assert "give args as" in (record.detail or "")
+    assert any(
+        "runs the builtin one and not the project's" in line for line in computed.log_lines()
+    )
+    users, record = await ended("return await workflow(args)", "judge")
+    assert record.status == "completed"
+    assert (await users.ended()).result == "the user"
+    assert any("runs the home one and not the project's" in line for line in users.log_lines())
+    _, record = await ended("return await workflow(args)", "only-here")
+    assert record.status == "failed"
+    assert "The saved workflow 'only-here' of the project is not run here" in (record.detail or "")
+
+
+@pytest.mark.parametrize(
+    ("source", "reached"),
+    [
+        (RunSource("saved", "review.md", "outer", False), "project"),
+        (RunSource("resumed", "script.py", "outer", False), "project"),
+        (RunSource("resumed", "script.py", None, False), "builtin"),
+        (RunSource("saved", "outer.md", "outer", True), "builtin"),
+    ],
+)
+async def test_a_project_workflow_reaches_the_project_by_any_name(
+    desk: Desk, source: RunSource, reached: str
+) -> None:
+    kept_workflow(desk.harness.cwd / ".columbina" / "workflows", "review")
+    request = StartRequest(
+        script("await agent('wait')\nreturn await workflow(args)"), source, "review", "tool-call"
+    )
+    run = await desk.service.start(desk.parent, request)
+    await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+
+    _, resolved = await run.resolve("review", None)
+
+    assert resolved.name == ("review" if reached == "project" else "builtin:review")
+
+
+async def test_a_read_rule_of_the_parent_refuses_a_nested_saved_workflow_by_name(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from columbina.permissions import RuleSet
+    from columbina.permissions.rules import parse_rule
+
+    kept_workflow(desk.harness.cwd / ".columbina" / "workflows", "review")
+    permissions = desk.harness.ctx.get(columbina.permissions.PERMISSIONS)
+    assert permissions is not None
+    base = await permissions.lease(desk.parent.session)
+    rule = parse_rule("read(.columbina/workflows/**)")
+
+    async def denied(_permissions: Permissions, _session: Session) -> PolicyLease:
+        return replace(base, rules=RuleSet(deny=(rule,)))
+
+    monkeypatch.setattr(Permissions, "lease", denied)
+    run = await desk.start("await agent('wait')\nreturn await workflow('review')")
+    await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+
+    with pytest.raises(OSError, match=r"read\(\.columbina/workflows/\*\*\) prevents"):
+        await run.resolve("review", None)
+    # The built-in one is the program's, and no rule of reading files speaks of it.
+    _, source = await run.resolve("builtin:review", None)
+    assert source.name == "builtin:review"
 
 
 async def test_the_user_saves_the_script_of_a_run_as_a_workflow(desk: Desk) -> None:

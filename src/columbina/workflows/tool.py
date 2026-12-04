@@ -347,6 +347,7 @@ class WorkflowTool:
                 )
             )
             frozen_args = json.dumps(value, ensure_ascii=True, allow_nan=False)
+            nested = await self._workflows.saved.nested(run.cwd, script, source)
         except ScriptInvalid as error:
             raise _invalid(error) from None
         except NotSaved as error:
@@ -366,7 +367,7 @@ class WorkflowTool:
             for key in ("script", "script_path", "name", "edits", "args")
         )
         landing = await asyncio.to_thread(_landing, run.cwd) if script.merges else None
-        target = self._preview(parent, script, source, value, previous, changed, landing)
+        target = self._preview(parent, script, source, value, previous, changed, landing, nested)
         args.freeze(
             _Prepared(
                 run.session,
@@ -392,6 +393,7 @@ class WorkflowTool:
         previous: RunRecord | None,
         changed: bool,
         landing: JsonValue,
+        nested: dict[str, JsonValue],
     ) -> str:
         from .service import ceilings
 
@@ -423,6 +425,8 @@ class WorkflowTool:
             "worktrees": script.worktrees,
             "merges": script.merges,
             "merge_target": landing,
+            # The saved workflows that it runs within itself, and where each lies now.
+            **nested,
             "concurrent": config.concurrent or max(1, min(16, (os.cpu_count() or 1) - 2)),
             "concurrent_all": config.concurrent_all,
             "agents": config.agents,

@@ -305,7 +305,11 @@ describe('workflow RPC state in the workspace', () => {
     const old = new Service();
     old.greeting = { ...hello, features: undefined };
     const before = await started(old);
-    await act(async () => { await before.now().listSaved(); await before.now().saveRun('wr-1', 'kept', false, false); });
+    await act(async () => { await before.now().listSaved(); });
+    // Nothing is there to write the file, so the save fails and is never taken as done.
+    await act(async () => {
+      await expect(before.now().saveRun('wr-1', 'kept', false, false)).rejects.toThrow('No service of workflows');
+    });
     expect(old.asked.some(one => one.method.startsWith('workflow/'))).toBe(false);
     before.unmount();
     const page = await started();
@@ -994,6 +998,8 @@ describe('workflow controls through the actual page', () => {
     heldPage.workspace = workspace;
     const page = render(<App />);
     fireEvent.click(marked('view-workflows'));
+    // Opening the view asks for the saved workflows of the workspace that the tests make.
+    expect(workspace.listSaved).toHaveBeenCalled();
     await act(async () => { vi.advanceTimersByTime(501); });
     fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
     expect(answer).toHaveBeenCalledWith(9, 'allowed-once', false);

@@ -8,7 +8,7 @@ import logging
 import os
 import time
 import weakref
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -75,7 +75,14 @@ from .records import (
     new_run_id,
 )
 from .run import Run
-from .saved import NotSaved, SavedWorkflowError, SavedWorkflows, SaveRefused
+from .saved import (
+    NotSaved,
+    SavedWorkflowError,
+    SavedWorkflows,
+    SaveRefused,
+    from_project,
+    nested_names,
+)
 from .script import MAX_SOURCE, Script, parsed
 from .script.values import Limits
 from .spending import SpendScope, TaskSpendStore
@@ -520,7 +527,7 @@ class Workflows:
                 prices=self._prices(),
                 clock=lambda: time.time_ns() // 1_000_000,
                 changed=self._changed,
-                resolve=self._resolve,
+                resolve=self._resolver(request),
                 task_output=self._task_output,
                 kinds=self._kinds,
                 readable=self._readable,
@@ -744,12 +751,47 @@ class Workflows:
 
         return remove
 
+    def _resolver(
+        self, request: StartRequest
+    ) -> Callable[[str | None, str | None, RunHandle], Awaitable[tuple[Script, RunSource]]]:
+        """Resolve the nested workflows of one run's script.
+
+        The names that the script writes as text were shown, with the places
+        that they reach, when the run was agreed to; only these reach the
+        project's saved workflows, unless the run is itself one of them.
+        """
+        shown = frozenset(nested_names(request.script)[0])
+        own = from_project(request.source)
+
+        async def resolve(
+            name: str | None, path: str | None, run: RunHandle
+        ) -> tuple[Script, RunSource]:
+            return await self._resolve(name, path, run, project=own or name in shown)
+
+        return resolve
+
     async def _resolve(
-        self, name: str | None, path: str | None, run: RunHandle
+        self, name: str | None, path: str | None, run: RunHandle, *, project: bool
     ) -> tuple[Script, RunSource]:
         if name is not None:
             try:
-                return await self.saved.loaded(run.parent.cwd, name)
+                workflow, passed = await self.saved.chosen(run.parent.cwd, name, project=project)
+                if passed is not None:
+                    run.log(
+                        f"workflow({name!r}) runs the {workflow.place} one and not the "
+                        f"project's {passed.file}: the script does not write that name as text"
+                    )
+                if workflow.place != "builtin":
+                    # Its place is allowed by what saved workflows are, never against an
+                    # explicit deny/ask rule of the parent for reading it.
+                    refusal = Permissions.lease_readable(
+                        replace(run.parent.policy, sandbox="danger-full-access"),
+                        run.parent.cwd,
+                        str(workflow.file),
+                    )
+                    if refusal is not None:
+                        raise OSError(refusal)
+                return await self.saved.script(workflow)
             except (NotSaved, SavedWorkflowError) as error:
                 # The script meets a saved workflow it cannot use as one it cannot read.
                 raise OSError(str(error)) from error

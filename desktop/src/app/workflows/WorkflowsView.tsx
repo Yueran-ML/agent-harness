@@ -33,6 +33,8 @@ function SaveForm({ run, saved, onSave, onSaved }: {
   const [home, setHome] = useState(false);
   const [replace, setReplace] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Whether the last save failed: the form stays, and says so until the next try.
+  const [failed, setFailed] = useState(false);
   const valid = validSavedName(name);
   // Only one of the same place is written over: a saved workflow of another place is shadowed or shadows.
   const taken = saved.some(one => one.name === name && one.place === (home ? 'home' : 'project'));
@@ -41,7 +43,10 @@ function SaveForm({ run, saved, onSave, onSaved }: {
     event.preventDefault();
     if (!ready) return;
     setSaving(true);
-    void onSave(run.run_id, name, home, replace).then(done => { setSaving(false); if (done) onSaved(); }, () => setSaving(false));
+    setFailed(false);
+    void onSave(run.run_id, name, home, replace).then(
+      done => { setSaving(false); setFailed(!done); if (done) onSaved(); },
+      () => { setSaving(false); setFailed(true); });
   }}>
     <label>{labels.Name}
       <input value={name} required spellCheck={false} aria-invalid={name !== '' && !valid ? true : undefined}
@@ -55,6 +60,7 @@ function SaveForm({ run, saved, onSave, onSaved }: {
     {valid && taken && !replace && <p className="workflow-held" role="alert">
       {hints['A saved workflow of this name is there already. Choose Replace to write over it, or give another name.']}
     </p>}
+    {failed && <p className="workflow-held" role="alert">{hints['The script of the run was not saved as a workflow.']}</p>}
     <button type="submit" className="btn" disabled={!ready}>{labels.Save}</button>
   </form>;
 }

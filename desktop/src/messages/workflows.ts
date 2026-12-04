@@ -75,6 +75,10 @@ const entries = {
   "Resumes an earlier run": ["续跑之前的一次运行", "以前の実行の再開"],
   "In another window": ["在另一个窗口", "別のウィンドウ"],
   "Ultracode": ["Ultracode 模式", "Ultracode モード"],
+  // The composer and the tray.
+  "Ultracode for this task": ["本任务使用 Ultracode", "このタスクで Ultracode を使用"],
+  "Budget of this task": ["本任务的预算", "このタスクの予算"],
+  "Keep running in the tray": ["在托盘里继续运行", "トレイで実行を続ける"],
   "No workflow has run in this project yet.": ["这个项目里还没有运行过工作流。", "このプロジェクトではまだワークフローを実行していません。"],
   "Choose a run on the left to see its agents.": ["在左边选一次运行，查看它的 Agent。", "左側で実行を選ぶと、そのエージェントが表示されます。"],
   "The run is paused: no agent begins, and the agents at work stop before their next step.": ["运行已暂停：不再开始新的 Agent，正在工作的 Agent 会在下一步之前停下。", "実行は一時停止中です。新しいエージェントは始まらず、作業中のエージェントは次のステップの前に止まります。"],

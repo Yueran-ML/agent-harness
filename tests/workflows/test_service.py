@@ -1521,6 +1521,34 @@ async def test_a_notice_delivered_since_the_scan_is_not_delivered_again(
     assert delivered(desk, run)
 
 
+async def test_a_delivery_skips_a_conversation_that_closed_before_its_turn(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = await desk.start("return 'late'")
+    await desk.done(run)
+    recovered = Workflows._recovered  # pyright: ignore[reportPrivateUsage]
+    scan = Workflows._scan  # pyright: ignore[reportPrivateUsage]
+    closed_when_scanned: list[bool] = []
+
+    async def closing(service: Workflows, cwd: Path) -> list[tuple[RunFiles, RunRecord]]:
+        found = await recovered(service, cwd)
+        # The conversation closes after the adoption looked at it, before the delivery.
+        desk.parent.session.close()
+        return found
+
+    def watched(service: Workflows, cwd: Path) -> list[tuple[RunFiles, RunRecord]]:
+        closed_when_scanned.append(desk.parent.session.closed)
+        return scan(service, cwd)
+
+    monkeypatch.setattr(Workflows, "_recovered", closing)
+    monkeypatch.setattr(Workflows, "_scan", watched)
+    desk.service.adopted(desk.parent)
+    await until(lambda: tasks_of("Workflows._adopt") == 0)
+
+    # The adoption and the recovery scanned; a delivery to the closed conversation did not.
+    assert closed_when_scanned == [False, False]
+
+
 async def test_close_stops_the_other_runs_when_one_stop_cannot_be_saved(
     desk: Desk, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

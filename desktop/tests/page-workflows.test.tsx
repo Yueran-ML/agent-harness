@@ -439,6 +439,43 @@ describe('the sheet before leaving running workflows', () => {
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['en', 'zh', 'ja'])('offers to keep the runs going in the tray on close in %s, calling the close off first', language => {
+    const words = messagesFor(language);
+    const order: string[] = [];
+    vi.stubGlobal('columbina', { toTray: vi.fn(async () => { order.push('tray'); }) });
+    const cancel = vi.fn(() => { order.push('cancel'); });
+    const stop = vi.fn();
+    render(<Words.Provider value={words}><CloseRuns runs={[run()]} reason="close" onCancel={cancel} onStopAndContinue={stop} /></Words.Provider>);
+    // The answer that changes nothing still has the keyboard first.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: words.label.workflows['Keep Columbina open'] }));
+    fireEvent.click(screen.getByRole('button', { name: words.label.workflows['Keep running in the tray'] }));
+    expect(order).toEqual(['cancel', 'tray']);
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('offers no tray where the page has no shell, nor where it leaves for a project or chat', () => {
+    render(<CloseRuns runs={[run()]} reason="close" onCancel={vi.fn()} onStopAndContinue={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: labels['Keep running in the tray'] })).toBeNull();
+    cleanup();
+    vi.stubGlobal('columbina', { toTray: vi.fn(async () => {}) });
+    for (const reason of ['project', 'chat'] as const) {
+      render(<CloseRuns runs={[run()]} reason={reason} onCancel={vi.fn()} onStopAndContinue={vi.fn()} />);
+      expect(screen.getByRole('dialog')).toBeDefined();
+      expect(screen.queryByRole('button', { name: labels['Keep running in the tray'] })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('leaves the close called off without a complaint when the shell cannot put the window away', async () => {
+    const toTray = vi.fn(async () => { throw new Error('The window is gone.'); });
+    vi.stubGlobal('columbina', { toTray });
+    const cancel = vi.fn();
+    render(<CloseRuns runs={[run()]} reason="close" onCancel={cancel} onStopAndContinue={vi.fn()} />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: labels['Keep running in the tray'] })); });
+    expect(toTray).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it('does not open a sheet when no local workflow is live', () => {
     render(<CloseRuns runs={[run({ here: false }), run({ status: 'stopped' })]} reason="close" onCancel={vi.fn()} onStopAndContinue={vi.fn()} />);
     expect(screen.queryByRole('dialog')).toBeNull();

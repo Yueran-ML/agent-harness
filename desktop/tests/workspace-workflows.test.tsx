@@ -117,6 +117,7 @@ class Service {
     startChat: vi.fn(async () => ({ mode: 'service' as const, cwd: 'F:\\chat' })),
     stop: vi.fn(async () => {}), keepOpen: vi.fn(async () => {}),
     closeAfterRuns: vi.fn(async () => { this.shutdown(); }),
+    toTray: vi.fn(async () => {}),
     send: (line: string) => this.receive(line),
     onLine: (callback: (line: string) => void) => { this.lines.add(callback); return () => { this.lines.delete(callback); }; },
     onClose: (callback: (reason: string) => void) => { this.closes.add(callback); return () => { this.closes.delete(callback); }; },
@@ -827,6 +828,32 @@ describe('workflow controls through the actual page', () => {
     expect(service.of('shutdown')).toEqual([{}]);
   });
 
+  it('keeps the runs going in the tray from the close sheet, and asks again when Columbina is quit from the tray', async () => {
+    const service = await openedApp();
+    act(() => service.shutdown());
+    expect(service.bridge.keepOpen).toHaveBeenCalledOnce();
+    await act(async () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Keep running in the tray' })));
+    expect(service.bridge.toTray).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(service.of('workflow/stop')).toEqual([]);
+    expect(service.bridge.stop).not.toHaveBeenCalled();
+    expect(service.bridge.closeAfterRuns).not.toHaveBeenCalled();
+    // Quit from the tray: the shell shows the window again through keepOpen, and the sheet asks.
+    act(() => service.shutdown());
+    expect(service.bridge.keepOpen).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('dialog').textContent).toContain('Closing Columbina stops');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep Columbina open' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // A later close of the window asks once more, and closes only once the runs have stopped.
+    act(() => service.shutdown());
+    expect(service.bridge.keepOpen).toHaveBeenCalledTimes(3);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Stop them and close' })));
+    await settled();
+    expect(service.of('workflow/stop')).toEqual([{ run_id: 'wr-1' }]);
+    expect(service.bridge.closeAfterRuns).toHaveBeenCalledOnce();
+    expect(service.bridge.toTray).toHaveBeenCalledOnce();
+  });
+
   it('opens the third view by its button and shortcut, watches the selected run and follows a resume', async () => {
     const service = await openedApp();
     fireEvent.click(marked('view-workflows'));
@@ -1124,7 +1151,7 @@ function closeShell() {
   };
   const functions = ['checkSender', 'showWindow', 'quitFromTray', 'finishWindowClose', 'requestWindowClose']
     .map(name => block(`function ${name}(`, '\n}')).join('\n');
-  const registration = ['stop', 'keep-open', 'close-after-runs']
+  const registration = ['stop', 'keep-open', 'close-after-runs', 'to-tray']
     .map(name => block(`  ipcMain.handle('columbina:${name}',`, '\n  });')).join('\n');
   runInNewContext(`let exiting = false; let quitting = false; let closeTimer; let wanted = false;\n${functions}\n${registration}\n${block("  window.on('close',", '\n  });')}\ninspect = () => ({ exiting, quitting });`, context);
   const sender = { sender: nativeWindow.webContents, senderFrame: frame };
@@ -1165,7 +1192,7 @@ describe('the actual Electron close and preload handlers', () => {
     expect(shell.stopService).toHaveBeenCalledOnce();
   });
 
-  it.each(['keep-open', 'close-after-runs'])('refuses %s from another sender or frame without changing close state', async method => {
+  it.each(['keep-open', 'close-after-runs', 'to-tray'])('refuses %s from another sender or frame without changing close state', async method => {
     vi.useFakeTimers();
     const shell = closeShell();
     await expect(shell.invoke(method, { sender: {}, senderFrame: { url: 'file:///app/index.html' } })).rejects.toThrow('IPC sender');
@@ -1186,6 +1213,51 @@ describe('the actual Electron close and preload handlers', () => {
     expect(shell.toTray).toHaveBeenCalledOnce();
     expect(shell.destroyed()).toBe(false);
     expect(shell.sent).toHaveLength(1);
+  });
+
+  it('keeps runs going in the tray, then shows the window and asks again when quit from the tray', async () => {
+    vi.useFakeTimers();
+    const shell = closeShell();
+    shell.context.anyAssistant = () => false;
+    shell.context.quitFromTray();
+    await shell.invoke('keep-open');
+    expect(shell.hidden()).toBe(false);
+    await shell.invoke('to-tray');
+    expect(shell.toTray).toHaveBeenCalledOnce();
+    expect(shell.hidden()).toBe(true);
+    expect(shell.context.inspect()).toEqual({ exiting: false, quitting: false });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(shell.stopService).not.toHaveBeenCalled();
+    expect(shell.destroyed()).toBe(false);
+    // Quitting from the tray never ends a hidden window silently: the page is asked, and shows it.
+    shell.context.quitFromTray();
+    expect(shell.sent).toEqual(['columbina:shutdown', 'columbina:shutdown']);
+    expect(shell.context.inspect()).toEqual({ exiting: true, quitting: true });
+    expect(shell.destroyed()).toBe(false);
+    await shell.invoke('keep-open');
+    expect(shell.hidden()).toBe(false);
+    expect(shell.context.inspect()).toEqual({ exiting: false, quitting: false });
+    // Cancelled there, a normal close of the window asks the page again, as it did before.
+    shell.nativeWindow.close();
+    expect(shell.sent).toEqual(['columbina:shutdown', 'columbina:shutdown', 'columbina:shutdown']);
+    expect(shell.toTray).toHaveBeenCalledOnce();
+    expect(shell.destroyed()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1800);
+    expect(shell.destroyed()).toBe(true);
+    expect(shell.stopService).toHaveBeenCalledOnce();
+  });
+
+  it('calls off a close that waits when the page puts the window away in the tray', async () => {
+    vi.useFakeTimers();
+    const shell = closeShell();
+    shell.context.quitFromTray();
+    expect(shell.context.inspect()).toEqual({ exiting: true, quitting: true });
+    await shell.invoke('to-tray');
+    expect(shell.context.inspect()).toEqual({ exiting: false, quitting: false });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(shell.stopService).not.toHaveBeenCalled();
+    expect(shell.destroyed()).toBe(false);
+    expect(shell.toTray).toHaveBeenCalledOnce();
   });
 
   it('keeps the original fallback for an unresponsive renderer', async () => {
@@ -1210,6 +1282,7 @@ describe('the actual Electron close and preload handlers', () => {
     });
     await exposed.keepOpen();
     await exposed.closeAfterRuns();
+    await exposed.toTray();
     await exposed.engine.open('F:\\project');
     await exposed.engine.call('photo.analysis', { photo: 'photo' });
     await exposed.engine.importStills({ language: 'zh', album: 'album' });
@@ -1217,7 +1290,7 @@ describe('the actual Electron close and preload handlers', () => {
     await exposed.engine.importPhotoFolder!({ language: 'ja', albums: true });
     await exposed.engine.call('video.jobs', {});
     expect(invoked).toEqual([
-      ['columbina:keep-open'], ['columbina:close-after-runs'],
+      ['columbina:keep-open'], ['columbina:close-after-runs'], ['columbina:to-tray'],
       ['columbina:engine-open', { cwd: 'F:\\project' }],
       ['columbina:engine-call', { method: 'photo.analysis', params: { photo: 'photo' } }],
       ['columbina:engine-still-import', { language: 'zh', album: 'album' }],

@@ -29,7 +29,7 @@ from columbina.subagents import SUBAGENTS
 from columbina.tools import TOOLS, ToolFailure
 
 from .agents import WorkflowAgents
-from .config import Config
+from .config import Config, settled
 from .directives import TASK, TaskState
 from .events import (
     WORKFLOW_ASK,
@@ -175,7 +175,14 @@ class _Composition:
 
 
 def apply(ctx: Context, config: Config) -> None:
-    """Provide the workflows, with no optional service among what the plugin waits for."""
+    """Provide the workflows, with no optional service among what the plugin waits for.
+
+    Raises:
+        ValueError: The settings file of the user cannot be read or holds what the config
+            refuses. Nothing is loaded then: limits that are not known are not loosened.
+    """
+    # The user's settings count from here on, for everything below: they are read once.
+    config = settled(config)
     agents, sessions, tools = ctx.use(AGENTS), ctx.use(SESSIONS), ctx.use(TOOLS)
     # Everything below is registered in one scope that is made first, so that it is undone
     # last: entries bound lazily later belong to it too, and stay until every run is clean.

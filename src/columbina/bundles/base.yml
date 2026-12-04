@@ -150,6 +150,7 @@ patch:
         config:
           home: ${COLUMBINA_HOME}/runs
           saved: ${COLUMBINA_HOME}/workflows
+          settings: ${COLUMBINA_HOME}/workflows.yml
       # A server is an entry of its own that loads columbina.mcp.server, and the
       # user adds it. What a server writes to its standard error goes to a file
       # in this directory.

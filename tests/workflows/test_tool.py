@@ -410,6 +410,39 @@ async def test_a_saved_workflow_that_cannot_run_is_refused_before_questions(
     assert at.questions == []
 
 
+@pytest.mark.parametrize("policy", ["deny", "ask"])
+@pytest.mark.parametrize("place", ["project", "home"])
+async def test_a_saved_workflow_by_name_obeys_the_read_rules_of_its_file(
+    harness: Harness, place: str, policy: str
+) -> None:
+    home = harness.cwd.parent / "saved"
+    if place == "project":
+        directory, pattern = harness.cwd / ".columbina" / "workflows", ".columbina/workflows/**"
+    else:
+        # The user's directory lies outside the working directory: a pattern of every depth.
+        directory, pattern = home, "**/saved/**"
+    at = await bench(harness, permission_config={policy: [f"read({pattern})"]})
+    at.service.saved = SavedWorkflows(home)
+    directory.mkdir(parents=True)
+    (directory / "review.md").write_bytes(
+        b"---\nname: review\ndescription: Its own review.\n---\n\n```python\n"
+        + SOURCE.encode()
+        + b"```\n"
+    )
+
+    result = await at.call(name="review")
+
+    assert result.error is not None
+    assert result.error.code == "WORKFLOW_UNREADABLE"
+    # The very refusal that a nested workflow("review") of a run meets.
+    assert f"The parent's rule read({pattern}) prevents this unnamed read." in result.text
+    assert at.questions == at.service.requests == []
+    # The built-in one is the program's, and no rule of reading files speaks of it.
+    assert (await at.call(name="builtin:review", args={"base": "main"})).error is None
+    (request,) = at.service.requests
+    assert request.source.name == "builtin:review"
+
+
 async def test_the_preview_shows_where_each_nested_saved_name_leads_now(harness: Harness) -> None:
     at = await bench(harness)
     directory = harness.cwd / ".columbina" / "workflows"

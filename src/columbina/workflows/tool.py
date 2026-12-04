@@ -14,16 +14,17 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, PrivateAttr
 
 from columbina import worktrees
 from columbina.agent import Agent, Agents
-from columbina.fs import FS, Access, Permit
+from columbina.fs import FS, Access, Permit, locate
 from columbina.kernel import Context
-from columbina.permissions import PERMISSIONS
+from columbina.permissions import PERMISSIONS, PolicyLease, RuleSet
 from columbina.prices import SPENDING
+from columbina.project_policy import ProjectOrigins
 from columbina.tools import Invocation, Tool, ToolFailure, ToolRun
 
 from .directives import TASK
 from .notices import ASKS_FIRST, escaped, notice_of
 from .records import RunRecord, RunStore, RunStoreError
-from .saved import NotSaved, SavedWorkflowError
+from .saved import NotSaved, SavedWorkflow, SavedWorkflowError
 from .script import MAX_SOURCE, Script, ScriptInvalid, parsed
 from .types import LIVE, EditsInvalid, RunError, RunSource
 
@@ -176,6 +177,21 @@ def _landing(cwd: Path) -> JsonValue:
     return {"top": str(top), "branch": branch}
 
 
+def _unreadable(workflow: SavedWorkflow, run: ToolRun, rules: RuleSet) -> str | None:
+    """Judge reading a saved workflow's file as a nested ``workflow("name")`` of a run would.
+
+    The conversation's own rules stand in for the authority that its run would capture;
+    the judgment reads only the rules and the working directory, never the checkout's tops.
+    """
+    from .service import unreadable
+
+    cwd = locate(run.cwd, ".").path
+    origins = ProjectOrigins(cwd, cwd, cwd, cwd)
+    return unreadable(
+        workflow, PolicyLease(run.session.id, origins, "danger-full-access", False, rules), cwd
+    )
+
+
 def _args_warning(value: JsonValue) -> str:
     if not isinstance(value, str):
         return ""
@@ -289,7 +305,8 @@ class WorkflowTool:
         permissions = self._ctx.get(PERMISSIONS)
         if permissions is None:
             raise ToolFailure("The permission service is unavailable.", code="WORKFLOW_UNAVAILABLE")
-        if await permissions.prepare(run.session, run.cwd) is None:
+        rules = await permissions.prepare(run.session, run.cwd)
+        if rules is None:
             raise ToolFailure("The file rules cannot be read.", code="WORKFLOW_UNREADABLE")
         previous = None
         if args.resume is not None:
@@ -311,8 +328,12 @@ class WorkflowTool:
                 )
         try:
             if args.name is not None:
-                # The very lookup that a nested workflow("name") of a run goes through.
-                loaded, source = await self._workflows.saved.loaded(run.cwd, args.name)
+                # The very lookup and read check that a nested workflow("name") goes through.
+                workflow, _ = await self._workflows.saved.chosen(run.cwd, args.name)
+                refusal = _unreadable(workflow, run, rules)
+                if refusal is not None:
+                    raise OSError(refusal)
+                loaded, source = await self._workflows.saved.script(workflow)
                 text = loaded.source
             elif args.script is not None:
                 text, source = args.script, RunSource("inline", None, None, True)

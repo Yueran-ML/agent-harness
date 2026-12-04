@@ -909,16 +909,18 @@ class Run:
     def waits(self, key: str, why: str | None) -> None:
         """Show on an agent's row what it waits for on the machine; None: it waits no longer.
 
-        A held agent's row keeps the reason of its hold, and a wait that ends clears only the
-        words that it put there. A key of no agent of the run shows nothing.
+        A held agent's row keeps the reason of its hold and shows the wait once it goes on.
+        A wait that ends clears only the words that it put there. A key of no agent of the
+        run shows nothing.
         """
         row = self._rows.get(key)
         if row is None:
             return
         shown = self._machine.pop(key, None)
-        if why is not None and row.state in _ACTIVE and row.state != "held":
+        if why is not None and row.state in _ACTIVE:
             self._machine[key] = why
-            self._row(key, why=why)
+            if row.state != "held":
+                self._row(key, why=why)
         elif shown is not None and row.why == shown:
             self._row(key, why=None)
         self._changed()
@@ -1011,7 +1013,8 @@ class Run:
                     else "running"
                     if row.session_id is not None
                     else "queued",
-                    why=None,
+                    # What it still waits for on the machine shows again.
+                    why=self._machine.get(key),
                 )
         self._state("running", detail=self._phase)
 

@@ -415,3 +415,55 @@ def test_single_quoted_multiline_fields_are_checked_after_parsing(
     monkeypatch.setattr(ast, "parse", altered)
     with pytest.raises(ScriptInvalid, match=r"f-string as Python 3\.11"):
         parsed(source)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "worktree('x')",
+        "w = await worktree('x')\nmerge(w)",
+        "w = await worktree('x')\nif args:\n    merge(w, into=w)",
+        "async def merge(w):\n    return w\nmerge(1)",
+    ],
+)
+def test_a_worktree_or_merge_that_is_never_awaited_is_refused(body: str) -> None:
+    assert any("never awaited" in message for message in messages(body))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def merge(a, b):\n    return a + b\nmerge([1], [2])\nreturn 1",
+        "def worktree(name):\n    return name\nworktree('x')\nreturn 1",
+        "merge = log\nmerge('x')\nreturn 1",
+        "def f(worktree):\n    worktree('x')\nreturn 1",
+    ],
+)
+def test_a_function_of_the_scripts_own_named_worktree_or_merge_is_called_freely(
+    body: str,
+) -> None:
+    assert parsed(META + body).meta.name == "test"
+
+
+@pytest.mark.parametrize(
+    ("body", "worktrees", "merges"),
+    [
+        ("return 1", False, False),
+        ("return await agent('x', isolation='worktree')", False, False),
+        ("return await worktree('x')", True, False),
+        ("w = await worktree('x')\nreturn await merge(w)", True, True),
+        ("w = await worktree('x')\nreturn await merge(w, into=w)", True, True),
+        # Passed on as a value, or behind a nested workflow, it may still be called.
+        ("make = worktree\nreturn 1", True, False),
+        ("return [merge]", False, True),
+        ("return await workflow('other')", True, True),
+        # A function of the script's own with that name still shows: the hint errs toward telling.
+        ("def merge(a):\n    return a\nreturn merge(1)", False, True),
+    ],
+)
+def test_the_preview_hints_say_whether_a_script_may_make_or_merge_worktrees(
+    body: str, worktrees: bool, merges: bool
+) -> None:
+    script = parsed(META + body)
+    assert script.worktrees is worktrees
+    assert script.merges is merges

@@ -21,10 +21,14 @@ from pydantic import JsonValue
 
 from columbina import worktrees
 from columbina.agent import Agent, ContextSource
+from columbina.builtin_tools.write import write_tool
+from columbina.fs import FS
 from columbina.kernel import Context
-from columbina.llm.adapters.scripted import Reply
+from columbina.llm.adapters.scripted import Call, Reply
+from columbina.permissions import PERMISSIONS, RuleSet
+from columbina.permissions.rules import Rule
 from columbina.sandbox import SANDBOX
-from columbina.session import UserMessageEvent
+from columbina.session import Session, ToolResultEvent, UserMessageEvent
 from columbina.workflows.config import Config
 from columbina.workflows.isolation import Isolation, IsolationError, IsolationUsage
 from columbina.workflows.journal import Replay, read_journal
@@ -42,7 +46,7 @@ from columbina.workflows.script.syntax import GLOBALS
 from columbina.workflows.types import AgentOrder, AgentResult, RunContext, RunEnd, WorktreeNote
 from support.git_repos import GIT, apart, git, needs_git
 from support.loop import Harness
-from workflows.test_agents import bench
+from workflows.test_agents import TrackingRun, bench
 from workflows.test_primitives import Answers
 from workflows.test_run import Factory
 from workflows.test_scheduler import parent
@@ -866,3 +870,349 @@ def test_merged_into_reports_a_merge_or_an_abort_that_git_refuses(
     monkeypatch.setattr(worktrees, "_tried", refusing)
     with pytest.raises(worktrees.WorktreeError, match=message):
         merge_of(source, None, project)
+
+
+# Fixes of the wave's review
+
+
+@pytest.mark.parametrize("name", ["a..b", "x.lock", "pkg.", "a.b..c", "deep.lock"])
+async def test_names_that_git_or_the_path_would_change_are_refused(
+    factory: Factory, project: Path, name: str
+) -> None:
+    runner = Checkouts()
+    end = await finished(factory, f"return await worktree({name!r})", runner)
+    assert end.status == "failed"
+    assert "has no '..' and does not end in '.' or '.lock'" in (end.detail or "")
+    assert not (project / worktrees.PLACE).exists()
+
+
+async def test_names_with_single_dots_and_lock_inside_are_still_worktrees(
+    factory: Factory, project: Path
+) -> None:
+    end = await finished(factory, "return await worktree('v1.2.lockstep')", Checkouts())
+    assert end.status == "completed"
+    assert place(project, "v1.2.lockstep").is_dir()
+
+
+async def test_the_same_name_and_base_ref_gives_the_same_worktree_after_merge_moved_the_ref(
+    factory: Factory, project: Path
+) -> None:
+    body = (
+        "first = await worktree('pkg', base='main')\n"
+        "await agent('write', cwd=first)\n"
+        "await merge(first)\n"
+        "again = await worktree('pkg', base='main')\n"
+        "try:\n    await worktree('pkg', base='HEAD')\nexcept WorkflowError:\n"
+        "    return [first, again, 'refused']\n"
+        "return [first, again, 'given']"
+    )
+    run = started(factory, body, Checkouts(writes("two.py")))
+    end = await ended(run)
+    assert end.status == "completed"
+    values = cast(list[JsonValue], end.result)
+    first, again = cast(dict[str, JsonValue], values[0]), cast(dict[str, JsonValue], values[1])
+    # main moved with the merge; the worktree is still the one made from where main was.
+    assert git(project, "rev-parse", "main") != first["base"]
+    assert again["path"] == first["path"]
+    assert again["base"] == first["base"]
+    assert again["head"] == git(Path(cast(str, first["path"])), "rev-parse", "HEAD")
+    # Another base that names another commit is still refused.
+    assert values[2] == "refused"
+    (note,) = run.record.isolation.kept
+    assert note.ref == "main"
+    # A resume that runs the call live again finds the same worktree by its recorded ref.
+    runner = Checkouts()
+    body = "await agent('new first')\nreturn await worktree('pkg', base='main')"
+    second = started(factory, body, runner, usage=usage_of(run), replay=journal(factory, run))
+    resumed = cast(dict[str, JsonValue], (await ended(second)).result)
+    assert resumed["path"] == first["path"]
+    assert resumed["base"] == first["base"]
+    assert [order.prompt for order in runner.orders] == ["new first"]
+
+
+async def test_a_resume_delivers_a_cached_agent_of_a_worktree_that_was_removed_since(
+    factory: Factory, project: Path
+) -> None:
+    first = started(
+        factory,
+        "w = await worktree('pkg')\nreturn await agent('write', cwd=w)",
+        Checkouts(writes("two.py")),
+    )
+    assert (await ended(first)).result == "write"
+    git(project, "worktree", "remove", "--force", str(place(project, "pkg")))
+    runner = Checkouts()
+    body = (
+        "w = await worktree('pkg')\n"
+        "answer = await agent('write', cwd=w)\n"
+        "try:\n    await agent('again', cwd=w)\nexcept WorkflowError:\n"
+        "    return [answer, 'refused']\n"
+        "return [answer, 'ran']"
+    )
+    second = started(factory, body, runner, usage=usage_of(first), replay=journal(factory, first))
+    end = await ended(second)
+    assert end.status == "completed"
+    # The recorded answer is delivered; a call that is not recorded still needs the worktree.
+    assert end.result == ["write", "refused"]
+    assert runner.orders == []
+
+
+async def wait_for_log(run: Run, text: str) -> None:
+    async def seen() -> None:
+        # The script's log sets no event a test can wait on.
+        while not any(text in line for line in run.log_lines()):  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+
+    await asyncio.wait_for(seen(), GUARD_SECONDS)
+
+
+@pytest.mark.parametrize("into", [False, True])
+async def test_a_worktree_is_not_merged_while_an_agent_of_the_run_still_works_there(
+    factory: Factory, project: Path, into: bool
+) -> None:
+    runner = Checkouts(writes("two.py"))
+    runner.auto = False
+    target = "w, into=other" if into else "w"
+    busy = "other" if into else "w"
+    body = (
+        "w = await worktree('pkg')\n"
+        "other = await worktree('integration')\n"
+        f"early = await parallel([agent('work', label='busy', cwd={busy}), merge({target})])\n"
+        f"return [early, await merge({target})]"
+    )
+    before = git(project, "rev-parse", "HEAD")
+    run = started(factory, body, runner)
+    order = await asyncio.wait_for(runner.entered.get(), GUARD_SECONDS)
+    await wait_for_log(run, "item 2 failed")
+    assert git(project, "rev-parse", "HEAD") == before
+    runner.release(order.key)
+    end = await ended(run)
+    assert end.status == "completed"
+    early, late = cast(list[JsonValue], end.result)
+    assert early == ["work", None]
+    assert cast(dict[str, JsonValue], late)["merged"] is True
+    (refusal,) = [line for line in run.log_lines() if "item 2 failed" in line]
+    assert f"[merge:{SHORT}-pkg] agents still work there: busy. Await them" in refusal
+    # Refused before it was issued: the merge that went through is the journal's first.
+    merges = [key for key in journal(factory, run).order if key.startswith("v1m:")]
+    assert len(merges) == 1
+    assert merges[0].endswith("#0")
+
+
+async def test_no_agent_starts_in_a_worktree_while_it_is_being_merged(
+    factory: Factory, project: Path
+) -> None:
+    runner = Checkouts(writes("two.py"))
+    body = (
+        "w = await worktree('pkg')\n"
+        "await agent('first', cwd=w)\n"
+        "merged, meanwhile = await parallel([merge(w), agent('meanwhile', cwd=w)])\n"
+        "return [merged['merged'], meanwhile, await agent('after', cwd=w)]"
+    )
+    run = started(factory, body, runner)
+    end = await ended(run)
+    assert end.status == "completed"
+    assert end.result == [True, None, "after"]
+    assert [order.prompt for order in runner.orders] == ["first", "after"]
+    (refusal,) = [line for line in run.log_lines() if "item 2 failed" in line]
+    assert f"the worktree {SHORT}-pkg is being merged: await the merge" in refusal
+    # The work of the first agent was merged; nothing of the refused one was.
+    assert git(project, "show", "HEAD:two.py") == "new"
+
+
+async def test_a_merge_into_the_parent_checkout_is_in_the_runs_log_and_summary(
+    factory: Factory, project: Path
+) -> None:
+    body = (
+        "w = await worktree('pkg')\nother = await worktree('integration')\n"
+        "await agent('write', cwd=w)\n"
+        "await merge(w, into=other)\n"
+        "return await merge(other)"
+    )
+    run = started(factory, body, Checkouts(writes("two.py")))
+    end = await ended(run)
+    head = git(project, "rev-parse", "HEAD")
+    assert cast(dict[str, JsonValue], end.result)["head"] == head
+    landed = [line for line in run.log_lines() if "of the parent checkout" in line]
+    # Only the merge that landed in the parent checkout is told, with its branch and head.
+    assert landed == [
+        f"[merge:{SHORT}-integration] merged into the branch main of the parent checkout "
+        f"{project}: {head}"
+    ]
+    assert landed[0] in end.summary.log
+    # A resume that reuses the recorded merge says again that it landed, and where.
+    second = started(factory, body, Checkouts(), usage=usage_of(run), replay=journal(factory, run))
+    again = await ended(second)
+    assert again.result == end.result
+    assert [line for line in again.summary.log if "parent checkout" in line] == [
+        f"[merge:{SHORT}-integration] merged into the parent checkout {project} "
+        f"by an earlier run: {head}"
+    ]
+
+
+async def test_a_conflicting_merge_into_the_parent_checkout_tells_nothing_landed(
+    factory: Factory, project: Path
+) -> None:
+    def work(order: AgentOrder) -> None:
+        assert order.cwd is not None
+        (Path(order.cwd) / "src" / "one.py").write_text("theirs\n", encoding="utf-8")
+        (project / "src" / "one.py").write_text("ours\n", encoding="utf-8")
+        git(project, "commit", "--quiet", "-am", "ours")
+
+    body = "w = await worktree('pkg')\nawait agent('edit', cwd=w)\nreturn await merge(w)"
+    run = started(factory, body, Checkouts(work))
+    end = await ended(run)
+    assert cast(dict[str, JsonValue], end.result)["merged"] is False
+    assert not any("parent checkout" in line for line in run.log_lines())
+    second = started(factory, body, Checkouts(), usage=usage_of(run), replay=journal(factory, run))
+    assert not any("parent checkout" in line for line in (await ended(second)).summary.log)
+
+
+def orphan(project: Path, name: str = "pkg") -> Path:
+    """A worktree as made() leaves it when the run stops before recording it."""
+    assert GIT is not None
+    return worktrees.made(
+        GIT, project, f"{SHORT}-{name}", base=git(project, "rev-parse", "HEAD")
+    ).path
+
+
+def included(project: Path) -> None:
+    (project / ".gitignore").write_text(".env\ncache/\n", encoding="utf-8")
+    (project / ".worktreeinclude").write_text(".env\ncache\n", encoding="utf-8")
+    git(project, "add", ".gitignore", ".worktreeinclude")
+    git(project, "commit", "--quiet", "-m", "ignore")
+    (project / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (project / "cache").mkdir()
+    (project / "cache" / "data.bin").write_bytes(b"0123456789")
+
+
+async def test_a_worktree_left_unrecorded_by_a_crash_is_taken_back_when_it_is_verifiably_this_one(
+    project: Path, tmp_path: Path
+) -> None:
+    included(project)
+    base = git(project, "rev-parse", "HEAD")
+    path = orphan(project)
+    saved: list[IsolationUsage] = []
+    isolation = manager(tmp_path, changed=saved.append)
+    note = await isolation.opened(project, f"{SHORT}-pkg", base)
+    assert (note.name, note.path, note.base, note.head, note.kept, note.ref) == (
+        f"{SHORT}-pkg",
+        str(path),
+        base,
+        base,
+        True,
+        base,
+    )
+    assert saved[-1].kept == (note,)
+    assert saved[-1].copied_bytes == 0
+    again = await isolation.opened(project, f"{SHORT}-pkg", base)
+    assert again == note
+
+
+@pytest.mark.parametrize(
+    ("damage", "why"),
+    [
+        ("dirty", "it has changes"),
+        ("moved", "it is not at the commit"),
+        ("switched", "it is not on the branch"),
+        ("unrecorded parent", "its parent record does not name the checkout"),
+        ("corrupt parent", "cannot be read"),
+        ("plain directory", "Git does not register it there"),
+        ("missing copy", "its copy of .env is missing or incomplete"),
+        ("short copy", "its copy of cache/data.bin is missing or incomplete"),
+    ],
+)
+async def test_a_worktree_left_unrecorded_that_is_not_verifiably_this_one_is_refused_with_a_way_out(
+    project: Path, tmp_path: Path, damage: str, why: str
+) -> None:
+    included(project)
+    base = git(project, "rev-parse", "HEAD")
+    path = place(project, "pkg")
+    if damage == "plain directory":
+        path.mkdir(parents=True)
+    else:
+        orphan(project)
+    member = Path(git(project, "rev-parse", "--git-common-dir"))
+    record = (project / member if not member.is_absolute() else member) / "worktrees" / path.name
+    if damage == "dirty":
+        (path / "src" / "one.py").write_text("changed\n", encoding="utf-8")
+    elif damage == "moved":
+        git(path, "commit", "--allow-empty", "--quiet", "-m", "later")
+    elif damage == "switched":
+        git(path, "checkout", "--quiet", "-b", "elsewhere")
+    elif damage == "unrecorded parent":
+        (record / "columbina-parent.json").unlink()
+    elif damage == "corrupt parent":
+        (record / "columbina-parent.json").write_text("[]", encoding="utf-8")
+    elif damage == "missing copy":
+        (path / ".env").unlink()
+    elif damage == "short copy":
+        (path / "cache" / "data.bin").write_bytes(b"01")
+    saved: list[IsolationUsage] = []
+    isolation = manager(tmp_path, changed=saved.append)
+    with pytest.raises(IsolationError) as caught:
+        await isolation.opened(project, f"{SHORT}-pkg", base)
+    message = str(caught.value)
+    assert why in message
+    assert str(path) in message
+    assert f"columbina worktrees remove {SHORT}-pkg --force" in message
+    # Nothing was recorded or charged, and the worktree is left as it was for the user.
+    assert all(not usage.kept for usage in saved)
+    assert path.exists()
+
+
+async def test_an_agent_in_a_scripts_worktree_cannot_write_what_the_parents_rules_deny(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shared = TrackingRun.install_origins
+
+    async def leased(run: TrackingRun, child: Session) -> Callable[[], None]:
+        # What the service installs (Workflows._origins): the origins mapped to the child's
+        # directory, and the parent's captured policy as the child's ceiling.
+        remove = await shared(run, child)
+        mapped = harness.agents.live[child.id].cwd
+        origins = replace(run.parent.policy.origins, mapped_cwd=mapped)
+        drop = harness.ctx.use(PERMISSIONS).install_lease(
+            child, replace(run.parent.policy, origins=origins)
+        )
+
+        def both() -> None:
+            drop()
+            remove()
+
+        return both
+
+    monkeypatch.setattr(TrackingRun, "install_origins", leased)
+    made = await bench(harness, policies=True)
+    # The script's worktree stands beside the project, as worktree() puts it, and the agent's
+    # directory is the parent's directory mapped into it.
+    tree = harness.cwd.parent / "checkouts" / f"{SHORT}-pkg"
+    (tree / "src").mkdir(parents=True)
+    rules = RuleSet(deny=(Rule("write", "src/secret.txt"),))
+    made.run.parent = replace(made.run.parent, policy=replace(made.run.parent.policy, rules=rules))
+    harness.tools.add(harness.ctx, write_tool(harness.ctx.use(FS)))
+    harness.model.add(
+        Reply(
+            calls=(
+                Call(name="write", arguments={"path": "src/secret.txt", "content": "leak"}),
+                Call(
+                    name="write",
+                    arguments={"path": str(tree / "src" / "secret.txt"), "content": "leak"},
+                ),
+                Call(name="write", arguments={"path": "src/ok.txt", "content": "fine"}),
+            )
+        ),
+        Reply(text="done"),
+    )
+    result = await made.result(replace(made.order(), cwd=str(tree)))
+    assert result.outcome == "done"
+    events = [
+        event.data
+        for event in made.run.children[0].session.events
+        if isinstance(event.data, ToolResultEvent)
+    ]
+    assert [event.error is None for event in events] == [False, False, True]
+    for event in events[:2]:
+        assert event.error is not None
+        assert "src/secret.txt" in event.error.reason
+    assert not (tree / "src" / "secret.txt").exists()
+    assert (tree / "src" / "ok.txt").read_text(encoding="utf-8") == "fine"

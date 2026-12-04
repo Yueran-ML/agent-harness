@@ -178,6 +178,8 @@ class Run:
         self._waiting: dict[str, set[str]] = {}
         self._machine: dict[str, str] = {}
         """What each agent waits for on the machine now, as its row shows it, by its key."""
+        self._before_wait: dict[str, str | None] = {}
+        """What the row of each agent that waits on the machine showed before, by its key."""
         self._charges: deque[_Charge] = deque()
         self._charging: asyncio.Task[None] | None = None
         self._charge_failure: BaseException | None = None
@@ -205,6 +207,12 @@ class Run:
         )
         self._elapsed_ms = 0
         self._clock_at = deps.clock()
+        self._resting = False
+        """Whether nothing but the end of the quiet hours keeps the agents of the run waiting.
+
+        The clock of the run does not count that time, as it counts no paused or held time:
+        a run begun in the evening is not out of time in the morning.
+        """
         self._held_when_stopped = False
         self._failure: BaseException | None = None
         self._pool = AgentPool(
@@ -216,6 +224,7 @@ class Run:
             fatal=self._fatal,
             late=self._late,
             quiet=QuietHours.of(deps.config.quiet_hours),
+            resting=self._rests,
         )
 
     @property
@@ -337,7 +346,7 @@ class Run:
         self, status: RunStatus, *, detail: str | None = None, held: HeldRecord | None = None
     ) -> None:
         now = self._deps.clock()
-        if self.status == "running":
+        if self._counting():
             self._elapsed_ms += max(0, now - self._clock_at)
         self._clock_at = now
         self._record = self._record.model_copy(
@@ -345,6 +354,21 @@ class Run:
         )
         self._persist()
         self._changed()
+
+    def _counting(self) -> bool:
+        """Tell whether the clock of the run counts the time now."""
+        return self.status == "running" and not self._resting
+
+    def _rests(self, resting: bool) -> None:
+        """Stop the clock of the run while only the quiet hours keep it waiting, and go on after."""
+        if resting == self._resting:
+            return
+        now = self._deps.clock()
+        if self._counting():
+            self._elapsed_ms += max(0, now - self._clock_at)
+        self._clock_at = now
+        self._resting = resting
+        self._time_changed.set()
 
     def _row(self, key: str, **changes: object) -> None:
         self._rows[key] = self._rows[key].model_copy(update=changes)
@@ -910,19 +934,25 @@ class Run:
         """Show on an agent's row what it waits for on the machine; None: it waits no longer.
 
         A held agent's row keeps the reason of its hold and shows the wait once it goes on.
-        A wait that ends clears only the words that it put there. A key of no agent of the
-        run shows nothing.
+        A wait that ends takes back only the words that it put there, and gives the row the
+        words it showed before the wait. A key of no agent of the run shows nothing.
         """
         row = self._rows.get(key)
         if row is None:
             return
         shown = self._machine.pop(key, None)
+        before = self._before_wait.pop(key, None)
         if why is not None and row.state in _ACTIVE:
             self._machine[key] = why
-            if row.state != "held":
+            if row.state == "held":
+                self._before_wait[key] = before
+            else:
+                # Words of a wait that goes on into another are not what the row showed before.
+                ours = shown is not None and row.why == shown
+                self._before_wait[key] = before if ours else row.why
                 self._row(key, why=why)
         elif shown is not None and row.why == shown:
-            self._row(key, why=None)
+            self._row(key, why=before)
         self._changed()
 
     def _enter_hold(self, key: str | None, held: Held) -> None:
@@ -1416,7 +1446,7 @@ class Run:
         while self.status in {"running", "paused", "held"}:
             self._time_changed.clear()
             elapsed = self._elapsed_ms + (
-                max(0, self._deps.clock() - self._clock_at) if self.status == "running" else 0
+                max(0, self._deps.clock() - self._clock_at) if self._counting() else 0
             )
             remaining = self.limits.run_seconds - elapsed / 1000
             if remaining <= 0:
@@ -1430,7 +1460,7 @@ class Run:
             try:
                 await asyncio.wait_for(
                     self._time_changed.wait(),
-                    timeout=remaining if self.status == "running" else None,
+                    timeout=remaining if self._counting() else None,
                 )
             except TimeoutError:
                 continue

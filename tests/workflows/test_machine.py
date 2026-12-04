@@ -6,9 +6,13 @@ Bounds in these tests that are guesses of the test, and no product limit:
 Name                    Value       Bounds
 ======================  ==========  ===============================================
 GUARD_SECONDS           10          a broken rendezvous, not how fast anything is
-BUSY_LIMIT              5.0         a tool limit long enough for the first command
+BUSY_LIMIT              grace + 5   a tool limit long enough for the first command
 SHORT_WAIT_COMMAND      4.95        leaves a heavy command 0.05 s to wait
+SPARE_SECONDS           5.0         a wait long enough for the first command to end
 ======================  ==========  ===============================================
+
+The grace is the shell's: the time a call has beyond its command to stop what the command
+started, which a heavy command never spends on waiting.
 """
 
 from __future__ import annotations
@@ -29,7 +33,12 @@ import columbina.sandbox
 import columbina.session
 import columbina.workflows
 from columbina.agent import Agent
-from columbina.builtin_tools.shell import ShellArgs
+from columbina.builtin_tools.shell import (
+    DEFAULT_SECONDS,
+    GRACE_SECONDS,
+    MAX_SECONDS,
+    ShellArgs,
+)
 from columbina.fs import FS, Access, locate
 from columbina.kernel import Context
 from columbina.llm import ToolCallBlock
@@ -58,8 +67,9 @@ from workflows.test_pool import ObservedContext, order
 from workflows.test_run import Factory, until
 
 GUARD_SECONDS = 10
-BUSY_LIMIT = 5.0
+BUSY_LIMIT = GRACE_SECONDS + 5.0
 SHORT_WAIT_COMMAND = 4.95
+SPARE_SECONDS = 5.0
 DAY = datetime(2026, 12, 4)
 
 
@@ -626,6 +636,114 @@ async def test_a_run_in_the_quiet_hours_shows_the_wait_on_the_row_of_its_agent(
     assert (await factory.finish(run)).status == "completed"
 
 
+# The clock of a run in the quiet hours (the factory's run may take 120 s)
+
+NIGHT = timedelta(hours=9)
+"""How long the quiet hours of 23:00-08:00 are."""
+
+ONE_AND_THEN_TWO = (
+    "one = start(agent('one'))\nawait agent('gate')\nawait agent('two')\nreturn await one\n"
+)
+"""Agent one works on while gate ends and two, issued after it, waits to begin."""
+
+
+def quiet_runs(factory: Factory, monkeypatch: pytest.MonkeyPatch, night: Night) -> None:
+    class Clocked:
+        @staticmethod
+        def of(text: str | None) -> QuietHours | None:
+            return QuietHours.of(text, now=night.now, sleep=night.sleep)
+
+    monkeypatch.setattr(run_module, "QuietHours", Clocked)
+    factory.config = Config(home=factory.path / "home", quiet_hours="23:00-08:00")
+
+
+def key_of(runner: FakeRunner, prompt: str) -> str:
+    return next(order.key for order in runner.orders if order.prompt == prompt)
+
+
+def morning(night: Night) -> None:
+    """Let the quiet hours end at the next reading of the clock."""
+    night.now_at = at(23, 0) + NIGHT - timedelta(seconds=LOOK_AGAIN_SECONDS)
+    night.wake.set()
+
+
+async def test_a_night_of_quiet_hours_longer_than_a_run_may_take_is_not_counted_against_it(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    night = Night(at(23, 0))
+    quiet_runs(factory, monkeypatch, night)
+    runner = FakeRunner()
+    run = factory.make("return await agent('work')", runner=runner)
+    run.begin()
+    await until(lambda: any(row.why == QUIET_WAIT for row in run.rows()))
+    factory.clock.advance(int(NIGHT.total_seconds() * 1000))
+    run.phase("in the night")
+    await asyncio.sleep(0)
+    assert run.status == "running"
+    morning(night)
+    await until(lambda: len(runner.orders) == 1)
+    assert run.status == "running"
+    # From the morning on the clock counts again, and the run has all of its time.
+    factory.clock.advance(119_000)
+    run.phase("in the morning")
+    await asyncio.sleep(0)
+    assert run.status == "running"
+    runner.release(runner.orders[0].key)
+    assert (await factory.finish(run)).status == "completed"
+
+
+async def test_the_clock_of_a_run_goes_on_in_the_quiet_hours_while_an_agent_of_it_works(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    night = Night(at(22, 59))
+    quiet_runs(factory, monkeypatch, night)
+    runner = FakeRunner()
+    run = factory.make(ONE_AND_THEN_TWO, runner=runner)
+    run.begin()
+    await until(lambda: {order.prompt for order in runner.orders} == {"one", "gate"})
+    night.now_at = at(23, 0)
+    runner.release(key_of(runner, "gate"))
+    await until(lambda: any(row.why == QUIET_WAIT for row in run.rows()))
+    factory.clock.advance(121_000)
+    run.phase("past the time")
+    end = await factory.finish(run)
+    assert end.status == "failed"
+    assert "longer than 120" in (end.detail or "")
+    assert sorted(order.prompt for order in runner.orders) == ["gate", "one"]
+
+
+async def test_the_clock_of_a_run_stops_when_its_last_working_agent_ends_in_the_quiet_hours(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    night = Night(at(22, 59))
+    quiet_runs(factory, monkeypatch, night)
+    runner = FakeRunner()
+    run = factory.make(ONE_AND_THEN_TWO, runner=runner)
+    run.begin()
+    await until(lambda: {order.prompt for order in runner.orders} == {"one", "gate"})
+    night.now_at = at(23, 0)
+    runner.release(key_of(runner, "gate"))
+    await until(lambda: any(row.why == QUIET_WAIT for row in run.rows()))
+    # Counted: one works.
+    factory.clock.advance(100_000)
+    runner.release(key_of(runner, "one"))
+    # The run is told so once the task of one is over, which nothing else shows.
+    await until(lambda: run._resting)  # pyright: ignore[reportPrivateUsage]
+    # Not counted: the night, had it been, would end the run before two begins.
+    factory.clock.advance(int(NIGHT.total_seconds() * 1000))
+    run.phase("in the night")
+    await asyncio.sleep(0)
+    assert run.status == "running"
+    morning(night)
+    await until(lambda: len(runner.orders) == 3)
+    # Counted again: two works, and with the 100 s before the night the run is out of time.
+    factory.clock.advance(21_000)
+    run.phase("in the morning")
+    end = await factory.finish(run)
+    assert end.status == "failed"
+    assert "longer than 120" in (end.detail or "")
+
+
 # What a row says of a wait on the machine
 
 
@@ -698,6 +816,45 @@ async def test_a_wait_that_ends_during_a_hold_leaves_the_reason_of_the_hold(
     run.proceed()
     await asyncio.wait_for(holding, GUARD_SECONDS)
     assert run.rows()[0].why is None
+    runner.release(key)
+    assert (await factory.finish(run)).status == "completed"
+
+
+# The row of a running agent says something of its own; nothing in the run writes such words
+# yet, so the test puts them there.
+BEFORE = "reading the plan"
+
+
+async def test_a_wait_gives_the_row_back_what_it_said_before_the_wait(factory: Factory) -> None:
+    run, runner, key = await running_agent(factory)
+    run._row(key, why=BEFORE)  # pyright: ignore[reportPrivateUsage]
+    run.waits(key, HEAVY_WAIT)
+    assert run.rows()[0].why == HEAVY_WAIT
+    run.waits(key, QUIET_WAIT)
+    assert run.rows()[0].why == QUIET_WAIT
+    run.waits(key, None)
+    assert run.rows()[0].why == BEFORE
+    run.waits(key, None)
+    assert run.rows()[0].why == BEFORE
+    runner.release(key)
+    assert (await factory.finish(run)).status == "completed"
+
+
+async def test_a_wait_that_goes_on_over_a_hold_gives_the_row_back_what_it_said_before(
+    factory: Factory,
+) -> None:
+    run, runner, key = await running_agent(factory)
+    run._row(key, why=BEFORE)  # pyright: ignore[reportPrivateUsage]
+    run.waits(key, HEAVY_WAIT)
+    holding = asyncio.create_task(run.hold(key, Held("rate", "p", "slow down", None)))
+    await until(lambda: run.rows()[0].state == "held")
+    run.waits(key, QUIET_WAIT)
+    assert run.rows()[0].why == "slow down"
+    run.proceed()
+    await asyncio.wait_for(holding, GUARD_SECONDS)
+    assert run.rows()[0].why == QUIET_WAIT
+    run.waits(key, None)
+    assert run.rows()[0].why == BEFORE
     runner.release(key)
     assert (await factory.finish(run)).status == "completed"
 
@@ -1016,6 +1173,51 @@ async def test_a_heavy_command_with_its_time_left_after_the_wait_runs(harness: H
     outcome = await asyncio.wait_for(second, GUARD_SECONDS)
     assert outcome.error is None
     await asyncio.wait_for(first, GUARD_SECONDS)
+
+
+async def test_a_command_as_long_as_the_shell_lets_one_be_leaves_its_call_no_time_to_wait(
+    harness: Harness,
+) -> None:
+    # The limit of the shell's own call: the longest command, and the grace to stop it.
+    m = await machine(harness, limit=MAX_SECONDS + GRACE_SECONDS)
+    first = m.call(await m.owned("key-1"), "c1", "make all", 1.0)
+    assert await m.commands.next() == "c1"
+    late = await asyncio.wait_for(
+        m.call(await m.owned("key-2"), "c2", "make test", MAX_SECONDS), GUARD_SECONDS
+    )
+    assert late.error is not None
+    assert late.error.code == HEAVY_BUSY
+    assert m.made.run.waited == [("key-2", HEAVY_WAIT), ("key-2", None)]
+    assert m.commands.entered.empty()
+    m.commands.let_go("c1")
+    assert (await asyncio.wait_for(first, GUARD_SECONDS)).error is None
+    assert not heavy_lock().locked()
+
+
+@pytest.mark.parametrize(
+    ("seconds", "limit"),
+    [
+        (None, DEFAULT_SECONDS + GRACE_SECONDS + SPARE_SECONDS),
+        (MAX_SECONDS + 100, MAX_SECONDS + GRACE_SECONDS + SPARE_SECONDS),
+    ],
+    ids=["as long as a command runs without saying", "longer than a command may run"],
+)
+async def test_a_heavy_command_waits_for_what_its_call_has_beyond_its_time_and_the_grace(
+    harness: Harness, seconds: float | None, limit: float
+) -> None:
+    m = await machine(harness, limit=limit)
+    first = m.call(await m.owned("key-1"), "c1", "make all", 1.0)
+    assert await m.commands.next() == "c1"
+    second = m.call(await m.owned("key-2"), "c2", "make test", seconds)
+    await until(lambda: m.made.run.waited == [("key-2", HEAVY_WAIT)])
+    m.commands.let_go("c1")
+    assert await m.commands.next() == "c2"
+    m.commands.let_go("c2")
+    outcome = await asyncio.wait_for(second, GUARD_SECONDS)
+    assert outcome.error is None
+    assert outcome.text == "make test"
+    assert (await asyncio.wait_for(first, GUARD_SECONDS)).error is None
+    assert not heavy_lock().locked()
 
 
 async def test_the_splitter_of_the_tool_finds_a_heavy_command_inside_a_line(

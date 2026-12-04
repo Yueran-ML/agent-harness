@@ -103,6 +103,7 @@ __all__ = [
     "BASH",
     "BASH_ELSEWHERE",
     "DEFAULT_SECONDS",
+    "GRACE_SECONDS",
     "HERE",
     "MAX_SAVED_BYTES",
     "MAX_SECONDS",
@@ -136,7 +137,7 @@ less: the place may break long lines as it saves, and every break is a byte
 more.
 """
 
-_GRACE_SECONDS = 30.0
+GRACE_SECONDS = 30.0
 """How much longer than its command a call may take, to stop what the command started."""
 
 
@@ -420,7 +421,7 @@ def shell_tool(
         render=_text,
         effect="run",
         target=_target,
-        timeout_seconds=MAX_SECONDS + _GRACE_SECONDS,
+        timeout_seconds=MAX_SECONDS + GRACE_SECONDS,
     )
 
 

@@ -34,7 +34,7 @@ from columbina.agent import (
 from columbina.approval import APPROVAL, APPROVAL_ASK, ApprovalRequest
 from columbina.approval import Outcome as ApprovalOutcome
 from columbina.apps.effort import Reasoning, style_of
-from columbina.builtin_tools.shell import DEFAULT_SECONDS, MAX_SECONDS, ShellArgs
+from columbina.builtin_tools.shell import DEFAULT_SECONDS, GRACE_SECONDS, MAX_SECONDS, ShellArgs
 from columbina.fs import FS, Access, Refuse, locate
 from columbina.kernel import Context, Next
 from columbina.llm import LLM, CallConfig, UsageChunk
@@ -952,7 +952,9 @@ class WorkflowAgents:
         """Return how long a heavy command may wait and still have all its time to run.
 
         The wait counts toward the time of the call. A command that would no longer have the
-        time that it asks for is not begun: one cut off halfway would be work thrown away.
+        time that it asks for, and the shell the time to stop it after that, is not begun: one
+        cut off halfway would be work thrown away, and its call would end without the words
+        of the shell on how it ended.
         """
         tool = invocation.tool
         limit = tool.timeout_seconds
@@ -960,7 +962,8 @@ class WorkflowAgents:
             limit = self._tools.timeout_seconds
         if limit is None:
             return None
-        return max(0.0, limit - min(args.timeout_seconds or DEFAULT_SECONDS, MAX_SECONDS))
+        asked = min(args.timeout_seconds or DEFAULT_SECONDS, MAX_SECONDS)
+        return max(0.0, limit - asked - GRACE_SECONDS)
 
     async def _take(
         self, lock: asyncio.Lock, ref: AgentRef, invocation: Invocation, args: ShellArgs

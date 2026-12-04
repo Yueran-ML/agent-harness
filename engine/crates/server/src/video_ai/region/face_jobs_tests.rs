@@ -56,9 +56,12 @@ fn project_of(path: &std::path::Path, speed: Speed, reverse: bool, rate: Rate) -
     project.media[0].facts = columbina_media::probe(path).unwrap();
     let video = project.media[0].facts.video.as_ref().unwrap();
     let first = if video.still { 0 } else { 20 };
+    // The source of a clip of media is counted in the media's scale, which the media's frames
+    // are read in (`span::media_frame`).
+    let scale = project.media[0].facts.duration.scale;
     let source = Time {
-        ticks: video.rate.ticks_of(first, 25_600),
-        scale: 25_600,
+        ticks: video.rate.ticks_of(first, scale),
+        scale,
     };
     let mut node = Node::corrector("n1");
     let NodeKind::Corrector(corrector) = &mut node.kind else {

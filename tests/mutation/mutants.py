@@ -29350,6 +29350,124 @@ _MACHINE = (
     ),
 )
 
+WORKFLOW_MODE = "src/columbina/workflows/mode.py"
+WORKFLOW_TOOL = "src/columbina/workflows/tool.py"
+WORKFLOW_SERVICE = "src/columbina/workflows/service.py"
+WORKFLOW_PLUGIN = "src/columbina/workflows/__init__.py"
+
+_SWITCHES = (
+    # Switched off in the settings
+    mutant(
+        "switched off, the word ultracode still turns the mode on",
+        WORKFLOW_MODE,
+        "        return self._enabled and self._keyword and keyword_on(session)\n",
+        "        return self._keyword and keyword_on(session)\n",
+    ),
+    mutant(
+        "switched off, a standing ultra still turns the mode on",
+        WORKFLOW_MODE,
+        "            self._enabled\n            and agent.session.delegation_depth == 0\n",
+        "            agent.session.delegation_depth == 0\n",
+    ),
+    mutant(
+        "switched off, the mode still says that ultracode is over",
+        WORKFLOW_MODE,
+        "        if not self._enabled or agent.session.delegation_depth != 0:\n",
+        "        if agent.session.delegation_depth != 0:\n",
+    ),
+    mutant(
+        "the plugin does not hand the switch of the settings to the mode",
+        WORKFLOW_PLUGIN,
+        "        bound, guideline=config.guideline, keyword=config.keyword, enabled=config.enabled\n",
+        "        bound, guideline=config.guideline, keyword=config.keyword\n",
+    ),
+    mutant(
+        "a call of the tool switched off is not told where it was switched off",
+        WORKFLOW_CONFIG,
+        'SWITCHED_OFF = "Workflows are switched off in the settings."\n',
+        'SWITCHED_OFF = "Workflows are switched off."\n',
+    ),
+    mutant(
+        "switched off, the tool starts a workflow all the same",
+        WORKFLOW_TOOL,
+        "        if not self._workflows.config.enabled:\n",
+        "        if False:\n",
+    ),
+    mutant(
+        "switched off, a frontend still resumes or starts a workflow",
+        WORKFLOW_SERVICE,
+        "        if not self._config.enabled:\n            # Also what a frontend asks",
+        "        if False:\n            # Also what a frontend asks",
+    ),
+    mutant(
+        "switched off, a prepared successor begins when its conversation is adopted",
+        WORKFLOW_SERVICE,
+        "                or not self._config.enabled\n",
+        "",
+    ),
+    # Hooks at the moments of a workflow
+    mutant(
+        "the start of a workflow is not told to the hooks",
+        WORKFLOW_SERVICE,
+        '                self._moment(parent, run.id, "WorkflowStart", {"run_id": run.id, "name": run.name})\n',
+        "",
+    ),
+    mutant(
+        "the end of a workflow is not told to the hooks",
+        WORKFLOW_SERVICE,
+        '            self._moment(parent, record.id, "WorkflowEnd", told)\n',
+        "",
+    ),
+    mutant(
+        "the hooks of the end of a workflow are not told where its result lies",
+        WORKFLOW_SERVICE,
+        '            if ended.result is not None:\n                told["result"] = ended.result\n',
+        "",
+    ),
+    mutant(
+        "the hooks of the end of a run do not wait for those of its start",
+        WORKFLOW_SERVICE,
+        "                await asyncio.wait((before,))\n",
+        "                pass\n",
+    ),
+    mutant(
+        "the service unloads before the hooks of the ends that it caused are through",
+        WORKFLOW_SERVICE,
+        "        while telling := [task for task in self._moments.values() if not task.done()]:\n",
+        "        while telling := []:\n",
+    ),
+    mutant(
+        "a moment of a workflow is told to the hooks of a delegated session",
+        HOOKS_PLUGIN,
+        "        if session.delegation_depth or moment.event not in RUN_EVENTS:\n",
+        "        if moment.event not in RUN_EVENTS:\n",
+    ),
+    mutant(
+        "another plugin can run the hooks of any moment",
+        HOOKS_PLUGIN,
+        "        if session.delegation_depth or moment.event not in RUN_EVENTS:\n",
+        "        if session.delegation_depth:\n",
+    ),
+    mutant(
+        "the hooks of a moment of a workflow are read from what was read before",
+        HOOKS_PLUGIN,
+        "        await self._run(session, moment.cwd, moment.event, lambda: told, anew=True)\n",
+        "        await self._run(session, moment.cwd, moment.event, lambda: told)\n",
+    ),
+    mutant(
+        "the hooks do not listen for the moments of a workflow",
+        HOOKS_PLUGIN,
+        "    ctx.on(MOMENT, bridge.told)\n",
+        "",
+    ),
+    mutant(
+        "a hook file may not name the end of a workflow",
+        HOOK_FILES,
+        'RUN_EVENTS = ("WorkflowStart", "WorkflowEnd")\n',
+        'RUN_EVENTS = ("WorkflowStart",)\n',
+    ),
+)
+
 
 SETS: dict[str, MutantSet] = {
     "withheld": MutantSet(
@@ -29604,6 +29722,16 @@ SETS: dict[str, MutantSet] = {
         _ANTHROPIC_APPS,
     ),
     "machine": MutantSet(("tests/workflows/test_machine.py",), _MACHINE),
+    "switches": MutantSet(
+        (
+            "tests/workflows/test_mode.py",
+            "tests/workflows/test_tool.py",
+            "tests/workflows/test_plugin.py",
+            "tests/workflows/test_service_resume.py",
+            "tests/hooks",
+        ),
+        _SWITCHES,
+    ),
 }
 """The sets of mutants, by the name that ``mutate.py`` takes."""
 

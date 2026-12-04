@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use columbina_compose::{Gpu, GpuError, Preference, ShaderCompiler, Watch};
+use columbina_compose::{Gpu, GpuError, Preference, Refusal, ShaderCompiler, Watch};
 use serde_json::json;
 
 use crate::log::log;
@@ -36,6 +36,9 @@ const UPGRADE: Duration = Duration::from_secs(30);
 /// What is given each card made in place of another.
 type Subscriber = Arc<dyn Fn(Arc<Gpu>) + Send + Sync>;
 
+/// What is told of a grade that the software adapter does not draw.
+pub type Teller = Arc<dyn Fn(&Refusal) + Send + Sync>;
+
 /// The card of the engine, and who is given the next.
 pub struct Graphics {
     schedule: schedule::Schedule,
@@ -48,8 +51,11 @@ pub struct Graphics {
 }
 
 struct State {
-    /// The card, with what logs its errors and what tells that it was lost.
-    current: Option<(Arc<Gpu>, Watch, Watch)>,
+    /// The card, with what logs its errors, what tells that it was lost, and what tells of the
+    /// grades that it does not draw.
+    current: Option<(Arc<Gpu>, [Watch; 3])>,
+    /// Who is told of a grade that the software adapter does not draw ([`Graphics::tell_refusals`]).
+    teller: Option<Teller>,
     /// When a card (not the software adapter) was last lost.
     hardware_lost_at: Option<Instant>,
     /// Whether the loss of the card there is was noted in `hardware_lost_at`.
@@ -91,6 +97,7 @@ impl Graphics {
             schedule: schedule::Schedule::default(),
             state: Mutex::new(State {
                 current: None,
+                teller: None,
                 hardware_lost_at: None,
                 lost_noted: false,
                 subscribers: Vec::new(),
@@ -129,6 +136,13 @@ impl Graphics {
         }
     }
 
+    /// Tell `teller` of each grade that the software adapter does not draw, as too long for it,
+    /// once of each (see [`Gpu::when_refused`]), on whatever card is made from now on. It is
+    /// called on the thread that draws, which may be one of the runtime: it must not block.
+    pub fn tell_refusals(&self, teller: Teller) {
+        self.lock().teller = Some(teller);
+    }
+
     /// The card, made if there is none yet or the one there was is lost; those who subscribed
     /// are given one that is made in place of another. Making it takes some 100 ms: call it
     /// where blocking is allowed.
@@ -140,7 +154,7 @@ impl Graphics {
     /// since a card was lost says), given to the subscribers.
     fn made(&self, preference: Option<Preference>) -> Result<Arc<Gpu>, GpuError> {
         let mut state = self.lock();
-        if let Some((gpu, _, _)) = &state.current {
+        if let Some((gpu, _)) = &state.current {
             if !gpu.is_lost() && preference.is_none() {
                 return Ok(Arc::clone(gpu));
             }
@@ -191,7 +205,28 @@ impl Graphics {
                 }
             }
         });
-        let replaced = state.current.replace((Arc::clone(&gpu), errors, lost));
+        let refused = gpu.when_refused({
+            let me = self.me.clone();
+            move |refusal: &Refusal| {
+                log(
+                    "grade_refused_in_software",
+                    &json!({
+                        "drawn": refusal.drawn.name(),
+                        "correctors": refusal.correctors,
+                        "most": refusal.most,
+                    }),
+                );
+                let teller = me
+                    .upgrade()
+                    .and_then(|graphics| graphics.lock().teller.clone());
+                if let Some(teller) = teller {
+                    teller(refusal);
+                }
+            }
+        });
+        let replaced = state
+            .current
+            .replace((Arc::clone(&gpu), [errors, lost, refused]));
         state.lost_noted = false;
         let subscribers: Vec<Subscriber> = state
             .subscribers
@@ -273,7 +308,7 @@ impl Graphics {
                     .lock()
                     .current
                     .as_ref()
-                    .is_some_and(|(gpu, _, _)| gpu.is_software() && !gpu.is_lost());
+                    .is_some_and(|(gpu, _)| gpu.is_software() && !gpu.is_lost());
                 if !software {
                     graphics.upgrading.store(false, Ordering::SeqCst);
                     return;
@@ -294,6 +329,109 @@ impl Graphics {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    /// `count` correctors one after another, each raising red a little.
+    fn correctors(count: usize) -> columbina_model::grade::Grade {
+        use columbina_model::grade::{Grade, Link, Node, NodeKind, OUTPUT, SOURCE};
+        let mut ids = vec![SOURCE.to_owned()];
+        ids.extend((0..count).map(|n| format!("n{n}")));
+        ids.push(OUTPUT.to_owned());
+        let nodes = ids[1..=count]
+            .iter()
+            .map(|id| {
+                let mut node = Node::corrector(id);
+                if let NodeKind::Corrector(corrector) = &mut node.kind {
+                    corrector.primaries.offset.r = 26.0.into();
+                }
+                node
+            })
+            .collect();
+        let links = ids
+            .windows(2)
+            .map(|pair| Link::rgb(pair[0].clone(), pair[1].clone()))
+            .collect();
+        let mut grade = Grade { nodes, links };
+        grade.sort_links();
+        grade
+    }
+
+    #[test]
+    fn a_grade_that_the_software_adapter_does_not_draw_is_told_once_of_each_card() {
+        use columbina_compose::grade::{stage_of, GradeOptions, NoLuts};
+        use columbina_compose::{
+            Compiler, Compositor, Correctors, Drawn, LayerColor, Scene, SceneLayer, Source, Target,
+            Transform,
+        };
+        let graphics = Graphics::new();
+        let (told, heard) = mpsc::channel::<Refusal>();
+        graphics.tell_refusals(Arc::new(move |refusal: &Refusal| {
+            told.send(refusal.clone()).unwrap();
+        }));
+        let gpu = match graphics.gpu() {
+            Ok(gpu) => gpu,
+            Err(error) => {
+                assert!(
+                    std::env::var("COLUMBINA_REQUIRE_GPU").as_deref() != Ok("1"),
+                    "COLUMBINA_REQUIRE_GPU is 1, and there is no graphics card: {error}"
+                );
+                return;
+            }
+        };
+        // The bound of the compiler of its shaders; of FXC on a card, which draws more.
+        let compiler = gpu.shader_compiler().map_or(Compiler::Fxc, Compiler::of);
+        let most = columbina_compose::software::most(
+            compiler,
+            Drawn::Layer,
+            Correctors {
+                all: 1,
+                qualified: 0,
+                with_models: 0,
+            },
+        );
+        let grade = stage_of(
+            &correctors(most + 1),
+            0.0,
+            &GradeOptions::default(),
+            &NoLuts,
+        );
+        let scene = Scene {
+            width: 8,
+            height: 8,
+            layers: vec![SceneLayer {
+                source: Source::Color([0.4, 0.4, 0.4, 1.0]),
+                transform: Transform::NONE,
+                opacity: 1.0,
+                color: LayerColor {
+                    grade,
+                    ..LayerColor::default()
+                },
+                crop: columbina_compose::Crop::NONE,
+                composite: columbina_compose::Composite::Normal,
+            }],
+            ..Scene::default()
+        };
+        let target = Target::preview(&gpu, 8, 8).unwrap();
+        let drawn = Compositor::new(Arc::clone(&gpu)).render(&scene, &target);
+        if !gpu.is_software() || gpu.shader_compiler().is_none() {
+            // A card draws it, and so does a software adapter other than WARP; nothing is told.
+            drawn.unwrap();
+            assert!(heard.try_recv().is_err());
+            return;
+        }
+        let message = drawn.unwrap_err().to_string();
+        assert!(message.contains("without a graphics card"), "{message}");
+        let refusal = heard.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(
+            (refusal.drawn, refusal.correctors, refusal.most),
+            (Drawn::Layer, most + 1, most)
+        );
+        assert!(message.ends_with(&refusal.message), "{message}");
+        // Met again by another compositor of the same card: not told again.
+        assert!(Compositor::new(Arc::clone(&gpu))
+            .render(&scene, &target)
+            .is_err());
+        assert!(heard.recv_timeout(Duration::from_millis(200)).is_err());
+    }
 
     #[test]
     fn a_card_is_taken_alone_for_a_while_after_one_was_lost() {

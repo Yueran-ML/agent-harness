@@ -119,10 +119,12 @@ from columbina.session.store import SESSION_FILE
 from columbina.skills import SKILLS, one_line
 from columbina.workflows.events import (
     WORKFLOW_ASK,
+    WORKFLOW_ASKABLE,
     WORKFLOW_ENDED,
     WORKFLOW_UPDATE,
     RunAnswer,
     RunEnded,
+    RunPlace,
     RunQuestion,
     RunUpdate,
 )
@@ -423,6 +425,7 @@ class Server:
         self._ctx.on(WORKFLOW_UPDATE, self._workflow_update)
         self._ctx.on(WORKFLOW_ENDED, self._workflow_done)
         self._ctx.on(WORKFLOW_ASK, self._workflow_ask)
+        self._ctx.on(WORKFLOW_ASKABLE, self._workflow_askable)
         wire = self._ctx.get(WIRE)
         if wire is None:
             try:
@@ -1214,6 +1217,13 @@ class Server:
                 ),
             )
         )
+
+    def _workflow_askable(self, place: RunPlace) -> bool | None:
+        """Say that the questions of a run begun there are put to the interface, as _tells_of.
+
+        An interface that never asked about workflows is put none of them.
+        """
+        return True if self._told_workflows and self._in_workspace(place.cwd) else None
 
     async def _workflow_ask(self, asked_run: RunQuestion) -> RunAnswer | None:
         """Put the question of an agent of a run to the interface, whatever task is open.

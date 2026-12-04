@@ -1329,8 +1329,8 @@ async def test_the_preview_says_that_a_script_may_merge_into_the_parent_checkout
     assert "It may make Git worktrees, which stay after the run." in question.target
     assert (
         "It may merge them with a commit into the branch of the parent checkout "
-        "(merge_target): where a person agrees to this run, each such merge asks them first."
-        in question.target
+        "(merge_target): where a person agrees to this run and can be asked while it runs, "
+        "each such merge asks them first." in question.target
     )
 
 
@@ -1370,8 +1370,8 @@ async def test_the_preview_of_a_script_that_merges_and_runs_a_saved_workflow_tel
     assert question.target is not None
     assert (
         "It may merge them with a commit into the branch of the parent checkout "
-        "(merge_target): where a person agrees to this run, each such merge asks them first."
-        in question.target
+        "(merge_target): where a person agrees to this run and can be asked while it runs, "
+        "each such merge asks them first." in question.target
     )
 
 

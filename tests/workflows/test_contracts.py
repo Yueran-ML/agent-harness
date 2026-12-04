@@ -12,6 +12,7 @@ from columbina.prices import Money
 from columbina.workflows.config import Config
 from columbina.workflows.events import (
     WORKFLOW_ASK,
+    WORKFLOW_ASKABLE,
     WORKFLOW_ENDED,
     WORKFLOW_EVENTS,
     WORKFLOW_UPDATE,
@@ -222,3 +223,4 @@ def test_events_are_ignorable_for_old_clients_and_keep_published_fields(tmp_path
     assert WORKFLOW_UPDATE.name == "workflows/update"
     assert WORKFLOW_ENDED.name == "workflows/ended"
     assert WORKFLOW_ASK.name == "workflows/ask"
+    assert WORKFLOW_ASKABLE.name == "workflows/askable"

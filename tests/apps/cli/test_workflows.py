@@ -48,10 +48,12 @@ from columbina.prices import Money
 from columbina.session import SESSIONS, Session, ToolCallEvent, UserMessageEvent
 from columbina.workflows.events import (
     WORKFLOW_ASK,
+    WORKFLOW_ASKABLE,
     WORKFLOW_ENDED,
     WORKFLOW_EVENTS,
     WORKFLOW_UPDATE,
     RunEnded,
+    RunPlace,
     RunQuestion,
     RunUpdate,
     WorkflowEndedEvent,
@@ -465,9 +467,13 @@ async def test_the_root_listener_answers_questions_of_runs_after_a_session_switc
     with desk() as at:
         cli = await frontend(harness, at, service)
         before = await harness.agent()
+        here = RunPlace(before.id, harness.cwd)
+        # Whether a run asks about its merges at all goes by whether its questions are put.
+        assert harness.ctx.bail(WORKFLOW_ASKABLE, here) is None
         assert await harness.ctx.serial(WORKFLOW_ASK, question(before.session)) is None
         running = asyncio.ensure_future(cli.run())
         await at.sees("/help lists the commands.")
+        assert harness.ctx.bail(WORKFLOW_ASKABLE, here) is True
         original = service.adoptions[0]
         await until(lambda: "esc stops" not in cli.status_line())
         at.enter("/new")
@@ -479,6 +485,7 @@ async def test_the_root_listener_answers_questions_of_runs_after_a_session_switc
         at.type(CTRL_D)
         await asyncio.wait_for(running, WAIT)
         assert await harness.ctx.serial(WORKFLOW_ASK, question(original.session)) is None
+        assert harness.ctx.bail(WORKFLOW_ASKABLE, here) is None
 
 
 async def test_ultra_is_exposed_only_for_the_adopted_agent_and_the_old_team_source_withdraws(

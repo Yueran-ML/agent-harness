@@ -1135,9 +1135,40 @@ async def test_a_workflow_that_the_user_stops_is_told_to_the_hooks_with_how_it_e
     assert ended_turns(parent) == 1
 
 
-async def test_the_hooks_of_the_end_of_a_run_that_the_program_stops_run_before_it_unloads(
-    harness: Harness, told: Told, monkeypatch: pytest.MonkeyPatch
-) -> None:
+class SlowAtTheEnd(Told):
+    """Its hooks of the end of a run take a while, and say when they are through."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.through: list[str] = []
+
+    async def run(
+        self,
+        hook: Hook,
+        event: str,
+        told: bytes,
+        *,
+        shell: str,
+        cwd: Path,
+        project: Path,
+        limit: int,
+    ) -> Result:
+        result = await super().run(
+            hook, event, told, shell=shell, cwd=cwd, project=project, limit=limit
+        )
+        if event == "WorkflowEnd":
+            await asyncio.sleep(QUIET_SECONDS)
+            self.through.append(event)
+        return result
+
+
+async def stopped_by_the_program(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> tuple[SlowAtTheEnd, Fiber, Run]:
+    """A run under way, with hooks at both its moments; the test unloads the plugin."""
+    monkeypatch.setattr(shells, "find", lambda: "the-shell")
+    slow = SlowAtTheEnd()
+    monkeypatch.setattr(columbina.hooks, "run", slow.run)
     lingering = Lingering()
     lingering.let_go.set()
     runner_for_every_run(monkeypatch, lingering)
@@ -1153,15 +1184,36 @@ async def test_the_hooks_of_the_end_of_a_run_that_the_program_stops_run_before_i
     await idle(parent)
     await asyncio.wait_for(lingering.entered.wait(), GUARD_SECONDS)
     (run,) = service.live()
+    return slow, fiber, run
+
+
+async def test_the_hooks_of_the_end_of_a_run_that_the_program_stops_run_before_it_unloads(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slow, fiber, run = await stopped_by_the_program(harness, monkeypatch)
 
     await asyncio.wait_for(fiber.dispose(), GUARD_SECONDS)
 
-    # Nothing is awaited here: the unload itself waited for both moments.
-    assert [(event, heard.get("status")) for event, heard in told.calls] == [
+    # Nothing is awaited here: the unload itself waited for both moments, the slow one through.
+    assert [(event, heard.get("status")) for event, heard in slow.calls] == [
         ("WorkflowStart", None),
         ("WorkflowEnd", "stopped"),
     ]
-    assert told.calls[1][1]["run_id"] == run.id
+    assert slow.calls[1][1]["run_id"] == run.id
+    assert slow.through == ["WorkflowEnd"]
+
+
+async def test_hooks_of_an_end_that_outlast_the_deadline_are_named_and_waited_for_still(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    slow, fiber, _ = await stopped_by_the_program(harness, monkeypatch)
+    # guess: a tenth of how long the hook of the end takes
+    monkeypatch.setattr(columbina.workflows.service, "CLEANUP_WARNING_SECONDS", QUIET_SECONDS / 10)
+
+    await asyncio.wait_for(fiber.dispose(), GUARD_SECONDS)
+
+    assert "Still waiting for the hooks of 1 workflows" in caplog.text
+    assert slow.through == ["WorkflowEnd"]
 
 
 async def test_the_end_of_a_run_that_a_crash_cut_short_is_told_once_when_it_is_delivered(

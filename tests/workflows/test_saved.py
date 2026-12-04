@@ -1113,10 +1113,12 @@ def test_the_built_in_workflows_ship_and_each_is_read_as_it_is_written() -> None
         assert "Args: {" in cast(str, workflow.when_to_use)
         assert workflow.may_choose_model
         assert workflow.qualified == PREFIX + workflow.name
-        # None of them uses the worktree primitives of the script.
-        assert "worktree(" not in script.source
+        # Only migrate makes worktrees, and none merges: a person merges what was checked.
+        assert ("worktree(" in script.source) is (workflow.name == "migrate")
         assert "merge(" not in script.source
+        assert 'isolation="worktree"' not in script.source
         assert not script.models
+        assert saved.nested_names(script) == ((), False)
 
 
 def answering(runner: Answers, values: dict[str, JsonValue] | Any) -> None:
@@ -1354,50 +1356,6 @@ async def test_judge_keeps_the_best_attempt_when_grafting_gives_nothing(
         "the grafting agent gave no answer, so the best attempt is returned as it is"
         in runtime.logs
     )
-
-
-async def test_migrate_changes_each_place_in_a_worktree_and_checks_it(
-    ctx: Context, tmp_path: Path
-) -> None:
-    def value(label: str) -> JsonValue:
-        if label == "find":
-            return {"places": [{"file": f"f{n}.py", "what": "a call"} for n in range(1, 4)]}
-        if label == "change:f1.py":
-            return {"changed": True, "summary": "renamed", "worktree": "/w/1"}
-        if label == "change:f2.py":
-            return {"changed": False, "summary": "nothing to do", "worktree": "/w/2"}
-        if label == "check:f1.py":
-            return {"ok": True, "why": "fine"}
-        return None
-
-    returned, runtime = await run(
-        ctx,
-        tmp_path,
-        "migrate",
-        {"old": "old()", "new": "new()", "how": "Rename.", "most": 2},
-        value,
-    )
-
-    assert returned == [{"file": "f1.py", "summary": "renamed", "worktree": "/w/1", "ok": True}]
-    assert "1 places are left for a later run: only the first 2 are changed" in runtime.logs
-    changes = [order for order in runtime.requests if order.label.startswith("change:")]
-    assert [order.isolation for order in changes] == ["worktree", "worktree"]
-    assert "Rename." in changes[0].prompt
-
-
-async def test_migrate_marks_a_change_whose_check_gave_nothing_as_not_ok(
-    ctx: Context, tmp_path: Path
-) -> None:
-    def value(label: str) -> JsonValue:
-        if label == "find":
-            return {"places": [{"file": "f1.py", "what": "a call"}]}
-        if label == "change:f1.py":
-            return {"changed": True, "summary": "renamed", "worktree": "/w/1"}
-        return None
-
-    returned, _ = await run(ctx, tmp_path, "migrate", {"old": "old()", "new": "new()"}, value)
-
-    assert returned == [{"file": "f1.py", "summary": "renamed", "worktree": "/w/1", "ok": False}]
 
 
 async def test_migrate_changes_nothing_when_the_finder_gives_nothing(

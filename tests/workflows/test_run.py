@@ -320,7 +320,11 @@ async def test_return_data_persists_result_summary_and_releases_lock(factory: Fa
 
 @pytest.mark.parametrize(
     ("body", "reason"),
-    [("return 1 / 0", "division"), ("return lambda: 1", "data"), ("return missing", "missing")],
+    [
+        ("return 1 / 0", "division"),
+        ("return lambda: 1", "data"),
+        ("if args:\n    missing = 1\nreturn missing", "missing"),
+    ],
 )
 async def test_script_error_and_nondata_result_fail_without_result_file(
     factory: Factory, body: str, reason: str
@@ -482,7 +486,9 @@ async def test_skip_running_and_queued_calls_remain_distinct(factory: Factory) -
 
 async def test_abandoned_start_and_unawaited_pending_are_reported(factory: Factory) -> None:
     runner = FakeRunner()
-    run = factory.make("agent('unawaited')\nstart(agent('unfinished'))\nreturn 9", runner=runner)
+    run = factory.make(
+        "pending = agent('unawaited')\nstart(agent('unfinished'))\nreturn 9", runner=runner
+    )
     run.begin()
     assert (await factory.finish(run)).result == 9
     assert any("started tasks" in line for line in run.log_lines())
@@ -720,13 +726,13 @@ async def test_pricing_is_per_event_and_old_unpriced_usage_does_not_taint_new_mo
     factory: Factory,
 ) -> None:
     run, runner, key = await with_events(factory)
-    runner.emit(run, header("missing"))
+    runner.emit(run, header("unlisted"))
     runner.emit(run, reply(11))
     runner.emit(run, header())
     runner.emit(run, reply(1_000_000))
     await settle_usage(run, key)
     assert run.record.money == {"USD": 2}
-    assert run.record.unpriced == ("p/missing",)
+    assert run.record.unpriced == ("p/unlisted",)
     assert run.record.fallback.chain_used == 11
     assert run.record.fallback.task_used == 11
     runner.release_child.set()
@@ -864,7 +870,7 @@ async def test_unpriced_token_allowance_is_not_replenished_by_a_money_raise(
 ) -> None:
     factory.config = factory.config.model_copy(update={"fallback_tokens": 10})
     run, runner, key = await with_events(factory)
-    runner.emit(run, header("missing"))
+    runner.emit(run, header("unlisted"))
     runner.emit(run, reply(10))
     await until(lambda: run.record.fallback.chain_used == 10)
     request = asyncio.create_task(run.request_permit(key))

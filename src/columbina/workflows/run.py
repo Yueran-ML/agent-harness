@@ -454,6 +454,11 @@ class Run:
             )
             self._orders[key] = order
             self._phase_used(request.phase)
+            self.scheduler.issue(
+                key, index=count, label=request.label, phase=request.phase, decision=decision
+            )
+            await self._journal.sync()
+            # The row appears with the pool's job: a queued row can always be skipped.
             self._rows[key] = AgentRecord(
                 key=key,
                 index=count,
@@ -462,10 +467,6 @@ class Run:
                 state="cached" if decision.cached is not None else "queued",
                 queued_at=self._deps.clock(),
             )
-            self.scheduler.issue(
-                key, index=count, label=request.label, phase=request.phase, decision=decision
-            )
-            await self._journal.sync()
             if decision.cached is None:
                 self._pool.submit(order)
             else:
@@ -1151,10 +1152,12 @@ class Run:
             self.log(f"the service's allowance could not be checked: {error}")
 
     async def _refresh_allowance(self) -> None:
-        self._chain, self._task_spend = await self._deps.spending.snapshot(self._spend)
-        self._fallback = await self._deps.spending.fallback_used(
+        chain, task = await self._deps.spending.snapshot(self._spend)
+        fallback = await self._deps.spending.fallback_used(
             self._spend, self._record.caps, self._record.task_caps
         )
+        # Taken together, so no reader sees new totals while their charge is still running.
+        self._chain, self._task_spend, self._fallback = chain, task, fallback
 
     async def _accounted(self) -> None:
         while self._charging is not None:

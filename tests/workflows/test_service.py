@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypeVar
 
+import httpx
 import pytest
 from pydantic import JsonValue
 
@@ -18,14 +19,20 @@ import columbina.approval
 import columbina.fs
 import columbina.permissions
 import columbina.sandbox
+import columbina.subagents
 from columbina import worktrees
 from columbina.agent import Agent
 from columbina.agent.inbox import INBOX, InboxSplicedEvent
 from columbina.kernel import Context
-from columbina.llm import Usage
+from columbina.llm import LLM, Usage
+from columbina.llm.adapters.openai_chat import Config as ChatConfig
+from columbina.llm.adapters.openai_chat import OpenAIChat
 from columbina.permissions import Permissions, PolicyLease
 from columbina.prices import Money, SpentElsewhereEvent
+from columbina.project_policy import ORIGINS
 from columbina.session import AsideEvent, EventData, Session, SessionEvent, UserMessageEvent
+from columbina.session.lock import FileLock
+from columbina.workflows import service as service_module
 from columbina.workflows.agents import WorkflowAgents
 from columbina.workflows.config import Config
 from columbina.workflows.events import (
@@ -43,6 +50,7 @@ from columbina.workflows.journal import BegunLine, JournalFile, JournalLine, rea
 from columbina.workflows.mode import Mode
 from columbina.workflows.records import RunFiles, RunRecord, RunStore, UsageRecord
 from columbina.workflows.run import Run
+from columbina.workflows.script import MAX_SOURCE
 from columbina.workflows.service import StartRequest, Workflows
 from columbina.workflows.spending import SpendScope, TaskSpendStore
 from columbina.workflows.types import (
@@ -50,10 +58,13 @@ from columbina.workflows.types import (
     AgentRef,
     AgentResult,
     AgentRunner,
+    Held,
+    ParentInfo,
     RunContext,
     RunError,
     RunSource,
 )
+from support.git_repos import apart, git, needs_git
 from support.loop import Harness, user
 from support.workflows import FakeRunner, result, script
 
@@ -70,6 +81,35 @@ async def until(predicate: Callable[[], bool]) -> None:
             await asyncio.sleep(0)
 
 
+async def eventually(predicate: Callable[[], bool]) -> None:
+    """Wait for what a timer or a thread brings about, looking now and then."""
+    async with asyncio.timeout(GUARD_SECONDS):
+        while not predicate():  # noqa: ASYNC110 - a timer or a thread changes it
+            await asyncio.sleep(0.01)
+
+
+def tasks_of(qualname: str) -> int:
+    """Count the unfinished tasks that run one coroutine function of the service."""
+    return sum(
+        getattr(task.get_coro(), "__qualname__", "") == qualname and not task.done()
+        for task in asyncio.all_tasks()
+    )
+
+
+def locked_on_creation(monkeypatch: pytest.MonkeyPatch, taken: list[FileLock]) -> None:
+    """Let another owner take each new run's lock as soon as its files are created."""
+    original = RunStore.create
+
+    def create(store: RunStore, record: RunRecord, source: str, args: JsonValue) -> RunFiles:
+        files = original(store, record, source, args)
+        lock = store.lock(files)
+        assert lock is not None
+        taken.append(lock)
+        return files
+
+    monkeypatch.setattr(RunStore, "create", create)
+
+
 def delivered(desk: Desk, run: Run) -> bool:
     notice = desk.store.read(desk.files(run)).notice
     return notice is not None and notice.delivered
@@ -81,6 +121,8 @@ class Runner(WorkflowAgents):
     def __init__(self) -> None:
         self.delegate = FakeRunner()
         self.bindings: list[tuple[str, IsolationUsage, str | None]] = []
+        self.changes: list[Callable[[IsolationUsage], None]] = []
+        self.refusal: Exception | None = None
         self.binds = 0
         self.owner_of: Callable[[Session], AgentRef | None] = lambda _session: None
 
@@ -97,6 +139,9 @@ class Runner(WorkflowAgents):
         name: str | None = None,
     ) -> AgentRunner:
         self.bindings.append((run_id, usage, name))
+        if self.refusal is not None:
+            raise self.refusal
+        self.changes.append(changed)
         return self.delegate
 
 
@@ -130,6 +175,7 @@ async def made(
     background: bool = True,
     home: Path | None = None,
     declared_prices: bool = True,
+    balance_seconds: float = 600,
 ) -> Desk:
     for plugin in (columbina.fs, columbina.sandbox, columbina.approval, columbina.permissions):
         await harness.ctx.plugin(plugin)
@@ -137,7 +183,11 @@ async def made(
     if declared_prices:
         harness.sessions.declare(harness.ctx, SpentElsewhereEvent)
     runner = Runner()
-    config = Config(home=home or harness.cwd.parent / "runs", background=background)
+    config = Config(
+        home=home or harness.cwd.parent / "runs",
+        background=background,
+        balance_seconds=balance_seconds,
+    )
     store = RunStore(config.home)
     service = Workflows(
         harness.ctx,
@@ -812,3 +862,590 @@ async def test_a_recovery_that_fails_again_is_refused_by_name_and_tried_at_the_n
     assert refused.value.code == "RUN_STATE"
     assert failures == []
     assert (await desk.done(await desk.start("return 3"))).status == "completed"
+
+
+async def test_an_over_long_nested_script_is_a_workflow_error_the_script_can_catch(
+    desk: Desk,
+) -> None:
+    (desk.harness.cwd / "long.py").write_text("#" * (MAX_SOURCE + 1), encoding="utf-8")
+    caught = await desk.start(
+        "try:\n    await workflow(path='long.py')\nexcept WorkflowError:\n    return 'refused'\n"
+        "return 'read'"
+    )
+    assert (await desk.done(caught)).status == "completed"
+    assert json.loads(desk.files(caught).result.read_text()) == "refused"
+    told = await desk.done(await desk.start("return await workflow(path='long.py')"))
+    assert told.status == "failed"
+    assert "the nested script cannot be read" in (told.detail or "")
+    assert f"longer than {MAX_SOURCE} bytes" in (told.detail or "")
+
+
+@needs_git
+async def test_a_repository_without_a_commit_records_its_top_but_no_base(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    apart(monkeypatch, tmp_path)
+    git(desk.harness.cwd, "init", "--quiet")
+    record = await desk.done(await desk.start())
+    assert record.status == "completed"
+    assert record.top is not None
+    assert Path(record.top).resolve() == desk.harness.cwd.resolve()
+    assert (record.common_top, record.base) == (None, None)
+
+
+async def test_a_damaged_git_pointer_refuses_the_start_by_name(desk: Desk) -> None:
+    (desk.harness.cwd / ".git").write_text("not a worktree pointer\n", encoding="utf-8")
+    with pytest.raises(RunError, match="not a Git worktree pointer") as refused:
+        await desk.start()
+    assert refused.value.tool_code == "WORKFLOW_UNAVAILABLE"
+    assert desk.store.listed(desk.harness.cwd) == []
+
+
+async def test_a_child_that_never_announced_itself_is_still_owned_by_its_run(desk: Desk) -> None:
+    run = await desk.start("return await agent('wait')")
+    order = await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    await until(lambda: run.owns(f"child-{order.index}") is not None)
+    child = await desk.harness.agent(session_id=f"child-{order.index}")
+    found = desk.service.owner(child.session)
+    assert found is not None
+    assert (found.run, found.key, found.label) == (run, order.key, order.label)
+    # What the child spends is heard by its run, although the child never said whose it is.
+    child.session.append(AsideEvent(purpose="test-usage", usage=Usage(output_tokens=9)))
+    await until(lambda: run.record.agents[0].usage.output_tokens == 9)
+    desk.runner.delegate.release(order.key)
+    assert (await desk.done(run)).status == "completed"
+
+
+async def test_an_event_heard_after_its_run_ended_sends_no_further_progress(desk: Desk) -> None:
+    run = await desk.start("return await agent('wait')")
+    order = await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    await until(lambda: run.owns(f"child-{order.index}") is not None)
+    child = await desk.harness.agent(session_id=f"child-{order.index}")
+    sent: list[int] = []
+
+    def late(ended: RunEnded) -> None:
+        # The run is still owned here: its parent's delivery has not finished yet.
+        assert desk.service.run(ended.summary.run_id) is run
+        before = len(desk.updates)
+        child.session.append(UserMessageEvent(message=user("a late word")))
+        sent.append(len(desk.updates) - before)
+
+    desk.harness.ctx.on(WORKFLOW_ENDED, late)
+    desk.runner.delegate.release(order.key)
+    assert (await desk.done(run)).status == "completed"
+    assert sent == [0]
+
+
+async def test_a_closing_service_refuses_new_workflows(desk: Desk) -> None:
+    await desk.service.close()
+    with pytest.raises(RunError, match="closing") as refused:
+        await desk.start()
+    assert refused.value.code == "RUN_STATE"
+    assert desk.store.listed(desk.harness.cwd) == []
+
+
+async def test_a_new_user_task_during_authority_capture_refuses_the_start(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = Workflows._parent  # pyright: ignore[reportPrivateUsage]
+
+    async def moved(
+        service: Workflows, agent: Agent, previous: RunRecord | None = None
+    ) -> ParentInfo:
+        info = await original(service, agent, previous)
+        # The user writes while the authority is captured, which waits on the disk.
+        agent.session.append(UserMessageEvent(message=user("Something else entirely")))
+        return info
+
+    monkeypatch.setattr(Workflows, "_parent", moved)
+    with pytest.raises(RunError, match="another task") as refused:
+        await desk.start()
+    assert refused.value.code == "RUN_STATE"
+    assert desk.store.listed(desk.harness.cwd) == []
+
+
+async def test_a_start_whose_new_lock_is_taken_elsewhere_executes_nothing(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    taken: list[FileLock] = []
+    locked_on_creation(monkeypatch, taken)
+    try:
+        with pytest.raises(RunError) as refused:
+            await desk.start()
+        assert refused.value.code == "RUN_ELSEWHERE"
+        assert desk.service.live() == ()
+        ((files, record),) = desk.store.listed(desk.harness.cwd)
+        assert record.status == "starting"
+        assert not files.journal.exists()
+        assert desk.runner.bindings == []
+    finally:
+        for lock in taken:
+            lock.release()
+
+
+async def test_a_run_that_cannot_be_bound_releases_its_journal_and_lock(desk: Desk) -> None:
+    desk.runner.refusal = OSError("no runner for this run")
+    with pytest.raises(OSError, match="no runner"):
+        await desk.start()
+    assert desk.service.live() == ()
+    ((run_id, _, _),) = desk.runner.bindings
+    files = desk.store.files(desk.harness.cwd, run_id)
+    assert desk.store.read(files).status == "starting"
+    # Windows refuses to remove a file that is still open, so this shows the journal closed.
+    files.journal.unlink()
+    lock = desk.store.lock(files)
+    assert lock is not None
+    lock.release()
+    assert not any(isinstance(e.data, WorkflowStartedEvent) for e in desk.parent.session.events)
+
+
+async def test_isolation_reported_by_the_runner_is_saved_at_once(desk: Desk) -> None:
+    run = await desk.start("return await agent('wait')")
+    order = await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    desk.runner.changes[-1](IsolationUsage(calls=2, copied_bytes=40))
+    saved = desk.store.read(desk.files(run)).isolation
+    assert (saved.calls, saved.copied_bytes) == (2, 40)
+    desk.runner.delegate.release(order.key)
+    final = await desk.done(run)
+    assert (final.isolation.calls, final.isolation.copied_bytes) == (2, 40)
+
+
+async def test_progress_without_a_status_change_is_saved_within_a_second_or_so(
+    desk: Desk,
+) -> None:
+    run = await desk.start("return await agent('wait')")
+    order = await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    await until(lambda: run.owns(f"child-{order.index}") is not None)
+    files = desk.files(run)
+    run.log("progress of the agent")
+    assert "progress of the agent" not in desk.store.read(files).log_tail
+    await eventually(lambda: "progress of the agent" in desk.store.read(files).log_tail)
+    assert desk.store.read(files).status == "running"
+    desk.runner.delegate.release(order.key)
+    assert (await desk.done(run)).status == "completed"
+
+
+@pytest.mark.parametrize("failures", [1, 2])
+async def test_a_progress_write_that_fails_stops_the_run_as_a_failure(
+    desk: Desk,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failures: int,
+) -> None:
+    run = await desk.start("return await agent('wait')")
+    order = await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    await until(lambda: run.owns(f"child-{order.index}") is not None)
+    original = RunStore.write
+    left = [OSError("the disk is full") for _ in range(failures)]
+
+    def failing(store: RunStore, files: RunFiles, record: RunRecord) -> None:
+        # The progress write fails, and with two failures so does the stop's own write.
+        if "unsaved progress" in record.log_tail and left:
+            raise left.pop()
+        original(store, files, record)
+
+    monkeypatch.setattr(RunStore, "write", failing)
+    run.log("unsaved progress")
+    record = await desk.done(run)
+    assert left == []
+    assert "Could not persist workflow" in caplog.text
+    assert record.stop_cause == "failure"
+    if failures == 1:
+        assert (record.status, record.detail) == (
+            "stopped",
+            "Workflow progress could not be saved.",
+        )
+        assert f"Could not persist workflow {run.id} stop" not in caplog.text
+    else:
+        assert (record.status, record.detail) == ("failed", "the disk is full")
+        assert f"Could not persist workflow {run.id} stop" in caplog.text
+
+
+async def test_a_failed_progress_write_while_stopping_keeps_the_user_stop(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    slow = SlowCleanup()
+    desk.runner.delegate = slow
+    run = await desk.start("return await agent('wait')")
+    await asyncio.wait_for(slow.entered.get(), GUARD_SECONDS)
+    desk.service.stop(run.id)
+    await asyncio.wait_for(slow.cleaning.wait(), GUARD_SECONDS)
+    original = RunStore.write
+    left = [OSError("the disk is full")]
+
+    def failing(store: RunStore, files: RunFiles, record: RunRecord) -> None:
+        if "progress while stopping" in record.log_tail and left:
+            raise left.pop()
+        original(store, files, record)
+
+    monkeypatch.setattr(RunStore, "write", failing)
+    run.log("progress while stopping")
+    await eventually(lambda: not left)
+    assert run.status == "stopping"
+    slow.cleaned.set()
+    record = await desk.done(run)
+    assert (record.status, record.stop_cause) == ("stopped", "user")
+    assert record.detail == "The user stopped this run."
+    assert f"Could not persist workflow {run.id} progress" in caplog.text
+    assert f"Could not persist workflow {run.id} stop" not in caplog.text
+
+
+async def test_a_cancelled_finishing_task_is_forgotten_without_an_unread_error(
+    desk: Desk,
+) -> None:
+    loop = asyncio.get_running_loop()
+    reported: list[dict[str, object]] = []
+    loop.set_exception_handler(lambda _loop, context: reported.append(context))
+    try:
+        run = await desk.start("return await agent('wait')")
+        order = await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+        (finishing,) = (
+            task
+            for task in asyncio.all_tasks()
+            if getattr(task.get_coro(), "__qualname__", "") == "Workflows._finished"
+        )
+        # The loop is shutting down: it cancels every task that is left.
+        finishing.cancel()
+        desk.runner.delegate.release(order.key)
+        await asyncio.wait_for(asyncio.gather(finishing, return_exceptions=True), GUARD_SECONDS)
+        await asyncio.sleep(0)
+        assert finishing.cancelled()
+        assert desk.service.run(run.id) is None
+        # Nothing is left to wait for.
+        await asyncio.wait_for(desk.service.wait_cleaned(run.id), GUARD_SECONDS)
+        assert reported == []
+    finally:
+        loop.set_exception_handler(None)
+
+
+@pytest.mark.parametrize("kinds", [False, True])
+async def test_an_agent_type_must_be_a_kind_of_the_workspace(desk: Desk, kinds: bool) -> None:
+    if kinds:
+        home = desk.harness.cwd.parent / "kinds"
+        home.mkdir()
+        (home / "reviewer.md").write_text(
+            "---\nname: reviewer\ndescription: The kind reviewer.\n---\nReview.", encoding="utf-8"
+        )
+        await desk.harness.ctx.plugin(columbina.subagents, {"home": home})
+    record = await desk.done(await desk.start("return await agent('look', agent_type='writer')"))
+    assert record.status == "failed"
+    assert "no usable agent type 'writer'" in (record.detail or "")
+    assert f"kinds: {'reviewer' if kinds else 'none'}" in (record.detail or "")
+    assert desk.runner.delegate.orders == []
+
+
+async def test_a_deepseek_balance_continues_a_held_run_and_an_unknown_one_keeps_it_held(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desk = await made(harness, monkeypatch, balance_seconds=0.01)
+    replies = [
+        httpx.Response(500, json={"error": {"message": "busy"}}),
+        httpx.Response(200, json={"is_available": False, "balance_infos": []}),
+        httpx.Response(200, json={"is_available": True, "balance_infos": []}),
+    ]
+    asked: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return replies.pop(0)
+
+    adapter = OpenAIChat(
+        ChatConfig(
+            provider="deepseek", base_url="https://api.example.test", reasoning_style="deepseek"
+        ),
+        transport=httpx.MockTransport(answer),
+        secret="sk-test-0123456789",
+    )
+    try:
+        run = await desk.start("return await agent('wait')")
+        order = await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+        holding = asyncio.create_task(
+            run.hold(order.key, Held("limit", "deepseek", "out of balance", None))
+        )
+        await until(lambda: run.status == "held")
+        # Without a DeepSeek service the balance is unknown, so the run waits.
+        await asyncio.sleep(0.1)
+        assert not holding.done()
+        assert run.status == "held"
+        harness.ctx.use(LLM).adapters.add(harness.ctx, "deepseek", adapter)
+        # A refused request and an empty account keep it waiting; money lets it go on.
+        await asyncio.wait_for(holding, GUARD_SECONDS)
+        assert run.status == "running"
+        assert replies == []
+        assert all(path.endswith("/user/balance") for path in asked)
+        assert len(asked) == 3
+        desk.runner.delegate.release(order.key)
+        assert (await desk.done(run)).status == "completed"
+    finally:
+        await desk.service.close()
+        await adapter.aclose()
+
+
+async def test_a_child_that_is_not_a_live_agent_gets_no_policy(desk: Desk) -> None:
+    run = await desk.start("return await agent('wait')")
+    order = await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    child = await desk.harness.agent(session_id="closed-child")
+    await child.close()
+    with pytest.raises(RunError) as refused:
+        await run.install_origins(child.session)
+    assert refused.value.tool_code == "WORKFLOW_UNAVAILABLE"
+    assert ORIGINS.get(child.session) is None
+    desk.runner.delegate.release(order.key)
+    assert (await desk.done(run)).status == "completed"
+
+
+async def test_a_record_of_another_workspace_is_neither_listed_nor_read(
+    desk: Desk, caplog: pytest.LogCaptureFixture
+) -> None:
+    run = await desk.start()
+    record = await desk.done(run)
+    elsewhere = desk.harness.cwd.parent / "elsewhere"
+    desk.store.write(desk.files(run), record.model_copy(update={"cwd": str(elsewhere)}))
+    assert await desk.service.listed(desk.harness.cwd) == ()
+    assert "does not belong to this workspace" in caplog.text
+    with pytest.raises(RunError) as absent:
+        await desk.service.detail(desk.harness.cwd, run.id)
+    assert absent.value.code == "NO_RUN"
+
+
+async def test_a_closing_service_adopts_no_conversation(desk: Desk) -> None:
+    await desk.service.close()
+    late = await desk.harness.agent(session_id="late-parent")
+    desk.service.adopted(late)
+    assert tasks_of("Workflows._adopt") == 0
+    with pytest.raises(RunError, match="closing"):
+        await desk.service.start(late, StartRequest(script("return 1"), SOURCE, None))
+
+
+async def test_adopting_again_while_recovery_runs_starts_no_second_recovery(desk: Desk) -> None:
+    second = await desk.harness.agent(session_id="second-parent")
+    before = tasks_of("Workflows._adopt")
+    desk.service.adopted(second)
+    desk.service.adopted(second)
+    assert tasks_of("Workflows._adopt") == before + 1
+    await until(lambda: tasks_of("Workflows._adopt") == 0)
+
+
+async def test_a_failed_terminal_cleanup_is_still_noticed_delivered_and_reported(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = RunStore.write
+    left = [OSError("the record cannot be written")]
+
+    def failing(store: RunStore, files: RunFiles, record: RunRecord) -> None:
+        if record.status == "stopping" and record.detail == "finishing agent cleanup" and left:
+            raise left.pop()
+        original(store, files, record)
+
+    monkeypatch.setattr(RunStore, "write", failing)
+    run = await desk.start("return 5")
+    with pytest.raises(OSError, match="cannot be written"):
+        await asyncio.wait_for(desk.service.wait_cleaned(run.id), GUARD_SECONDS)
+    record = desk.store.read(desk.files(run))
+    assert record.status == "failed"
+    assert "cannot be written" in (record.detail or "")
+    assert record.notice is not None
+    assert record.notice.delivered
+    assert [ended.summary.status for ended in desk.ends] == ["failed"]
+    assert len(INBOX.of(desk.parent.session).next_turn) == 1
+
+
+async def test_an_ended_record_held_elsewhere_defers_its_notice_and_delivery(
+    desk: Desk,
+) -> None:
+    held: list[FileLock] = []
+
+    def take(update: RunUpdate) -> None:
+        # Another process takes the record the moment the run lets it go.
+        if update.summary.status == "completed" and not held:
+            files = desk.store.files(desk.harness.cwd, update.summary.run_id)
+            lock = desk.store.lock(files)
+            assert lock is not None
+            held.append(lock)
+
+    desk.harness.ctx.on(WORKFLOW_UPDATE, take)
+    run = await desk.start("return 'later'")
+    await asyncio.wait_for(desk.service.wait_cleaned(run.id), GUARD_SECONDS)
+    assert len(held) == 1
+    assert desk.store.read(desk.files(run)).notice is None
+    assert len(desk.ends) == 1
+    assert not INBOX.of(desk.parent.session).next_turn
+    held[0].release()
+    desk.service.adopted(desk.parent)
+    await until(lambda: delivered(desk, run))
+    assert len(INBOX.of(desk.parent.session).next_turn) == 1
+
+
+async def test_a_partial_delivery_completed_after_a_later_marker_charges_its_own_run(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = await desk.start("return await agent('wait')")
+    order = await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    rejected = False
+    real_append = Session.append
+
+    def failing(
+        session: Session, data: EventT, *, replaces: Iterable[int] = ()
+    ) -> SessionEvent[EventT]:
+        nonlocal rejected
+        if session is desk.parent.session and isinstance(data, AsideEvent) and not rejected:
+            rejected = True
+            raise OSError("crash before aside")
+        return real_append(session, data, replaces=replaces)
+
+    monkeypatch.setattr(Session, "append", failing)
+    second = await desk.start("return 2")
+    with pytest.raises(OSError, match="crash before aside"):
+        await asyncio.wait_for(desk.service.wait_cleaned(second.id), GUARD_SECONDS)
+    monkeypatch.setattr(Session, "append", real_append)
+    # The older run ends later: its marker follows the newer run's unfinished one.
+    desk.runner.delegate.release(order.key)
+    await desk.done(first)
+    events = desk.parent.session.events
+    assert [e.data.run_id for e in events if isinstance(e.data, WorkflowEndedEvent)] == [
+        second.id,
+        first.id,
+    ]
+    assert sum(isinstance(e.data, SpentElsewhereEvent) for e in events) == 2
+    assert sum(isinstance(e.data, AsideEvent) for e in events) == 2
+    assert delivered(desk, first)
+    assert delivered(desk, second)
+    assert len(INBOX.of(desk.parent.session).next_turn) == 2
+
+
+async def test_a_delivery_whose_completion_was_not_saved_is_not_charged_or_sent_twice(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = RunStore.write
+    left = [OSError("the delivered flag cannot be saved")]
+
+    def failing(store: RunStore, files: RunFiles, record: RunRecord) -> None:
+        if record.notice is not None and record.notice.delivered and left:
+            raise left.pop()
+        original(store, files, record)
+
+    monkeypatch.setattr(RunStore, "write", failing)
+    run = await desk.start("return 'once'")
+    with pytest.raises(OSError, match="flag cannot be saved"):
+        await asyncio.wait_for(desk.service.wait_cleaned(run.id), GUARD_SECONDS)
+    assert not delivered(desk, run)
+    desk.service.adopted(desk.parent)
+    await until(lambda: delivered(desk, run))
+    events = desk.parent.session.events
+    assert sum(isinstance(e.data, WorkflowEndedEvent) for e in events) == 1
+    assert sum(isinstance(e.data, SpentElsewhereEvent) for e in events) == 1
+    assert sum(isinstance(e.data, AsideEvent) for e in events) == 1
+    assert len(INBOX.of(desk.parent.session).next_turn) == 1
+
+
+async def test_a_notice_delivered_since_the_scan_is_not_delivered_again(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = await desk.start("return 'once'")
+    await desk.done(run)
+    assert delivered(desk, run)
+    original = Workflows._scan  # pyright: ignore[reportPrivateUsage]
+
+    def stale(service: Workflows, cwd: Path) -> list[tuple[RunFiles, RunRecord]]:
+        # Seen before another process delivered it.
+        return [
+            (files, record.model_copy(update={"notice": None}))
+            for files, record in original(service, cwd)
+        ]
+
+    monkeypatch.setattr(Workflows, "_scan", stale)
+    desk.service.adopted(desk.parent)
+    await until(lambda: tasks_of("Workflows._adopt") == 0)
+    events = desk.parent.session.events
+    assert sum(isinstance(e.data, WorkflowEndedEvent) for e in events) == 1
+    assert sum(isinstance(e.data, AsideEvent) for e in events) == 1
+    assert len(INBOX.of(desk.parent.session).next_turn) == 1
+    assert delivered(desk, run)
+
+
+async def test_close_stops_the_other_runs_when_one_stop_cannot_be_saved(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    first = await desk.start("return await agent('one')")
+    second = await desk.start("return await agent('two')")
+    await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    original = RunStore.write
+    left = [OSError("the stop is not saved")]
+
+    def failing(store: RunStore, files: RunFiles, record: RunRecord) -> None:
+        if record.id == first.id and record.status == "stopping" and left:
+            raise left.pop()
+        original(store, files, record)
+
+    monkeypatch.setattr(RunStore, "write", failing)
+    await desk.service.close()
+    assert f"Could not request workflow {first.id} to stop" in caplog.text
+    assert desk.store.read(desk.files(second)).stop_cause == "process"
+    stopped = desk.store.read(desk.files(first))
+    assert (stopped.status, stopped.detail) == ("failed", "the stop is not saved")
+    assert desk.service.live() == ()
+
+
+async def test_close_warns_after_its_deadline_and_goes_on_waiting_for_cleanup(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(service_module, "CLEANUP_WARNING_SECONDS", 0.05)
+    slow = SlowCleanup()
+    desk.runner.delegate = slow
+    run = await desk.start("return await agent('wait')")
+    await asyncio.wait_for(slow.entered.get(), GUARD_SECONDS)
+    closing = asyncio.create_task(desk.service.close())
+    try:
+        await asyncio.wait_for(slow.cleaning.wait(), GUARD_SECONDS)
+        await eventually(lambda: "Still waiting for 1 workflow cleanup tasks" in caplog.text)
+        assert not closing.done()
+    finally:
+        slow.cleaned.set()
+    await asyncio.wait_for(closing, GUARD_SECONDS)
+    assert desk.store.read(desk.files(run)).status == "stopped"
+
+
+async def test_close_reports_a_cleanup_that_failed(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    await desk.start("return await agent('wait')")
+    await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    original = RunStore.write
+    left = [OSError("the final record cannot be written")]
+
+    def failing(store: RunStore, files: RunFiles, record: RunRecord) -> None:
+        if record.status == "stopped" and left:
+            raise left.pop()
+        original(store, files, record)
+
+    monkeypatch.setattr(RunStore, "write", failing)
+    await desk.service.close()
+    assert "Workflow cleanup reported: the final record cannot be written" in caplog.text
+    assert desk.service.live() == ()
+
+
+async def test_a_live_run_is_listed_as_it_stands_in_this_process(desk: Desk) -> None:
+    run = await desk.start("return await agent('wait')")
+    order = await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    (listed,) = await desk.service.listed(desk.harness.cwd)
+    assert (listed.run_id, listed.status, listed.here) == (run.id, "running", True)
+    summary, rows, _, _, _ = await desk.service.detail(desk.harness.cwd, run.id)
+    assert (summary.status, summary.here) == ("running", True)
+    assert [row.key for row in rows] == [order.key]
+    desk.runner.delegate.release(order.key)
+    assert (await desk.done(run)).status == "completed"
+
+
+async def test_a_conversation_closed_before_its_recovery_is_delivered_nothing(
+    desk: Desk,
+) -> None:
+    record = await desk.done(await desk.start("return 1"))
+    other = await desk.harness.agent(session_id="closed-parent")
+    files = desk.store.files(desk.harness.cwd, record.id)
+    desk.store.write(files, record.model_copy(update={"parent_session": other.id, "notice": None}))
+    await other.close()
+    desk.service.adopted(other)
+    await until(lambda: tasks_of("Workflows._adopt") == 0)
+    assert not any(isinstance(e.data, WorkflowEndedEvent) for e in other.session.events)
+    assert desk.store.read(files).notice is None

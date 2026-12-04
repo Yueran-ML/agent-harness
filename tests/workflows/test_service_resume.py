@@ -15,21 +15,34 @@ from columbina.permissions import PERMISSIONS, Permissions, PolicyLease, RuleSet
 from columbina.plan import PlanModeEvent
 from columbina.sandbox import SANDBOX
 from columbina.session import Session, UserMessageEvent
+from columbina.session.lock import FileLock
 from columbina.workflows.directives import TASK
 from columbina.workflows.events import WorkflowStartedEvent
+from columbina.workflows.journal import BegunLine, IssuedLine, JournalLine, read_journal
 from columbina.workflows.records import (
+    AgentRecord,
+    CountsRecord,
     IsolationRecord,
     RunFiles,
     RunRecord,
     RunStore,
+    RunStoreError,
     new_run_id,
 )
 from columbina.workflows.run import Run
-from columbina.workflows.script import ScriptInvalid
+from columbina.workflows.script import MAX_SOURCE, ScriptInvalid
+from columbina.workflows.service import Workflows
 from columbina.workflows.types import Edit, EditsInvalid, RunError, RunSource
 from support.loop import Harness, user
 from support.workflows import script
-from workflows.test_service import GUARD_SECONDS, AccountingRunner, Desk, made, until
+from workflows.test_service import (
+    GUARD_SECONDS,
+    AccountingRunner,
+    Desk,
+    locked_on_creation,
+    made,
+    until,
+)
 
 
 @pytest.fixture
@@ -499,3 +512,206 @@ async def test_resume_preserves_a_frontend_changed_chain_cap_and_durable_chain_s
     assert after.chain_spent == {"USD": 2}
     assert after.task_spent == {}
     assert after.money == {}
+
+
+def journal_with(files: RunFiles, record: RunRecord, *, calls: bool) -> bytes:
+    """Write what a crash leaves: the begun line, and with calls one issued agent."""
+    lines: list[JournalLine] = [BegunLine(run=record.id, resumed_from=record.resumed_from, at=1)]
+    if calls:
+        lines.append(IssuedLine(key="k", index=0, label="earlier", phase=None, cached=False, at=1))
+    content = "".join(line.model_dump_json() + "\n" for line in lines).encode("utf-8")
+    files.journal.write_bytes(content)
+    return content
+
+
+def executed(desk: Desk, record: RunRecord) -> bool:
+    return any(id == record.id for id, _, _ in desk.runner.bindings)
+
+
+async def test_a_linked_preparation_whose_journal_holds_no_call_runs_from_a_fresh_one(
+    desk: Desk,
+) -> None:
+    old = await failed(desk)
+    files, successor = prepared(desk, old, linked=True)
+    # The crash came after the journal's first line and before the record said so.
+    journal_with(files, successor, calls=False)
+    await desk.service.listed(desk.harness.cwd)
+    await desk.service.wait_cleaned(successor.id)
+    assert desk.store.read(files).status == "completed"
+    assert read_journal(files.journal, successor.id).finished == "completed"
+    begun = [line for line in files.journal.read_text().splitlines() if '"begun"' in line]
+    assert len(begun) == 1
+
+
+async def test_a_linked_preparation_whose_journal_holds_a_call_is_retained_unexecuted(
+    desk: Desk, caplog: pytest.LogCaptureFixture
+) -> None:
+    old = await failed(desk)
+    files, successor = prepared(desk, old, linked=True)
+    journal = journal_with(files, successor, calls=True)
+    listed = await desk.service.listed(desk.harness.cwd)
+    assert [(item.run_id, item.status) for item in listed] == [(successor.id, "starting")]
+    assert "already executed" in caplog.text
+    assert files.journal.read_bytes() == journal
+    assert not executed(desk, successor)
+    lock = desk.store.lock(files)
+    assert lock is not None
+    lock.release()
+
+
+async def test_an_unlinked_preparation_that_issued_work_is_retained(
+    desk: Desk, caplog: pytest.LogCaptureFixture
+) -> None:
+    old = await failed(desk)
+    files, successor = prepared(desk, old, linked=False)
+    journal = journal_with(files, successor, calls=True)
+    listed = await desk.service.listed(desk.harness.cwd, superseded=True)
+    assert {(item.run_id, item.status) for item in listed} == {
+        (old.id, "failed"),
+        (successor.id, "starting"),
+    }
+    assert "already issued work" in caplog.text
+    assert files.journal.read_bytes() == journal
+    assert not executed(desk, successor)
+
+
+async def test_a_preparation_whose_ancestor_cannot_be_read_is_retained_unexecuted(
+    desk: Desk, caplog: pytest.LogCaptureFixture
+) -> None:
+    old = await failed(desk)
+    files, successor = prepared(desk, old, linked=True)
+    desk.files(old).record.write_text("{broken", encoding="utf-8")
+    listed = await desk.service.listed(desk.harness.cwd, superseded=True)
+    assert [(item.run_id, item.status) for item in listed] == [(successor.id, "starting")]
+    assert "has no readable ancestor" in caplog.text
+    assert files.record.exists()
+    assert not executed(desk, successor)
+
+
+@pytest.mark.parametrize("held", ["ancestor", "successor"])
+async def test_a_preparation_held_by_another_process_is_left_to_it_until_free(
+    desk: Desk, held: str
+) -> None:
+    old = await failed(desk)
+    files, successor = prepared(desk, old, linked=True)
+    lock = desk.store.lock(desk.files(old) if held == "ancestor" else files)
+    assert lock is not None
+    try:
+        listed = await desk.service.listed(desk.harness.cwd, superseded=True)
+        assert {(item.run_id, item.status) for item in listed} == {
+            (old.id, "failed"),
+            (successor.id, "starting"),
+        }
+        assert not executed(desk, successor)
+    finally:
+        lock.release()
+    await desk.service.listed(desk.harness.cwd)
+    await desk.service.wait_cleaned(successor.id)
+    assert desk.store.read(files).status == "completed"
+
+
+async def test_a_preparation_started_elsewhere_after_the_scan_is_left_as_it_stands(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = await failed(desk)
+    files, successor = prepared(desk, old, linked=True)
+    original = Workflows._scan  # pyright: ignore[reportPrivateUsage]
+
+    def started_elsewhere(service: Workflows, cwd: Path) -> list[tuple[RunFiles, RunRecord]]:
+        found = original(service, cwd)
+        # Another process starts it between this look and the lock, then dies.
+        desk.store.write(files, successor.model_copy(update={"status": "running", "started_at": 1}))
+        return found
+
+    monkeypatch.setattr(Workflows, "_scan", started_elsewhere)
+    listed = await desk.service.listed(desk.harness.cwd)
+    assert [(item.run_id, item.status) for item in listed] == [(successor.id, "running")]
+    assert not executed(desk, successor)
+    monkeypatch.undo()
+    listed = await desk.service.listed(desk.harness.cwd)
+    assert [(item.run_id, item.status) for item in listed] == [(successor.id, "interrupted")]
+    assert not executed(desk, successor)
+
+
+async def test_a_linked_preparation_without_a_tool_list_runs_with_the_current_tools(
+    desk: Desk,
+) -> None:
+    old = await failed(desk)
+    current = desk.store.read(desk.files(old)).tools
+    assert current is not None
+    files, successor = prepared(desk, old, linked=True)
+    desk.store.write(files, successor.model_copy(update={"tools": None}))
+    await desk.service.listed(desk.harness.cwd)
+    await desk.service.wait_cleaned(successor.id)
+    saved = desk.store.read(files)
+    assert saved.status == "completed"
+    assert saved.tools == current
+
+
+async def test_a_resume_of_a_run_without_a_tool_list_keeps_the_current_tools(desk: Desk) -> None:
+    old = await failed(desk)
+    record = desk.store.read(desk.files(old))
+    current = record.tools
+    assert current is not None
+    desk.store.write(desk.files(old), record.model_copy(update={"tools": None}))
+    resumed = await desk.service.resume(
+        desk.harness.cwd, old.id, parent=desk.parent, script=script("return 1")
+    )
+    saved = await desk.done(resumed)
+    assert saved.tools == current
+
+
+async def test_a_crashed_run_has_its_live_agents_marked_interrupted_before_resume(
+    desk: Desk,
+) -> None:
+    old = await failed(desk)
+    files = desk.files(old)
+    rows = (
+        AgentRecord(key="a", index=0, label="working", state="running", queued_at=1),
+        AgentRecord(key="b", index=1, label="finished", state="done", queued_at=1),
+    )
+    desk.store.write(
+        files,
+        desk.store.read(files).model_copy(
+            update={"status": "running", "stop_cause": None, "agents": rows}
+        ),
+    )
+    resumed = await desk.service.resume(
+        desk.harness.cwd, old.id, parent=desk.parent, script=script("return 1")
+    )
+    assert (await desk.done(resumed)).status == "completed"
+    repaired = desk.store.read(files)
+    assert (repaired.status, repaired.stop_cause) == ("interrupted", "crash")
+    assert [row.state for row in repaired.agents] == ["interrupted", "done"]
+    assert repaired.counts == CountsRecord(interrupted=1, done=1)
+    assert repaired.resumed_by == resumed.id
+
+
+async def test_a_resume_whose_successor_is_locked_elsewhere_does_not_link_it(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = await failed(desk)
+    taken: list[FileLock] = []
+    locked_on_creation(monkeypatch, taken)
+    try:
+        with pytest.raises(RunError) as refused:
+            await desk.service.resume(desk.harness.cwd, old.id, parent=desk.parent)
+        assert refused.value.code == "RUN_ELSEWHERE"
+        assert desk.store.read(desk.files(old)).resumed_by is None
+        assert len(taken) == 1
+    finally:
+        for lock in taken:
+            lock.release()
+    # The unlinked preparation is cleared away by the next listing.
+    listed = await desk.service.listed(desk.harness.cwd, superseded=True)
+    assert [item.run_id for item in listed] == [old.id]
+    assert len(desk.store.listed(desk.harness.cwd)) == 1
+
+
+async def test_an_over_long_saved_script_is_refused_without_claiming_the_run(desk: Desk) -> None:
+    old = await failed(desk)
+    desk.files(old).script.write_text("#" * (MAX_SOURCE + 1), encoding="utf-8")
+    with pytest.raises(RunStoreError, match=f"longer than {MAX_SOURCE} bytes"):
+        await desk.service.resume(desk.harness.cwd, old.id, parent=desk.parent)
+    assert desk.store.read(desk.files(old)).resumed_by is None
+    assert len(desk.store.listed(desk.harness.cwd)) == 1

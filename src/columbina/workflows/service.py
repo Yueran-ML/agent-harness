@@ -80,7 +80,6 @@ from .script.values import Limits
 from .spending import SpendScope, TaskSpendStore
 from .types import (
     LIVE,
-    RESUMABLE,
     AgentRef,
     Edit,
     EditsInvalid,
@@ -99,6 +98,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 WORKFLOWS = ServiceKey["Workflows"]("workflows")
+CLEANUP_WARNING_SECONDS = 20
+"""How long close waits for cleanup before it warns; it goes on waiting after the warning."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -335,7 +336,8 @@ class Workflows:
             )
         try:
             lease = await permissions.lease(agent.session)
-        except ToolFailure as error:
+        except (ToolFailure, worktrees.WorktreeError) as error:
+            # A damaged checkout marker leaves the parent's project origins unknown.
             raise RunError("RUN_STATE", str(error), tool_code="WORKFLOW_UNAVAILABLE") from error
         sandbox = self._ctx.get(SANDBOX)
         lease = replace(
@@ -593,9 +595,8 @@ class Workflows:
             )
         owner = self.owner(committed.session)
         if owner is not None:
-            run = self._live.get(owner.run.id)
-            if run is not None:
-                run.heard(committed)
+            # An owner is found only among live runs, so its run is still here.
+            self._live[owner.run.id].heard(committed)
 
     def _changed(self, run: RunHandle) -> None:
         self._remember_usage(run.record)
@@ -614,10 +615,9 @@ class Workflows:
         while self._dirty:
             await asyncio.sleep(0.5)
             for id in tuple(self._dirty):
-                run = self._live.get(id)
-                if run is None or run.status not in LIVE:
-                    self._dirty.discard(id)
-                    continue
+                # Every status change, and the end of a run, takes its id out of _dirty,
+                # so a dirty id always names a run of this process in a live status.
+                run = self._live[id]
                 self._ctx.emit(WORKFLOW_UPDATE, RunUpdate(run.summary(), run.rows()))
                 if time.monotonic() - self._written.get(id, 0) >= 1:
                     self._dirty.discard(id)
@@ -644,12 +644,10 @@ class Workflows:
 
     async def wait_cleaned(self, run_id: str) -> None:
         """Wait for a stop's full cleanup, including late runners and durable records."""
+        # A run is live only while its finishing task is there, so that task covers cleanup.
         finishing = self._finishing.get(run_id)
-        run = self._live.get(run_id)
         if finishing is not None:
             await asyncio.shield(finishing)
-        elif run is not None:
-            await run.cleaned()
 
     def _finished_task(self, run_id: str, task: asyncio.Task[None]) -> None:
         self._finishing.pop(run_id, None)
@@ -732,11 +730,7 @@ class Workflows:
             )
         origins = replace(parent.policy.origins, mapped_cwd=agent.cwd)
         drop_origins = ORIGINS.install(child, origins)
-        try:
-            drop_lease = permissions.install_lease(child, replace(parent.policy, origins=origins))
-        except BaseException:
-            drop_origins()
-            raise
+        drop_lease = permissions.install_lease(child, replace(parent.policy, origins=origins))
 
         def remove() -> None:
             drop_lease()
@@ -768,7 +762,11 @@ class Workflows:
             source = _source(owned)
         elif (refusal := await self._readable(run, path)) is not None:
             raise OSError(refusal)
-        text = await asyncio.to_thread(_text, where.path)
+        try:
+            text = await asyncio.to_thread(_text, where.path)
+        except RunStoreError as error:
+            # The script meets an over-long nested source as one it cannot read.
+            raise OSError(str(error)) from error
         return parsed(text, path=str(where.path)), source
 
     def _read(self, cwd: Path, run_id: str) -> tuple[RunFiles, RunRecord]:
@@ -853,9 +851,8 @@ class Workflows:
                     raise RunError(
                         "RUN_STATE", f"Workflow {run_id} already resumes as {previous.resumed_by}."
                     )
+                # Every live status is repaired to interrupted, so the run has ended here.
                 previous = self._abandoned(files, previous)
-                if previous.status not in RESUMABLE:
-                    raise RunError("RUN_STATE", f"Workflow {run_id} cannot be resumed.")
                 if previous.stop_cause in {"user", "process"} and not user_requested:
                     raise RunError(
                         "RUN_STATE",
@@ -922,8 +919,8 @@ class Workflows:
         )
 
     def _discard_prepared(self, files: RunFiles, record: RunRecord) -> None:
-        if not self._prepared(record):
-            raise RunError("RUN_STATE", "Only a never-started successor can be discarded.")
+        # Both callers discard only a successor that they know has never started.
+        assert self._prepared(record)
         if files.journal.exists() and read_journal(files.journal, record.id).calls:
             raise RunError("RUN_STATE", "This successor has already issued work; it is retained.")
         allowed = {
@@ -1085,8 +1082,10 @@ class Workflows:
             return
         self._adopted[agent.id] = agent
         self._prepared_ready.discard(agent.id)
-        self.bind_optional()
+        # Recovery is owed before binding, so a failed binding cannot leave an adopted
+        # conversation that starts workflows without it.
         self._adopting(agent)
+        self.bind_optional()
 
     def _adopting(self, agent: Agent) -> asyncio.Task[None]:
         task = asyncio.create_task(self._adopt(agent))
@@ -1102,23 +1101,23 @@ class Workflows:
 
     async def _adoption_ready(self, parent: Agent) -> None:
         self._eligible(parent)
-        task = self._ready.get(parent)
-        if task is not None:
+        # Adoption owes a recovery task before it makes a conversation eligible.
+        task = self._ready[parent]
+        try:
+            await asyncio.shield(task)
+        except Exception:
+            # A failed recovery is not remembered: it is tried again now, and
+            # again at the next start if it fails once more.
+            self._eligible(parent)
+            again = self._ready[parent]
+            if again is task:
+                again = self._adopting(parent)
             try:
-                await asyncio.shield(task)
-            except Exception:
-                # A failed recovery is not remembered: it is tried again now, and
-                # again at the next start if it fails once more.
-                self._eligible(parent)
-                again = self._ready.get(parent)
-                if again is None or again is task:
-                    again = self._adopting(parent)
-                try:
-                    await asyncio.shield(again)
-                except Exception as error:
-                    raise RunError(
-                        "RUN_STATE", f"Workflow recovery has not completed: {error}"
-                    ) from error
+                await asyncio.shield(again)
+            except Exception as error:
+                raise RunError(
+                    "RUN_STATE", f"Workflow recovery has not completed: {error}"
+                ) from error
         self._eligible(parent)
 
     async def _adopt(self, agent: Agent) -> None:
@@ -1342,10 +1341,12 @@ class Workflows:
                     logger.exception("Could not request workflow %s to stop", run.id)
         tasks = tuple(self._finishing.values()) + tuple(self._adoptions)
         if tasks:
-            _, pending = await asyncio.wait(tasks, timeout=20)
+            _, pending = await asyncio.wait(tasks, timeout=CLEANUP_WARNING_SECONDS)
             if pending:
                 logger.warning(
-                    "Still waiting for %s workflow cleanup tasks after 20 seconds", len(pending)
+                    "Still waiting for %s workflow cleanup tasks after %s seconds",
+                    len(pending),
+                    CLEANUP_WARNING_SECONDS,
                 )
             results = await asyncio.gather(*tasks, return_exceptions=True)
             for result in results:

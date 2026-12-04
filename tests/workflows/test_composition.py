@@ -16,6 +16,7 @@ from columbina.kernel import Context, Entry, FiberState, flatten, mount
 from columbina.permissions import PERMISSIONS
 from columbina.tools import TOOLS
 from columbina.workflows import OPTIONAL, WORKFLOWS
+from columbina.workflows.saved import SOURCE as SAVED
 from support.launch import bundle
 
 PROGRAMS = ("base", "cli", "serve", "chat", "headless", "acp")
@@ -61,10 +62,13 @@ SOURCES_OF_A_PROJECT = frozenset(
         OPTIONAL,
         "workflow-agent",
         "ultracode",
+        SAVED,
     }
 )
 """The sources of context of every program, without what a frontend adds."""
-WORKFLOW_SOURCES = frozenset({OPTIONAL, "workflow-agent", "ultracode"})
+WORKFLOW_SOURCES = frozenset({OPTIONAL, "workflow-agent", "ultracode", SAVED})
+"""What the workflows add: the list of saved workflows is among them, and says nothing to an
+agent that is not the conversation with the user, or where workflows are switched off."""
 GONE_TOOLS: dict[str, frozenset[str]] = {
     "workflows": frozenset({"workflow"}),
     "subagents": frozenset({"subagent"}),

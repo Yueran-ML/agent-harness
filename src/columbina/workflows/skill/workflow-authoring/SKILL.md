@@ -449,7 +449,7 @@ return {"answer": draft, "missing": missing, "sources": [note["where"] for note 
 
 ### Migrate
 
-Find uses, change each in its own worktree, and check each change as soon as it is ready. Returned worktrees remain separate until the requested merge is authorized and verified. The checker must already be allowed to read each returned path. A linked parent checkout or repository subdirectory may put that path outside its permitted directory; keep such changes for an authorized manual check. Neither a result nor read= can widen the parent's permissions.
+Find uses, change each in a worktree that the script makes with `worktree()`, and check each change in that same worktree as soon as it is ready. Both agents get the worktree as `cwd=`, so the checker looks where the change was made and nothing depends on a path that an agent reports. The worktrees stay after the run and nothing here calls `merge()`: a person merges what was checked. Neither a result nor read= can widen the parent's permissions.
 
 ```python
 META = {
@@ -477,12 +477,8 @@ PLACES = {
 }
 DONE = {
     "type": "object",
-    "properties": {
-        "changed": {"type": "boolean"},
-        "summary": {"type": "string"},
-        "worktree": {"type": "string"},
-    },
-    "required": ["changed", "summary", "worktree"],
+    "properties": {"changed": {"type": "boolean"}, "summary": {"type": "string"}},
+    "required": ["changed", "summary"],
 }
 VERDICT = {
     "type": "object",
@@ -502,35 +498,38 @@ if len(places) > 40:
     places = places[:40]
 
 
-async def migrated(place):
+async def migrated(index, place):
+    tree = await worktree(f"m-{index}")
     done = await agent(
         f"In {place['file']}, change this use of {args['old']} to {args['new']}: {place['what']}. "
-        f"{args.get('how', '')} Change nothing else, and run the tests of that file. "
-        "Give the path of your worktree as worktree.",
+        f"{args.get('how', '')} Change nothing else, and run the tests of that file.",
         label=f"change:{place['file']}",
         phase="Change",
-        isolation="worktree",
+        cwd=tree,
         schema=DONE,
     )
     if not done or not done["changed"]:
         return None
     verdict = await agent(
-        f"Check the change of {place['file']} from {args['old']} to {args['new']} in the worktree "
-        f"{done['worktree']}: {done['summary']}. Answer ok=false where anything is wrong or unsure.",
+        f"Check the change of {place['file']} from {args['old']} to {args['new']} in this "
+        f"checkout, on the branch {tree['branch']}: {done['summary']}. "
+        "Answer ok=false where anything is wrong or unsure.",
         label=f"check:{place['file']}",
         phase="Check",
+        cwd=tree,
         schema=VERDICT,
         effort="high",
     )
     return {
         "file": place["file"],
         "summary": done["summary"],
-        "worktree": done["worktree"],
+        "worktree": tree["path"],
+        "branch": tree["branch"],
         "ok": bool(verdict and verdict["ok"]),
     }
 
 
-results = await parallel([migrated(place) for place in places])
+results = await parallel([migrated(index, place) for index, place in enumerate(places, 1)])
 return [result for result in results if result]
 ```
 

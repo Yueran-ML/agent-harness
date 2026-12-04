@@ -77,6 +77,7 @@ from .records import (
 from .run import Run
 from .saved import (
     NotSaved,
+    SavedWorkflow,
     SavedWorkflowError,
     SavedWorkflows,
     SaveRefused,
@@ -199,6 +200,21 @@ def ceilings(
         caps.update(named)
     task_caps.update(named)
     return caps, task_caps
+
+
+def unreadable(workflow: SavedWorkflow, policy: PolicyLease, cwd: Path) -> str | None:
+    """Say why a parent's rules forbid reading the file of a saved workflow, if they do.
+
+    Its place is allowed by what saved workflows are (the project's root may lie
+    above the working directory, the user's directory outside it), never against an
+    explicit deny/ask rule of the parent for reading it. A built-in one is the
+    program's own, and no rule of reading files speaks of it.
+    """
+    if workflow.place == "builtin":
+        return None
+    return Permissions.lease_readable(
+        replace(policy, sandbox="danger-full-access"), cwd, str(workflow.file)
+    )
 
 
 def _narrow(current: PolicyLease, previous: RunRecord) -> PolicyLease:
@@ -781,16 +797,9 @@ class Workflows:
                         f"workflow({name!r}) runs the {workflow.place} one and not the "
                         f"project's {passed.file}: the script does not write that name as text"
                     )
-                if workflow.place != "builtin":
-                    # Its place is allowed by what saved workflows are, never against an
-                    # explicit deny/ask rule of the parent for reading it.
-                    refusal = Permissions.lease_readable(
-                        replace(run.parent.policy, sandbox="danger-full-access"),
-                        run.parent.cwd,
-                        str(workflow.file),
-                    )
-                    if refusal is not None:
-                        raise OSError(refusal)
+                refusal = unreadable(workflow, run.parent.policy, run.parent.cwd)
+                if refusal is not None:
+                    raise OSError(refusal)
                 return await self.saved.script(workflow)
             except (NotSaved, SavedWorkflowError) as error:
                 # The script meets a saved workflow it cannot use as one it cannot read.

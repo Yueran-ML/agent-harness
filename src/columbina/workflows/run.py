@@ -421,6 +421,12 @@ class Run:
                 raise ScriptError(
                     "WorkflowError", f"the parent cannot read {path!r}: {reason}", where
                 )
+        services = self._deps.services
+        if services is not None and request.model is not None and request.may_choose_model:
+            # Judged for every call that will ask a model, against the config as it is now.
+            refusal = None if cached else await services(self, request.model)
+            if refusal is not None:
+                raise ScriptError("WorkflowError", refusal, where)
         if request.cwd is None or cached:
             return None
         if request.cwd in self._merging:

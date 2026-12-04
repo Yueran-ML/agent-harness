@@ -286,11 +286,12 @@ class _Primitives:
                 raise ScriptError(
                     "WorkflowError", "a model needs 1 to 100 characters without blanks", where
                 )
-            if "/" in model:
+            service, slash, rest = model.partition("/")
+            if slash and not (service and rest):
                 raise ScriptError(
                     "WorkflowError",
-                    "another service is named as service/model, which this program cannot do yet: "
-                    f"name a model of {self.run.parent.call.provider}",
+                    "a model of another service is named service/model, with both parts: "
+                    f"a model of {self.run.parent.call.provider} needs no service",
                     where,
                 )
         if effort is not None and (not isinstance(effort, str) or effort not in _EFFORTS):

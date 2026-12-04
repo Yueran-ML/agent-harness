@@ -35,7 +35,8 @@ from columbina.approval import Outcome as ApprovalOutcome
 from columbina.apps.effort import Reasoning, style_of
 from columbina.fs import FS, Access, Refuse, locate
 from columbina.kernel import Context, Next
-from columbina.llm import CallConfig, UsageChunk
+from columbina.llm import LLM, CallConfig, UsageChunk
+from columbina.llm.others import OTHERS, named
 from columbina.llm.throttle import THROTTLE, lane
 from columbina.lsp import LSP
 from columbina.permissions import PERMISSIONS, LeaseAdapter, Permissions
@@ -61,6 +62,7 @@ from columbina.tools import ToolFailure, Tools
 from .config import Config
 from .events import WORKFLOW_ASK, RunAnswer, RunQuestion, WorkflowAgentEvent, WorkflowUsageEvent
 from .isolation import Isolation, IsolationError, IsolationUsage
+from .notices import SERVICE_DENIED, service_denied
 from .spending import SpendHeld, SpendPermit
 from .structured import STRUCTURED, STRUCTURED_NOTE, StructuredAnswers, sent_schema
 from .types import (
@@ -98,6 +100,78 @@ _EFFORT: dict[str, Reasoning] = {
     "xhigh": "max",
     "max": "max",
 }
+
+
+def allowed_services(config: Config, parent: str) -> tuple[str, ...]:
+    """Return the services that may receive the prompts of a run: the parent's, then the user's.
+
+    Only the config of the workflows says which others may, as the user wrote it. A key that is
+    stored, an adapter that is there, ultracode and the script say nothing of it.
+    """
+    return tuple(dict.fromkeys((parent, *config.allowed_services)))
+
+
+def denied_service(config: Config, parent: str, service: str) -> str | None:
+    """Return why a service may not receive the prompts of a run, or ``None`` if it may."""
+    if service in allowed_services(config, parent):
+        return None
+    return service_denied(service, parent)
+
+
+async def _available(ctx: Context, service: str) -> bool:
+    """Tell whether a service can be asked, making its adapter where one can be made."""
+    llm = ctx.get(LLM)
+    if llm is not None and service in llm.adapters:
+        return True
+    others = ctx.get(OTHERS)
+    return others is not None and await others.adapter(service)
+
+
+async def _usable(ctx: Context, allowed: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the allowed services that can be asked, making no adapter."""
+    llm = ctx.get(LLM)
+    there = set(() if llm is None else llm.adapters)
+    others = ctx.get(OTHERS)
+    if others is not None:
+        there.update(await others.usable())
+    return tuple(service for service in allowed if service in there)
+
+
+def _shown(call: CallConfig, parent: CallConfig) -> str:
+    """Return the model of an agent as its run shows it: with its service, where that is another."""
+    return call.model if call.provider == parent.provider else f"{call.provider}/{call.model}"
+
+
+async def refused_service(ctx: Context, config: Config, run: RunContext, model: str) -> str | None:
+    """Judge the model that a script names for an agent, before the agent is issued.
+
+    A model of the parent's service, or one without a service, is judged by nothing here. Another
+    service has to be allowed by the user first, and then to be one that can be asked. Its
+    adapter is made now where it can be: no request is made.
+
+    Args:
+        ctx: Where the model service and the adapters of other services are found.
+        config: The config of the workflows, as it is now.
+        run: The run whose script names the model.
+        model: The model as the script names it.
+
+    Returns:
+        Why the agent cannot be issued, or ``None`` if it can.
+    """
+    service, _ = named(model)
+    parent = run.parent.call.provider
+    if service is None or service == parent:
+        return None
+    denied = denied_service(config, parent, service)
+    if denied is not None:
+        return denied
+    if await _available(ctx, service):
+        return None
+    usable = await _usable(ctx, allowed_services(config, parent))
+    return (
+        f"there is no usable service {service!r} for the model {model!r}: it is not known, or "
+        "no key is stored for it. Services that can be used: " + ", ".join(usable)
+    )
 
 
 class _Working:
@@ -413,7 +487,7 @@ class WorkflowAgents:
             self._active[session] = active
             if order.schema is not None:
                 self._structured.expect(session.id, order.schema)
-            ctx.started(order.key, session.id, cwd, note, spec.model.model)
+            ctx.started(order.key, session.id, cwd, note, _shown(spec.model, ctx.parent.call))
             # Setup is not agent work, and no driver is awake before this point.
             active.working = _Working(ctx.limits.agent_seconds)
             agent.followup(
@@ -706,7 +780,7 @@ class WorkflowAgents:
         call = spec.model
         if order.model is not None:
             if order.may_choose_model:
-                call = call.model_copy(update={"model": order.model, "context_window": None})
+                call = await self._chosen(ctx, order, call)
             else:
                 self._once(
                     ctx,
@@ -738,6 +812,31 @@ class WorkflowAgents:
         return spec.model_copy(
             update={"model": call, "tools": tools, "tool_schemas": schemas, "system_prompt": prompt}
         )
+
+    async def _chosen(self, ctx: RunContext, order: AgentOrder, call: CallConfig) -> CallConfig:
+        """Return the call of an agent whose script chose its model, of its own service or another.
+
+        The run judged the name before it issued the agent. It is judged again here, against
+        the config as it is now, before anything can ask the service.
+        """
+        assert order.model is not None
+        service, model = named(order.model)
+        if service is None or service == call.provider:
+            return call.model_copy(update={"model": model, "context_window": None})
+        denied = denied_service(self._config, ctx.parent.call.provider, service)
+        if denied is not None:
+            raise RunError("RUN_STATE", f"[{order.label}] {denied}", tool_code=SERVICE_DENIED)
+        if not await _available(self._ctx, service):
+            raise _SetupError(
+                f"[{order.label}] the service {service} cannot be asked: it is not known, or no "
+                "key is stored for it"
+            )
+        # What the parent's call chose for its own model does not go with it, but how hard
+        # to reason, which the agent's effort may change below.
+        reasoning = call.reasoning
+        if reasoning == "off" and style_of(self._ctx, service) == "anthropic":
+            reasoning = "low"
+        return CallConfig(provider=service, model=model, reasoning=reasoning)
 
     @contextlib.contextmanager
     def _waiting(self, session: Session) -> Generator[None, None, None]:
@@ -807,7 +906,12 @@ class WorkflowAgents:
                 except SpendHeld as error:
                     await ref.run.hold(ref.key, error.held)
         try:
-            return await proceed(draft)
+            call = await proceed(draft)
+            # Whatever chose this call, its service is judged again before every request.
+            denied = denied_service(self._config, ref.run.parent.call.provider, call.provider)
+            if denied is not None:
+                raise RunError("RUN_STATE", denied, tool_code=SERVICE_DENIED)
+            return call
         except BaseException:
             await self._released(session)
             raise

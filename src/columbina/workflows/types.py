@@ -276,6 +276,8 @@ class RunDeps:
     spending: TaskSpendStore
     balance: Callable[[str], Awaitable[bool | None]]
     config: Config
+    services: Callable[[RunHandle, str], Awaitable[str | None]] | None = None
+    """Why a model that a script names for an agent cannot be asked, or ``None`` if it can."""
 
 
 @dataclass(frozen=True, slots=True)

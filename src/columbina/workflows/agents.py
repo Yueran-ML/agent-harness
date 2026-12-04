@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
+import weakref
 from collections.abc import Callable, Generator
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
@@ -33,13 +34,15 @@ from columbina.agent import (
 from columbina.approval import APPROVAL, APPROVAL_ASK, ApprovalRequest
 from columbina.approval import Outcome as ApprovalOutcome
 from columbina.apps.effort import Reasoning, style_of
+from columbina.builtin_tools.shell import DEFAULT_SECONDS, MAX_SECONDS, ShellArgs
 from columbina.fs import FS, Access, Refuse, locate
 from columbina.kernel import Context, Next
 from columbina.llm import LLM, CallConfig, UsageChunk
 from columbina.llm.others import OTHERS, named
 from columbina.llm.throttle import THROTTLE, lane
 from columbina.lsp import LSP
-from columbina.permissions import PERMISSIONS, LeaseAdapter, Permissions
+from columbina.permissions import PERMISSIONS, LeaseAdapter, Permissions, Splitter
+from columbina.permissions.rules import Rule, covers_command
 from columbina.retry import RetryEvent
 from columbina.sandbox import SANDBOX
 from columbina.session import (
@@ -57,7 +60,7 @@ from columbina.session import (
 from columbina.subagents import SUBAGENTS, Subagents, derived_spec, how_it_ended
 from columbina.subagents.spawn import outcome_of
 from columbina.subagents.types import SubagentType
-from columbina.tools import ToolFailure, Tools
+from columbina.tools import EXECUTE, Invocation, ToolFailure, Tools
 
 from .config import Config
 from .events import WORKFLOW_ASK, RunAnswer, RunQuestion, WorkflowAgentEvent, WorkflowUsageEvent
@@ -92,6 +95,51 @@ FRAME = (
     "give the data that your task asks for, not a message to a person. Nobody watches you "
     "work. If something stays open or could not be done, say so in that reply."
 )
+HEAVY_WAIT = "waiting for another heavy command"
+"""What the row of an agent says while its command waits for another heavy command to end."""
+HEAVY_BUSY = "HEAVY_BUSY"
+"""The code of a heavy command that waited as long as its call could and did not run."""
+BUSY = (
+    "Another long command, of those that the user lets run only one at a time, ran for as long "
+    "as this call could wait, so this command was not run. Call it again, or do other work first."
+)
+
+_HEAVY_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def heavy_lock() -> asyncio.Lock:
+    """Return the one lock of the process that a heavy command holds while it runs.
+
+    There is one for each event loop, and a process runs its agents in one.
+    """
+    loop = asyncio.get_running_loop()
+    lock = _HEAVY_LOCKS.get(loop)
+    if lock is None:
+        lock = _HEAVY_LOCKS[loop] = asyncio.Lock()
+    return lock
+
+
+def is_heavy(
+    patterns: tuple[str, ...], tool: str, command: str, splitter: Splitter | None
+) -> bool:
+    """Tell whether a command is heavy, as a rule ``run(pattern)`` would speak about it.
+
+    A pattern counts if it speaks about the whole line or about any of the simple commands
+    that the tool's splitter takes it apart into, as a ``deny`` rule of the shell does.
+    """
+    if not patterns:
+        return False
+    apart = None if splitter is None else splitter(command)
+    spoken_of = (command, *(apart or ()))
+    return any(
+        covers_command(Rule("run", pattern), tool, text)
+        for pattern in patterns
+        for text in spoken_of
+    )
+
+
 _EFFORT: dict[str, Reasoning] = {
     "off": "off",
     "low": "low",
@@ -705,6 +753,7 @@ class WorkflowAgents:
             ctx.on(REQUEST_ERROR, self._failure, prepend=True)
             ctx.on(STREAM, self._stream)
             ctx.on(SESSION_EVENT, self._committed)
+            ctx.on(EXECUTE, self._execute)
             self._agents.context.add(
                 ctx, "workflow-agent", ContextSource(self._frame, 110, "append")
             )
@@ -872,6 +921,62 @@ class WorkflowAgents:
             with self._waiting(step.agent.session):
                 await ref.run.gate(ref.key)
         return await proceed(step)
+
+    async def _execute(self, invocation: Invocation, proceed: Next[Invocation, object]) -> object:
+        """Run a heavy command of an agent of a run only while no other one runs in the process.
+
+        The lock is taken after the call was allowed, so nobody holds it while a person is
+        asked, and it is given back however the command ends, also when the agent is stopped.
+        """
+        ref = self._owner(invocation.run.session)
+        args = invocation.args
+        if (
+            ref is None
+            or not isinstance(args, ShellArgs)
+            or not self._heavy(invocation.tool.name, args.command)
+        ):
+            return await proceed(invocation)
+        lock = heavy_lock()
+        await self._take(lock, ref, invocation, args)
+        try:
+            return await proceed(invocation)
+        finally:
+            lock.release()
+
+    def _heavy(self, tool: str, command: str) -> bool:
+        permissions = self._ctx.get(PERMISSIONS)
+        splitter = None if permissions is None else permissions.splitters.get(tool)
+        return is_heavy(self._config.heavy, tool, command, splitter)
+
+    def _may_wait(self, invocation: Invocation, args: ShellArgs) -> float | None:
+        """Return how long a heavy command may wait and still have all its time to run.
+
+        The wait counts toward the time of the call. A command that would no longer have the
+        time that it asks for is not begun: one cut off halfway would be work thrown away.
+        """
+        tool = invocation.tool
+        limit = tool.timeout_seconds
+        if limit is None:
+            limit = self._tools.timeout_seconds
+        if limit is None:
+            return None
+        return max(0.0, limit - min(args.timeout_seconds or DEFAULT_SECONDS, MAX_SECONDS))
+
+    async def _take(
+        self, lock: asyncio.Lock, ref: AgentRef, invocation: Invocation, args: ShellArgs
+    ) -> None:
+        busy = lock.locked()
+        if busy:
+            ref.run.waits(ref.key, HEAVY_WAIT)
+        try:
+            with self._waiting(invocation.run.session):
+                async with asyncio.timeout(self._may_wait(invocation, args)):
+                    await lock.acquire()
+        except TimeoutError:
+            raise ToolFailure(BUSY, code=HEAVY_BUSY) from None
+        finally:
+            if busy:
+                ref.run.waits(ref.key, None)
 
     async def _released(self, session: Session) -> None:
         self._release(session)

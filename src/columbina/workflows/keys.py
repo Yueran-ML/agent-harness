@@ -27,9 +27,46 @@ class CallContent:
         return json.dumps(asdict(self), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def digest(content: CallContent) -> str:
-    """Hash canonical call inputs so changed work cannot receive an old cached result."""
-    return f"{KEY_VERSION}:" + hashlib.sha256(content.canonical().encode("utf-8")).hexdigest()
+@dataclass(frozen=True, slots=True)
+class WorktreeContent:
+    """A script's worktree is named by what the script asked: its name and requested base."""
+
+    name: str
+    base: str | None
+
+    def canonical(self) -> str:
+        """Use both fields with stable JSON key order and Unicode text."""
+        return json.dumps(asdict(self), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+@dataclass(frozen=True, slots=True)
+class MergeContent:
+    """A merge is named by the worktree merged and the worktree it goes into, if any."""
+
+    worktree: str
+    into: str | None
+
+    def canonical(self) -> str:
+        """Use both fields with stable JSON key order and Unicode text."""
+        return json.dumps(asdict(self), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+Content = CallContent | WorktreeContent | MergeContent
+
+
+def digest(content: Content) -> str:
+    """Hash canonical inputs so changed work cannot receive an old cached result.
+
+    Agent calls are "v1:", worktree() calls "v1w:" and merge() calls "v1m:": a call of
+    one kind can never take the recorded value of another.
+    """
+    if isinstance(content, WorktreeContent):
+        kind = "w"
+    elif isinstance(content, MergeContent):
+        kind = "m"
+    else:
+        kind = ""
+    return f"{KEY_VERSION}{kind}:" + hashlib.sha256(content.canonical().encode("utf-8")).hexdigest()
 
 
 class Keys:
@@ -38,12 +75,12 @@ class Keys:
     def __init__(self) -> None:
         self._counts: dict[str, int] = {}
 
-    def preview(self, content: CallContent) -> str:
+    def preview(self, content: Content) -> str:
         """Read the next identity without counting a call that admission may refuse."""
         identity = digest(content)
         return f"{identity}#{self._counts.get(identity, 0)}"
 
-    def key(self, content: CallContent) -> str:
+    def key(self, content: Content) -> str:
         """Return the content identity followed by its zero-based occurrence."""
         identity = digest(content)
         index = self._counts.get(identity, 0)

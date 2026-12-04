@@ -35,9 +35,9 @@ from columbina.session import (
 from columbina.session.lock import FileLock
 
 from .events import RunAnswer, WorkflowUsageEvent
-from .isolation import IsolationUsage
+from .isolation import Isolation, IsolationError, IsolationUsage
 from .journal import BegunLine, EndedLine, FinishedLine, JournalFile, Replay, StartedLine
-from .keys import CallContent, Keys
+from .keys import CallContent, Content, Keys, MergeContent, WorktreeContent
 from .ledger import Ledger, priced
 from .pool import AgentPool
 from .primitives import AgentCall, ScriptHost, globals_for
@@ -80,6 +80,8 @@ from .views import AgentRow, RunSummary, summary_of
 _LOG_LINES = 10_000
 _LOG_WIDTH = 2_000
 _ACTIVE: frozenset[AgentState] = frozenset({"queued", "starting", "running", "waiting", "held"})
+_EFFECT = AgentResult("done", None, Usage(), (), (), 0, None, None, None, None, ())
+"""The result of a worktree operation: no agent, no session and no usage."""
 
 
 def _cut(text: str, limit: int) -> str:
@@ -368,7 +370,27 @@ class Run:
         """Resolve a nested workflow through the parent policy service."""
         return await self._deps.resolve(name, path, self)
 
-    async def _authority(self, request: AgentCall, where: Where) -> None:
+    def _checkouts(self, where: Where) -> tuple[Isolation, Path]:
+        """The run's own checkout manager, for worktrees that its script owns."""
+        top = self.parent.top
+        if top is None or self.parent.base is None:
+            raise ScriptError(
+                "WorkflowError",
+                f"{self.parent.cwd} is no repository of git, so the script cannot have a worktree",
+                where,
+            )
+        # Only a runner bound to this run's durable allowances has one (agents.for_run).
+        isolation: object = getattr(self._deps.runner, "isolation", None)
+        if not isinstance(isolation, Isolation) or not isolation.durable:
+            raise ScriptError(
+                "WorkflowError",
+                "this run keeps no record of worktrees, so it cannot make one",
+                where,
+            )
+        return isolation, top
+
+    async def _authority(self, request: AgentCall, where: Where) -> str | None:
+        """Check begin-time options; return the path of the script's worktree for cwd=."""
         if request.isolation is not None and (self.parent.top is None or self.parent.base is None):
             raise ScriptError(
                 "WorkflowError",
@@ -391,12 +413,21 @@ class Run:
                 raise ScriptError(
                     "WorkflowError", f"the parent cannot read {path!r}: {reason}", where
                 )
+        if request.cwd is None:
+            return None
+        isolation, top = self._checkouts(where)
+        try:
+            note = isolation.owned(request.cwd)
+            mapped = await asyncio.to_thread(isolation.cwd_in, note, top, self.parent.cwd)
+        except IsolationError as error:
+            raise ScriptError("WorkflowError", str(error), where) from error
+        return str(mapped)
 
     async def call(self, request: AgentCall, where: Where) -> AgentResult:
         """Admit a call once, then let the scheduler determine its delivery time."""
         async with self._issue:
             await self._wait_running()
-            await self._authority(request, where)
+            cwd = await self._authority(request, where)
             count = len(self._orders)
             if count >= self.limits.agents:
                 reason = (
@@ -449,7 +480,7 @@ class Run:
                 request.agent_type,
                 request.isolation,
                 request.read,
-                request.cwd,
+                cwd,
                 request.may_choose_model,
                 decision.resumption,
             )
@@ -492,6 +523,83 @@ class Run:
         result = await self.scheduler.result(key)
         self._changed()
         return result
+
+    async def worktree(self, name: str, base: str | None, where: Where) -> JsonValue:
+        """Make the script's worktree <short>-<name>, or give the same one again.
+
+        <short> comes from the chain's first run, so a resume names the same worktree. It is
+        journaled like an agent's call ("v1w:" keys): a resume reuses the recorded value.
+        """
+        isolation, top = self._checkouts(where)
+        full = f"{self._record.chain_id[-8:]}-{name}"
+        commit = self.parent.base if base is None else base
+        assert commit is not None
+
+        async def made() -> JsonValue:
+            note = await isolation.opened(top, full, commit)
+            return {
+                "name": note.name,
+                "path": note.path,
+                "branch": note.branch,
+                "base": note.base,
+                "head": note.head,
+            }
+
+        return await self._effect(WorktreeContent(name, base), f"worktree:{name}", made, where)
+
+    async def merge(self, worktree: str, into: str | None, where: Where) -> JsonValue:
+        """Merge a script's worktree with --no-ff into another or into the parent checkout.
+
+        A read-only or plan-mode run changes no checkout, so it cannot merge. A conflict is
+        aborted and listed in the value. Journaled like worktree(), with "v1m:" keys.
+        """
+        if self.parent.plan or self.parent.sandbox == "read-only":
+            raise ScriptError(
+                "WorkflowError",
+                "this run may not change files (read-only or plan mode), so it cannot merge",
+                where,
+            )
+        isolation, top = self._checkouts(where)
+        message = f"{worktree}: the work of the workflow {self.name} ({self.id})"
+
+        async def merged() -> JsonValue:
+            done = await isolation.merged(worktree, into, top, message=message)
+            return {"merged": done.merged, "head": done.head, "conflicts": list(done.conflicts)}
+
+        return await self._effect(MergeContent(worktree, into), f"merge:{worktree}", merged, where)
+
+    async def _effect(
+        self, content: Content, label: str, act: Callable[[], Awaitable[JsonValue]], where: Where
+    ) -> JsonValue:
+        """Issue, journal and deliver a worktree operation in the order of agent calls.
+
+        A recorded "done" value is reused without acting again; a failure is journaled as
+        "failed", ends reuse on a resume, and raises WorkflowError in the script.
+        """
+        async with self._issue:
+            await self._wait_running()
+            key = self._keys.preview(content)
+            decision = self.scheduler.preview(key)
+            assert self._keys.key(content) == key
+            # Not an agent: no row, no pool place and no agent count. The index only orders
+            # cached deliveries, so it is the index the next agent would take.
+            self.scheduler.issue(
+                key, index=len(self._orders), label=label, phase=None, decision=decision
+            )
+            await self._journal.sync()
+        if decision.cached is None:
+            try:
+                value = await act()
+            except IsolationError as error:
+                outcome: AgentResult = replace(_EFFECT, outcome="failed", reason=str(error))
+            else:
+                outcome = replace(_EFFECT, value=value)
+            self.scheduler.arrived(key, outcome)
+            self._changed()
+        result = await self.scheduler.result(key)
+        if result.outcome != "done":
+            raise ScriptError("WorkflowError", f"[{label}] {result.reason}", where)
+        return result.value
 
     @staticmethod
     def _display(value: JsonValue) -> str | None:

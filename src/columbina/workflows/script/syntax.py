@@ -130,6 +130,8 @@ GLOBALS: frozenset[str] = frozenset(
         "args",
         "budget",
         "workflow",
+        "worktree",
+        "merge",
         "META",
     }
 )

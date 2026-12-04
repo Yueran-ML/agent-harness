@@ -280,6 +280,13 @@ export interface ColumbinaBridge {
   openPetsFolder(): Promise<void>;
   /** Hear that the pet was hidden from its own menu. */
   onPet(listener: (said: { on: boolean }) => void): () => void;
+  /** The settings of workflows, as their file holds them. The service reads the file when it starts. */
+  workflowSettings(): Promise<WorkflowSettingsRead>;
+  /**
+   * Write the settings of workflows whole, in place of those of the file. Only the keys of `WorkflowSettings` are taken, each of
+   * its kind and within its bounds; anything else is refused, and so is writing over a file that was not written here.
+   */
+  setWorkflowSettings(settings: WorkflowSettings): Promise<WorkflowSettingsKept>;
   /** The engine of the studio, which edits the project of a folder and draws its viewer. */
   engine: EngineBridge;
 }
@@ -540,6 +547,45 @@ export interface PetChoices {
   folder: string;
   stateFile: string;
 }
+
+/**
+ * The settings of workflows of the user, by the names that their file gives them. One that is left out is the program's own:
+ * workflows and the keyword on, no heavy command, no quiet hours, caps of USD 20, a ceiling of 1000000 tokens where prices
+ * are unknown, no other service, 10 agents as the usual number, and no bound of a run's own on agents at once.
+ */
+export interface WorkflowSettings {
+  /** Whether a workflow can be run at all. */
+  enabled?: boolean;
+  /** Whether the keyword `ultracode` in a task turns Ultracode on for it. */
+  keyword?: boolean;
+  /** Patterns of commands of the shell, as a rule writes them, that workflow agents run one at a time. */
+  heavy?: string[];
+  /** `HH:MM-HH:MM` in local time, in which no workflow agent begins; null for none. */
+  quiet_hours?: string | null;
+  /** The cap of spending of a run and the runs that resume it, by currency. */
+  caps?: Record<string, number>;
+  /** The cap of spending of all runs of a task, by currency. */
+  task_caps?: Record<string, number>;
+  /** The ceiling of tokens where a price is unknown. */
+  fallback_tokens?: number;
+  /** Services besides the conversation's own that a script may name for its agents. */
+  allowed_services?: string[];
+  /** How many agents the instructions take as usual. */
+  guideline?: number;
+  /** How many agents of a run work at once, at most; null for no bound of its own. */
+  concurrent?: number | null;
+}
+
+/** The settings of workflows that were written here, or that there is no file yet (`none`). */
+export interface WorkflowSettingsKept {
+  state: 'none' | 'kept';
+  /** The file, in the home of the program. */
+  file: string;
+  settings: WorkflowSettings;
+}
+
+/** The settings of workflows as their file holds them: or a file of another kind, as one written by hand, which is not shown. */
+export type WorkflowSettingsRead = WorkflowSettingsKept | { state: 'other'; file: string };
 
 /** Why a file of the folder of the themes cannot be used as a theme. */
 export type ThemeFault = 'json' | 'version' | 'base' | 'name' | 'colors' | 'size' | 'unreadable';

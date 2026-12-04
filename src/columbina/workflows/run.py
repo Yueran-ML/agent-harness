@@ -47,7 +47,7 @@ from .journal import (
 )
 from .keys import CallContent, Content, Keys, MergeContent, WorktreeContent
 from .ledger import Ledger, priced
-from .pool import AgentPool
+from .pool import AgentPool, QuietHours
 from .primitives import PROMPT_CHARACTERS, AgentCall, ScriptHost, globals_for
 from .records import (
     AgentRecord,
@@ -176,6 +176,8 @@ class Run:
         self._seen: set[tuple[str, int]] = set()
         self._reported: set[str] = set()
         self._waiting: dict[str, set[str]] = {}
+        self._machine: dict[str, str] = {}
+        """What each agent waits for on the machine now, as its row shows it, by its key."""
         self._charges: deque[_Charge] = deque()
         self._charging: asyncio.Task[None] | None = None
         self._charge_failure: BaseException | None = None
@@ -213,6 +215,7 @@ class Run:
             changed=self._pool_changed,
             fatal=self._fatal,
             late=self._late,
+            quiet=QuietHours.of(deps.config.quiet_hours),
         )
 
     @property
@@ -903,6 +906,25 @@ class Run:
         self._enter_hold(key, held)
         await self.gate(key)
 
+    def waits(self, key: str, why: str | None) -> None:
+        """Show on an agent's row what it waits for on the machine; None: it waits no longer.
+
+        A held agent's row keeps the reason of its hold and shows the wait once it goes on.
+        A wait that ends clears only the words that it put there. A key of no agent of the
+        run shows nothing.
+        """
+        row = self._rows.get(key)
+        if row is None:
+            return
+        shown = self._machine.pop(key, None)
+        if why is not None and row.state in _ACTIVE:
+            self._machine[key] = why
+            if row.state != "held":
+                self._row(key, why=why)
+        elif shown is not None and row.why == shown:
+            self._row(key, why=None)
+        self._changed()
+
     def _enter_hold(self, key: str | None, held: Held) -> None:
         if self.status not in {"running", "paused", "held"}:
             return
@@ -991,7 +1013,8 @@ class Run:
                     else "running"
                     if row.session_id is not None
                     else "queued",
-                    why=None,
+                    # What it still waits for on the machine shows again.
+                    why=self._machine.get(key),
                 )
         self._state("running", detail=self._phase)
 

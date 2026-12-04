@@ -7463,3 +7463,123 @@ describe('the engine of the studio', () => {
     await expect(downloadOf(devices, listingOf(large), 'gpu')).rejects.toMatchObject({ reason: 'disk_space' });
   });
 });
+
+describe('the settings of workflows', () => {
+  const home = path.join(path.resolve('/columbina-test/home'), '.columbina');
+  const file = path.join(home, 'workflows.yml');
+  const HEAD = '# The settings of workflows, as the settings of Columbina wrote them. They count from the next start.';
+  // What the shell wrote into the home of the program, beside the file or in its place.
+  const writesAtHome = (shell: Awaited<ReturnType<typeof shellHarness>>) =>
+    shell.disk.writeFile.mock.calls.filter(([to]) => path.dirname(String(to)) === home);
+  const all = {
+    enabled: false, keyword: false, heavy: ['make *', 'cargo test*'], quiet_hours: '23:00-08:00', caps: { USD: 5, CNY: 30.5 },
+    task_caps: { USD: 2 }, fallback_tokens: 2000, allowed_services: ['deepseek', 'openai'], guideline: 4, concurrent: null,
+  };
+
+  it('are none where there is no file, in the home of the program as the service finds it', async () => {
+    const shell = await shellHarness();
+    expect(await shell.invoke('workflow-settings')).toEqual({ state: 'none', file, settings: {} });
+    const elsewhere = await shellHarness(undefined, { COLUMBINA_HOME: path.resolve('/data/.columbina') });
+    expect((await elsewhere.invoke('workflow-settings')).file).toBe(path.join(path.resolve('/data/.columbina'), 'workflows.yml'));
+  });
+
+  it('are written whole, as JSON after a line that says what wrote them, in the order of their names', async () => {
+    const shell = await shellHarness();
+    const given = { concurrent: 3, guideline: 4, heavy: ['  make *  '], enabled: true };
+    expect(await shell.invoke('set-workflow-settings', given))
+      .toEqual({ state: 'kept', file, settings: { enabled: true, heavy: ['make *'], guideline: 4, concurrent: 3 } });
+    expect(shell.disk.mkdir).toHaveBeenCalledWith(home, { recursive: true });
+    // Into a file of its own beside it, which is then put in its place.
+    const [temporary, , options] = shell.disk.writeFile.mock.calls.at(-1)!;
+    expect(path.dirname(temporary)).toBe(home);
+    expect(options).toMatchObject({ flag: 'wx' });
+    expect(shell.disk.rename).toHaveBeenLastCalledWith(temporary, file);
+    expect(shell.files.get(file)).toBe(`${HEAD}\n{\n  "enabled": true,\n  "heavy": [\n    "make *"\n  ],\n  "guideline": 4,\n  "concurrent": 3\n}\n`);
+    expect(await shell.invoke('workflow-settings')).toEqual({ state: 'kept', file, settings: { enabled: true, heavy: ['make *'], guideline: 4, concurrent: 3 } });
+  });
+
+  it('take every setting that the service takes', async () => {
+    const shell = await shellHarness();
+    await shell.invoke('set-workflow-settings', all);
+    expect(await shell.invoke('workflow-settings')).toEqual({ state: 'kept', file, settings: all });
+    // Saving nothing is saving that every setting is the program's own.
+    await shell.invoke('set-workflow-settings', {});
+    expect(await shell.invoke('workflow-settings')).toEqual({ state: 'kept', file, settings: {} });
+  });
+
+  it.each([
+    ['another key', { ...all, home: '/elsewhere' }],
+    ['a key of the program', { approvals: 'never' }],
+    ['no mapping', ['enabled']],
+    ['nothing', null],
+    ['a switch that is no switch', { enabled: 'yes' }],
+    ['a keyword that is no switch', { keyword: 1 }],
+    ['heavy commands that are no list', { heavy: 'make *' }],
+    ['a heavy command that is empty', { heavy: ['  '] }],
+    ['a heavy command that is too long', { heavy: ['x'.repeat(201)] }],
+    ['a heavy command of two lines', { heavy: ['make\nrm -rf /'] }],
+    ['a heavy command with a tab', { heavy: ['make\tall'] }],
+    ['too many heavy commands', { heavy: Array.from({ length: 65 }, (_, index) => `job${index}`) }],
+    ['quiet hours of another form', { quiet_hours: '9:00-17:00' }],
+    ['quiet hours past midnight', { quiet_hours: '24:00-01:00' }],
+    ['quiet hours with a line after them', { quiet_hours: '23:00-08:00\n' }],
+    ['quiet hours that end where they begin', { quiet_hours: '08:00-08:00' }],
+    ['a cap that is no mapping', { caps: [5] }],
+    ['a cap of no currency', { caps: { '': 5 } }],
+    ['a cap below nothing', { caps: { USD: -1 } }],
+    ['a cap that is text', { task_caps: { USD: '5' } }],
+    ['a cap that YAML would read as text', { caps: { USD: 1e-7 } }],
+    ['a cap that is too high', { caps: { USD: 1e10 } }],
+    ['a cap that is no number', { caps: { USD: Number.NaN } }],
+    ['too many currencies', { caps: Object.fromEntries(Array.from({ length: 17 }, (_, index) => [`C${index}`, 1])) }],
+    ['a ceiling of no tokens', { fallback_tokens: 0 }],
+    ['a ceiling that is no whole number', { fallback_tokens: 1.5 }],
+    ['a service by no name', { allowed_services: ['open ai'] }],
+    ['a usual number of none', { guideline: 0 }],
+    ['a usual number that is text', { guideline: '4' }],
+    ['no agent at once', { concurrent: 0 }],
+    ['agents at once that are no number', { concurrent: false }],
+  ])('refuse %s, and write nothing', async (_, given) => {
+    const shell = await shellHarness();
+    await expect(shell.invoke('set-workflow-settings', given)).rejects.toThrow();
+    expect(writesAtHome(shell)).toEqual([]);
+    expect(shell.files.has(file)).toBe(false);
+  });
+
+  it('show a file of another kind as such, and never write over it', async () => {
+    const shell = await shellHarness();
+    shell.files.set(file, 'heavy: [make]\n');
+    expect(await shell.invoke('workflow-settings')).toEqual({ state: 'other', file });
+    await expect(shell.invoke('set-workflow-settings', { enabled: false })).rejects.toThrow('not written over');
+    expect(shell.files.get(file)).toBe('heavy: [make]\n');
+    expect(writesAtHome(shell)).toEqual([]);
+    // JSON that holds what is not a setting is of another kind too, and so is a file larger than the service reads.
+    shell.files.set(file, '{"enabled": true, "home": "/x"}');
+    expect((await shell.invoke('workflow-settings')).state).toBe('other');
+    shell.files.set(file, `${HEAD}\n{"enabled": true}${' '.repeat(64 * 1024)}`);
+    expect((await shell.invoke('workflow-settings')).state).toBe('other');
+  });
+
+  it('read a file with no setting in it as the program\'s own', async () => {
+    const shell = await shellHarness();
+    shell.files.set(file, `${HEAD}\n\n`);
+    expect(await shell.invoke('workflow-settings')).toEqual({ state: 'kept', file, settings: {} });
+  });
+
+  it('leave the file as it was where writing it fails', async () => {
+    const shell = await shellHarness();
+    await shell.invoke('set-workflow-settings', { enabled: false });
+    const before = shell.files.get(file);
+    shell.disk.writeFile.mockRejectedValueOnce(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }));
+    await expect(shell.invoke('set-workflow-settings', { enabled: true })).rejects.toThrow('ENOSPC');
+    expect(shell.files.get(file)).toBe(before);
+  });
+
+  it('answer only the window of the application', async () => {
+    const shell = await shellHarness();
+    for (const channel of ['workflow-settings', 'set-workflow-settings']) {
+      await expect(shell.handlers.get(`columbina:${channel}`)!(shell.unrelated, { enabled: false })).rejects.toThrow('IPC sender');
+    }
+    expect(writesAtHome(shell)).toEqual([]);
+  });
+});

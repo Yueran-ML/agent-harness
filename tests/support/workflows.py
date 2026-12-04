@@ -146,6 +146,7 @@ class FakeContext:
         self.permits = 0
         self.releases = 0
         self.installed: list[Session] = []
+        self.waited: list[tuple[str, str | None]] = []
         self._gates: dict[str, asyncio.Event] = {}
 
     def started(
@@ -175,6 +176,9 @@ class FakeContext:
         self.holds.append((key, held))
         self.block(key)
         await self.gate(key)
+
+    def waits(self, key: str, why: str | None) -> None:
+        self.waited.append((key, why))
 
     def spent_of(self, key: str) -> tuple[Usage, tuple[Money, ...], tuple[str, ...]]:
         return self.spending.get(key, (Usage(), (), ()))

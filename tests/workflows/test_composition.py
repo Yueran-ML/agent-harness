@@ -115,6 +115,7 @@ def test_the_programs_of_a_project_load_workflows_after_the_subagents(name: str)
     expected: dict[str, object] = {
         "home": "${COLUMBINA_HOME}/runs",
         "saved": "${COLUMBINA_HOME}/workflows",
+        "settings": "${COLUMBINA_HOME}/workflows.yml",
     }
     if name in {"headless", "acp"}:
         # Nobody waits for a run in the background there, and nobody answers its agents.

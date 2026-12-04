@@ -9,6 +9,7 @@ patch:
     config:
       home: ${COLUMBINA_HOME}/runs
       saved: ${COLUMBINA_HOME}/workflows
+      settings: ${COLUMBINA_HOME}/workflows.yml
       background: false
       approvals: never
       consent: false

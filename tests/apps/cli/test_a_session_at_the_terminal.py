@@ -129,6 +129,8 @@ def test_a_repository_is_mended_in_a_conversation(
     assert told == [
         "context/instructions",
         "context/runtime",
+        # The catalogue of skills: the packaged skill of workflows is in every session.
+        "context/skills",
         "user",
         "steer",
         "user",

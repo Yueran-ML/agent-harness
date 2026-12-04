@@ -22,7 +22,7 @@ from columbina.approval import APPROVAL_ASK, ApprovalRequest, Outcome
 from columbina.fs import FS, Access, Refuse
 from columbina.kernel import Next, ServiceKey
 from columbina.llm import ToolCallBlock
-from columbina.permissions import PERMISSIONS, PROJECT_FILE
+from columbina.permissions import PERMISSIONS, PROJECT_FILE, Permissions
 from columbina.prices import SPENDING, Price, Prices, Spending
 from columbina.session import UserMessageEvent
 from columbina.tools import (
@@ -310,7 +310,12 @@ async def test_model_cannot_claim_frontend_powers(harness: Harness, field: str) 
     assert at.questions == at.service.requests == []
 
 
-@pytest.mark.parametrize("text", ["import os", "META = {}\nreturn 1", SOURCE + "x" * MAX_SOURCE])
+# Named ids: an id made of the oversized source would not fit in an environment variable.
+@pytest.mark.parametrize(
+    "text",
+    ["import os", "META = {}\nreturn 1", SOURCE + "x" * MAX_SOURCE],
+    ids=["import", "empty-meta", "too-large"],
+)
 async def test_invalid_source_is_diagnosed_before_questions(harness: Harness, text: str) -> None:
     at = await bench(harness)
     result = await at.call(script=text)
@@ -363,7 +368,10 @@ async def test_inline_preview_has_source_models_dynamic_effects_and_all_limits(
     assert question.target is not None
     assert question.target.count("</workflow-preview>") == 1
     assert "<run>" not in question.target
-    assert len(question.summary) <= 200
+    # The permissions' own summary: the target, whitespace collapsed, cut at 200 characters.
+    shown, cut, rest = question.summary.removeprefix("workflow: ").partition(" ... [")
+    assert (len(shown), cut) == (200, " ... [")
+    assert rest.endswith(" more]")
     assert at.entry.tool.asks_first == ASKS_FIRST
     assert at.entry.tool.effect == "none"
     assert not at.entry.tool.concurrency_safe
@@ -378,7 +386,8 @@ async def test_first_file_call_prepares_rules_and_keeps_the_approved_snapshot(
 ) -> None:
     at = await bench(harness)
     path = harness.cwd / "flow.py"
-    path.write_text(SOURCE, encoding="utf-8")
+    # Bytes, so that the file holds the very source on every system.
+    path.write_bytes(SOURCE.encode("utf-8"))
     assert harness.ctx.use(PERMISSIONS).rules(at.parent.session) is None
 
     async def changed() -> None:
@@ -481,7 +490,8 @@ async def test_a_relative_path_into_the_runs_is_read_as_a_project_file(
     at = await bench(harness, consent=False)
     record = at.previous(source=SourceRecord(kind="inline", may_choose_model=True))
     path = at.service.store.files(harness.cwd, record.id).directory / name
-    path.write_text(SOURCE, encoding="utf-8")
+    # Bytes, so that the file holds the very source on every system.
+    path.write_bytes(SOURCE.encode("utf-8"))
     result = await at.call(script_path=os.path.relpath(path, harness.cwd))
     assert result.error is None
     request = at.service.requests[0]
@@ -918,11 +928,12 @@ async def test_preparation_cancel_never_reaches_approval_or_execution(
     at = await bench(harness)
     entered = asyncio.Event()
 
-    async def prepare(session: object, cwd: Path) -> None:
+    async def prepare(self: Permissions, session: object, cwd: Path) -> None:
         entered.set()
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(harness.ctx.use(PERMISSIONS), "prepare", prepare)
+    # The service has slots: its method is replaced on its class.
+    monkeypatch.setattr(Permissions, "prepare", prepare)
     working = asyncio.create_task(at.call(script=SOURCE))
     await asyncio.wait_for(entered.wait(), GUARD_SECONDS)
     working.cancel()

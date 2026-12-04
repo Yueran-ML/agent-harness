@@ -58,11 +58,11 @@ from columbina.workflows.events import (
     WorkflowStartedEvent,
 )
 from columbina.workflows.service import WORKFLOWS, StartRequest, Workflows
-from columbina.workflows.types import RunStatus
+from columbina.workflows.types import AgentOrder, AgentResult, RunContext, RunStatus
 from columbina.workflows.views import Counts
 from support.loop import MODEL, Harness, user
 from support.terminal import CTRL_C, CTRL_D, ESCAPE, Desk, desk, until
-from support.workflows import script
+from support.workflows import FakeRunner, script
 
 WAIT = 10
 OTHER = "wr-20261202T020000-12345678"
@@ -554,12 +554,36 @@ async def test_a_question_without_a_target_says_only_who_asks_and_why(log: Sessi
         await waiting
 
 
+class KeptSessions(FakeRunner):
+    """The stand-in for the model, whose agents write their sessions as real agents do.
+
+    A resume reads what the agents of the earlier run spent from their sessions, and
+    holds the run while one of them cannot be read: nobody knows what it spent. An agent
+    that is taken up again goes on in the session that it had.
+    """
+
+    def __init__(self, harness: Harness) -> None:
+        super().__init__()
+        self._harness = harness
+
+    async def run(self, ctx: RunContext, order: AgentOrder) -> AgentResult:
+        if order.resumption is None:
+            sessions = self._harness.sessions
+            child = sessions.create(
+                self._harness.ctx, ctx.parent.cwd, session_id=f"child-{order.index}"
+            )
+            child.append(UserMessageEvent(message=user(order.prompt)))
+            await child.flush()
+        return await super().run(ctx, order)
+
+
 async def test_explicit_stop_and_resume_travel_from_keys_to_real_journal_without_auto_waking(
     harness: Harness,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     real = await served(harness)
-    service, store, runner = real.service, real.store, real.runner.delegate
+    runner = real.runner.delegate = KeptSessions(harness)
+    service, store = real.service, real.store
     wakes: list[str] = []
     with desk(columns=180) as at:
         cli = await frontend(harness, at, service)

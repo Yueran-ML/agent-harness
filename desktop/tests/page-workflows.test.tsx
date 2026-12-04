@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Words } from '../src/app/locale';
@@ -10,6 +11,7 @@ import { emptyRuns, stateKey, statusKey, withListed, type WorkflowsViewProps } f
 import { messagesFor } from '../src/i18n';
 import type { SavedWorkflow, WorkflowAgent, WorkflowAgentState, WorkflowDetail, WorkflowRun, WorkflowStatus } from '../src/protocol';
 import { begin, likeABrowser, log, user } from './mounted';
+import { blockOf } from './stylesheet';
 
 // Design bounds, not benchmark measurements: 1000 agents must keep fewer than
 // 40 agent elements mounted in the unmeasured 600px viewport, including overscan.
@@ -746,5 +748,36 @@ describe('a person controls a run while it runs', () => {
     expect(within(one('workflow-agent-trace')).getByRole('alert').textContent).toBe('What this agent did cannot be read.');
     await act(async () => { vi.advanceTimersByTime(10000); });
     expect(agentEvents).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the stylesheet of the workflow view', () => {
+  it('has a rule for the form that speaks to an agent and for the trace of an agent, which scrolls within a bounded height', async () => {
+    const css = readFileSync('src/ui/workflows.css', 'utf8');
+    const agentEvents = vi.fn(async () => ({ events: log(begin(1), user('Read the docs.')), next: null }));
+    render(<WorkflowsView {...viewProps()} onSteer={vi.fn()} agentEvents={agentEvents} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Say something to it' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open the agent' })); });
+    const form = one('workflow-say');
+    const panel = one('workflow-agent-trace');
+    expect(panel.textContent).toContain('Read the docs.');
+    // Each new part of the page that the view draws has its own block, in the same file as the rest of the view.
+    for (const element of [form, panel]) {
+      for (const name of element.classList) expect(() => blockOf(css, `.${name}`)).not.toThrow();
+    }
+    expect(blockOf(css, '.workflow-say')).toContain('flex-wrap: wrap;');
+    expect(blockOf(css, '.workflow-say textarea')).toContain('max-height: 40vh;');
+    const trace = blockOf(css, '.workflow-agent-trace');
+    expect(trace).toContain('flex-direction: column;');
+    expect(trace).toContain('max-height: 65vh;');
+    expect(trace).toContain('overflow: hidden;');
+    // With a trace in it the panel has a height of its own, so that the list of the trace scrolls inside it.
+    expect(panel.querySelector('.trace-wrap .trace-scroll')).not.toBeNull();
+    expect(css).toMatch(/^\.workflow-agent-trace:has\(\.trace-wrap\) \{ height: 600px; \}$/m);
+    expect(css).toMatch(/^\.workflow-agent-trace \.trace-wrap \{ width: 100%; padding: 0; \}$/m);
+    expect(blockOf(readFileSync('src/ui/trace.css', 'utf8'), '.trace-scroll')).toContain('overflow-y: auto;');
+    // The buttons of an agent stand together at the end of its line rather than spread along it.
+    expect(css).toMatch(/^\.workflow-agent header > button:first-of-type \{ margin-left: auto; \}$/m);
+    expect(css).not.toMatch(/^\.workflow-agent header > button \{[^}]*margin-left/m);
   });
 });

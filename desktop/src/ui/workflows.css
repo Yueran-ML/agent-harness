@@ -68,10 +68,57 @@
 .workflow-agent { display: flex; flex-direction: column; height: 100%; gap: 5px; min-height: 0; }
 .workflow-agent header { flex-wrap: nowrap; flex-shrink: 0; }
 .workflow-agent header > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workflow-agent header > button { margin-left: auto; flex-shrink: 0; }
+.workflow-agent header > button { flex-shrink: 0; }
+/* The buttons of an agent stand together at the end of its line, however many it has. */
+.workflow-agent header > button:first-of-type { margin-left: auto; }
 .workflow-agent-meta { margin: 0; max-height: 38px; overflow: auto; flex-shrink: 0; }
 .workflow-agent-content { min-height: 0; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--text-caption); }
 .workflow-agent-content p { margin: 0 0 4px; }
+/* What a person writes to one agent, below the agents. */
+.workflow-say {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--ink-1);
+}
+.workflow-say > label { display: grid; gap: 4px; flex-basis: 100%; color: var(--moon-1); }
+.workflow-say > p { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+.workflow-say textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  max-height: 40vh;
+  padding: 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--ink-0);
+  color: var(--moon-0);
+  resize: vertical;
+}
+/* What one agent did, read only: its trace scrolls within a bounded height. */
+.workflow-agent-trace {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 65vh;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ink-1);
+  overflow: hidden;
+}
+.workflow-agent-trace:has(.trace-wrap) { height: 600px; }
+.workflow-agent-trace > header { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.workflow-agent-trace h3 { min-width: 0; margin: 0; font-size: var(--text-ui); overflow-wrap: anywhere; }
+.workflow-agent-trace > header > button { margin-left: auto; flex-shrink: 0; }
+.workflow-agent-trace > p { flex-shrink: 0; margin: 0; }
+.workflow-agent-trace .trace-wrap { width: 100%; padding: 0; }
 .workflow-question { margin-block: 16px; }
 .workflow-question .consent { margin-bottom: 8px; }
 .consent-about { color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }

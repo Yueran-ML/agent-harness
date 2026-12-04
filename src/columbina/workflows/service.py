@@ -193,7 +193,10 @@ def ceilings(
 ) -> tuple[dict[str, float], dict[str, float]]:
     """Return the chain and task spending ceilings that a start, or a resume of previous, applies.
 
-    A resume keeps its chain's recorded ceilings; the task's directives set the task's.
+    A resume keeps its chain's recorded ceilings; the task's directives set the task's. A
+    resume within the same task keeps each task ceiling that its run recorded higher, as a
+    person raises it by continuing the run with a higher cap: the resumed run does not stop
+    again at once at the ceiling that it was continued past. Another task starts afresh.
     """
     caps = dict(config.caps if previous is None else previous.caps)
     task_caps = dict(config.task_caps)
@@ -202,6 +205,9 @@ def ceilings(
     if previous is None:
         caps.update(named)
     task_caps.update(named)
+    if previous is not None and previous.task_seq == task.begun_at:
+        for currency, cap in previous.task_caps.items():
+            task_caps[currency] = max(cap, task_caps.get(currency, cap))
     return caps, task_caps
 
 

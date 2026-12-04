@@ -514,6 +514,53 @@ async def test_resume_preserves_a_frontend_changed_chain_cap_and_durable_chain_s
     assert after.money == {}
 
 
+async def test_a_task_cap_raised_by_continuing_is_kept_by_a_resume_in_the_same_task(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # In the background a hold waits for the person, who continues the run with a higher cap.
+    desk = await made(harness, monkeypatch)
+    try:
+        accounting = AccountingRunner(desk)
+        desk.runner.delegate = accounting
+        desk.parent.session.append(UserMessageEvent(message=user("Look closer +$2")))
+        old = await desk.start("await agent('one')\nreturn await agent('two')")
+        order = await asyncio.wait_for(accounting.entered.get(), GUARD_SECONDS)
+        permit = await old.request_permit(order.key)
+        await permit.release()
+        accounting.release(order.key)
+        # The task's $2 are spent: the second agent is held before its first request.
+        await until(lambda: old.status == "held")
+        assert old.record.task_caps == {"USD": 2}
+        desk.service.proceed(old.id, {"USD": 5})
+        second = await asyncio.wait_for(accounting.entered.get(), GUARD_SECONDS)
+        permit = await old.request_permit(second.key)
+        await permit.release()
+        # The run stops before its second agent ends, as a crash or the user would stop it.
+        desk.service.stop(old.id)
+        before = await desk.done(old)
+        assert before.task_caps == {"USD": 5}
+        assert before.task_spent == {"USD": 4}
+        resumed = await desk.service.resume(
+            desk.harness.cwd, old.id, parent=desk.parent, user_requested=True
+        )
+        again = await asyncio.wait_for(accounting.entered.get(), GUARD_SECONDS)
+        assert again.prompt == "two"
+        # Not held at once: the raised ceiling of the task still applies.
+        assert resumed.status == "running"
+        permit = await resumed.request_permit(again.key)
+        await permit.release()
+        accounting.release(again.key)
+        after = await desk.done(resumed)
+        assert after.status == "completed"
+        assert after.task_caps == {"USD": 5}
+        # What was spent stays spent, once: the cached first agent is not charged again.
+        assert after.task_spent == after.chain_spent == {"USD": 6}
+        assert after.money == {"USD": 2}
+        assert len(accounting.children) == 3
+    finally:
+        await desk.service.close()
+
+
 def journal_with(files: RunFiles, record: RunRecord, *, calls: bool) -> bytes:
     """Write what a crash leaves: the begun line, and with calls one issued agent."""
     lines: list[JournalLine] = [BegunLine(run=record.id, resumed_from=record.resumed_from, at=1)]

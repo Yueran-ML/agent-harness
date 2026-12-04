@@ -22211,7 +22211,8 @@ _SERVE = (
     mutant(
         "a turn that runs when the program leaves is not written down as stopped",
         SERVE_SERVER,
-        '        if TURN.of(agent.session).in_turn:\n            agent.cancel("user")\n',
+        '        if stopped is None and TURN.of(agent.session).in_turn:\n'
+        '            agent.cancel("user")\n',
         "        pass\n",
     ),
     mutant(
@@ -22486,11 +22487,17 @@ _SERVE = (
         "a turn that cannot be told to stop keeps its agent from being ended",
         SERVE_SERVER,
         "    try:\n"
-        "        if TURN.of(agent.session).in_turn:\n"
+        "        if stopped is None and TURN.of(agent.session).in_turn:\n"
         '            agent.cancel("user")\n'
         "    except Exception as error:\n"
         "        failure = error\n",
-        '    if TURN.of(agent.session).in_turn:\n        agent.cancel("user")\n',
+        '    if stopped is None and TURN.of(agent.session).in_turn:\n        agent.cancel("user")\n',
+    ),
+    mutant(
+        "a turn that could not be told to stop is told again, and the log says what failed then",
+        SERVE_SERVER,
+        "        if stopped is None and TURN.of(agent.session).in_turn:\n",
+        "        if TURN.of(agent.session).in_turn:\n",
     ),
     mutant(
         "what kept a turn from being stopped is forgotten for what went wrong after it",
@@ -22675,6 +22682,12 @@ _SERVE = (
         SERVE_SERVER,
         "        while self._ending:\n",
         "        if self._ending:\n",
+    ),
+    mutant(
+        "what failed the order to stop the turn of a conversation to be kept is forgotten",
+        SERVE_SERVER,
+        "            self._unstopped[agent] = error\n",
+        "            pass\n",
     ),
     mutant(
         "the conversations that were kept are left open when the program leaves",

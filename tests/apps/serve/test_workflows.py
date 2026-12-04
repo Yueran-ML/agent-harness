@@ -1880,3 +1880,6 @@ async def test_a_conversation_whose_turn_cannot_be_told_to_stop_is_put_away_thou
         "the agent of the session parent stopped for good: "
         "the session 'parent' cannot be written: [Errno 28] No space left on device"
     ]
+    # That one line is all that is told: the turn was not told to stop a second time, which
+    # could only fail again and say so in other words.
+    assert not any("can no longer be written" in record.getMessage() for record in caplog.records)

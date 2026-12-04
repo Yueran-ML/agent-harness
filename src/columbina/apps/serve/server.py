@@ -323,7 +323,7 @@ def _what_is_wrong(error: ValidationError) -> str:
     return f"{where}: {first['msg']}" if where else first["msg"]
 
 
-async def _ended(agent: Agent) -> Exception | None:
+async def _ended(agent: Agent, stopped: Exception | None = None) -> Exception | None:
     """End an agent properly: a turn that is running is stopped first.
 
     The agent is ended as far as it can be, whatever goes wrong on the way. A
@@ -331,12 +331,18 @@ async def _ended(agent: Agent) -> Exception | None:
     which has to write down what it drops, and its agent is put away all the
     same.
 
+    Args:
+        stopped: What failed the order to stop its turn, if that order was given before and
+            failed. The turn was stopped all the same, and is not told again: that could only
+            fail once more, for the same reason told in other words.
+
     Returns:
-        What kept the session from being written to its end, if something did.
+        What kept the session from being written to its end, if something did: what went
+        wrong first.
     """
-    failure: Exception | None = None
+    failure = stopped
     try:
-        if TURN.of(agent.session).in_turn:
+        if stopped is None and TURN.of(agent.session).in_turn:
             agent.cancel("user")
     except Exception as error:
         failure = error
@@ -389,6 +395,9 @@ class Server:
         # What is done on the side, and the agents that are being ended.
         self._working: set[asyncio.Future[None]] = set()
         self._ending: set[asyncio.Future[None]] = set()
+        # What failed the order to stop the turn of an agent that was to be kept, which is put
+        # away instead: that is what is told of it.
+        self._unstopped: dict[Agent, Exception] = {}
         # The agents that the conversation left while a run of theirs was live, the oldest
         # first, each with what puts it away once its runs have ended and it is at rest.
         self._kept: dict[str, tuple[Agent, asyncio.Future[None]]] = {}
@@ -866,14 +875,15 @@ class Server:
 
         Nobody is told of that at the time: the conversation has left the
         agent, or the program is leaving. It is told by the log, and by the
-        exit code of the program.
+        exit code of the program. What is told is what went wrong first: for one
+        that was to be kept, and whose turn could not be told to stop, that order.
 
         With ``keep``, an agent that a live workflow of this process was begun by is
         kept instead, while the program does not leave (see :meth:`_keep`).
         """
         if keep and self._keep(agent):
             return
-        failure = await _ended(agent)
+        failure = await _ended(agent, self._unstopped.pop(agent, None))
         if failure is not None:
             logger.error("the agent of the session %s stopped for good: %s", agent.id, failure)
             self._lost = True
@@ -894,7 +904,8 @@ class Server:
 
         It is, while a workflow that its session began is live and the program does not
         leave. Its turn is stopped then, as when an agent is put away. One whose turn cannot
-        be told to stop is put away instead, and that is told as it always was.
+        be told to stop is put away instead, and that is told as it always was: what failed
+        the order is kept for :meth:`_put_away`, which tells it and gives no second order.
         """
         if self._ended is not None or not self._live_runs(agent):
             return False
@@ -902,7 +913,8 @@ class Server:
             turn = TURN.of(agent.session)
             if turn.in_turn:
                 agent.cancel("user")
-        except Exception:
+        except Exception as error:
+            self._unstopped[agent] = error
             return False
         return True
 

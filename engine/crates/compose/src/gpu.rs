@@ -11,6 +11,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
+use crate::software::Refusal;
+
 /// The backends that the engine draws with: Direct3D 12 on Windows, Metal on macOS. Elsewhere
 /// (Linux, for the tests of the pure parts) whatever wgpu was built with, which may be none.
 #[cfg(windows)]
@@ -48,6 +50,9 @@ pub enum GpuError {
 /// What is told when the device is lost or the card reports an error: a message.
 type Listener = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// What is told when a program of colour is not drawn on the software adapter.
+type RefusalListener = Arc<dyn Fn(&Refusal) + Send + Sync>;
+
 /// Who is told what happens to the device, kept apart from the [`Gpu`] so that the callbacks of
 /// the device do not keep it.
 #[derive(Default)]
@@ -63,6 +68,9 @@ struct Watched {
     next: u64,
     lost_listeners: Vec<(u64, Listener)>,
     error_listeners: Vec<(u64, Listener)>,
+    refusal_listeners: Vec<(u64, RefusalListener)>,
+    /// The messages of the refusals told, each told once.
+    refused: Vec<String>,
     /// How many errors the card reported that no one asked for (uncaptured).
     errors: u64,
     last_error: Option<String>,
@@ -112,6 +120,7 @@ impl Watchers {
         let mut state = self.lock();
         state.lost_listeners.retain(|(each, _)| *each != id);
         state.error_listeners.retain(|(each, _)| *each != id);
+        state.refusal_listeners.retain(|(each, _)| *each != id);
     }
 }
 
@@ -386,6 +395,40 @@ impl Gpu {
         Watch {
             watchers: Arc::downgrade(&self.watchers),
             id,
+        }
+    }
+
+    /// Tell `listener` of each program of colour that the compositor does not draw on this
+    /// adapter, the software one, as too long for it (see [`crate::software`]): each refusal
+    /// once, by its message, however many compositors meet it. It is called on the thread that
+    /// draws, and must not block.
+    pub fn when_refused(&self, listener: impl Fn(&Refusal) + Send + Sync + 'static) -> Watch {
+        let mut state = self.watchers.lock();
+        let id = state.next;
+        state.next += 1;
+        state.refusal_listeners.push((id, Arc::new(listener)));
+        Watch {
+            watchers: Arc::downgrade(&self.watchers),
+            id,
+        }
+    }
+
+    /// Tell those who listen of `refusal`, unless it was told already.
+    pub(crate) fn refuse(&self, refusal: &Refusal) {
+        let listeners: Vec<RefusalListener> = {
+            let mut state = self.watchers.lock();
+            if state.refused.contains(&refusal.message) {
+                return;
+            }
+            state.refused.push(refusal.message.clone());
+            state
+                .refusal_listeners
+                .iter()
+                .map(|(_, listener)| Arc::clone(listener))
+                .collect()
+        };
+        for listener in listeners {
+            listener(refusal);
         }
     }
 

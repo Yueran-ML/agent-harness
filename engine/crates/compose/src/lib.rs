@@ -55,14 +55,15 @@ pub mod poisson;
 mod ready;
 pub mod sample;
 pub mod scopes;
+pub mod software;
 mod text;
 pub mod tone;
 pub mod wipe;
 pub mod yuv;
 
 pub use color::{
-    ColorOp, ColorRange, Filter, LayerColor, Neighbourhood, OpTexture, Stage, TextureKind,
-    YuvCoding, YuvMatrix,
+    ColorOp, ColorRange, Correctors, Filter, LayerColor, Neighbourhood, OpTexture, Stage,
+    TextureKind, YuvCoding, YuvMatrix,
 };
 /// How the cubes of LUTs are read between their points ([`grade::CardLuts::set_interpolation`]).
 pub use columbina_lut::Interpolation;
@@ -81,4 +82,5 @@ pub use gpu::{
     ChosenBy, CompilerKind, Gpu, GpuError, Preference, ShaderCompiler, Watch, COMPILER_VARIABLE,
 };
 pub use ready::{Read, ReadBack, Reading, Ready, OPAQUE_ALPHA};
+pub use software::{Compiler, Drawn, Refusal};
 pub use text::{warm_up as warm_up_fonts, Text};

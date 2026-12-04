@@ -430,6 +430,7 @@ impl Prepared {
                 textures,
                 neighbourhoods: plan.neighbourhoods(grade, 0.0),
                 planes: Vec::new(),
+                correctors: plan.correctors(),
             });
         }
         Prepared {

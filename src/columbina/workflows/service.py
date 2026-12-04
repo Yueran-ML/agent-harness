@@ -37,6 +37,8 @@ from columbina.session import (
     Committed,
     EventData,
     Session,
+    SessionError,
+    SessionEvent,
     Sessions,
     UserMessageEvent,
 )
@@ -418,6 +420,8 @@ class Workflows:
         info: ParentInfo,
         request: StartRequest,
         previous: RunRecord | None = None,
+        *,
+        reuse_all: bool = False,
     ) -> RunRecord:
         if TASK.of(parent.session).begun_at != info.task_seq:
             raise RunError("RUN_STATE", "The conversation moved to another task. Start again.")
@@ -457,6 +461,7 @@ class Workflows:
             else min(self.config.fallback_tokens, previous.fallback_tokens),
             delivery="background" if self.config.background else "foreground",
             resumed_from=None if previous is None else previous.id,
+            reuse_all=reuse_all,
             created_at=now,
             call=CallRecord.of(info.call),
             system_prompt=info.system_prompt,
@@ -553,6 +558,7 @@ class Workflows:
                 balance=self._balance,
                 config=self.config,
                 services=lambda run, model: refused_service(self._ctx, self.config, run, model),
+                steer=self._steer_agent,
             )
             run = Run(
                 deps,
@@ -697,6 +703,60 @@ class Workflows:
     def skip(self, run_id: str, key: str) -> None:
         """Skip one unfinished agent of a local run."""
         self._controlled(run_id).skip(key)
+
+    def steer(self, run_id: str, key: str, text: str) -> None:
+        """Give a running agent of a local run words from the user."""
+        self._controlled(run_id).steer(key, text)
+
+    def reprompt(self, run_id: str, key: str, prompt: str) -> None:
+        """Give a queued call of a local run another prompt before it begins."""
+        self._controlled(run_id).reprompt(key, prompt)
+
+    def _steer_agent(self, session_id: str, text: str) -> bool:
+        agent = self._agents.live.get(session_id)
+        if agent is None or agent.session.closed:
+            return False
+        agent.steer(text, source="user")
+        return True
+
+    async def agent_events(
+        self, cwd: Path, run_id: str, key: str
+    ) -> Sequence[SessionEvent[EventData]]:
+        """Read the events of one agent of a run of this workspace, for showing only.
+
+        Only the session that the run itself records for that key is read: the live one
+        where the run's agent works in this process, otherwise the stored one, which must
+        be a delegated session of the run's own conversation. An agent that has not begun
+        has none.
+
+        Raises:
+            RunError: NO_RUN where the run is not one of this workspace; RUN_STATE where
+                it has no agent of that key or the agent's session cannot be read.
+        """
+        files, record = self._read(cwd, run_id)
+        run = self._live.get(run_id)
+        rows = _rows(record) if run is None else run.rows()
+        row = next((row for row in rows if row.key == key), None)
+        if row is None:
+            raise RunError("RUN_STATE", f"Workflow {run_id} has no agent {key}.")
+        if row.session_id is None or row.cwd is None:
+            return ()
+        agent = self._agents.live.get(row.session_id)
+        if run is not None and agent is not None and run.owns(row.session_id) is not None:
+            return tuple(agent.session.events)
+        try:
+            stored = await asyncio.to_thread(self._sessions.read, row.cwd, row.session_id)
+        except (SessionError, OSError, ValueError) as error:
+            raise RunError(
+                "RUN_STATE", f"The session of {row.label} cannot be read: {error}"
+            ) from error
+        header = stored.header
+        if header.parent_session != record.parent_session or header.delegation_depth < 1:
+            raise RunError(
+                "RUN_STATE",
+                f"The session of {row.label} is no agent of workflow {files.directory.name}.",
+            )
+        return tuple(stored.events)
 
     def _remember_usage(self, record: RunRecord) -> None:
         self._usage[record.id] = (
@@ -883,10 +943,13 @@ class Workflows:
         args_given: bool = False,
         user_requested: bool = False,
         call_id: str | None = None,
+        reuse_all: bool = False,
     ) -> Run:
         """Claim one ended run and durably link its sole successor before executing it.
 
         call_id names the tool call that resumes it, so its progress is shown under that call.
+        reuse_all reuses every done or skipped call whose key comes again, wherever it stands
+        (§17.4); the successor's record keeps it, so a recovered successor reuses alike.
         """
         self.bind_optional()
         if parent is None:
@@ -958,7 +1021,7 @@ class Workflows:
                 info = replace(
                     info, sandbox=lease.sandbox, plan=lease.plan, tools=visible, policy=lease
                 )
-                record = self._record(parent, info, request, previous)
+                record = self._record(parent, info, request, previous, reuse_all=reuse_all)
                 replay = read_journal(files.journal, previous.id)
                 successor = self._store.create(record, script.source, chosen_args)
                 successor_lock = self._store.lock(successor)

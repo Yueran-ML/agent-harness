@@ -31,6 +31,8 @@ class Decision:
     cached: Recorded | None
     resumption: Resumption | None
     diverges: bool
+    prompt: str | None = None
+    """The prompt that a person gave this call in the run it resumes, if any (§17.4)."""
 
 
 class ScriptTask:
@@ -83,11 +85,18 @@ class Scheduler:
     """Let one durable result wake script tasks only when every script task is blocked."""
 
     def __init__(
-        self, journal: JournalFile, replay: Replay | None, *, clock: Callable[[], int]
+        self,
+        journal: JournalFile,
+        replay: Replay | None,
+        *,
+        clock: Callable[[], int],
+        reuse_all: bool = False,
     ) -> None:
         self._journal = journal
         self._replay = replay
         self._clock = clock
+        self._reuse_all = reuse_all
+        """Reuse every done or skipped call whose key comes again, wherever it stands."""
         self._calls: dict[str, _Call] = {}
         self._tasks: dict[asyncio.Task[object], ScriptTask] = {}
         self._order = deque(() if replay is None else replay.order)
@@ -122,19 +131,27 @@ class Scheduler:
         return decision
 
     def preview(self, key: str) -> Decision:
-        """Check reuse without ending it for a call that admission may refuse."""
-        if self._replay is None or self._diverged:
+        """Check reuse without ending it for a call that admission may refuse.
+
+        A call that a person gave a new prompt in the resumed run runs with that prompt
+        again, also once reuse has ended. With reuse_all nothing ends reuse: a failed or
+        new call runs, and every later done or skipped one is still taken from the record.
+        """
+        if self._replay is None:
             return Decision(None, None, False)
         old = self._replay.calls.get(key)
+        prompt = None if old is None else old.prompt
+        if self._diverged:
+            return Decision(None, None, False, prompt)
         if old is None or (old.ended is not None and old.ended.outcome == "failed"):
-            return Decision(None, None, True)
+            return Decision(None, None, not self._reuse_all, prompt)
         if old.ended is not None and old.ended.outcome in {"done", "skipped"}:
             return Decision(old, None, False)
         prior = old.ended if old.ended is not None else old.started
         if prior is not None and prior.session_id is not None and prior.cwd is not None:
             note = None if prior.worktree is None else prior.worktree.runtime()
-            return Decision(None, Resumption(prior.session_id, prior.cwd, note), False)
-        return Decision(None, None, False)
+            return Decision(None, Resumption(prior.session_id, prior.cwd, note), False, prompt)
+        return Decision(None, None, False, prompt)
 
     def issue(
         self, key: str, *, index: int, label: str, phase: str | None, decision: Decision

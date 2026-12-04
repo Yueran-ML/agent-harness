@@ -163,6 +163,7 @@ def test_cross_package_contract_field_names_stay_fixed() -> None:
         "balance",
         "config",
         "services",
+        "steer",
     ]
     assert [field.name for field in dataclasses.fields(RunEnd)] == [
         "status",

@@ -32,7 +32,7 @@ from columbina.apps.serve.rpc import (
     RUN_STATE,
 )
 from columbina.llm.adapters.scripted import Reply
-from columbina.session import UserMessageEvent
+from columbina.session import EventData, SessionEvent, UserMessageEvent
 from columbina.workflows.config import Config
 from columbina.workflows.events import (
     WORKFLOW_ASK,
@@ -84,6 +84,9 @@ METHODS = (
     "workflow/continue",
     "workflow/resume",
     "workflow/skip",
+    "workflow/steer",
+    "workflow/reprompt",
+    "workflow/agent_events",
     "workflow/save",
     "workflow/saved",
 )
@@ -173,9 +176,9 @@ async def test_without_workflows_the_optional_methods_are_unavailable(
 ) -> None:
     hello = await served.greeted()
     assert "features" not in hello
-    code, _ = await served.far.refusal(
-        method, {"run_id": MISSING, "run_ids": [], "key": "missing", "name": "kept"}
-    )
+    asked: dict[str, Any] = {"run_id": MISSING, "run_ids": [], "key": "missing", "name": "kept"}
+    said: dict[str, Any] = {"text": "Look.", "prompt": "Other.", "from": 0}
+    code, _ = await served.far.refusal(method, {**asked, **said})
     assert code == METHOD_NOT_FOUND
 
 
@@ -212,6 +215,13 @@ async def test_list_get_and_watch_return_the_exact_saved_run_shapes(rig: Rig) ->
         ("workflow/resume", {"run_id": MISSING, "edits": [{"old": 1, "new": "x"}]}),
         ("workflow/resume", {"run_id": MISSING, "edits": {}}),
         ("workflow/skip", {"run_id": MISSING}),
+        ("workflow/resume", {"run_id": MISSING, "reuse": "some"}),
+        ("workflow/steer", {"run_id": MISSING, "key": "k"}),
+        ("workflow/steer", {"run_id": MISSING, "key": "k", "text": " \n"}),
+        ("workflow/reprompt", {"run_id": MISSING, "key": "k", "prompt": ""}),
+        ("workflow/agent_events", {"run_id": MISSING, "key": "k"}),
+        ("workflow/agent_events", {"run_id": MISSING, "key": "k", "from": -1}),
+        ("workflow/agent_events", {"run_id": MISSING, "key": "k", "from": 0, "limit": 0}),
         ("workflow/save", {"run_id": MISSING}),
         ("workflow/save", {"run_id": MISSING, "name": 1}),
         ("workflow/save", {"run_id": MISSING, "name": "kept", "home": "yes"}),
@@ -863,6 +873,7 @@ class Resumed:
     args: JsonValue
     args_given: bool
     user_requested: bool
+    reuse_all: bool = False
 
 
 class FakeWorkflows:
@@ -879,6 +890,7 @@ class FakeWorkflows:
         # Set once the server waits for a run to be cleaned up: no message tells of that.
         self.waiting = asyncio.Event()
         self.summary = summary_of(sample(cwd), here=True)
+        self.events: tuple[SessionEvent[EventData], ...] = ()
 
     def _called(self, name: str, *args: object) -> None:
         self.calls.append((name, args))
@@ -916,6 +928,18 @@ class FakeWorkflows:
     def skip(self, run_id: str, key: str) -> None:
         self._called("skip", run_id, key)
 
+    def steer(self, run_id: str, key: str, text: str) -> None:
+        self._called("steer", run_id, key, text)
+
+    def reprompt(self, run_id: str, key: str, prompt: str) -> None:
+        self._called("reprompt", run_id, key, prompt)
+
+    async def agent_events(
+        self, cwd: Path, run_id: str, key: str
+    ) -> tuple[SessionEvent[EventData], ...]:
+        self._called("agent_events", cwd, run_id, key)
+        return self.events
+
     async def resume(
         self,
         cwd: Path,
@@ -928,11 +952,21 @@ class FakeWorkflows:
         args: JsonValue = None,
         args_given: bool = False,
         user_requested: bool = False,
+        reuse_all: bool = False,
     ) -> FakeRun:
         self._called("resume", run_id)
         self.resumed.append(
             Resumed(
-                cwd, run_id, parent, tuple(edits), script, source, args, args_given, user_requested
+                cwd,
+                run_id,
+                parent,
+                tuple(edits),
+                script,
+                source,
+                args,
+                args_given,
+                user_requested,
+                reuse_all,
             )
         )
         return FakeRun(NEW, FakeParent(cwd))
@@ -1164,3 +1198,99 @@ async def test_leaving_closes_the_workflows_and_a_failure_to_close_is_only_logge
         assert await faked.served.left() == 0
     assert ("close", ()) in faked.fake.calls
     assert "the workflows could not be closed cleanly" in caplog.messages
+
+
+# Control at run time: a person steers an agent, prompts a queued one anew, reads one
+
+
+async def test_steer_reprompt_and_an_agents_events_give_the_service_what_was_asked(
+    faked: Faked,
+) -> None:
+    far, fake, cwd, id = faked.far, faked.fake, faked.served.harness.cwd, faked.run.id
+    conversation = faked.served.agent()
+    for said in ("one", "two", "three"):
+        conversation.session.append(UserMessageEvent(message=user(said)))
+    fake.events = tuple(conversation.session.events)
+    fake.calls.clear()
+    told = {"run_id": id, "key": "v1:a#1", "text": " Look at the tests. "}
+    assert await far.result("workflow/steer", told) == {}
+    given = {"run_id": id, "key": "v1:b#1", "prompt": "Review only the docs."}
+    assert await far.result("workflow/reprompt", given) == {}
+    whole = await far.result("session/events", {"from": 0})
+    asked = {"run_id": id, "key": "v1:a#1", "from": 0}
+    assert await far.result("workflow/agent_events", asked) == whole
+    page = await far.result("workflow/agent_events", {**asked, "from": 1, "limit": 1})
+    assert page == {"events": whole["events"][1:2], "next": 2}
+    assert fake.calls == [
+        ("steer", (id, "v1:a#1", " Look at the tests. ")),
+        ("reprompt", (id, "v1:b#1", "Review only the docs.")),
+        ("agent_events", (cwd, id, "v1:a#1")),
+        ("agent_events", (cwd, id, "v1:a#1")),
+    ]
+
+
+async def test_a_resume_that_reuses_all_says_so_to_the_service(faked: Faked) -> None:
+    resumed = {"run_id": NEW}
+    assert await faked.far.result("workflow/resume", {"run_id": MISSING, "reuse": "all"}) == resumed
+    assert await faked.far.result("workflow/resume", {"run_id": MISSING, "reuse": None}) == resumed
+    assert [one.reuse_all for one in faked.fake.resumed] == [True, False]
+
+
+@pytest.mark.parametrize(("status", "code"), [("running", RUN_ELSEWHERE), ("completed", RUN_STATE)])
+@pytest.mark.parametrize(
+    ("method", "said"), [("workflow/steer", "text"), ("workflow/reprompt", "prompt")]
+)
+async def test_only_the_process_that_runs_a_run_steers_or_prompts_its_agents(
+    faked: Faked, status: RunStatus, code: int, method: str, said: str
+) -> None:
+    fake = faked.fake
+    fake.runs.clear()
+    fake.summary = replace(fake.summary, status=status)
+    fake.calls.clear()
+    refused, _ = await faked.far.refusal(
+        method, {"run_id": faked.run.id, "key": "v1:a#1", said: "Go on."}
+    )
+    assert refused == code
+    assert [name for name, _ in fake.calls] == ["detail"]
+
+
+async def test_a_person_steers_a_running_agent_and_reads_its_session_over_the_wire(
+    rig: Rig, harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = await rig.waiting()
+    far = rig.served.far
+    async with asyncio.timeout(GUARD_SECONDS):
+        while run.rows()[0].session_id is None:  # noqa: ASYNC110 - the runner starts it
+            await asyncio.sleep(0)
+    row = run.rows()[0]
+    assert row.session_id is not None
+    child = await harness.agents.create(
+        harness.ctx,
+        harness.spec(cwd=rig.parent.cwd),
+        session_id=row.session_id,
+        parent=rig.parent.id,
+        delegation_depth=1,
+    )
+    child.session.append(UserMessageEvent(message=user("Read the docs.")))
+    heard: list[tuple[object, str]] = []
+
+    def steer(content: object, *, source: str = "steer", now: bool = False) -> None:
+        heard.append((content, source))
+
+    monkeypatch.setattr(child, "steer", steer)
+    told = {"run_id": run.id, "key": row.key, "text": "Look at the tests."}
+    assert await far.result("workflow/steer", told) == {}
+    assert heard == [("Look at the tests.", "user")]
+    assert run.log_lines()[-1] == f"[{row.label}] the user said: Look at the tests."
+    begun = {"run_id": run.id, "key": row.key, "prompt": "Other."}
+    assert (await far.refusal("workflow/reprompt", begun))[0] == RUN_STATE
+    asked = {"run_id": run.id, "key": row.key, "from": 0}
+    live = await far.result("workflow/agent_events", asked)
+    assert len(live["events"]) == len(child.session.events)
+    assert live["next"] is None
+    unknown = {**asked, "key": "missing"}
+    assert (await far.refusal("workflow/agent_events", unknown))[0] == RUN_STATE
+    assert (await far.refusal("workflow/agent_events", {**asked, "run_id": MISSING}))[0] == NO_RUN
+    assert await far.result("workflow/stop", {"run_id": run.id}) == {}
+    assert (await far.refusal("workflow/steer", told))[0] == RUN_STATE
+    assert await far.result("workflow/agent_events", asked) == live

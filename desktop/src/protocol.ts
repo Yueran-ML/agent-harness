@@ -196,6 +196,8 @@ export interface WorkflowAgent {
 export interface WorkflowUpdate { run: WorkflowRun; agents?: WorkflowAgent[] }
 export interface WorkflowDone { run_id: string; session_id: string; name: string; status: WorkflowStatus; detail: string | null }
 export interface WorkflowDetail { run: WorkflowRun; agents: WorkflowAgent[]; log: string[]; script: string; args: unknown }
+/** A page of the events of one agent of a run, read only; `next` is where the next page begins. */
+export interface WorkflowAgentEvents { events: SessionEvent[]; next: number | null }
 /** Where a saved workflow lies: the project, the user's own directory, or the program. */
 export type SavedWorkflowPlace = 'project' | 'home' | 'builtin';
 /** A saved workflow; `shadowed` where one of the same name in an earlier place is run instead. */

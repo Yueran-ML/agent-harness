@@ -21945,8 +21945,8 @@ _SERVE = (
     mutant(
         "a page of events is as long as whoever asks wants it",
         SERVE_SERVER,
-        "        most = min(params.limit, PAGE_EVENTS)\n",
-        "        most = params.limit\n",
+        "        most = min(limit, PAGE_EVENTS)\n",
+        "        most = limit\n",
     ),
     mutant(
         "how long a page of events is does not count",

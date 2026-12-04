@@ -106,6 +106,9 @@ class Service {
     ['workflow/pause', () => ({})],
     ['workflow/continue', () => ({})],
     ['workflow/skip', () => ({})],
+    ['workflow/steer', () => ({})],
+    ['workflow/reprompt', () => ({})],
+    ['workflow/agent_events', () => ({ events: [], next: null })],
     ['workflow/resume', () => ({ run_id: 'wr-new' })],
     ['workflow/saved', () => ({ workflows: [] })],
     ['workflow/save', () => ({ path: 'F:/work/.columbina/workflows/kept.md' })],
@@ -180,6 +183,8 @@ describe('workflow RPC state in the workspace', () => {
       await page.now().listRuns(); await page.now().getRun('wr-1'); await page.now().watchRuns(['wr-1']);
       await page.now().stopRun('wr-1'); await page.now().pauseRun('wr-1'); await page.now().continueRun('wr-1');
       await page.now().skipAgent('wr-1', 'agent'); await page.now().resumeRun('wr-1');
+      await page.now().steerAgent('wr-1', 'agent', 'Look.'); await page.now().repromptAgent('wr-1', 'agent', 'Other.');
+      expect(await page.now().agentEvents('wr-1', 'agent', 0)).toBeNull();
     });
     expect(old.asked.some(one => one.method.startsWith('workflow/'))).toBe(false);
     expect(page.now().runs).toEqual(emptyRuns);
@@ -243,6 +248,29 @@ describe('workflow RPC state in the workspace', () => {
     expect(page.service.of('workflow/skip')).toEqual([{ run_id: 'wr-1', key: 'agent-1' }]);
     expect(page.service.of('workflow/stop')).toEqual([{ run_id: 'wr-1' }]);
     expect(page.service.of('workflow/resume')).toEqual([{ run_id: 'wr-1' }]);
+  });
+
+  it('steers, prompts anew, reads an agent and resumes reusing all, each with its exact fields', async () => {
+    const page = await started();
+    const events = log(begin(1), user('Read the docs.'));
+    page.service.handlers.set('workflow/agent_events', () => ({ events, next: null }));
+    let read: Awaited<ReturnType<Workspace['agentEvents']>> = null;
+    await act(async () => {
+      await page.now().steerAgent('wr-1', 'agent-1', 'Look at the tests.');
+      await page.now().repromptAgent('wr-1', 'agent-2', 'Review only the docs.');
+      read = await page.now().agentEvents('wr-1', 'agent-1', 3);
+      await page.now().resumeRun('wr-1', true);
+    });
+    expect(page.service.of('workflow/steer')).toEqual([{ run_id: 'wr-1', key: 'agent-1', text: 'Look at the tests.' }]);
+    expect(page.service.of('workflow/reprompt')).toEqual([{ run_id: 'wr-1', key: 'agent-2', prompt: 'Review only the docs.' }]);
+    expect(page.service.of('workflow/agent_events')).toEqual([{ run_id: 'wr-1', key: 'agent-1', from: 3 }]);
+    expect(read).toEqual({ events, next: null });
+    expect(page.service.of('workflow/resume')).toEqual([{ run_id: 'wr-1', reuse: 'all' }]);
+    expect(page.now().runDetail?.run.run_id).toBe('wr-new');
+    page.service.handlers.set('workflow/agent_events', () => { throw new Error('The session cannot be read.'); });
+    await act(async () => {
+      await expect(page.now().agentEvents('wr-1', 'agent-1', 0)).rejects.toThrow('cannot be read');
+    });
   });
 
   it('does not replace a newer selection with an earlier detail answer', async () => {

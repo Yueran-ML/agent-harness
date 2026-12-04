@@ -36,7 +36,15 @@ from columbina.session.lock import FileLock
 
 from .events import RunAnswer, WorkflowUsageEvent
 from .isolation import Isolation, IsolationError, IsolationUsage
-from .journal import BegunLine, EndedLine, FinishedLine, JournalFile, Replay, StartedLine
+from .journal import (
+    BegunLine,
+    EndedLine,
+    FinishedLine,
+    JournalFile,
+    Replay,
+    RepromptedLine,
+    StartedLine,
+)
 from .keys import CallContent, Content, Keys, MergeContent, WorktreeContent
 from .ledger import Ledger, priced
 from .pool import AgentPool
@@ -149,7 +157,7 @@ class Run:
         )
         self._files = deps.store.files(parent.cwd, record.id)
         self._journal, self._lock = journal, lock
-        self.scheduler = Scheduler(journal, replay, clock=deps.clock)
+        self.scheduler = Scheduler(journal, replay, clock=deps.clock, reuse_all=record.reuse_all)
         self.counters = Counters()
         self._host = ScriptHost(self)
         self._ledger = Ledger(deps.prices)
@@ -488,11 +496,14 @@ class Run:
             ):
                 raise ScriptError("BudgetExceeded", "the task's output budget is spent", where)
             assert self._keys.key(content) == key
+            # A prompt that a person gave this call in the resumed run is its prompt again;
+            # the key stays the script's, so that the result stays under it (§17.4).
+            given = decision.prompt if decision.cached is None else None
             order = AgentOrder(
                 self.id,
                 key,
                 count,
-                request.prompt,
+                request.prompt if given is None else given,
                 request.label,
                 request.phase,
                 request.schema,
@@ -510,6 +521,10 @@ class Run:
             self.scheduler.issue(
                 key, index=count, label=request.label, phase=request.phase, decision=decision
             )
+            if given is not None:
+                # Every journal stands by itself: a resume of this run gives it again too.
+                self._journal.append(RepromptedLine(key=key, prompt=given, at=self._deps.clock()))
+                self.log(f"[{request.label}] runs with the prompt that a person gave it before")
             await self._journal.sync()
             # The row appears with the pool's job: a queued row can always be skipped.
             self._rows[key] = AgentRecord(
@@ -977,6 +992,58 @@ class Run:
         if row is None or row.state not in _ACTIVE:
             raise RunError("RUN_STATE", "this agent is not queued or running")
         self._pool.skip(key)
+
+    def steer(self, key: str, text: str) -> None:
+        """Give a running agent words from the user, read at its next step (§17.4).
+
+        Raises:
+            RunError: RUN_STATE where the run is not live, the key names no agent of the
+                run, or its agent is not at work in this process now.
+            ValueError: There is nothing to say.
+        """
+        if not text.strip():
+            raise ValueError("there is nothing to say to the agent")
+        if self.status not in {"running", "paused", "held"}:
+            raise RunError("RUN_STATE", "the workflow cannot reach its agents in this state")
+        row = self._rows.get(key)
+        if row is None:
+            raise RunError("RUN_STATE", f"the run has no agent {key}")
+        if row.state not in {"running", "waiting", "held"} or row.session_id is None:
+            raise RunError("RUN_STATE", f"[{row.label}] is not running: only a running agent hears")
+        if not self._deps.steer(row.session_id, text):
+            raise RunError("RUN_STATE", f"[{row.label}] has no live agent in this process")
+        self.log(f"[{row.label}] the user said: {_cut(' '.join(text.split()), 200)}")
+
+    def reprompt(self, key: str, prompt: str) -> None:
+        """Give a queued call another prompt before it begins (§17.4).
+
+        The journal keeps the prompt under the call's key, which stays the one of the
+        script's prompt: a resume that comes to the same call reuses its result, and
+        one that runs it again gives it this prompt again.
+
+        Raises:
+            RunError: RUN_STATE where the run is not live, the key names no agent of the
+                run, or its agent began, ended or takes up an earlier session.
+            ValueError: The prompt is empty.
+        """
+        if not prompt.strip():
+            raise ValueError("a prompt cannot be empty")
+        if self.status not in {"running", "paused", "held"}:
+            raise RunError("RUN_STATE", "the workflow cannot change its calls in this state")
+        order = self._orders.get(key)
+        if order is None:
+            raise RunError("RUN_STATE", f"the run has no agent {key}")
+        if order.resumption is not None:
+            raise RunError(
+                "RUN_STATE",
+                f"[{order.label}] takes up its earlier session, which had its prompt already",
+            )
+
+        def journaled() -> None:
+            self._journal.append(RepromptedLine(key=key, prompt=prompt, at=self._deps.clock()))
+
+        self._orders[key] = self._pool.reprompt(key, prompt, journaled)
+        self.log(f"[{order.label}] was given another prompt before it began")
 
     def granted(self, tool: str, target: str | None) -> bool:
         """Whether a person explicitly granted this exact target for this run."""

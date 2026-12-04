@@ -278,6 +278,8 @@ class RunDeps:
     config: Config
     services: Callable[[RunHandle, str], Awaitable[str | None]] | None = None
     """Why a model that a script names for an agent cannot be asked, or ``None`` if it can."""
+    steer: Callable[[str, str], bool] = lambda _session_id, _text: False
+    """Give the live agent of a session words from the user; False where none is live here."""
 
 
 @dataclass(frozen=True, slots=True)

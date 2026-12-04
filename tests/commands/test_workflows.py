@@ -202,7 +202,35 @@ async def test_resume_marks_the_command_as_an_explicit_user_request(harness: Har
     agent = await harness.agent()
     result = await commands.run(agent, "/workflows resume abc")
     assert result == f"Workflow {RUN_ID} resumed as wr-20261202T020000-12345678."
-    assert service.calls[-1] == ("resume", agent.cwd, RUN_ID, agent, True)
+    assert service.calls[-1] == ("resume", agent.cwd, RUN_ID, agent, True, False)
+    assert harness.model.requests == []
+
+
+async def test_resume_with_all_reuses_every_finished_call_that_comes_again(
+    harness: Harness,
+) -> None:
+    service = FrontendWorkflows((replace(summary(), status="stopped"),))
+    commands = await loaded(harness, service)
+    agent = await harness.agent()
+    result = await commands.run(agent, "/workflows resume abc --all")
+    assert result == f"Workflow {RUN_ID} resumed as wr-20261202T020000-12345678."
+    assert service.calls[-1] == ("resume", agent.cwd, RUN_ID, agent, True, True)
+
+
+@pytest.mark.parametrize("named", ["key", "worker"])
+async def test_steer_and_reprompt_name_an_agent_and_keep_every_word_after_it(
+    harness: Harness, named: str
+) -> None:
+    service = FrontendWorkflows((summary(),))
+    service.agents = (row("key", "worker"),)
+    commands = await loaded(harness, service)
+    agent = await harness.agent()
+    told = await commands.run(agent, f"/workflows steer abc {named}  look at  the tests")
+    assert told == f"Told {named} in workflow {RUN_ID}."
+    assert service.calls[-1] == ("steer", RUN_ID, "key", "look at  the tests")
+    given = await commands.run(agent, f"/workflows reprompt abc {named} Review only the docs.")
+    assert given == f"Gave {named} in workflow {RUN_ID} another prompt."
+    assert service.calls[-1] == ("reprompt", RUN_ID, "key", "Review only the docs.")
     assert harness.model.requests == []
 
 
@@ -274,6 +302,10 @@ async def test_service_errors_are_shown_in_their_own_words(harness: Harness) -> 
         "show",
         "stop abc extra",
         "resume abc changed",
+        "resume abc --all again",
+        "steer abc",
+        "steer abc key",
+        "reprompt abc key",
         "skip abc",
         "pause",
         "saved extra",

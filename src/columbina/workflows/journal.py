@@ -75,6 +75,14 @@ class EndedLine(JournalLine, frozen=True):
     taken_from: str | None
 
 
+class RepromptedLine(JournalLine, frozen=True):
+    """A queued call's new prompt, given before it began; its key stays the script's."""
+
+    type: Literal["reprompted"] = "reprompted"
+    key: str
+    prompt: str
+
+
 class DeliveredLine(JournalLine, frozen=True):
     """A result handed to script code after syncing this line."""
 
@@ -95,6 +103,7 @@ _LINES: Mapping[str, type[JournalLine]] = {
     "issued": IssuedLine,
     "started": StartedLine,
     "ended": EndedLine,
+    "reprompted": RepromptedLine,
     "delivered": DeliveredLine,
     "finished": FinishedLine,
 }
@@ -163,6 +172,8 @@ class Recorded:
     started: StartedLine | None
     ended: EndedLine | None
     order: int | None
+    prompt: str | None = None
+    """The prompt that a person gave the call before it began, which a resume gives it again."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,7 +212,7 @@ def read_journal(path: Path, run_id: str) -> Replay:
                         calls[line.key] = Recorded(
                             line.key, line.index, line.label, line.phase, None, None, None
                         )
-                    elif isinstance(line, StartedLine | EndedLine | DeliveredLine):
+                    elif isinstance(line, StartedLine | EndedLine | DeliveredLine | RepromptedLine):
                         previous = calls.get(line.key)
                         if previous is None:
                             raise ValueError("a call was not issued before its progress")
@@ -209,6 +220,8 @@ def read_journal(path: Path, run_id: str) -> Replay:
                             calls[line.key] = replace(previous, started=line)
                         elif isinstance(line, EndedLine):
                             calls[line.key] = replace(previous, ended=line)
+                        elif isinstance(line, RepromptedLine):
+                            calls[line.key] = replace(previous, prompt=line.prompt)
                         else:
                             if previous.ended is None:
                                 raise ValueError("a call was delivered before its result")

@@ -936,6 +936,10 @@ export default function App() {
                   onContinue={(id, caps) => void workspace.continueRun(id, caps).catch(workspace.fail)}
                   onResume={id => void workspace.resumeRun(id).catch(workspace.fail)}
                   onSkip={(id, key) => void workspace.skipAgent(id, key).catch(workspace.fail)}
+                  onSteer={(id, key, text) => void workspace.steerAgent(id, key, text).catch(workspace.fail)}
+                  onReprompt={(id, key, prompt) => void workspace.repromptAgent(id, key, prompt).catch(workspace.fail)}
+                  onResumeAll={id => void workspace.resumeRun(id, true).catch(workspace.fail)}
+                  agentEvents={workspace.agentEvents} locale={shownLanguage(language)}
                   onAnswer={workspace.answerRunQuestion}
                   saved={workspace.savedWorkflows}
                   onSave={(id, name, home, replace) => workspace.saveRun(id, name, home, replace)

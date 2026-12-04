@@ -109,6 +109,8 @@ class Factory:
         self.nested: dict[str, tuple[Script, RunSource]] = {}
         self.balance_calls: list[str] = []
         self.available: bool | None = False
+        self.steered: list[tuple[str, str]] = []
+        self.listening: set[str] = set()
 
     def files(self, run: Run) -> RunFiles:
         return self.store.files(self.path, run.id)
@@ -133,6 +135,10 @@ class Factory:
         self.installed.append(session)
         return lambda: None
 
+    def steer(self, session_id: str, text: str) -> bool:
+        self.steered.append((session_id, text))
+        return session_id in self.listening
+
     async def balance(self, provider: str) -> bool | None:
         self.balance_calls.append(provider)
         return self.available
@@ -149,6 +155,7 @@ class Factory:
         caps: Mapping[str, float] | None = None,
         chain: str = "chain",
         args: JsonValue = None,
+        reuse_all: bool = False,
     ) -> Run:
         parsed = script(body)
         record = sample(self.path, f"{len(self.runs):08x}").model_copy(
@@ -159,6 +166,7 @@ class Factory:
                 "task_caps": dict(self.config.task_caps),
                 "fallback_tokens": self.config.fallback_tokens,
                 "resumed_from": None if replay is None else replay.run_id,
+                "reuse_all": reuse_all,
                 "phases": tuple(
                     PhaseRecord(title=p.title, detail=p.detail, model=p.model)
                     for p in parsed.meta.phases
@@ -183,6 +191,7 @@ class Factory:
             self.spending,
             self.balance,
             self.config,
+            self.steer,
         )
         run = Run(
             deps,

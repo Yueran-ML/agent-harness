@@ -190,6 +190,12 @@ class FrontendWorkflows(Workflows):
     def skip(self, run_id: str, key: str) -> None:
         self.calls.append(("skip", run_id, key))
 
+    def steer(self, run_id: str, key: str, text: str) -> None:
+        self.calls.append(("steer", run_id, key, text))
+
+    def reprompt(self, run_id: str, key: str, prompt: str) -> None:
+        self.calls.append(("reprompt", run_id, key, prompt))
+
     async def resume(
         self,
         cwd: Path,
@@ -203,8 +209,9 @@ class FrontendWorkflows(Workflows):
         args_given: bool = False,
         user_requested: bool = False,
         call_id: str | None = None,
+        reuse_all: bool = False,
     ) -> Run:
-        self.calls.append(("resume", cwd, run_id, parent, user_requested))
+        self.calls.append(("resume", cwd, run_id, parent, user_requested, reuse_all))
         if self.refused is not None:
             raise self.refused
         return ShownRun(summary("wr-20261202T020000-12345678"))

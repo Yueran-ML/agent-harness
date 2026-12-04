@@ -21921,7 +21921,10 @@ _SERVE = (
     mutant(
         "an agent that is still being ended is not waited for before a session is opened",
         SERVE_SERVER,
-        "        if self._ending:\n            # An agent that is still ending may hold the session that is asked for.\n            await asyncio.wait(self._ending)\n",
+        "        while self._ending:\n"
+        "            # An agent that is still ending may hold the session that is asked for. One that\n"
+        "            # is put away meanwhile, to make room for one that is kept, may hold it too.\n"
+        "            await asyncio.wait(self._ending)\n",
         "",
     ),
     mutant(
@@ -22610,6 +22613,74 @@ _SERVE = (
         SERVE_SERVER,
         "            workflows.adopted(agent)\n",
         "            pass\n",
+    ),
+    # An agent that is kept for its workflows
+    mutant(
+        "a conversation that the window leaves is put away though a workflow of it runs",
+        SERVE_SERVER,
+        "        if self._ended is not None or not self._live_runs(agent):\n",
+        "        if True:\n",
+    ),
+    mutant(
+        "a conversation that is kept goes on with the turn that the window left",
+        SERVE_SERVER,
+        '            if turn.in_turn:\n                agent.cancel("user")\n',
+        "            pass\n",
+    ),
+    mutant(
+        "more conversations are kept than may be",
+        SERVE_SERVER,
+        "        if len(self._kept) >= _KEPT:\n",
+        "        if False:\n",
+    ),
+    mutant(
+        "a session whose conversation is kept is opened by a second agent",
+        SERVE_SERVER,
+        "            kept = again or self._take_back(named)\n",
+        "            kept = again\n",
+    ),
+    mutant(
+        "the open conversation that is opened again is put away though its workflow runs",
+        SERVE_SERVER,
+        "            if self._to_keep(left):\n",
+        "            if False:\n",
+    ),
+    mutant(
+        "a conversation that is taken up again is listened to twice",
+        SERVE_SERVER,
+        "        if agent in self._listened:\n            return\n",
+        "",
+    ),
+    mutant(
+        "a kept conversation is never put away once its workflows have ended",
+        SERVE_SERVER,
+        "        del self._kept[agent.id]\n        self._end_later(agent)\n",
+        "        del self._kept[agent.id]\n",
+    ),
+    mutant(
+        "a kept conversation is put away before the turn that a notice opened is over",
+        SERVE_SERVER,
+        "            elif not agent.at_rest:\n",
+        "            elif False:\n",
+    ),
+    mutant(
+        "an agent that is put away on the side is not waited for before its session is opened",
+        SERVE_SERVER,
+        "        ending = asyncio.ensure_future(self._put_away(agent, keep=False))\n"
+        "        self._ending.add(ending)\n",
+        "        ending = asyncio.ensure_future(self._put_away(agent, keep=False))\n",
+    ),
+    mutant(
+        "an agent that one more kept pushed out is not waited for before its session is opened",
+        SERVE_SERVER,
+        "        while self._ending:\n",
+        "        if self._ending:\n",
+    ),
+    mutant(
+        "the conversations that were kept are left open when the program leaves",
+        SERVE_SERVER,
+        "        for kept in tuple(self._kept):\n",
+        "        for kept in ():\n",
     ),
 )
 

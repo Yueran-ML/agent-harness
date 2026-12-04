@@ -1011,7 +1011,10 @@ class Run:
         if row.state not in {"running", "waiting", "held"} or row.session_id is None:
             raise RunError("RUN_STATE", f"[{row.label}] is not running: only a running agent hears")
         if not self._deps.steer(row.session_id, text):
-            raise RunError("RUN_STATE", f"[{row.label}] has no live agent in this process")
+            raise RunError(
+                "RUN_STATE",
+                f"[{row.label}] has no live agent in this process, or its agent has done its work",
+            )
         self.log(f"[{row.label}] the user said: {_cut(' '.join(text.split()), 200)}")
 
     def reprompt(self, key: str, prompt: str) -> None:

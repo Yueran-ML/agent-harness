@@ -145,6 +145,10 @@ class Runner(WorkflowAgents):
         self.changes.append(changed)
         return self.delegate
 
+    def hears(self, session: Session) -> bool:
+        # The stand-in drives no turns: words reach its agents while they are live.
+        return True
+
 
 @dataclass
 class Desk:

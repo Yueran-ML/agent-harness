@@ -239,6 +239,8 @@ class _Active:
     working: _Working
     reads: tuple[_ReadRoot, ...] = ()
     timed_out: bool = False
+    closing: bool = False
+    """Whether the run no longer waits for the agent's turns: they are being stopped."""
 
 
 class _SetupError(Exception):
@@ -364,6 +366,16 @@ class WorkflowAgents:
 
             ctx.scope.effect(lambda: forget)
         return await runner.run(ctx, order)
+
+    def hears(self, session: Session) -> bool:
+        """Tell whether words from the user still reach the work of an agent of a run.
+
+        They do not once its run no longer waits for the agent's turns, nor while the agent is at
+        rest: its run is then taking its result, and the words would open a turn that nobody waits
+        for and that the cleanup cancels. A session that no run drives here is judged by nothing.
+        """
+        active = self._active.get(session)
+        return active is None or not (active.closing or active.agent.at_rest)
 
     async def run_owned(
         self,
@@ -611,11 +623,14 @@ class WorkflowAgents:
                         await idle
                     else:
                         active.timed_out = True
+                        active.closing = True
                         agent.cancel("budget")
                         await idle
                         return
                 finally:
                     if not idle.done():
+                        # The run is stopped or skips the agent: its turn is to be cancelled.
+                        active.closing = True
                         idle.cancel()
                     await asyncio.gather(idle, return_exceptions=True)
                 if (

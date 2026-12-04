@@ -17004,7 +17004,7 @@ _SUBAGENTS = (
     mutant(
         "how a subagent ended is not written into the log of its parent",
         SUBAGENTS_SEAM,
-        "                _record(parent, task, child.session_id, outcome)\n",
+        "                _record(parent, task, child.session_id, outcome, self._priced)\n",
         "                pass\n",
     ),
     mutant(
@@ -17054,6 +17054,28 @@ _SUBAGENTS = (
         SUBAGENTS_SEAM,
         'PURPOSE = "subagent"\n',
         'PURPOSE = "aside"\n',
+    ),
+    mutant(
+        "the money of a subagent is priced by the model of its parent",
+        SUBAGENTS_SEAM,
+        "        if elsewhere is not None:\n            _write(parent, elsewhere)\n",
+        "        if False:\n            _write(parent, elsewhere)\n",
+    ),
+    mutant(
+        "the money of a subagent is written down after its tokens",
+        SUBAGENTS_SEAM,
+        "            _write(parent, elsewhere)\n"
+        "        _write(parent, AsideEvent(purpose=PURPOSE, usage=outcome.usage))\n",
+        "            _write(parent, AsideEvent(purpose=PURPOSE, usage=outcome.usage))\n"
+        "            _write(parent, elsewhere)\n"
+        "        else:\n"
+        "            _write(parent, AsideEvent(purpose=PURPOSE, usage=outcome.usage))\n",
+    ),
+    mutant(
+        "the models of a subagent that have no price are not named to its parent",
+        SUBAGENTS_SEAM,
+        "            unpriced=tuple(cost.unpriced),\n",
+        "            unpriced=(),\n",
     ),
     mutant(
         "the event of a subagent that ended is no event of a session",

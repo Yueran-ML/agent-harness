@@ -33,7 +33,10 @@ What is handed back
 What the parent keeps of it
     Two events in its log, one when the subagent has started and one when it
     has ended, and what the subagent cost, counted as a request of the
-    parent that is no part of its conversation.
+    parent that is no part of its conversation. Its requests went to its own
+    model, which a kind may have chosen, so their money is worked out from
+    its own log and written down before the tokens: the parent's model does
+    not price them.
 
 When the call that waits for a subagent is cancelled, the subagent is stopped
 for its parent, and whatever happens it is closed in the end.
@@ -48,10 +51,11 @@ from typing import ClassVar, Protocol
 
 from pydantic import BaseModel, Field, field_validator
 
-from columbina.agent import Agent, AgentSpec, CancelCause
+from columbina.agent import AGENTS, Agent, AgentSpec, CancelCause
 from columbina.fs import locate
 from columbina.kernel import Context, Registry, ServiceKey
 from columbina.llm import Usage
+from columbina.prices import SPENDING, Money, SpentElsewhereEvent, spent
 from columbina.project import root_of
 from columbina.session import (
     SESSIONS,
@@ -378,13 +382,14 @@ class Subagents:
         providers: The providers, by name.
     """
 
-    __slots__ = ("_config", "_places", "_said", "_tools", "framers", "providers")
+    __slots__ = ("_config", "_ctx", "_places", "_said", "_tools", "framers", "providers")
 
-    def __init__(self, config: Config, tools: Tools) -> None:
+    def __init__(self, config: Config, tools: Tools, ctx: Context) -> None:
         self.providers: Registry[Provider] = Registry("provider of subagents")
         self.framers: Registry[Callable[[Agent], bool]] = Registry("subagent framer")
         self._config = config
         self._tools = tools
+        self._ctx = ctx
         self._places = asyncio.Semaphore(config.max_running)
         self._said: set[tuple[str, ...]] = set()
 
@@ -536,9 +541,28 @@ class Subagents:
             try:
                 # No end is told of a subagent of which no beginning could be told.
                 if told:
-                    _record(parent, task, child.session_id, outcome)
+                    _record(parent, task, child.session_id, outcome, self._priced)
             finally:
                 await child.close()
+
+    def _priced(self, session_id: str) -> SpentElsewhereEvent | None:
+        """Price what a subagent cost by its own log, or return ``None`` where that cannot be.
+
+        Its log names the model that its requests went to, and its own subagents are priced
+        in it already. Without the prices plugin nothing is priced, and a subagent that is no
+        agent of this process has no log here: its aside alone is written then, as before
+        there was this event, and the model of the parent prices it.
+        """
+        spending, agents = self._ctx.get(SPENDING), self._ctx.get(AGENTS)
+        child = None if agents is None else agents.live.get(session_id)
+        if spending is None or child is None:
+            return None
+        cost = spent(child.session.events, spending.prices)
+        return SpentElsewhereEvent(
+            purpose=PURPOSE,
+            amounts=tuple(Money(currency=key, amount=value) for key, value in cost.money.items()),
+            unpriced=tuple(cost.unpriced),
+        )
 
 
 async def _stopped(child: Child) -> Outcome | None:
@@ -578,8 +602,18 @@ def _write(parent: Agent, event: EventData) -> None:
         logger.debug("the session %s is closed, so %s is not written", parent.id, event.event_type)
 
 
-def _record(parent: Agent, task: Task, session_id: str, outcome: Outcome | None) -> None:
-    """Write down in the log of a parent how its subagent ended and what it cost."""
+def _record(
+    parent: Agent,
+    task: Task,
+    session_id: str,
+    outcome: Outcome | None,
+    priced: Callable[[str], SpentElsewhereEvent | None],
+) -> None:
+    """Write down in the log of a parent how its subagent ended and what it cost.
+
+    What it cost in money, where that is known, goes before its tokens, so that the aside
+    is not priced again by the model of the parent.
+    """
     _write(
         parent,
         SubagentEndedEvent(
@@ -592,6 +626,9 @@ def _record(parent: Agent, task: Task, session_id: str, outcome: Outcome | None)
         ),
     )
     if outcome is not None and outcome.usage != Usage():
+        elsewhere = priced(session_id)
+        if elsewhere is not None:
+            _write(parent, elsewhere)
         _write(parent, AsideEvent(purpose=PURPOSE, usage=outcome.usage))
 
 
@@ -602,4 +639,4 @@ SUBAGENTS = ServiceKey[Subagents]("subagents")
 def apply(ctx: Context, config: Config) -> None:
     """Provide the subagents."""
     ctx.use(SESSIONS).declare(ctx, SubagentStartedEvent, SubagentEndedEvent)
-    ctx.provide(SUBAGENTS, Subagents(config, ctx.use(TOOLS)))
+    ctx.provide(SUBAGENTS, Subagents(config, ctx.use(TOOLS), ctx))

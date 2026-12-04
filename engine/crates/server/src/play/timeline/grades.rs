@@ -42,6 +42,7 @@ pub(super) fn monitor(dir: &Path) -> Worker {
         compositor: None,
         targets: Vec::new(),
         current: None,
+        refused: None,
         aside: false,
         held: Arc::default(),
         clock: None,

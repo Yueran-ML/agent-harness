@@ -105,6 +105,7 @@ fn worker(grading: Grading) -> Worker {
         compositor: None,
         targets: Vec::new(),
         current: None,
+        refused: None,
         aside: false,
         held: Arc::default(),
         clock: None,

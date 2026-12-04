@@ -382,6 +382,15 @@ class Run:
         """Resolve a nested workflow through the parent policy service."""
         return await self._deps.resolve(name, path, self)
 
+    def _changes_files(self, what: str, where: Where) -> None:
+        """Refuse what changes checkouts in a read-only or plan-mode run, before it is issued."""
+        if self.parent.plan or self.parent.sandbox == "read-only":
+            raise ScriptError(
+                "WorkflowError",
+                f"this run may not change files (read-only or plan mode), so it cannot {what}",
+                where,
+            )
+
     def _checkouts(self, where: Where) -> tuple[Isolation, Path]:
         """The run's own checkout manager, for worktrees that its script owns."""
         top = self.parent.top
@@ -567,7 +576,10 @@ class Run:
 
         <short> comes from the chain's first run, so a resume names the same worktree. It is
         journaled like an agent's call ("v1w:" keys): a resume reuses the recorded value.
+        A read-only or plan-mode run makes no checkout, so it is refused before anything is
+        issued, journaled or made on disk.
         """
+        self._changes_files("make a worktree", where)
         isolation, top = self._checkouts(where)
         full = f"{self._record.chain_id[-8:]}-{name}"
         commit = self.parent.base if base is None else base
@@ -591,12 +603,7 @@ class Run:
         A read-only or plan-mode run changes no checkout, so it cannot merge. A conflict is
         aborted and listed in the value. Journaled like worktree(), with "v1m:" keys.
         """
-        if self.parent.plan or self.parent.sandbox == "read-only":
-            raise ScriptError(
-                "WorkflowError",
-                "this run may not change files (read-only or plan mode), so it cannot merge",
-                where,
-            )
+        self._changes_files("merge", where)
         isolation, top = self._checkouts(where)
         message = f"{worktree}: the work of the workflow {self.name} ({self.id})"
         trees = (worktree,) if into is None else (worktree, into)

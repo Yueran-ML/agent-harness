@@ -505,21 +505,31 @@ async def test_a_parent_whose_branch_head_or_files_changed_is_not_merged_into(
 
 
 @pytest.mark.parametrize(("sandbox", "plan"), [("read-only", False), ("workspace-write", True)])
-async def test_a_read_only_or_plan_run_may_make_a_worktree_but_never_merge(
+async def test_a_read_only_or_plan_run_neither_makes_a_worktree_nor_merges(
     factory: Factory, project: Path, sandbox: str, plan: bool
 ) -> None:
     factory.parent = replace(factory.parent, sandbox=sandbox, plan=plan)
     before = git(project, "rev-parse", "HEAD")
     body = (
-        "w = await worktree('pkg')\n"
-        "try:\n    await merge(w)\nexcept WorkflowError:\n    return 'refused'\nreturn 'merged'"
+        "said = []\n"
+        "try:\n    await worktree('pkg')\nexcept WorkflowError as error:\n    said.append(str(error))\n"
+        f"try:\n    await merge('{SHORT}-pkg')\nexcept WorkflowError as error:\n"
+        "    said.append(str(error))\n"
+        "return said"
     )
     run = started(factory, body, Checkouts())
     end = await ended(run)
-    assert end.result == "refused"
+    assert end.status == "completed"
+    assert end.result == [
+        "this run may not change files (read-only or plan mode), so it cannot make a worktree",
+        "this run may not change files (read-only or plan mode), so it cannot merge",
+    ]
     assert git(project, "rev-parse", "HEAD") == before
-    # Refused before it was issued: nothing of a merge is in the journal.
-    assert all(not key.startswith("v1m:") for key in journal(factory, run).calls)
+    # Refused before anything was issued: nothing is in the journal, on disk or in Git.
+    assert journal(factory, run).calls == {}
+    assert not (project / worktrees.PLACE).exists()
+    assert git(project, "worktree", "list", "--porcelain").count("worktree ") == 1
+    assert run.record.isolation.kept == ()
 
 
 async def test_an_agent_in_a_scripts_worktree_is_told_so_and_keeps_the_parents_ceiling(

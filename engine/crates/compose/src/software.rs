@@ -213,12 +213,17 @@ mod tests {
                 assert!(refused.message.contains("without a graphics card"));
                 assert!(refused.message.contains(&format!("has {}", most + 1)));
                 // Known as a refusal, as the frame's error that ends with it.
-                assert!(is_refusal(&format!("layer 0 cannot be drawn: {}", refused.message)));
+                assert!(is_refusal(&format!(
+                    "layer 0 cannot be drawn: {}",
+                    refused.message
+                )));
             }
         }
         // Other errors of drawing are not.
         assert!(!is_refusal("the card was lost"));
-        assert!(!is_refusal("layer 0 cannot be drawn: the pipeline could not be made"));
+        assert!(!is_refusal(
+            "layer 0 cannot be drawn: the pipeline could not be made"
+        ));
     }
 
     #[test]

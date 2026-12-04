@@ -603,9 +603,7 @@ async fn a_grade_too_long_for_the_software_adapter_is_refused_and_told_and_a_car
         let pixel = &drawn["pixels"][0];
         pixel[2].as_i64().unwrap() > pixel[0].as_i64().unwrap() + 64
     };
-    let seek = |frame: i64, scrubbing: bool| {
-        json!({"monitor":"timeline", "frame":frame, "scrubbing":scrubbing})
-    };
+    let seek = |frame: i64, scrubbing: bool| json!({"monitor":"timeline", "frame":frame, "scrubbing":scrubbing});
     // The frames of the other clip are drawn as the playhead is sought or scrubbed to them, and
     // those of the long grade refused again.
     for (frame, scrubbing) in [(40, false), (10, true), (45, true), (5, false)] {
@@ -653,7 +651,12 @@ async fn a_grade_too_long_for_the_software_adapter_is_refused_and_told_and_a_car
         .iter()
         .all(|said| said["params"]["kind"] != "software_grade"));
     // An export of the timeline fails, saying why.
-    let rendered = export(&mut desktop, &names["$timeline"], &dir.path().join("long.mov")).await;
+    let rendered = export(
+        &mut desktop,
+        &names["$timeline"],
+        &dir.path().join("long.mov"),
+    )
+    .await;
     assert_eq!(rendered["state"], "failed", "{rendered}");
     assert!(
         rendered["message"]

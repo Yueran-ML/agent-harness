@@ -25,6 +25,15 @@ agents of the run ask nobody. The call that started a run waits for it, and at m
 seconds the editor is told on that call how many of its agents are done. A cancel stops the turn,
 and with it the run. A run that ended while nobody held the conversation may open a turn of its
 own to tell of it, and a prompt is answered with how its own turn ended.
+
+While a run waits on a call, the editor is also told its plan: an entry for each of its phases,
+in their order, pending, in progress or completed, told whole each time that one of them changes.
+An editor that says at the beginning that it takes subagents (``subagents`` among its
+``clientCapabilities``) is told besides of each agent of the run as a session of its own, as it
+runs and as it ends, and a cancel of such a session skips that agent alone: the run goes on, and
+so do its other agents. No editor is known to say so, so for any other this is never told. What
+that update holds is written as the design of this program has it; no schema of the protocol
+that this program could read defines it.
 """
 
 import asyncio
@@ -32,7 +41,7 @@ import json
 import logging
 import sys
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -82,6 +91,8 @@ from columbina.session import (
 from columbina.tools import TOOLS
 from columbina.workflows.events import WORKFLOW_UPDATE, RunUpdate
 from columbina.workflows.service import WORKFLOWS
+from columbina.workflows.types import ENDED, AgentState, RunError, RunStatus
+from columbina.workflows.views import AgentRow, PhaseView, RunSummary
 
 __all__ = [
     "PROTOCOL",
@@ -90,6 +101,7 @@ __all__ = [
     "apply",
     "inject",
     "name",
+    "plan_of",
     "said_in",
     "stop_of",
     "title_of",
@@ -135,6 +147,21 @@ _PROGRESS_SECONDS = 3.0
 _NOTICE = "workflow"
 """The source of what a workflow tells the conversation that it belongs to."""
 
+_SUBAGENTS = "subagents"
+"""The capability of an editor under which each agent of a run is told to it as a session."""
+
+_NO_PHASE = "Agents"
+"""The phase of the agents of a run that were given none, as the summary of the run names it."""
+
+_ALIVE: frozenset[AgentState] = frozenset({"starting", "running", "waiting", "held"})
+"""The states of an agent of a run in which the editor is told that it runs."""
+
+_SKIPPABLE: frozenset[AgentState] = frozenset({"queued", *_ALIVE})
+"""The states of an agent of a run in which it may still be skipped."""
+
+_SKIPPING: frozenset[RunStatus] = frozenset({"running", "paused", "held"})
+"""The states of a run in which it skips an agent."""
+
 _NO_TERMINAL = (
     "columbina: acp talks over its standard input and output, and this process has none: {}"
 )
@@ -165,6 +192,8 @@ class _Params(BaseModel):
 
 class _Initialize(_Params):
     protocol: int = Field(alias="protocolVersion", ge=0)
+    # Taken as it comes: what an editor can do never makes its greeting wrong.
+    client: Any = Field(alias="clientCapabilities", default=None)
 
 
 class _New(_Params):
@@ -249,6 +278,34 @@ def title_of(tool: str, arguments: str) -> str:
     return f"{tool}: {line}"
 
 
+def _takes_subagents(capabilities: object) -> bool:
+    """Say whether an editor says that it takes subagents among what it can do."""
+    if not isinstance(capabilities, dict):
+        return False
+    said = cast("dict[str, object]", capabilities).get(_SUBAGENTS)
+    return said is True or isinstance(said, dict)
+
+
+def _status_of(phase: PhaseView) -> str:
+    if phase.total and not phase.running and not phase.queued:
+        return "completed"
+    if phase.running or phase.done or phase.failed:
+        return "in_progress"
+    return "pending"
+
+
+def plan_of(phases: Sequence[PhaseView]) -> list[dict[str, str]]:
+    """Make the entries of the plan of a run from its phases, in their order.
+
+    A phase in which no agent has begun is pending, one whose agents have all ended is
+    completed, and any other is in progress.
+    """
+    return [
+        {"content": phase.title, "priority": "medium", "status": _status_of(phase)}
+        for phase in phases
+    ]
+
+
 def _now() -> float:
     """Return the time by which the progress of runs is spaced out, in seconds."""
     return time.monotonic()
@@ -301,6 +358,11 @@ class Server:
         self._questions: dict[Id, asyncio.Future[Response]] = {}
         self._asked = 0
         self._told: dict[str, float] = {}
+        self._subagents = False
+        self._plans: dict[str, list[dict[str, str]]] = {}
+        self._agents_told: dict[tuple[str, str], dict[str, Any]] = {}
+        # The session of each agent of a run that the editor was told of: its run and its key.
+        self._children: dict[str, tuple[str, str]] = {}
         # Runs are told of at the root, outside the scope of any agent.
         ctx.on(WORKFLOW_UPDATE, self._progress)
         self._methods: dict[str, tuple[type[_Params], Callable[[Any, Id], Awaitable[str]]]] = {
@@ -365,9 +427,23 @@ class Server:
             logger.debug("a session/cancel names no session")
             return
         held = self._held.get(params.session_id)
-        if held is not None and held.prompted is not None:
+        if held is None:
+            self._skip(params.session_id)
+        elif held.prompted is not None:
             held.cancelled = True
             held.agent.cancel("user")
+
+    def _skip(self, session_id: str) -> None:
+        """Skip the agent of a run whose session the editor stops, and no other."""
+        child = self._children.get(session_id)
+        workflows = self._ctx.get(WORKFLOWS)
+        if child is None or workflows is None:
+            return
+        run_id, key = child
+        try:
+            workflows.skip(run_id, key)
+        except RunError as error:
+            logger.debug("the agent %s of the run %s cannot be skipped: %s", key, run_id, error)
 
     async def _do(self, request: Request) -> None:
         """Do what a request asks for, and answer it.
@@ -421,6 +497,7 @@ class Server:
     # The requests
 
     async def _initialize(self, params: _Initialize, id: Id) -> str:
+        self._subagents = _takes_subagents(params.client)
         return text(
             {
                 "protocolVersion": min(PROTOCOL, params.protocol),
@@ -567,11 +644,60 @@ class Server:
             )
 
     def _progress(self, update: RunUpdate) -> None:
-        """Tell the editor how a run is getting on, on the call that waits for it."""
+        """Tell the editor how a run is getting on, on the call that waits for it.
+
+        The plan comes first, then each agent whose state changed where the editor takes
+        subagents, then how many agents are done, at most every three seconds.
+        """
         summary = update.summary
         held = self._held.get(summary.session_id)
-        if held is None or summary.call_id is None or summary.call_id not in held.calls:
+        if held is not None and summary.call_id is not None and summary.call_id in held.calls:
+            self._plan(held.agent, summary)
+            if self._subagents:
+                for row in update.rows:
+                    self._subagent(held.agent, summary, row)
+            self._getting_on(held.agent, summary)
+        if summary.status in ENDED:
+            self._forget(summary.run_id)
+
+    def _plan(self, agent: Agent, summary: RunSummary) -> None:
+        """Tell the editor the plan of a run, whole, if it is not the one that it was told."""
+        entries = plan_of(summary.phases)
+        if entries == self._plans.get(summary.run_id, []):
             return
+        self._plans[summary.run_id] = entries
+        self._update(agent, {"sessionUpdate": "plan", "entries": entries})
+
+    def _subagent(self, agent: Agent, summary: RunSummary, row: AgentRow) -> None:
+        """Tell the editor of an agent of a run as a session, if what it was told has changed."""
+        if row.session_id is None:
+            # An agent without a session yet cannot be named to the editor.
+            return
+        told: dict[str, Any] = {
+            "sessionUpdate": "subagent_update",
+            "sessionId": row.session_id,
+            "title": row.label,
+            "description": row.phase or _NO_PHASE,
+            "state": "running" if row.state in _ALIVE else "idle",
+            "capabilities": {"cancel": row.state in _SKIPPABLE and summary.status in _SKIPPING},
+        }
+        key = (summary.run_id, row.key)
+        self._children[row.session_id] = key
+        if self._agents_told.get(key) != told:
+            self._agents_told[key] = told
+            self._update(agent, told)
+
+    def _forget(self, run_id: str) -> None:
+        """Forget what the editor was told of a run that has ended."""
+        self._told.pop(run_id, None)
+        self._plans.pop(run_id, None)
+        for key in [key for key in self._agents_told if key[0] == run_id]:
+            del self._agents_told[key]
+        for child in [child for child, (run, _) in self._children.items() if run == run_id]:
+            del self._children[child]
+
+    def _getting_on(self, agent: Agent, summary: RunSummary) -> None:
+        """Tell the editor how many agents of a run are done, at most every three seconds."""
         now = _now()
         last = self._told.get(summary.run_id)
         if last is not None and now - last < _PROGRESS_SECONDS:
@@ -583,7 +709,7 @@ class Server:
             f"{counts.running} running"
         )
         self._update(
-            held.agent,
+            agent,
             {
                 "sessionUpdate": "tool_call_update",
                 "toolCallId": summary.call_id,

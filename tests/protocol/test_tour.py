@@ -480,7 +480,7 @@ async def toured(
     workflows.adopted(agent)
     script = (
         'META = {"name": "review", "description": "Confirm the calculator fix."}\n'
-        'return agent("Check the result", label="Reviewer", '
+        'return await agent("Check the result", label="Reviewer", '
         'schema={"type": "object", "properties": {"correct": {"type": "boolean"}}, '
         '"required": ["correct"]})\n'
     )

@@ -36,7 +36,8 @@ What the parent keeps of it
     parent that is no part of its conversation. Its requests went to its own
     model, which a kind may have chosen, so their money is worked out from
     its own log and written down before the tokens: the parent's model does
-    not price them.
+    not price them. Of a subagent that was given up before anybody saw it
+    end, they are read from its log once it is closed.
 
 When the call that waits for a subagent is cancelled, the subagent is stopped
 for its parent, and whatever happens it is closed in the end.
@@ -59,8 +60,10 @@ from columbina.prices import SPENDING, Money, SpentElsewhereEvent, spent
 from columbina.project import root_of
 from columbina.session import (
     SESSIONS,
+    USAGE,
     AsideEvent,
     EventData,
+    Session,
     SessionClosedError,
     TurnEndReason,
 )
@@ -538,14 +541,28 @@ class Subagents:
                 raise
             return handed_back(outcome)
         finally:
+            # Its log is looked up while it is still an agent of this process.
+            log = self._log_of(child.session_id)
             try:
                 # No end is told of a subagent of which no beginning could be told.
-                if told:
-                    _record(parent, task, child.session_id, outcome, self._priced)
+                if told and outcome is not None:
+                    _record(parent, task, child.session_id, outcome, log, self._priced)
             finally:
-                await child.close()
+                try:
+                    await child.close()
+                finally:
+                    # Of one whose end nobody saw, what it cost is read from its log once
+                    # nothing more is written into it: it may have been at work until then.
+                    if told and outcome is None:
+                        _record(parent, task, child.session_id, None, log, self._priced)
 
-    def _priced(self, session_id: str) -> SpentElsewhereEvent | None:
+    def _log_of(self, session_id: str) -> Session | None:
+        """Return the log of a subagent, if it is an agent of this process."""
+        agents = self._ctx.get(AGENTS)
+        child = None if agents is None else agents.live.get(session_id)
+        return None if child is None else child.session
+
+    def _priced(self, log: Session | None) -> SpentElsewhereEvent | None:
         """Price what a subagent cost by its own log, or return ``None`` where that cannot be.
 
         Its log names the model that its requests went to, and its own subagents are priced
@@ -553,11 +570,10 @@ class Subagents:
         agent of this process has no log here: its aside alone is written then, as before
         there was this event, and the model of the parent prices it.
         """
-        spending, agents = self._ctx.get(SPENDING), self._ctx.get(AGENTS)
-        child = None if agents is None else agents.live.get(session_id)
-        if spending is None or child is None:
+        spending = self._ctx.get(SPENDING)
+        if spending is None or log is None:
             return None
-        cost = spent(child.session.events, spending.prices)
+        cost = spent(log.events, spending.prices)
         return SpentElsewhereEvent(
             purpose=PURPOSE,
             amounts=tuple(Money(currency=key, amount=value) for key, value in cost.money.items()),
@@ -593,13 +609,19 @@ async def _stopped(child: Child) -> Outcome | None:
     return ending.result()
 
 
-def _write(parent: Agent, event: EventData) -> None:
-    """Write into the log of a parent, if it is still there to be written into."""
+def _write(parent: Agent, event: EventData) -> bool:
+    """Write into the log of a parent, if it is still there to be written into.
+
+    Returns:
+        Whether it was written.
+    """
     try:
         parent.session.append(event)
     except SessionClosedError:
         # The parent has ended, and with it everything that would read this.
         logger.debug("the session %s is closed, so %s is not written", parent.id, event.event_type)
+        return False
+    return True
 
 
 def _record(
@@ -607,12 +629,14 @@ def _record(
     task: Task,
     session_id: str,
     outcome: Outcome | None,
-    priced: Callable[[str], SpentElsewhereEvent | None],
+    log: Session | None,
+    priced: Callable[[Session | None], SpentElsewhereEvent | None],
 ) -> None:
     """Write down in the log of a parent how its subagent ended and what it cost.
 
-    What it cost in money, where that is known, goes before its tokens, so that the aside
-    is not priced again by the model of the parent.
+    What it cost in money, where that is known, goes right before its tokens, so that the aside
+    is not priced again by the model of the parent. Of a subagent whose end nobody saw, its
+    tokens are read from its log.
     """
     _write(
         parent,
@@ -625,11 +649,17 @@ def _record(
             code=None if outcome is None else outcome.code,
         ),
     )
-    if outcome is not None and outcome.usage != Usage():
-        elsewhere = priced(session_id)
+    if outcome is not None:
+        usage = outcome.usage
+    else:
+        usage = Usage() if log is None else USAGE.of(log).usage
+    if usage != Usage():
+        elsewhere = priced(log)
         if elsewhere is not None:
             _write(parent, elsewhere)
-        _write(parent, AsideEvent(purpose=PURPOSE, usage=outcome.usage))
+        if not _write(parent, AsideEvent(purpose=PURPOSE, usage=usage)):
+            # Only the log of the parent counts the money of its subagents.
+            logger.warning("what the subagent %s cost is counted nowhere", session_id)
 
 
 SUBAGENTS = ServiceKey[Subagents]("subagents")

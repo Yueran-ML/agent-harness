@@ -1,18 +1,91 @@
-"""FIFO admission and bounded cancellation of one run's live agents."""
+"""FIFO admission and bounded cancellation of one run's live agents, and the quiet hours."""
 
 from __future__ import annotations
 
 import asyncio
 import heapq
 import math
-from collections.abc import Callable
-from dataclasses import dataclass, replace
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from typing import Literal
 
+from .config import quiet_minutes
 from .script.errors import ScriptLimit
 from .types import AgentOrder, AgentResult, AgentRunner, AgentState, RunContext, RunError
 
 _Cancelled = Literal["skipped", "held", "stopped"]
+
+QUIET_WAIT = "waiting for the quiet hours to end"
+"""What the row of an agent says while it waits to begin until the quiet hours are over."""
+
+LOOK_AGAIN_SECONDS = 60.0
+"""The longest that a wait for the end of the quiet hours sleeps before it reads the clock again.
+
+The clock of the wall may be set, or jump with summer time, or the machine may sleep: what is
+left is worked out again from the local time, at least this often, and never by asking it
+without a pause.
+"""
+
+
+def _local_now() -> datetime:
+    return datetime.now()
+
+
+@dataclass(frozen=True, slots=True)
+class QuietHours:
+    """A daily period of local time in which no agent of a workflow begins.
+
+    Attributes:
+        start: Its first minute after midnight, which is in it.
+        end: Its last minute after midnight, which is not; before ``start`` where the period
+            goes on over midnight.
+        now: The local time, as the wall clock says it.
+        sleep: Waits for a number of seconds.
+    """
+
+    start: int
+    end: int
+    now: Callable[[], datetime] = field(default=_local_now)
+    sleep: Callable[[float], Awaitable[None]] = field(default=asyncio.sleep)
+
+    @classmethod
+    def of(
+        cls,
+        text: str | None,
+        *,
+        now: Callable[[], datetime] = _local_now,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> QuietHours | None:
+        """Read quiet hours written ``HH:MM-HH:MM``, or None for none.
+
+        Raises:
+            ValueError: The text is not of that form, or begins where it ends.
+        """
+        if text is None:
+            return None
+        start, end = quiet_minutes(text)
+        return cls(start, end, now, sleep)
+
+    def left(self, at: datetime) -> float:
+        """Return how many seconds of the quiet hours are left at a local time, 0 outside them."""
+        minute = at.hour * 60 + at.minute
+        inside = (
+            self.start <= minute < self.end
+            if self.start < self.end
+            else minute >= self.start or minute < self.end
+        )
+        if not inside:
+            return 0.0
+        ends = at.replace(hour=self.end // 60, minute=self.end % 60, second=0, microsecond=0)
+        if ends <= at:
+            ends += timedelta(days=1)
+        return (ends - at).total_seconds()
+
+    async def over(self) -> None:
+        """Return once the quiet hours are over, at once outside them."""
+        while (left := self.left(self.now())) > 0:
+            await self.sleep(min(left, LOOK_AGAIN_SECONDS))
 
 
 @dataclass(slots=True)
@@ -44,6 +117,7 @@ class AgentPool:
         fatal: Callable[[BaseException], None],
         late: Callable[[str, AgentResult], None] | None = None,
         stop_seconds: float = 15.0,
+        quiet: QuietHours | None = None,
     ) -> None:
         if ctx.limits.concurrent < 1:
             raise ValueError("a pool needs at least one run place")
@@ -57,6 +131,7 @@ class AgentPool:
         self._fatal = fatal
         self._late = late
         self._stop_seconds = stop_seconds
+        self._quiet = quiet
         self._jobs: dict[str, _Job] = {}
         self._queue: list[tuple[int, str]] = []
         self._active: set[str] = set()
@@ -128,6 +203,7 @@ class AgentPool:
         ready = False
         try:
             await self._ctx.gate(job.order.key)
+            await self._calm(job)
             await self._places.acquire()
             job.place = True
             # A pause may arrive while this run was waiting for a process place.
@@ -136,6 +212,18 @@ class AgentPool:
         finally:
             if not ready:
                 self._release(job)
+
+    async def _calm(self, job: _Job) -> None:
+        """Wait, before the agent takes a place, until the quiet hours are over."""
+        quiet = self._quiet
+        if quiet is None or quiet.left(quiet.now()) == 0:
+            return
+        key = job.order.key
+        self._ctx.waits(key, QUIET_WAIT)
+        try:
+            await quiet.over()
+        finally:
+            self._ctx.waits(key, None)
 
     async def _dispatch(self) -> None:
         try:

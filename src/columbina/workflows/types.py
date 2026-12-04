@@ -237,6 +237,10 @@ class RunContext(Protocol):
         """Suspend this agent for the named condition."""
         ...
 
+    def waits(self, key: str, why: str | None) -> None:
+        """Show what this agent waits for on the machine, or with None that it no longer does."""
+        ...
+
     def spent_of(self, key: str) -> tuple[Usage, tuple[Money, ...], tuple[str, ...]]:
         """Read usage and money attributed to this agent."""
         ...

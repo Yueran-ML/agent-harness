@@ -229,7 +229,15 @@ export function Composer({
   // user that begins a task. What is written while a turn runs steers that turn and begins none, and
   // a command is no message. Of what waits, a task of its own waits for the next turn.
   const workflows = hello?.features?.includes('workflows') ?? false;
-  const marks = workflows && !running && !isCommand(draft) ? marksOf(draft) : [];
+  // Where the user turned the keyword off, the service does not read it, and it is not marked. The service read the
+  // settings when it started, so they are read again with each greeting.
+  const [keyword, setKeyword] = useState(true);
+  useEffect(() => {
+    void window.columbina?.workflowSettings?.()
+      .then(found => setKeyword(found.state === 'other' || found.settings.keyword !== false)).catch(() => {});
+  }, [hello]);
+  const marks = workflows && !running && !isCommand(draft)
+    ? marksOf(draft).filter(mark => keyword || mark.kind !== 'ultracode') : [];
   const tasks = new Set(workflows ? projection.queues['next-turn'].filter(entry => entry.source === 'user') : []);
 
   return <div className="composer-area" data-test="composer-area">

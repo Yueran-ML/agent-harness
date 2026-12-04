@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
-/** The part of the settings for workflows. */
+/** The part of the settings for workflows, and the keyword in the composer where it is turned off. */
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkflowSettings, WorkflowSettingsKept, WorkflowSettingsRead } from '../src/bridge';
+import { Composer } from '../src/app/Composer';
 import { Words } from '../src/app/locale';
 import { WorkflowSettingsPart } from '../src/app/Settings';
 import { messagesFor } from '../src/i18n';
-import { likeABrowser, workspaceWith } from './mounted';
+import type { Hello } from '../src/protocol';
+import { likeABrowser, modelsWith, workspaceWith } from './mounted';
 
 beforeEach(likeABrowser);
 afterEach(() => {
@@ -203,3 +206,46 @@ describe('the part of the settings for workflows', () => {
   });
 });
 
+const offering: Hello = { protocol: 1, server: { name: 'columbina', version: '0.1.0' }, cwd: 'F:\\work', commands: [], features: ['workflows'] };
+
+/** The composer with what is written in it kept, as the page keeps it. */
+function Held() {
+  const [draft, setDraft] = useState('');
+  const [held] = useState(() => ({ current: null as HTMLTextAreaElement | null }));
+  return <Composer
+    workspace={workspaceWith({ hello: offering })} draft={draft} onDraft={setDraft} onSend={vi.fn(async () => true)} field={held}
+    returned={false} declined={false} commandsAsked={0}
+    models={modelsWith()} onChooseModel={vi.fn()} onModelSettings={vi.fn()}
+    attachments={[]} refused={[]} onRemoveAttachment={vi.fn()}
+  />;
+}
+const kinds = () => [...document.querySelectorAll<HTMLElement>('[data-test="composer-mark"]')].map(mark => mark.dataset.kind);
+
+describe('the keyword in the composer', () => {
+  it('is not marked where the user turned it off, and a budget still is', async () => {
+    shell({ state: 'kept', file: FILE, settings: { keyword: false } });
+    render(<Held />);
+    await act(async () => {});
+    fireEvent.change(one('composer'), { target: { value: 'ultracode +500k' } });
+    expect(kinds()).toEqual(['budget']);
+  });
+
+  it.each<[string, WorkflowSettingsRead]>([
+    ['on', { state: 'kept', file: FILE, settings: { keyword: true } }],
+    ['not named', { state: 'none', file: FILE, settings: {} }],
+    ['in a file of another kind', { state: 'other', file: FILE }],
+  ])('is marked where it is %s', async (_, read) => {
+    shell(read);
+    render(<Held />);
+    await act(async () => {});
+    fireEvent.change(one('composer'), { target: { value: 'ultracode +500k' } });
+    expect(kinds()).toEqual(['ultracode', 'budget']);
+  });
+
+  it('is marked where the shell cannot say', async () => {
+    render(<Held />);
+    await act(async () => {});
+    fireEvent.change(one('composer'), { target: { value: 'ultracode' } });
+    expect(kinds()).toEqual(['ultracode']);
+  });
+});

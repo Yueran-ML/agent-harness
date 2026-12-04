@@ -8,6 +8,7 @@ server itself does with each answer and failure of the service.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field, replace
@@ -22,6 +23,7 @@ import columbina.fs
 import columbina.permissions
 import columbina.sandbox
 from columbina.agent import Agent
+from columbina.agent.inbox import InboxSplicedEvent
 from columbina.approval import APPROVAL, ApprovalRequest
 from columbina.apps.serve.rpc import (
     INTERNAL_ERROR,
@@ -32,7 +34,13 @@ from columbina.apps.serve.rpc import (
     RUN_STATE,
 )
 from columbina.llm.adapters.scripted import Reply
-from columbina.session import EventData, SessionEvent, UserMessageEvent
+from columbina.session import (
+    EventData,
+    SessionEvent,
+    TurnEndEvent,
+    TurnStartEvent,
+    UserMessageEvent,
+)
 from columbina.workflows.config import Config
 from columbina.workflows.events import (
     WORKFLOW_ASK,
@@ -44,6 +52,7 @@ from columbina.workflows.events import (
     RunPlace,
     RunQuestion,
     RunUpdate,
+    WorkflowEndedEvent,
 )
 from columbina.workflows.mode import Mode
 from columbina.workflows.primitives import PROMPT_CHARACTERS
@@ -60,8 +69,9 @@ from columbina.workflows.types import (
     RunStatus,
 )
 from columbina.workflows.views import AgentRow, RunSummary, summary_of
-from support.loop import Harness, user
+from support.loop import Harness, lingering, user
 from support.served import Served, loaded
+from support.terminal import until
 from support.wires import Far
 from support.workflows import script
 from workflows.test_records import sample
@@ -69,6 +79,8 @@ from workflows.test_service import SOURCE, Runner, SlowCleanup
 
 # Guessed scheduling guard, not a product timing requirement; ordering uses rendezvous.
 GUARD_SECONDS = 10
+# Guessed: long enough for a request that would not wait to have been answered.
+SETTLE_SECONDS = 0.1
 LOGGER = "columbina.apps.serve.server"
 INSIDE = "Something went wrong inside the service process. Its log says what."
 MISSING = "wr-20261202T120000-01234567"
@@ -95,13 +107,17 @@ METHODS = (
 )
 
 
-async def installed(harness: Harness) -> tuple[Workflows, Runner]:
-    """Use published services directly; plugin load-order tests belong to W2-03c."""
+async def installed(harness: Harness, *, background: bool = False) -> tuple[Workflows, Runner]:
+    """Use published services directly; plugin load-order tests belong to W2-03c.
+
+    By default a run tells its conversation in the foreground, as headless and ACP have it;
+    with ``background``, as the program that serves has it.
+    """
     for plugin in (columbina.fs, columbina.sandbox, columbina.approval, columbina.permissions):
         await harness.ctx.plugin(plugin)
     harness.sessions.declare(harness.ctx, *WORKFLOW_EVENTS)
     runner = Runner()
-    config = Config(home=harness.cwd.parent / "workflow-runs", background=False)
+    config = Config(home=harness.cwd.parent / "workflow-runs", background=background)
     workflows = Workflows(
         harness.ctx,
         config,
@@ -138,7 +154,20 @@ class Rig:
 
 @pytest.fixture
 async def rig(harness: Harness) -> AsyncIterator[Rig]:
-    workflows, runner = await installed(harness)
+    async with rigged(harness, background=False) as made:
+        yield made
+
+
+@pytest.fixture
+async def behind(harness: Harness) -> AsyncIterator[Rig]:
+    """The rig with runs that tell their conversation in the background, as serve has them."""
+    async with rigged(harness, background=True) as made:
+        yield made
+
+
+@contextlib.asynccontextmanager
+async def rigged(harness: Harness, *, background: bool) -> AsyncIterator[Rig]:
+    workflows, runner = await installed(harness, background=background)
     far = Far()
     running = await loaded(harness, far)
     served = Served(harness, far, running)
@@ -948,6 +977,10 @@ class FakeWorkflows:
     def run(self, run_id: str) -> FakeRun | None:
         return self.runs.get(run_id)
 
+    def live(self) -> tuple[FakeRun, ...]:
+        # No conversation began these runs: one that the window leaves is put away as before.
+        return ()
+
     async def listed(self, cwd: Path, *, superseded: bool = False) -> tuple[RunSummary, ...]:
         self._called("listed", cwd, superseded)
         return (self.summary,)
@@ -1390,3 +1423,452 @@ async def test_a_person_says_and_prompts_over_the_wire_no_more_than_a_script_may
     assert await far.result("workflow/stop", {"run_id": run.id}) == {}
     await rig.done(run)
     await child.close()
+
+
+# A conversation that the window leaves while a workflow of it runs is kept (W3-08)
+
+
+async def begun(rig: Rig, parent: Agent | None = None) -> tuple[Run, str]:
+    """Begin a run in a conversation that waits at its one agent; return it and that key."""
+    run = await rig.workflows.start(
+        rig.parent if parent is None else parent,
+        StartRequest(script("return await agent('waiting')"), SOURCE, None, "call-kept"),
+    )
+    order = await asyncio.wait_for(rig.runner.delegate.entered.get(), GUARD_SECONDS)
+    return run, order.key
+
+
+def from_workflows(agent: Agent) -> list[UserMessageEvent]:
+    """The notices of workflows that a turn of the agent took up."""
+    return [
+        event.data
+        for event in agent.session.events
+        if isinstance(event.data, UserMessageEvent) and event.data.source == "workflow"
+    ]
+
+
+def given_notices(agent: Agent) -> list[str]:
+    """The queues of the inbox that the notices of workflows were given to, in order."""
+    return [
+        event.data.queue
+        for event in agent.session.events
+        if isinstance(event.data, InboxSplicedEvent)
+        and any(item.source == "workflow" for item in event.data.added)
+    ]
+
+
+def turn_ends(agent: Agent) -> list[TurnEndEvent]:
+    return [event.data for event in agent.session.events if isinstance(event.data, TurnEndEvent)]
+
+
+def turns_begun(agent: Agent) -> int:
+    return sum(isinstance(event.data, TurnStartEvent) for event in agent.session.events)
+
+
+def ended_events(agent: Agent) -> int:
+    return sum(isinstance(event.data, WorkflowEndedEvent) for event in agent.session.events)
+
+
+def told_of(far: Far, session_id: str, since: int = 0) -> list[dict[str, Any]]:
+    """What the window was told of one session since a point of what it heard."""
+    return [
+        message
+        for message in far.heard[since:]
+        if message.get("method") in ("session.event", "session.status", "session.stream")
+        and message["params"].get("session_id") == session_id
+    ]
+
+
+def seqs_told(far: Far, session_id: str, start: int) -> list[int]:
+    """The positions of the events of a session that were told, from ``start`` on."""
+    return [
+        told["event"]["seq"]
+        for told in far.told("session.event")
+        if told["session_id"] == session_id and told["event"]["seq"] >= start
+    ]
+
+
+async def crowded(rig: Rig, count: int) -> dict[str, tuple[Agent, Run, str]]:
+    """Open conversations kept-0, kept-1, … one after another, each beginning a workflow that
+    waits. The last one stays open; the others are left while their workflows run."""
+    far, live = rig.served.far, rig.served.harness.agents.live
+    opened: dict[str, tuple[Agent, Run, str]] = {}
+    for number in range(count):
+        name = f"kept-{number}"
+        await far.result("session/open", {"session_id": name})
+        run, key = await begun(rig, live[name])
+        opened[name] = (live[name], run, key)
+    # A conversation that was left is put away or kept on the side: a request on the side that
+    # is answered after it finds that done.
+    await far.result("workflow/list")
+    return opened
+
+
+async def test_a_conversation_left_while_its_workflow_runs_is_kept_and_its_notice_wakes_it(
+    behind: Rig,
+) -> None:
+    run, key = await begun(behind)
+    far, harness, parent = behind.served.far, behind.served.harness, behind.parent
+    await far.result("session/open", {"session_id": "other"})
+    await far.result("workflow/list")
+    assert harness.agents.live["parent"] is parent
+    assert not parent.session.closed
+    since = len(far.heard)
+    harness.model.add(Reply(text="The workflow is done; here is what it found."))
+
+    behind.runner.delegate.release(key)
+
+    # The notice opened a turn at once, and the conversation was put away once it was over.
+    await until(lambda: "parent" not in harness.agents.live, GUARD_SECONDS)
+    assert parent.session.closed
+    assert len(from_workflows(parent)) == 1
+    assert [end.reason for end in turn_ends(parent)] == ["completed"]
+    assert ended_events(parent) == 1
+    # The window, which shows another conversation, was told nothing of it but the end of the run.
+    assert told_of(far, "parent", since) == []
+    assert [done["run_id"] for done in far.told("workflow.done")] == [run.id]
+    assert sorted(harness.agents.live) == ["other"]
+
+
+async def test_the_turn_that_the_window_leaves_is_stopped_though_its_conversation_is_kept(
+    behind: Rig,
+) -> None:
+    await begun(behind)
+    far, harness, parent = behind.served.far, behind.served.harness, behind.parent
+    harness.model.add(Reply(text="Thinking...", hold=True))
+    await far.result("session/prompt", {"text": "Think."})
+    await harness.model.held()
+
+    await far.result("session/open", {"session_id": "other"})
+
+    await until(lambda: parent.at_rest, GUARD_SECONDS)
+    assert harness.agents.live["parent"] is parent
+    assert turn_ends(parent) == [TurnEndEvent(turn=1, reason="aborted", detail="user")]
+
+
+async def test_opening_a_kept_conversation_takes_up_its_agent_and_tells_each_event_once(
+    behind: Rig,
+) -> None:
+    await begun(behind)
+    far, harness, parent = behind.served.far, behind.served.harness, behind.parent
+    for _ in range(2):
+        await far.result("session/open", {"session_id": "other"})
+        opened = await far.result("session/open", {"session_id": "parent"})
+        # The session is held by one agent: the one that was kept for it.
+        assert harness.agents.live["parent"] is parent
+        assert opened["session_id"] == "parent"
+        assert opened["events"] == len(parent.session.events)
+    # The other conversation, which began no workflow, was put away each time.
+    await until(lambda: sorted(harness.agents.live) == ["parent"], GUARD_SECONDS)
+    start = len(parent.session.events)
+    harness.model.add(Reply(text="Here I am."))
+
+    await far.result("session/prompt", {"text": "Go on."})
+    await far.until(lambda: far.told("session.status")[-1]["status"] == "idle")
+
+    assert seqs_told(far, "parent", start) == list(range(start, len(parent.session.events)))
+
+
+async def test_opening_the_open_conversation_again_keeps_its_agent_while_its_workflow_runs(
+    behind: Rig,
+) -> None:
+    await begun(behind)
+    far, harness = behind.served.far, behind.served.harness
+
+    opened = await far.result("session/open", {"session_id": "parent"})
+
+    assert opened["session_id"] == "parent"
+    assert harness.agents.live["parent"] is behind.parent
+    assert sorted(harness.agents.live) == ["parent"]
+
+
+async def test_a_kept_conversation_taken_up_while_its_notice_is_worked_on_is_told_from_there_on(
+    behind: Rig,
+) -> None:
+    _, key = await begun(behind)
+    far, harness, parent = behind.served.far, behind.served.harness, behind.parent
+    await far.result("session/open", {"session_id": "other"})
+    harness.model.add(Reply(text="Working on what the workflow found.", hold=True))
+    behind.runner.delegate.release(key)
+    await harness.model.held()
+
+    opened = await far.result("session/open", {"session_id": "parent"})
+
+    assert harness.agents.live["parent"] is parent
+    status = far.told("session.status")[-1]
+    assert (status["session_id"], status["status"]) == ("parent", "running")
+    harness.model.release()
+    await far.until(lambda: far.told("session.status")[-1]["status"] == "idle")
+    start = opened["events"]
+    assert seqs_told(far, "parent", start) == list(range(start, len(parent.session.events)))
+    assert [end.reason for end in turn_ends(parent)] == ["completed"]
+    # It is the conversation's again: nothing puts it away now that its turn is over.
+    await far.result("workflow/list")
+    assert harness.agents.live["parent"] is parent
+    assert len(from_workflows(parent)) == 1
+
+
+async def test_a_workflow_that_ended_and_has_not_told_its_conversation_keeps_it_and_wakes_it(
+    behind: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told = asyncio.Event()
+    cleaned = Run.cleaned
+
+    async def late(self: Run) -> None:
+        await told.wait()
+        await cleaned(self)
+
+    # The run has its end, and is not through with telling it, when the window leaves.
+    monkeypatch.setattr(Run, "cleaned", late)
+    run, key = await begun(behind)
+    far, harness, parent = behind.served.far, behind.served.harness, behind.parent
+    try:
+        behind.runner.delegate.release(key)
+        await until(lambda: run.status == "completed", GUARD_SECONDS)
+        await far.result("session/open", {"session_id": "other"})
+        await far.result("workflow/list")
+        assert harness.agents.live["parent"] is parent
+        harness.model.add(Reply(text="I read what the workflow found."))
+    finally:
+        told.set()
+
+    await until(lambda: "parent" not in harness.agents.live, GUARD_SECONDS)
+    assert len(from_workflows(parent)) == 1
+    assert [end.reason for end in turn_ends(parent)] == ["completed"]
+
+
+async def test_a_kept_conversation_whose_workflow_the_user_stops_is_told_without_a_turn(
+    behind: Rig,
+) -> None:
+    run, _ = await begun(behind)
+    far, harness, parent = behind.served.far, behind.served.harness, behind.parent
+    await far.result("session/open", {"session_id": "other"})
+    began = turns_begun(parent)
+
+    assert await far.result("workflow/stop", {"run_id": run.id}) == {}
+
+    await until(lambda: "parent" not in harness.agents.live, GUARD_SECONDS)
+    assert run.record.stop_cause == "user"
+    # The notice waits for what the conversation is told next, and opened no turn.
+    assert given_notices(parent) == ["next-step"]
+    assert turns_begun(parent) == began
+    assert parent.session.closed
+
+
+async def test_a_workflow_that_tells_in_the_foreground_does_not_wake_its_kept_conversation(
+    rig: Rig,
+) -> None:
+    _, key = await begun(rig)
+    far, harness, parent = rig.served.far, rig.served.harness, rig.parent
+    await far.result("session/open", {"session_id": "other"})
+    await far.result("workflow/list")
+    assert harness.agents.live["parent"] is parent
+    began = turns_begun(parent)
+
+    rig.runner.delegate.release(key)
+
+    await until(lambda: "parent" not in harness.agents.live, GUARD_SECONDS)
+    # Its end was written into the conversation once, while it was kept, and woke nothing.
+    assert ended_events(parent) == 1
+    assert given_notices(parent) == []
+    assert turns_begun(parent) == began
+
+
+async def test_a_session_opened_while_its_kept_agent_is_being_put_away_waits_for_that(
+    rig: Rig,
+) -> None:
+    _, key = await begun(rig)
+    far, harness, parent = rig.served.far, rig.served.harness, rig.parent
+    await far.result("session/open", {"session_id": "other"})
+    await far.result("workflow/list")
+    assert harness.agents.live["parent"] is parent
+    with lingering(parent) as held:
+        # The run ends, and the kept conversation is put away: it takes its time.
+        rig.runner.delegate.release(key)
+        await asyncio.wait_for(held.reached.wait(), GUARD_SECONDS)
+        request = far.ask("session/open", {"session_id": "parent"})
+        await asyncio.sleep(SETTLE_SECONDS)
+        assert far.answers(request) == []
+    answer = await far.answer(request)
+
+    assert "error" not in answer, answer
+    assert answer["result"]["resumed"] is True
+    again = harness.agents.live["parent"]
+    assert again is not parent
+    assert parent.session.closed
+    # What the run told the conversation is in the session once, and is not told again.
+    await far.result("workflow/list")
+    assert ended_events(again) == 1
+
+
+async def test_at_most_eight_conversations_are_kept_and_a_ninth_puts_the_oldest_away(
+    behind: Rig,
+) -> None:
+    far, harness = behind.served.far, behind.served.harness
+    crowd = await crowded(behind, 9)
+    # Eight are kept beside the one that is open, and none of them was put away.
+    assert all(not agent.session.closed for agent, _, _ in crowd.values())
+
+    await far.result("session/open", {"session_id": "plain"})
+
+    oldest, run, key = crowd["kept-0"]
+    await until(lambda: "kept-0" not in harness.agents.live, GUARD_SECONDS)
+    assert oldest.session.closed
+    assert sorted(harness.agents.live) == sorted(["plain", *(f"kept-{n}" for n in range(1, 9))])
+    # Its workflow goes on, and tells the conversation when it is taken up again.
+    assert run.status == "running"
+    behind.runner.delegate.release(key)
+    await behind.done(run)
+    assert from_workflows(oldest) == []
+    harness.model.add(Reply(text="Now I see what it found."))
+    opened = await far.result("session/open", {"session_id": "kept-0"})
+    again = harness.agents.live["kept-0"]
+    assert again is not oldest
+    assert opened["resumed"] is True
+    await until(lambda: len(from_workflows(again)) == 1, GUARD_SECONDS)
+
+
+async def test_opening_the_open_conversation_again_with_eight_kept_puts_none_of_them_away(
+    behind: Rig,
+) -> None:
+    far, live = behind.served.far, behind.served.harness.agents.live
+    crowd = await crowded(behind, 9)
+
+    await far.result("session/open", {"session_id": "kept-8"})
+    await far.result("workflow/list")
+
+    assert sorted(live) == sorted(crowd)
+    assert all(live[name] is agent for name, (agent, _, _) in crowd.items())
+    assert all(not agent.session.closed for agent, _, _ in crowd.values())
+
+
+async def test_a_kept_conversation_that_is_taken_up_and_left_again_is_kept_as_the_newest(
+    behind: Rig,
+) -> None:
+    far, live = behind.served.far, behind.served.harness.agents.live
+    crowd = await crowded(behind, 9)
+
+    await far.result("session/open", {"session_id": "kept-0"})
+    assert live["kept-0"] is crowd["kept-0"][0]
+    await far.result("session/open", {"session_id": "plain"})
+
+    await until(lambda: "kept-1" not in live, GUARD_SECONDS)
+    assert crowd["kept-1"][0].session.closed
+    assert live["kept-0"] is crowd["kept-0"][0]
+    assert all(not crowd[f"kept-{n}"][0].session.closed for n in (0, *range(2, 9)))
+
+
+async def test_a_session_opened_as_its_kept_agent_is_pushed_out_is_opened_once_that_is_away(
+    behind: Rig,
+) -> None:
+    far, harness = behind.served.far, behind.served.harness
+    crowd = await crowded(behind, 9)
+    oldest, _, key = crowd["kept-0"]
+
+    # Leaving the ninth pushes the oldest out, and the window asks for that one at once.
+    first = far.ask("session/open", {"session_id": "plain"})
+    second = far.ask("session/open", {"session_id": "kept-0"})
+
+    assert "error" not in await far.answer(first)
+    answer = await far.answer(second)
+    assert "error" not in answer, answer
+    assert answer["result"]["resumed"] is True
+    again = harness.agents.live["kept-0"]
+    assert again is not oldest
+    assert oldest.session.closed
+    # One agent holds the session, and the workflow tells that one when it ends.
+    harness.model.add(Reply(text="Now I see what it found."))
+    behind.runner.delegate.release(key)
+    await until(lambda: len(from_workflows(again)) == 1, GUARD_SECONDS)
+    assert from_workflows(oldest) == []
+
+
+async def test_a_kept_conversation_puts_no_question_of_its_own_to_the_window(
+    behind: Rig,
+) -> None:
+    run, _ = await begun(behind)
+    far, harness, parent = behind.served.far, behind.served.harness, behind.parent
+    await far.result("session/open", {"session_id": "other"})
+    approval = harness.ctx.use(APPROVAL)
+
+    outcome = await approval.ask(
+        parent.ctx,
+        ApprovalRequest(
+            session=parent.session,
+            call_id="kept-call",
+            tool="shell",
+            summary="shell: inspect",
+            reason="Ask the user.",
+        ),
+    )
+
+    # Nobody is there to answer for it: the window shows another conversation.
+    assert outcome == "unavailable"
+    assert far.asked() == []
+    # The questions of its workflow still reach the window, as they did before it was kept.
+    question = await question_of(behind, run)
+    answering = asyncio.create_task(harness.ctx.serial(WORKFLOW_ASK, question))
+    await far.until(lambda: bool(far.asked()))
+    far.reply(far.asked()[0]["id"], {"outcome": "allowed-once"})
+    assert await asyncio.wait_for(answering, GUARD_SECONDS) == "allowed-once"
+
+
+async def test_leaving_puts_every_kept_conversation_away_and_wakes_none_with_the_stop(
+    behind: Rig,
+) -> None:
+    far, harness, parent = behind.served.far, behind.served.harness, behind.parent
+    _, key = await begun(behind)
+    await far.result("session/open", {"session_id": "second"})
+    second = harness.agents.live["second"]
+    later, _ = await begun(behind, second)
+    # The first conversation works on the notice of its workflow, unseen, when the program leaves.
+    harness.model.add(Reply(text="Looking at what it found.", hold=True))
+    behind.runner.delegate.release(key)
+    await harness.model.held()
+    await far.result("session/open", {"session_id": "third"})
+    await far.result("workflow/list")
+    assert harness.agents.live["second"] is second
+    began = turns_begun(second)
+
+    far.hang_up()
+
+    assert await behind.served.left() == 0
+    assert list(harness.agents.live) == []
+    assert parent.session.closed
+    assert second.session.closed
+    assert [end.reason for end in turn_ends(parent)] == ["aborted"]
+    # The run that the program stopped told its kept conversation without a turn.
+    assert later.record.stop_cause == "process"
+    assert given_notices(second) == ["next-step"]
+    assert turns_begun(second) == began
+
+
+async def test_a_conversation_whose_turn_cannot_be_told_to_stop_is_put_away_though_it_has_a_run(
+    behind: Rig, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    await begun(behind)
+    far, harness, parent = behind.served.far, behind.served.harness, behind.parent
+    harness.model.add(Reply(text="Thinking...", hold=True))
+    await far.result("session/prompt", {"text": "Think."})
+    await harness.model.held()
+    # Stopping the turn drops this, and has to write down that it did.
+    await far.result("session/prompt", {"text": "And then this."})
+
+    def refuse(event: SessionEvent[EventData]) -> str:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("columbina.session.store.encode_event", refuse)
+    with caplog.at_level(logging.CRITICAL), caplog.at_level(logging.ERROR, logger=LOGGER):
+        await far.result("session/open", {"session_id": "other"})
+        await until(lambda: "parent" not in harness.agents.live, GUARD_SECONDS)
+        # There is room again by the time the program leaves.
+        monkeypatch.undo()
+        far.hang_up()
+        code = await behind.served.left()
+
+    assert parent.session.closed
+    assert code == 1
+    assert [record.getMessage() for record in caplog.records if record.name == LOGGER] == [
+        "the agent of the session parent stopped for good: "
+        "the session 'parent' cannot be written: [Errno 28] No space left on device"
+    ]

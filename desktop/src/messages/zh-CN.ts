@@ -2157,7 +2157,7 @@ export const zhCN: Messages = {
       engineError: '工作室的引擎报告了一个问题。',
       journalRefused: '打开项目时，部分编辑未能恢复。',
       journalSchema: '部分编辑使用另一版本的日志保存，未能恢复。',
-      journalBackup: (path: string) => `原始编辑日志已保留在 ${path}`,
+      journalBackup: (path: string) => `原始编辑日志已保留在 ${path}。`,
       proxyFailed: 'Proxy 没能生成。',
       useProxies: 'Proxy 是便于拖动预览的素材副本，会自动生成。',
       source: {

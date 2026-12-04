@@ -2,6 +2,8 @@
 
 import asyncio
 import contextlib
+import itertools
+import json
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
@@ -20,7 +22,7 @@ import columbina.sandbox
 from columbina.agent import PRE_STEP, STREAM, Agent, Reject, StepDecision, StepInfo, StreamFrame
 from columbina.approval import APPROVAL, ApprovalRequest, Outcome
 from columbina.apps import FRONTEND
-from columbina.apps.acp import said_in, stop_of, title_of
+from columbina.apps.acp import plan_of, said_in, stop_of, title_of
 from columbina.apps.launcher import main
 from columbina.apps.serve import wire as wire_module
 from columbina.apps.serve.rpc import INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, RpcError
@@ -37,7 +39,15 @@ from columbina.workflows.mode import Mode
 from columbina.workflows.records import RunRecord, RunStore
 from columbina.workflows.service import WORKFLOWS, Workflows
 from columbina.workflows.tool import WorkflowTool
-from columbina.workflows.views import BudgetView, Counts, FallbackView, RunSummary
+from columbina.workflows.types import AgentOrder, AgentState, RunStatus
+from columbina.workflows.views import (
+    AgentRow,
+    BudgetView,
+    Counts,
+    FallbackView,
+    PhaseView,
+    RunSummary,
+)
 from support.launch import profile
 from support.loop import MODEL, Harness
 from support.wires import Far
@@ -67,9 +77,15 @@ class Editor:
         self.far = far
         self.running = running
 
-    async def session(self) -> str:
-        """Greet, begin a session in the working directory, and return its id."""
-        await self.far.result("initialize", {"protocolVersion": 1})
+    async def session(self, capabilities: object = None) -> str:
+        """Greet, begin a session in the working directory, and return its id.
+
+        The greeting says what the editor can do where that is given.
+        """
+        greeting: dict[str, Any] = {"protocolVersion": 1}
+        if capabilities is not None:
+            greeting["clientCapabilities"] = capabilities
+        await self.far.result("initialize", greeting)
         made = await self.far.result(
             "session/new", {"cwd": str(self.harness.cwd), "mcpServers": []}
         )
@@ -88,8 +104,8 @@ class Editor:
 
 
 @contextlib.asynccontextmanager
-async def editing(harness: Harness) -> AsyncGenerator[Editor]:
-    far = Far()
+async def editing(harness: Harness, far: Far | None = None) -> AsyncGenerator[Editor]:
+    far = Far() if far is None else far
     harness.ctx.provide(WIRE, far)
     await harness.ctx.plugin(columbina.apps.acp, {"model": MODEL.model_dump(), "cwd": harness.cwd})
     running = asyncio.ensure_future(harness.ctx.use(FRONTEND).run())
@@ -728,13 +744,16 @@ class Workshop:
 
 
 @contextlib.asynccontextmanager
-async def composed(harness: Harness) -> AsyncGenerator[Workshop]:
-    """Load what the workflows need, and the workflows with the config of ``acp.yml``."""
+async def composed(harness: Harness, *, concurrent: int | None = None) -> AsyncGenerator[Workshop]:
+    """Load what the workflows need, and the workflows with the config of ``acp.yml``.
+
+    A test whose agents must run side by side says how many may, whatever the machine.
+    """
     for plugin in (columbina.fs, columbina.sandbox, columbina.approval, columbina.permissions):
         await harness.ctx.plugin(plugin)
     harness.sessions.declare(harness.ctx, *WORKFLOW_EVENTS)
     home = harness.cwd / "runs"
-    config = WorkflowsConfig(home=home, background=False, approvals="never")
+    config = WorkflowsConfig(home=home, background=False, approvals="never", concurrent=concurrent)
     store = RunStore(home)
     runner = Runner()
     service = Workflows(
@@ -856,7 +875,15 @@ async def test_the_editor_is_told_on_its_call_how_a_workflow_is_getting_on(
         assert statuses == ["in_progress", "completed"]
 
 
-def summary(run_id: str, session_id: str, call_id: str | None, *, done: int = 0) -> RunSummary:
+def summary(
+    run_id: str,
+    session_id: str,
+    call_id: str | None,
+    *,
+    done: int = 0,
+    status: RunStatus = "running",
+    phases: tuple[PhaseView, ...] = (),
+) -> RunSummary:
     """Return the snapshot of a run, as the workflows tell of one."""
     return RunSummary(
         run_id=run_id,
@@ -864,12 +891,12 @@ def summary(run_id: str, session_id: str, call_id: str | None, *, done: int = 0)
         call_id=call_id,
         name="check",
         description="Check the work in parts.",
-        status="running",
+        status=status,
         held=None,
         detail=None,
         started_at=0,
         ended_at=None,
-        phases=(),
+        phases=phases,
         counts=Counts(done=done, running=2),
         agents=5,
         usage=Usage(),
@@ -936,6 +963,10 @@ async def test_progress_is_told_on_an_open_call_at_most_every_three_seconds_for_
         ("c1", "check: 0 of 5 agents done, 2 running"),
         ("c1", "check: 3 of 5 agents done, 2 running"),
     ]
+    # A run of no phases has no plan, and an editor that said nothing of subagents is told
+    # of no agent.
+    assert editor.updates("plan") == []
+    assert editor.updates("subagent_update") == []
 
 
 async def test_a_cancel_stops_the_turn_and_with_it_the_workflow(harness: Harness) -> None:
@@ -981,3 +1012,468 @@ async def test_a_prompt_is_answered_with_how_its_own_turn_ended(editor: Editor) 
         if isinstance(event.data, TurnEndEvent)
     ]
     assert [end.reason for end in ended] == ["completed", "blocked"]
+
+
+# The plan of a run, and its agents told as sessions
+
+
+def phase(
+    title: str, *, total: int = 0, done: int = 0, running: int = 0, failed: int = 0, queued: int = 0
+) -> PhaseView:
+    return PhaseView(title, "", total, done, running, failed, queued)
+
+
+def entry(title: str, status: str) -> dict[str, str]:
+    return {"content": title, "priority": "medium", "status": status}
+
+
+@pytest.mark.parametrize(
+    ("seen", "status"),
+    [
+        (phase("Find"), "pending"),
+        (phase("Find", total=2, queued=2), "pending"),
+        (phase("Find", total=2, running=1, queued=1), "in_progress"),
+        (phase("Find", total=2, done=1, queued=1), "in_progress"),
+        (phase("Find", total=2, failed=1, queued=1), "in_progress"),
+        (phase("Find", total=2, done=1, running=1), "in_progress"),
+        (phase("Find", total=2, done=1, failed=1), "completed"),
+        # An agent that was stopped is counted as none of the others.
+        (phase("Find", total=1), "completed"),
+    ],
+)
+def test_a_phase_is_pending_until_an_agent_begins_in_it_and_completed_once_all_have_ended(
+    seen: PhaseView, status: str
+) -> None:
+    assert plan_of([seen, phase("Verify")]) == [entry("Find", status), entry("Verify", "pending")]
+
+
+def row(key: str, state: AgentState, session_id: str | None, phase: str | None = None) -> AgentRow:
+    """Return the row of an agent of a run, as the workflows tell of one."""
+    return AgentRow(
+        key=key,
+        index=0,
+        label=f"look at {key}",
+        phase=phase,
+        state=state,
+        model=None,
+        session_id=session_id,
+        cwd=None,
+        worktree=None,
+        steps=0,
+        calls=0,
+        tool=None,
+        doing=None,
+        queued_at=0,
+        started_at=None,
+        ended_at=None,
+        usage=Usage(),
+        spent=(),
+        result=None,
+        why=None,
+    )
+
+
+def told_agent(
+    session_id: str, title: str, description: str, state: str, cancel: bool
+) -> dict[str, Any]:
+    return {
+        "sessionUpdate": "subagent_update",
+        "sessionId": session_id,
+        "title": title,
+        "description": description,
+        "state": state,
+        "capabilities": {"cancel": cancel},
+    }
+
+
+def last_told(editor: Editor, session_id: str) -> dict[str, Any] | None:
+    """Return what the editor was last told of the agent of a run with this session."""
+    told = [
+        update for update in editor.updates("subagent_update") if update["sessionId"] == session_id
+    ]
+    return told[-1] if told else None
+
+
+def kinds(editor: Editor) -> list[str]:
+    return [told["update"]["sessionUpdate"] for told in editor.far.told("session/update")]
+
+
+def cancel(editor: Editor, session_id: str) -> None:
+    editor.far.say(
+        {"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session_id}}
+    )
+
+
+async def a_waiting_call(
+    editor: Editor, capabilities: object = None
+) -> tuple[str, int, asyncio.Event]:
+    """Begin a session whose prompt waits on the call c1 until the event is set.
+
+    Returns:
+        The session, the id of the prompt, and the event.
+    """
+    over = asyncio.Event()
+
+    async def waits(args: Nothing, run: ToolRun) -> str:
+        await over.wait()
+        return "over"
+
+    harness = editor.harness
+    harness.tools.add(
+        harness.ctx, Tool(name="wait", description="Wait.", parameters=Nothing, execute=waits)
+    )
+    harness.model.add(Reply(calls=(Call(name="wait", call_id="c1"),)), Reply(text="Done."))
+    session = await editor.session(capabilities)
+    asked = prompted(editor, session)
+    await editor.far.until(lambda: editor.updates("tool_call") != [])
+    return session, asked, over
+
+
+async def test_the_plan_of_a_run_is_told_whole_on_its_call_and_only_when_it_changes(
+    editor: Editor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The clock stands still while the call is open: how the run is getting on is told once,
+    # with its first plan.
+    clock = [100.0]
+    monkeypatch.setattr(columbina.apps.acp, "_now", lambda: clock[0])
+    session, asked, over = await a_waiting_call(editor)
+
+    def tell(
+        *phases: PhaseView,
+        run: str = "wr-1",
+        held: str = session,
+        call: str = "c1",
+        status: RunStatus = "running",
+    ) -> None:
+        update = RunUpdate(summary(run, held, call, phases=phases, status=status), ())
+        editor.harness.ctx.emit(WORKFLOW_UPDATE, update)
+
+    finding = phase("Find", total=1, running=1)
+    tell(phase("Find"), phase("Verify"))
+    tell(phase("Find"), phase("Verify"))
+    tell(phase("Find", total=1, queued=1), phase("Verify"))
+    tell(finding, phase("Verify"))
+    # Nothing is told on a call that is not open, or elsewhere.
+    tell(finding, phase("Verify", total=1), run="wr-2", call="c9")
+    tell(finding, phase("Verify", total=1), run="wr-3", held="elsewhere")
+    tell(
+        phase("Find", total=1, done=1),
+        phase("Verify", total=1, running=1),
+        phase("Agents", total=1, queued=1),
+    )
+    over.set()
+    assert (await editor.far.answer(asked))["result"] == {"stopReason": "end_turn"}
+    # The call may be answered before the run is told to have ended: its plan is still told,
+    # to its end, but how it is getting on is not.
+    clock[0] = 200.0
+    found = phase("Find", total=1, done=1)
+    tell(found, phase("Verify", total=1, done=1), phase("Agents", total=1, running=1))
+    ended = (found, phase("Verify", total=1, done=1), phase("Agents", total=1, done=1))
+    tell(*ended, status="completed")
+    # A run that has ended is forgotten.
+    tell(phase("Find"))
+
+    assert [update["entries"] for update in editor.updates("plan")] == [
+        [entry("Find", "pending"), entry("Verify", "pending")],
+        [entry("Find", "in_progress"), entry("Verify", "pending")],
+        [entry("Find", "completed"), entry("Verify", "in_progress"), entry("Agents", "pending")],
+        [entry("Find", "completed"), entry("Verify", "completed"), entry("Agents", "in_progress")],
+        [entry("Find", "completed"), entry("Verify", "completed"), entry("Agents", "completed")],
+    ]
+    # The plan of an update comes before how the run is getting on.
+    assert kinds(editor) == [
+        "tool_call",
+        "plan",
+        "tool_call_update",
+        "plan",
+        "plan",
+        "tool_call_update",
+        "agent_message_chunk",
+        "plan",
+        "plan",
+    ]
+
+
+PHASED = (
+    'META = {"name": "check", "description": "Check the work in parts.", "phases": '
+    '[{"title": "Find", "detail": "look"}, {"title": "Verify", "detail": "check"}]}\n'
+)
+
+_RANK = {"pending": 0, "in_progress": 1, "completed": 2}
+
+
+async def gone(shop: Workshop) -> None:
+    """Wait until the runs of this process have ended and been told to have ended."""
+    for run in shop.service.live():
+        await asyncio.wait_for(shop.service.wait_cleaned(run.id), GUARD_SECONDS)
+
+
+def statuses(editor: Editor) -> list[tuple[str, ...]]:
+    """Return the statuses of the entries of each plan that the editor was told."""
+    return [tuple(one["status"] for one in update["entries"]) for update in editor.updates("plan")]
+
+
+async def test_the_plan_of_a_workflow_follows_its_phases_until_all_are_completed(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The clock stands still: how the run is getting on is told once, at its beginning.
+    monkeypatch.setattr(columbina.apps.acp, "_now", lambda: 100.0)
+    body = "found = await agent('find', phase='Find')\nreturn await agent('verify', phase='Verify')"
+    async with composed(harness) as shop, editing(harness) as editor:
+        harness.model.add(
+            Reply(
+                calls=(Call(name="workflow", arguments={"script": PHASED + body}, call_id="w1"),)
+            ),
+            Reply(text="Done."),
+        )
+        session = await editor.session()
+        asked = prompted(editor, session)
+        answered(editor, await question_of(editor), "allow")
+        delegate = shop.runner.delegate
+
+        find = await asyncio.wait_for(delegate.entered.get(), GUARD_SECONDS)
+        await editor.far.until(
+            lambda: statuses(editor)[-1:] == [("in_progress", "pending")], GUARD_SECONDS
+        )
+        delegate.release(find.key)
+        verify = await asyncio.wait_for(delegate.entered.get(), GUARD_SECONDS)
+        await editor.far.until(
+            lambda: statuses(editor)[-1:] == [("completed", "in_progress")], GUARD_SECONDS
+        )
+        delegate.release(verify.key)
+
+        assert (await editor.far.answer(asked))["result"] == {"stopReason": "end_turn"}
+        await gone(shop)
+
+    told = statuses(editor)
+    assert (told[0], told[-1]) == (("pending", "pending"), ("completed", "completed"))
+    # Each plan is told whole, in the order of the phases, and only when it changed; no
+    # phase ever goes back.
+    for update in editor.updates("plan"):
+        assert [(one["content"], one["priority"]) for one in update["entries"]] == [
+            ("Find", "medium"),
+            ("Verify", "medium"),
+        ]
+    for before, after in itertools.pairwise(told):
+        assert before != after
+        assert all(_RANK[was] <= _RANK[now] for was, now in zip(before, after, strict=True))
+    assert editor.updates("tool_call_update")[-1]["status"] == "completed"
+    assert editor.updates("subagent_update") == []
+
+
+async def test_the_agents_of_a_run_are_told_as_sessions_each_time_that_what_is_told_changes(
+    editor: Editor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(columbina.apps.acp, "_now", lambda: 100.0)
+    session, asked, over = await a_waiting_call(editor, {"subagents": {}})
+    rows = (
+        row("a", "queued", None),
+        row("b", "queued", "s-b", "Find"),
+        row("c", "running", "s-c"),
+        row("d", "done", "s-d", "Find"),
+    )
+
+    phases = (phase("Find", total=3, queued=1, running=1, done=1),)
+
+    def tell(status: RunStatus, call: str = "c1", run: str = "wr-1") -> None:
+        update = RunUpdate(summary(run, session, call, status=status, phases=phases), rows)
+        editor.harness.ctx.emit(WORKFLOW_UPDATE, update)
+
+    tell("running")
+    tell("running")
+    # A run that stops skips no agent any more.
+    tell("stopping")
+    tell("running", "c9", "wr-2")
+    over.set()
+    assert (await editor.far.answer(asked))["result"] == {"stopReason": "end_turn"}
+
+    assert editor.updates("subagent_update") == [
+        told_agent("s-b", "look at b", "Find", "idle", True),
+        told_agent("s-c", "look at c", "Agents", "running", True),
+        told_agent("s-d", "look at d", "Find", "idle", False),
+        told_agent("s-b", "look at b", "Find", "idle", False),
+        told_agent("s-c", "look at c", "Agents", "running", False),
+    ]
+    # They are told in the session of the run: the plan first, then the agents, then how
+    # the run is getting on.
+    assert {told["sessionId"] for told in editor.far.told("session/update")} == {session}
+    assert kinds(editor)[:6] == [
+        "tool_call",
+        "plan",
+        "subagent_update",
+        "subagent_update",
+        "subagent_update",
+        "tool_call_update",
+    ]
+    # Where no workflows are loaded, a cancel of a told agent skips nothing and stops nothing.
+    cancel(editor, "s-c")
+    await editor.far.refusal("session/load", {})
+    assert editor.agent().at_rest
+
+
+async def test_an_editor_that_takes_subagents_is_told_of_each_agent_and_a_cancel_skips_that_one(
+    harness: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    body = (
+        "return await parallel([agent('one', label='one', phase='Find'), "
+        "agent('two', label='two')])"
+    )
+    async with composed(harness, concurrent=2) as shop, editing(harness) as editor:
+        harness.model.add(Reply(calls=(started(body),)), Reply(text="Done."))
+        session = await editor.session({"subagents": True})
+        asked = prompted(editor, session)
+        answered(editor, await question_of(editor), "allow")
+        delegate = shop.runner.delegate
+        orders: dict[str, AgentOrder] = {}
+        for _ in range(2):
+            order = await asyncio.wait_for(delegate.entered.get(), GUARD_SECONDS)
+            orders[order.prompt] = order
+        one, two = (f"child-{orders[prompt].index}" for prompt in ("one", "two"))
+        running_two = told_agent(two, "two", "Agents", "running", True)
+        await editor.far.until(
+            lambda: (
+                last_told(editor, one) == told_agent(one, "one", "Find", "running", True)
+                and last_told(editor, two) == running_two
+            ),
+            GUARD_SECONDS,
+        )
+        (live,) = shop.service.live()
+
+        cancel(editor, one)
+
+        await editor.far.until(
+            lambda: last_told(editor, one) == told_agent(one, "one", "Find", "idle", False),
+            GUARD_SECONDS,
+        )
+        # The run goes on, and so does its other agent; the prompt is not cancelled.
+        assert live.status == "running"
+        assert last_told(editor, two) == running_two
+        assert editor.far.answers(asked) == []
+        # An agent that was skipped is not skipped again.
+        with caplog.at_level(logging.DEBUG, LOGGER):
+            cancel(editor, one)
+            await editor.far.refusal("session/load", {})
+        assert f"the agent {orders['one'].key} of the run {live.id} cannot be skipped" in (
+            caplog.text
+        )
+
+        delegate.release(orders["two"].key)
+
+        assert (await editor.far.answer(asked))["result"] == {"stopReason": "end_turn"}
+        await gone(shop)
+        # The agent keeps the session that the editor was told of, though the fake runner
+        # gives another in its result.
+        assert last_told(editor, two) == told_agent(two, "two", "Agents", "idle", False)
+        record = shop.store.read(shop.store.files(harness.cwd, live.id))
+        assert record.status == "completed"
+        assert {agent.label: agent.state for agent in record.agents} == {
+            "one": "skipped",
+            "two": "done",
+        }
+        # A run that has ended is forgotten: a cancel of one of its agents asks nothing of it.
+        caplog.clear()
+        with caplog.at_level(logging.DEBUG, LOGGER):
+            cancel(editor, two)
+            await editor.far.refusal("session/load", {})
+        assert "cannot be skipped" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "capabilities", [None, {}, {"subagents": False}, {"subagents": None}, ["subagents"]]
+)
+async def test_an_editor_that_does_not_take_subagents_is_told_of_no_agent_and_skips_none(
+    harness: Harness, capabilities: object
+) -> None:
+    async with composed(harness) as shop, editing(harness) as editor:
+        harness.model.add(
+            Reply(calls=(started("return await agent('one', label='one')"),)), Reply(text="Done.")
+        )
+        session = await editor.session(capabilities)
+        asked = prompted(editor, session)
+        answered(editor, await question_of(editor), "allow")
+        order = await asyncio.wait_for(shop.runner.delegate.entered.get(), GUARD_SECONDS)
+        # Once the plan says that the agent runs, it has a session.
+        await editor.far.until(lambda: statuses(editor)[-1:] == [("in_progress",)], GUARD_SECONDS)
+        (live,) = shop.service.live()
+
+        cancel(editor, f"child-{order.index}")
+        await editor.far.refusal("session/load", {})
+
+        assert [agent.state for agent in live.rows()] == ["running"]
+        shop.runner.delegate.release(order.key)
+        assert (await editor.far.answer(asked))["result"] == {"stopReason": "end_turn"}
+        record = shop.store.read(shop.store.files(harness.cwd, live.id))
+        assert [agent.state for agent in record.agents] == ["done"]
+        assert editor.updates("subagent_update") == []
+
+
+class Recorded(Far):
+    """The far end of a wire that keeps every line that it was sent, as it was sent."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.sent: list[str] = []
+
+    def send(self, line: str) -> None:
+        self.sent.append(line)
+        super().send(line)
+
+
+def as_always(session: str, cwd: Path) -> list[str]:
+    """Return the lines of a greeting, a session and a prompt of one call, as they always were."""
+    place = json.dumps(str(cwd / "a.txt"), ensure_ascii=False)
+    version = json.dumps(columbina.__version__, ensure_ascii=False)
+    update = (
+        '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"'
+        + session
+        + '","update":'
+    )
+    return [
+        '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":'
+        '{"loadSession":false,"promptCapabilities":{"image":false,"audio":false,'
+        '"embeddedContext":true},"mcpCapabilities":{"http":false,"sse":false}},'
+        '"authMethods":[],"agentInfo":{"name":"columbina","title":"Columbina","version":'
+        + version
+        + "}}}",
+        '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"' + session + '"}}',
+        update
+        + '{"sessionUpdate":"tool_call","toolCallId":"c1","title":"peek: a.txt","kind":"read",'
+        '"status":"pending","rawInput":{"path":"a.txt"},"locations":[{"path":' + place + "}]}}}",
+        update + '{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed",'
+        '"content":[{"type":"content","content":{"type":"text","text":"what a.txt holds"}}]}}}',
+        update
+        + '{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Think."}}}}',
+        update
+        + '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done."}}}}',
+        '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}',
+    ]
+
+
+@pytest.mark.parametrize(
+    ("capabilities", "workflows"),
+    [
+        (None, False),
+        ({}, False),
+        ({"subagents": True}, False),
+        ({"subagents": True}, True),
+        (None, True),
+    ],
+)
+async def test_a_conversation_that_runs_no_workflow_is_told_byte_for_byte_as_before(
+    harness: Harness, capabilities: object, workflows: bool
+) -> None:
+    far = Recorded()
+    async with contextlib.AsyncExitStack() as stack:
+        if workflows:
+            await stack.enter_async_context(composed(harness))
+        editor = await stack.enter_async_context(editing(harness, far))
+        peek_tool(harness)
+        harness.model.add(
+            Reply(calls=(Call(name="peek", arguments={"path": "a.txt"}, call_id="c1"),)),
+            Reply(reasoning="Think.", text="Done."),
+        )
+        session = await editor.session(capabilities)
+
+        await editor.far.answer(prompted(editor, session))
+
+        assert far.sent == as_always(session, harness.cwd)

@@ -2386,6 +2386,10 @@ export interface EngineErrorNotice {
   path?: string;
   /** For journal recovery: complete edits that could not be applied, with the retained original in path. */
   reason?: 'refused' | 'schema';
+  /** Of a grade that the software adapter does not draw (`kind` `software_grade`): what draws it, its correctors, and the most that it draws. */
+  drawn?: 'layer' | 'picture' | 'timeline';
+  correctors?: number;
+  most?: number;
 }
 
 /** The result of `project.get`. */
@@ -5153,6 +5157,8 @@ export interface StudioSnapshot {
   takingOver: boolean;
   /** Recovery warnings survive the initial project fetch, and belong only to this engine session. */
   recoveredJournals?: EngineErrorNotice[];
+  /** What the engine told of the last grade that it does not draw without a graphics card: `error` is its message while it is the last error. */
+  softwareGrade?: EngineErrorNotice;
 }
 
 const NOTHING: StudioSnapshot = {
@@ -5352,6 +5358,7 @@ export class ProjectCopy {
     } else if (method === 'engine.error') {
       const notice = params as EngineErrorNotice;
       if (notice.kind === 'journal') this.set({ recoveredJournals: [...(this.snapshot.recoveredJournals ?? []), notice] });
+      else if (notice.kind === 'software_grade') this.set({ error: notice.message, softwareGrade: notice });
       else this.set({ error: notice.message });
     }
   }

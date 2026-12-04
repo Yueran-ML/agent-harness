@@ -12,6 +12,7 @@ import { Words } from '../src/app/locale';
 import { OVERLAY_MARGIN_PX, overlayOpen, useOverlay } from '../src/app/overlay';
 import { EffortPicker } from '../src/app/EffortPicker';
 import { Sheet } from '../src/app/Sheet';
+import { en } from '../src/messages/en';
 import { ja } from '../src/messages/ja';
 import { zhCN } from '../src/messages/zh-CN';
 import { createMockEngine } from '../src/mock';
@@ -284,6 +285,22 @@ describe('the media pool', () => {
     expect(marked('studio-problem')).toEqual([]);
     engine.notify('engine.error', { message: 'the disk is full', kind: 'save' });
     expect(one('problem-detail').textContent).toBe('The disk is full.');
+  });
+
+  it.each([undefined, zhCN, ja])('says in the chosen language that a grade too long for the software adapter is not drawn', async (words) => {
+    const engine = engineWith(projectOf(mediaOf('m1')));
+    await studio(engine, true, words);
+    const message = 'without a graphics card, a grade of more than 6 correctors is not drawn, and the grade of the clip, with those of its group, has 9: the software adapter would draw it wrong or end the engine. It is drawn on a graphics card, or with fewer correctors';
+    engine.notify('engine.error', { message, kind: 'software_grade', drawn: 'picture', correctors: 9, most: 6 });
+    expect(one('problem-said').textContent).toBe((words ?? en).hint.studio.softwareGrade(9, 6));
+    expect(one('problem-said').textContent).toContain('9');
+    expect(one('problem-said').textContent).toContain('6');
+    expect(one('problem-detail').textContent).toBe(`W${message.slice(1)}.`);
+    fireEvent.click(one('problem-close'));
+    expect(marked('studio-problem')).toEqual([]);
+    // Another error of the engine is said as one.
+    engine.notify('engine.error', { message: 'the disk is full', kind: 'save' });
+    expect(one('problem-said').textContent).toBe((words ?? en).hint.studio.engineError);
   });
 
   it('shows media in the viewer at a double click, and at Enter; the arrows go through the list', async () => {

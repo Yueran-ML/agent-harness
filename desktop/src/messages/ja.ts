@@ -2238,6 +2238,7 @@ export const ja: Messages = {
       journalRefused: 'プロジェクトを開く際に、一部の編集を復元できませんでした。',
       journalSchema: '一部の編集は別バージョンのログで保存されており、復元できませんでした。',
       journalBackup: (path: string) => `元の編集ログは ${path} に保存されています。`,
+      softwareGrade: (correctors: number, most: number) => `グラフィックカードがない環境では、コレクターが ${most} 個を超えるグレードは安全に描画できません。このグレードには ${correctors} 個あるため、描画していません。コレクターを減らすか、グラフィックカードのあるコンピューターを使ってください。`,
       proxyFailed: 'プロキシを作成できませんでした。',
       useProxies: 'プロキシは、スクラブしやすいメディアのコピーです。自動で作成されます。',
       source: {

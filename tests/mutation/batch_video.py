@@ -602,7 +602,13 @@ _WORKTREES = (
     mutant(
         "the isolated-call allowance is ignored",
         ISOLATION,
-        "            if self._usage.calls >= self._calls:",
+        "        if number > self._calls:",
+        "        if False:",
+    ),
+    mutant(
+        "a checkout past the isolated-call allowance is made",
+        ISOLATION,
+        "            if calls > self._calls:",
         "            if False:",
     ),
     mutant(

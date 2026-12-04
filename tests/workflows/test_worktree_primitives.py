@@ -933,6 +933,19 @@ async def test_the_same_name_and_base_ref_gives_the_same_worktree_after_merge_mo
     assert [order.prompt for order in runner.orders] == ["new first"]
 
 
+async def test_another_name_of_the_commit_a_worktree_was_made_from_gives_it_again(
+    factory: Factory, project: Path
+) -> None:
+    body = (
+        "first = await worktree('pkg', base='main')\n"
+        "return [first, await worktree('pkg', base='HEAD')]"
+    )
+    end = await finished(factory, body, Checkouts())
+    assert end.status == "completed"
+    first, again = cast(list[JsonValue], end.result)
+    assert again == first
+
+
 async def test_a_resume_delivers_a_cached_agent_of_a_worktree_that_was_removed_since(
     factory: Factory, project: Path
 ) -> None:

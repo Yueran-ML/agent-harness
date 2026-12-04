@@ -205,6 +205,12 @@ class Run:
         )
         self._elapsed_ms = 0
         self._clock_at = deps.clock()
+        self._resting = False
+        """Whether nothing but the end of the quiet hours keeps the agents of the run waiting.
+
+        The clock of the run does not count that time, as it counts no paused or held time:
+        a run begun in the evening is not out of time in the morning.
+        """
         self._held_when_stopped = False
         self._failure: BaseException | None = None
         self._pool = AgentPool(
@@ -216,6 +222,7 @@ class Run:
             fatal=self._fatal,
             late=self._late,
             quiet=QuietHours.of(deps.config.quiet_hours),
+            resting=self._rests,
         )
 
     @property
@@ -337,7 +344,7 @@ class Run:
         self, status: RunStatus, *, detail: str | None = None, held: HeldRecord | None = None
     ) -> None:
         now = self._deps.clock()
-        if self.status == "running":
+        if self._counting():
             self._elapsed_ms += max(0, now - self._clock_at)
         self._clock_at = now
         self._record = self._record.model_copy(
@@ -345,6 +352,21 @@ class Run:
         )
         self._persist()
         self._changed()
+
+    def _counting(self) -> bool:
+        """Tell whether the clock of the run counts the time now."""
+        return self.status == "running" and not self._resting
+
+    def _rests(self, resting: bool) -> None:
+        """Stop the clock of the run while only the quiet hours keep it waiting, and go on after."""
+        if resting == self._resting:
+            return
+        now = self._deps.clock()
+        if self._counting():
+            self._elapsed_ms += max(0, now - self._clock_at)
+        self._clock_at = now
+        self._resting = resting
+        self._time_changed.set()
 
     def _row(self, key: str, **changes: object) -> None:
         self._rows[key] = self._rows[key].model_copy(update=changes)
@@ -1416,7 +1438,7 @@ class Run:
         while self.status in {"running", "paused", "held"}:
             self._time_changed.clear()
             elapsed = self._elapsed_ms + (
-                max(0, self._deps.clock() - self._clock_at) if self.status == "running" else 0
+                max(0, self._deps.clock() - self._clock_at) if self._counting() else 0
             )
             remaining = self.limits.run_seconds - elapsed / 1000
             if remaining <= 0:
@@ -1430,7 +1452,7 @@ class Run:
             try:
                 await asyncio.wait_for(
                     self._time_changed.wait(),
-                    timeout=remaining if self.status == "running" else None,
+                    timeout=remaining if self._counting() else None,
                 )
             except TimeoutError:
                 continue

@@ -104,6 +104,9 @@ class AgentPool:
     A timed-out cancellation is reported, but its process place remains occupied
     until the actual runner finishes: a late cleanup never creates spare capacity.
     Cached calls never enter this pool; their accounting belongs to the scheduler.
+
+    ``resting`` is told True once an agent waits for the quiet hours to end while no other
+    agent of the run works, and False once that is no longer so.
     """
 
     def __init__(
@@ -118,6 +121,7 @@ class AgentPool:
         late: Callable[[str, AgentResult], None] | None = None,
         stop_seconds: float = 15.0,
         quiet: QuietHours | None = None,
+        resting: Callable[[bool], None] | None = None,
     ) -> None:
         if ctx.limits.concurrent < 1:
             raise ValueError("a pool needs at least one run place")
@@ -132,6 +136,8 @@ class AgentPool:
         self._late = late
         self._stop_seconds = stop_seconds
         self._quiet = quiet
+        self._resting = resting
+        self._calming = False
         self._jobs: dict[str, _Job] = {}
         self._queue: list[tuple[int, str]] = []
         self._active: set[str] = set()
@@ -220,10 +226,23 @@ class AgentPool:
             return
         key = job.order.key
         self._ctx.waits(key, QUIET_WAIT)
+        self._calming = True
+        self._rest()
         try:
             await quiet.over()
         finally:
+            self._calming = False
+            self._rest()
             self._ctx.waits(key, None)
+
+    def _rest(self) -> None:
+        """Tell the run whether nothing but the end of the quiet hours keeps its agents waiting.
+
+        The one agent that waits for it is the next to begin; the others queue behind it.
+        """
+        if self._resting is not None:
+            working = any(not task.done() for task in self._tasks.values())
+            self._resting(self._calming and not working)
 
     async def _dispatch(self) -> None:
         try:
@@ -297,6 +316,9 @@ class AgentPool:
         finally:
             self._tasks.pop(job.order.key, None)
             self._release(job)
+            if self._calming:
+                # The last agent that worked has ended while the next waits for the quiet hours.
+                self._rest()
             self._changed()
 
     def skip(self, key: str) -> None:

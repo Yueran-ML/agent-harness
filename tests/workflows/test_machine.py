@@ -636,6 +636,114 @@ async def test_a_run_in_the_quiet_hours_shows_the_wait_on_the_row_of_its_agent(
     assert (await factory.finish(run)).status == "completed"
 
 
+# The clock of a run in the quiet hours (the factory's run may take 120 s)
+
+NIGHT = timedelta(hours=9)
+"""How long the quiet hours of 23:00-08:00 are."""
+
+ONE_AND_THEN_TWO = (
+    "one = start(agent('one'))\nawait agent('gate')\nawait agent('two')\nreturn await one\n"
+)
+"""Agent one works on while gate ends and two, issued after it, waits to begin."""
+
+
+def quiet_runs(factory: Factory, monkeypatch: pytest.MonkeyPatch, night: Night) -> None:
+    class Clocked:
+        @staticmethod
+        def of(text: str | None) -> QuietHours | None:
+            return QuietHours.of(text, now=night.now, sleep=night.sleep)
+
+    monkeypatch.setattr(run_module, "QuietHours", Clocked)
+    factory.config = Config(home=factory.path / "home", quiet_hours="23:00-08:00")
+
+
+def key_of(runner: FakeRunner, prompt: str) -> str:
+    return next(order.key for order in runner.orders if order.prompt == prompt)
+
+
+def morning(night: Night) -> None:
+    """Let the quiet hours end at the next reading of the clock."""
+    night.now_at = at(23, 0) + NIGHT - timedelta(seconds=LOOK_AGAIN_SECONDS)
+    night.wake.set()
+
+
+async def test_a_night_of_quiet_hours_longer_than_a_run_may_take_is_not_counted_against_it(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    night = Night(at(23, 0))
+    quiet_runs(factory, monkeypatch, night)
+    runner = FakeRunner()
+    run = factory.make("return await agent('work')", runner=runner)
+    run.begin()
+    await until(lambda: any(row.why == QUIET_WAIT for row in run.rows()))
+    factory.clock.advance(int(NIGHT.total_seconds() * 1000))
+    run.phase("in the night")
+    await asyncio.sleep(0)
+    assert run.status == "running"
+    morning(night)
+    await until(lambda: len(runner.orders) == 1)
+    assert run.status == "running"
+    # From the morning on the clock counts again, and the run has all of its time.
+    factory.clock.advance(119_000)
+    run.phase("in the morning")
+    await asyncio.sleep(0)
+    assert run.status == "running"
+    runner.release(runner.orders[0].key)
+    assert (await factory.finish(run)).status == "completed"
+
+
+async def test_the_clock_of_a_run_goes_on_in_the_quiet_hours_while_an_agent_of_it_works(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    night = Night(at(22, 59))
+    quiet_runs(factory, monkeypatch, night)
+    runner = FakeRunner()
+    run = factory.make(ONE_AND_THEN_TWO, runner=runner)
+    run.begin()
+    await until(lambda: {order.prompt for order in runner.orders} == {"one", "gate"})
+    night.now_at = at(23, 0)
+    runner.release(key_of(runner, "gate"))
+    await until(lambda: any(row.why == QUIET_WAIT for row in run.rows()))
+    factory.clock.advance(121_000)
+    run.phase("past the time")
+    end = await factory.finish(run)
+    assert end.status == "failed"
+    assert "longer than 120" in (end.detail or "")
+    assert sorted(order.prompt for order in runner.orders) == ["gate", "one"]
+
+
+async def test_the_clock_of_a_run_stops_when_its_last_working_agent_ends_in_the_quiet_hours(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    night = Night(at(22, 59))
+    quiet_runs(factory, monkeypatch, night)
+    runner = FakeRunner()
+    run = factory.make(ONE_AND_THEN_TWO, runner=runner)
+    run.begin()
+    await until(lambda: {order.prompt for order in runner.orders} == {"one", "gate"})
+    night.now_at = at(23, 0)
+    runner.release(key_of(runner, "gate"))
+    await until(lambda: any(row.why == QUIET_WAIT for row in run.rows()))
+    # Counted: one works.
+    factory.clock.advance(100_000)
+    runner.release(key_of(runner, "one"))
+    # The run is told so once the task of one is over, which nothing else shows.
+    await until(lambda: run._resting)  # pyright: ignore[reportPrivateUsage]
+    # Not counted: the night, had it been, would end the run before two begins.
+    factory.clock.advance(int(NIGHT.total_seconds() * 1000))
+    run.phase("in the night")
+    await asyncio.sleep(0)
+    assert run.status == "running"
+    morning(night)
+    await until(lambda: len(runner.orders) == 3)
+    # Counted again: two works, and with the 100 s before the night the run is out of time.
+    factory.clock.advance(21_000)
+    run.phase("in the morning")
+    end = await factory.finish(run)
+    assert end.status == "failed"
+    assert "longer than 120" in (end.detail or "")
+
+
 # What a row says of a wait on the machine
 
 

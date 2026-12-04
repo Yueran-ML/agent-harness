@@ -489,8 +489,15 @@ async fn told_too_long(client: &mut Client) -> Value {
 }
 
 /// Without a graphics card, a grade of more correctors than the software adapter draws is not
-/// drawn: the frame is refused with why, and every client is told, once, what it has and what
-/// is drawn (`engine.error` of the kind `software_grade`). A card draws it, and nothing is told.
+/// drawn, and every client is told, once, what it has and what is drawn (`engine.error` of the
+/// kind `software_grade`). The timeline is loaded all the same, its refused frame shown as black
+/// and not exact, so that the other frames are seen as the playhead is sought, scrubbed and
+/// played to them; a digest, a still or an export of the refused grade fails with why. A card
+/// draws it, and nothing is told.
+#[allow(
+    clippy::too_many_lines,
+    reason = "the load, the frames, the still, the export and the notifications, in order"
+)]
 #[tokio::test]
 async fn a_grade_too_long_for_the_software_adapter_is_refused_and_told_and_a_card_draws_it() {
     let Some(gpu) = columbina_compose::gpu_for_tests() else {
@@ -539,24 +546,23 @@ async fn a_grade_too_long_for_the_software_adapter_is_refused_and_told_and_a_car
     let mut colour = clip("$colour", "unused", 0, 30);
     colour["source"] = json!({"kind":"color","color":"#c86e28ff"});
     colour["grade"] = json!(Grade { nodes, links });
+    // After it, a clip of blue without a grade.
+    let mut blue = clip("$blue", "unused", 30, 30);
+    blue["source"] = json!({"kind":"color","color":"#2850c8ff"});
     let names = desktop
         .apply(json!([{"op":"add_timeline", "timeline":{
             "id":"$timeline", "name":"Long", "width":64, "height":36,
             "rate":{"num":25,"den":1}, "sample_rate":48000,
             "tracks":[{"id":"$v", "kind":"video", "name":"Picture", "enabled":true,
-                "locked":false, "clips":[colour], "transitions":[]}]
+                "locked":false, "clips":[colour, blue], "transitions":[]}]
         }}]))
         .await["names"]
         .clone();
-    // Loading draws the frame at the playhead: on WARP the load is refused, and nothing is loaded.
-    let loaded = desktop
-        .call(
-            "transport.load",
-            Some(json!({"monitor":"timeline", "timeline":names["$timeline"]})),
-        )
-        .await;
+    let load = json!({"monitor":"timeline", "timeline":names["$timeline"]});
+    // Loading draws the frame at the playhead, of the long grade: the timeline is loaded.
+    let loaded = desktop.result("transport.load", Some(load.clone())).await;
+    assert_eq!(loaded["timeline"], names["$timeline"], "{loaded}");
     if !software {
-        assert!(loaded.get("error").is_none(), "{loaded}");
         let drawn = digest(&mut desktop).await;
         assert!(!grey(&drawn["pixels"][0]), "{drawn}");
         let told: Vec<Value> = desktop.take_notifications();
@@ -567,31 +573,92 @@ async fn a_grade_too_long_for_the_software_adapter_is_refused_and_told_and_a_car
         );
         return;
     }
-    let error = &loaded["error"];
-    assert_eq!(error["data"]["reason"], "draw", "{loaded}");
-    let message = error["message"].as_str().unwrap();
-    assert!(message.contains("without a graphics card"), "{error}");
-    assert!(message.contains(&format!("has {}", most + 1)), "{error}");
+    // On WARP the frame is not drawn: black in its place, not exact, and none shown.
+    assert_eq!(loaded["exact"], false, "{loaded}");
+    assert_eq!(loaded["shown"], Value::Null, "{loaded}");
+    let mut message = String::new();
     for client in [&mut desktop, &mut agent] {
         let told = told_too_long(client).await;
         assert_eq!(told["drawn"], "layer", "{told}");
         assert_eq!(told["correctors"], most + 1, "{told}");
         assert_eq!(told["most"], most, "{told}");
+        told["message"].as_str().unwrap().clone_into(&mut message);
+    }
+    assert!(message.contains("without a graphics card"), "{message}");
+    assert!(message.contains(&format!("has {}", most + 1)), "{message}");
+    // A digest and a still of the frame are refused with why.
+    let monitor = json!({"monitor":"timeline"});
+    for (method, params) in [
+        ("transport.frame_digest", monitor.clone()),
+        ("still.grab", json!({})),
+    ] {
+        let error = desktop.error(method, Some(params)).await;
+        assert_eq!(error["data"]["reason"], "draw", "{method}: {error}");
         assert!(
-            message.ends_with(told["message"].as_str().unwrap()),
-            "{told}"
+            error["message"].as_str().unwrap().ends_with(&message),
+            "{method}: {error}"
         );
     }
-    // Asked again, it is refused again, and not told again.
-    let again = desktop
-        .error(
-            "transport.load",
-            Some(json!({"monitor":"timeline", "timeline":names["$timeline"]})),
-        )
+    let blue = |drawn: &Value| {
+        let pixel = &drawn["pixels"][0];
+        pixel[2].as_i64().unwrap() > pixel[0].as_i64().unwrap() + 64
+    };
+    let seek = |frame: i64, scrubbing: bool| {
+        json!({"monitor":"timeline", "frame":frame, "scrubbing":scrubbing})
+    };
+    // The frames of the other clip are drawn as the playhead is sought or scrubbed to them, and
+    // those of the long grade refused again.
+    for (frame, scrubbing) in [(40, false), (10, true), (45, true), (5, false)] {
+        desktop
+            .result("transport.seek", Some(seek(frame, scrubbing)))
+            .await;
+        let answer = desktop
+            .call("transport.frame_digest", Some(monitor.clone()))
+            .await;
+        if frame < 30 {
+            let refused = &answer["error"]["message"];
+            assert!(
+                refused.as_str().unwrap().ends_with(&message),
+                "{frame}: {answer}"
+            );
+        } else {
+            let drawn = &answer["result"];
+            assert_eq!(drawn["frame"], frame, "{answer}");
+            assert!(blue(drawn), "{frame}: {answer}");
+        }
+    }
+    // And as it plays into them, from a frame refused.
+    desktop
+        .result("transport.seek", Some(seek(25, false)))
         .await;
-    assert_eq!(again["message"], message, "{again}");
-    assert!(desktop
+    desktop
+        .result("transport.play", Some(monitor.clone()))
+        .await;
+    desktop
+        .until_state("playing into the clip of blue", |state| {
+            state["monitor"] == "timeline" && state["shown"].as_i64().is_some_and(|at| at >= 32)
+        })
+        .await;
+    desktop
+        .result("transport.pause", Some(monitor.clone()))
+        .await;
+    let drawn = digest(&mut desktop).await;
+    assert!(drawn["frame"].as_i64().unwrap() >= 30, "{drawn}");
+    assert!(blue(&drawn), "{drawn}");
+    // Loaded again, it is loaded again, and the refusal is not told again.
+    desktop.result("transport.load", Some(load)).await;
+    agent.result("transport.state", Some(monitor)).await;
+    assert!(agent
         .take_notifications()
         .iter()
         .all(|said| said["params"]["kind"] != "software_grade"));
+    // An export of the timeline fails, saying why.
+    let rendered = export(&mut desktop, &names["$timeline"], &dir.path().join("long.mov")).await;
+    assert_eq!(rendered["state"], "failed", "{rendered}");
+    assert!(
+        rendered["message"]
+            .as_str()
+            .is_some_and(|said| said.contains(&message)),
+        "{rendered}"
+    );
 }

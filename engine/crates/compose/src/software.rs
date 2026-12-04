@@ -136,6 +136,16 @@ pub struct Refusal {
     pub message: String,
 }
 
+/// What the message of every [`Refusal`] begins with.
+pub const REFUSED: &str = "without a graphics card, a grade of more than ";
+
+/// Whether `message`, an error of drawing, is that of a [`Refusal`]: the error of a frame, a
+/// still or an export ends with the message of the refusal that it met.
+#[must_use]
+pub fn is_refusal(message: &str) -> bool {
+    message.contains(REFUSED)
+}
+
 /// The refusal of a program of `correctors` drawn by `drawn`, where it is longer than the
 /// software adapter draws with the shaders of `compiler`; none where it is not.
 #[must_use]
@@ -160,7 +170,7 @@ pub fn refusal(compiler: Compiler, drawn: Drawn, correctors: Correctors) -> Opti
         correctors: correctors.all,
         most,
         message: format!(
-            "without a graphics card, a grade of more than {most} correctors{of} is not drawn, \
+            "{REFUSED}{most} correctors{of} is not drawn, \
              and {whose} {}: the software adapter would draw it wrong or end the engine. It is \
              drawn on a graphics card, or with fewer correctors",
             correctors.all
@@ -202,8 +212,13 @@ mod tests {
                 assert_eq!((refused.correctors, refused.most), (most + 1, most));
                 assert!(refused.message.contains("without a graphics card"));
                 assert!(refused.message.contains(&format!("has {}", most + 1)));
+                // Known as a refusal, as the frame's error that ends with it.
+                assert!(is_refusal(&format!("layer 0 cannot be drawn: {}", refused.message)));
             }
         }
+        // Other errors of drawing are not.
+        assert!(!is_refusal("the card was lost"));
+        assert!(!is_refusal("layer 0 cannot be drawn: the pipeline could not be made"));
     }
 
     #[test]

@@ -350,6 +350,7 @@ impl Timeline {
                         compositor: None,
                         targets: Vec::new(),
                         current: None,
+                        refused: None,
                         aside: false,
                         held,
                         clock: None,
@@ -631,6 +632,10 @@ struct Worker {
     compositor: Option<Compositor>,
     targets: Vec<Arc<Target>>,
     current: Option<Arc<Target>>,
+    /// Why the frame at the playhead is not drawn, where the software adapter refused its grade
+    /// ([`columbina_compose::software::is_refusal`]): the view shows black in its place, and a
+    /// still or a digest of it is refused with the same error ([`Worker::draw`]).
+    refused: Option<Fault>,
     /// Whether the frame being drawn is drawn aside, for a still, and not shown: handed to no
     /// view and told to no scope ([`Worker::graded_original`]).
     aside: bool,
@@ -1297,6 +1302,7 @@ impl Worker {
         self.scopes.cleared(Monitor::Timeline);
         self.compare.forget();
         self.current = None;
+        self.refused = None;
         self.targets.clear();
         self.status = Status {
             proxies: self.status.proxies,
@@ -1336,6 +1342,16 @@ impl Worker {
                 let drawn = self.draw(true, false);
                 lock(&self.shared).loading -= 1;
                 self.tell(true);
+                // A frame whose grade the software adapter refused does not fail the load: the
+                // timeline is loaded, black in its place, so that the grade can be shortened and
+                // the other frames seen.
+                let drawn = drawn.or_else(|fault| {
+                    if self.refused.as_ref() == Some(&fault) {
+                        Ok(())
+                    } else {
+                        Err(fault)
+                    }
+                });
                 let _ = reply.send(drawn.map(|()| self.status.clone()));
             }
             Command::Project(revision, project) => {
@@ -1447,7 +1463,7 @@ impl Worker {
                 let result = self
                     .current
                     .as_ref()
-                    .ok_or_else(not_loaded)
+                    .ok_or_else(|| self.none_shown())
                     .and_then(|target| super::digest(target, self.status.shown, Monitor::Timeline))
                     .map(|mut digest| {
                         if let Some((samples, frame, mixed, (short, dropped))) = sound {
@@ -1477,7 +1493,7 @@ impl Worker {
                         target: Arc::clone(target),
                         frame,
                     }),
-                    _ => Err(not_loaded()),
+                    _ => Err(self.none_shown()),
                 };
                 let _ = reply.send(shown);
             }
@@ -1746,7 +1762,7 @@ impl Worker {
                 project: Arc::clone(project),
                 timeline,
             }),
-            _ => Err(not_loaded()),
+            _ => Err(self.none_shown()),
         }
     }
 
@@ -2315,13 +2331,51 @@ impl Worker {
             && !self.cache.spans_refused()
     }
 
+    /// Draw the frame at the playhead and show it. One that cannot be drawn leaves it not
+    /// `exact` and is logged (`transport_error`), the picture before staying shown; but one whose
+    /// grade the software adapter refused is shown as black, `shown` none, so that no picture of
+    /// another frame passes for it, and a still or a digest of it is refused as it was.
     fn draw(&mut self, wait: bool, scrubbing: bool) -> Result<(), Fault> {
         let result = self.draw_inner(wait, scrubbing).map(|_| ());
-        if let Err(error) = &result {
-            self.status.exact = false;
-            Self::error(&error.message);
+        match &result {
+            Ok(()) => self.refused = None,
+            Err(error) => {
+                self.status.exact = false;
+                Self::error(&error.message);
+                if columbina_compose::software::is_refusal(&error.message) {
+                    self.show_refused(error.clone());
+                }
+            }
         }
         result
+    }
+
+    /// Show black in place of the frame at the playhead, whose grade the software adapter
+    /// refused (`refusal`), and keep why.
+    fn show_refused(&mut self, refusal: Fault) {
+        self.refused = Some(refusal);
+        self.current = None;
+        self.status.shown = None;
+        self.scopes.cleared(Monitor::Timeline);
+        let instance = {
+            let slot = lock(&self.view);
+            let held = self.held.load(Ordering::SeqCst);
+            slot.as_ref().map(|view| {
+                if !held {
+                    view.clear();
+                }
+                view.instance
+            })
+        };
+        if let Some(instance) = instance {
+            self.frames.reset(Monitor::Timeline, instance);
+        }
+    }
+
+    /// What a still or a digest of the frame shown is refused with where there is none: why the
+    /// frame at the playhead was refused, or that nothing is loaded.
+    fn none_shown(&self) -> Fault {
+        self.refused.clone().unwrap_or_else(not_loaded)
     }
 
     #[allow(
@@ -3949,6 +4003,7 @@ mod tests {
             compositor: None,
             targets: Vec::new(),
             current: None,
+            refused: None,
             aside: false,
             held: Arc::default(),
             clock: None,

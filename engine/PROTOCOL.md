@@ -1976,9 +1976,13 @@ picture.
   engine draws in software (`gpu_upgraded` once one is taken). A known fault: drawn in software
   on Windows (WARP), as on a machine without a graphics card, a long grade comes out wrong
   without an error (or ends the engine). So there the engine does not draw a grade longer than
-  WARP was measured to draw right: the load of the transport, the frame, the still or the export
-  that needs it fails with an error that says so (`without a graphics card, a grade of more than
-  N correctors ... is not drawn ...`; reason `draw` for the transport), it is told once as
+  WARP was measured to draw right. The timeline monitor shows black in place of a frame that needs
+  it, `exact` false and `shown` null, and logs `transport_error`; the timeline is loaded all the
+  same (`transport.load` succeeds), and the playhead is sought, scrubbed and played to the other
+  frames, which are drawn as ever, so that the grade can be shortened on the Color page. A
+  digest (`transport.frame_digest`), a still (`still.grab`) or an export of such a frame fails
+  with an error that says so (`without a graphics card, a grade of more than N correctors ... is
+  not drawn ...`; reason `draw` for the transport and the still). It is told once as
   `engine.error` of the kind `software_grade`, and stderr has `grade_refused_in_software`
   (`drawn`, `correctors`, `most`). The clip's grade counts with its
   group's; each corrector counts once in a title, a colour or the timeline grade and twice in a
@@ -6748,7 +6752,9 @@ notification `transport.state`):
   its view. A missing timeline is refused with `-32602 {reason:"missing", timeline:"..."}`.
 - `shown` identifies the last composed timeline frame; individual layers may stand in with a
   key frame while scrubbing, or their track's previous picture when decoding is late. `exact`
-  is true only when every media layer is exact. `late` counts playback frames for which at
+  is true only when every media layer is exact. `shown` is null and `exact` false while the frame at the
+  playhead has a grade that the software adapter refused, shown as black (see the known fault
+  under the view). `late` counts playback frames for which at
   least one layer was unavailable, once per frame, and resets when playback starts from pause.
 - `compared` (where a wipe or split screen is on): the frame of the timeline that each of its
   references shows for the frame shown (see Comparisons in the viewer).
@@ -10767,9 +10773,10 @@ real ids. For example:
   fault under the view). `drawn` says what would have drawn it: `layer` (a title or a colour),
   `picture` (a clip of media) or `timeline` (the timeline grade); `correctors` how many its
   program has, the clip's grade with its group's, and `most` how many that adapter draws. It is
-  told once of each message for as long as the engine draws on that adapter; the frame or export
-  that met it fails with an error that ends with the same `message`. The desktop says it in the
-  user's language; other clients can display `message`.
+  told once of each message for as long as the engine draws on that adapter. The timeline monitor
+  shows black in place of a frame that met it, and loads, seeks and plays on; a digest, a still or
+  an export of it fails with an error that ends with the same `message`. The desktop says it in
+  the user's language; other clients can display `message`.
 
 ## Security
 

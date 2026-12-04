@@ -65,6 +65,22 @@ def test_guide_is_packaged_complete_and_every_block_validates() -> None:
         assert phrase in text
 
 
+def test_the_guide_says_where_a_saved_name_leads() -> None:
+    text = GUIDE.read_text(encoding="utf-8")
+    nested = next(line for line in text.splitlines() if line.startswith("`workflow(name=None"))
+    assert "may be unavailable" not in nested
+    places = ("project's `.columbina/workflows`", "user's saved workflows", "built-in ones")
+    assert [nested.index(place) for place in places] == sorted(
+        nested.index(place) for place in places
+    )
+    for phrase in (
+        "`builtin:<name>` always reaches the built-in one",
+        "A project's workflow cannot choose models",
+        "a name computed at run time does not reach the project's workflows",
+    ):
+        assert phrase in nested
+
+
 class ExampleHost:
     """Fake only the wave-two primitive boundary; the real interpreter runs the examples."""
 

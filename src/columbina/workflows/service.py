@@ -75,6 +75,7 @@ from .records import (
     new_run_id,
 )
 from .run import Run
+from .saved import NotSaved, SavedWorkflowError, SavedWorkflows, SaveRefused
 from .script import MAX_SOURCE, Script, parsed
 from .script.values import Limits
 from .spending import SpendScope, TaskSpendStore
@@ -236,6 +237,8 @@ class Workflows:
         self._runner = runner
         self._mode = mode
         self._store = store
+        self.saved = SavedWorkflows(config.saved)
+        """The saved workflows: looked for anew for each run, list and save."""
         self._live: dict[str, Run] = {}
         self._finishing: dict[str, asyncio.Task[None]] = {}
         self._adopted: weakref.WeakValueDictionary[str, Agent] = weakref.WeakValueDictionary()
@@ -745,7 +748,11 @@ class Workflows:
         self, name: str | None, path: str | None, run: RunHandle
     ) -> tuple[Script, RunSource]:
         if name is not None:
-            raise OSError("Saved workflows are not there yet: give a script path.")
+            try:
+                return await self.saved.loaded(run.parent.cwd, name)
+            except (NotSaved, SavedWorkflowError) as error:
+                # The script meets a saved workflow it cannot use as one it cannot read.
+                raise OSError(str(error)) from error
         if path is None:
             raise OSError("A nested workflow needs a script path.")
         where = locate(run.parent.cwd, path)
@@ -1077,6 +1084,26 @@ class Workflows:
             source,
             args,
         )
+
+    async def save(
+        self, cwd: Path, run_id: str, name: str, *, home: bool = False, replace: bool = False
+    ) -> Path:
+        """Save the script of a run as a workflow of the project, or of the user with ``home``.
+
+        Only a person asks this, through a frontend; no tool of a model can.
+
+        Raises:
+            RunError: The run is not one of this workspace.
+            SaveRefused: The script cannot be read, or the name or the place does not allow it.
+        """
+        files, _ = self._read(cwd, run_id)
+        try:
+            text = await asyncio.to_thread(_text, files.script)
+        except (OSError, UnicodeDecodeError, RunStoreError) as error:
+            raise SaveRefused(
+                "script", f"The script of workflow {run_id} cannot be read: {error}"
+            ) from error
+        return await self.saved.save(cwd, name, text, home=home, replace=replace)
 
     def adopted(self, agent: Agent) -> None:
         """Remember explicit frontend ownership and start recovery/delivery in the background."""

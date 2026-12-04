@@ -19,16 +19,41 @@ META = {
         {"title": "Check", "detail": "one checker for each change"},
     ],
 }
-PLACES = {"type": "object", "properties": {"places": {"type": "array", "items": {
-    "type": "object", "properties": {"file": {"type": "string"}, "what": {"type": "string"}},
-    "required": ["file", "what"]}}}, "required": ["places"]}
-DONE = {"type": "object", "properties": {"changed": {"type": "boolean"}, "summary": {"type": "string"},
-    "worktree": {"type": "string"}}, "required": ["changed", "summary", "worktree"]}
-VERDICT = {"type": "object", "properties": {"ok": {"type": "boolean"}, "why": {"type": "string"}},
-    "required": ["ok", "why"]}
+PLACES = {
+    "type": "object",
+    "properties": {
+        "places": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"file": {"type": "string"}, "what": {"type": "string"}},
+                "required": ["file", "what"],
+            },
+        }
+    },
+    "required": ["places"],
+}
+DONE = {
+    "type": "object",
+    "properties": {
+        "changed": {"type": "boolean"},
+        "summary": {"type": "string"},
+        "worktree": {"type": "string"},
+    },
+    "required": ["changed", "summary", "worktree"],
+}
+VERDICT = {
+    "type": "object",
+    "properties": {"ok": {"type": "boolean"}, "why": {"type": "string"}},
+    "required": ["ok", "why"],
+}
 
-if not isinstance(args, dict) or not all(isinstance(args.get(key), str) and args[key].strip() for key in ["old", "new"]):
-    raise WorkflowError('give args as {"old": "<the old interface>", "new": "<the new one>"}, and "how" or "most" where you want them')
+if not isinstance(args, dict) or not all(
+    isinstance(args.get(key), str) and args[key].strip() for key in ["old", "new"]
+):
+    raise WorkflowError(
+        'give args as {"old": "<the old interface>", "new": "<the new one>"}, and "how" or "most" where you want them'
+    )
 old = args["old"].strip()
 new = args["new"].strip()
 how = args.get("how") or ""
@@ -39,8 +64,11 @@ if isinstance(most, bool) or not isinstance(most, int) or most < 1:
     raise WorkflowError("most must be a whole number of 1 or more")
 
 phase("Find")
-listed = await agent(f"List every place in this project that uses {old}: the file, and what the use is.",
-                     label="find", schema=PLACES)
+listed = await agent(
+    f"List every place in this project that uses {old}: the file, and what the use is.",
+    label="find",
+    schema=PLACES,
+)
 if listed is None:
     log("the finder gave no answer, so no place is changed")
 places = (listed or {}).get("places", [])
@@ -54,15 +82,27 @@ async def migrated(place):
         f"In {place['file']}, change this use of {old} to {new}: {place['what']}. "
         f"{how} Change nothing else, and run the tests of that file. "
         "Give the path of your worktree as worktree.",
-        label=f"change:{place['file']}", phase="Change", isolation="worktree", schema=DONE)
+        label=f"change:{place['file']}",
+        phase="Change",
+        isolation="worktree",
+        schema=DONE,
+    )
     if not done or not done["changed"]:
         return None
     verdict = await agent(
         f"Check the change of {place['file']} from {old} to {new} in the worktree "
         f"{done['worktree']}: {done['summary']}. Answer ok=false where anything is wrong or unsure.",
-        label=f"check:{place['file']}", phase="Check", schema=VERDICT, effort="high")
-    return {"file": place["file"], "summary": done["summary"], "worktree": done["worktree"],
-            "ok": bool(verdict and verdict["ok"])}
+        label=f"check:{place['file']}",
+        phase="Check",
+        schema=VERDICT,
+        effort="high",
+    )
+    return {
+        "file": place["file"],
+        "summary": done["summary"],
+        "worktree": done["worktree"],
+        "ok": bool(verdict and verdict["ok"]),
+    }
 
 
 results = await parallel([migrated(place) for place in places])

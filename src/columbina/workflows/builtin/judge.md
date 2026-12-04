@@ -19,12 +19,20 @@ META = {
         {"title": "Graft", "detail": "the best ideas of the others grafted onto the winner"},
     ],
 }
-ATTEMPT = {"type": "object", "properties": {"answer": {"type": "string"}, "approach": {"type": "string"}},
-    "required": ["answer", "approach"]}
-SCORE = {"type": "object", "properties": {
-    "score": {"type": "integer", "minimum": 0, "maximum": 10},
-    "strengths": {"type": "array", "items": {"type": "string"}},
-    "why": {"type": "string"}}, "required": ["score", "strengths", "why"]}
+ATTEMPT = {
+    "type": "object",
+    "properties": {"answer": {"type": "string"}, "approach": {"type": "string"}},
+    "required": ["answer", "approach"],
+}
+SCORE = {
+    "type": "object",
+    "properties": {
+        "score": {"type": "integer", "minimum": 0, "maximum": 10},
+        "strengths": {"type": "array", "items": {"type": "string"}},
+        "why": {"type": "string"},
+    },
+    "required": ["score", "strengths", "why"],
+}
 ANGLES = [
     "the most direct way",
     "the most careful way, that handles every edge case",
@@ -38,7 +46,9 @@ ANGLES = [
 JUDGES = 3
 
 if not isinstance(args, dict) or not isinstance(args.get("task"), str) or not args["task"].strip():
-    raise WorkflowError('give args as {"task": "<what to do>"}, and "attempts" or "criteria" where you want them')
+    raise WorkflowError(
+        'give args as {"task": "<what to do>"}, and "attempts" or "criteria" where you want them'
+    )
 task = args["task"].strip()
 attempts = args.get("attempts", 3)
 if isinstance(attempts, bool) or not isinstance(attempts, int) or attempts < 2:
@@ -47,31 +57,48 @@ if attempts > len(ANGLES):
     log(f"{attempts} attempts were asked for; {len(ANGLES)} are made, one for each angle")
     attempts = len(ANGLES)
 criteria = args.get("criteria") or ["correct", "complete", "simple"]
-if not isinstance(criteria, list) or not all(isinstance(one, str) and one.strip() for one in criteria):
-    raise WorkflowError("criteria must be a list of what a good answer has, such as \"correct\"")
+if not isinstance(criteria, list) or not all(
+    isinstance(one, str) and one.strip() for one in criteria
+):
+    raise WorkflowError('criteria must be a list of what a good answer has, such as "correct"')
 
 phase("Attempt")
-tried = await parallel([
-    agent(f"Do this task: {task}\nTake {ANGLES[n]}, and work on your own. "
-          "Give your whole answer as answer, and how you went about it as approach.",
-          label=f"attempt:{n + 1}", schema=ATTEMPT)
-    for n in range(attempts)
-])
-done = [{"number": n + 1, "answer": one["answer"], "approach": one["approach"]}
-        for n, one in enumerate(tried) if one]
+tried = await parallel(
+    [
+        agent(
+            f"Do this task: {task}\nTake {ANGLES[n]}, and work on your own. "
+            "Give your whole answer as answer, and how you went about it as approach.",
+            label=f"attempt:{n + 1}",
+            schema=ATTEMPT,
+        )
+        for n in range(attempts)
+    ]
+)
+done = [
+    {"number": n + 1, "answer": one["answer"], "approach": one["approach"]}
+    for n, one in enumerate(tried)
+    if one
+]
 if len(done) < len(tried):
     log(f"{len(tried) - len(done)} of {len(tried)} attempts gave no answer and are not scored")
 if not done:
     return {"answer": None, "best": None, "scores": {}, "why": "no attempt gave an answer"}
 
 phase("Score")
-marks = await parallel([
-    agent(f"Score this attempt at the task: {task}\nScore it from 0 to 10 against these criteria: "
-          f"{', '.join(criteria)}. Name its strengths that another attempt could take over.\n"
-          f"The attempt ({attempt['approach']}):\n{attempt['answer']}",
-          label=f"score:{attempt['number']}:{judge + 1}", schema=SCORE, effort="high")
-    for attempt in done for judge in range(JUDGES)
-])
+marks = await parallel(
+    [
+        agent(
+            f"Score this attempt at the task: {task}\nScore it from 0 to 10 against these criteria: "
+            f"{', '.join(criteria)}. Name its strengths that another attempt could take over.\n"
+            f"The attempt ({attempt['approach']}):\n{attempt['answer']}",
+            label=f"score:{attempt['number']}:{judge + 1}",
+            schema=SCORE,
+            effort="high",
+        )
+        for attempt in done
+        for judge in range(JUDGES)
+    ]
+)
 scores = {}
 strengths = {}
 for index, mark in enumerate(marks):
@@ -88,18 +115,26 @@ if not means:
 best = max(done, key=lambda attempt: means.get(attempt["number"], -1))
 
 phase("Graft")
-others = [{"approach": attempt["approach"], "strengths": unique(strengths.get(attempt["number"], []))}
-          for attempt in done if attempt["number"] != best["number"]]
+others = [
+    {"approach": attempt["approach"], "strengths": unique(strengths.get(attempt["number"], []))}
+    for attempt in done
+    if attempt["number"] != best["number"]
+]
 final = best["answer"]
 if others:
     grafted = await agent(
         f"This is the best attempt at the task: {task}\n{best['answer']}\n"
         "Graft onto it the best ideas of these other attempts where they make it better, "
         f"and change nothing else. Give the whole improved answer.\n{to_json(others)}",
-        label="graft")
+        label="graft",
+    )
     if grafted:
         final = grafted
     else:
         log("the grafting agent gave no answer, so the best attempt is returned as it is")
-return {"answer": final, "best": best["number"], "scores": {str(number): mean for number, mean in means.items()}}
+return {
+    "answer": final,
+    "best": best["number"],
+    "scores": {str(number): mean for number, mean in means.items()},
+}
 ```

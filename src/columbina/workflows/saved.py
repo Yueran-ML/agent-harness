@@ -42,7 +42,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
@@ -748,14 +748,20 @@ class SavedWorkflows:
         """
         return await asyncio.to_thread(self._save, cwd, name, source, home, replace)
 
-    def source(self, enabled: bool = True) -> ContextSource:
-        """The list of saved workflows for a conversation, in place of the one before."""
+    def source(self, enabled: Callable[[], bool] = lambda: True) -> ContextSource:
+        """The list of saved workflows for a conversation, in place of the one before.
+
+        Args:
+            enabled: Whether workflows are switched on, asked anew for each turn.
+        """
 
         async def render(agent: Agent) -> str | None:
             if agent.session.delegation_depth != 0 or agent.spec.strangers:
                 return None
             said = (
-                catalog(list((await self.found(agent.cwd)).workflows.values())) if enabled else None
+                catalog(list((await self.found(agent.cwd)).workflows.values()))
+                if enabled()
+                else None
             )
             if said is None and _GIVEN.of(agent.session):
                 return _GONE

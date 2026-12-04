@@ -48,6 +48,8 @@ from .events import (
 from .isolation import Isolation
 from .mode import SKILL_DIRECTORY, Mode
 from .records import RunStore, RunStoreError
+from .saved import SOURCE as SAVED_SOURCE
+from .saved import SavedWorkflow, SavedWorkflows, SaveRefused
 from .service import WORKFLOWS, StartRequest, Workflows, git_program
 from .structured import StructuredAnswers
 from .tool import WorkflowTool
@@ -86,6 +88,9 @@ __all__ = [
     "RunQuestion",
     "RunSummary",
     "RunUpdate",
+    "SaveRefused",
+    "SavedWorkflow",
+    "SavedWorkflows",
     "StartRequest",
     "TaskState",
     "WorkflowAgentEvent",
@@ -197,6 +202,9 @@ def apply(ctx: Context, config: Config) -> None:
     tools.add(bound, tool.tool, structured.tool())
     agents.context.add(bound, OPTIONAL, ContextSource(composition.before_context, 0, "note"))
     agents.context.add(bound, "ultracode", mode.source())
+    agents.context.add(
+        bound, SAVED_SOURCE, workflows.saved.source(lambda: workflows.config.enabled)
+    )
     bound.on(REQUEST, mode.requested)
     workflows.bind_optional()
     ctx.provide(WORKFLOWS, workflows)

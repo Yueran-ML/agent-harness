@@ -256,6 +256,9 @@ async def test_progress_redraws_only_the_current_session_and_keeps_what_is_typed
         own.value = replace(own.value, status="completed")
         harness.ctx.emit(WORKFLOW_ENDED, RunEnded(own.value, "notice"))
         await until(lambda: "workflow review" not in at.window()[-1])
+        # The run of the other conversation ends too: leaving asks about the live runs of
+        # every conversation of the program.
+        other.value = replace(other.value, status="completed")
         # Clear the unfinished line, then leave: no run is left, so nothing is asked.
         at.type(CTRL_C)
         at.type(CTRL_D)
@@ -287,7 +290,8 @@ async def test_leaving_asks_about_all_runs_of_the_program_and_no_keeps_the_conve
         await at.draws("[y/n]")
         at.type(answer)
         if answer != "y":
-            await until(lambda: not any("[y/n]" in line for line in at.window()))
+            # The question stays above the prompt; the keys that answer it leave the prompt.
+            await until(lambda: not any(line.startswith("[y/n]") for line in at.window()))
             assert not running.done()
             assert service.calls == []
             # The runs end by themselves meanwhile: then nothing is asked.

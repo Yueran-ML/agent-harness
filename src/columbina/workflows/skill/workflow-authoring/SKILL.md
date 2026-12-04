@@ -109,7 +109,7 @@ return await merge(integration) if args.get("land") else integration["branch"]
 
 ## 9. Models and effort
 
-The parent's model and reasoning are inherited unless an allowed option changes them. Use `effort="low"` for mechanical stages and high levels for difficult judgments. Accepted effort names are off, low, medium, high, xhigh and max. A model name selects another model of the same service when available. Do not disclose prompts to another provider without explicit user authorization. A project script cannot choose models; that restriction also follows nested project scripts. Another service may belong to a later tier and be rejected by this program; cwd= takes only a value of `worktree()`.
+The parent's model and reasoning are inherited unless an allowed option changes them. Use `effort="low"` for mechanical stages and high levels for difficult judgments. Accepted effort names are off, low, medium, high, xhigh and max. A model name selects another model of the same service when available. Do not disclose prompts to another provider without explicit user authorization. A project script cannot choose models; that restriction also follows nested project scripts. A model of another service is named `service/model` and runs only where the user listed that service in `allowed_services`; a stored key, ultracode and the script never allow one, and a refused name is a `WorkflowError` at its call. cwd= takes only a value of `worktree()`.
 
 ## 10. Budget and money
 

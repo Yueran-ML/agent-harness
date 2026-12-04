@@ -1793,7 +1793,7 @@ async def test_a_merge_is_asked_about_only_in_the_runs_own_adopted_conversation(
     merging = desk.service._merging_asked  # pyright: ignore[reportPrivateUsage]
     elsewhere = Elsewhere(run.id, run.name, "another-conversation")
     assert await merging(cast("RunHandle", elsewhere), "pkg", desk.harness.cwd) is None
-    await desk.parent.session.close()
+    desk.parent.session.close()
     assert await merging(run, "pkg", desk.harness.cwd) is None
 
 

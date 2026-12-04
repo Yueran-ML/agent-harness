@@ -32,6 +32,8 @@ from .script.values import (
 )
 from .types import AgentResult, Effort, ParentInfo, RunLimits, RunSource
 
+PROMPT_CHARACTERS = 200_000
+"""The most characters that an agent is given as its prompt, or told by a person while it works."""
 _EFFORTS = ("off", "low", "medium", "high", "xhigh", "max")
 _WORKTREE = re.compile(r"[a-z0-9][a-z0-9._-]{0,30}")
 _WORKTREE_VALUE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
@@ -263,9 +265,11 @@ class _Primitives:
         )
         values = _bound(args, kwargs, names, (None,) * 9, where, positional=1)
         prompt = _str(values[0], "prompt", where)
-        if len(prompt) > 200_000:
+        if len(prompt) > PROMPT_CHARACTERS:
             raise ScriptError(
-                "WorkflowError", "an agent prompt takes at most 200000 characters", where
+                "WorkflowError",
+                f"an agent prompt takes at most {PROMPT_CHARACTERS} characters",
+                where,
             )
         await scan(caller, prompt, where)
         if not prompt or prompt.isspace():

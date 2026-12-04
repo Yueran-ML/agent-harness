@@ -18,6 +18,7 @@ from columbina.kernel import Context
 from columbina.session import UserMessageEvent
 from columbina.workflows.events import WorkflowAgentEvent
 from columbina.workflows.journal import BegunLine, JournalFile, RepromptedLine, read_journal
+from columbina.workflows.primitives import PROMPT_CHARACTERS
 from columbina.workflows.run import Run
 from columbina.workflows.scheduler import Decision, Scheduler
 from columbina.workflows.script.values import Limits
@@ -130,6 +131,29 @@ async def test_a_person_steers_only_a_running_agent_of_a_live_run(factory: Facto
     await factory.finish(run)
     refused(lambda: run.steer(first, "Late."), "cannot reach")
     assert len(factory.steered) == 2
+
+
+async def test_a_person_says_and_prompts_no_more_than_a_script_may_prompt(
+    factory: Factory,
+) -> None:
+    runner = FakeRunner()
+    run, first, second = await begun(factory, runner)
+    factory.listening.add("child-0")
+    longest = "x" * PROMPT_CHARACTERS
+    refused(lambda: run.steer(first, longest + "x"), f"at most {PROMPT_CHARACTERS} characters")
+    refused(lambda: run.reprompt(second, longest + "x"), f"at most {PROMPT_CHARACTERS} characters")
+    # Nothing of what was refused reached the agent, the log or the journal.
+    assert factory.steered == []
+    assert not any("the user said" in line or "another prompt" in line for line in run.log_lines())
+    run.steer(first, longest)
+    run.reprompt(second, longest)
+    assert factory.steered == [("child-0", longest)]
+    runner.release(first)
+    await until(lambda: len(runner.orders) == 2)
+    runner.release(second)
+    await factory.finish(run)
+    assert runner.orders[1].prompt == longest
+    assert read_journal(factory.files(run).journal, run.id).calls[second].prompt == longest
 
 
 # A new prompt for a queued call

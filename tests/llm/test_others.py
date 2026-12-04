@@ -699,9 +699,11 @@ async def test_a_service_that_nothing_can_ask_is_refused_with_none_to_use(
     config = Config(home=factory.path / "home", allowed_services=("moonshot",))
     run = factory.make("return 1")
     refusal = await refused_service(factory.ctx, config, run, "moonshot/kimi")
+    # It says which services may be asked and how one of them becomes usable, never an empty list.
     assert refusal == (
         "there is no usable service 'moonshot' for the model 'moonshot/kimi': it is not known, "
-        "or no key is stored for it. Services that can be used: "
+        "or no key is stored for it. None of the services that may receive the prompts of this "
+        "run can be used now (fake, moonshot): enter a key for one of them with 'columbina setup'."
     )
     assert await refused_service(factory.ctx, config, run, "fake/m") is None
     assert await refused_service(factory.ctx, config, run, "m") is None

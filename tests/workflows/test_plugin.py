@@ -10,6 +10,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -22,7 +23,7 @@ import columbina.skills
 import columbina.subagents
 import columbina.workflows
 import columbina.workflows.service
-from columbina.agent import AGENTS, Agent, ContextSource
+from columbina.agent import AGENTS, Agent, CancelCause, ContextSource
 from columbina.builtin_tools import read, write
 from columbina.fs import FS
 from columbina.kernel import Fiber, FiberState
@@ -58,6 +59,7 @@ from columbina.workflows.events import WorkflowEndedEvent, WorkflowStartedEvent
 from columbina.workflows.isolation import IsolationUsage
 from columbina.workflows.mode import SKILL_DIRECTORY
 from columbina.workflows.records import RunFiles, RunStore
+from columbina.workflows.run import Run
 from columbina.workflows.types import AgentOrder, AgentResult, AgentRunner, RunContext, RunSource
 from support.links import link_directory, unlink_directory
 from support.loop import Harness, idle
@@ -511,6 +513,114 @@ async def test_one_agent_that_cannot_be_set_up_fails_alone_and_its_run_goes_on(
     ]
     assert "does not exist" in (record.agents[0].why or "")
     assert json.loads(files.result.read_text(encoding="utf-8")) == [None, "the answer"]
+    assert harness.model.remaining == 0
+
+
+# A person's words to an agent at work
+
+
+STEERED = "Look at the tests as well."
+
+
+def say(service: Workflows, run_id: str, key: str) -> RunError | None:
+    """Tell an agent of a run what a person says, and return why it was refused, if it was."""
+    try:
+        service.steer(run_id, key, STEERED)
+    except RunError as error:
+        return error
+    return None
+
+
+def done_with(refusal: RunError | None) -> None:
+    assert refusal is not None
+    assert refusal.code == "RUN_STATE"
+    assert str(refusal) == (
+        "[finder] has no live agent in this process, or its agent has done its work"
+    )
+
+
+async def test_a_person_reaches_a_working_agent_and_not_one_whose_turns_are_over(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await plugins(harness, *SECURITY)
+    _, service = await loaded(harness)
+    parent = await harness.agent(
+        Reply(calls=(Call(name="workflow", arguments={"script": DELEGATING}, call_id="start"),)),
+        # Usage is told, or the run would hold its agent before a second request of one chain.
+        Reply(text="Half of it.", usage=USED, hold=True),
+        Reply(text="All of it, with the tests.", usage=USED, when=STEERED),
+        Reply(text="It found it."),
+    )
+    service.adopted(parent)
+    turns = WorkflowAgents._turns  # pyright: ignore[reportPrivateUsage]
+    late: list[RunError | None] = []
+
+    async def over(self: WorkflowAgents, active: Any) -> None:
+        await turns(self, active)
+        # Its turns are over and its row still runs: the run has not taken its result yet.
+        (run,) = service.live()
+        late.append(say(service, run.id, run.rows()[0].key))
+
+    monkeypatch.setattr(WorkflowAgents, "_turns", over)
+    parent.followup("Start a workflow.")
+    await asyncio.wait_for(harness.model.held(), GUARD_SECONDS)
+    (run,) = service.live()
+    (row,) = run.rows()
+    assert say(service, run.id, row.key) is None
+    harness.model.release()
+    await idle(parent)
+
+    (refusal,) = late
+    done_with(refusal)
+    files = RunStore(service.config.home).files(harness.cwd, run.id)
+    assert json.loads(files.result.read_text(encoding="utf-8")) == "All of it, with the tests."
+    assert [line for line in run.log_lines() if "the user said" in line] == [
+        f"[finder] the user said: {STEERED}"
+    ]
+    # The words that came too late asked the model nothing.
+    assert len(harness.model.requests) == 4
+    assert harness.model.remaining == 0
+
+
+@pytest.mark.parametrize(("how", "cause"), [("skipped", "parent"), ("out of time", "budget")])
+async def test_a_person_does_not_reach_an_agent_whose_turn_its_run_cancels(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, how: str, cause: CancelCause
+) -> None:
+    await plugins(harness, *SECURITY)
+    # A working time this short only makes the run give its agent up; nothing waits for it.
+    _, service = await loaded(harness, **({"agent_seconds": 0.02} if how == "out of time" else {}))
+    parent = await harness.agent(
+        Reply(calls=(Call(name="workflow", arguments={"script": DELEGATING}, call_id="start"),)),
+        Reply(text="Half of it.", hold=True),
+        Reply(text="It did not find it."),
+    )
+    service.adopted(parent)
+    kind = type(parent)
+    cancel = kind.cancel
+    late: list[RunError | None] = []
+    runs: list[Run] = []
+
+    def cancelled(self: Agent, why: CancelCause = "user", *, keep_inbox: bool = False) -> None:
+        if self is not parent and why == cause and not late:
+            # The run has given the agent up, and its turn is cancelled right after this.
+            (run,) = service.live()
+            runs.append(run)
+            late.append(say(service, run.id, run.rows()[0].key))
+        cancel(self, why, keep_inbox=keep_inbox)
+
+    monkeypatch.setattr(kind, "cancel", cancelled)
+    parent.followup("Start a workflow.")
+    if how == "skipped":
+        await asyncio.wait_for(harness.model.held(), GUARD_SECONDS)
+        (run,) = service.live()
+        service.skip(run.id, run.rows()[0].key)
+    await idle(parent)
+
+    (refusal,) = late
+    done_with(refusal)
+    (run,) = runs
+    assert not any("the user said" in line for line in run.log_lines())
+    assert len(harness.model.requests) == 3
     assert harness.model.remaining == 0
 
 

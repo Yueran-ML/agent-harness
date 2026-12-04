@@ -44,6 +44,7 @@ from columbina.workflows.events import (
     RunUpdate,
 )
 from columbina.workflows.mode import Mode
+from columbina.workflows.primitives import PROMPT_CHARACTERS
 from columbina.workflows.records import RunStore, new_run_id
 from columbina.workflows.run import Run
 from columbina.workflows.script import Script, ScriptInvalid
@@ -1294,3 +1295,52 @@ async def test_a_person_steers_a_running_agent_and_reads_its_session_over_the_wi
     assert await far.result("workflow/stop", {"run_id": run.id}) == {}
     assert (await far.refusal("workflow/steer", told))[0] == RUN_STATE
     assert await far.result("workflow/agent_events", asked) == live
+
+
+async def test_a_person_says_and_prompts_over_the_wire_no_more_than_a_script_may_prompt(
+    rig: Rig, harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    one_at_a_time = rig.workflows.config.model_copy(update={"concurrent": 1})
+    monkeypatch.setattr(rig.workflows, "_config", one_at_a_time)
+    run = await rig.start("return await parallel([agent('working'), agent('queued')])")
+    await asyncio.wait_for(rig.runner.delegate.entered.get(), GUARD_SECONDS)
+    async with asyncio.timeout(GUARD_SECONDS):
+        while len(run.rows()) < 2 or run.rows()[0].session_id is None:  # noqa: ASYNC110
+            await asyncio.sleep(0)
+    working, queued = run.rows()
+    assert working.session_id is not None
+    child = await harness.agents.create(
+        harness.ctx,
+        harness.spec(cwd=rig.parent.cwd),
+        session_id=working.session_id,
+        parent=rig.parent.id,
+        delegation_depth=1,
+    )
+    heard: list[object] = []
+
+    def steer(content: object, *, source: str = "steer", now: bool = False) -> None:
+        heard.append(content)
+
+    monkeypatch.setattr(child, "steer", steer)
+    far = rig.served.far
+    longer = "x" * (PROMPT_CHARACTERS + 1)
+    told = {"run_id": run.id, "key": working.key, "text": longer}
+    assert await far.refusal("workflow/steer", told) == (
+        RUN_STATE,
+        f"an agent is told at most {PROMPT_CHARACTERS} characters at once",
+    )
+    given = {"run_id": run.id, "key": queued.key, "prompt": longer}
+    assert await far.refusal("workflow/reprompt", given) == (
+        RUN_STATE,
+        f"an agent prompt takes at most {PROMPT_CHARACTERS} characters",
+    )
+    assert heard == []
+    assert not any("the user said" in line or "another prompt" in line for line in run.log_lines())
+    # As long as a script may prompt an agent, a person may say and prompt.
+    longest = longer[1:]
+    assert await far.result("workflow/steer", {**told, "text": longest}) == {}
+    assert await far.result("workflow/reprompt", {**given, "prompt": longest}) == {}
+    assert heard == [longest]
+    assert await far.result("workflow/stop", {"run_id": run.id}) == {}
+    await rig.done(run)
+    await child.close()

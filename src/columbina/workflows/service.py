@@ -714,8 +714,9 @@ class Workflows:
 
     def _steer_agent(self, session_id: str, text: str) -> bool:
         agent = self._agents.live.get(session_id)
-        if agent is None or agent.session.closed:
+        if agent is None or agent.session.closed or not self._runner.hears(agent.session):
             return False
+        # Nothing is awaited between the check and the words: no turn can end in between.
         agent.steer(text, source="user")
         return True
 

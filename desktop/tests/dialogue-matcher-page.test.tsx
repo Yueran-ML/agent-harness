@@ -85,7 +85,10 @@ it('restores only an actual match made through Fairlight and leaves matching man
   expect(one('dialogue-matcher-remove').disabled).toBe(true);
   fireEvent.click(one('dialogue-matcher-remove')); await settle();
   expect(call.mock.calls.filter(([method]) => method === 'transaction.apply')).toEqual([]);
-  const target = () => project.timelines[0].tracks[1].clips[0];
+  const target = () => {
+    const track = project.timelines[0].tracks[1]; if (track.kind === 'subtitle') throw Error();
+    return track.clips[0];
+  };
   expect(target()).toMatchObject({ gain_db: -6, eq: manual });
 
   fireEvent.click(one('dialogue-matcher-capture')); await settle();

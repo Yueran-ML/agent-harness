@@ -2338,7 +2338,12 @@ frames shown are of the same photo and version, its picture placed alike, and th
 map, as for a clip (another map, another photo shown, or the photo framed anew by another client
 end it). A Highlight of another node hides the controls, as on a clip. `window.bind` takes the
 pointer of the timeline monitor, so a tool of the Photo page bound on the photo is let go then
-(Tools on photos: reason `pointer`).
+(Tools on photos: reason `pointer`). The controls are placed by the upright picture alone, so
+the windows of an adjustment layer below a visible liquify or reshape layer (which warps what
+the adjustment layer draws, the legs too) are not drawn or edited on the picture: the binding
+stands, no controls are drawn, and a down, a middle-click deletion and `delete_points` are
+refused `-32001` `{"reason":"warped"}`, with a message that says to edit them in the Window
+palette (`set_node`). A warp below the layer, or hidden, changes nothing.
 
 The worker receives immutable selections. It draws enabled Circular/Gradient outlines and handles evaluated at the
 actual displayed frame, after final scene selection, Highlight, comparison and Viewer LUT.

@@ -622,6 +622,27 @@ pub fn adjust_grade<'a>(
     }
 }
 
+/// Whether a visible warp (a liquify or a reshape layer, whose legs too) lies above the layer
+/// `layer` of the current version of photo `photo`: what that layer makes of the picture is then
+/// moved by a map that is not affine, so its windows do not lie on the picture shown where the
+/// upright picture places them. False where there is no such photo, version or layer.
+#[must_use]
+pub fn warped_above(project: &Project, photo: &str, layer: &str) -> bool {
+    let Some(look) = project
+        .photos
+        .iter()
+        .find(|p| p.id == photo)
+        .and_then(|p| p.current())
+    else {
+        return false;
+    };
+    find(&look.layers, layer).is_some_and(|(at, _)| {
+        look.layers[at + 1..]
+            .iter()
+            .any(|above| above.visible && above.content.is_warp())
+    })
+}
+
 /// [`adjust_grade`], to be changed: refused where the layer is locked.
 ///
 /// # Errors

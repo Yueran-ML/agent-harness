@@ -3764,6 +3764,15 @@ fn photo_grade() -> columbina_model::grade::Grade {
 /// version is graded by `photo_grade` and has an adjustment layer `y1` below its grade layer,
 /// graded alike.
 fn photo_project() -> columbina_model::Project {
+    photo_project_of(json!([
+        {"id": "y1", "content": {"kind": "adjust", "grade": photo_grade()}},
+        {"id": "grade", "content": {"kind": "grade"}},
+    ]))
+}
+
+/// The fixture's project with the photo `p1` of `photo_project`, its current version of the layers
+/// `layers`.
+fn photo_project_of(layers: Value) -> columbina_model::Project {
     let mut project = crate::session::tests::state().history.project().clone();
     let mut media = columbina_model::Media::clone(&project.media[0]);
     media.id = "m9".into();
@@ -3776,11 +3785,7 @@ fn photo_project() -> columbina_model::Project {
     let mut photo = columbina_model::Photo::new("p1", "m9");
     let look = photo.current_mut().unwrap();
     look.grade = photo_grade();
-    look.layers = serde_json::from_value(json!([
-        {"id": "y1", "content": {"kind": "adjust", "grade": photo_grade()}},
-        {"id": "grade", "content": {"kind": "grade"}},
-    ]))
-    .unwrap();
+    look.layers = serde_json::from_value(layers).unwrap();
     project.photos.push(photo.into());
     project
 }
@@ -3857,10 +3862,26 @@ fn try_photo(
     Arc<FrameSnapshot>,
     Result<Value, Fault>,
 ) {
+    try_photo_of(photo_project(), target, at)
+}
+
+/// `try_photo`, of the photo `p1` of `project`.
+#[allow(clippy::type_complexity, reason = "one fixture tuple")]
+fn try_photo_of(
+    project: columbina_model::Project,
+    target: Target,
+    at: (i32, i32),
+) -> (
+    State,
+    Registry,
+    Arc<Pin>,
+    Arc<FrameSnapshot>,
+    Result<Value, Fault>,
+) {
     // The native down of the timeline fixture, moved to `at`, on a frame of the photo.
     let (mut state, registry, old_pin, _) = fixture();
     state.window_end("fixture");
-    state.history = History::new(photo_project());
+    state.history = History::new(project);
     state.window.shown_photo = Some("p1".into());
     let selection = Arc::new(photo_selection(target));
     let mut frame = photo_frame_of(Arc::new(state.history.project().clone()), 0);
@@ -3930,6 +3951,58 @@ fn the_windows_of_a_photo_and_of_its_adjustment_layer_are_bound_while_the_monito
             .data,
         Some(json!({"reason":"target"}))
     );
+}
+
+/// Photo gap G8, as the author restricted it (2026-12-04): the controls are placed by the upright
+/// picture alone, so under a liquify or reshape layer, which warps what an adjustment layer below
+/// it draws, they would not lie on the picture. Its windows are then neither drawn nor edited on
+/// the picture, but stay bound, and are edited in the panel.
+#[test]
+fn the_windows_of_an_adjustment_layer_below_a_warp_are_edited_in_the_panel_and_not_on_the_picture()
+{
+    let adjust = json!({"id": "y1", "content": {"kind": "adjust", "grade": photo_grade()}});
+    let grade = json!({"id": "grade", "content": {"kind": "grade"}});
+    let liquify = json!({"id": "y2", "content": {"kind": "liquify", "field": "2".repeat(64)}});
+    let legs = json!({"id": "y2", "content": {"kind": "reshape", "eyes": 0.0, "face": 0.0,
+        "chin": 0.0, "body": 0.0, "legs": 0.5, "band": [30.0, 60.0]}});
+    for warp in [liquify, legs] {
+        let above = json!([adjust, warp, grade]);
+        let (mut state, _, _, frame, begun) =
+            try_photo_of(photo_project_of(above.clone()), layer_target(), (64, 36));
+        let refused = begun.unwrap_err();
+        assert_eq!(refused.data, Some(json!({"reason":"warped"})), "{warp}");
+        assert!(refused.message.contains("Window palette"), "{refused:?}");
+        assert!(state.window.active.is_none(), "{warp}: no capture");
+        assert!(
+            frame.overlay.is_none(),
+            "{warp}: no controls over the warped picture"
+        );
+        // Nor are its selected anchors deleted from the keyboard; deselecting them is no edit.
+        let deleted = state.window_points(7, 1, true).unwrap_err();
+        assert_eq!(deleted.data, Some(json!({"reason":"warped"})), "{warp}");
+        state.window_points(7, 1, false).unwrap();
+        assert_eq!(state.history.revision(), 0, "{warp}: nothing is written");
+        // The binding stands: the panel edits the windows.
+        let selection = state.window.selection.as_ref().unwrap();
+        assert_eq!(
+            selection.validate(state.history.project(), 0, Some("p1")),
+            Ok(())
+        );
+        // Edited on the picture as before: the photo's own grade, above which no warp lies; the
+        // layer under a hidden warp, and over a warp.
+        let mut hidden = warp.clone();
+        hidden["visible"] = json!(false);
+        for (layers, target) in [
+            (above, photo_target()),
+            (json!([adjust, hidden, grade]), layer_target()),
+            (json!([warp, adjust, grade]), layer_target()),
+        ] {
+            let (_, _, _, frame, begun) =
+                try_photo_of(photo_project_of(layers.clone()), target.clone(), (64, 36));
+            assert_eq!(begun.unwrap()["phase"], "arming", "{layers} {target:?}");
+            assert!(frame.overlay.is_some(), "{layers} {target:?}");
+        }
+    }
 }
 
 #[test]

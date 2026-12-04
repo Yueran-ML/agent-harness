@@ -82,6 +82,18 @@ pub fn refused(reason: &str) -> Fault {
     .with_data(json!({"reason":reason}))
 }
 
+/// What a gesture on the picture is refused with where the windows of the selection are not
+/// edited there ([`Selection::off_canvas`]): reason `warped`.
+pub fn warped() -> Fault {
+    Fault::new(
+        rpc::REFUSED,
+        "the windows of an adjustment layer below a liquify or reshape layer are not edited on \
+         the picture, which that layer warps where its controls would not: edit them in the \
+         Window palette",
+    )
+    .with_data(json!({"reason":"warped"}))
+}
+
 /// A refused whole-animation Polygon/Curve edit, with what the desktop needs to explain it.
 /// `points` are 0-based point indices; `frames` is the key interval in `clock` frames.
 pub fn topology_refused(reason: &str, error: &TopologyError, clock: &str) -> Fault {
@@ -256,6 +268,22 @@ impl Selection {
         Ok(())
     }
 
+    /// Why its windows are not drawn or edited on the picture, where they are not: of an
+    /// adjustment layer of a photo with a visible liquify or reshape layer above it
+    /// (`layers::warped_above`), which moves what the windows select by a map that the controls,
+    /// placed by the upright picture alone, would not follow. They are edited in the panel.
+    #[must_use]
+    pub fn off_canvas(&self, project: &Project) -> Option<Fault> {
+        match &self.target {
+            Target::Layer { photo, layer }
+                if columbina_model::layers::warped_above(project, photo, layer) =>
+            {
+                Some(warped())
+            }
+            _ => None,
+        }
+    }
+
     /// Coordinates and clock of the actual retained target layer, after Highlight. None of a
     /// frame of the Fusion view, whose one layer is fitted and not where the timeline puts it.
     /// Of a frame of a photo, the upright picture of the photo placed on its grid; a photo has
@@ -332,6 +360,10 @@ impl Selection {
             return None;
         }
         self.corrector(&frame.project)?;
+        // Under a warp the controls would not lie where the picture shows the windows.
+        if self.off_canvas(&frame.project).is_some() {
+            return None;
+        }
         let [xx, xy, yx, yy, tx, ty] = shown.upright_to_grid;
         Some((
             Affine {

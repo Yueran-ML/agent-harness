@@ -366,6 +366,9 @@ impl State {
             self.history.revision(),
             self.window_photo().as_deref(),
         )?;
+        if let Some(refusal) = selection.off_canvas(self.history.project()) {
+            return Err(refusal);
+        }
         let down = &pin.down;
         let shown = down
             .pointer
@@ -579,6 +582,9 @@ impl State {
             self.history.revision(),
             self.window_photo().as_deref(),
         )?;
+        if let Some(refusal) = selection.off_canvas(self.history.project()) {
+            return Err(refusal);
+        }
         if self.window.active.is_some() {
             return Err(refused("capture"));
         }
@@ -679,6 +685,13 @@ impl State {
         )?;
         if self.window.active.is_some() {
             return Err(refused("capture"));
+        }
+        // Deleting anchors is an edit on the picture; deselecting them is not.
+        if let Some(refusal) = selection
+            .off_canvas(self.history.project())
+            .filter(|_| delete)
+        {
+            return Err(refusal);
         }
         let points = selection.points().to_vec();
         if !delete {

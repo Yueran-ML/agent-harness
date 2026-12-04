@@ -559,8 +559,10 @@ async def test_public_fakes_implement_protocols_keyed_gates_and_question_scoping
         return "allowed-for-run"
 
     assert await fake.asked("read", "x", standing) == "allowed-for-run"
-    assert await fake.asked("read", "x", once) == "allowed-for-run"
     assert fake.granted("read", "x")
+    # As in Run.asked, the callback decides whether a run grant applies (§13.5): it is asked.
+    assert await fake.asked("read", "x", once) == "allowed-once"
+    assert answers == ["asked", "asked", "asked"]
     assert not fake.granted("read", "y")
 
 

@@ -161,6 +161,7 @@ class FakeService:
         args_given: bool = False,
         user_requested: bool = False,
         call_id: str | None = None,
+        reuse_all: bool = False,
     ) -> Run:
         from columbina.workflows.service import StartRequest
 
@@ -180,6 +181,7 @@ class FakeService:
                 "user_requested": user_requested,
                 "edits": edits,
                 "call_id": call_id,
+                "reuse_all": reuse_all,
             }
         )
         return self._made(parent, StartRequest(script, source, args, call_id))

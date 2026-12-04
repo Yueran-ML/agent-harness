@@ -226,6 +226,19 @@ class AgentPool:
                 self._preparing[1].cancel()
         self._wake.set()
 
+    def reprompt(self, key: str, prompt: str, journaled: Callable[[], None]) -> AgentOrder:
+        """Give a queued agent another prompt before its runner reads its order.
+
+        journaled records the change durably once the agent is known not to have begun;
+        the order changes only after it returned.
+        """
+        job = self._jobs.get(key)
+        if self._stopping or job is None or job.began or job.ended or job.cancelled is not None:
+            raise RunError("RUN_STATE", "this agent is not queued: it has begun or ended")
+        journaled()
+        job.order = replace(job.order, prompt=prompt)
+        return job.order
+
     async def _stop(self, held: bool) -> None:
         self._stopping = True
         outcome: _Cancelled = "held" if held else "stopped"

@@ -276,6 +276,8 @@ class RunDeps:
     spending: TaskSpendStore
     balance: Callable[[str], Awaitable[bool | None]]
     config: Config
+    steer: Callable[[str, str], bool] = lambda _session_id, _text: False
+    """Give the live agent of a session words from the user; False where none is live here."""
 
 
 @dataclass(frozen=True, slots=True)

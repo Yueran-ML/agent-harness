@@ -87,6 +87,13 @@ class WorkflowArgs(BaseModel):
     edits: list[EditArgs] = Field(
         default_factory=list[EditArgs], description="With resume: exact replacements in its script."
     )
+    reuse_all: bool = Field(
+        default=False,
+        description=(
+            "With resume: reuse every finished result whose call comes again, wherever it "
+            "stands, not only those before the first changed or failed call."
+        ),
+    )
     _prepared: _Prepared | None = PrivateAttr(default=None)
 
     def frozen(self) -> _Prepared | None:
@@ -126,6 +133,8 @@ def _rules(args: WorkflowArgs) -> None:
             "Give edits only with resume and without script, script_path or name.",
             code="WORKFLOW_ARGS",
         )
+    if args.reuse_all and args.resume is None:
+        raise ToolFailure("Give reuse_all only with resume.", code="WORKFLOW_ARGS")
 
 
 def _bounded(file: Permit) -> str:
@@ -388,7 +397,9 @@ class WorkflowTool:
             for key in ("script", "script_path", "name", "edits", "args")
         )
         landing = await asyncio.to_thread(_landing, run.cwd) if script.merges else None
-        target = self._preview(parent, script, source, value, previous, changed, landing, nested)
+        target = self._preview(
+            parent, script, source, value, previous, changed, landing, nested, args.reuse_all
+        )
         args.freeze(
             _Prepared(
                 run.session,
@@ -415,6 +426,7 @@ class WorkflowTool:
         changed: bool,
         landing: JsonValue,
         nested: dict[str, JsonValue],
+        reuse_all: bool = False,
     ) -> str:
         from .service import ceilings
 
@@ -472,6 +484,9 @@ class WorkflowTool:
             "previous_owner": None if previous is None else previous.parent_session,
             "changed_resume": previous is not None and changed,
         }
+        if reuse_all:
+            # Never more work than a resume without it: only more of the record is reused.
+            data["reuse_all"] = True
         policy = (
             "Local project scripts cannot choose models."
             if not source.may_choose_model
@@ -576,6 +591,7 @@ class WorkflowTool:
                     args=value,
                     args_given=True,
                     call_id=call.call_id,
+                    reuse_all=args.reuse_all,
                 )
         except RunError as error:
             raise _run_error(error) from None

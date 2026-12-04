@@ -3,11 +3,14 @@
 This module is a plugin. Loading it registers the command ``/workflows``.
 
 ``/workflows`` lists the runs of the directory, the newest first. ``show``,
-``log``, ``stop``, ``pause``, ``continue``, ``resume`` and ``skip`` take the id
-of a run: the whole id, its last eight letters, or the beginning of either, as
-long as it names one run. ``continue`` may raise the spending cap, and
-``resume`` takes up a run that the user stopped: both are asked for by the
-person, which no model can do through the tool.
+``log``, ``stop``, ``pause``, ``continue``, ``resume``, ``skip``, ``steer``
+and ``reprompt`` take the id of a run: the whole id, its last eight letters, or
+the beginning of either, as long as it names one run. ``continue`` may raise
+the spending cap, and ``resume`` takes up a run that the user stopped: both are
+asked for by the person, which no model can do through the tool. ``resume ID
+--all`` reuses every finished call that comes again, wherever it stands.
+``steer`` tells a running agent something, and ``reprompt`` gives a queued
+call another prompt before it begins.
 
 ``saved`` lists the saved workflows, and ``save ID NAME`` saves the script
 of a run as one of the project, or of the user with ``--home``; a file of
@@ -41,9 +44,13 @@ inject = (COMMANDS,)
 
 _USAGE = (
     "Usage: /workflows [list | show ID | log ID | stop ID | pause ID | "
-    "continue ID [CAP] | resume ID | skip ID KEY_OR_LABEL | saved | "
+    "continue ID [CAP] | resume ID [--all] | skip ID KEY_OR_LABEL | "
+    "steer ID KEY_OR_LABEL TEXT | reprompt ID KEY_OR_LABEL PROMPT | saved | "
     "save ID NAME [--home] [--replace]]"
 )
+_VERBS = {"show", "log", "stop", "pause", "continue", "resume", "skip", "steer", "reprompt"}
+_TOLD = {"steer", "reprompt"}
+"""The verbs that name an agent of the run and then say something to it."""
 _FLAGS = {"--home", "--replace"}
 """What ``save`` takes after the id and the name."""
 _LISTED = 20
@@ -163,23 +170,38 @@ async def _run(workflows: Workflows, agent: Agent, rest: str) -> str:
         newest = sorted(runs, key=lambda run: (run.started_at, run.run_id), reverse=True)[:_LISTED]
         return "\n".join(_header(run) for run in newest) or "No workflows in this workspace."
     verb = words[0]
-    if len(words) < 2 or verb not in {"show", "log", "stop", "pause", "continue", "resume", "skip"}:
+    if len(words) < 2 or verb not in _VERBS:
         return _USAGE
     extra = words[2] if len(words) == 3 else ""
-    if (extra and verb not in {"continue", "skip"}) or (verb == "skip" and not extra):
+    told = extra.split(maxsplit=1) if verb in _TOLD else []
+    if (
+        (extra and verb not in {"continue", "skip", "resume", *_TOLD})
+        or (verb == "skip" and not extra)
+        or (verb == "resume" and extra not in {"", "--all"})
+        or (verb in _TOLD and len(told) != 2)
+    ):
         return _USAGE
     caps = _cap(extra) if verb == "continue" and extra else None
     run_id = _identified(await workflows.listed(agent.cwd, superseded=True), words[1])
-    if verb in {"show", "log", "skip"}:
+    if verb in {"show", "log", "skip", *_TOLD}:
         summary, rows, log, _, _ = await workflows.detail(agent.cwd, run_id)
         if verb == "show":
             return _shown(summary, rows)
         if verb == "log":
             return "\n".join(log[-_LOG:]) or "No log lines for this workflow."
-        workflows.skip(run_id, _key(rows, extra))
-        return f"Skipping {extra} in workflow {run_id}."
+        if verb == "skip":
+            workflows.skip(run_id, _key(rows, extra))
+            return f"Skipping {extra} in workflow {run_id}."
+        named, said = told
+        if verb == "steer":
+            workflows.steer(run_id, _key(rows, named), said)
+            return f"Told {named} in workflow {run_id}."
+        workflows.reprompt(run_id, _key(rows, named), said)
+        return f"Gave {named} in workflow {run_id} another prompt."
     if verb == "resume":
-        run = await workflows.resume(agent.cwd, run_id, parent=agent, user_requested=True)
+        run = await workflows.resume(
+            agent.cwd, run_id, parent=agent, user_requested=True, reuse_all=extra == "--all"
+        )
         return f"Workflow {run_id} resumed as {run.id}."
     if verb == "stop":
         workflows.stop(run_id)

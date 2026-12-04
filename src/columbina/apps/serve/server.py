@@ -40,9 +40,9 @@ import asyncio
 import functools
 import logging
 import sys
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat, ValidationError
 
@@ -108,8 +108,10 @@ from columbina.session import (
     SESSION_EVENT,
     TURN,
     Committed,
+    EventData,
     Session,
     SessionError,
+    SessionEvent,
     Sessions,
     encode_event,
 )
@@ -261,10 +263,33 @@ class _Edit(_Params):
 
 class _Resume(_Run):
     edits: list[_Edit] = []
+    reuse: Literal["all"] | None = None
 
 
 class _Skip(_Run):
     key: str
+
+
+def _words(value: str) -> str:
+    if not value.strip():
+        raise ValueError("there is nothing in it")
+    return value
+
+
+_Words = Annotated[str, AfterValidator(_words)]
+
+
+class _Steer(_Skip):
+    text: _Words
+
+
+class _Reprompt(_Skip):
+    prompt: _Words
+
+
+class _AgentEvents(_Skip):
+    start: int = Field(alias="from", ge=0)
+    limit: int = Field(default=PAGE_EVENTS, ge=1)
 
 
 class _Save(_Run):
@@ -377,6 +402,9 @@ class Server:
             "workflow/continue": (_Continue, self._workflow_continue),
             "workflow/resume": (_Resume, self._workflow_resume),
             "workflow/skip": (_Skip, self._workflow_skip),
+            "workflow/steer": (_Steer, self._workflow_steer),
+            "workflow/reprompt": (_Reprompt, self._workflow_reprompt),
+            "workflow/agent_events": (_AgentEvents, self._workflow_agent_events),
             "workflow/save": (_Save, self._workflow_save),
             "workflow/saved": (_Nothing, self._workflow_saved),
             "shutdown": (_Nothing, self._shutdown),
@@ -689,6 +717,7 @@ class Server:
                 parent=parent,
                 edits=tuple(Edit(edit.old, edit.new) for edit in params.edits),
                 user_requested=True,
+                reuse_all=params.reuse == "all",
             )
             return text({"run_id": run.id})
 
@@ -700,6 +729,25 @@ class Server:
         await self._local_run(workflows, params.run_id, elsewhere="RUN_STATE")
         workflows.skip(params.run_id, params.key)
         return "{}"
+
+    async def _workflow_steer(self, params: _Steer, id: Id) -> str:
+        """Give a running agent of a run that this process holds words from the person."""
+        workflows = self._workflows()
+        await self._local_run(workflows, params.run_id)
+        workflows.steer(params.run_id, params.key, params.text)
+        return "{}"
+
+    async def _workflow_reprompt(self, params: _Reprompt, id: Id) -> str:
+        """Give a queued call of a run that this process holds another prompt."""
+        workflows = self._workflows()
+        await self._local_run(workflows, params.run_id)
+        workflows.reprompt(params.run_id, params.key, params.prompt)
+        return "{}"
+
+    async def _workflow_agent_events(self, params: _AgentEvents, id: Id) -> str:
+        """Give a page of the events of one agent of a run, as session/events gives them."""
+        events = await self._workflows().agent_events(self._config.cwd, params.run_id, params.key)
+        return self._page(events, params.start, params.limit)
 
     async def _workflow_save(self, params: _Save, id: Id) -> str:
         """Save the script of a run as a workflow, as the person asked for in the interface."""
@@ -807,11 +855,15 @@ class Server:
                 logger.warning("a longer yes could not be given again: %s", error)
 
     async def _events(self, params: _Events, id: Id) -> str:
-        events = self._open_agent().session.events
+        return self._page(self._open_agent().session.events, params.start, params.limit)
+
+    @staticmethod
+    def _page(events: Sequence[SessionEvent[EventData]], start: int, limit: int) -> str:
+        """Give events from ``start`` on, at most ``limit`` and about PAGE_BYTES of them."""
         page: list[str] = []
         size = 0
-        position = params.start
-        most = min(params.limit, PAGE_EVENTS)
+        position = start
+        most = min(limit, PAGE_EVENTS)
         while position < len(events) and len(page) < most:
             line = encode_event(events[position])
             if page and size + len(line) > PAGE_BYTES:

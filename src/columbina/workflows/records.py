@@ -380,6 +380,8 @@ class RunRecord(DiskRecord, frozen=True):
     delivery: Literal["foreground", "background", "silent"] = "background"
     resumed_from: str | None = None
     resumed_by: str | None = None
+    reuse_all: bool = Field(default=False, exclude_if=lambda value: not value)
+    """A resume that reuses every finished call whose key comes again (§17.4); written if so."""
     created_at: int
     started_at: int | None = None
     ended_at: int | None = None

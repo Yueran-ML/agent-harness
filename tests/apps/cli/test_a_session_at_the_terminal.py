@@ -131,6 +131,8 @@ def test_a_repository_is_mended_in_a_conversation(
         "context/runtime",
         # The catalogue of skills: the packaged skill of workflows is in every session.
         "context/skills",
+        # The saved workflows: the built-in ones are in every session.
+        "context/workflows",
         "user",
         "steer",
         "user",

@@ -268,7 +268,21 @@ async def test_service_errors_are_shown_in_their_own_words(harness: Harness) -> 
 
 @pytest.mark.parametrize(
     "rest",
-    ["unknown", "list extra", "show", "stop abc extra", "resume abc changed", "skip abc", "pause"],
+    [
+        "unknown",
+        "list extra",
+        "show",
+        "stop abc extra",
+        "resume abc changed",
+        "skip abc",
+        "pause",
+        "saved extra",
+        "save",
+        "save abc",
+        "save abc kept --everywhere",
+        "save abc kept --home --home",
+        "save abc kept extra",
+    ],
 )
 async def test_other_forms_get_usage_without_touching_the_service(
     harness: Harness, rest: str
@@ -342,5 +356,46 @@ async def test_the_commands_control_a_real_run_and_only_raise_its_cap(harness: H
         told = "".join(block.text for block in notice.content)
         assert told.endswith("</workflow-output>")
         assert run.id in told
+    finally:
+        await service.close()
+
+
+async def test_the_user_saves_a_run_as_a_workflow_and_lists_the_saved_ones(
+    harness: Harness,
+) -> None:
+    real = await served(harness)
+    service = real.service
+    commands = await loaded(harness)
+    harness.ctx.provide(WORKFLOWS, service)
+    agent = await harness.agent()
+    agent.session.append(UserMessageEvent(message=user("Review this project.")))
+    service.adopted(agent)
+    try:
+        listed = (await commands.run(agent, "/workflows saved")).splitlines()
+        assert listed[0].startswith("builtin:judge  builtin  Have several agents attempt a task")
+        assert len(listed) == 4
+        run = await service.start(agent, StartRequest(script("return 1"), INLINE, None))
+        await asyncio.wait_for(service.wait_cleaned(run.id), WAIT)
+        short = run.id[-8:]
+        path = harness.cwd.resolve() / ".columbina" / "workflows" / "review.md"
+
+        assert await commands.run(agent, f"/workflows save {short} review") == (
+            f"Saved workflow {run.id} as review at {path}."
+        )
+
+        listed = (await commands.run(agent, "/workflows saved")).splitlines()
+        assert "review  project  Run a deterministic test." in listed
+        assert "builtin:review  builtin  passed over for one of the same name" in listed
+        taken = await commands.run(agent, f"/workflows save {short} review")
+        assert taken.startswith("A saved workflow review is there already")
+        assert await commands.run(agent, f"/workflows save {short} review --replace") == (
+            f"Saved workflow {run.id} as review at {path}."
+        )
+        assert await commands.run(agent, f"/workflows save {short} mine --home") == (
+            "This program has no directory for workflows of the user."
+        )
+        assert await commands.run(agent, "/workflows save nothing kept") == (
+            "No workflow matches 'nothing'."
+        )
     finally:
         await service.close()

@@ -718,6 +718,10 @@ export default function App() {
   useEffect(() => {
     void workspace.watchRuns(selectedRun ? [selectedRun] : []).catch(workspace.fail);
   }, [selectedRun, workspace.hello, workspace.watchRuns, workspace.fail]);
+  // The saved workflows are looked for anew whenever the view of workflows is opened.
+  useEffect(() => {
+    if (view === 'workflows') void workspace.listSaved().catch(workspace.fail);
+  }, [view, workspace.hello, workspace.listSaved, workspace.fail]);
   const workflowTasks = useMemo(() => new Set(Object.values(workspace.runs.runs).filter(isLive).map(run => run.session_id)), [workspace.runs]);
   const runTasks = useMemo(() => Object.fromEntries(workspace.sessions.map(task => [task.id, taskTitle(words, task.first_input)])), [workspace.sessions, words]);
   // Without a project there are no tasks to list.
@@ -932,7 +936,11 @@ export default function App() {
                   onContinue={(id, caps) => void workspace.continueRun(id, caps).catch(workspace.fail)}
                   onResume={id => void workspace.resumeRun(id).catch(workspace.fail)}
                   onSkip={(id, key) => void workspace.skipAgent(id, key).catch(workspace.fail)}
-                  onAnswer={workspace.answerRunQuestion} />
+                  onAnswer={workspace.answerRunQuestion}
+                  saved={workspace.savedWorkflows}
+                  onSave={(id, name, home, replace) => workspace.saveRun(id, name, home, replace)
+                    .then(() => true, (problem: unknown) => { workspace.fail(problem); return false; })}
+                  onRunSaved={name => { showView('conversation'); void workspace.runSaved(name).catch(workspace.fail); }} />
               : starting
               ? <Starting workspace={workspace} />
               : gone ? null

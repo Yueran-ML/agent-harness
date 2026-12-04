@@ -84,6 +84,8 @@ METHODS = (
     "workflow/continue",
     "workflow/resume",
     "workflow/skip",
+    "workflow/save",
+    "workflow/saved",
 )
 
 
@@ -171,7 +173,9 @@ async def test_without_workflows_the_optional_methods_are_unavailable(
 ) -> None:
     hello = await served.greeted()
     assert "features" not in hello
-    code, _ = await served.far.refusal(method, {"run_id": MISSING, "run_ids": [], "key": "missing"})
+    code, _ = await served.far.refusal(
+        method, {"run_id": MISSING, "run_ids": [], "key": "missing", "name": "kept"}
+    )
     assert code == METHOD_NOT_FOUND
 
 
@@ -208,6 +212,10 @@ async def test_list_get_and_watch_return_the_exact_saved_run_shapes(rig: Rig) ->
         ("workflow/resume", {"run_id": MISSING, "edits": [{"old": 1, "new": "x"}]}),
         ("workflow/resume", {"run_id": MISSING, "edits": {}}),
         ("workflow/skip", {"run_id": MISSING}),
+        ("workflow/save", {"run_id": MISSING}),
+        ("workflow/save", {"run_id": MISSING, "name": 1}),
+        ("workflow/save", {"run_id": MISSING, "name": "kept", "home": "yes"}),
+        ("workflow/save", {"run_id": MISSING, "name": "kept", "replace": 1}),
     ],
 )
 async def test_workflow_params_are_strict_before_any_work_begins(
@@ -255,6 +263,55 @@ async def test_skip_reaches_the_selected_call_and_rejects_an_unknown_key(rig: Ri
     result = await far.result("workflow/get", {"run_id": run.id})
     assert result["agents"][0]["state"] == "skipped"
     assert result["run"]["counts"]["skipped"] == 1
+
+
+async def test_the_interface_saves_a_run_as_a_workflow_and_lists_the_saved_ones(rig: Rig) -> None:
+    run = await rig.start("return args")
+    await rig.done(run)
+    far = rig.served.far
+    before = await far.result("workflow/saved")
+    assert [one["name"] for one in before["workflows"]] == [
+        "judge",
+        "migrate",
+        "research",
+        "review",
+    ]
+    assert {one["place"] for one in before["workflows"]} == {"builtin"}
+
+    answer = await far.result("workflow/save", {"run_id": run.id, "name": "review"})
+
+    path = Path(answer["path"])
+    assert path.samefile(rig.parent.cwd / ".columbina" / "workflows" / "review.md")
+    listed = (await far.result("workflow/saved"))["workflows"]
+    assert {
+        "name": "review",
+        "description": "Run a deterministic test.",
+        "when_to_use": None,
+        "place": "project",
+    } in listed
+    (shadowed,) = [one for one in listed if one.get("shadowed")]
+    assert (shadowed["name"], shadowed["place"]) == ("review", "builtin")
+    code, message = await far.refusal("workflow/save", {"run_id": run.id, "name": "review"})
+    assert code == INVALID_PARAMS
+    assert "is there already" in message
+    assert (
+        await far.result("workflow/save", {"run_id": run.id, "name": "review", "replace": True})
+        == answer
+    )
+    code, message = await far.refusal("workflow/save", {"run_id": run.id, "name": "Review"})
+    assert (code, message.split(":")[0]) == (
+        INVALID_PARAMS,
+        "'Review' cannot be the name of a workflow",
+    )
+    code, message = await far.refusal(
+        "workflow/save", {"run_id": run.id, "name": "mine", "home": True}
+    )
+    assert (code, message) == (
+        INVALID_PARAMS,
+        "This program has no directory for workflows of the user.",
+    )
+    code, _ = await far.refusal("workflow/save", {"run_id": MISSING, "name": "kept"})
+    assert code == NO_RUN
 
 
 async def test_a_locked_stored_run_reports_elsewhere_instead_of_no_run(rig: Rig) -> None:

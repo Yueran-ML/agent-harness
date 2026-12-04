@@ -50,6 +50,7 @@ from columbina.workflows.journal import BegunLine, JournalFile, JournalLine, rea
 from columbina.workflows.mode import Mode
 from columbina.workflows.records import RunFiles, RunRecord, RunStore, UsageRecord
 from columbina.workflows.run import Run
+from columbina.workflows.saved import SaveRefused
 from columbina.workflows.script import MAX_SOURCE
 from columbina.workflows.service import StartRequest, Workflows
 from columbina.workflows.spending import SpendScope, TaskSpendStore
@@ -736,7 +737,7 @@ async def test_nested_saved_source_is_owned_and_external_source_uses_the_lease(d
     loaded, source = await run.resolve(None, str(desk.files(first).script))
     assert loaded.source == desk.files(first).script.read_text()
     assert source.may_choose_model
-    with pytest.raises(OSError, match="Saved workflows are not there yet"):
+    with pytest.raises(OSError, match="There is no saved workflow named 'not-yet-saved'"):
         await run.resolve("not-yet-saved", None)
     with pytest.raises(OSError, match="needs a script path"):
         await run.resolve(None, None)
@@ -744,6 +745,64 @@ async def test_nested_saved_source_is_owned_and_external_source_uses_the_lease(d
     outside.write_text(script("return 1").source, encoding="utf-8")
     with pytest.raises(OSError, match="outside the parent's working directory"):
         await run.resolve(None, str(outside))
+
+
+async def test_a_nested_workflow_by_name_is_a_saved_one_with_the_authority_of_its_place(
+    desk: Desk,
+) -> None:
+    run = await desk.start("return await agent('wait')")
+    await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    loaded, source = await run.resolve("judge", None)
+    assert (loaded.meta.name, source.kind, source.name, source.may_choose_model) == (
+        "judge",
+        "saved",
+        "builtin:judge",
+        True,
+    )
+    directory = desk.harness.cwd / ".columbina" / "workflows"
+    directory.mkdir(parents=True)
+    (directory / "judge.md").write_bytes(
+        b"---\nname: judge\ndescription: The project's own.\n---\n```python\n"
+        + script("return 1").source.replace('"test"', '"judge"').encode()
+        + b"\n```\n"
+    )
+    loaded, source = await run.resolve("judge", None)
+    assert (loaded.meta.description, source.name, source.may_choose_model) == (
+        "Run a deterministic test.",
+        "judge",
+        False,
+    )
+    (directory / "broken.md").write_bytes(b"---\nname: broken\ndescription: No script.\n---\n")
+    with pytest.raises(OSError, match="The saved workflow broken cannot be used"):
+        await run.resolve("broken", None)
+
+
+async def test_the_user_saves_the_script_of_a_run_as_a_workflow(desk: Desk) -> None:
+    run = await desk.start("return 3")
+    await desk.done(run)
+    cwd = desk.harness.cwd
+
+    path = await desk.service.save(cwd, run.id, "kept")
+
+    assert path.samefile(cwd / ".columbina" / "workflows" / "kept.md")
+    assert "return 3" in path.read_text(encoding="utf-8")
+    found = await desk.service.saved.found(cwd)
+    assert found.workflows["kept"].place == "project"
+    with pytest.raises(SaveRefused) as caught:
+        await desk.service.save(cwd, run.id, "kept")
+    assert caught.value.kind == "taken"
+    assert (await desk.service.save(cwd, run.id, "kept", replace=True)) == path
+    with pytest.raises(SaveRefused) as caught:
+        await desk.service.save(cwd, run.id, "kept", home=True)
+    assert caught.value.kind == "place"
+    with pytest.raises(RunError) as absent:
+        await desk.service.save(cwd, "wr-20261204T000000-00000000", "kept")
+    assert absent.value.code == "NO_RUN"
+    desk.files(run).script.unlink()
+    with pytest.raises(SaveRefused) as caught:
+        await desk.service.save(cwd, run.id, "other")
+    assert caught.value.kind == "script"
+    assert str(caught.value).startswith(f"The script of workflow {run.id} cannot be read: ")
 
 
 async def test_owned_artifact_location_does_not_bypass_explicit_read_rules(

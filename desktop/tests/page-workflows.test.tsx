@@ -5,10 +5,10 @@ import { Words } from '../src/app/locale';
 import { CloseRuns } from '../src/app/workflows/CloseRuns';
 import { RunCard } from '../src/app/workflows/RunCard';
 import { RunTree } from '../src/app/workflows/RunTree';
-import { WorkflowsView } from '../src/app/workflows/WorkflowsView';
+import { savedName, validSavedName, WorkflowsView } from '../src/app/workflows/WorkflowsView';
 import { emptyRuns, stateKey, statusKey, withListed, type WorkflowsViewProps } from '../src/app/workflows/runs';
 import { messagesFor } from '../src/i18n';
-import type { WorkflowAgent, WorkflowAgentState, WorkflowDetail, WorkflowRun, WorkflowStatus } from '../src/protocol';
+import type { SavedWorkflow, WorkflowAgent, WorkflowAgentState, WorkflowDetail, WorkflowRun, WorkflowStatus } from '../src/protocol';
 import { likeABrowser } from './mounted';
 
 // Design bounds, not benchmark measurements: 1000 agents must keep fewer than
@@ -442,5 +442,103 @@ describe('the sheet before leaving running workflows', () => {
   it('does not open a sheet when no local workflow is live', () => {
     render(<CloseRuns runs={[run({ here: false }), run({ status: 'stopped' })]} reason="close" onCancel={vi.fn()} onStopAndContinue={vi.fn()} />);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('saved workflows in the workflows view', () => {
+  const saved: SavedWorkflow[] = [
+    { name: 'judge', description: 'Judge attempts.', when_to_use: 'When many answers are good.', place: 'builtin' },
+    { name: 'review', description: 'The review of the project.', when_to_use: null, place: 'project' },
+    { name: 'review', description: 'My own review.', when_to_use: null, place: 'home', shadowed: true },
+    { name: 'review', description: 'The built-in review.', when_to_use: null, place: 'builtin', shadowed: true },
+  ];
+  const taken = 'A saved workflow of this name is there already. Choose Replace to write over it, or give another name.';
+  const rule = 'A name is made of lower-case letters, digits, dots, dashes and underscores, begins with a letter or a digit, and has at most 64 characters.';
+
+  it.each(['en', 'zh', 'ja'])('lists where each lies and runs those that a name reaches in %s', language => {
+    const words = messagesFor(language);
+    const onRunSaved = vi.fn();
+    render(<Words.Provider value={words}>
+      <WorkflowsView {...viewProps(run(), { state: emptyRuns, detail: null })} saved={saved} onRunSaved={onRunSaved} />
+    </Words.Provider>);
+    const list = one('workflow-saved');
+    expect(within(list).getAllByRole('listitem').map(item => item.querySelector('strong')?.textContent))
+      .toEqual(['judge', 'review', 'review', 'builtin:review']);
+    expect(list.textContent).toContain('When many answers are good.');
+    expect(list.textContent).toContain('The review of the project.');
+    for (const label of ['This project', 'All projects', 'Built in', 'Passed over'] as const) {
+      expect(list.textContent).toContain(words.label.workflows[label]);
+    }
+    // The user's own one is passed over for the project's, and no name reaches it.
+    const runs = within(list).getAllByRole('button', { name: words.label.workflows.Run });
+    expect(runs).toHaveLength(3);
+    for (const button of runs) fireEvent.click(button);
+    expect(onRunSaved.mock.calls).toEqual([['judge'], ['review'], ['builtin:review']]);
+    expect(screen.getByText(words.hint.workflows['No workflow has run in this project yet.'])).toBeTruthy();
+  });
+
+  it('shows the list beside the runs and nothing of saved workflows where the frontend gives none', () => {
+    const view = render(<WorkflowsView {...viewProps()} saved={saved} />);
+    expect(within(one('workflow-saved')).getAllByRole('listitem')).toHaveLength(4);
+    expect(one('workflow-saved').closest('nav')).toBe(screen.getByRole('navigation', { name: 'Workflows' }));
+    expect(screen.queryAllByRole('button', { name: 'Run' })).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'Save as workflow' })).toBeNull();
+    view.rerender(<WorkflowsView {...viewProps()} />);
+    expect(marked('workflow-saved')).toEqual([]);
+  });
+
+  it('saves a run under a name that is valid and free, and closes the form once it is saved', async () => {
+    const onSave = vi.fn(async () => true);
+    render(<WorkflowsView {...viewProps(run({ name: 'review' }))} saved={saved} onSave={onSave} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save as workflow' }));
+    const form = one('workflow-save-form');
+    const name = within(form).getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
+    const save = within(form).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(name.value).toBe('review');
+    expect(within(form).getByRole('alert').textContent).toBe(taken);
+    expect(save.disabled).toBe(true);
+    // The user's own one of that name is there as well.
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'For all projects' }));
+    expect(within(form).getByRole('alert').textContent).toBe(taken);
+    for (const wrong of ['Review', 'con.x', '-x', 'x'.repeat(65)]) {
+      fireEvent.change(name, { target: { value: wrong } });
+      expect(within(form).getByRole('alert').textContent).toBe(rule);
+      expect(name.getAttribute('aria-invalid')).toBe('true');
+      expect(save.disabled).toBe(true);
+    }
+    fireEvent.change(name, { target: { value: 'kept' } });
+    expect(within(form).queryByRole('alert')).toBeNull();
+    expect(save.disabled).toBe(false);
+    await act(async () => { fireEvent.click(save); });
+    expect(onSave).toHaveBeenCalledExactlyOnceWith('run', 'kept', true, false);
+    expect(marked('workflow-save-form')).toEqual([]);
+  });
+
+  it('writes over a saved workflow only with Replace, and keeps the form when it is not saved', async () => {
+    const onSave = vi.fn(async () => false);
+    render(<WorkflowsView {...viewProps(run({ name: 'Not a name' }))} saved={saved} onSave={onSave} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save as workflow' }));
+    const form = one('workflow-save-form');
+    const name = within(form).getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
+    const save = within(form).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(name.value).toBe('');
+    expect(within(form).queryByRole('alert')).toBeNull();
+    expect(save.disabled).toBe(true);
+    fireEvent.change(name, { target: { value: 'review' } });
+    expect(within(form).getByRole('alert').textContent).toBe(taken);
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'Replace' }));
+    expect(within(form).queryByRole('alert')).toBeNull();
+    await act(async () => { fireEvent.click(save); });
+    expect(onSave).toHaveBeenCalledExactlyOnceWith('run', 'review', false, true);
+    expect(marked('workflow-save-form')).toHaveLength(1);
+    expect(save.disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Save as workflow' }));
+    expect(marked('workflow-save-form')).toEqual([]);
+  });
+
+  it('keeps to the names the service takes and reaches a passed-over built-in one by its prefix', () => {
+    for (const name of ['a', '0', 'a.b-c_d', 'x'.repeat(64), 'console', 'com10']) expect(validSavedName(name)).toBe(true);
+    for (const name of ['', 'A', '-a', '.a', 'a b', 'x'.repeat(65), 'con', 'nul.x', 'lpt9']) expect(validSavedName(name)).toBe(false);
+    expect(saved.map(savedName)).toEqual(['judge', 'review', 'review', 'builtin:review']);
   });
 });

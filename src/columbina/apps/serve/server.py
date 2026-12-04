@@ -126,6 +126,7 @@ from columbina.workflows.events import (
 )
 from columbina.workflows.records import RUN_ID
 from columbina.workflows.run import Run
+from columbina.workflows.saved import SaveRefused
 from columbina.workflows.script import ScriptInvalid
 from columbina.workflows.service import WORKFLOWS, Workflows
 from columbina.workflows.types import (
@@ -266,6 +267,12 @@ class _Skip(_Run):
     key: str
 
 
+class _Save(_Run):
+    name: str
+    home: bool = False
+    replace: bool = False
+
+
 Work = Awaitable[str | None]
 """What is left to do for a request. It gives the result as JSON, or ``None`` if the
 request was answered meanwhile."""
@@ -370,6 +377,8 @@ class Server:
             "workflow/continue": (_Continue, self._workflow_continue),
             "workflow/resume": (_Resume, self._workflow_resume),
             "workflow/skip": (_Skip, self._workflow_skip),
+            "workflow/save": (_Save, self._workflow_save),
+            "workflow/saved": (_Nothing, self._workflow_saved),
             "shutdown": (_Nothing, self._shutdown),
         }
 
@@ -691,6 +700,28 @@ class Server:
         await self._local_run(workflows, params.run_id, elsewhere="RUN_STATE")
         workflows.skip(params.run_id, params.key)
         return "{}"
+
+    async def _workflow_save(self, params: _Save, id: Id) -> str:
+        """Save the script of a run as a workflow, as the person asked for in the interface."""
+        workflows = self._workflows()
+        try:
+            path = await workflows.save(
+                self._config.cwd,
+                params.run_id,
+                params.name,
+                home=params.home,
+                replace=params.replace,
+            )
+        except SaveRefused as error:
+            raise RpcError(INVALID_PARAMS, str(error)) from None
+        return text({"path": str(path)})
+
+    async def _workflow_saved(self, params: _Nothing, id: Id) -> str:
+        """List the saved workflows, those passed over for one of the same name marked."""
+        found = await self._workflows().saved.found(self._config.cwd)
+        listed = [one.to_json() for one in found.workflows.values()]
+        listed += [one.to_json(shadowed=True) for one in found.shadowed]
+        return text({"workflows": listed})
 
     def _is_stored(self, session_id: str | None) -> bool:
         """Tell whether an id names a session that is stored.

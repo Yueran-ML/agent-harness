@@ -9,6 +9,11 @@ long as it names one run. ``continue`` may raise the spending cap, and
 ``resume`` takes up a run that the user stopped: both are asked for by the
 person, which no model can do through the tool.
 
+``saved`` lists the saved workflows, and ``save ID NAME`` saves the script
+of a run as one of the project, or of the user with ``--home``; a file of
+that name is written over only with ``--replace``. Saving, too, is the
+person's: no tool of a model saves a workflow.
+
 Only the commands are needed when the plugin is loaded. Where the workflows
 are not loaded, the command is there all the same and says so: nothing waits
 for a service that is switched off.
@@ -23,6 +28,7 @@ from columbina.commands import COMMANDS, Command
 from columbina.kernel import Context
 from columbina.prices import Spent
 from columbina.workflows.directives import CURRENCIES, MONEY
+from columbina.workflows.saved import SaveRefused
 from columbina.workflows.script import ScriptInvalid
 from columbina.workflows.service import WORKFLOWS, Workflows
 from columbina.workflows.types import RunError
@@ -35,8 +41,11 @@ inject = (COMMANDS,)
 
 _USAGE = (
     "Usage: /workflows [list | show ID | log ID | stop ID | pause ID | "
-    "continue ID [CAP] | resume ID | skip ID KEY_OR_LABEL]"
+    "continue ID [CAP] | resume ID | skip ID KEY_OR_LABEL | saved | "
+    "save ID NAME [--home] [--replace]]"
 )
+_FLAGS = {"--home", "--replace"}
+"""What ``save`` takes after the id and the name."""
 _LISTED = 20
 """How many runs the list shows, the newest first."""
 _ROWS = 200
@@ -121,7 +130,33 @@ def _key(rows: Sequence[AgentRow], named: str) -> str:
     return matches[0]
 
 
+async def _saved(workflows: Workflows, agent: Agent) -> str:
+    found = await workflows.saved.found(agent.cwd)
+    lines = [f"{one.qualified}  {one.place}  {one.description}" for one in found.workflows.values()]
+    lines += [
+        f"{one.qualified}  {one.place}  passed over for one of the same name"
+        for one in found.shadowed
+    ]
+    return "\n".join(lines) or "No saved workflows."
+
+
+async def _save(workflows: Workflows, agent: Agent, words: Sequence[str]) -> str:
+    flags = set(words[2:])
+    if len(words) < 2 or not flags <= _FLAGS or len(flags) != len(words) - 2:
+        return _USAGE
+    run_id = _identified(await workflows.listed(agent.cwd, superseded=True), words[0])
+    path = await workflows.save(
+        agent.cwd, run_id, words[1], home="--home" in flags, replace="--replace" in flags
+    )
+    return f"Saved workflow {run_id} as {words[1]} at {path}."
+
+
 async def _run(workflows: Workflows, agent: Agent, rest: str) -> str:
+    every = rest.split()
+    if every == ["saved"]:
+        return await _saved(workflows, agent)
+    if every[:1] == ["save"]:
+        return await _save(workflows, agent, every[1:])
     words = rest.split(maxsplit=2)
     if not words or words == ["list"]:
         runs = await workflows.listed(agent.cwd)
@@ -165,7 +200,7 @@ def apply(ctx: Context, config: object) -> None:
             return "Workflows are disabled."
         try:
             return await _run(workflows, agent, rest)
-        except (RunError, ValueError) as error:
+        except (RunError, ValueError, SaveRefused) as error:
             return str(error)
         except ScriptInvalid as error:
             return f"The script of the workflow cannot run:\n{error}"

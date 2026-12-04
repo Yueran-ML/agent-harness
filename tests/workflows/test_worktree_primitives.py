@@ -6,6 +6,8 @@ Guessed bounds of this file (none is a measurement):
 | --- | --- | --- |
 | GUARD_SECONDS | 60 | a broken test; a run here starts about a hundred git processes, which a slow
   Windows machine under load may take tens of seconds for. It is not a speed requirement. |
+| LOG_SECONDS | 20 | a log line that never comes; below pytest's 30-second limit, so that only the
+  waiting test fails. |
 """
 
 from __future__ import annotations
@@ -54,6 +56,7 @@ from workflows.test_scheduler import parent
 pytestmark = needs_git
 
 GUARD_SECONDS = 60
+LOG_SECONDS = 20
 CHAIN = "wr-20261130T000000-c0ffee01"
 SHORT = "c0ffee01"
 _IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")
@@ -962,7 +965,7 @@ async def wait_for_log(run: Run, text: str) -> None:
         while not any(text in line for line in run.log_lines()):  # noqa: ASYNC110
             await asyncio.sleep(0.01)
 
-    await asyncio.wait_for(seen(), GUARD_SECONDS)
+    await asyncio.wait_for(seen(), LOG_SECONDS)
 
 
 @pytest.mark.parametrize("into", [False, True])
@@ -982,9 +985,11 @@ async def test_a_worktree_is_not_merged_while_an_agent_of_the_run_still_works_th
     before = git(project, "rev-parse", "HEAD")
     run = started(factory, body, runner)
     order = await asyncio.wait_for(runner.entered.get(), GUARD_SECONDS)
-    await wait_for_log(run, "item 2 failed")
-    assert git(project, "rev-parse", "HEAD") == before
-    runner.release(order.key)
+    try:
+        await wait_for_log(run, "item 2 failed")
+        assert git(project, "rev-parse", "HEAD") == before
+    finally:
+        runner.release(order.key)
     end = await ended(run)
     assert end.status == "completed"
     early, late = cast(list[JsonValue], end.result)

@@ -8,6 +8,13 @@ patch:
       # Conversation requests pass without waiting.
       - id: llm-throttle
         plugin: columbina.llm.throttle
+      # Models of other services for the agents of workflows: the adapter of a service whose key
+      # is stored is made the first time that a workflow names one of its models. A workflow's
+      # prompts go to another service only where the user allowed it in the config of workflows.
+      - id: llm-others
+        plugin: columbina.llm.others
+        config:
+          keys: ${COLUMBINA_HOME}/credentials.json
       # What a call may do, and who is asked about it.
       # COLUMBINA_SANDBOX=docker runs the commands in a container.
       - id: sandbox

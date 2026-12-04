@@ -9,7 +9,7 @@ import { savedName, validSavedName, WorkflowsView } from '../src/app/workflows/W
 import { emptyRuns, stateKey, statusKey, withListed, type WorkflowsViewProps } from '../src/app/workflows/runs';
 import { messagesFor } from '../src/i18n';
 import type { SavedWorkflow, WorkflowAgent, WorkflowAgentState, WorkflowDetail, WorkflowRun, WorkflowStatus } from '../src/protocol';
-import { likeABrowser } from './mounted';
+import { begin, likeABrowser, log, user } from './mounted';
 
 // Design bounds, not benchmark measurements: 1000 agents must keep fewer than
 // 40 agent elements mounted in the unmeasured 600px viewport, including overscan.
@@ -600,5 +600,111 @@ describe('saved workflows in the workflows view', () => {
     for (const name of ['a', '0', 'a.b-c_d', 'x'.repeat(64), 'console', 'com10']) expect(validSavedName(name)).toBe(true);
     for (const name of ['', 'A', '-a', '.a', 'a b', 'x'.repeat(65), 'con', 'nul.x', 'lpt9']) expect(validSavedName(name)).toBe(false);
     expect(saved.map(savedName)).toEqual(['judge', 'review', 'review', 'builtin:review']);
+  });
+});
+
+describe('a person controls a run while it runs', () => {
+  it('says something to an agent at work and prompts a queued one anew, each from its own row', () => {
+    const onSteer = vi.fn();
+    const onReprompt = vi.fn();
+    const rows = [row('running'), row('queued', { session_id: null, started_at: null }), row('done')];
+    render(<RunTree run={run()} rows={rows} onSkip={vi.fn()} onSteer={onSteer} onReprompt={onReprompt} />);
+    const [running, queued, done] = marked('workflow-agent');
+    expect(within(running).queryByRole('button', { name: 'Change the prompt' })).toBeNull();
+    expect(within(queued).queryByRole('button', { name: 'Say something to it' })).toBeNull();
+    expect(within(done).queryByRole('button', { name: 'Say something to it' })).toBeNull();
+    fireEvent.click(within(running).getByRole('button', { name: 'Say something to it' }));
+    const said = one('workflow-say');
+    expect(said.textContent).toContain('The agent reads it at its next step.');
+    const send = within(said).getByRole<HTMLButtonElement>('button', { name: 'Send' });
+    expect(send.disabled).toBe(true);
+    fireEvent.change(within(said).getByRole('textbox'), { target: { value: 'Look at the tests.' } });
+    fireEvent.click(send);
+    expect(onSteer).toHaveBeenCalledExactlyOnceWith('run', 'running', 'Look at the tests.');
+    expect(marked('workflow-say')).toHaveLength(0);
+    fireEvent.click(within(queued).getByRole('button', { name: 'Change the prompt' }));
+    expect(one('workflow-say').textContent).toContain('so a resume reuses it');
+    fireEvent.change(within(one('workflow-say')).getByRole('textbox'), { target: { value: 'Review only the docs.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Give this prompt' }));
+    expect(onReprompt).toHaveBeenCalledExactlyOnceWith('run', 'queued', 'Review only the docs.');
+    fireEvent.click(within(queued).getByRole('button', { name: 'Change the prompt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(marked('workflow-say')).toHaveLength(0);
+    expect(onSteer).toHaveBeenCalledOnce();
+  });
+
+  it('closes the words to an agent once it no longer hears them', () => {
+    const view = render(<RunTree run={run()} rows={[row('queued')]} onSkip={vi.fn()} onReprompt={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change the prompt' }));
+    expect(marked('workflow-say')).toHaveLength(1);
+    view.rerender(<RunTree run={run()} rows={[row('queued', { state: 'running' })]} onSkip={vi.fn()} onReprompt={vi.fn()} />);
+    expect(marked('workflow-say')).toHaveLength(0);
+  });
+
+  it.each([run({ here: false }), run({ status: 'stopping' }), run({ status: 'completed', ended_at: 9000 })])(
+    'offers no words to the agents of a run that this window does not drive (%#)', value => {
+      render(<RunTree run={value} rows={[row('running'), row('queued')]} onSkip={vi.fn()} onSteer={vi.fn()} onReprompt={vi.fn()} />);
+      expect(screen.queryByRole('button', { name: 'Say something to it' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Change the prompt' })).toBeNull();
+    },
+  );
+
+  it.each(['en', 'zh', 'ja'])('names the controls of a running agent in %s', language => {
+    const words = messagesFor(language);
+    render(<Words.Provider value={words}><RunTree run={run()} rows={[row('running')]} onSkip={vi.fn()} onSteer={vi.fn()} onOpenAgent={vi.fn()} /></Words.Provider>);
+    fireEvent.click(screen.getByRole('button', { name: words.label.workflows['Say something to it'] }));
+    expect(screen.getByRole('button', { name: words.label.workflows.Send })).toBeTruthy();
+    expect(screen.getByRole('button', { name: words.label.workflows['Open the agent'] })).toBeTruthy();
+    expect(one('workflow-say').textContent).toContain(words.hint.workflows['The agent reads it at its next step.']);
+  });
+
+  it('resumes an ended run reusing every finished call only where the frontend offers it', () => {
+    const value = run({ status: 'stopped', ended_at: 9000 });
+    const onResumeAll = vi.fn();
+    const view = render(<WorkflowsView {...viewProps(value)} onResumeAll={onResumeAll} />);
+    const all = screen.getByRole('button', { name: 'Resume and reuse all' });
+    expect(all.getAttribute('title')).toContain('only new and failed calls run');
+    fireEvent.click(all);
+    expect(onResumeAll).toHaveBeenCalledExactlyOnceWith('run');
+    view.unmount();
+    render(<WorkflowsView {...viewProps(value)} />);
+    expect(screen.queryByRole('button', { name: 'Resume and reuse all' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open the agent' })).toBeNull();
+  });
+
+  it('opens what an agent did, page by page and read only, until it is closed', async () => {
+    const events = log(begin(1), user('Read the docs.'));
+    const agentEvents = vi.fn(async (_id: string, _key: string, from: number) =>
+      from === 0 ? { events: events.slice(0, 1), next: 1 } : { events: events.slice(from), next: null });
+    const value = run({ status: 'completed', ended_at: 9000 });
+    const rows = [row('done'), row('queued', { session_id: null })];
+    render(<WorkflowsView {...viewProps(value, { detail: detail(value, rows) })} agentEvents={agentEvents} locale="en" />);
+    expect(screen.getAllByRole('button', { name: 'Open the agent' })).toHaveLength(1);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open the agent' })); });
+    await act(async () => {});
+    const panel = one('workflow-agent-trace');
+    expect(agentEvents.mock.calls).toEqual([['run', 'done', 0], ['run', 'done', 1]]);
+    expect(panel.textContent).toContain('Read the docs.');
+    expect(panel.textContent).toContain('Agent done');
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(agentEvents).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Close the agent' }));
+    expect(marked('workflow-agent-trace')).toHaveLength(0);
+  });
+
+  it('reads an agent at work again now and then, and says so where it cannot be read', async () => {
+    const events = log(begin(1), user('Read the docs.'));
+    const agentEvents = vi.fn<(id: string, key: string, from: number) => Promise<{ events: typeof events; next: number | null }>>()
+      .mockResolvedValueOnce({ events: [], next: null })
+      .mockResolvedValueOnce({ events, next: null })
+      .mockRejectedValueOnce(new Error('gone'));
+    render(<WorkflowsView {...viewProps()} agentEvents={agentEvents} />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open the agent' })); });
+    expect(one('workflow-agent-trace').textContent).toContain('Nothing is shown for this agent yet.');
+    await act(async () => { vi.advanceTimersByTime(1500); });
+    expect(one('workflow-agent-trace').textContent).toContain('Read the docs.');
+    await act(async () => { vi.advanceTimersByTime(1500); });
+    expect(agentEvents.mock.calls.map(call => call[2])).toEqual([0, 0, events.length]);
+    expect(within(one('workflow-agent-trace')).getByRole('alert').textContent).toBe('What this agent did cannot be read.');
   });
 });

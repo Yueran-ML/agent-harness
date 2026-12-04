@@ -16,11 +16,46 @@ const filters: [RowFilter, WorkflowsLabel][] = [
 ];
 type Entry = { kind: 'phase'; phase: WorkflowPhase; open: boolean }
   | { kind: 'agent'; row: WorkflowAgent };
+/** The agents that hear what a person says to them: those at work. */
+const hearing: ReadonlySet<WorkflowAgentState> = new Set(['running', 'waiting', 'held']);
 
-function Tree({ run, rows, onSkip }: RunTreeProps) {
+/** What a person may do with an agent while its run runs. A tree given none of these offers none. */
+export interface RunTreeControls {
+  /** Tell a running agent something, which it reads at its next step. */
+  onSteer?(id: string, key: string, text: string): void;
+  /** Give a queued agent another prompt before it begins. */
+  onReprompt?(id: string, key: string, prompt: string): void;
+  /** Show what an agent that has begun did, read only. */
+  onOpenAgent?(key: string): void;
+}
+
+/** What a person writes to one agent: words for a running one, or a new prompt for a queued one. */
+function SayForm({ steer, agent, onSend, onCancel }: { steer: boolean; agent: string; onSend(text: string): void; onCancel(): void }) {
+  const words = useWords();
+  const labels = words.label.workflows;
+  const hints = words.hint.workflows;
+  const [text, setText] = useState('');
+  const label = steer ? labels['Say something to it'] : labels['Change the prompt'];
+  return <form className="workflow-say" data-test="workflow-say" aria-label={`${label}: ${agent}`} onSubmit={event => {
+    event.preventDefault();
+    if (text.trim() !== '') onSend(text);
+  }}>
+    <label>{label}
+      <textarea value={text} rows={2} required autoFocus onChange={event => setText(event.target.value)} />
+    </label>
+    <p className="caption">{steer ? hints['The agent reads it at its next step.']
+      : hints['The new prompt is used when the agent begins. Its result stays under the call of the script, so a resume reuses it.']}</p>
+    <button type="submit" className="btn" disabled={text.trim() === ''}>{steer ? labels.Send : labels['Give this prompt']}</button>
+    <button type="button" className="btn btn-quiet" onClick={onCancel}>{labels.Cancel}</button>
+  </form>;
+}
+
+function Tree({ run, rows, onSkip, onSteer, onReprompt, onOpenAgent }: RunTreeProps & RunTreeControls) {
   const words = useWords();
   const labels = words.label.workflows;
   const [filter, setFilter] = useState<RowFilter>('all');
+  // The one agent that a person writes to, and whether it is told something or prompted anew.
+  const [saying, setSaying] = useState<{ key: string; steer: boolean } | null>(null);
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const windowed = useWindowed();
   const now = useRunClock(isLive(run));
@@ -37,6 +72,9 @@ function Tree({ run, rows, onSkip }: RunTreeProps) {
     return result;
   }, [run, rows, filter, folded]);
   const { from: first, to: last } = itemsIn(windowed, ROW_HEIGHT, entries.length);
+  const controlled = run.here && isLive(run) && run.status !== 'stopping';
+  // The form stays below the agents, out of their fixed slots, while its agent still hears it.
+  const said = saying === null ? undefined : rows.find(row => row.key === saying.key);
   return <section className="workflow-tree" aria-label={labels.Agents} data-test="workflow-tree">
     <div className="workflow-filters" role="group" aria-label={labels.Agents}>
       {filters.map(([value, label]) => <button key={value} type="button" className="btn btn-quiet"
@@ -60,8 +98,16 @@ function Tree({ run, rows, onSkip }: RunTreeProps) {
             <PhaseBar phase={entry.phase} />
           </div> : <article className="workflow-agent" data-test="workflow-agent" data-key={entry.row.key} data-state={entry.row.state}>
             <header><strong>{entry.row.label}</strong><span className="workflow-status" data-state={entry.row.state}>{labels[stateKey(entry.row.state)]}</span>
-              {run.here && isLive(run) && run.status !== 'stopping' && (entry.row.state === 'queued' || entry.row.state === 'running') &&
+              {controlled && (entry.row.state === 'queued' || entry.row.state === 'running') &&
                 <button type="button" className="btn btn-quiet" onClick={() => onSkip(run.run_id, entry.row.key)}>{labels.Skip}</button>}
+              {controlled && onSteer && hearing.has(entry.row.state) &&
+                <button type="button" className="btn btn-quiet" aria-expanded={saying?.key === entry.row.key && saying.steer}
+                  onClick={() => setSaying({ key: entry.row.key, steer: true })}>{labels['Say something to it']}</button>}
+              {controlled && onReprompt && entry.row.state === 'queued' &&
+                <button type="button" className="btn btn-quiet" aria-expanded={saying?.key === entry.row.key && !saying.steer}
+                  onClick={() => setSaying({ key: entry.row.key, steer: false })}>{labels['Change the prompt']}</button>}
+              {onOpenAgent && entry.row.session_id !== null &&
+                <button type="button" className="btn btn-quiet" onClick={() => onOpenAgent(entry.row.key)}>{labels['Open the agent']}</button>}
             </header>
             <p className="caption workflow-agent-meta">
               {labels.Model}: {entry.row.model ?? '—'} · {labels.Steps}: {entry.row.steps} · {labels.Calls}: {entry.row.calls} · {labels.Took}: {words.duration(Math.max(0, (entry.row.ended_at ?? run.ended_at ?? now) - (entry.row.started_at ?? entry.row.queued_at)) / 1000)}
@@ -79,9 +125,16 @@ function Tree({ run, rows, onSkip }: RunTreeProps) {
         </div>)}
       </div>
     </div>
+    {controlled && saying !== null && said !== undefined && (saying.steer ? hearing.has(said.state) : said.state === 'queued')
+      && <SayForm key={`${said.key}:${String(saying.steer)}`} steer={saying.steer} agent={said.label}
+        onCancel={() => setSaying(null)} onSend={text => {
+          if (saying.steer) onSteer?.(run.run_id, said.key, text);
+          else onReprompt?.(run.run_id, said.key, text);
+          setSaying(null);
+        }} />}
   </section>;
 }
 
-export function RunTree(props: RunTreeProps) {
+export function RunTree(props: RunTreeProps & RunTreeControls) {
   return <Tree key={props.run.run_id} {...props} />;
 }

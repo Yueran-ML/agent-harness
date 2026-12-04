@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import type { SavedWorkflow, WorkflowDetail, WorkflowRun } from '../../protocol';
+import { useCallback, useState } from 'react';
+import type { SavedWorkflow, WorkflowAgent, WorkflowAgentEvents, WorkflowDetail, WorkflowRun } from '../../protocol';
 import { useWords } from '../locale';
+import { AgentTrace } from '../TraceView';
 import { useRunClock } from './RunCard';
 import { RunQuestions } from './RunQuestions';
-import { RunTree } from './RunTree';
+import { RunTree, type RunTreeControls } from './RunTree';
 import { heldKey, isLive, moneyText, statusKey, type WorkflowsViewProps } from './runs';
 
 /** What the view does with saved workflows. A view given none of these shows none of them. */
@@ -13,6 +14,33 @@ export interface SavedWorkflowsProps {
   onSave?(id: string, name: string, home: boolean, replace: boolean): Promise<boolean>;
   /** Have the conversation run a saved workflow by the name that reaches it. */
   onRunSaved?(name: string): void;
+}
+
+/** What a person may do with a run while it runs, and after. A view given none of these offers none. */
+export interface RunControlProps extends Omit<RunTreeControls, 'onOpenAgent'> {
+  /** Take up an ended run, reusing every finished call that comes again. */
+  onResumeAll?(id: string): void;
+  /** Read a page of the events of one agent of a run; a view given this opens agents. */
+  agentEvents?(id: string, key: string, from: number): Promise<WorkflowAgentEvents | null>;
+  /** The language that the trace of an agent tells its times in. */
+  locale?: string;
+}
+
+/** The states of an agent whose events may still grow. */
+const atWork = new Set<WorkflowAgent['state']>(['starting', 'running', 'waiting', 'held']);
+
+/** What one agent of a run did, read only, in the place of the trace of a conversation. */
+function AgentPanel({ run, row, agentEvents, locale, onClose }: {
+  run: WorkflowRun; row: WorkflowAgent; agentEvents: NonNullable<RunControlProps['agentEvents']>; locale: string; onClose(): void;
+}) {
+  const labels = useWords().label.workflows;
+  const read = useCallback((from: number) => agentEvents(run.run_id, row.key, from), [agentEvents, run.run_id, row.key]);
+  return <section className="workflow-agent-trace" data-test="workflow-agent-trace" aria-label={labels['What the agent did']}>
+    <header><h3>{labels['What the agent did']}: {row.label}</h3>
+      <button type="button" className="btn btn-quiet" onClick={onClose}>{labels['Close the agent']}</button>
+    </header>
+    <AgentTrace read={read} live={isLive(run) && atWork.has(row.state)} sessionId={row.session_id ?? row.key} locale={locale} />
+  </section>;
 }
 
 const SAVED_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -84,10 +112,12 @@ function SavedList({ saved, onRunSaved }: { saved: SavedWorkflow[]; onRunSaved?(
   </section>;
 }
 
-function RunDetail({ run, ...props }: Omit<WorkflowsViewProps, 'detail'> & SavedWorkflowsProps & { run: WorkflowRun; detail: WorkflowDetail }) {
+function RunDetail({ run, ...props }: Omit<WorkflowsViewProps, 'detail'> & SavedWorkflowsProps & RunControlProps & { run: WorkflowRun; detail: WorkflowDetail }) {
   const words = useWords();
   const labels = words.label.workflows;
   const [scriptShown, setScriptShown] = useState(false);
+  // The key of the agent whose trace is open, read only, below the agents.
+  const [agentShown, setAgentShown] = useState<string | null>(null);
   const [wholeLog, setWholeLog] = useState(false);
   const [caps, setCaps] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -102,6 +132,8 @@ function RunDetail({ run, ...props }: Omit<WorkflowsViewProps, 'detail'> & Saved
   const higher = currencies.length > 0 && currencies.every(currency => Number.isFinite(entered[currency]) && entered[currency] > 0
     && entered[currency] >= run.caps[currency]) && currencies.some(currency => entered[currency] > run.caps[currency]);
   const log = wholeLog ? detail.log : run.log.slice(-8);
+  const rows = props.state.rows[run.run_id] ?? detail.agents;
+  const agentRow = agentShown === null ? null : rows.find(row => row.key === agentShown) ?? null;
   const date = (value: number) => new Date(value).toLocaleString(document.documentElement.lang || undefined);
   return <section className="workflow-detail" data-test="workflow-detail" aria-label={run.name}>
     <header><h2>{run.name}</h2><span className="workflow-status" data-state={run.status}>{labels[statusKey(run.status)]}</span></header>
@@ -147,6 +179,9 @@ function RunDetail({ run, ...props }: Omit<WorkflowsViewProps, 'detail'> & Saved
           : <button type="button" className="btn" onClick={() => props.onPause(run.run_id)}>{labels.Pause}</button>}
       </>}
       {!live && run.resumed_by === null && <button type="button" className="btn" onClick={() => props.onResume(run.run_id)}>{labels.Resume}</button>}
+      {!live && run.resumed_by === null && props.onResumeAll && <button type="button" className="btn"
+        title={words.hint.workflows['Every finished call that comes again is taken from the record, wherever it stands; only new and failed calls run.']}
+        onClick={() => props.onResumeAll?.(run.run_id)}>{labels['Resume and reuse all']}</button>}
       {next && <button type="button" className="btn" onClick={() => props.onOpen(next)}>{labels['Resumed in another run']}</button>}
       {previous && <button type="button" className="btn" onClick={() => props.onOpen(previous)}>{labels['Resumes an earlier run']}</button>}
       <button type="button" className="btn btn-quiet" aria-expanded={scriptShown} onClick={() => setScriptShown(shown => !shown)}>
@@ -163,11 +198,14 @@ function RunDetail({ run, ...props }: Omit<WorkflowsViewProps, 'detail'> & Saved
     </section>}
     {!wholeLog && <button type="button" className="btn btn-quiet" onClick={() => { setWholeLog(true); props.onOpen(run.run_id); }}>{labels['Show the whole log']}</button>}
     {live && run.here && run.status !== 'stopping' && <RunQuestions questions={props.questions.filter(question => question.run_id === run.run_id)} onAnswer={props.onAnswer} onSkip={props.onSkip} />}
-    <RunTree run={run} rows={props.state.rows[run.run_id] ?? detail.agents} onSkip={props.onSkip} />
+    <RunTree run={run} rows={rows} onSkip={props.onSkip} onSteer={props.onSteer} onReprompt={props.onReprompt}
+      onOpenAgent={props.agentEvents && (key => setAgentShown(key))} />
+    {props.agentEvents && agentRow && <AgentPanel key={agentRow.key} run={run} row={agentRow} agentEvents={props.agentEvents}
+      locale={props.locale ?? (document.documentElement.lang || 'en')} onClose={() => setAgentShown(null)} />}
   </section>;
 }
 
-export function WorkflowsView(props: WorkflowsViewProps & SavedWorkflowsProps) {
+export function WorkflowsView(props: WorkflowsViewProps & SavedWorkflowsProps & RunControlProps) {
   const words = useWords();
   const labels = words.label.workflows;
   const runs = props.state.order.map(id => props.state.runs[id]).sort((one, other) => other.started_at - one.started_at);

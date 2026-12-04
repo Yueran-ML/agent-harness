@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { skillsOf } from './app/tell';
 import type {
   ApprovalRequest, ApprovalWithdrawn, Hello, RpcId, RpcMessage, SavedWorkflow, ScheduleDone, SessionEvent, SessionStatus, SessionSummary,
-  SkillSummary, StreamNotification, WorkflowDetail, WorkflowDone, WorkflowRun, WorkflowUpdate,
+  SkillSummary, StreamNotification, WorkflowAgentEvents, WorkflowDetail, WorkflowDone, WorkflowRun, WorkflowUpdate,
 } from './protocol';
 import { emptyPreview, projectEvents, reduceChunk } from './state';
 import { createElectronTransport, RpcClient } from './transport';
@@ -185,11 +185,25 @@ export function useWorkspace() {
   const continueRun = useCallback((id: string, caps?: Record<string, number>) =>
     runAction('workflow/continue', id, caps === undefined ? {} : { caps }), [runAction]);
   const skipAgent = useCallback((id: string, key: string) => runAction('workflow/skip', id, { key }), [runAction]);
-  const resumeRun = useCallback(async (id: string) => {
+  /** Tell a running agent something; it reads the words at its next step. */
+  const steerAgent = useCallback((id: string, key: string, text: string) =>
+    runAction('workflow/steer', id, { key, text }), [runAction]);
+  /** Give a queued agent another prompt before it begins; its result keeps the call's key. */
+  const repromptAgent = useCallback((id: string, key: string, prompt: string) =>
+    runAction('workflow/reprompt', id, { key, prompt }), [runAction]);
+  /** Read a page of the events of one agent of a run, for showing only. */
+  const agentEvents = useCallback(async (id: string, key: string, from: number): Promise<WorkflowAgentEvents | null> => {
+    const rpc = client.current;
+    if (!rpc || !workflows.current) return null;
+    try { return await rpc.request<WorkflowAgentEvents>('workflow/agent_events', { run_id: id, key, from }); }
+    catch (problem) { if (client.current === rpc) throw problem; return null; }
+  }, []);
+  /** Take up an ended run; with reuseAll, every finished call that comes again is reused. */
+  const resumeRun = useCallback(async (id: string, reuseAll = false) => {
     const rpc = client.current;
     if (!rpc || !workflows.current) return;
     let resumed: { run_id: string };
-    try { resumed = await rpc.request<{ run_id: string }>('workflow/resume', { run_id: id }); }
+    try { resumed = await rpc.request<{ run_id: string }>('workflow/resume', { run_id: id, ...(reuseAll ? { reuse: 'all' } : {}) }); }
     catch (problem) { if (client.current === rpc) throw problem; return; }
     if (client.current !== rpc) return;
     await listRuns();
@@ -821,7 +835,8 @@ export function useWorkspace() {
     hello, sessionId, sessions, events, status, preview, approval, outputs, connected, loading, hasProject, sending,
     cancelling, error, closed, lastWords, openedAt, folder, chat, recent, services, checkingServices, skills, mode, projection,
     scheduled, runs, runQuestions, runDetail, runNotices, consumeRunNotices, askingToClose,
-    listRuns, getRun, watchRuns, stopRun, pauseRun, continueRun, resumeRun, skipAgent, answerRunQuestion,
+    listRuns, getRun, watchRuns, stopRun, pauseRun, continueRun, resumeRun, skipAgent, steerAgent, repromptAgent, agentEvents,
+    answerRunQuestion,
     savedWorkflows, listSaved, saveRun, runSaved,
     cancelClosing, stopAndContinue,
     reading, openSession, send, prompt, cancel, answer, command, pickFolder, pickRecent, openFolder, openChat, setUpService,

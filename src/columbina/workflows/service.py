@@ -80,6 +80,7 @@ from .script.values import Limits
 from .spending import SpendScope, TaskSpendStore
 from .types import (
     LIVE,
+    RESUMABLE,
     AgentRef,
     Edit,
     EditsInvalid,
@@ -615,9 +616,11 @@ class Workflows:
         while self._dirty:
             await asyncio.sleep(0.5)
             for id in tuple(self._dirty):
-                # Every status change, and the end of a run, takes its id out of _dirty,
-                # so a dirty id always names a run of this process in a live status.
-                run = self._live[id]
+                run = self._live.get(id)
+                if run is None or run.status not in LIVE:
+                    # A run that left this process or its live states has no progress to show.
+                    self._dirty.discard(id)
+                    continue
                 self._ctx.emit(WORKFLOW_UPDATE, RunUpdate(run.summary(), run.rows()))
                 if time.monotonic() - self._written.get(id, 0) >= 1:
                     self._dirty.discard(id)
@@ -851,8 +854,10 @@ class Workflows:
                     raise RunError(
                         "RUN_STATE", f"Workflow {run_id} already resumes as {previous.resumed_by}."
                     )
-                # Every live status is repaired to interrupted, so the run has ended here.
                 previous = self._abandoned(files, previous)
+                # Repair leaves no live status, but only an ended run may ever be resumed.
+                if previous.status not in RESUMABLE:
+                    raise RunError("RUN_STATE", f"Workflow {run_id} cannot be resumed.")
                 if previous.stop_cause in {"user", "process"} and not user_requested:
                     raise RunError(
                         "RUN_STATE",

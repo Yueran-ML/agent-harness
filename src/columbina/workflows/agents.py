@@ -843,29 +843,28 @@ class WorkflowAgents:
                 delay = max(
                     (failure.retry_after_ms or 0) / 1000, min(600, 2 ** min(failed.attempt - 1, 10))
                 )
-                # Some of the wait is always left: a step whose wait ran out was held,
-                # and its count began again.
                 left = self._config.rate_wait_seconds - total
-                sessions = self._ctx.get(SESSIONS)
-                if sessions is not None and RetryEvent.event_type in sessions.kinds:
-                    session.append(
-                        RetryEvent(
-                            turn=failed.turn,
-                            step=failed.step,
-                            attempt=failed.attempt,
-                            code=failure.code,
-                            delay_ms=round(min(delay, left) * 1000),
+                if left > 0:
+                    sessions = self._ctx.get(SESSIONS)
+                    if sessions is not None and RetryEvent.event_type in sessions.kinds:
+                        session.append(
+                            RetryEvent(
+                                turn=failed.turn,
+                                step=failed.step,
+                                attempt=failed.attempt,
+                                code=failure.code,
+                                delay_ms=round(min(delay, left) * 1000),
+                            )
                         )
-                    )
-                before = time.monotonic()
-                try:
-                    async with asyncio.timeout(left):
-                        await self._cool(provider, delay)
-                except TimeoutError:
-                    total = self._config.rate_wait_seconds
-                else:
-                    total += time.monotonic() - before
-                rate[step] = total
+                    before = time.monotonic()
+                    try:
+                        async with asyncio.timeout(left):
+                            await self._cool(provider, delay)
+                    except TimeoutError:
+                        total = self._config.rate_wait_seconds
+                    else:
+                        total += time.monotonic() - before
+                    rate[step] = total
                 if total >= self._config.rate_wait_seconds:
                     await ref.run.hold(ref.key, Held("rate", provider, failure.message, None))
                     rate[step] = 0.0

@@ -386,6 +386,48 @@ async def test_rate_delay_respects_retry_after_and_total_wait_cap(
     assert [event.attempt for event in retries] == [1, 2]
 
 
+async def test_a_step_with_no_rate_wait_left_is_held_without_waiting_again(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = await bench(harness, config=Config(home=harness.cwd / "home", rate_wait_seconds=3))
+    harness.sessions.declare(harness.ctx, RetryEvent)
+    clock = work_clock(monkeypatch, made)
+    held = notice_holds(monkeypatch, made)
+    delays: list[float] = []
+
+    def shorter() -> None:
+        # The step has already waited longer than the wait it is now allowed.
+        monkeypatch.setattr(
+            made.runner, "_config", Config(home=harness.cwd / "home", rate_wait_seconds=1)
+        )
+
+    async def cool(provider: str, seconds: float) -> None:
+        delays.append(seconds)
+        clock.now += seconds
+        asyncio.get_running_loop().call_soon(shorter)
+
+    monkeypatch.setattr(made.runner, "_cool", cool)
+    harness.model.add(
+        Reply(failure=LlmFailure(code="RATE_LIMIT", message="slow", retry_after_ms=1500)),
+        Reply(failure=LlmFailure(code="RATE_LIMIT", message="still slow")),
+        Reply(text="cooled"),
+    )
+    task = asyncio.create_task(made.result())
+    reason = await asyncio.wait_for(held.get(), GUARD_SECONDS)
+    assert reason.why == "rate"
+    assert delays == [1.5]
+    assert len(harness.model.requests) == 2
+    clock.now += 100
+    made.run.unblock("key-1")
+    assert (await asyncio.wait_for(task, GUARD_SECONDS)).value == "cooled"
+    retries = [
+        event.data
+        for event in made.run.children[0].session.events
+        if isinstance(event.data, RetryEvent)
+    ]
+    assert [event.delay_ms for event in retries] == [1500]
+
+
 def approval_tool(harness: Harness, *, standing: str | None = "this target") -> list[Outcome]:
     outcomes: list[Outcome] = []
 

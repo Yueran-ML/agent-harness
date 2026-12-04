@@ -715,3 +715,18 @@ async def test_an_over_long_saved_script_is_refused_without_claiming_the_run(des
         await desk.service.resume(desk.harness.cwd, old.id, parent=desk.parent)
     assert desk.store.read(desk.files(old)).resumed_by is None
     assert len(desk.store.listed(desk.harness.cwd)) == 1
+
+
+async def test_a_record_that_repair_leaves_unended_is_never_resumed(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = await failed(desk)
+
+    def unrepaired(files: RunFiles, record: RunRecord) -> RunRecord:
+        return record.model_copy(update={"status": "running"})
+
+    monkeypatch.setattr(desk.service, "_abandoned", unrepaired)
+    with pytest.raises(RunError, match="cannot be resumed"):
+        await desk.service.resume(desk.harness.cwd, old.id, parent=desk.parent, user_requested=True)
+    assert desk.store.read(desk.files(old)).resumed_by is None
+    assert len(desk.store.listed(desk.harness.cwd)) == 1

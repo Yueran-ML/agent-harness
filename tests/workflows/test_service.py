@@ -1449,3 +1449,16 @@ async def test_a_conversation_closed_before_its_recovery_is_delivered_nothing(
     await until(lambda: tasks_of("Workflows._adopt") == 0)
     assert not any(isinstance(e.data, WorkflowEndedEvent) for e in other.session.events)
     assert desk.store.read(files).notice is None
+
+
+async def test_progress_drops_an_id_whose_run_is_no_longer_here(desk: Desk) -> None:
+    run = await desk.start("return await agent('wait')")
+    order = await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    # The ticker keeps its own guard: an id left behind must never stop progress.
+    dirty: set[str] = vars(desk.service)["_dirty"]
+    dirty.add("gone")
+    run.log("still working")
+    await eventually(lambda: "gone" not in dirty)
+    assert all(update.summary.run_id != "gone" for update in desk.updates)
+    desk.runner.delegate.release(order.key)
+    assert (await desk.done(run)).status == "completed"

@@ -14,7 +14,13 @@ from columbina.kernel import Context
 from columbina.llm import Usage
 from columbina.prices import Money
 from columbina.session import Committed
-from columbina.workflows.journal import Replay, read_journal
+from columbina.workflows.journal import (
+    FinishedLine,
+    JournalFile,
+    JournalLine,
+    Replay,
+    read_journal,
+)
 from columbina.workflows.pool import AgentPool
 from columbina.workflows.records import RunFiles, RunRecord, RunStoreError
 from columbina.workflows.script.values import Limits
@@ -492,3 +498,34 @@ async def test_stop_does_not_leave_an_appendable_journal_after_cleaned(factory: 
     ]
     assert lines[0]["type"] == "begun"
     assert lines[-1] == {"type": "finished", "at": factory.clock(), "status": "completed"}
+
+
+async def test_a_journal_that_cannot_be_finished_after_the_internal_end_fails_only_cleanup(
+    factory: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_module, "AgentPool", DeadlinePool)
+    runner = LateRunner(factory.path)
+    run = factory.make("return await agent('late')", runner=runner)
+    append = JournalFile.append
+
+    def unfinishable(journal: JournalFile, line: JournalLine) -> None:
+        if isinstance(line, FinishedLine):
+            raise OSError("the journal could not be finished")
+        append(journal, line)
+
+    monkeypatch.setattr(JournalFile, "append", unfinishable)
+    run.begin()
+    await asyncio.wait_for(runner.started.wait(), GUARD_SECONDS)
+    run.stop("leave")
+    # The internal end was given while the late runner still cleaned up.
+    assert (await asyncio.wait_for(run.ended(), GUARD_SECONDS)).status == "stopped"
+    runner.release.set()
+    with pytest.raises(OSError, match="could not be finished"):
+        await asyncio.wait_for(run.cleaned(), GUARD_SECONDS)
+    assert (await run.ended()).status == "stopped"
+    assert run.status == "failed"
+    assert factory.store.read(factory.files(run)).status == "failed"
+    assert read_journal(factory.files(run).journal, run.id).finished is None
+    lock = factory.store.lock(factory.files(run))
+    assert lock is not None
+    lock.release()

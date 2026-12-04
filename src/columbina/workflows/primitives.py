@@ -125,8 +125,7 @@ class ScriptHost:
         task = asyncio.current_task()
         if task is None:
             raise RuntimeError("a workflow interpreter must be prepared in its script task")
-        if self._main is None:
-            self._main = task
+        self._main = task
 
     async def tick(self) -> None:
         """Yield without making this script task unavailable for deterministic delivery."""

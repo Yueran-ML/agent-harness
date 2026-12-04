@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 
@@ -423,11 +424,19 @@ class FailingRunner(FakeRunner):
         raise self.error
 
 
-@pytest.mark.parametrize("limit", [False, True])
+class Interrupted(BaseException):
+    """Neither an error nor a script limit, as an interruption of the process is."""
+
+
+@pytest.mark.parametrize("kind", ["error", "limit", "interruption"])
 async def test_runner_internal_faults_are_reported_to_the_run_and_release_places(
-    ctx: Context, tmp_path: Path, limit: bool
+    ctx: Context, tmp_path: Path, kind: str
 ) -> None:
-    error = ScriptLimit("steps", "test limit", NOWHERE) if limit else RuntimeError("runner failed")
+    error: BaseException = {
+        "error": RuntimeError("runner failed"),
+        "limit": ScriptLimit("steps", "test limit", NOWHERE),
+        "interruption": Interrupted("runner interrupted"),
+    }[kind]
     h = Harness(ctx, tmp_path, runner=FailingRunner(error), places=asyncio.Semaphore(1))
     h.pool.submit(order(0))
     await h.until(lambda: bool(h.failures))
@@ -554,3 +563,147 @@ async def test_late_result_without_a_callback_releases_capacity_without_redelive
     places.release()
     assert len(answers) == 1
     assert failures == []
+
+
+class CancelledAfterCleanupRunner(SlowStopRunner):
+    """A runner whose late end, after the stop timed out, is a cancellation."""
+
+    async def run(self, ctx: RunContext, order: AgentOrder) -> AgentResult:
+        await super().run(ctx, order)
+        raise asyncio.CancelledError
+
+
+async def test_a_cancellation_after_timed_out_cleanup_does_not_arrive_a_second_time(
+    ctx: Context, tmp_path: Path
+) -> None:
+    runner = CancelledAfterCleanupRunner()
+    h = Harness(ctx, tmp_path, runner=runner, places=asyncio.Semaphore(1), stop_seconds=0)
+    h.pool.submit(order(0))
+    await h.entered()
+    await h.pool.stop()
+    assert h.answers["key-0"].reason == "agent cleanup timed out"
+    runner.leave.set()
+    await h.until(lambda: not h.places.locked())
+    # Harness.arrived refuses a second arrival of the same call.
+    assert list(h.answers) == ["key-0"]
+    assert h.answers["key-0"].outcome == "stopped"
+    assert h.late_answers == []
+    assert h.failures == []
+
+
+async def test_a_call_skipped_once_admitted_but_before_its_dispatch_never_starts(
+    ctx: Context, tmp_path: Path
+) -> None:
+    h = Harness(ctx, tmp_path, places=asyncio.Semaphore(1))
+    h.pool.submit(order(0))
+    # Both admission gates are passed: the call holds its places, and the dispatcher
+    # has not yet taken its turn to start the agent.
+    assert await h.context.gates.get() == "key-0"
+    assert await h.context.gates.get() == "key-0"
+    assert h.places.locked()
+    h.pool.skip("key-0")
+    await asyncio.wait_for(h.places.acquire(), GUARD_SECONDS)
+    h.places.release()
+    assert h.answers["key-0"].outcome == "skipped"
+    h.pool.submit(order(1))
+    assert await h.entered() == order(1)
+    assert [one.index for one in h.runner.orders] == [1]
+    await h.pool.stop()
+
+
+def task_named(name: str) -> asyncio.Task[object]:
+    return next(task for task in asyncio.all_tasks() if task.get_name() == name)
+
+
+async def test_cancelling_the_dispatcher_from_outside_propagates_and_leaks_no_place(
+    ctx: Context, tmp_path: Path
+) -> None:
+    h = Harness(ctx, tmp_path, places=asyncio.Semaphore(1))
+    h.context.block_at = 2
+    h.pool.submit(order(0))
+    for _ in range(2):
+        await h.context.gates.get()
+    # The event loop cancels every task this way when the process ends.
+    dispatcher = task_named("workflow-pool")
+    dispatcher.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await dispatcher
+    assert dispatcher.cancelled()
+    assert not h.places.locked()
+    assert h.failures == []
+    assert h.answers == {}
+    assert h.runner.orders == []
+    await h.pool.stop()
+
+
+async def test_an_agent_cancelled_from_outside_before_its_first_turn_leaves_no_record(
+    ctx: Context, tmp_path: Path
+) -> None:
+    context = ObservedContext(ctx, tmp_path, 1)
+    runner = FakeRunner()
+    places = asyncio.Semaphore(1)
+    answers: list[tuple[str, AgentResult]] = []
+    failures: list[BaseException] = []
+    exited = asyncio.Event()
+    cancelled: list[asyncio.Task[object]] = []
+
+    def changed() -> None:
+        if pool.state("key-0") == "starting" and not cancelled:
+            # As the event loop does when the process ends.
+            agent = task_named("agent:key-0")
+            agent.cancel()
+            cancelled.append(agent)
+        elif cancelled and cancelled[0].done():
+            exited.set()
+
+    pool = AgentPool(
+        context,
+        runner,
+        places,
+        lambda key, answer: answers.append((key, answer)),
+        changed=changed,
+        fatal=failures.append,
+    )
+    pool.submit(order(0))
+    await asyncio.wait_for(exited.wait(), GUARD_SECONDS)
+    assert cancelled[0].cancelled()
+    assert runner.orders == []
+    assert answers == []
+    assert failures == []
+    assert not places.locked()
+    await pool.stop()
+
+
+async def test_an_agent_still_at_its_gate_when_cleanup_times_out_has_no_ended_record(
+    ctx: Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = Harness(ctx, tmp_path, places=asyncio.Semaphore(1), stop_seconds=0)
+    entered, release = asyncio.Event(), asyncio.Event()
+    gates = 0
+
+    async def slow_gate(key: str) -> None:
+        nonlocal gates
+        gates += 1
+        if gates < 3:
+            return
+        # The gate in the new agent task is slow to notice that the run stops.
+        entered.set()
+        while not release.is_set():
+            with suppress(asyncio.CancelledError):
+                await release.wait()
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(h.context, "gate", slow_gate)
+    h.pool.submit(order(0))
+    await asyncio.wait_for(entered.wait(), GUARD_SECONDS)
+    await h.pool.stop()
+    assert h.context.logs == ["some agents did not finish stopping within 0 seconds"]
+    # The runner never began, so resume runs the call again.
+    assert h.answers == {}
+    assert h.pool.state("key-0") == "stopped"
+    assert h.places.locked()
+    release.set()
+    await h.until(lambda: not h.places.locked())
+    assert h.answers == {}
+    assert h.runner.orders == []
+    assert h.failures == []

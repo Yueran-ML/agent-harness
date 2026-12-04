@@ -850,6 +850,25 @@ async def test_host_refuses_fake_or_foreign_task_handles_at_the_await_location(
     await runtime.pool.stop()
 
 
+async def test_the_main_interpreter_is_refused_outside_a_task(ctx: Context, tmp_path: Path) -> None:
+    runtime = Runtime(ctx, tmp_path)
+    loop = asyncio.get_running_loop()
+    refused: asyncio.Future[str] = loop.create_future()
+
+    def prepare() -> None:
+        # A plain callback of the loop belongs to no task, so no phase could be its own.
+        try:
+            runtime.host.bind_main()
+        except RuntimeError as error:
+            refused.set_result(str(error))
+        else:
+            refused.set_result("")
+
+    loop.call_soon(prepare)
+    assert "script task" in await asyncio.wait_for(refused, GUARD_SECONDS)
+    await runtime.pool.stop()
+
+
 @pytest.mark.parametrize("missing", [False, True])
 async def test_the_complete_review_example_deduplicates_findings_and_requires_two_votes(
     ctx: Context, tmp_path: Path, missing: bool

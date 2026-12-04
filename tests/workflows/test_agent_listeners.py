@@ -57,6 +57,7 @@ from columbina.workflows.spending import SpendHeld, SpendPermit
 from columbina.workflows.types import Held
 from support.loop import Harness, idle
 from workflows.test_agents import GUARD_SECONDS, Bench, CheckoutIsolation, NoArgs, bench
+from workflows.test_run import Factory
 
 
 @dataclass
@@ -546,6 +547,62 @@ async def test_no_standing_always_asks_even_if_callback_returns_for_run(
     assert made.run.granted("danger", "target") is existing
 
 
+@pytest.mark.parametrize(
+    ("standing", "answer", "asked", "grants"),
+    [
+        ("this target", "allowed-for-run", 1, [("danger", "target")]),
+        ("this target", "allowed-once", 2, []),
+        ("this target", "rejected", 2, []),
+        (None, "allowed-for-run", 2, []),
+    ],
+)
+async def test_a_real_run_keeps_a_yes_for_the_run_once_and_never_a_once_only_answer(
+    harness: Harness,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    standing: str | None,
+    answer: RunAnswer,
+    asked: int,
+    grants: list[tuple[str, str | None]],
+) -> None:
+    made = await approval_bench(harness)
+    outcomes = approval_tool(harness, standing=standing)
+    factory = Factory(harness.ctx, tmp_path / "real")
+    real = factory.make("return 1")
+    kept: list[tuple[str, str | None]] = []
+    grant = real.grant
+
+    def counted(tool: str, target: str | None) -> None:
+        kept.append((tool, target))
+        grant(tool, target)
+
+    monkeypatch.setattr(real, "grant", counted)
+    # The questions of this agent go through the approval plugin to a real run, which
+    # alone keeps and looks up what was granted for the run.
+    monkeypatch.setattr(made.run, "asked", real.asked)
+    monkeypatch.setattr(made.run, "granted", real.granted)
+    monkeypatch.setattr(made.run, "grant", real.grant)
+    questions: list[RunQuestion] = []
+
+    def ask(question: RunQuestion) -> RunAnswer:
+        questions.append(question)
+        return answer
+
+    harness.ctx.on(WORKFLOW_ASK, ask)
+    harness.model.add(
+        Reply(calls=(Call(name="danger"),)), Reply(calls=(Call(name="danger"),)), Reply(text="done")
+    )
+    try:
+        assert (await made.result()).outcome == "done"
+    finally:
+        await factory.dispose()
+    assert len(questions) == asked
+    once = "rejected" if answer == "rejected" else "allowed-once"
+    assert outcomes == [once, once]
+    assert kept == grants
+    assert real.granted("danger", "target") is bool(grants)
+
+
 @pytest.mark.parametrize("answer", [None, "rejected"])
 async def test_unanswered_or_denied_approval_is_recorded(
     harness: Harness, answer: Literal["rejected"] | None
@@ -784,6 +841,30 @@ async def test_other_request_failures_are_passed_to_existing_retry_listener(
     assert made.run.releases == 2
 
 
+async def test_a_request_failure_of_an_ordinary_agent_is_left_to_the_other_listeners(
+    harness: Harness,
+) -> None:
+    made = await bench(harness)
+    heard: list[str] = []
+
+    async def retry(
+        failed: RequestFailure, proceed: Next[RequestFailure, ErrorDecision]
+    ) -> ErrorDecision:
+        heard.append(failed.failure.code)
+        return Retry()
+
+    harness.ctx.on(REQUEST_ERROR, retry)
+    agent = await harness.agent(
+        Reply(failure=LlmFailure(code="RATE_LIMIT", message="wait")), Reply(text="ordinary")
+    )
+    agent.followup("hello")
+    await idle(agent)
+    await agent.close()
+    assert heard == ["RATE_LIMIT"]
+    assert not made.run.holds
+    assert made.run.releases == 0
+
+
 async def test_registered_workflow_restriction_does_not_block_parent_lease(
     harness: Harness,
 ) -> None:
@@ -834,3 +915,108 @@ async def test_run_grant_cannot_bypass_installed_captured_deny(
     assert len(failed) == 1
     assert failed[0].error is not None
     assert failed[0].error.code == "DENIED"
+
+
+async def test_two_questions_of_one_agent_at_once_keep_its_work_clock_still(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = await approval_bench(harness)
+    clock = work_clock(monkeypatch, made)
+    outcomes: list[Outcome] = []
+
+    async def execute(args: NoArgs, run: ToolRun) -> str:
+        request = ApprovalRequest(
+            run.session, run.call_id, "danger", "do it", "ask first", "target", "this target"
+        )
+        outcome = await harness.ctx.use(APPROVAL).ask(harness.ctx, request)
+        outcomes.append(outcome)
+        return outcome
+
+    harness.tools.add(
+        harness.ctx,
+        Tool(
+            name="danger",
+            description="Ask",
+            parameters=NoArgs,
+            execute=execute,
+            concurrency_safe=True,
+        ),
+    )
+    questions: asyncio.Queue[RunQuestion] = asyncio.Queue()
+    answers: asyncio.Queue[RunAnswer] = asyncio.Queue()
+    both_waiting = asyncio.Event()
+    asked = 0
+
+    def heard(committed: Committed) -> None:
+        nonlocal asked
+        if isinstance(committed.event.data, ApprovalAskedEvent):
+            asked += 1
+            if asked == 2:
+                both_waiting.set()
+
+    async def ask(question: RunQuestion) -> RunAnswer:
+        questions.put_nowait(question)
+        return await answers.get()
+
+    harness.ctx.on(WORKFLOW_ASK, ask)
+    harness.ctx.on(SESSION_EVENT, heard)
+    harness.model.add(
+        Reply(calls=(Call(name="danger"), Call(name="danger"))), Reply(text="both done")
+    )
+    task = asyncio.create_task(made.result())
+    await asyncio.wait_for(questions.get(), GUARD_SECONDS)
+    # Both calls run beside each other, and both wait for an answer.
+    await asyncio.wait_for(both_waiting.wait(), GUARD_SECONDS)
+    clock.now += 100
+    answers.put_nowait("allowed-once")
+    await asyncio.wait_for(questions.get(), GUARD_SECONDS)
+    # One question is answered, the other still waits: the clock still stands.
+    clock.now += 100
+    answers.put_nowait("allowed-once")
+    result = await asyncio.wait_for(task, GUARD_SECONDS)
+    assert result.outcome == "done"
+    assert result.value == "both done"
+    assert outcomes == ["allowed-once", "allowed-once"]
+
+
+async def test_work_time_spent_before_a_wait_ends_the_agent_once_the_wait_is_over(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = await bench(harness)
+    clock = work_clock(monkeypatch, made)
+
+    async def execute(args: NoArgs, run: ToolRun) -> str:
+        # The tool works for longer than the agent may, and the agent waits at its next step.
+        clock.now += 2
+        return "worked"
+
+    harness.tools.add(
+        harness.ctx,
+        Tool(name="work", description="Work", parameters=NoArgs, execute=execute),
+    )
+    harness.model.add(Reply(calls=(Call(name="work"),)), Reply(text="partial", hold=True))
+    result = await made.result()
+    assert result.outcome == "failed"
+    assert result.value is None
+    assert "it worked for 1 s" in (result.reason or "")
+    assert made.run.permits == 0
+
+
+async def test_without_a_shared_throttle_a_rate_limit_waits_out_its_own_delay(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # This deliberately short configured cap cuts the one-second delay short.
+    made = await bench(harness, config=Config(home=harness.cwd / "home", rate_wait_seconds=0.01))
+    clock = work_clock(monkeypatch, made)
+    held = notice_holds(monkeypatch, made)
+    assert harness.ctx.get(THROTTLE) is None
+    harness.model.add(
+        Reply(failure=LlmFailure(code="RATE_LIMIT", message="wait")), Reply(text="resumed")
+    )
+    task = asyncio.create_task(made.result())
+    reason = await asyncio.wait_for(held.get(), GUARD_SECONDS)
+    assert reason.why == "rate"
+    assert len(harness.model.requests) == 1
+    clock.now += 100
+    made.run.unblock("key-1")
+    assert (await asyncio.wait_for(task, GUARD_SECONDS)).value == "resumed"

@@ -37,6 +37,7 @@ from columbina.workflows.agents import FRAME, GO_ON, REMIND, WorkflowAgents
 from columbina.workflows.config import Config
 from columbina.workflows.events import WORKFLOW_EVENTS, WorkflowAgentEvent
 from columbina.workflows.isolation import Isolation, IsolationError, IsolationUsage
+from columbina.workflows.spending import SpendPermit
 from columbina.workflows.structured import STRUCTURED, STRUCTURED_NOTE, StructuredAnswers
 from columbina.workflows.types import (
     AgentOrder,
@@ -1082,3 +1083,242 @@ async def test_isolated_names_are_reserved_in_issue_order_before_gate_waits(
     assert result.worktree.name == "12345678-001"
     assert saved[-1].calls == 2
     assert isolation.managers[-1].finished_names == ["12345678-002", "12345678-001"]
+
+
+async def test_an_isolated_agent_beyond_the_runs_allowance_fails_before_it_starts(
+    harness: Harness,
+) -> None:
+    made = await bench(harness)
+    saved: list[IsolationUsage] = []
+    bound = made.runner.for_run(
+        made.run.id,
+        usage=IsolationUsage(calls=made.config.isolated_calls),
+        changed=saved.append,
+    )
+    made.run.spending["key-1"] = Usage(output_tokens=4), (), ()
+    result = await asyncio.wait_for(
+        bound.run(made.run, replace(made.order(), isolation="worktree")), GUARD_SECONDS
+    )
+    assert result.outcome == "failed"
+    assert result.value is None
+    assert f"reached {made.config.isolated_calls} isolated calls" in (result.reason or "")
+    assert result.usage.output_tokens == 4
+    assert result.session_id is None
+    assert not saved
+    assert not made.run.children
+    assert not harness.model.requests
+
+
+async def test_a_relative_working_directory_is_found_below_the_parents(harness: Harness) -> None:
+    made = await bench(harness)
+    (harness.cwd / "sub").mkdir()
+    harness.model.add(Reply(text="below"))
+    result = await made.result(replace(made.order(), cwd="sub"))
+    assert result.value == "below"
+    assert result.cwd == str((harness.cwd / "sub").resolve())
+    assert made.run.children[0].spec.cwd == (harness.cwd / "sub").resolve()
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+async def test_an_isolated_agent_needs_the_parents_repository_and_base(
+    harness: Harness, resumed: bool
+) -> None:
+    made = await bench(harness)
+    kept = harness.cwd.parent / "checkouts" / "earlier-001"
+    kept.mkdir(parents=True)
+    note = WorktreeNote(kept.name, "columbina/" + kept.name, str(kept), "base", "head", True)
+    if resumed:
+        made.run.parent = replace(made.run.parent, top=None)
+        order = replace(made.order(), resumption=Resumption("earlier", str(kept), note))
+    else:
+        made.run.parent = replace(made.run.parent, base=None)
+        order = replace(made.order(), isolation="worktree")
+    result = await made.result(order)
+    assert result.outcome == "failed"
+    assert result.value is None
+    expected = (
+        "The earlier worktree has no parent repository."
+        if resumed
+        else "An isolated agent needs a Git repository and a recorded base."
+    )
+    assert result.reason == expected
+    # A retained checkout stays as it was for a later resume.
+    assert result.worktree == (note if resumed else None)
+    assert kept.is_dir()
+    assert not made.run.children
+    assert not harness.model.requests
+
+
+@pytest.mark.parametrize("message", ["the origins could not be installed", ""])
+async def test_an_unexpected_setup_fault_fails_that_agent_by_its_message_or_kind(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, message: str
+) -> None:
+    made = await bench(harness)
+
+    async def install_origins(child: Session) -> Callable[[], None]:
+        raise RuntimeError(message)
+
+    monkeypatch.setattr(made.run, "install_origins", install_origins)
+    harness.model.add(Reply(text="unreachable"))
+    result = await made.result()
+    assert result.outcome == "failed"
+    assert result.value is None
+    assert result.reason == (message or "RuntimeError")
+    assert not harness.model.requests
+    assert made.run.permits == 0
+
+
+@pytest.mark.parametrize(
+    ("part", "said"),
+    [
+        ("when_idle", "waiting for the agent to stop"),
+        ("close", "closing the agent"),
+        ("release", "releasing the request reservation"),
+    ],
+)
+async def test_a_failing_cleanup_step_fails_the_agent_and_the_rest_of_cleanup_goes_on(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, part: str, said: str
+) -> None:
+    made = await bench(harness)
+    install = made.run.install_origins
+
+    async def install_origins(child: Session) -> Callable[[], None]:
+        agent = harness.agents.live[child.id]
+        if part == "when_idle":
+            when_idle = agent.when_idle
+            calls = 0
+
+            async def broken_idle() -> None:
+                nonlocal calls
+                calls += 1
+                await when_idle()
+                # The first wait belongs to the turn; the second one to the cleanup.
+                if calls == 2:
+                    raise RuntimeError("broken")
+
+            monkeypatch.setattr(agent, "when_idle", broken_idle)
+        elif part == "close":
+            close = agent.close
+
+            async def broken_close() -> None:
+                await close()
+                raise RuntimeError("broken")
+
+            monkeypatch.setattr(agent, "close", broken_close)
+        return await install(child)
+
+    monkeypatch.setattr(made.run, "install_origins", install_origins)
+    if part == "release":
+
+        async def request_permit(key: str) -> SpendPermit:
+            made.run.permits += 1
+
+            async def release() -> None:
+                made.run.permits -= 1
+                raise RuntimeError("broken")
+
+            return SpendPermit(release)
+
+        monkeypatch.setattr(made.run, "request_permit", request_permit)
+    harness.model.add(Reply(text="answer"))
+    result = await made.result()
+    assert result.outcome == "failed"
+    assert result.value is None
+    assert f"{said}: broken" in (result.reason or "")
+    child = made.run.children[0]
+    assert child.session.closed
+    assert ORIGINS.get(child.session) is None
+    assert made.run.permits == 0
+
+
+class Cancels(list[str]):
+    """Origins whose removal, in the agent's cleanup, cancels whoever waits for the agent."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.waiter: asyncio.Task[AgentResult] | None = None
+
+    def append(self, item: str) -> None:
+        super().append(item)
+        if self.waiter is not None:
+            self.waiter.cancel()
+
+
+async def test_a_cancellation_during_cleanup_lets_the_cleanup_finish(harness: Harness) -> None:
+    made = await bench(harness)
+    removed = Cancels()
+    made.run.origin_removed = removed
+    harness.model.add(Reply(text="answer"))
+    task = asyncio.create_task(made.bound.run(made.run, made.order()))
+    removed.waiter = task
+    result = await asyncio.wait_for(task, GUARD_SECONDS)
+    assert result.outcome == "stopped"
+    assert result.value is None
+    assert result.reason == "the agent was cancelled"
+    child = made.run.children[0]
+    assert result.session_id == child.id
+    assert child.session.closed
+    assert made.run.permits == 0
+    assert removed == [child.id]
+
+
+async def test_a_cancellation_after_the_agent_finished_returns_its_result(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = await bench(harness)
+    spent_of = made.run.spent_of
+    waiter: list[asyncio.Task[AgentResult]] = []
+    calls = 0
+
+    def spent(key: str) -> tuple[Usage, tuple[Money, ...], tuple[str, ...]]:
+        nonlocal calls
+        calls += 1
+        # The second reading is the last thing the agent does before it returns.
+        if calls == 2:
+            waiter[0].cancel()
+        return spent_of(key)
+
+    monkeypatch.setattr(made.run, "spent_of", spent)
+    harness.model.add(Reply(text="answer"))
+    waiter.append(asyncio.create_task(made.bound.run(made.run, made.order())))
+    result = await asyncio.wait_for(waiter[0], GUARD_SECONDS)
+    assert calls == 2
+    assert result.outcome == "done"
+    assert result.value == "answer"
+
+
+async def test_unisolated_calls_of_one_run_go_one_after_another_through_one_binding(
+    harness: Harness,
+) -> None:
+    made = await bench(harness)
+    harness.model.add(Reply(text="first"), Reply(text="second"))
+    first = await asyncio.wait_for(made.runner.run(made.run, made.order()), GUARD_SECONDS)
+    second = await asyncio.wait_for(made.runner.run(made.run, made.order(index=2)), GUARD_SECONDS)
+    assert (first.value, second.value) == ("first", "second")
+    assert first.session_id != second.session_id
+
+
+async def test_a_finished_agent_taken_up_again_is_framed_without_what_its_run_gave_it(
+    harness: Harness,
+) -> None:
+    made = await bench(harness)
+    notes = harness.cwd / "notes.txt"
+    notes.write_text("notes", encoding="utf-8")
+    harness.model.add(Reply(text="answer"))
+    result = await made.result(replace(made.order(), read=(str(notes),)))
+    assert result.session_id is not None
+    again = await harness.agents.resume(harness.ctx, harness.spec(), result.session_id)
+    harness.model.add(Reply(text="more"))
+    again.followup("Tell me more.")
+    await idle(again)
+    frames = [
+        event.data.message.content[0].text
+        for event in again.session.events
+        if isinstance(event.data, UserMessageEvent)
+        and event.data.source == "context/workflow-agent"
+    ]
+    assert "may be read" in frames[0]
+    # The run still owns the session, but it no longer gives this agent its reads.
+    assert FRAME in frames[-1]
+    assert "may be read" not in frames[-1]
+    await again.close()

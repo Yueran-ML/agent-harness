@@ -493,7 +493,8 @@ class WorkflowAgents:
                 money,
                 unpriced,
                 0,
-                "the agent was cancelled" if stopped else problem,
+                # A problem joins the reason below, once.
+                "the agent was cancelled" if stopped else None,
                 None if agent is None else agent.id,
                 None if cwd is None else str(cwd),
                 note,
@@ -518,7 +519,10 @@ class WorkflowAgents:
         agent = active.agent
         expiry = asyncio.create_task(active.working.expires())
         try:
+            # The first turn, then at most two reminders to give the structured answer.
             for reminder in range(3):
+                if reminder:
+                    agent.followup(REMIND, source="workflow")
                 idle = asyncio.create_task(agent.when_idle())
                 try:
                     await asyncio.wait((idle, expiry), return_when=asyncio.FIRST_COMPLETED)
@@ -537,10 +541,8 @@ class WorkflowAgents:
                     active.order.schema is None
                     or self._structured.answer(agent.id)[0]
                     or outcome_of(agent.session).reason != "completed"
-                    or reminder == 2
                 ):
                     return
-                agent.followup(REMIND, source="workflow")
         finally:
             expiry.cancel()
             await asyncio.gather(expiry, return_exceptions=True)
@@ -841,28 +843,29 @@ class WorkflowAgents:
                 delay = max(
                     (failure.retry_after_ms or 0) / 1000, min(600, 2 ** min(failed.attempt - 1, 10))
                 )
+                # Some of the wait is always left: a step whose wait ran out was held,
+                # and its count began again.
                 left = self._config.rate_wait_seconds - total
-                if left > 0:
-                    sessions = self._ctx.get(SESSIONS)
-                    if sessions is not None and RetryEvent.event_type in sessions.kinds:
-                        session.append(
-                            RetryEvent(
-                                turn=failed.turn,
-                                step=failed.step,
-                                attempt=failed.attempt,
-                                code=failure.code,
-                                delay_ms=round(min(delay, left) * 1000),
-                            )
+                sessions = self._ctx.get(SESSIONS)
+                if sessions is not None and RetryEvent.event_type in sessions.kinds:
+                    session.append(
+                        RetryEvent(
+                            turn=failed.turn,
+                            step=failed.step,
+                            attempt=failed.attempt,
+                            code=failure.code,
+                            delay_ms=round(min(delay, left) * 1000),
                         )
-                    before = time.monotonic()
-                    try:
-                        async with asyncio.timeout(left):
-                            await self._cool(provider, delay)
-                    except TimeoutError:
-                        total = self._config.rate_wait_seconds
-                    else:
-                        total += time.monotonic() - before
-                    rate[step] = total
+                    )
+                before = time.monotonic()
+                try:
+                    async with asyncio.timeout(left):
+                        await self._cool(provider, delay)
+                except TimeoutError:
+                    total = self._config.rate_wait_seconds
+                else:
+                    total += time.monotonic() - before
+                rate[step] = total
                 if total >= self._config.rate_wait_seconds:
                     await ref.run.hold(ref.key, Held("rate", provider, failure.message, None))
                     rate[step] = 0.0
@@ -905,8 +908,8 @@ class WorkflowAgents:
         with self._waiting(request.session):
             answer = await ref.run.asked(request.tool, target, ask)
         if answer == "allowed-for-run":
-            if request.standing is not None:
-                ref.run.grant(request.tool, target)
+            # The run kept the grant when it took this answer, which ask gives only to a
+            # question that offered a standing yes.
             return "allowed-once"
         return "unavailable" if answer is None else answer
 

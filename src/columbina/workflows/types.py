@@ -368,5 +368,5 @@ class RunHandle(RunContext, Protocol):
     async def asked(
         self, tool: str, target: str | None, ask: Callable[[], Awaitable[RunAnswer | None]]
     ) -> RunAnswer | None:
-        """Serialize questions without sharing once-only answers."""
+        """Serialize questions without sharing once-only answers; keep a yes for the run."""
         ...

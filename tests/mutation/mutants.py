@@ -7163,7 +7163,7 @@ _SHELL = (
     mutant(
         "the call is stopped at the moment its command would be",
         SHELL,
-        "        timeout_seconds=MAX_SECONDS + _GRACE_SECONDS,",
+        "        timeout_seconds=MAX_SECONDS + GRACE_SECONDS,",
         "        timeout_seconds=MAX_SECONDS,",
     ),
     mutant(

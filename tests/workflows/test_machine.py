@@ -6,9 +6,13 @@ Bounds in these tests that are guesses of the test, and no product limit:
 Name                    Value       Bounds
 ======================  ==========  ===============================================
 GUARD_SECONDS           10          a broken rendezvous, not how fast anything is
-BUSY_LIMIT              5.0         a tool limit long enough for the first command
+BUSY_LIMIT              grace + 5   a tool limit long enough for the first command
 SHORT_WAIT_COMMAND      4.95        leaves a heavy command 0.05 s to wait
+SPARE_SECONDS           5.0         a wait long enough for the first command to end
 ======================  ==========  ===============================================
+
+The grace is the shell's: the time a call has beyond its command to stop what the command
+started, which a heavy command never spends on waiting.
 """
 
 from __future__ import annotations
@@ -29,7 +33,12 @@ import columbina.sandbox
 import columbina.session
 import columbina.workflows
 from columbina.agent import Agent
-from columbina.builtin_tools.shell import ShellArgs
+from columbina.builtin_tools.shell import (
+    DEFAULT_SECONDS,
+    GRACE_SECONDS,
+    MAX_SECONDS,
+    ShellArgs,
+)
 from columbina.fs import FS, Access, locate
 from columbina.kernel import Context
 from columbina.llm import ToolCallBlock
@@ -58,8 +67,9 @@ from workflows.test_pool import ObservedContext, order
 from workflows.test_run import Factory, until
 
 GUARD_SECONDS = 10
-BUSY_LIMIT = 5.0
+BUSY_LIMIT = GRACE_SECONDS + 5.0
 SHORT_WAIT_COMMAND = 4.95
+SPARE_SECONDS = 5.0
 DAY = datetime(2026, 12, 4)
 
 
@@ -1016,6 +1026,51 @@ async def test_a_heavy_command_with_its_time_left_after_the_wait_runs(harness: H
     outcome = await asyncio.wait_for(second, GUARD_SECONDS)
     assert outcome.error is None
     await asyncio.wait_for(first, GUARD_SECONDS)
+
+
+async def test_a_command_as_long_as_the_shell_lets_one_be_leaves_its_call_no_time_to_wait(
+    harness: Harness,
+) -> None:
+    # The limit of the shell's own call: the longest command, and the grace to stop it.
+    m = await machine(harness, limit=MAX_SECONDS + GRACE_SECONDS)
+    first = m.call(await m.owned("key-1"), "c1", "make all", 1.0)
+    assert await m.commands.next() == "c1"
+    late = await asyncio.wait_for(
+        m.call(await m.owned("key-2"), "c2", "make test", MAX_SECONDS), GUARD_SECONDS
+    )
+    assert late.error is not None
+    assert late.error.code == HEAVY_BUSY
+    assert m.made.run.waited == [("key-2", HEAVY_WAIT), ("key-2", None)]
+    assert m.commands.entered.empty()
+    m.commands.let_go("c1")
+    assert (await asyncio.wait_for(first, GUARD_SECONDS)).error is None
+    assert not heavy_lock().locked()
+
+
+@pytest.mark.parametrize(
+    ("seconds", "limit"),
+    [
+        (None, DEFAULT_SECONDS + GRACE_SECONDS + SPARE_SECONDS),
+        (MAX_SECONDS + 100, MAX_SECONDS + GRACE_SECONDS + SPARE_SECONDS),
+    ],
+    ids=["as long as a command runs without saying", "longer than a command may run"],
+)
+async def test_a_heavy_command_waits_for_what_its_call_has_beyond_its_time_and_the_grace(
+    harness: Harness, seconds: float | None, limit: float
+) -> None:
+    m = await machine(harness, limit=limit)
+    first = m.call(await m.owned("key-1"), "c1", "make all", 1.0)
+    assert await m.commands.next() == "c1"
+    second = m.call(await m.owned("key-2"), "c2", "make test", seconds)
+    await until(lambda: m.made.run.waited == [("key-2", HEAVY_WAIT)])
+    m.commands.let_go("c1")
+    assert await m.commands.next() == "c2"
+    m.commands.let_go("c2")
+    outcome = await asyncio.wait_for(second, GUARD_SECONDS)
+    assert outcome.error is None
+    assert outcome.text == "make test"
+    assert (await asyncio.wait_for(first, GUARD_SECONDS)).error is None
+    assert not heavy_lock().locked()
 
 
 async def test_the_splitter_of_the_tool_finds_a_heavy_command_inside_a_line(

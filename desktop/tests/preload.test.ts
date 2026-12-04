@@ -171,6 +171,9 @@ describe('the bridge of the main window', () => {
     expect(handed('setPet', { on: true, chosen: 'builtin/cat', share: false, more: 1 }))
       .toEqual(['columbina:set-pet', { on: true, chosen: 'builtin/cat' }]);
     expect(handed('setPet')).toEqual(['columbina:set-pet', { on: undefined, chosen: undefined }]);
+    // The settings of workflows go as the page gave them, with any key too much: the shell refuses those.
+    expect(handed('setWorkflowSettings', { enabled: false, more: 1 }))
+      .toEqual(['columbina:set-workflow-settings', { enabled: false, more: 1 }]);
     for (const asked of ['true', 1, {}, undefined]) {
       expect(handed('feishuWritable', asked)).toEqual(['columbina:feishu-writable', false]);
       expect(handed('wecomWritable', asked)).toEqual(['columbina:wecom-writable', false]);
@@ -189,7 +192,7 @@ describe('the bridge of the main window', () => {
       'getLocalMusic', 'stop', 'serviceTail', 'showLog', 'recentProjects', 'services', 'about',
       'feishuStatus', 'feishuStop', 'feishuForget', 'feishuLog', 'openFeishuFolder',
       'wecomStatus', 'wecomStop', 'wecomForget', 'wecomLog', 'openWecomFolder',
-      'qqStatus', 'qqStop', 'qqForget', 'qqLog', 'openQqFolder', 'pets', 'openPetsFolder',
+      'qqStatus', 'qqStop', 'qqForget', 'qqLog', 'openQqFolder', 'pets', 'openPetsFolder', 'workflowSettings',
     ]) {
       expect(handed(call, more), call).toHaveLength(1);
     }

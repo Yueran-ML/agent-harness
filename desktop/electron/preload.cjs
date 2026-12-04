@@ -178,6 +178,9 @@ contextBridge.exposeInMainWorld('columbina', {
   setPet: (asked) => ipcRenderer.invoke('columbina:set-pet', { on: asked?.on, chosen: asked?.chosen }),
   openPetsFolder: () => ipcRenderer.invoke('columbina:open-pets-folder'),
   onPet: (callback) => subscribe('columbina:pet', callback),
+  // The settings of workflows. The shell checks all of what the page hands over, and refuses any other key.
+  workflowSettings: () => ipcRenderer.invoke('columbina:workflow-settings'),
+  setWorkflowSettings: (settings) => ipcRenderer.invoke('columbina:set-workflow-settings', settings),
   // The engine of the studio. The page names no path to it and holds no handle of the window:
   // media comes from the dialog of the system, and the view is made by the shell.
   engine: {

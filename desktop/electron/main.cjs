@@ -1986,6 +1986,145 @@ async function writeTextWhole(file, text) {
     throw error;
   }
 }
+/*
+ * The settings of workflows of the user: `workflows.yml` in the home of the program, which the service reads once, when it
+ * starts (`settled` of `src/columbina/workflows/config.py`). They are written here as JSON, which YAML reads as it is, after a
+ * line that says what wrote them. A file that is not of that kind, as one that the user wrote by hand, is shown as such and
+ * never written over. What is written is checked at least as strictly as the service checks it, so that the service never
+ * refuses to load over a file that was written here.
+ */
+const WORKFLOW_KEYS = [
+  'enabled', 'keyword', 'heavy', 'quiet_hours', 'caps', 'task_caps', 'fallback_tokens', 'allowed_services', 'guideline', 'concurrent',
+];
+const WORKFLOW_FILE_BYTES = 64 * 1024;
+const WORKFLOW_HEAD = '# The settings of workflows, as the settings of Columbina wrote them. They count from the next start.';
+const WORKFLOW_QUIET = /^([01][0-9]|2[0-3]):([0-5][0-9])-([01][0-9]|2[0-3]):([0-5][0-9])$/;
+// What `str.isprintable` of Python takes, and a space: letters, marks, numbers, punctuation and symbols.
+const WORKFLOW_PRINTABLE = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]+$/u;
+const WORKFLOW_CURRENCY = /^[A-Za-z][A-Za-z0-9_]{0,15}$/;
+const WORKFLOW_SERVICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** The file of the settings of workflows, in the home of the program as the service finds it. */
+function workflowsFile() {
+  const home = process.env.COLUMBINA_HOME || path.join(app.getPath('home'), '.columbina');
+  return path.join(home, 'workflows.yml');
+}
+/** How many bytes a text takes in UTF-8, as the service counts the file. */
+function utf8Bytes(text) {
+  let bytes = 0;
+  for (const letter of text) {
+    const point = letter.codePointAt(0);
+    bytes += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+/** Whether a value is a mapping of names to values, as JSON and the page give one, and nothing else. */
+function isMapping(value) {
+  return Object.prototype.toString.call(value) === '[object Object]';
+}
+/** Whether a value is a whole number from `low` to `high`. */
+function wholeWithin(value, low, high) {
+  return Number.isSafeInteger(value) && value >= low && value <= high;
+}
+/** A list of texts of a setting, each as `fits` takes it, or an error. */
+function workflowTexts(value, key, most, fits) {
+  if (!Array.isArray(value) || value.length > most || !value.every((each) => typeof each === 'string')) {
+    throw new Error(`${key} is a list of at most ${most} texts.`);
+  }
+  return value.map((each) => {
+    const kept = each.trim();
+    if (!fits(kept)) throw new Error(`${key} holds a text that cannot be used.`);
+    return kept;
+  });
+}
+/** The amounts of a cap, by their currencies, or an error. An amount is written without an exponent, which YAML reads as text. */
+function workflowAmounts(value, key) {
+  if (!isMapping(value) || Object.keys(value).length > 16) throw new Error(`${key} is a mapping of at most 16 currencies to amounts.`);
+  const kept = {};
+  for (const [currency, amount] of Object.entries(value)) {
+    if (!WORKFLOW_CURRENCY.test(currency)) throw new Error(`${key} names a currency by its code, such as USD.`);
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount > 1e9 || /e/i.test(String(amount))) {
+      throw new Error(`${key} gives each currency an amount from 0 to 1000000000.`);
+    }
+    kept[currency] = amount;
+  }
+  return kept;
+}
+/**
+ * The settings of workflows that a page or a file gave, checked: only the keys of `WORKFLOW_KEYS`, each of its kind and within
+ * its bounds, in the order of that list. Anything else is an error, and nothing of it is kept.
+ */
+function workflowSettingsOf(given) {
+  if (!isMapping(given)) throw new Error('The settings of workflows are a mapping.');
+  const unknown = Object.keys(given).filter((key) => !WORKFLOW_KEYS.includes(key));
+  if (unknown.length > 0) throw new Error(`The settings of workflows hold only ${WORKFLOW_KEYS.join(', ')}.`);
+  const kept = {};
+  for (const key of WORKFLOW_KEYS) {
+    if (!Object.hasOwn(given, key)) continue;
+    const value = given[key];
+    if (key === 'enabled' || key === 'keyword') {
+      if (typeof value !== 'boolean') throw new Error(`${key} is true or false.`);
+      kept[key] = value;
+    } else if (key === 'heavy') {
+      kept[key] = workflowTexts(value, key, 64, (text) => text.length >= 1 && text.length <= 200 && WORKFLOW_PRINTABLE.test(text));
+    } else if (key === 'allowed_services') {
+      kept[key] = workflowTexts(value, key, 64, (text) => WORKFLOW_SERVICE.test(text));
+    } else if (key === 'quiet_hours') {
+      const found = typeof value === 'string' ? WORKFLOW_QUIET.exec(value) : null;
+      if (value !== null && (found === null || (found[1] === found[3] && found[2] === found[4]))) {
+        throw new Error('quiet_hours are written HH:MM-HH:MM, and end at another time than they begin.');
+      }
+      kept[key] = value;
+    } else if (key === 'caps' || key === 'task_caps') {
+      kept[key] = workflowAmounts(value, key);
+    } else if (key === 'fallback_tokens') {
+      if (!wholeWithin(value, 1, 1e9)) throw new Error('fallback_tokens is a whole number from 1 to 1000000000.');
+      kept[key] = value;
+    } else if (key === 'guideline') {
+      if (!wholeWithin(value, 1, 1000)) throw new Error('guideline is a whole number from 1 to 1000.');
+      kept[key] = value;
+    } else {
+      if (value !== null && !wholeWithin(value, 1, 1000)) throw new Error('concurrent is a whole number from 1 to 1000, or null.');
+      kept[key] = value;
+    }
+  }
+  return kept;
+}
+/**
+ * The settings of workflows as the file holds them: none where there is no file, those that were written here, or `other` for a
+ * file that cannot be read or was not written as they are written here, which is not shown and not written over.
+ */
+function readWorkflowSettings() {
+  const file = workflowsFile();
+  let text;
+  try {
+    text = String(readFileSync(file, 'utf8'));
+  } catch (error) {
+    return error?.code === 'ENOENT' ? { state: 'none', file, settings: {} } : { state: 'other', file };
+  }
+  if (utf8Bytes(text) > WORKFLOW_FILE_BYTES) return { state: 'other', file };
+  const lines = text.split('\n');
+  while (lines.length > 0 && lines[0].startsWith('#')) lines.shift();
+  const body = lines.join('\n').trim();
+  if (body === '') return { state: 'kept', file, settings: {} };
+  try {
+    return { state: 'kept', file, settings: workflowSettingsOf(JSON.parse(body)) };
+  } catch {
+    return { state: 'other', file };
+  }
+}
+/** Write the settings of workflows whole, where the file is not one of another kind, and answer as `readWorkflowSettings`. */
+async function writeWorkflowSettings(given) {
+  const settings = workflowSettingsOf(given);
+  if (readWorkflowSettings().state === 'other') {
+    throw new Error('The file of the settings of workflows was not written here, so it is not written over.');
+  }
+  const file = workflowsFile();
+  const text = `${WORKFLOW_HEAD}\n${JSON.stringify(settings, null, 2)}\n`;
+  if (utf8Bytes(text) > WORKFLOW_FILE_BYTES) throw new Error('The settings of workflows are larger than the service reads.');
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeTextWhole(file, text);
+  return { state: 'kept', file, settings };
+}
 /**
  * The name that Save As offers for a text file of the AI tools: the name that the page gave, made a name of a file, with its own
  * ending where that is one of `endings` and else with the first of them; and the endings, that one first.
@@ -2861,6 +3000,15 @@ function installHandlers() {
     mkdirSync(userPets(), { recursive: true });
     const failed = await shell.openPath(userPets());
     if (failed) throw new Error(failed);
+  });
+  // The settings of workflows, which the service reads when it starts. The page names no file.
+  ipcMain.handle('columbina:workflow-settings', async (event) => {
+    checkSender(event);
+    return readWorkflowSettings();
+  });
+  ipcMain.handle('columbina:set-workflow-settings', async (event, settings) => {
+    checkSender(event);
+    return writeWorkflowSettings(settings);
   });
   ipcMain.handle('columbina-pet:ready', (event) => {
     checkPetSender(event);

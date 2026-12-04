@@ -280,6 +280,9 @@ class RunDeps:
     """Why a model that a script names for an agent cannot be asked, or ``None`` if it can."""
     steer: Callable[[str, str], bool] = lambda _session_id, _text: False
     """Give the live agent of a session words from the user; False where none is live here."""
+    merging: Callable[[RunHandle, str, Path], Awaitable[RunAnswer | None]] | None = None
+    """Ask the user whether the run's worktree (by name) may be merged into the parent checkout
+    (by path); ``None`` where nobody answered. Without it, nobody can be asked."""
 
 
 @dataclass(frozen=True, slots=True)

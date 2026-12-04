@@ -1228,6 +1228,12 @@ class Server:
         question = self._asked
         waiting: asyncio.Future[Response] = asyncio.get_running_loop().create_future()
         self._questions[question] = waiting
+        # The run itself asks with no key (a merge into the parent checkout): no agent then.
+        agent = (
+            {"agent": {"key": asked_run.key, "label": asked_run.label, "phase": asked_run.phase}}
+            if asked_run.key
+            else {}
+        )
         about = {
             "session_id": request.session.id,
             "call_id": request.call_id,
@@ -1239,7 +1245,7 @@ class Server:
             "run_id": asked_run.run_id,
             "run_name": asked_run.run_name,
             "parent_session_id": asked_run.parent_session_id,
-            "agent": {"key": asked_run.key, "label": asked_run.label, "phase": asked_run.phase},
+            **agent,
             "run_standing": asked_run.run_standing,
         }
         try:

@@ -607,6 +607,20 @@ async def test_workflow_questions_use_the_child_identity_and_only_explicit_run_r
     assert await asyncio.wait_for(answering, GUARD_SECONDS) == outcome
 
 
+async def test_a_question_of_the_run_itself_names_no_agent(rig: Rig) -> None:
+    run = await rig.waiting()
+    asked = await question_of(rig, run, standing=None)
+    # A merge into the parent checkout: the run asks, with no agent's key.
+    question = replace(asked, key="", label="merge:c0ffee01-pkg", phase=None)
+    answering = asyncio.create_task(rig.served.harness.ctx.serial(WORKFLOW_ASK, question))
+    await rig.served.far.until(lambda: bool(rig.served.far.asked()))
+    wire = rig.served.far.asked()[0]
+    assert "agent" not in wire["params"]
+    assert list(wire["params"])[-2:] == ["parent_session_id", "run_standing"]
+    rig.served.far.reply(wire["id"], {"outcome": "allowed-once"})
+    assert await asyncio.wait_for(answering, GUARD_SECONDS) == "allowed-once"
+
+
 @pytest.mark.parametrize("workflow", [False, True])
 async def test_cancelled_questions_emit_withdrawal_and_ignore_late_answers(
     rig: Rig, workflow: bool

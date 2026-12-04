@@ -162,6 +162,7 @@ class FakeService:
         user_requested: bool = False,
         call_id: str | None = None,
         reuse_all: bool = False,
+        ask_merge: bool = False,
     ) -> Run:
         from columbina.workflows.service import StartRequest
 
@@ -182,6 +183,7 @@ class FakeService:
                 "edits": edits,
                 "call_id": call_id,
                 "reuse_all": reuse_all,
+                "ask_merge": ask_merge,
             }
         )
         return self._made(parent, StartRequest(script, source, args, call_id))
@@ -1325,7 +1327,8 @@ async def test_the_preview_says_that_a_script_may_merge_into_the_parent_checkout
     assert "It may make Git worktrees, which stay after the run." in question.target
     assert (
         "It may merge them with a commit into the branch of the parent checkout "
-        "(merge_target), without asking again." in question.target
+        "(merge_target): where a person agrees to this run, each such merge asks them first."
+        in question.target
     )
 
 
@@ -1404,3 +1407,61 @@ async def test_a_script_without_worktrees_says_nothing_of_them(harness: Harness)
     assert data["merge_target"] is None
     assert question.target is not None
     assert "worktrees" not in question.target.split("<workflow-preview>", 1)[0]
+
+
+# A person who agreed to a run
+
+
+@pytest.mark.parametrize(
+    ("how", "asked"),
+    [
+        ("question", True),
+        ("consent off", False),
+        ("allow rule", False),
+        ("ultracode", False),
+        ("ask rule", True),
+    ],
+)
+async def test_only_a_run_that_a_person_said_yes_to_asks_before_merging_into_the_parent(
+    harness: Harness, how: str, asked: bool
+) -> None:
+    at = await bench(
+        harness,
+        consent=how != "consent off",
+        permission_config={"allow": ["workflow"]}
+        if how == "allow rule"
+        else {"ask": ["workflow"]}
+        if how == "ask rule"
+        else None,
+    )
+    if how in ("ultracode", "ask rule"):
+        # An explicit ask rule is asked about even while ultracode is on.
+        at.parent.session.append(UserMessageEvent(message=user("ultracode land it"), source="user"))
+    outcome = await at.call(script=MERGING)
+    assert outcome.error is None
+    assert len(at.questions) == int(asked)
+    (request,) = at.service.requests
+    assert request.ask_merge is asked
+
+
+async def test_a_resume_asks_before_merging_where_a_person_said_yes_to_the_resume(
+    harness: Harness,
+) -> None:
+    at = await bench(harness)
+    record = at.previous()
+    # An unchanged resume of a failure goes on unasked; changed arguments are asked about.
+    assert (await at.call(resume=record.id)).error is None
+    assert (await at.call(resume=record.id, args={"before": 4})).error is None
+    assert len(at.questions) == 1
+    assert [resume["ask_merge"] for resume in at.service.resumes] == [False, True]
+
+
+async def test_a_no_to_the_run_leaves_no_yes_for_a_later_call(harness: Harness) -> None:
+    at = await bench(harness)
+    at.answer = "rejected"
+    refused = await at.call(script=MERGING)
+    assert refused.error is not None
+    at.answer = "allowed-once"
+    assert (await at.call(script=MERGING)).error is None
+    (request,) = at.service.requests
+    assert request.ask_merge is True

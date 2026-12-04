@@ -382,6 +382,9 @@ class RunRecord(DiskRecord, frozen=True):
     resumed_by: str | None = None
     reuse_all: bool = Field(default=False, exclude_if=lambda value: not value)
     """A resume that reuses every finished call whose key comes again (§17.4); written if so."""
+    ask_merge: bool = Field(default=False, exclude_if=lambda value: not value)
+    """A person agreed to the run where approvals ask, so a merge() into the parent checkout
+    asks them first; written if so. Older records have none and merge without asking."""
     created_at: int
     started_at: int | None = None
     ended_at: int | None = None

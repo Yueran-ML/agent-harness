@@ -609,6 +609,9 @@ class Run:
         trees = (worktree,) if into is None else (worktree, into)
         label = f"merge:{worktree}"
         landed = False
+        # A person agreed to this run where approvals ask: the parent checkout changes only
+        # with their yes to this merge as well (a merge that the journal gives is not asked).
+        asks = into is None and self._record.ask_merge and self.approvals == "ask"
 
         def idle() -> None:
             # Work still going on in either worktree would be merged half done.
@@ -631,6 +634,8 @@ class Run:
             nonlocal landed
             self._merging.extend(trees)
             try:
+                if asks:
+                    await self._merge_agreed(worktree, top, label)
                 done = await isolation.merged(worktree, into, top, message=message)
             finally:
                 for tree in trees:
@@ -648,6 +653,22 @@ class Run:
             head = cast(dict[str, JsonValue], value)["head"]
             self.log(f"[{label}] merged into the parent checkout {top} by an earlier run: {head}")
         return value
+
+    async def _merge_agreed(self, worktree: str, top: Path, label: str) -> None:
+        """Ask the user once about one merge into the parent checkout, holding no lock.
+
+        Anything but a yes is an IsolationError: the merge is journaled as failed, so a
+        resume asks again and never takes it for done.
+        """
+        self.log(f"[{label}] asks the user before it merges into the parent checkout {top}")
+        ask = self._deps.merging
+        answer = None if ask is None else await ask(self, worktree, top)
+        if answer not in ("allowed-once", "allowed-for-run"):
+            said = "nobody answered" if answer is None else "the user said no"
+            raise IsolationError(
+                f"{said} when asked to merge {worktree} into the parent checkout {top}; "
+                "nothing was merged"
+            )
 
     async def _effect(
         self,

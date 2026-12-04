@@ -11,13 +11,14 @@ import weakref
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import JsonValue
 
 from columbina import programs, worktrees
 from columbina.agent import Agent, Agents
 from columbina.agent.inbox import InboxSplicedEvent
+from columbina.approval import ApprovalRequest
 from columbina.apps.effort import style_of
 from columbina.fs import FS, locate
 from columbina.kernel import Context, ServiceKey
@@ -51,9 +52,12 @@ from .agents import refused_service
 from .config import Config
 from .directives import TASK, TaskState
 from .events import (
+    WORKFLOW_ASK,
     WORKFLOW_ENDED,
     WORKFLOW_UPDATE,
+    RunAnswer,
     RunEnded,
+    RunQuestion,
     RunUpdate,
     WorkflowAgentEvent,
     WorkflowEndedEvent,
@@ -123,6 +127,8 @@ class StartRequest:
     source: RunSource
     args: JsonValue
     call_id: str | None = None
+    ask_merge: bool = False
+    """A person said yes to this run, so a merge into the parent checkout asks them too."""
 
 
 def _source(record: RunRecord) -> RunSource:
@@ -436,6 +442,12 @@ class Workflows:
         task = TASK.of(parent.session)
         caps, task_caps = ceilings(self.config, task, previous)
         meta = request.script.meta
+        approvals: Literal["ask", "never"] = (
+            "never"
+            if self.config.approvals == "never"
+            or (previous is not None and previous.approvals == "never")
+            else "ask"
+        )
         return RunRecord(
             id=id,
             name=meta.name,
@@ -475,10 +487,8 @@ class Workflows:
             loop=info.loop,
             sandbox=info.sandbox,
             plan=info.plan,
-            approvals="never"
-            if self.config.approvals == "never"
-            or (previous is not None and previous.approvals == "never")
-            else "ask",
+            approvals=approvals,
+            ask_merge=request.ask_merge and approvals == "ask",
             limits=LimitsRecord(
                 concurrent=self.config.concurrent or max(1, min(16, (os.cpu_count() or 1) - 2)),
                 agents=self.config.agents,
@@ -565,6 +575,7 @@ class Workflows:
                 config=self.config,
                 services=lambda run, model: refused_service(self._ctx, self.config, run, model),
                 steer=self._steer_agent,
+                merging=self._merging_asked,
             )
             run = Run(
                 deps,
@@ -817,6 +828,33 @@ class Workflows:
     async def _readable(self, run: RunHandle, written: str) -> str | None:
         return Permissions.lease_readable(run.parent.policy, run.parent.cwd, written)
 
+    async def _merging_asked(self, run: RunHandle, worktree: str, top: Path) -> RunAnswer | None:
+        """Put one merge into the parent checkout to the user, as the questions of agents go.
+
+        It is asked in the run's own conversation, once it is adopted; nobody answers before.
+        """
+        parent = self._adopted.get(run.parent_session_id)
+        if parent is None or parent.session.closed:
+            return None
+        label = f"merge:{worktree}"
+        target = f"merge the worktree {worktree} into the parent checkout {top}"
+        request = ApprovalRequest(
+            session=parent.session,
+            call_id=f"{run.id}:{label}",
+            tool="workflow",
+            summary=f"workflow: {target}",
+            reason=(
+                f"The workflow {run.name} commits the work of its worktree {worktree} into the "
+                f"branch of the parent checkout {top}. Nothing is merged without a yes."
+            ),
+            target=target,
+        )
+        # No agent asks: the key is empty, and no yes for the rest of the run is offered.
+        question = RunQuestion(
+            request, run.id, run.name, run.parent_session_id, "", label, None, None
+        )
+        return await self._ctx.serial(WORKFLOW_ASK, question)
+
     async def _origins(self, child: Session, parent: ParentInfo) -> Callable[[], None]:
         permissions = self._ctx.get(PERMISSIONS)
         agent = self._agents.live.get(child.id)
@@ -951,12 +989,16 @@ class Workflows:
         user_requested: bool = False,
         call_id: str | None = None,
         reuse_all: bool = False,
+        ask_merge: bool = False,
     ) -> Run:
         """Claim one ended run and durably link its sole successor before executing it.
 
         call_id names the tool call that resumes it, so its progress is shown under that call.
         reuse_all reuses every done or skipped call whose key comes again, wherever it stands
-        (§17.4); the successor's record keeps it, so a recovered successor reuses alike.
+        (§17.4), except a merge(), which is performed again; the successor's record keeps it,
+        so a recovered successor reuses alike. A merge into the parent checkout asks the user
+        where a person said yes to this resume (ask_merge), asked for it in a frontend
+        (user_requested), or agreed to the run that it takes up.
         """
         self.bind_optional()
         if parent is None:
@@ -1016,7 +1058,13 @@ class Workflows:
                     selected = replace(selected, kind="resumed")
                 chosen_args = args if args_given else _args(files.args)
                 chosen_args = cast(JsonValue, json.loads(json.dumps(chosen_args, allow_nan=False)))
-                request = StartRequest(script, selected, chosen_args, call_id)
+                request = StartRequest(
+                    script,
+                    selected,
+                    chosen_args,
+                    call_id,
+                    ask_merge=ask_merge or user_requested or previous.ask_merge,
+                )
                 lease = _narrow(info.policy, previous)
                 visible = info.tools
                 if previous.tools is not None:

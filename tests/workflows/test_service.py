@@ -9,7 +9,7 @@ import sys
 from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TypeVar
+from typing import TypeVar, cast
 
 import httpx
 import pytest
@@ -30,22 +30,26 @@ from columbina.llm.adapters.openai_chat import OpenAIChat
 from columbina.permissions import Permissions, PolicyLease
 from columbina.prices import Money, SpentElsewhereEvent
 from columbina.project_policy import ORIGINS
+from columbina.sandbox import SANDBOX
 from columbina.session import AsideEvent, EventData, Session, SessionEvent, UserMessageEvent
 from columbina.session.lock import FileLock
 from columbina.workflows import service as service_module
 from columbina.workflows.agents import WorkflowAgents
 from columbina.workflows.config import Config
 from columbina.workflows.events import (
+    WORKFLOW_ASK,
     WORKFLOW_ENDED,
     WORKFLOW_EVENTS,
     WORKFLOW_UPDATE,
+    RunAnswer,
     RunEnded,
+    RunQuestion,
     RunUpdate,
     WorkflowAgentEvent,
     WorkflowEndedEvent,
     WorkflowStartedEvent,
 )
-from columbina.workflows.isolation import IsolationUsage
+from columbina.workflows.isolation import Isolation, IsolationUsage
 from columbina.workflows.journal import BegunLine, JournalFile, JournalLine, read_journal
 from columbina.workflows.mode import Mode
 from columbina.workflows.records import RunFiles, RunRecord, RunStore, UsageRecord
@@ -63,9 +67,10 @@ from columbina.workflows.types import (
     ParentInfo,
     RunContext,
     RunError,
+    RunHandle,
     RunSource,
 )
-from support.git_repos import apart, git, needs_git
+from support.git_repos import GIT, apart, git, needs_git
 from support.loop import Harness, user
 from support.workflows import FakeRunner, result, script
 
@@ -1652,3 +1657,135 @@ async def test_progress_drops_an_id_whose_run_is_no_longer_here(desk: Desk) -> N
     assert all(update.summary.run_id != "gone" for update in desk.updates)
     desk.runner.delegate.release(order.key)
     assert (await desk.done(run)).status == "completed"
+
+
+# A merge into the parent checkout
+
+
+def checkouts(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the harness a repository, and give each run of the desk a durable checkout manager."""
+    cwd = desk.harness.cwd
+    git(cwd, "init", "--quiet")
+    (cwd / "one.txt").write_text("old\n", encoding="utf-8")
+    git(cwd, "add", "--all")
+    git(cwd, "commit", "--quiet", "-m", "first")
+    sandbox = desk.harness.ctx.get(SANDBOX)
+    assert sandbox is not None
+    sandbox.set_mode(desk.parent.session, "workspace-write")
+    original = desk.runner.for_run
+    config = desk.service.config.model_copy(update={"min_free_bytes": 0})
+
+    def for_run(
+        run_id: str,
+        *,
+        usage: IsolationUsage = EMPTY_ISOLATION,
+        changed: Callable[[IsolationUsage], None],
+        name: str | None = None,
+    ) -> AgentRunner:
+        runner = original(run_id, usage=usage, changed=changed, name=name)
+        isolation = Isolation(lambda _cwd: GIT).for_run(
+            run_id, config, usage=usage, changed=changed
+        )
+        setattr(runner, "isolation", isolation)  # noqa: B010 - the stand-in runner has no field
+        return runner
+
+    monkeypatch.setattr(desk.runner, "for_run", for_run)
+
+
+@needs_git
+@pytest.mark.parametrize(
+    ("ask_merge", "approvals", "answer", "asked", "merged"),
+    [
+        (True, "ask", "allowed-once", True, True),
+        (True, "ask", "rejected", True, False),
+        (True, "ask", None, True, False),
+        # Ultracode, an allow rule or a grant let the run through unasked; headless never asks.
+        (False, "ask", "rejected", False, True),
+        (True, "never", "rejected", False, True),
+    ],
+)
+async def test_a_merge_into_the_parent_checkout_asks_the_person_who_agreed_to_the_run(
+    desk: Desk,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    ask_merge: bool,
+    approvals: str,
+    answer: RunAnswer | None,
+    asked: bool,
+    merged: bool,
+) -> None:
+    apart(monkeypatch, tmp_path)
+    checkouts(desk, monkeypatch)
+    monkeypatch.setattr(
+        desk.service, "_config", desk.service.config.model_copy(update={"approvals": approvals})
+    )
+    cwd = desk.harness.cwd
+    before = git(cwd, "rev-parse", "HEAD")
+    questions: list[RunQuestion] = []
+    runs: list[Run] = []
+
+    async def ask(question: RunQuestion) -> RunAnswer | None:
+        questions.append(question)
+        # The person is asked while the run goes on, holding no lock of its repository.
+        assert runs[0].status == "running"
+        return answer
+
+    desk.harness.ctx.on(WORKFLOW_ASK, ask)
+    body = "w = await worktree('pkg')\nawait agent('write', cwd=w)\nreturn await merge(w)"
+    request = StartRequest(script(body), SOURCE, None, call_id="tool-call", ask_merge=ask_merge)
+    run = await desk.service.start(desk.parent, request)
+    runs.append(run)
+    order = await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+    assert order.cwd is not None
+    (Path(order.cwd) / "two.txt").write_text("new\n", encoding="utf-8")
+    desk.runner.delegate.release(order.key)
+    record = await desk.done(run)
+    assert record.ask_merge is (ask_merge and approvals == "ask")
+    name = f"{run.id[-8:]}-pkg"
+    if asked:
+        (question,) = questions
+        assert (question.run_id, question.run_name, question.parent_session_id) == (
+            run.id,
+            run.name,
+            desk.parent.id,
+        )
+        assert (question.key, question.label, question.phase) == ("", f"merge:{name}", None)
+        assert question.run_standing is None
+        request_of = question.request
+        assert request_of.session is desk.parent.session
+        assert request_of.tool == "workflow"
+        assert request_of.standing is None
+        assert request_of.target == f"merge the worktree {name} into the parent checkout {cwd}"
+    else:
+        assert questions == []
+    if merged:
+        assert record.status == "completed"
+        assert git(cwd, "show", "HEAD:two.txt") == "new"
+        assert git(cwd, "rev-parse", "HEAD^1") == before
+    else:
+        assert record.status == "failed"
+        said = "the user said no" if answer == "rejected" else "nobody answered"
+        assert f"[merge:{name}] {said} when asked to merge {name}" in (record.detail or "")
+        # The parent checkout is as it was, and the worktree keeps its work for another try.
+        assert git(cwd, "rev-parse", "HEAD") == before
+        assert git(cwd, "status", "--porcelain") == ""
+        assert not (cwd / "two.txt").exists()
+
+
+async def test_a_merge_is_asked_about_only_in_the_runs_own_adopted_conversation(
+    desk: Desk,
+) -> None:
+    run = await desk.start("return 1")
+    await desk.done(run)
+
+    @dataclass
+    class Elsewhere:
+        id: str
+        name: str
+        parent_session_id: str
+
+    merging = desk.service._merging_asked  # pyright: ignore[reportPrivateUsage]
+    elsewhere = Elsewhere(run.id, run.name, "another-conversation")
+    assert await merging(cast("RunHandle", elsewhere), "pkg", desk.harness.cwd) is None
+    await desk.parent.session.close()
+    assert await merging(run, "pkg", desk.harness.cwd) is None

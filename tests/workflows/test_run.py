@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
@@ -111,6 +111,7 @@ class Factory:
         self.available: bool | None = False
         self.steered: list[tuple[str, str]] = []
         self.listening: set[str] = set()
+        self.merging: Callable[[RunHandle, str, Path], Awaitable[RunAnswer | None]] | None = None
 
     def files(self, run: Run) -> RunFiles:
         return self.store.files(self.path, run.id)
@@ -156,6 +157,8 @@ class Factory:
         chain: str = "chain",
         args: JsonValue = None,
         reuse_all: bool = False,
+        ask_merge: bool = False,
+        approvals: Literal["ask", "never"] = "ask",
     ) -> Run:
         parsed = script(body)
         record = sample(self.path, f"{len(self.runs):08x}").model_copy(
@@ -167,6 +170,7 @@ class Factory:
                 "fallback_tokens": self.config.fallback_tokens,
                 "resumed_from": None if replay is None else replay.run_id,
                 "reuse_all": reuse_all,
+                "ask_merge": ask_merge,
                 "phases": tuple(
                     PhaseRecord(title=p.title, detail=p.detail, model=p.model)
                     for p in parsed.meta.phases
@@ -192,6 +196,7 @@ class Factory:
             self.balance,
             self.config,
             steer=self.steer,
+            merging=self.merging,
         )
         run = Run(
             deps,
@@ -208,7 +213,7 @@ class Factory:
             budget,
             spent0,
             limits or RunLimits(3, 100, 4096, 300, 60, 120, Limits()),
-            "ask",
+            approvals,
         )
         self.runs.append(run)
         return run

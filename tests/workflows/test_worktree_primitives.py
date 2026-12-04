@@ -16,7 +16,7 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 import pytest
 from pydantic import JsonValue
@@ -32,6 +32,7 @@ from columbina.permissions.rules import Rule
 from columbina.sandbox import SANDBOX
 from columbina.session import Session, ToolResultEvent, UserMessageEvent
 from columbina.workflows.config import Config
+from columbina.workflows.events import RunAnswer
 from columbina.workflows.isolation import Isolation, IsolationError, IsolationUsage
 from columbina.workflows.journal import Replay, read_journal
 from columbina.workflows.keys import (
@@ -46,7 +47,14 @@ from columbina.workflows.keys import (
 from columbina.workflows.run import Run
 from columbina.workflows.script import parsed
 from columbina.workflows.script.syntax import GLOBALS
-from columbina.workflows.types import AgentOrder, AgentResult, RunContext, RunEnd, WorktreeNote
+from columbina.workflows.types import (
+    AgentOrder,
+    AgentResult,
+    RunContext,
+    RunEnd,
+    RunHandle,
+    WorktreeNote,
+)
 from support.git_repos import GIT, apart, git, needs_git
 from support.loop import Harness
 from support.workflows import result as answer_of
@@ -127,8 +135,18 @@ def started(
     replay: Replay | None = None,
     kept: int = 64,
     reuse_all: bool = False,
+    ask_merge: bool = False,
+    approvals: Literal["ask", "never"] = "ask",
 ) -> Run:
-    run = factory.make(body, runner=runner, replay=replay, chain=CHAIN, reuse_all=reuse_all)
+    run = factory.make(
+        body,
+        runner=runner,
+        replay=replay,
+        chain=CHAIN,
+        reuse_all=reuse_all,
+        ask_merge=ask_merge,
+        approvals=approvals,
+    )
     config = factory.config.model_copy(update={"min_free_bytes": 0, "kept_worktrees": kept})
     runner.isolation = Isolation(lambda cwd: GIT).for_run(
         run.id, config, usage=usage or IsolationUsage(), changed=run.isolation_changed
@@ -512,18 +530,18 @@ async def test_a_read_only_or_plan_run_neither_makes_a_worktree_nor_merges(
     before = git(project, "rev-parse", "HEAD")
     body = (
         "said = []\n"
-        "try:\n    await worktree('pkg')\nexcept WorkflowError as error:\n    said.append(str(error))\n"
-        f"try:\n    await merge('{SHORT}-pkg')\nexcept WorkflowError as error:\n"
-        "    said.append(str(error))\n"
+        "try:\n    await worktree('pkg')\nexcept WorkflowError:\n    said.append('worktree')\n"
+        f"try:\n    await merge('{SHORT}-pkg')\nexcept WorkflowError:\n    said.append('merge')\n"
         "return said"
     )
     run = started(factory, body, Checkouts())
     end = await ended(run)
     assert end.status == "completed"
-    assert end.result == [
-        "this run may not change files (read-only or plan mode), so it cannot make a worktree",
-        "this run may not change files (read-only or plan mode), so it cannot merge",
-    ]
+    assert end.result == ["worktree", "merge"]
+    told = "this run may not change files (read-only or plan mode), so it cannot"
+    logged = "\n".join(run.log_lines())
+    assert f"{told} make a worktree" in logged
+    assert f"{told} merge" in logged
     assert git(project, "rev-parse", "HEAD") == before
     # Refused before anything was issued: nothing is in the journal, on disk or in Git.
     assert journal(factory, run).calls == {}
@@ -1336,3 +1354,88 @@ async def test_an_agent_in_a_scripts_worktree_cannot_write_what_the_parents_rule
         assert "src/secret.txt" in event.error.reason
     assert not (tree / "src" / "secret.txt").exists()
     assert (tree / "src" / "ok.txt").read_text(encoding="utf-8") == "fine"
+
+
+# A merge into the parent checkout asks the person who agreed to the run
+
+
+class Merging:
+    """Answer the questions about merges into the parent checkout, and keep them."""
+
+    def __init__(self, answer: RunAnswer | None) -> None:
+        self.answer = answer
+        self.asked: list[tuple[str, str, Path]] = []
+
+    async def __call__(self, run: RunHandle, worktree: str, top: Path) -> RunAnswer | None:
+        self.asked.append((run.id, worktree, top))
+        return self.answer
+
+
+LANDING = "w = await worktree('pkg')\nawait agent('write', cwd=w)\nreturn await merge(w)"
+
+
+async def test_a_merge_nobody_answers_is_not_made_and_a_resume_asks_until_it_is_done(
+    factory: Factory, project: Path
+) -> None:
+    before = git(project, "rev-parse", "HEAD")
+    first = started(factory, LANDING, Checkouts(writes("two.py")), ask_merge=True)
+    end = await ended(first)
+    assert end.status == "failed"
+    assert (
+        f"[merge:{SHORT}-pkg] nobody answered when asked to merge {SHORT}-pkg into the "
+        f"parent checkout {project}; nothing was merged"
+    ) in (end.detail or "")
+    assert git(project, "rev-parse", "HEAD") == before
+    # Journaled as failed, never as done: a resume asks again.
+    key = digest(MergeContent(f"{SHORT}-pkg", None)) + "#0"
+    failed = journal(factory, first).calls[key].ended
+    assert failed is not None
+    assert failed.outcome == "failed"
+    assert any("asks the user before it merges" in line for line in first.log_lines())
+    factory.merging = merging = Merging("allowed-once")
+    second = started(
+        factory,
+        LANDING,
+        Checkouts(),
+        usage=usage_of(first),
+        replay=journal(factory, first),
+        ask_merge=True,
+    )
+    assert (await ended(second)).status == "completed"
+    assert merging.asked == [(second.id, f"{SHORT}-pkg", project)]
+    assert git(project, "show", "HEAD:two.py") == "new"
+    # The merge is done and journaled: a resume delivers it without asking again.
+    third = started(
+        factory,
+        LANDING,
+        Checkouts(),
+        usage=usage_of(second),
+        replay=journal(factory, second),
+        ask_merge=True,
+    )
+    assert (await ended(third)).status == "completed"
+    assert len(merging.asked) == 1
+
+
+@pytest.mark.parametrize(
+    ("ask_merge", "approvals", "into"),
+    [(True, "never", False), (False, "ask", False), (True, "ask", True)],
+)
+async def test_a_merge_asks_only_where_a_person_agreed_and_only_into_the_parent_checkout(
+    factory: Factory, project: Path, ask_merge: bool, approvals: Literal["ask", "never"], into: bool
+) -> None:
+    factory.merging = merging = Merging("rejected")
+    body = (
+        "w = await worktree('pkg')\nawait agent('write', cwd=w)\n"
+        "other = await worktree('other')\nreturn await merge(w, into=other)"
+        if into
+        else LANDING
+    )
+    end = await ended(
+        started(
+            factory, body, Checkouts(writes("two.py")), ask_merge=ask_merge, approvals=approvals
+        )
+    )
+    assert end.status == "completed"
+    assert cast(dict[str, JsonValue], end.result)["merged"] is True
+    assert merging.asked == []

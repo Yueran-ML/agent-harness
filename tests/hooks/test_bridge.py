@@ -32,7 +32,7 @@ from columbina.agent import (
 )
 from columbina.approval import APPROVAL_ASK, ApprovalRequest, Outcome
 from columbina.fs import FS
-from columbina.hooks import HookInvokedEvent, HookResultEvent
+from columbina.hooks import MOMENT, HookInvokedEvent, HookResultEvent, Moment
 from columbina.hooks.config import Hook, trust
 from columbina.hooks.run import Result, read
 from columbina.kernel import Context, Next
@@ -785,7 +785,8 @@ async def test_a_hook_file_that_cannot_be_used_is_said_once_and_stops_nothing(
         f"the hook file {file} is not used: it is not JSON: Expecting ',' delimiter: line 1 "
         "column 37 (char 36)",
         f'in the hook file {file}: "Later" is no moment at which hooks run here, and is passed '
-        "over. The moments are: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop",
+        "over. The moments are: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, "
+        "WorkflowStart, WorkflowEnd",
         f'in the hook file {file}: Stop holds "x" and no list of groups, and is passed over',
     ]
 
@@ -1598,3 +1599,123 @@ async def test_replacing_origins_before_the_next_call_uses_the_new_parents_trust
     await turn(agent)
 
     assert [command for _, command, _ in ran.calls] == ["first", "second"]
+
+
+# The moments of a workflow
+
+
+def moment(agent: Agent, event: str, **told: Any) -> Moment:
+    """A moment of a workflow of the conversation of an agent, as the workflows tell of it."""
+    return Moment(agent.session, agent.cwd, event, told)
+
+
+async def test_the_moments_of_a_workflow_are_told_to_their_hooks_and_to_no_model(
+    harness: Harness, tmp_path: Path, ran: Ran
+) -> None:
+    ran.answers["begun"] = Result(context="Read this, model.", exit_code=0)
+    ran.answers["ended"] = Result("blocked", "block", "Stop the run.", "And this.", exit_code=2)
+    agent = await working(
+        harness, tmp_path, {**at("WorkflowStart", "begun"), **at("WorkflowEnd", "ended")}
+    )
+    begun = moment(agent, "WorkflowStart", run_id="wr-1", name="review")
+    ended = moment(
+        agent, "WorkflowEnd", run_id="wr-1", name="review", status="completed", result="r.json"
+    )
+
+    await harness.ctx.parallel(MOMENT, begun)
+    await harness.ctx.parallel(MOMENT, ended)
+    await turn(agent, "Say hello.")
+
+    transcript = harness.sessions.directory(harness.cwd, "s-1") / "session.v1.jsonl"
+    common = {"session_id": "s-1", "transcript_path": str(transcript), "cwd": str(harness.cwd)}
+    assert ran.calls == [
+        (
+            "WorkflowStart",
+            "begun",
+            {**common, "hook_event_name": "WorkflowStart", "run_id": "wr-1", "name": "review"},
+        ),
+        (
+            "WorkflowEnd",
+            "ended",
+            {
+                **common,
+                "hook_event_name": "WorkflowEnd",
+                "run_id": "wr-1",
+                "name": "review",
+                "status": "completed",
+                "result": "r.json",
+            },
+        ),
+    ]
+    # Neither what they added nor what they decided reached the model or held anything back.
+    assert harness.model.requests[0].messages == (SYSTEM, user("Say hello."))
+    assert from_hooks(agent) == []
+    assert ends(agent) == [("completed", None)]
+    kinds = [type(event.data) for event in agent.session.events]
+    assert kinds.count(HookInvokedEvent) == kinds.count(HookResultEvent) == 2
+
+
+async def test_a_moment_of_a_workflow_runs_hooks_only_for_a_conversation_and_by_its_name(
+    harness: Harness, tmp_path: Path, ran: Ran
+) -> None:
+    agent = await working(
+        harness, tmp_path, {**at("WorkflowStart", "begun"), **at("SessionStart", "session")}
+    )
+    child = await harness.agents.create(
+        harness.ctx, harness.spec(), session_id="child", parent=agent.id, delegation_depth=1
+    )
+
+    # Only a conversation starts a workflow: a delegated session is told of none.
+    await harness.ctx.parallel(MOMENT, moment(child, "WorkflowStart", run_id="wr-1", name="x"))
+    # Another plugin tells of the moments of a workflow, and of no other moment.
+    await harness.ctx.parallel(MOMENT, moment(agent, "SessionStart", source="startup"))
+    await harness.ctx.parallel(MOMENT, moment(agent, "Later", run_id="wr-1", name="x"))
+
+    assert ran.calls == []
+    assert not any(isinstance(event.data, HookInvokedEvent) for event in child.session.events)
+
+    await harness.ctx.parallel(MOMENT, moment(agent, "WorkflowStart", run_id="wr-1", name="x"))
+
+    assert ran.events() == ["WorkflowStart"]
+
+
+async def test_the_hooks_of_a_workflow_in_a_project_run_only_while_its_file_is_trusted_as_it_is(
+    harness: Harness, tmp_path: Path, ran: Ran, caplog: pytest.LogCaptureFixture
+) -> None:
+    record = tmp_path / "home" / "trusted-hooks.json"
+    content = hooks_file(project_file(harness), at("WorkflowEnd", "of-the-project"))
+    agent = await working(harness, tmp_path, {}, trust_file=record)
+    ended = moment(agent, "WorkflowEnd", run_id="wr-1", name="review", status="failed")
+
+    await harness.ctx.parallel(MOMENT, ended)
+    assert ran.calls == []
+
+    # The user looks at the file and says that it may run.
+    record.write_bytes(trust(None, project_file(harness), content))
+    await harness.ctx.parallel(MOMENT, ended)
+    assert [command for _, command, _ in ran.calls] == ["of-the-project"]
+
+    # Changed after it was trusted, it runs nothing until the user looks again.
+    hooks_file(project_file(harness), at("WorkflowEnd", "something-else"))
+    await harness.ctx.parallel(MOMENT, ended)
+
+    assert [command for _, command, _ in ran.calls] == ["of-the-project"]
+    assert ran.places == [(harness.cwd, Path(os.path.realpath(harness.cwd)), 10000)]
+    assert logged(caplog) == [
+        f"the hooks of this project are not run: the file {project_file(harness)} is not "
+        "trusted as it is now. 'columbina hooks list' shows what it would run, and "
+        "'columbina hooks trust' trusts it"
+    ]
+
+
+async def test_the_hook_file_is_read_anew_for_each_moment_of_a_workflow(
+    harness: Harness, tmp_path: Path, ran: Ran
+) -> None:
+    agent = await working(harness, tmp_path, at("WorkflowStart", "first"))
+    await harness.ctx.parallel(MOMENT, moment(agent, "WorkflowStart", run_id="wr-1", name="one"))
+
+    hooks_file(tmp_path / "home" / "hooks.json", at("WorkflowStart", "second"))
+    await harness.ctx.parallel(MOMENT, moment(agent, "WorkflowStart", run_id="wr-2", name="two"))
+
+    assert [command for _, command, _ in ran.calls] == ["first", "second"]
+    assert [told["run_id"] for told in ran.told("WorkflowStart")] == ["wr-1", "wr-2"]

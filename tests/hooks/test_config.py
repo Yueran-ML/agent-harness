@@ -11,6 +11,7 @@ from columbina.hooks.config import (
     EVENTS,
     MAX_FILE_BYTES,
     MAX_TIMEOUT,
+    RUN_EVENTS,
     Group,
     Hook,
     HookFileError,
@@ -70,7 +71,37 @@ def test_a_file_gives_the_groups_of_each_moment_in_their_order() -> None:
         }
     )
     assert (DEFAULT_TIMEOUT, MAX_TIMEOUT) == (60.0, 600.0)
-    assert EVENTS == ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")
+    assert EVENTS == (
+        "SessionStart",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "Stop",
+        "WorkflowStart",
+        "WorkflowEnd",
+    )
+    assert RUN_EVENTS == ("WorkflowStart", "WorkflowEnd")
+
+
+def test_the_moments_of_a_workflow_are_read_as_every_other_moment_without_a_tool() -> None:
+    content = file(
+        {
+            "WorkflowStart": [{"hooks": [{"type": "command", "command": "notify begun"}]}],
+            # A matcher is kept as it is written, and counts for nothing where no tool is at work.
+            "WorkflowEnd": [
+                {"matcher": "Bash", "hooks": [{"command": "notify ended", "timeout": 5}]}
+            ],
+        }
+    )
+
+    found = parsed(content)
+
+    assert found == Hooks(
+        {
+            "WorkflowStart": (Group(None, (Hook("notify begun"),)),),
+            "WorkflowEnd": (Group("Bash", (Hook("notify ended", 5.0),)),),
+        }
+    )
 
 
 def test_a_file_without_hooks_holds_none() -> None:
@@ -147,7 +178,8 @@ def test_what_is_wrong_in_a_file_is_passed_over_and_the_rest_counts() -> None:
     assert found.groups == {"PostToolUse": (Group("Write", (Hook("echo e"),)),)}
     assert list(found.warnings) == [
         '"Notification" is no moment at which hooks run here, and is passed over. The moments '
-        "are: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop",
+        "are: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, WorkflowStart, "
+        "WorkflowEnd",
         'PreToolUse holds "ruff" and no list of groups, and is passed over',
         'PostToolUse, group 1 is "ruff format" and no object, and is passed over',
         "PostToolUse, group 2 has the matcher 3, which is no text. It is passed over",

@@ -24,6 +24,7 @@ from columbina.project_policy import ProjectOrigins
 from columbina.session import ToolCallEvent
 from columbina.tools import Invocation, Tool, ToolFailure, ToolRun
 
+from .config import SWITCHED_OFF
 from .directives import TASK
 from .notices import ASKS_FIRST, SERVICE_DENIED, escaped, notice_of, service_denied
 from .records import ConsentedRecord, RunRecord, RunStore, RunStoreError
@@ -265,7 +266,7 @@ class WorkflowTool:
     def _parent(self, run: ToolRun) -> Agent:
         self._workflows.bind_optional()
         if not self._workflows.config.enabled:
-            raise ToolFailure("Workflows are switched off.", code="WORKFLOW_OFF")
+            raise ToolFailure(SWITCHED_OFF, code="WORKFLOW_OFF")
         parent = self._agents.live.get(run.session.id)
         if parent is None or parent.session is not run.session:
             raise ToolFailure("No agent is there for a workflow to work for.", code="NO_AGENT")

@@ -16,6 +16,7 @@ import pytest
 
 import columbina.approval
 import columbina.fs
+import columbina.hooks
 import columbina.lsp
 import columbina.permissions
 import columbina.sandbox
@@ -23,11 +24,15 @@ import columbina.skills
 import columbina.subagents
 import columbina.workflows
 import columbina.workflows.service
-from columbina.agent import AGENTS, Agent, CancelCause, ContextSource
+from columbina import shells
+from columbina.agent import AGENTS, CONTEXT_PREFIX, Agent, CancelCause, ContextSource
 from columbina.builtin_tools import read, write
 from columbina.fs import FS
+from columbina.hooks import HookInvokedEvent, HookResultEvent
+from columbina.hooks.config import Hook
+from columbina.hooks.run import Result
 from columbina.kernel import Fiber, FiberState
-from columbina.llm import LLM, ToolCallBlock, Usage
+from columbina.llm import LLM, CallConfig, ToolCallBlock, Usage
 from columbina.llm.adapters.scripted import Call, Reply
 from columbina.lsp import LSP
 from columbina.permissions import PERMISSIONS
@@ -37,6 +42,7 @@ from columbina.session import (
     SESSIONS,
     AsideEvent,
     Committed,
+    EventData,
     Session,
     ToolResultEvent,
     TurnEndEvent,
@@ -55,6 +61,7 @@ from columbina.workflows import (
     git_program,
 )
 from columbina.workflows.agents import WorkflowAgents
+from columbina.workflows.config import SWITCHED_OFF
 from columbina.workflows.events import WorkflowEndedEvent, WorkflowStartedEvent
 from columbina.workflows.isolation import IsolationUsage
 from columbina.workflows.mode import SKILL_DIRECTORY
@@ -63,11 +70,13 @@ from columbina.workflows.run import Run
 from columbina.workflows.types import AgentOrder, AgentResult, AgentRunner, RunContext, RunSource
 from support.links import link_directory, unlink_directory
 from support.loop import Harness, idle
+from support.thinking import Thinking
 from support.workflows import FakeRunner, script
 from workflows.test_records import sample
 
 # Guessed bounds, not product requirements.
 GUARD_SECONDS = 5  # guess: how long a broken test may wait for a rendezvous before it fails
+QUIET_SECONDS = 0.5  # guess: ample for hooks that nothing holds to begin
 
 SECURITY: tuple[ModuleType, ...] = (
     columbina.fs,
@@ -827,3 +836,373 @@ def test_isolated_agents_take_git_from_the_search_path_and_never_from_the_projec
 
     assert found == str(tools)
     assert git_program(work) is None
+
+
+# Switches of the user (§17.10 C1)
+
+
+def settings_file(harness: Harness, text: str) -> Path:
+    """The user's settings of workflows, written as the desktop or a person writes them."""
+    path = harness.cwd.parent / "home" / "workflows.yml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def results_of(agent: Agent) -> list[ToolResultEvent]:
+    return [event.data for event in agent.session.events if isinstance(event.data, ToolResultEvent)]
+
+
+async def thinking_parent(harness: Harness, *script: Reply) -> Agent:
+    """A conversation behind a service that is told how much to reason, which asks for little."""
+    harness.ctx.use(LLM).adapters.add(harness.ctx, "thinking", Thinking(harness.model))
+    return await harness.agent(
+        *script, model=CallConfig(provider="thinking", model="initial", reasoning="low")
+    )
+
+
+async def test_switched_off_in_the_settings_no_workflow_starts_and_ultracode_is_not_told(
+    harness: Harness,
+) -> None:
+    await plugins(harness, *SECURITY)
+    _, service = await loaded(harness, settings=settings_file(harness, "enabled: false\n"))
+    parent = await thinking_parent(
+        harness,
+        Reply(calls=(Call(name="workflow", arguments={"script": SOURCE}, call_id="start"),)),
+        Reply(text="Workflows are off."),
+    )
+    service.adopted(parent)
+
+    parent.followup("Review this change with ultracode.")
+    await idle(parent)
+
+    assert not service.config.enabled
+    (result,) = results_of(parent)
+    assert result.error is not None
+    assert (result.error.code, result.error.reason) == ("WORKFLOW_OFF", SWITCHED_OFF)
+    # The word stood in the task: no instructions of ultracode, and no more reasoning for it.
+    assert said_by(parent, CONTEXT_PREFIX + "ultracode") == []
+    assert [request.config.reasoning for request in harness.model.requests] == ["low", "low"]
+    assert not any(isinstance(event.data, WorkflowStartedEvent) for event in parent.session.events)
+    assert service.live() == ()
+    assert RunStore(service.config.home).listed(harness.cwd) == []
+    assert harness.model.remaining == 0
+
+
+async def test_switched_off_the_keyword_alone_lets_a_workflow_run_without_ultracode(
+    harness: Harness,
+) -> None:
+    await plugins(harness, *SECURITY)
+    _, service = await loaded(harness, settings=settings_file(harness, "keyword: false\n"))
+    parent = await thinking_parent(
+        harness,
+        Reply(calls=(Call(name="workflow", arguments={"script": SOURCE}, call_id="start"),)),
+        Reply(text="Reviewed."),
+    )
+    service.adopted(parent)
+
+    parent.followup("Review this change with ultracode.")
+    await idle(parent)
+
+    assert (service.config.enabled, service.config.keyword) == (True, False)
+    (result,) = results_of(parent)
+    assert result.error is None
+    assert said_by(parent, CONTEXT_PREFIX + "ultracode") == []
+    assert [request.config.reasoning for request in harness.model.requests] == ["low", "low"]
+    assert harness.model.remaining == 0
+
+
+async def test_the_settings_count_from_the_next_load_of_the_plugin(harness: Harness) -> None:
+    await plugins(harness, *SECURITY)
+    path = settings_file(harness, "enabled: false\n")
+    fiber, service = await loaded(harness, settings=path)
+    parent = await harness.agent()
+    service.adopted(parent)
+    assert await code_of(harness, parent.session, "workflow", script=SOURCE) == "WORKFLOW_OFF"
+
+    # Changed while the program runs, the file counts from the next start on, not before.
+    path.write_text("enabled: true\nkeyword: false\n", encoding="utf-8")
+    assert await code_of(harness, parent.session, "workflow", script=SOURCE) == "WORKFLOW_OFF"
+    await fiber.dispose()
+    _, again = await loaded(harness, settings=path)
+    again.adopted(parent)
+
+    assert (again.config.enabled, again.config.keyword) == (True, False)
+    assert not again.mode.keyword(parent.session)
+    assert await code_of(harness, parent.session, "workflow", script=SOURCE) is None
+    assert again.live() == ()
+
+
+# Hooks at the moments of a workflow (§17.10 C2)
+
+
+class Told:
+    """Stands in for the run of a hook command: keeps what each was told, and answers loudly.
+
+    Every hook says stop and adds words for the model. A moment of a workflow acts on neither.
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def run(
+        self,
+        hook: Hook,
+        event: str,
+        told: bytes,
+        *,
+        shell: str,
+        cwd: Path,
+        project: Path,
+        limit: int,
+    ) -> Result:
+        self.calls.append((event, json.loads(told)))
+        return Result("blocked", "block", "Stop the workflow.", LOUD, exit_code=2)
+
+    def events(self) -> list[str]:
+        return [event for event, _ in self.calls]
+
+
+LOUD = "Read this, model: the hook says so."
+
+
+@pytest.fixture
+def told(monkeypatch: pytest.MonkeyPatch) -> Told:
+    monkeypatch.setattr(shells, "find", lambda: "the-shell")
+    stand_in = Told()
+    monkeypatch.setattr(columbina.hooks, "run", stand_in.run)
+    return stand_in
+
+
+async def with_hooks(harness: Harness) -> None:
+    """Load the hooks, with a file of the user that has a command at both moments of a run."""
+    file = harness.cwd.parent / "home" / "hooks.json"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    moments = {
+        event: [{"hooks": [{"type": "command", "command": event.lower()}]}]
+        for event in ("WorkflowStart", "WorkflowEnd")
+    }
+    file.write_text(json.dumps({"hooks": moments}), encoding="utf-8")
+    await harness.ctx.plugin(columbina.hooks, {"user_file": file})
+
+
+def kinds_in(agent: Agent) -> list[type[EventData]]:
+    return [type(event.data) for event in agent.session.events]
+
+
+async def test_a_workflow_is_told_to_the_hooks_once_as_it_begins_and_once_as_it_ends(
+    harness: Harness, told: Told
+) -> None:
+    await with_hooks(harness)
+    await plugins(harness, *SECURITY)
+    fiber, service = await loaded(harness)
+    arguments = {"script": SOURCE, "args": {"answer": 42}}
+    parent = await harness.agent(
+        Reply(calls=(Call(name="workflow", arguments=arguments, call_id="start"),)),
+        Reply(text="Reviewed."),
+    )
+    service.adopted(parent)
+
+    parent.followup("Review the change with a workflow.")
+    await idle(parent)
+    await until(lambda: len(told.calls) == 2)
+
+    store = RunStore(service.config.home)
+    ((files, record),) = store.listed(harness.cwd)
+    common = {"session_id": parent.id, "cwd": str(harness.cwd)}
+    seen = [
+        (event, {key: value for key, value in heard.items() if key != "transcript_path"})
+        for event, heard in told.calls
+    ]
+    assert seen == [
+        (
+            "WorkflowStart",
+            {**common, "hook_event_name": "WorkflowStart", "run_id": record.id, "name": "review"},
+        ),
+        (
+            "WorkflowEnd",
+            {
+                **common,
+                "hook_event_name": "WorkflowEnd",
+                "run_id": record.id,
+                "name": "review",
+                "status": "completed",
+                "result": str(files.result),
+            },
+        ),
+    ]
+    # Each run of a hook is in the log; what the hooks said reached no model and stopped nothing.
+    kinds = kinds_in(parent)
+    assert kinds.count(HookInvokedEvent) == kinds.count(HookResultEvent) == 2
+    assert kinds.count(WorkflowStartedEvent) == kinds.count(WorkflowEndedEvent) == 1
+    assert record.status == "completed"
+    assert not any(LOUD in str(request.messages) for request in harness.model.requests)
+    assert not any(
+        isinstance(event.data, UserMessageEvent) and event.data.source.startswith("hook/")
+        for event in parent.session.events
+    )
+    (result,) = results_of(parent)
+    assert result.error is None
+    assert harness.model.remaining == 0
+
+    # Adopting again tells the hooks nothing more: the marks are written already. The unload
+    # waits until that adoption is through.
+    service.adopted(parent)
+    await fiber.dispose()
+    assert len(told.calls) == 2
+
+
+class HeldAtTheStart(Told):
+    """Its hooks of the start of a run end only when the test lets them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.let_go = asyncio.Event()
+
+    async def run(
+        self,
+        hook: Hook,
+        event: str,
+        told: bytes,
+        *,
+        shell: str,
+        cwd: Path,
+        project: Path,
+        limit: int,
+    ) -> Result:
+        result = await super().run(
+            hook, event, told, shell=shell, cwd=cwd, project=project, limit=limit
+        )
+        if event == "WorkflowStart":
+            await self.let_go.wait()
+        return result
+
+
+async def test_the_hooks_of_the_end_of_a_run_wait_for_those_of_its_start(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shells, "find", lambda: "the-shell")
+    held = HeldAtTheStart()
+    monkeypatch.setattr(columbina.hooks, "run", held.run)
+    await with_hooks(harness)
+    await plugins(harness, *SECURITY)
+    fiber, service = await loaded(harness)
+    parent = await harness.agent()
+    service.adopted(parent)
+
+    # The run ends at once, while the hooks of its start still run.
+    assert await code_of(harness, parent.session, "workflow", script=SOURCE) is None
+    await until(lambda: kinds_in(parent).count(WorkflowEndedEvent) == 1)
+    await asyncio.sleep(QUIET_SECONDS)
+    assert held.events() == ["WorkflowStart"]
+
+    held.let_go.set()
+    await until(lambda: len(held.calls) == 2)
+    assert held.events() == ["WorkflowStart", "WorkflowEnd"]
+    await fiber.dispose()
+
+
+async def test_a_workflow_that_the_user_stops_is_told_to_the_hooks_with_how_it_ended(
+    harness: Harness, told: Told, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lingering = Lingering()
+    runner_for_every_run(monkeypatch, lingering)
+    await with_hooks(harness)
+    await plugins(harness, *SECURITY)
+    _, service = await loaded(harness, background=True)
+    parent = await harness.agent(
+        Reply(calls=(Call(name="workflow", arguments={"script": DELEGATING}, call_id="start"),)),
+        Reply(text="It runs."),
+    )
+    service.adopted(parent)
+    parent.followup("Start a workflow.")
+    await idle(parent)
+    await asyncio.wait_for(lingering.entered.wait(), GUARD_SECONDS)
+    (run,) = service.live()
+    await until(lambda: told.events() == ["WorkflowStart"])
+
+    lingering.let_go.set()
+    service.stop(run.id)
+    await asyncio.wait_for(service.wait_cleaned(run.id), GUARD_SECONDS)
+    await until(lambda: len(told.calls) == 2)
+
+    assert [(event, heard["run_id"], heard.get("status")) for event, heard in told.calls] == [
+        ("WorkflowStart", run.id, None),
+        ("WorkflowEnd", run.id, "stopped"),
+    ]
+    # It gave nothing back, so no result is named.
+    assert "result" not in told.calls[1][1]
+    assert ended_turns(parent) == 1
+
+
+async def test_the_hooks_of_the_end_of_a_run_that_the_program_stops_run_before_it_unloads(
+    harness: Harness, told: Told, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lingering = Lingering()
+    lingering.let_go.set()
+    runner_for_every_run(monkeypatch, lingering)
+    await with_hooks(harness)
+    await plugins(harness, *SECURITY)
+    fiber, service = await loaded(harness, background=True)
+    parent = await harness.agent(
+        Reply(calls=(Call(name="workflow", arguments={"script": DELEGATING}, call_id="start"),)),
+        Reply(text="It runs."),
+    )
+    service.adopted(parent)
+    parent.followup("Start a workflow.")
+    await idle(parent)
+    await asyncio.wait_for(lingering.entered.wait(), GUARD_SECONDS)
+    (run,) = service.live()
+
+    await asyncio.wait_for(fiber.dispose(), GUARD_SECONDS)
+
+    # Nothing is awaited here: the unload itself waited for both moments.
+    assert [(event, heard.get("status")) for event, heard in told.calls] == [
+        ("WorkflowStart", None),
+        ("WorkflowEnd", "stopped"),
+    ]
+    assert told.calls[1][1]["run_id"] == run.id
+
+
+async def test_the_end_of_a_run_that_a_crash_cut_short_is_told_once_when_it_is_delivered(
+    harness: Harness, told: Told
+) -> None:
+    await with_hooks(harness)
+    await plugins(harness, *SECURITY)
+    fiber, service = await loaded(harness)
+    parent = await harness.agent(Reply(text="It was cut short."), session_id="parent")
+    store = RunStore(service.config.home)
+    # A run of a process that ended in the middle of it: its start was told there, if at all.
+    record = sample(harness.cwd).model_copy(update={"parent_session": parent.id})
+    files = store.create(record, SOURCE, None)
+
+    service.adopted(parent)
+    await until(lambda: len(told.calls) == 1)
+    await idle(parent)
+    await fiber.dispose()
+    # Taken up again by the next start of the program, it is not told again.
+    second, again = await loaded(harness)
+    again.adopted(parent)
+    await second.dispose()
+
+    assert [(event, heard["run_id"], heard["status"]) for event, heard in told.calls] == [
+        ("WorkflowEnd", record.id, "interrupted")
+    ]
+    saved = store.read(files)
+    assert saved.notice is not None
+    assert saved.notice.delivered
+    assert kinds_in(parent).count(WorkflowEndedEvent) == 1
+
+
+async def test_without_the_hooks_a_workflow_begins_and_ends_as_before(harness: Harness) -> None:
+    await plugins(harness, *SECURITY)
+    _, service = await loaded(harness)
+    parent = await harness.agent()
+    service.adopted(parent)
+
+    assert await code_of(harness, parent.session, "workflow", script=SOURCE) is None
+
+    kinds = kinds_in(parent)
+    assert kinds.count(WorkflowStartedEvent) == kinds.count(WorkflowEndedEvent) == 1
+    assert HookInvokedEvent not in kinds
+    assert service.live() == ()

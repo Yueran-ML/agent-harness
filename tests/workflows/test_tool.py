@@ -37,7 +37,7 @@ from columbina.tools import (
     ToolRun,
 )
 from columbina.workflows import tool as workflow_module
-from columbina.workflows.config import Config
+from columbina.workflows.config import SWITCHED_OFF, Config
 from columbina.workflows.mode import Mode
 from columbina.workflows.notices import ASKS_FIRST, UNTRUSTED
 from columbina.workflows.records import ConsentedRecord, RunRecord, RunStore, SourceRecord
@@ -1037,6 +1037,18 @@ async def test_ineligible_callers_are_refused_before_preparation(
     assert result.error is not None
     assert result.error.code == code
     assert at.questions == at.service.requests == []
+
+
+async def test_switched_off_in_the_settings_a_call_is_told_so_and_nothing_is_asked(
+    harness: Harness,
+) -> None:
+    at = await bench(harness)
+    at.service.config.enabled = False
+    result = await at.call(script=SOURCE)
+    assert result.error is not None
+    assert (result.error.code, result.text) == ("WORKFLOW_OFF", SWITCHED_OFF)
+    assert SWITCHED_OFF == "Workflows are switched off in the settings."
+    assert at.questions == at.service.requests == at.service.resumes == []
 
 
 async def test_missing_permission_service_fails_closed(harness: Harness) -> None:

@@ -1,7 +1,7 @@
 """Hooks: commands of the user that run at certain moments of a session.
 
 This module is a plugin. Loading it runs the hooks that the user and the
-project have written down, at five moments.
+project have written down, at five moments of a session and two of its workflows.
 
 - ``SessionStart``: when the first turn of an agent begins. What the hooks
   write is given to the model as context.
@@ -13,6 +13,13 @@ project have written down, at five moments.
   the place of the result, or add something after it.
 - ``Stop``: when a turn is about to end by itself. A hook can give a reason
   for the model to go on.
+- ``WorkflowStart`` and ``WorkflowEnd``: when a workflow of a conversation
+  begins, and when it has ended. The workflows plugin tells of them with
+  :data:`MOMENT`, once each: where the log of the conversation gets the mark
+  of that start or that end. A hook is told the id of the run and its name,
+  and at the end how it ended and where its result lies, if it gave one back.
+  What it writes goes to nobody, the model least of all, and what it decides
+  holds nothing back: the moment is over when it is told.
 
 A hook that lets a call through has only said that it has nothing against
 it. The rules and the sandbox are asked all the same: a hook can make things
@@ -32,11 +39,13 @@ and a link in its place is not followed. Both files are read anew when a
 turn begins, so a change needs no restart.
 
 A subagent is no conversation of a person. What its tools do is checked by
-the two hooks of the tools like that of any agent. The other three moments
-are about a person and a session of theirs: no session of a person starts
-with a subagent, what it is given was written by an agent, and whether its
-turn may end is not for a hook to say that was written for a conversation.
-So those three are not run for it.
+the two hooks of the tools like that of any agent. The other moments are
+about a person and a session of theirs: no session of a person starts with a
+subagent, what it is given was written by an agent, whether its turn may end
+is not for a hook to say that was written for a conversation, and only a
+conversation starts a workflow. So those are not run for it. The files of
+its hooks are those of the project of its parent, see
+:mod:`columbina.project_policy`.
 
 Nothing that goes wrong with a hook goes wrong for the turn. A hook that
 fails, a file that cannot be read and a mistake in this module are written
@@ -75,6 +84,7 @@ from columbina.agent import (
 from columbina.approval import APPROVAL, ApprovalRequest
 from columbina.fs import FS, locate
 from columbina.hooks.config import (
+    RUN_EVENTS,
     TOOL_EVENTS,
     Group,
     Hook,
@@ -94,7 +104,7 @@ from columbina.hooks.files import (
     record_at,
 )
 from columbina.hooks.run import Result, Status, merged, payload, run
-from columbina.kernel import Context, Next
+from columbina.kernel import Context, Next, ParallelEvent
 from columbina.llm import TextBlock, UserMessage
 from columbina.project_policy import ORIGINS, ProjectOrigins
 from columbina.session import (
@@ -121,12 +131,14 @@ from columbina.tools import (
 )
 
 __all__ = [
+    "MOMENT",
     "ORIGINS",
     "PROJECT_FILE",
     "STOPPED_BY_A_HOOK",
     "Config",
     "HookInvokedEvent",
     "HookResultEvent",
+    "Moment",
     "apply",
     "inject",
     "name",
@@ -216,6 +228,31 @@ class HookResultEvent(EventData):
     exit_code: int | None
     duration_ms: int
     reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class Moment:
+    """A moment of a conversation that another plugin tells of, for the hooks to run at.
+
+    Attributes:
+        session: The session of the conversation, the one that a person talks to.
+        cwd: The working directory of its agent.
+        event: The moment, one of :data:`columbina.hooks.config.RUN_EVENTS`.
+        told: What this moment adds to what every hook is told. It is JSON.
+    """
+
+    session: Session
+    cwd: Path
+    event: str
+    told: Mapping[str, object]
+
+
+MOMENT: ParallelEvent[Moment] = ParallelEvent("hooks/moment")
+"""Told by another plugin, such as the workflows, of a moment of a conversation.
+
+The hooks of that moment have run once this has been awaited. Without this plugin nobody
+listens, and nothing runs.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -430,7 +467,7 @@ class _Bridge:
         # What the hooks answered before something went wrong is what they answered.
         return merged(results, self._config.max_context_chars)
 
-    # The five moments
+    # The moments
 
     async def session_start(self, agent: Agent) -> str | None:
         """Run the hooks of a session that begins, once, and give what they write to the model."""
@@ -444,6 +481,20 @@ class _Bridge:
         told = {"source": source}
         result = await self._run(session, agent.cwd, "SessionStart", lambda: told, anew=True)
         return result.context or None
+
+    async def told(self, moment: Moment) -> None:
+        """Run the hooks of a moment that another plugin tells of. Nobody gets what they write.
+
+        The files are those that count for the conversation, read anew, with the trust of
+        its project as for every other moment. A session that no person talks to has none
+        of these moments, and a moment that this module does not know runs nothing.
+        """
+        session = moment.session
+        if session.delegation_depth or moment.event not in RUN_EVENTS:
+            return
+        told = dict(moment.told)
+        # What they answered stands in the log of the session, and is acted on by nobody.
+        await self._run(session, moment.cwd, moment.event, lambda: told, anew=True)
 
     def _waiting(self, session: Session) -> list[int]:
         """Return where the inputs of a person lie that no model was sent and no hook let through.
@@ -634,3 +685,4 @@ def apply(ctx: Context, config: Config) -> None:
     ctx.use(TOOLS).guards.add(ctx, name, bridge.guard)
     ctx.on(POST_EXECUTE, bridge.after_a_call)
     ctx.on(TURN_STOPPING, bridge.stopping)
+    ctx.on(MOMENT, bridge.told)

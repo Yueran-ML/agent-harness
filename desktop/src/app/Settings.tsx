@@ -462,7 +462,8 @@ type WorkflowField = Exclude<keyof WorkflowForm, 'enabled' | 'keyword'>;
 
 const QUIET_HOURS = /^([01][0-9]|2[0-3]):([0-5][0-9])-([01][0-9]|2[0-3]):([0-5][0-9])$/;
 const PRINTABLE = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]+$/u;
-const AMOUNT_LINE = /^([A-Za-z][A-Za-z0-9_]{0,15})\s+([0-9]{1,10}(?:\.[0-9]{1,2})?)$/;
+// An amount with as many places after the point as the shell and the service take, such as 0.125 from a file written by hand.
+const AMOUNT_LINE = /^([A-Za-z][A-Za-z0-9_]{0,15})\s+([0-9]{1,10}(?:\.[0-9]+)?)$/;
 const SERVICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** The lines of a field that say something, without the blanks around them. */
 const linesOf = (text: string) => text.split('\n').map(line => line.trim()).filter(line => line !== '');
@@ -505,7 +506,8 @@ function workflowSettingsOf(form: WorkflowForm): { settings: WorkflowSettings | 
     for (const line of lines) {
       const parts = AMOUNT_LINE.exec(line);
       const amount = parts === null ? Number.NaN : Number(parts[2]);
-      if (parts === null || Object.hasOwn(found, parts[1]) || !(amount <= 1e9) || lines.length > 16) {
+      // An amount so small that it is written with an exponent is one that YAML reads as text, which the shell refuses.
+      if (parts === null || Object.hasOwn(found, parts[1]) || !(amount <= 1e9) || /e/i.test(String(amount)) || lines.length > 16) {
         wrong.add(field);
         return undefined;
       }

@@ -176,4 +176,39 @@ describe('the replay peer workflow protocol', () => {
       expect(received.find(message => 'id' in message && message.id === id)).toMatchObject({ error: { code: 1006 } });
     } finally { peer.close(); }
   });
+
+  it('takes words and a new prompt for an agent of its running run and gives an agent no events, as the service does', async () => {
+    const received: RpcMessage[] = [];
+    const peer = createReplayService((message: RpcMessage) => received.push(message), { delayMs: 0 });
+    let nextId = 0;
+    async function answer(method: string, params: Record<string, unknown> = {}): Promise<RpcMessage | undefined> {
+      const id = ++nextId;
+      await peer.receive({ jsonrpc: '2.0', id, method, params });
+      return received.find(message => 'id' in message && message.id === id);
+    }
+    try {
+      await answer('initialize', { protocol: 1 });
+      // A conversation is open in the app, so a method the peer did not know would be refused as unknown.
+      await answer('session/open', { session_id: 'recorded-deepseek-fix' });
+      const listed = await answer('workflow/list');
+      const runs = (listed && 'result' in listed ? listed.result : { runs: [] }) as { runs: WorkflowRun[] };
+      const running = runs.runs[0];
+      expect(running).toMatchObject({ status: 'running', here: true });
+      const got = await answer('workflow/get', { run_id: running.run_id });
+      const key = (got && 'result' in got ? got.result as WorkflowDetail : null)?.agents[0].key;
+      expect(key).toBe('v1:demo#1');
+      expect(await answer('workflow/steer', { run_id: running.run_id, key, text: 'Look at the tests too.' }))
+        .toEqual({ jsonrpc: '2.0', id: nextId, result: {} });
+      expect(await answer('workflow/reprompt', { run_id: running.run_id, key, prompt: 'Review only the parser.' }))
+        .toEqual({ jsonrpc: '2.0', id: nextId, result: {} });
+      expect(await answer('workflow/agent_events', { run_id: running.run_id, key, from: 0 }))
+        .toEqual({ jsonrpc: '2.0', id: nextId, result: { events: [], next: null } });
+      // What the service refuses, the peer refuses too.
+      expect(await answer('workflow/steer', { run_id: running.run_id, key, text: '  ' })).toMatchObject({ error: { code: -32602 } });
+      expect(await answer('workflow/reprompt', { run_id: running.run_id, key })).toMatchObject({ error: { code: -32602 } });
+      expect(await answer('workflow/agent_events', { run_id: 'missing', key, from: 0 })).toMatchObject({ error: { code: 1006 } });
+      expect(await answer('workflow/agent_events', { run_id: running.run_id, key, from: -1 })).toMatchObject({ error: { code: -32602 } });
+      expect(received.some(message => 'error' in message && /There is no workflow\//.test(message.error.message))).toBe(false);
+    } finally { peer.close(); }
+  });
 });

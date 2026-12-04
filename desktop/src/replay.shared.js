@@ -300,6 +300,18 @@ export function createReplayService(output, options = {}) {
     if (['workflow/stop', 'workflow/pause', 'workflow/continue', 'workflow/skip'].includes(method)) {
       reply(id, {}); return;
     }
+    // Words for a running agent and a new prompt for a queued one are taken as the service takes
+    // them, and nothing comes of them here; an agent of the demo has no events to read.
+    if (method === 'workflow/steer' || method === 'workflow/reprompt') {
+      const words = method === 'workflow/steer' ? params.text : params.prompt;
+      if (typeof words !== 'string' || !words.trim()) { fail(id, -32602, 'The input cannot be empty.'); return; }
+      reply(id, {}); return;
+    }
+    if (method === 'workflow/agent_events') {
+      if (!workflowRuns.some(value => value.run_id === params.run_id)) { fail(id, 1006, 'There is no such run.'); return; }
+      if (!Number.isInteger(params.from) || params.from < 0) { fail(id, -32602, 'The history page parameters are not valid.'); return; }
+      reply(id, { events: [], next: null }); return;
+    }
     if (method === 'session/list') {
       reply(id, { sessions: [...sessions.values()].sort((a, b) => b.modified_ms - a.modified_ms).map((session) => {
         const first = session.events.find((event) => event.type === 'user/message' && event.data.source === 'user');

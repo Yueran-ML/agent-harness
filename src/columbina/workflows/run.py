@@ -1152,10 +1152,12 @@ class Run:
             self.log(f"the service's allowance could not be checked: {error}")
 
     async def _refresh_allowance(self) -> None:
-        self._chain, self._task_spend = await self._deps.spending.snapshot(self._spend)
-        self._fallback = await self._deps.spending.fallback_used(
+        chain, task = await self._deps.spending.snapshot(self._spend)
+        fallback = await self._deps.spending.fallback_used(
             self._spend, self._record.caps, self._record.task_caps
         )
+        # Taken together, so no reader sees new totals while their charge is still running.
+        self._chain, self._task_spend, self._fallback = chain, task, fallback
 
     async def _accounted(self) -> None:
         while self._charging is not None:

@@ -608,6 +608,7 @@ def test_everything_that_can_happen_happens_in_the_sample(tmp_path: Path) -> Non
         "context/interruption",
         "context/todo",
         "context/plan",
+        "context/workflows",
         "compaction",
     }
     shorter = [event.data.outcome for event in events if isinstance(event.data, CompactionEndEvent)]

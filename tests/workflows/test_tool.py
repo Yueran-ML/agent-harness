@@ -41,6 +41,7 @@ from columbina.workflows.config import Config
 from columbina.workflows.mode import Mode
 from columbina.workflows.notices import ASKS_FIRST, UNTRUSTED
 from columbina.workflows.records import RunRecord, RunStore, SourceRecord
+from columbina.workflows.saved import BUILTIN, SavedWorkflows
 from columbina.workflows.script import MAX_SOURCE, Script, ScriptInvalid
 from columbina.workflows.tool import ARGS_WARNING, WorkflowArgs, WorkflowTool
 from columbina.workflows.types import (
@@ -101,6 +102,7 @@ class FakeService:
         self.config = config
         self.mode = Mode(harness.ctx, guideline=config.guideline)
         self.store = store
+        self.saved = SavedWorkflows(config.saved)
         self.requests: list[StartRequest] = []
         self.resumes: list[dict[str, object]] = []
         self.runs: list[FakeRun] = []
@@ -325,11 +327,86 @@ async def test_invalid_source_is_diagnosed_before_questions(harness: Harness, te
     assert at.questions == at.service.requests == []
 
 
-async def test_named_workflows_refuse_explicitly_until_the_saved_package(harness: Harness) -> None:
+async def test_an_unknown_name_is_refused_with_the_names_of_the_saved_workflows(
+    harness: Harness,
+) -> None:
     at = await bench(harness)
-    result = await at.call(name="review")
+    result = await at.call(name="nothing")
     assert result.error is not None
     assert result.error.code == "WORKFLOW_NOT_SAVED"
+    assert "The saved workflows are: judge, migrate, research, review." in result.text
+    assert at.questions == []
+
+
+async def test_a_built_in_workflow_runs_by_name_and_its_preview_says_where_it_comes_from(
+    harness: Harness,
+) -> None:
+    at = await bench(harness)
+    outcome = await at.call(name="research", args={"question": "Why?"})
+    assert outcome.error is None
+    (question,) = at.questions
+    data = data_of(question.target)
+    assert data["name"] == "research"
+    assert data["source"]["kind"] == "saved"
+    assert data["source"]["name"] == "builtin:research"
+    assert Path(data["source"]["path"]).samefile(BUILTIN / "research.md")
+    assert data["source"]["may_choose_model"] is True
+    assert question.target is not None
+    assert (
+        'It is the saved workflow "builtin:research". '
+        "This source may choose a model of an authorized service." in question.target
+    )
+    (request,) = at.service.requests
+    assert request.source.kind == "saved"
+    assert request.script.meta.name == "research"
+    assert json.loads(json.dumps(request.args)) == {"question": "Why?"}
+
+
+async def test_a_saved_workflow_of_the_project_runs_by_name_and_cannot_choose_models(
+    harness: Harness,
+) -> None:
+    at = await bench(harness)
+    directory = harness.cwd / ".columbina" / "workflows"
+    directory.mkdir(parents=True)
+    (directory / "review.md").write_bytes(
+        b"---\nname: review\ndescription: The project's review.\n---\n\n```python\n"
+        + SOURCE.encode()
+        + b"```\n"
+    )
+    outcome = await at.call(name="review")
+    assert outcome.error is None
+    (question,) = at.questions
+    data = data_of(question.target)
+    assert data["source"]["name"] == "review"
+    assert data["source"]["may_choose_model"] is False
+    assert question.target is not None
+    assert (
+        'It is the saved workflow "review". Local project scripts cannot choose models.'
+        in question.target
+    )
+    assert at.service.requests[0].source.may_choose_model is False
+
+
+@pytest.mark.parametrize(
+    ("content", "code"),
+    [
+        (b"---\nname: review\ndescription: Broken.\n---\nNo script.\n", "WORKFLOW_UNREADABLE"),
+        (
+            b"---\nname: review\ndescription: Broken.\n---\n```python\nimport os\n```\n",
+            "WORKFLOW_INVALID",
+        ),
+    ],
+)
+async def test_a_saved_workflow_that_cannot_run_is_refused_before_questions(
+    harness: Harness, content: bytes, code: str
+) -> None:
+    at = await bench(harness)
+    directory = harness.cwd / ".columbina" / "workflows"
+    directory.mkdir(parents=True)
+    (directory / "review.md").write_bytes(content)
+    result = await at.call(name="review")
+    assert result.error is not None
+    assert result.error.code == code
     assert at.questions == []
 
 

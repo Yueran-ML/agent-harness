@@ -539,7 +539,13 @@ def test_what_the_model_is_told_stands_before_the_task(program: Program) -> None
         for event in program.session().events
         if isinstance(event.data, UserMessageEvent)
     ]
-    assert sources == ["context/instructions", "context/runtime", "context/skills", "user"]
+    assert sources == [
+        "context/instructions",
+        "context/runtime",
+        "context/skills",
+        "context/workflows",
+        "user",
+    ]
 
 
 def test_a_plugin_adds_to_the_system_prompt(

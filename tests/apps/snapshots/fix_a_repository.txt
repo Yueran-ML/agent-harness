@@ -8,33 +8,35 @@ request 1 to deepseek/deepseek-flash, tools: web_fetch, web_search, lsp, read, w
 4 user
     text: '<context source="skills">\nA skill is a set of instructions for one kind of task, written by the people you work for. These skills are there. When a task is of the kind that a skill is for, call the tool `skill` with its name before you do anything else, and do the task the way it says.\n- workflow-authoring: How to write a script for the tool workflow — the language, the primitives, resume, the quality patterns and examples. Load it before you write the first script of a conversation.\n</context>'
 5 user
+    text: '<context source="workflows">\nThese saved workflows are there; run one with the tool workflow and its name, with the args it asks for.\n- judge: A task with many good answers, where the best one is worth several tries: a design, a hard fix, a text. Args: {"task": what to do, "attempts": how many tries (optional, 3), "criteria": what a good answer has (optional, a list)}.\n- migrate: Move many places from one interface to another. Args: {"old": the old interface, "new": the new one, "how": how to change a use (optional), "most": how many places in one run (optional, 40)}.\n- research: Answer a question that needs sources: documents, issue trackers, code, recent changes. Args: {"question": what to find out, "angles": where to look (optional, a list)}.\n- review: Review the changes of a branch or of a range of commits. Args: {"base": the ref to compare with, "dimensions": what to look for (optional, a list), "votes": skeptics for each finding (optional, 3)}.\n</context>'
+6 user
     text: 'check.py fails. Find the mistake in calc.py and fix it, and make sure that `python check.py` prints ok.'
 
 request 2 to deepseek/deepseek-flash, tools: web_fetch, web_search, lsp, read, write, edit, glob, grep, todo_write, skill, workflow, subagent, shell
-    as request 1 up to message 5
-6 assistant
+    as request 1 up to message 6
+7 assistant
     text: 'I will run the check first.'
     call shell '{"command": "python check.py"}' as call-1
-7 tool, result of call-1
+8 tool, result of call-1
     text: 'mean([1.0, 2.0, 3.0]) is 3.0, expected 2.0\n[exit code 1]'
 
 request 3 to deepseek/deepseek-flash, tools: web_fetch, web_search, lsp, read, write, edit, glob, grep, todo_write, skill, workflow, subagent, shell
-    as request 2 up to message 7
-8 assistant
+    as request 2 up to message 8
+9 assistant
     call read '{"path": "calc.py"}' as call-2
-9 tool, result of call-2
+10 tool, result of call-2
     text: '     1\t"""A small calculator."""\n     2\t\n     3\t\n     4\tdef mean(values: list[float]) -> float:\n     5\t    """Return the mean of the values."""\n     6\t    return sum(values) / (len(values) - 1)'
 
 request 4 to deepseek/deepseek-flash, tools: web_fetch, web_search, lsp, read, write, edit, glob, grep, todo_write, skill, workflow, subagent, shell
-    as request 3 up to message 9
-10 assistant
+    as request 3 up to message 10
+11 assistant
     call edit '{"path": "calc.py", "old": "(len(values) - 1)", "new": "len(values)"}' as call-3
-11 tool, result of call-3
+12 tool, result of call-3
     text: 'Replaced 1 occurrence in calc.py.'
 
 request 5 to deepseek/deepseek-flash, tools: web_fetch, web_search, lsp, read, write, edit, glob, grep, todo_write, skill, workflow, subagent, shell
-    as request 4 up to message 11
-12 assistant
+    as request 4 up to message 12
+13 assistant
     call shell '{"command": "python check.py"}' as call-4
-13 tool, result of call-4
+14 tool, result of call-4
     text: 'ok\n[exit code 0]'

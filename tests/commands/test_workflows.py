@@ -21,7 +21,7 @@ from apps.cli.workflow_support import INLINE, RUN_ID, FrontendWorkflows, row, se
 from columbina.commands import COMMANDS, Commands
 from columbina.commands import workflows as workflow_commands
 from columbina.kernel import FiberState
-from columbina.llm import TextBlock, UserMessage
+from columbina.llm import UserMessage
 from columbina.llm.adapters.scripted import Reply
 from columbina.prices import Money
 from columbina.session import UserMessageEvent
@@ -339,7 +339,7 @@ async def test_the_commands_control_a_real_run_and_only_raise_its_cap(harness: H
         (request,) = harness.model.requests
         notice = request.messages[-1]
         assert isinstance(notice, UserMessage)
-        told = "".join(block.text for block in notice.content if isinstance(block, TextBlock))
+        told = "".join(block.text for block in notice.content)
         assert told.endswith("</workflow-output>")
         assert run.id in told
     finally:

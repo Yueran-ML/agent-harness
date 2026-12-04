@@ -24,7 +24,7 @@ from columbina.kernel import Next, ServiceKey
 from columbina.llm import ToolCallBlock
 from columbina.permissions import PERMISSIONS, PROJECT_FILE, Permissions
 from columbina.prices import SPENDING, Price, Prices, Spending
-from columbina.session import UserMessageEvent
+from columbina.session import ToolCallEvent, UserMessageEvent
 from columbina.tools import (
     PRE_EXECUTE,
     RESULT,
@@ -210,9 +210,15 @@ class Bench:
     during_ask: Callable[[], Awaitable[None]] | None = None
     calls: int = 0
 
-    def pending(self, arguments: Mapping[str, JsonValue], *, name: str = "workflow") -> PendingCall:
+    def pending(
+        self,
+        arguments: Mapping[str, JsonValue],
+        *,
+        name: str = "workflow",
+        call_id: str | None = None,
+    ) -> PendingCall:
         self.calls += 1
-        call_id = f"tool-{self.calls}"
+        call_id = call_id or f"tool-{self.calls}"
         call = ToolCallBlock(call_id=call_id, name=name, arguments=json.dumps(arguments))
         return self.harness.tools.begin(
             self.harness.ctx, call, ToolRun(call_id, self.parent.cwd, self.parent.session)
@@ -1329,8 +1335,8 @@ async def test_the_preview_says_that_a_script_may_merge_into_the_parent_checkout
     assert "It may make Git worktrees, which stay after the run." in question.target
     assert (
         "It may merge them with a commit into the branch of the parent checkout "
-        "(merge_target): where a person agrees to this run, each such merge asks them first."
-        in question.target
+        "(merge_target): where a person agrees to this run and can be asked while it runs, "
+        "each such merge asks them first." in question.target
     )
 
 
@@ -1370,7 +1376,8 @@ async def test_the_preview_of_a_script_that_merges_and_runs_a_saved_workflow_tel
     assert question.target is not None
     assert (
         "It may merge them with a commit into the branch of the parent checkout "
-        "(merge_target), without asking again." in question.target
+        "(merge_target): where a person agrees to this run and can be asked while it runs, "
+        "each such merge asks them first." in question.target
     )
 
 
@@ -1456,6 +1463,28 @@ async def test_a_resume_asks_before_merging_where_a_person_said_yes_to_the_resum
     assert (await at.call(resume=record.id, args={"before": 4})).error is None
     assert len(at.questions) == 1
     assert [resume["ask_merge"] for resume in at.service.resumes] == [False, True]
+
+
+async def test_a_yes_to_an_earlier_call_of_the_same_id_is_no_yes_to_this_one(
+    harness: Harness,
+) -> None:
+    at = await bench(harness)
+
+    async def called(call_id: str) -> ToolOutcome:
+        arguments: dict[str, JsonValue] = {"script": MERGING}
+        # As the loop does: the call is written down before it is taken up.
+        at.parent.session.append(
+            ToolCallEvent(call_id=call_id, name="workflow", arguments=json.dumps(arguments))
+        )
+        return await at.pending(arguments, call_id=call_id).execute()
+
+    assert (await called("reused")).error is None
+    # A later turn, in which ultracode lets the call through unasked, and the service gives
+    # the call the id that the one the person said yes to had.
+    at.parent.session.append(UserMessageEvent(message=user("ultracode land it"), source="user"))
+    assert (await called("reused")).error is None
+    assert len(at.questions) == 1
+    assert [request.ask_merge for request in at.service.requests] == [True, False]
 
 
 async def test_a_no_to_the_run_leaves_no_yes_for_a_later_call(harness: Harness) -> None:

@@ -610,7 +610,8 @@ class Run:
         label = f"merge:{worktree}"
         landed = False
         # A person agreed to this run where approvals ask: the parent checkout changes only
-        # with their yes to this merge as well (a merge that the journal gives is not asked).
+        # with their yes to this merge as well (a merge that the journal gives is not asked,
+        # nor one that would add nothing).
         asks = into is None and self._record.ask_merge and self.approvals == "ask"
 
         def idle() -> None:
@@ -634,7 +635,11 @@ class Run:
             nonlocal landed
             self._merging.extend(trees)
             try:
-                if asks:
+                if asks and await isolation.merges_nothing(worktree, top):
+                    # Performed again (reuse_all), it finds the work there already: a no
+                    # could not undo it, and git merges nothing.
+                    self.log(f"[{label}] brings nothing new into the parent checkout {top}")
+                elif asks:
                     await self._merge_agreed(worktree, top, label)
                 done = await isolation.merged(worktree, into, top, message=message)
             finally:
@@ -658,7 +663,9 @@ class Run:
         """Ask the user once about one merge into the parent checkout, holding no lock.
 
         Anything but a yes is an IsolationError: the merge is journaled as failed, so a
-        resume asks again and never takes it for done.
+        resume asks again and never takes it for done. A yes given while the run is paused
+        or held is acted on once it runs again, as the next call would be; a run stopped
+        meanwhile merges nothing.
         """
         self.log(f"[{label}] asks the user before it merges into the parent checkout {top}")
         ask = self._deps.merging
@@ -669,6 +676,7 @@ class Run:
                 f"{said} when asked to merge {worktree} into the parent checkout {top}; "
                 "nothing was merged"
             )
+        await self._wait_running()
 
     async def _effect(
         self,
@@ -952,6 +960,7 @@ class Run:
         if self.status not in {"paused", "held"}:
             raise RunError("RUN_STATE", "only a paused or held workflow can continue")
         chain, task = dict(self._record.caps), dict(self._record.task_caps)
+        raised = dict(self._record.raised_task_caps)
         if caps is not None:
             for currency, cap in caps.items():
                 if not currency or not math.isfinite(cap) or cap < 0:
@@ -960,13 +969,17 @@ class Run:
                     )
                 if cap < chain.get(currency, 0) or cap < task.get(currency, 0):
                     raise RunError("RUN_STATE", "continuing a run cannot lower a spending ceiling")
-                chain[currency] = task[currency] = cap
+                chain[currency] = task[currency] = raised[currency] = cap
         if self._charges or (self._charging is not None and not self._charging.done()):
             raise RunError("RUN_STATE", "the latest request usage is still being recorded")
         reason = self._ceiling(chain, task)
         if reason is not None:
             raise RunError("RUN_STATE", reason)
-        self._record = self._record.model_copy(update={"caps": chain, "task_caps": task})
+        # What a person raised is recorded apart, so a resume in the same task keeps it and
+        # nothing else of this run's ceilings (service.ceilings).
+        self._record = self._record.model_copy(
+            update={"caps": chain, "task_caps": task, "raised_task_caps": raised}
+        )
         if self._auto is not None and self._auto is not asyncio.current_task():
             self._auto.cancel()
         for key, row in tuple(self._rows.items()):

@@ -53,10 +53,12 @@ from .config import Config
 from .directives import TASK, TaskState
 from .events import (
     WORKFLOW_ASK,
+    WORKFLOW_ASKABLE,
     WORKFLOW_ENDED,
     WORKFLOW_UPDATE,
     RunAnswer,
     RunEnded,
+    RunPlace,
     RunQuestion,
     RunUpdate,
     WorkflowAgentEvent,
@@ -129,7 +131,8 @@ class StartRequest:
     args: JsonValue
     call_id: str | None = None
     ask_merge: bool = False
-    """A person said yes to this run, so a merge into the parent checkout asks them too."""
+    """A person said yes to this run, so a merge into the parent checkout asks them too, where
+    the frontend can put them the run's questions."""
     consented: tuple[ConsentedRecord, ...] | None = None
     """Where each saved workflow that the script names as text lay when the run was agreed to;
     ``None`` checks nothing."""
@@ -203,10 +206,11 @@ def ceilings(
 ) -> tuple[dict[str, float], dict[str, float]]:
     """Return the chain and task spending ceilings that a start, or a resume of previous, applies.
 
-    A resume keeps its chain's recorded ceilings; the task's directives set the task's. A
-    resume within the same task keeps each task ceiling that its run recorded higher, as a
-    person raises it by continuing the run with a higher cap: the resumed run does not stop
-    again at once at the ceiling that it was continued past. Another task starts afresh.
+    A resume keeps its chain's recorded ceilings; the configuration and the task's directives
+    set the task's. A resume within the same task keeps each task ceiling that a person raised
+    by continuing a run of the chain (``raised_task_caps``) where it is higher, so the resumed
+    run does not stop again at once at the ceiling that it was continued past; a ceiling that
+    the configuration lowered since is otherwise honoured. Another task starts afresh.
     """
     caps = dict(config.caps if previous is None else previous.caps)
     task_caps = dict(config.task_caps)
@@ -216,7 +220,7 @@ def ceilings(
         caps.update(named)
     task_caps.update(named)
     if previous is not None and previous.task_seq == task.begun_at:
-        for currency, cap in previous.task_caps.items():
+        for currency, cap in previous.raised_task_caps.items():
             task_caps[currency] = max(cap, task_caps.get(currency, cap))
     return caps, task_caps
 
@@ -502,6 +506,10 @@ class Workflows:
             ),
             chain_id=id if previous is None else previous.chain_id,
             task_caps=task_caps,
+            # What continuing raised stays with the chain while its task lasts.
+            raised_task_caps=previous.raised_task_caps
+            if previous is not None and previous.task_seq == task.begun_at
+            else {},
             fallback_tokens=self.config.fallback_tokens
             if previous is None
             else min(self.config.fallback_tokens, previous.fallback_tokens),
@@ -516,7 +524,7 @@ class Workflows:
             sandbox=info.sandbox,
             plan=info.plan,
             approvals=approvals,
-            ask_merge=request.ask_merge and approvals == "ask",
+            ask_merge=request.ask_merge and approvals == "ask" and self._askable(info),
             consented=request.consented,
             limits=LimitsRecord(
                 concurrent=self.config.concurrent or max(1, min(16, (os.cpu_count() or 1) - 2)),
@@ -531,6 +539,16 @@ class Workflows:
             caps=caps,
             isolation=previous.isolation if previous is not None else IsolationRecord(),
         )
+
+    def _askable(self, info: ParentInfo) -> bool:
+        """Whether the questions of a run of this conversation would reach a person.
+
+        A frontend that puts no question of a run to anyone (an editor over ACP, an interface
+        that never asked about workflows, a headless run) leaves a merge into the parent
+        checkout as its preview says, unasked: a question there would only go unanswered.
+        """
+        place = RunPlace(info.session_id, info.cwd)
+        return self._ctx.bail(WORKFLOW_ASKABLE, place) is True
 
     async def start(self, parent: Agent, request: StartRequest) -> Run:
         """Start a frozen prepared source after adoption and durable reconciliation."""
@@ -1042,9 +1060,10 @@ class Workflows:
         (§17.4), except a merge(), which is performed again; the successor's record keeps it,
         so a recovered successor reuses alike. A merge into the parent checkout asks the user
         where a person said yes to this resume (ask_merge), asked for it in a frontend
-        (user_requested), or agreed to the run that it takes up. consented holds where the
-        saved workflows that the script names lay when the resume was agreed to; without it,
-        the successor holds to the places that its run was agreed to with.
+        (user_requested), or agreed to the run that it takes up, where the frontend can ask
+        them (_askable). consented holds where the saved workflows that the script names lay
+        when the resume was agreed to; without it, the successor holds to the places that its
+        run was agreed to with.
         """
         self.bind_optional()
         if parent is None:

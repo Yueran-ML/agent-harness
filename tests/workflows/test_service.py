@@ -38,11 +38,13 @@ from columbina.workflows.agents import WorkflowAgents
 from columbina.workflows.config import Config
 from columbina.workflows.events import (
     WORKFLOW_ASK,
+    WORKFLOW_ASKABLE,
     WORKFLOW_ENDED,
     WORKFLOW_EVENTS,
     WORKFLOW_UPDATE,
     RunAnswer,
     RunEnded,
+    RunPlace,
     RunQuestion,
     RunUpdate,
     WorkflowAgentEvent,
@@ -1700,14 +1702,17 @@ def checkouts(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @needs_git
 @pytest.mark.parametrize(
-    ("ask_merge", "approvals", "answer", "asked", "merged"),
+    ("ask_merge", "approvals", "askable", "answer", "asked", "merged"),
     [
-        (True, "ask", "allowed-once", True, True),
-        (True, "ask", "rejected", True, False),
-        (True, "ask", None, True, False),
+        (True, "ask", True, "allowed-once", True, True),
+        (True, "ask", True, "rejected", True, False),
+        (True, "ask", True, None, True, False),
         # Ultracode, an allow rule or a grant let the run through unasked; headless never asks.
-        (False, "ask", "rejected", False, True),
-        (True, "never", "rejected", False, True),
+        (False, "ask", True, "rejected", False, True),
+        (True, "never", True, "rejected", False, True),
+        # A yes given where no frontend puts a run's questions to anyone (an editor over ACP,
+        # an interface that never asked about workflows): it merges as before, unasked.
+        (True, "ask", False, "rejected", False, True),
     ],
 )
 async def test_a_merge_into_the_parent_checkout_asks_the_person_who_agreed_to_the_run(
@@ -1716,6 +1721,7 @@ async def test_a_merge_into_the_parent_checkout_asks_the_person_who_agreed_to_th
     tmp_path: Path,
     ask_merge: bool,
     approvals: str,
+    askable: bool,
     answer: RunAnswer | None,
     asked: bool,
     merged: bool,
@@ -1737,16 +1743,27 @@ async def test_a_merge_into_the_parent_checkout_asks_the_person_who_agreed_to_th
         return answer
 
     desk.harness.ctx.on(WORKFLOW_ASK, ask)
+    places: list[RunPlace] = []
+
+    def reached(place: RunPlace) -> bool | None:
+        places.append(place)
+        return True
+
+    if askable:
+        desk.harness.ctx.on(WORKFLOW_ASKABLE, reached)
     body = "w = await worktree('pkg')\nawait agent('write', cwd=w)\nreturn await merge(w)"
     request = StartRequest(script(body), SOURCE, None, call_id="tool-call", ask_merge=ask_merge)
     run = await desk.service.start(desk.parent, request)
     runs.append(run)
+    # Only a run that would ask looks whether the questions of its conversation reach anyone.
+    looked = askable and ask_merge and approvals == "ask"
+    assert places == ([RunPlace(desk.parent.id, desk.parent.cwd)] if looked else [])
     order = await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
     assert order.cwd is not None
     (Path(order.cwd) / "two.txt").write_text("new\n", encoding="utf-8")
     desk.runner.delegate.release(order.key)
     record = await desk.done(run)
-    assert record.ask_merge is (ask_merge and approvals == "ask")
+    assert record.ask_merge is (ask_merge and approvals == "ask" and askable)
     name = f"{run.id[-8:]}-pkg"
     if asked:
         (question,) = questions
@@ -1793,7 +1810,7 @@ async def test_a_merge_is_asked_about_only_in_the_runs_own_adopted_conversation(
     merging = desk.service._merging_asked  # pyright: ignore[reportPrivateUsage]
     elsewhere = Elsewhere(run.id, run.name, "another-conversation")
     assert await merging(cast("RunHandle", elsewhere), "pkg", desk.harness.cwd) is None
-    await desk.parent.session.close()
+    desk.parent.session.close()
     assert await merging(run, "pkg", desk.harness.cwd) is None
 
 

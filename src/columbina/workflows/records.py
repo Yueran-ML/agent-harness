@@ -387,6 +387,12 @@ class RunRecord(DiskRecord, frozen=True):
     chain_id: str
     stop_cause: StopCause | None = None
     task_caps: dict[str, float] = Field(default_factory=dict)
+    raised_task_caps: dict[str, float] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    """The task ceilings that a person raised by continuing a run of this task, by currency;
+    a resume within the task keeps them over lower ones. Written if any: older records have
+    none, and their resume applies the present ceilings alone."""
     fallback_tokens: int = 1_000_000
     spend_cursors: dict[str, int] = Field(default_factory=dict)
     delivery: Literal["foreground", "background", "silent"] = "background"

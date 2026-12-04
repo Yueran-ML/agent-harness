@@ -491,6 +491,22 @@ class Isolation:
             except (OSError, worktrees.WorktreeError) as error:
                 raise IsolationError(str(error)) from error
 
+    async def merges_nothing(self, source: str, top: Path) -> bool:
+        """Whether a merge of a script's worktree into the parent checkout would add nothing.
+
+        Its work is all committed and already in the history of the parent checkout
+        (worktrees.already_merged), as when a resume performs a finished merge again.
+        """
+        note = self.owned(source)
+        git = self._program(top)
+        lock = await self.repository(top)
+        async with self._accounting, lock:
+            try:
+                await _thread(lambda: self._authority(git, note))
+                return await _thread(lambda: worktrees.already_merged(git, Path(note.path), top))
+            except (OSError, worktrees.WorktreeError) as error:
+                raise IsolationError(str(error)) from error
+
     async def merged(
         self, source: str, into: str | None, top: Path, *, message: str
     ) -> worktrees.Merge:

@@ -36,10 +36,12 @@ from columbina.session import EventData, SessionEvent, UserMessageEvent
 from columbina.workflows.config import Config
 from columbina.workflows.events import (
     WORKFLOW_ASK,
+    WORKFLOW_ASKABLE,
     WORKFLOW_ENDED,
     WORKFLOW_EVENTS,
     WORKFLOW_UPDATE,
     RunEnded,
+    RunPlace,
     RunQuestion,
     RunUpdate,
 )
@@ -837,6 +839,36 @@ async def test_an_interface_that_never_asks_about_workflows_hears_what_it_heard_
         far.hang_up()
         await asyncio.wait_for(running, GUARD_SECONDS)
     assert far.answered_too_often() == []
+
+
+async def test_a_run_asks_about_a_merge_only_where_the_interface_takes_the_questions_of_runs(
+    harness: Harness,
+) -> None:
+    workflows, _ = await installed(harness)
+    far = Far()
+    running = await loaded(harness, far)
+    try:
+        await far.result("initialize", {"protocol": 1})
+        await far.result("session/open", {"session_id": "older"})
+        parent = harness.agents.live["older"]
+        here = RunPlace(parent.id, parent.cwd)
+        elsewhere = RunPlace(parent.id, harness.cwd.parent / "another-workspace")
+        request = StartRequest(script("return 1"), SOURCE, None, ask_merge=True)
+        # An interface that never asked about workflows is put no question of a run: a yes
+        # to the run leaves its merges as the preview says, unasked, rather than unanswered.
+        assert harness.ctx.bail(WORKFLOW_ASKABLE, here) is None
+        before = await workflows.start(parent, request)
+        await asyncio.wait_for(workflows.wait_cleaned(before.id), GUARD_SECONDS)
+        assert before.record.ask_merge is False
+        await far.result("workflow/list")
+        assert harness.ctx.bail(WORKFLOW_ASKABLE, here) is True
+        assert harness.ctx.bail(WORKFLOW_ASKABLE, elsewhere) is None
+        after = await workflows.start(parent, request)
+        await asyncio.wait_for(workflows.wait_cleaned(after.id), GUARD_SECONDS)
+        assert after.record.ask_merge is True
+    finally:
+        far.hang_up()
+        await asyncio.wait_for(running, GUARD_SECONDS)
 
 
 async def test_without_the_service_nothing_of_workflows_is_told_even_after_asking(

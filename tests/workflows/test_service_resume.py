@@ -16,7 +16,8 @@ from columbina.plan import PlanModeEvent
 from columbina.sandbox import SANDBOX
 from columbina.session import Session, UserMessageEvent
 from columbina.session.lock import FileLock
-from columbina.workflows.directives import TASK
+from columbina.workflows.config import Config
+from columbina.workflows.directives import TASK, TaskState
 from columbina.workflows.events import WorkflowStartedEvent
 from columbina.workflows.journal import BegunLine, IssuedLine, JournalLine, read_journal
 from columbina.workflows.records import (
@@ -31,10 +32,11 @@ from columbina.workflows.records import (
 )
 from columbina.workflows.run import Run
 from columbina.workflows.script import MAX_SOURCE, ScriptInvalid
-from columbina.workflows.service import Workflows
+from columbina.workflows.service import Workflows, ceilings
 from columbina.workflows.types import Edit, EditsInvalid, RunError, RunSource
 from support.loop import Harness, user
 from support.workflows import script
+from workflows.test_records import sample
 from workflows.test_service import (
     GUARD_SECONDS,
     AccountingRunner,
@@ -531,14 +533,17 @@ async def test_a_task_cap_raised_by_continuing_is_kept_by_a_resume_in_the_same_t
         # The task's $2 are spent: the second agent is held before its first request.
         await until(lambda: old.status == "held")
         assert old.record.task_caps == {"USD": 2}
+        assert old.record.raised_task_caps == {}
         desk.service.proceed(old.id, {"USD": 5})
+        # Recorded apart, and on disk at once: a crash from here on keeps it too.
+        assert desk.store.read(desk.files(old)).raised_task_caps == {"USD": 5}
         second = await asyncio.wait_for(accounting.entered.get(), GUARD_SECONDS)
         permit = await old.request_permit(second.key)
         await permit.release()
         # The run stops before its second agent ends, as a crash or the user would stop it.
         desk.service.stop(old.id)
         before = await desk.done(old)
-        assert before.task_caps == {"USD": 5}
+        assert before.task_caps == before.raised_task_caps == {"USD": 5}
         assert before.task_spent == {"USD": 4}
         resumed = await desk.service.resume(
             desk.harness.cwd, old.id, parent=desk.parent, user_requested=True
@@ -552,13 +557,36 @@ async def test_a_task_cap_raised_by_continuing_is_kept_by_a_resume_in_the_same_t
         accounting.release(again.key)
         after = await desk.done(resumed)
         assert after.status == "completed"
-        assert after.task_caps == {"USD": 5}
+        # The successor keeps what was raised, for a resume of its own in this task.
+        assert after.task_caps == after.raised_task_caps == {"USD": 5}
         # What was spent stays spent, once: the cached first agent is not charged again.
         assert after.task_spent == after.chain_spent == {"USD": 6}
         assert after.money == {"USD": 2}
         assert len(accounting.children) == 3
     finally:
         await desk.service.close()
+
+
+def test_a_resume_in_the_same_task_keeps_over_the_present_task_caps_only_what_was_raised(
+    tmp_path: Path,
+) -> None:
+    lowered = Config(home=tmp_path, task_caps={"USD": 3})
+    task = TaskState(begun_at=7)
+    # The run recorded the higher ceiling of an older configuration, and nobody raised it.
+    previous = sample(tmp_path).model_copy(update={"status": "stopped", "task_caps": {"USD": 20}})
+    assert previous.task_seq == task.begun_at
+    assert ceilings(lowered, task, previous)[1] == {"USD": 3}
+    # A cap raised by continuing stays where it is higher than the present one.
+    raised = previous.model_copy(update={"raised_task_caps": {"USD": 5, "EUR": 2}})
+    assert ceilings(lowered, task, raised)[1] == {"USD": 5, "EUR": 2}
+    higher = Config(home=tmp_path, task_caps={"USD": 9})
+    assert ceilings(higher, task, raised)[1] == {"USD": 9, "EUR": 2}
+    # Another task starts afresh.
+    assert ceilings(lowered, TaskState(begun_at=8), raised)[1] == {"USD": 3}
+    # Written only where something was raised: an older record reads as nothing raised.
+    assert "raised_task_caps" not in previous.model_dump_json()
+    kept = RunRecord.model_validate_json(raised.model_dump_json())
+    assert kept.raised_task_caps == {"USD": 5, "EUR": 2}
 
 
 def journal_with(files: RunFiles, record: RunRecord, *, calls: bool) -> bytes:

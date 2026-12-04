@@ -21,10 +21,11 @@ and sound are not taken, and the editor is told so at the beginning.
 
 Where the workflows are loaded, each session is held by this frontend, so that its agent may
 run workflows. The editor is asked before a run begins, as for any call that needs a yes; the
-agents of the run ask nobody. The call that started a run waits for it, and at most every three
-seconds the editor is told on that call how many of its agents are done. A cancel stops the turn,
-and with it the run. A run that ended while nobody held the conversation may open a turn of its
-own to tell of it, and a prompt is answered with how its own turn ended.
+agents of the run ask nobody, and a merge of the run into the parent checkout asks nobody either
+(this frontend says nothing to ``workflows/askable``). The call that started a run waits for it,
+and at most every three seconds the editor is told on that call how many of its agents are done.
+A cancel stops the turn, and with it the run. A run that ended while nobody held the conversation
+may open a turn of its own to tell of it, and a prompt is answered with how its own turn ended.
 
 While a run waits on a call, the editor is also told its plan: an entry for each of its phases,
 in their order, pending, in progress or completed, told whole each time that one of them changes.

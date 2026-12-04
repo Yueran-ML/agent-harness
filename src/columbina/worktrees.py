@@ -47,6 +47,7 @@ __all__ = [
     "Worktree",
     "WorktreeError",
     "adopted",
+    "already_merged",
     "changed",
     "commit_of",
     "committed",
@@ -1139,6 +1140,25 @@ def merged_into(
     if not aborted:
         raise WorktreeError(f"The conflicting merge into {into} could not be aborted: {why}")
     return Merge(False, None, conflicts, branch)
+
+
+def already_merged(git: str, source: Path, target: Path) -> bool:
+    """Whether a merge of the worktree at ``source`` into the checkout of ``target`` adds nothing.
+
+    So it is where the worktree holds no uncommitted work, which a merge would commit, and its
+    HEAD is already in the history of the target's HEAD: git then finds the merge up to date
+    and makes no commit. Hooks and settings that run programs never run (:func:`_tried`).
+
+    Raises:
+        WorktreeError: git could not be run, or it failed.
+    """
+    if _git(git, source, "status", "--porcelain"):
+        return False
+    into = _checkout(git, target)
+    ancestry = _tried(
+        git, into, "merge-base", "--is-ancestor", "--", head(git, source), head(git, into)
+    )
+    return ancestry[0]
 
 
 def removed(git: str, cwd: Path, name: str, *, force: bool = False) -> Worktree:

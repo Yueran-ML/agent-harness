@@ -88,10 +88,12 @@ from columbina.session import (
 from columbina.token_meter import TOKEN_METER
 from columbina.workflows.events import (
     WORKFLOW_ASK,
+    WORKFLOW_ASKABLE,
     WORKFLOW_ENDED,
     WORKFLOW_UPDATE,
     RunAnswer,
     RunEnded,
+    RunPlace,
     RunQuestion,
     RunUpdate,
 )
@@ -209,6 +211,7 @@ class Cli:
         ctx.on(WORKFLOW_UPDATE, self._workflow_update)
         ctx.on(WORKFLOW_ENDED, self._workflow_update)
         ctx.on(WORKFLOW_ASK, self._workflow_ask)
+        ctx.on(WORKFLOW_ASKABLE, self._workflow_askable)
 
     async def run(self) -> int:
         """Hold the conversation until the user leaves.
@@ -312,6 +315,11 @@ class Cli:
             and update.summary.session_id == self._agent.id
         ):
             self._prompt.refresh()
+
+    def _workflow_askable(self, place: RunPlace) -> bool | None:
+        """Say that the questions of runs are put to the person, until they leave."""
+        del place
+        return True if self._prompt is not None and not self._leaving else None
 
     async def _workflow_ask(self, question: RunQuestion) -> RunAnswer | None:
         """Put the question of an agent of a run to the person, in turn with the others.

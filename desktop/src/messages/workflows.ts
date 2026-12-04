@@ -128,6 +128,23 @@ const entries = {
   "Some prices are unknown; the token ceiling applies, but dollar cost cannot be bounded.": ["有些模型的价格未知；会限制 Token 用量，但无法保证金额上限。", "一部の価格は不明です。トークン上限は適用されますが、金額の上限は保証できません。"],
   "Escape stops the turn of the conversation, and not a workflow: stop a workflow here.": ["Esc 只停止对话的这一轮，不停止工作流。要停工作流请在这里停。", "Esc キーで止まるのは会話のターンだけで、ワークフローは止まりません。ワークフローはここで止めてください。"],
   "Nothing is shown for this agent yet.": ["这个 Agent 还没有可显示的内容。", "このエージェントにはまだ表示するものがありません。"],
+  // The settings of workflows.
+  "Use workflows": ["使用工作流", "ワークフローを使う"],
+  "Ultracode by its keyword": ["用关键词开启 Ultracode", "キーワードで Ultracode を使う"],
+  "Heavy commands": ["重型命令", "重いコマンド"],
+  "Quiet hours": ["静默时段", "静かな時間帯"],
+  "Allowed services": ["允许使用的服务", "使ってよいサービス"],
+  "Usual number of agents": ["通常的 Agent 数量", "通常のエージェント数"],
+  "Agents at once in a run": ["每次运行同时工作的 Agent 数", "同時に動くエージェント数"],
+  "Columbina reads these settings when it starts, so a change counts from the next start.": ["Columbina 启动时读取这些设置，所以改动从下次启动起生效。", "Columbina は起動するときにこれらの設定を読むので、変更は次の起動から有効になります。"],
+  "Writing ultracode in a task turns Ultracode on for that task.": ["在任务里写上 ultracode，这个任务就会用 Ultracode。", "タスクに ultracode と書くと、そのタスクで Ultracode を使います。"],
+  "One pattern a line, written as in a rule of the shell, such as make *. Workflow agents run such commands one at a time.": ["每行一个模式，写法与 Shell 规则相同，例如 make *。工作流的 Agent 每次只运行一条这样的命令。", "1 行に 1 つのパターンを、シェルのルールと同じ書き方で書きます（例：make *）。ワークフローのエージェントは、このようなコマンドを 1 つずつ実行します。"],
+  "Written as 23:00-08:00 in local time. No workflow agent begins in these hours, and those at work go on.": ["按本地时间写，例如 23:00-08:00。这段时间里不会开始新的工作流 Agent，已在工作的会继续。", "ローカル時刻で 23:00-08:00 のように書きます。この時間帯には新しいワークフローのエージェントは始まりませんが、作業中のものは続きます。"],
+  "One currency and amount a line, such as USD 20. Left empty, the program's own applies.": ["每行一种货币和金额，例如 USD 20。留空则用程序默认值。", "1 行に 1 つの通貨と金額を書きます（例：USD 20）。空のままにすると、プログラムの既定値を使います。"],
+  "One service a line. Besides the service of the conversation, a script may give its agents these.": ["每行一个服务。除了对话本身用的服务，脚本还可以让 Agent 使用这些服务。", "1 行に 1 つのサービスを書きます。会話で使っているサービスのほかに、スクリプトがエージェントに使わせてよいサービスです。"],
+  "The settings were saved. They count from the next start of Columbina.": ["设置已保存，下次启动 Columbina 时生效。", "設定を保存しました。Columbina の次の起動から有効になります。"],
+  "This file was not written by these settings, or cannot be read, so it is not changed here. Change it in a text editor, or delete it to use these settings.": ["这个文件不是这里写的，或者读不出来，所以这里不会改动它。请用文本编辑器修改，或者删掉它再用这里的设置。", "このファイルはここで書いたものではないか読めないため、ここでは変更しません。テキストエディターで変更するか、削除してからここで設定してください。"],
+  "The marked values cannot be used.": ["标出的值不能用。", "印の付いた値は使えません。"],
 } as const;
 
 export type WorkflowsText = keyof typeof entries;

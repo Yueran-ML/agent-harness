@@ -48,7 +48,7 @@ from .journal import (
 from .keys import CallContent, Content, Keys, MergeContent, WorktreeContent
 from .ledger import Ledger, priced
 from .pool import AgentPool
-from .primitives import AgentCall, ScriptHost, globals_for
+from .primitives import PROMPT_CHARACTERS, AgentCall, ScriptHost, globals_for
 from .records import (
     AgentRecord,
     CountsRecord,
@@ -997,12 +997,17 @@ class Run:
         """Give a running agent words from the user, read at its next step (§17.4).
 
         Raises:
-            RunError: RUN_STATE where the run is not live, the key names no agent of the
-                run, or its agent is not at work in this process now.
+            RunError: RUN_STATE where the text is longer than an agent's prompt may be, the
+                run is not live, the key names no agent of the run, or its agent is not at work
+                in this process now.
             ValueError: There is nothing to say.
         """
         if not text.strip():
             raise ValueError("there is nothing to say to the agent")
+        if len(text) > PROMPT_CHARACTERS:
+            raise RunError(
+                "RUN_STATE", f"an agent is told at most {PROMPT_CHARACTERS} characters at once"
+            )
         if self.status not in {"running", "paused", "held"}:
             raise RunError("RUN_STATE", "the workflow cannot reach its agents in this state")
         row = self._rows.get(key)
@@ -1025,12 +1030,17 @@ class Run:
         one that runs it again gives it this prompt again.
 
         Raises:
-            RunError: RUN_STATE where the run is not live, the key names no agent of the
-                run, or its agent began, ended or takes up an earlier session.
+            RunError: RUN_STATE where the prompt is longer than a script may give an agent,
+                the run is not live, the key names no agent of the run, or its agent began,
+                ended or takes up an earlier session.
             ValueError: The prompt is empty.
         """
         if not prompt.strip():
             raise ValueError("a prompt cannot be empty")
+        if len(prompt) > PROMPT_CHARACTERS:
+            raise RunError(
+                "RUN_STATE", f"an agent prompt takes at most {PROMPT_CHARACTERS} characters"
+            )
         if self.status not in {"running", "paused", "held"}:
             raise RunError("RUN_STATE", "the workflow cannot change its calls in this state")
         order = self._orders.get(key)

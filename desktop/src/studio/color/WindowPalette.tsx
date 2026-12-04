@@ -183,13 +183,16 @@ function hints(words: WindowWords, keys: WindowKeys): string[] {
   return parts;
 }
 
-export function WindowPalette({ controls, capturing, busy, status, edit, notice = null, points = 0, photo = null }: {
+export function WindowPalette({ controls, capturing, busy, status, edit, notice = null, points = 0, photo = null, warped = false }: {
   edit: NodeEdit; controls: ReturnType<typeof useWindows>; capturing: boolean; busy: () => boolean; status: WindowInputStatus;
   notice?: WindowNotice | null;
   /** How many of the selected Curve's points are Shift-selected in the viewer (RM20 p. 3195). */
   points?: number;
   /** Of a photo's grade, what is said in place of the keys and clock of the window: a photo has no frames, and its grade no keys. */
   photo?: string | null;
+  /** Whether the windows are of an adjustment layer below a liquify or reshape layer (`warpedAbove`): not editable on the picture,
+   * where the engine refuses a down (`warped`), and edited here alone. */
+  warped?: boolean;
 }) {
   const messages = useWords(); const words = messages.label.studio.colorPage.windowControls;
   const { selected, keys } = controls;
@@ -223,6 +226,7 @@ export function WindowPalette({ controls, capturing, busy, status, edit, notice 
       })}
     </div>
     {photo !== null && <p className="caption" data-test="window-photo-note">{photo}</p>}
+    {warped && <p className="caption" data-test="window-warped">{messages.hint.studio.colorPage.windowControls.warped}</p>}
     {selected && <div data-test="window-keys">
       <p>{words.editing}: {selected.label || selected.id}</p>
       {photo === null && <p>{hints(words, keys).join(' · ')}</p>}
@@ -235,8 +239,9 @@ export function WindowPalette({ controls, capturing, busy, status, edit, notice 
         name={words.fields[name]} neutral={neutral} low={low} high={high} perPx={perPx} disabled={capturing || controls.pending || !edit.enabled}
         clock={`${words.clock[keys.clock]}`} />)}
     </div>}
+    {/* Under a warp a down on the picture is refused: the note above says why, in place of the general refusal. */}
     <p role="status">{controls.pending ? words.creating : notice ? topologyText(messages, notice)
-      : status === 'refused' ? messages.hint.studio.colorPage.windowControls.refused : status === 'idle' ? '' : words.status[status]}</p>
+      : status === 'refused' ? (warped ? '' : messages.hint.studio.colorPage.windowControls.refused) : status === 'idle' ? '' : words.status[status]}</p>
   </div>;
 }
 

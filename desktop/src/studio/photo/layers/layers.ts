@@ -78,6 +78,19 @@ export function adjustLayerOf(photo: Photo | null, id: string | null | undefined
   return found !== undefined && found.content.kind === 'adjust' ? found as AdjustLayer : null;
 }
 
+/**
+ * Whether a visible liquify or reshape layer lies above the layer `id` of the current version of `photo`: what that layer draws is
+ * then warped where the controls of its windows would not follow, so the engine neither draws nor edits them on the picture
+ * (`window.input` refused with reason `warped`), and they are edited in the Window palette. False where there is no such layer.
+ */
+export function warpedAbove(photo: Photo | null, id: string | null | undefined): boolean {
+  if (id === null || id === undefined) return false;
+  const layers = layersOf(photo);
+  const at = layers.findIndex(layer => layer.id === id);
+  return at >= 0 && layers.slice(at + 1).some(layer => layer.visible !== false
+    && (layer.content.kind === 'liquify' || layer.content.kind === 'reshape'));
+}
+
 /** The name that a layer is shown by: its own, else that of its kind; the grade layer is Grade. */
 export function layerName(layer: PhotoLayer, labels: LayerLabels): string {
   if (isGradeLayer(layer)) return labels.Grade;

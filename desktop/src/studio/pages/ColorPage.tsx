@@ -67,7 +67,7 @@ import { PhotoStrip } from '../color/PhotoStrip';
 import { usePhotoMonitor } from '../color/usePhotoMonitor';
 import { albumChoices, pickPhotos, photoGrade, photosShown, photoTarget, stepPhoto, type PhotoSubject } from '../color/photoSubject';
 import { PhotoThumbnails } from '../photo/PhotoPicture';
-import { adjustLayerOf, filled, gradePlace, layerName, layersOf } from '../photo/layers/layers';
+import { adjustLayerOf, filled, gradePlace, layerName, layersOf, warpedAbove } from '../photo/layers/layers';
 import { layerGrade } from '../photos';
 import '../color/color.css';
 import '../photo/layers/layers.css';
@@ -818,7 +818,7 @@ export function ColorPage({
       <EffectPageContext.Provider value={effectPage.page}>
       <Palettes merged={merged} left={left} center={center} last={last} right={right} edited={edited} scopes={scopes.docked}
         windows={edit => <WindowPalette edit={edit} controls={windows} capturing={viewerInput.capturing} busy={viewerInput.busy} status={viewerInput.status} notice={viewerInput.notice} points={viewerInput.points}
-          photo={photoMode ? said.photos.noKeyframes : null} />}
+          photo={photoMode ? said.photos.noKeyframes : null} warped={shownLayer !== null && warpedAbove(currentPhoto, shownLayer.id)} />}
         bodies={{ qualifier: edit => <QualifierPalette key={edit.interaction} edit={edit} />, key: edit => <KeyPalette key={edit.interaction} edit={edit} edited={edited} />,
           // Camera Raw, of the current clip where it is camera raw (pp. 3052–3057); Use Settings gives its settings to the clips chosen with it.
           // Of a photo, the Raw tab of the Photo page: how its current version develops its camera raw.

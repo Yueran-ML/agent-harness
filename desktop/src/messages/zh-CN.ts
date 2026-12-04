@@ -2090,6 +2090,7 @@ export const zhCN: Messages = {
         },
         windowControls: {
           refused: '当前帧无法使用窗口控制。请重新选择窗口后重试。',
+          warped: '上方的液化图层或塑形图层使此调整图层变形，它的窗口不能在画面上编辑。请在此处编辑。',
           selectedPoints: '在框内拖动可移动这些点，拖动角可等比缩放，拖动边可拉伸，在角外侧附近拖动可旋转。按 Backspace 删除，按 Esc 取消选择。',
           topology: {
             maximum: '多边形窗口最多 {most} 个点，未添加该点。',

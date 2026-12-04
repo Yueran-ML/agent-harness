@@ -2436,6 +2436,8 @@ export const en = {
         },
         windowControls: {
           refused: 'Window controls are unavailable for this frame. Select the window again to retry.',
+          /** An adjustment layer's windows under a liquify or reshape layer, which the engine does not draw or edit on the picture. */
+          warped: 'A liquify or reshape layer above warps this adjustment layer, so its windows cannot be edited on the picture. Edit them here.',
           /** What a Curve's selected points take (RM20 p. 3195). */
           selectedPoints: 'Drag inside the box to move them, a corner to scale them, a side to stretch them, or just beside a corner to rotate them. Backspace deletes them; Esc deselects them.',
           /** Why a Polygon point was not added or deleted; nothing was changed. */

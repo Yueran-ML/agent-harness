@@ -15,6 +15,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Words } from '../src/app/locale';
 import { en } from '../src/messages/en';
+import { ja } from '../src/messages/ja';
+import { zhCN } from '../src/messages/zh-CN';
 import {
   emptyGrade, newPhoto, newPhotoBasic, sortLinks, type Grade, type GradeNode, type Media, type Op, type Photo, type PhotoLayer, type Project,
 } from '../src/studio/engine';
@@ -530,9 +532,9 @@ describe('the Photo tab on an adjustment layer', () => {
  * The studio on an engine that keeps the project as the copy does (`colorEngine`) and shows a photo on the timeline monitor in place
  * of its timeline (`viewer.photo`), with the photos p1 (of the stack of these tests) and p2; on the Media page.
  */
-async function mountStudio() {
+async function mountStudio(first: Photo = P1, words: typeof en = en) {
   const kept = projectOf();
-  const project: Project = { ...kept, media: [...kept.media, still('m5', 'lake.jpg'), still('m6', 'dunes.jpg')], photos: [P1, P2], albums: [] };
+  const project: Project = { ...kept, media: [...kept.media, still('m5', 'lake.jpg'), still('m6', 'dunes.jpg')], photos: [first, P2], albums: [] };
   const engine = fakeEngine(project);
   const base = engine.bridge.call.getMockImplementation()!;
   let shown: string | null = null;
@@ -552,7 +554,7 @@ async function mountStudio() {
       default: return base(method, params);
     }
   });
-  render(<Studio cwd="F:/film" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
+  render(<Words.Provider value={words}><Studio cwd="F:/film" engine={{ ...engine, native: true }} language="en" onClose={() => {}} /></Words.Provider>);
   await settle();
   return engine;
 }
@@ -599,6 +601,31 @@ describe('the Color page on an adjustment layer', () => {
     const photoLevel = one('node-level-note');
     expect(photoLevel.textContent).toBe('Photo · Layers below: 2, above: 1');
     expect(photoLevel.title).toBe(`${en.hint.studio.colorPage.photos.level} ${en.hint.studio.photoLayers['The grade layer is where the grade of this version is done: the layers below it are graded, and those above it are not.']}`);
+  });
+
+  it.each([en, zhCN, ja])('says that the windows of a layer below a liquify layer are edited in the palette, not on the picture', async (words) => {
+    // Liquify between Warm and the grade layer warps what Warm draws (photo gap G8): the engine draws no controls of its windows on
+    // the picture and refuses a down there (`warped`); the Window palette says so, and edits them.
+    const warped = photoOf('p1', 'm5', [pixel('y4'), WARM, LIQUIFY, GRADE, pixel('y6')]);
+    const openWindows = async (photo: Photo) => {
+      await mountStudio(photo, words);
+      fireEvent.click(screen.getByRole('tab', { name: words.label.studio.page.photo }));
+      await settle();
+      fireEvent.click(one('open-layer-in-color'));
+      await settle();
+      expect(one('color-layer-line')).toBeTruthy();
+      fireEvent.click(screen.getByRole('tab', { name: words.label.studio.colorPage.palette.window }));
+      await settle();
+    };
+    await openWindows(warped);
+    expect(one('window-warped').textContent).toBe(words.hint.studio.colorPage.windowControls.warped);
+    cleanup();
+    // Hidden, or below the layer, the liquify layer warps nothing that Warm draws: no note.
+    for (const layers of [[pixel('y4'), WARM, { ...LIQUIFY, visible: false }, GRADE], [LIQUIFY, WARM, GRADE]]) {
+      await openWindows(photoOf('p1', 'm5', layers));
+      expect(all('window-warped')).toEqual([]);
+      cleanup();
+    }
   });
 
   it('grades the photo where the Photo page opens it on the photo alone', async () => {

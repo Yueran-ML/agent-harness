@@ -329,6 +329,7 @@ class WorkflowTool:
                 )
             )
             frozen_args = json.dumps(value, ensure_ascii=True, allow_nan=False)
+            nested = await self._workflows.saved.nested(run.cwd, script, source)
         except ScriptInvalid as error:
             raise _invalid(error) from None
         except NotSaved as error:
@@ -347,7 +348,7 @@ class WorkflowTool:
             key in args.model_fields_set
             for key in ("script", "script_path", "name", "edits", "args")
         )
-        target = self._preview(parent, script, source, value, previous, changed)
+        target = self._preview(parent, script, source, value, previous, changed, nested)
         args.freeze(
             _Prepared(
                 run.session,
@@ -372,6 +373,7 @@ class WorkflowTool:
         args: JsonValue,
         previous: RunRecord | None,
         changed: bool,
+        nested: dict[str, JsonValue],
     ) -> str:
         from .service import ceilings
 
@@ -400,6 +402,8 @@ class WorkflowTool:
             "dynamic_models": script.dynamic_models,
             "dynamic_isolation": script.dynamic_isolation,
             "isolation": script.isolates,
+            # The saved workflows that it runs within itself, and where each lies now.
+            **nested,
             "concurrent": config.concurrent or max(1, min(16, (os.cpu_count() or 1) - 2)),
             "concurrent_all": config.concurrent_all,
             "agents": config.agents,

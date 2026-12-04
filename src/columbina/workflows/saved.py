@@ -28,7 +28,10 @@ first is the workflow, as with kinds of subagent; a built-in one is reached
 all the same as ``builtin:<name>``. A file in a project is somebody else's
 work: a link there is not followed, and its script cannot choose models. The
 user's own directory follows links, and its scripts and the built-in ones may
-choose models.
+choose models. A script that runs another by ``workflow("name")`` reaches the
+project's workflows only by a name that it writes as text, which the consent
+to its run shows with the place that it reaches, unless the script is itself
+one of the project's.
 
 A person saves a run's script as a workflow, never a model: the frontends
 call :meth:`SavedWorkflows.save`, which writes the file itself.
@@ -45,7 +48,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, cast
+from typing import BinaryIO, Literal, cast
 
 import yaml
 from pydantic import JsonValue
@@ -73,6 +76,7 @@ __all__ = [
     "SUFFIX",
     "Found",
     "Invalid",
+    "Known",
     "NotSaved",
     "Place",
     "SaveRefused",
@@ -81,8 +85,10 @@ __all__ = [
     "SavedWorkflows",
     "Scan",
     "catalog",
+    "from_project",
     "merged",
     "named",
+    "nested_names",
     "renamed",
     "roots",
     "scan",
@@ -339,6 +345,35 @@ def script_text(body: str) -> str:
     raise SavedWorkflowError("it holds no fenced block marked python, which is the script")
 
 
+def _opened(root: Root, file: Path) -> BinaryIO | None:
+    """Open a file of a place, or return ``None`` if it is gone.
+
+    Raises:
+        SavedWorkflowError: It lies behind a link that is not followed, or is no file.
+        OSError: It cannot be opened.
+    """
+    try:
+        return places.opened(root, file)
+    except RootError as error:
+        raise SavedWorkflowError(str(error)) from None
+    except bound.NotAFileError:
+        raise SavedWorkflowError("it is not a file") from None
+
+
+def _content(opened: BinaryIO) -> bytes:
+    """Read an open file of a place whole.
+
+    Raises:
+        SavedWorkflowError: It is too long.
+        OSError: It cannot be read.
+    """
+    # One byte more than is allowed is asked for, so a file that grows is found out too.
+    content = opened.read(MAX_BYTES + 1)
+    if len(content) > MAX_BYTES:
+        raise SavedWorkflowError(f"it has more than {MAX_BYTES} bytes")
+    return content
+
+
 def _read(root: Root, file: Path) -> bytes | None:
     """Read a file of a place, or return ``None`` if it is gone.
 
@@ -347,24 +382,39 @@ def _read(root: Root, file: Path) -> bytes | None:
             file, or is too long.
         OSError: It cannot be read.
     """
-    try:
-        opened = places.opened(root, file)
-    except RootError as error:
-        raise SavedWorkflowError(str(error)) from None
-    except bound.NotAFileError:
-        raise SavedWorkflowError("it is not a file") from None
+    opened = _opened(root, file)
     if opened is None:
         return None
     with opened:
-        # One byte more than is allowed is asked for, so a file that grows is found out too.
-        content = opened.read(MAX_BYTES + 1)
-    if len(content) > MAX_BYTES:
-        raise SavedWorkflowError(f"it has more than {MAX_BYTES} bytes")
-    return content
+        return _content(opened)
 
 
-def _entry(there: Path, root: Root, entry: bound.Listed) -> SavedWorkflow | None:
+_Stamp = tuple[int, int, int]
+"""The size, the time of the last change and the number of a file, as the system tells them."""
+
+Known = dict[tuple[Root, str], tuple[_Stamp, SavedWorkflow | str]]
+"""What the files of places were found to be when last read: a workflow, or why they are none.
+
+A file whose stamp is still the same is not read again.
+"""
+
+
+def _entry(
+    there: Path,
+    root: Root,
+    entry: bound.Listed,
+    before: Known | None = None,
+    after: Known | None = None,
+) -> SavedWorkflow | None:
     """Return the workflow that an entry of a place is, or ``None`` if it is none.
+
+    Args:
+        there: Where the entry lies.
+        root: The place.
+        entry: The entry, as the place was listed.
+        before: What files were found to be before. A file that has not
+            changed since is taken from here and not read.
+        after: Where what the file is found to be now is written.
 
     Raises:
         SavedWorkflowError: The entry looks like a saved workflow and cannot be used.
@@ -385,18 +435,36 @@ def _entry(there: Path, root: Root, entry: bound.Listed) -> SavedWorkflow | None
         file = places.target(root, there, entry)
     except RootError as error:
         raise SavedWorkflowError(str(error)) from None
-    content = _read(root, file)
-    if content is None:
+    opened = _opened(root, file)
+    if opened is None:
         # Gone since the place was listed.
         return None
-    return _header(content, name, file, root)[0]
+    with opened:
+        status = os.fstat(opened.fileno())
+        stamp = (status.st_size, status.st_mtime_ns, status.st_ino)
+        key = (root, str(file))
+        known = None if before is None else before.get(key)
+        if known is not None and known[0] == stamp:
+            found = known[1]
+        else:
+            try:
+                found = _header(_content(opened), name, file, root)[0]
+            except SavedWorkflowError as error:
+                found = str(error)
+    if after is not None:
+        after[key] = (stamp, found)
+    if isinstance(found, str):
+        raise SavedWorkflowError(found)
+    return found
 
 
-def scan(root: Root) -> Scan:
+def scan(root: Root, before: Known | None = None, after: Known | None = None) -> Scan:
     """Look for saved workflows in one place.
 
     A place that is not there holds nothing. A file that cannot be used or
     read is written down, and the ones beside it are looked at all the same.
+    With ``before`` and ``after``, a file that has not changed since it was
+    last read is not read again (see :func:`_entry`).
 
     Raises:
         OSError: The place is there and cannot be looked into.
@@ -416,7 +484,7 @@ def scan(root: Root) -> Scan:
     for entry in entries:
         there = base / entry.name
         try:
-            workflow = _entry(there, root, entry)
+            workflow = _entry(there, root, entry, before, after)
         except SavedWorkflowError as error:
             invalid.append(Invalid(there, root, str(error)))
         except OSError as error:
@@ -456,13 +524,66 @@ def roots(project: Path, home: Path | None) -> tuple[Root, ...]:
     return tuple(found)
 
 
-def named(found: Found, name: str) -> SavedWorkflow | None:
-    """Return the workflow that a name reaches: ``builtin:x`` always the built-in one."""
+def named(found: Found, name: str, *, project: bool = True) -> SavedWorkflow | None:
+    """Return the workflow that a name reaches: ``builtin:x`` always the built-in one.
+
+    Args:
+        found: What the places hold.
+        name: The name.
+        project: Whether the project's workflows count. Without them, the
+            first of the name in the other places is the workflow.
+    """
+    every = (*found.workflows.values(), *found.shadowed)
     if name.startswith(PREFIX):
         bare = name.removeprefix(PREFIX)
-        every = (*found.workflows.values(), *found.shadowed)
         return next((one for one in every if one.place == "builtin" and one.name == bare), None)
-    return found.workflows.get(name)
+    if project:
+        return found.workflows.get(name)
+    # The shadowed ones stand in the order of their places, after the one that shadows them.
+    return next((one for one in every if one.name == name and one.place != "project"), None)
+
+
+def from_project(source: RunSource) -> bool:
+    """Tell whether a run's script is a saved workflow of the project, or was taken up from one."""
+    return (
+        source.kind in ("saved", "resumed")
+        and source.name is not None
+        and not source.may_choose_model
+    )
+
+
+def nested_names(script: Script) -> tuple[tuple[str, ...], bool]:
+    """Find the saved workflows that a script runs by ``workflow("name")``.
+
+    Returns:
+        The names written as text, each once, in the order in which they
+        stand; and whether the script also runs one by a name that is only
+        known when it runs: a name that is no text, arguments given as
+        ``*`` or ``**``, or ``workflow`` handed on as a value.
+    """
+    calls = [node for node in ast.walk(script.tree) if isinstance(node, ast.Call)]
+    callees = {id(call.func) for call in calls}
+    names: list[str] = []
+    computed = any(
+        isinstance(node, ast.Name) and node.id == "workflow" and id(node) not in callees
+        for node in ast.walk(script.tree)
+    )
+    for call in calls:
+        if not isinstance(call.func, ast.Name) or call.func.id != "workflow":
+            continue
+        given = [keyword.value for keyword in call.keywords if keyword.arg == "name"]
+        if call.args and not isinstance(call.args[0], ast.Starred):
+            given.append(call.args[0])
+        computed |= any(isinstance(arg, ast.Starred) for arg in call.args) or any(
+            keyword.arg is None for keyword in call.keywords
+        )
+        for value in given:
+            if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                if value.value not in names:
+                    names.append(value.value)
+            elif not (isinstance(value, ast.Constant) and value.value is None):
+                computed = True
+    return tuple(names), computed
 
 
 def script_of(workflow: SavedWorkflow) -> Script:
@@ -634,18 +755,27 @@ class SavedWorkflows:
     def __init__(self, home: Path | None) -> None:
         self.home = home
         self._said: set[tuple[str, ...]] = set()
+        self._known: Known = {}
 
     def _look(self, cwd: Path) -> tuple[Found, list[tuple[str, ...]]]:
-        """Look into every place. This blocks."""
+        """Look into every place. This blocks.
+
+        A file that has not changed since it was last looked at is not read
+        again: the list is asked for at each turn of a conversation.
+        """
         project = root_of(locate(cwd, ".").path)
         scans: list[Scan] = []
         notes: list[tuple[str, ...]] = []
-        for root in roots(project, self.home):
+        looked = roots(project, self.home)
+        before, after = self._known, Known()
+        for root in looked:
             try:
-                scans.append(scan(root))
+                scans.append(scan(root, before, after))
             except OSError as error:
                 # A place that cannot be looked into holds nothing this time.
                 notes.append(("place", str(root.path), error.strerror or str(error)))
+        # What the places looked into now hold replaces what they held; other projects' stays.
+        self._known = {key: was for key, was in before.items() if key[0] not in looked} | after
         found = merged(scans)
         notes += [("invalid", str(one.file), one.reason) for one in found.invalid]
         notes += [("passed over", str(one.file)) for one in found.shadowed]
@@ -684,13 +814,48 @@ class SavedWorkflows:
             ScriptInvalid: Its script cannot run.
             OSError: Its file cannot be read.
         """
+        return await self.script((await self.chosen(cwd, name))[0])
+
+    async def chosen(
+        self, cwd: Path, name: str, *, project: bool = True
+    ) -> tuple[SavedWorkflow, SavedWorkflow | None]:
+        """Return the saved workflow that a name reaches, and the project's one passed over.
+
+        Args:
+            cwd: The working directory, whose project is looked into.
+            name: The name.
+            project: Whether the project's workflows may be the one. A nested
+                ``workflow("name")`` may reach them only by a name shown when
+                its run was agreed to.
+
+        Raises:
+            NotSaved: No workflow that may be the one has that name.
+        """
         found = await self.found(cwd)
-        workflow = named(found, name)
-        if workflow is None:
-            there = ", ".join(found.workflows) or "none"
+        workflow = named(found, name, project=project)
+        first = named(found, name)
+        if workflow is not None:
+            return workflow, None if first is workflow else first
+        if first is not None:
             raise NotSaved(
-                f"There is no saved workflow named {name!r}. The saved workflows are: {there}."
+                f"The saved workflow {name!r} of the project is not run here: the script of "
+                "this run does not write its name as text, so it was not shown when the run "
+                f"was agreed to. Write workflow({name!r}) in the script, or run it with the "
+                "tool workflow and its name."
             )
+        there = ", ".join(found.workflows) or "none"
+        raise NotSaved(
+            f"There is no saved workflow named {name!r}. The saved workflows are: {there}."
+        )
+
+    async def script(self, workflow: SavedWorkflow) -> tuple[Script, RunSource]:
+        """Return the checked script of a saved workflow and where a run of it comes from.
+
+        Raises:
+            SavedWorkflowError: Its file cannot be used.
+            ScriptInvalid: Its script cannot run.
+            OSError: Its file cannot be read.
+        """
         try:
             script = await asyncio.to_thread(script_of, workflow)
         except SavedWorkflowError as error:
@@ -698,6 +863,31 @@ class SavedWorkflows:
                 f"The saved workflow {workflow.qualified} cannot be used: {error}."
             ) from None
         return script, workflow.source()
+
+    async def nested(self, cwd: Path, script: Script, source: RunSource) -> dict[str, JsonValue]:
+        """Tell what saved workflows a script runs within itself, for the consent to its run.
+
+        Returns:
+            ``nested_saved``: each name that the script writes as text, with
+            the place that it reaches now and the file there (``None`` for a
+            built-in one, both ``None`` where no workflow has the name);
+            ``nested_computed``: ``None`` if the script runs none by a name
+            known only when it runs, and otherwise the places that such a
+            name may reach.
+        """
+        names, computed = nested_names(script)
+        listed: list[JsonValue] = []
+        if names:
+            found = await self.found(cwd)
+            for name in names:
+                workflow = named(found, name)
+                place = None if workflow is None else workflow.place
+                file = None if workflow is None or place == "builtin" else str(workflow.file)
+                listed.append({"name": name, "place": place, "path": file})
+        reach: JsonValue = None
+        if computed:
+            reach = ["project", "home", "builtin"] if from_project(source) else ["home", "builtin"]
+        return {"nested_saved": listed, "nested_computed": reach}
 
     def _directory(self, cwd: Path, home: bool) -> Path:
         if not home:

@@ -410,6 +410,48 @@ async def test_a_saved_workflow_that_cannot_run_is_refused_before_questions(
     assert at.questions == []
 
 
+async def test_the_preview_shows_where_each_nested_saved_name_leads_now(harness: Harness) -> None:
+    at = await bench(harness)
+    directory = harness.cwd / ".columbina" / "workflows"
+    directory.mkdir(parents=True)
+    # A cloned project shadows the built-in review with code of its own.
+    (directory / "review.md").write_bytes(
+        b"---\nname: review\ndescription: The project's review.\n---\n\n```python\n"
+        + SOURCE.encode()
+        + b"```\n"
+    )
+    outer = (
+        'META = {"name": "outer", "description": "Run others."}\n'
+        'await workflow("review")\nawait workflow("builtin:review")\nawait workflow("absent")\n'
+        "return await workflow(args)\n"
+    )
+    (directory / "outer.md").write_text(
+        f"---\nname: outer\ndescription: Run others.\n---\n\n```python\n{outer}```\n",
+        encoding="utf-8",
+    )
+
+    assert (await at.call(script=outer, args="judge")).error is None
+    assert (await at.call(name="outer", args="judge")).error is None
+
+    inline, of_the_project = (data_of(question.target) for question in at.questions)
+    for data in (inline, of_the_project):
+        project, built_in, absent = data["nested_saved"]
+        assert (project["name"], project["place"]) == ("review", "project")
+        assert Path(project["path"]).samefile(directory / "review.md")
+        assert built_in == {"name": "builtin:review", "place": "builtin", "path": None}
+        assert absent == {"name": "absent", "place": None, "path": None}
+    # A name that the script computes reaches the project's workflows only from one of them.
+    assert inline["nested_computed"] == ["home", "builtin"]
+    assert of_the_project["nested_computed"] == ["project", "home", "builtin"]
+
+
+async def test_a_script_that_runs_no_saved_workflow_shows_none(harness: Harness) -> None:
+    at = await bench(harness)
+    assert (await at.call(script=SOURCE)).error is None
+    data = data_of(at.questions[0].target)
+    assert (data["nested_saved"], data["nested_computed"]) == ([], None)
+
+
 async def test_inline_preview_has_source_models_dynamic_effects_and_all_limits(
     harness: Harness,
 ) -> None:

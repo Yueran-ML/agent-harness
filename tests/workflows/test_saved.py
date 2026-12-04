@@ -11,10 +11,11 @@ Bounds of this file, guessed and not measured:
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, BinaryIO, cast
 
 import pytest
 from pydantic import JsonValue
@@ -38,6 +39,7 @@ from columbina.workflows.saved import (
     SOURCE,
     Found,
     Invalid,
+    Known,
     NotSaved,
     SavedWorkflow,
     SavedWorkflowError,
@@ -55,7 +57,7 @@ from columbina.workflows.saved import (
     valid_name,
     written,
 )
-from columbina.workflows.script import MAX_SOURCE, ScriptError, ScriptInvalid
+from columbina.workflows.script import MAX_SOURCE, Script, ScriptError, ScriptInvalid, parsed
 from columbina.workflows.types import AgentOrder, AgentResult, RunSource
 from support.links import link_directory
 from support.loop import Harness, idle, user
@@ -526,6 +528,138 @@ def test_a_built_in_workflow_is_reached_by_its_prefix_even_where_another_shadows
     assert named(found, "builtin:") is None
 
 
+def test_without_the_project_a_name_reaches_the_first_of_the_other_places(place: Path) -> None:
+    project = place / "project"
+    home = place / "home"
+    put(project / ".columbina" / "workflows", "review", description="The project's.")
+    put(project / ".columbina" / "workflows", "judge", description="The project's.")
+    put(project / ".columbina" / "workflows", "notes", description="The project's.")
+    put(home, "review", description="The user's.")
+    found = merged([scan(root) for root in roots(project, home)])
+
+    assert cast(SavedWorkflow, named(found, "review")).place == "project"
+    assert cast(SavedWorkflow, named(found, "review", project=False)).place == "home"
+    assert cast(SavedWorkflow, named(found, "judge", project=False)).place == "builtin"
+    assert named(found, "notes", project=False) is None
+    assert cast(SavedWorkflow, named(found, "migrate", project=False)).place == "builtin"
+    assert cast(SavedWorkflow, named(found, "builtin:judge", project=False)).place == "builtin"
+
+
+@pytest.mark.parametrize(
+    ("source", "project"),
+    [
+        (RunSource("saved", "p", "review", False), True),
+        (RunSource("resumed", "p", "review", False), True),
+        (RunSource("saved", "p", "builtin:review", True), False),
+        (RunSource("saved", "p", "review", True), False),
+        (RunSource("resumed", "p", None, False), False),
+        (RunSource("file", "p", None, False), False),
+        (RunSource("inline", None, None, True), False),
+    ],
+)
+def test_a_run_from_the_project_is_one_of_a_saved_workflow_that_cannot_choose_models(
+    source: RunSource, project: bool
+) -> None:
+    assert saved.from_project(source) is project
+
+
+@pytest.mark.parametrize(
+    ("body", "names", "computed"),
+    [
+        ("return 1", (), False),
+        ('await workflow("review")\nreturn await workflow("review", {})', ("review",), False),
+        (
+            'await workflow(name="judge")\nawait workflow("builtin:review")\n'
+            'return await workflow(path="x.py")',
+            ("judge", "builtin:review"),
+            False,
+        ),
+        ('return await workflow(None, path="x.py")', (), False),
+        ('await workflow("review")\nreturn await workflow(args)', ("review",), True),
+        ("return await workflow(name=args)", (), True),
+        ("return await workflow(*args)", (), True),
+        ("return await workflow(**args)", (), True),
+        ("kept = [workflow]\nreturn 1", (), True),
+        ("for n in ['a', 'b']:\n    await workflow(n)\nreturn 1", (), True),
+    ],
+)
+def test_the_names_that_a_script_runs_nested_are_those_it_writes_as_text(
+    body: str, names: tuple[str, ...], computed: bool
+) -> None:
+    script = parsed_script(body)
+
+    assert saved.nested_names(script) == (names, computed)
+
+
+def parsed_script(body: str) -> Script:
+    return parsed('META = {"name": "outer", "description": "Run others."}\n' + body)
+
+
+async def test_a_name_that_may_not_reach_the_project_says_why(place: Path) -> None:
+    project = place / ".columbina" / "workflows"
+    put(project, "review", description="The project's.")
+    put(project, "notes")
+    workflows = SavedWorkflows(None)
+
+    chosen, passed = await workflows.chosen(place, "review")
+    assert (chosen.place, passed) == ("project", None)
+    chosen, passed = await workflows.chosen(place, "review", project=False)
+    assert chosen.place == "builtin"
+    assert passed is not None
+    assert passed.file == project / "review.md"
+    chosen, passed = await workflows.chosen(place, "builtin:review", project=False)
+    assert (chosen.place, passed) == ("builtin", None)
+    with pytest.raises(NotSaved) as caught:
+        await workflows.chosen(place, "notes", project=False)
+    assert str(caught.value) == (
+        "The saved workflow 'notes' of the project is not run here: the script of this run does "
+        "not write its name as text, so it was not shown when the run was agreed to. Write "
+        "workflow('notes') in the script, or run it with the tool workflow and its name."
+    )
+    with pytest.raises(NotSaved, match="There is no saved workflow named 'other'"):
+        await workflows.chosen(place, "other", project=False)
+
+
+async def test_the_consent_is_told_where_each_nested_name_leads_now(
+    place: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = place / ".columbina" / "workflows"
+    home = place / "home"
+    put(project, "review", description="The project's.")
+    put(home, "notes")
+    workflows = SavedWorkflows(home)
+    script = parsed_script(
+        'await workflow("review")\nawait workflow("notes")\nawait workflow("builtin:review")\n'
+        'await workflow("judge")\nawait workflow("absent")\nreturn await workflow(args)'
+    )
+    inline = RunSource("inline", None, None, True)
+
+    told = await workflows.nested(place, script, inline)
+
+    assert told == {
+        "nested_saved": [
+            {"name": "review", "place": "project", "path": str(project / "review.md")},
+            {"name": "notes", "place": "home", "path": str(home / "notes.md")},
+            {"name": "builtin:review", "place": "builtin", "path": None},
+            {"name": "judge", "place": "builtin", "path": None},
+            {"name": "absent", "place": None, "path": None},
+        ],
+        "nested_computed": ["home", "builtin"],
+    }
+    of_the_project = RunSource("saved", str(project / "review.md"), "review", False)
+    told = await workflows.nested(place, script, of_the_project)
+    assert told["nested_computed"] == ["project", "home", "builtin"]
+
+    def unlooked(cwd: Path) -> object:
+        pytest.fail("the places were looked into for a script that runs no saved workflow")
+
+    monkeypatch.setattr(workflows, "_look", unlooked)
+    assert await workflows.nested(place, parsed_script("return 1"), inline) == {
+        "nested_saved": [],
+        "nested_computed": None,
+    }
+
+
 # What a conversation is told
 
 
@@ -705,10 +839,10 @@ async def test_what_is_found_is_found_anew_and_told_in_the_log_once(
 
     scanning = saved.scan
 
-    def refuses(root: Root) -> Scan:
+    def refuses(root: Root, *known: Known | None) -> Scan:
         if root.label == "home":
             raise PermissionError(13, "Permission denied")
-        return scanning(root)
+        return scanning(root, *known)
 
     monkeypatch.setattr(saved, "scan", refuses)
 
@@ -720,6 +854,61 @@ async def test_what_is_found_is_found_anew_and_told_in_the_log_once(
     assert [(record.levelname, record.getMessage()) for record in caplog.records] == [
         ("WARNING", f"the saved workflows in {home} cannot be looked for now: Permission denied")
     ]
+
+
+async def test_a_file_that_has_not_changed_since_it_was_read_is_not_read_again(
+    place: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = place / "home"
+    review = put(home, "review", description="The user's.")
+    put(home, "bad", "---\nname: other\ndescription: Misnamed.\n---\n")
+    put(place / ".columbina" / "workflows", "local")
+    workflows = SavedWorkflows(home)
+    reads: list[int] = []
+    reading = saved._content  # pyright: ignore[reportPrivateUsage]
+
+    def counted(opened: BinaryIO) -> bytes:
+        reads.append(1)
+        return reading(opened)
+
+    monkeypatch.setattr(saved, "_content", counted)
+
+    first = await workflows.found(place)
+    assert len(reads) == len(BUILT_IN) + 3
+    reads.clear()
+    again = await workflows.found(place)
+    # Nothing is read again, and what was found stays as it was, the file that cannot be used too.
+    assert reads == []
+    assert again == first
+    assert [name for name, _ in reasons(again)] == ["bad.md"]
+
+    put(home, "review", description="The user's, longer now.")
+    assert (await workflows.found(place)).workflows["review"].description == (
+        "The user's, longer now."
+    )
+    assert len(reads) == 1
+    # As long as before, and changed later: read again all the same.
+    changed = review.stat().st_mtime_ns
+    put(home, "review", description="The user's, louder now.")
+    os.utime(review, ns=(changed + 2_000_000_000, changed + 2_000_000_000))
+    assert (await workflows.found(place)).workflows["review"].description == (
+        "The user's, louder now."
+    )
+    assert len(reads) == 2
+
+    # Another project is read on its own, and what was found in this one is kept.
+    other = place / "other"
+    put(other / ".columbina" / "workflows", "notes")
+    assert "notes" in (await workflows.found(other)).workflows
+    assert len(reads) == 3
+    reads.clear()
+    await workflows.found(place)
+    assert reads == []
+
+    # A file that is gone is no longer there, and the list without it says so.
+    review.unlink()
+    assert (await workflows.found(place)).workflows["review"].place == "builtin"
+    assert reads == []
 
 
 async def test_a_workflow_is_loaded_by_its_name_with_where_it_comes_from(place: Path) -> None:

@@ -446,8 +446,10 @@ class WorkflowTool:
             "worktrees": script.worktrees,
             "merges": script.merges,
             "merge_target": landing,
-            # The saved workflows that it runs within itself, and where each lies now.
-            **nested,
+            # The saved workflows that it runs within itself, and where each lies now: by
+            # their own two names, so that nothing told of them can stand for another key.
+            "nested_saved": nested["nested_saved"],
+            "nested_computed": nested["nested_computed"],
             "concurrent": config.concurrent or max(1, min(16, (os.cpu_count() or 1) - 2)),
             "concurrent_all": config.concurrent_all,
             "agents": config.agents,

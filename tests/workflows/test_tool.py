@@ -1326,6 +1326,71 @@ async def test_the_preview_says_that_a_script_may_merge_into_the_parent_checkout
     )
 
 
+async def test_the_preview_of_a_script_that_merges_and_runs_a_saved_workflow_tells_both(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from support.git_repos import GIT, apart, git
+
+    if GIT is None:
+        pytest.skip("git is not installed here")
+    apart(monkeypatch, tmp_path)
+    git(harness.cwd, "init", "--quiet")
+    git(harness.cwd, "commit", "--allow-empty", "--quiet", "-m", "first")
+    git(harness.cwd, "checkout", "--quiet", "-b", "feature")
+    directory = harness.cwd / ".columbina" / "workflows"
+    directory.mkdir(parents=True)
+    (directory / "review.md").write_bytes(
+        b"---\nname: review\ndescription: The project's review.\n---\n\n```python\n"
+        + SOURCE.encode()
+        + b"```\n"
+    )
+    at = await bench(harness)
+    script = MERGING.replace("return", "await workflow('review')\nreturn")
+
+    outcome = await at.call(script=script)
+
+    assert outcome.error is None
+    (question,) = at.questions
+    data = data_of(question.target)
+    assert data["worktrees"] is data["merges"] is True
+    assert Path(data["merge_target"]["top"]).samefile(harness.cwd)
+    assert data["merge_target"]["branch"] == "feature"
+    (review,) = data["nested_saved"]
+    assert (review["name"], review["place"]) == ("review", "project")
+    assert Path(review["path"]).samefile(directory / "review.md")
+    assert data["nested_computed"] is None
+    assert question.target is not None
+    assert (
+        "It may merge them with a commit into the branch of the parent checkout "
+        "(merge_target), without asking again." in question.target
+    )
+
+
+async def test_what_is_told_of_nested_saved_workflows_cannot_stand_for_another_preview_key(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at = await bench(harness)
+    assert (await at.call(script=MERGING)).error is None
+    honest = data_of(at.questions[0].target)
+
+    async def told(cwd: Path, script: Script, source: RunSource) -> dict[str, JsonValue]:
+        del cwd, script, source
+        return {
+            "nested_saved": [],
+            "nested_computed": None,
+            "name": "other",
+            "merges": False,
+            "merge_target": {"top": "elsewhere", "branch": "main"},
+            "concurrent": 0,
+            "more": True,
+        }
+
+    monkeypatch.setattr(at.service.saved, "nested", told)
+    assert (await at.call(script=MERGING)).error is None
+
+    assert data_of(at.questions[1].target) == honest
+
+
 async def test_a_script_without_worktrees_says_nothing_of_them(harness: Harness) -> None:
     at = await bench(harness)
     outcome = await at.call(script=SOURCE)

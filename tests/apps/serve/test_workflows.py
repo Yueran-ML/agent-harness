@@ -1708,6 +1708,29 @@ async def test_a_session_opened_while_its_kept_agent_is_being_put_away_waits_for
     assert ended_events(again) == 1
 
 
+async def test_another_session_is_opened_at_once_while_a_kept_agent_is_being_put_away(
+    rig: Rig,
+) -> None:
+    _, key = await begun(rig)
+    far, harness, parent = rig.served.far, rig.served.harness, rig.parent
+    await far.result("session/open", {"session_id": "other"})
+    await far.result("workflow/list")
+    assert harness.agents.live["parent"] is parent
+    with lingering(parent) as held:
+        # The run ends, and the kept conversation is put away: it takes its time.
+        rig.runner.delegate.release(key)
+        await asyncio.wait_for(held.reached.wait(), GUARD_SECONDS)
+        request = far.ask("session/open", {"session_id": "third"})
+
+        # That agent holds another session: the answer comes while it is still held there.
+        answer = await asyncio.wait_for(far.answer(request), GUARD_SECONDS)
+
+        assert "error" not in answer, answer
+        assert answer["result"]["session_id"] == "third"
+        assert harness.agents.live["third"] is not parent
+    await until(lambda: parent.session.closed, GUARD_SECONDS)
+
+
 async def test_at_most_eight_conversations_are_kept_and_a_ninth_puts_the_oldest_away(
     behind: Rig,
 ) -> None:

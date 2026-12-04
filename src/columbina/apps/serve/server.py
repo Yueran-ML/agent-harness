@@ -323,7 +323,7 @@ def _what_is_wrong(error: ValidationError) -> str:
     return f"{where}: {first['msg']}" if where else first["msg"]
 
 
-async def _ended(agent: Agent) -> Exception | None:
+async def _ended(agent: Agent, stopped: Exception | None = None) -> Exception | None:
     """End an agent properly: a turn that is running is stopped first.
 
     The agent is ended as far as it can be, whatever goes wrong on the way. A
@@ -331,12 +331,18 @@ async def _ended(agent: Agent) -> Exception | None:
     which has to write down what it drops, and its agent is put away all the
     same.
 
+    Args:
+        stopped: What failed the order to stop its turn, if that order was given before and
+            failed. The turn was stopped all the same, and is not told again: that could only
+            fail once more, for the same reason told in other words.
+
     Returns:
-        What kept the session from being written to its end, if something did.
+        What kept the session from being written to its end, if something did: what went
+        wrong first.
     """
-    failure: Exception | None = None
+    failure = stopped
     try:
-        if TURN.of(agent.session).in_turn:
+        if stopped is None and TURN.of(agent.session).in_turn:
             agent.cancel("user")
     except Exception as error:
         failure = error
@@ -386,9 +392,13 @@ class Server:
         # What was said last of where the agent stands.
         self._said: str | None = None
         self._watching: asyncio.Future[None] | None = None
-        # What is done on the side, and the agents that are being ended.
+        # What is done on the side, and the agents that are being ended, each with the id of the
+        # session that it holds until it is.
         self._working: set[asyncio.Future[None]] = set()
-        self._ending: set[asyncio.Future[None]] = set()
+        self._ending: dict[asyncio.Future[None], str] = {}
+        # What failed the order to stop the turn of an agent that was to be kept, which is put
+        # away instead: that is what is told of it.
+        self._unstopped: dict[Agent, Exception] = {}
         # The agents that the conversation left while a run of theirs was live, the oldest
         # first, each with what puts it away once its runs have ended and it is at rest.
         self._kept: dict[str, tuple[Agent, asyncio.Future[None]]] = {}
@@ -815,10 +825,11 @@ class Server:
         is held by one agent at a time.
         """
         named = params.session_id
-        while self._ending:
+        if holding := [ending for ending, held in self._ending.items() if held == named]:
             # An agent that is still ending may hold the session that is asked for. One that
-            # is put away meanwhile, to make room for one that is kept, may hold it too.
-            await asyncio.wait(self._ending)
+            # was put away to make room for one that is kept may hold it too. Those that hold
+            # other sessions are not waited for: opening this one has nothing to do with them.
+            await asyncio.wait(holding)
         left = self._agent
         again: Agent | None = None
         if left is not None and named == left.id:
@@ -827,7 +838,7 @@ class Server:
                 # It is taken up again as it is, and keeps no other one from being kept.
                 again = left
             else:
-                await self._put_away(left, keep=False)
+                await self._put_away(left)
             left = None
         try:
             resumed = self._is_stored(named)
@@ -856,24 +867,20 @@ class Server:
         # Nothing was let in between the agent and this: every event from here on is told.
         self._send(answered(id, text(opened)))
         self._look()
-        if left is not None:
-            ending = asyncio.ensure_future(self._put_away(left))
-            self._ending.add(ending)
-            ending.add_done_callback(self._ending.discard)
+        # Whether the agent that was left is kept is settled here, not on the side: one that it
+        # pushes out is ending from here on, and a request to open its session waits for that.
+        if left is not None and not self._keep(left):
+            self._end_later(left)
 
-    async def _put_away(self, agent: Agent, *, keep: bool = True) -> None:
+    async def _put_away(self, agent: Agent) -> None:
         """End an agent, and note it if its session could not be written to its end.
 
         Nobody is told of that at the time: the conversation has left the
         agent, or the program is leaving. It is told by the log, and by the
-        exit code of the program.
-
-        With ``keep``, an agent that a live workflow of this process was begun by is
-        kept instead, while the program does not leave (see :meth:`_keep`).
+        exit code of the program. What is told is what went wrong first: for one
+        that was to be kept, and whose turn could not be told to stop, that order.
         """
-        if keep and self._keep(agent):
-            return
-        failure = await _ended(agent)
+        failure = await _ended(agent, self._unstopped.pop(agent, None))
         if failure is not None:
             logger.error("the agent of the session %s stopped for good: %s", agent.id, failure)
             self._lost = True
@@ -894,7 +901,8 @@ class Server:
 
         It is, while a workflow that its session began is live and the program does not
         leave. Its turn is stopped then, as when an agent is put away. One whose turn cannot
-        be told to stop is put away instead, and that is told as it always was.
+        be told to stop is put away instead, and that is told as it always was: what failed
+        the order is kept for :meth:`_put_away`, which tells it and gives no second order.
         """
         if self._ended is not None or not self._live_runs(agent):
             return False
@@ -902,7 +910,8 @@ class Server:
             turn = TURN.of(agent.session)
             if turn.in_turn:
                 agent.cancel("user")
-        except Exception:
+        except Exception as error:
+            self._unstopped[agent] = error
             return False
         return True
 
@@ -963,10 +972,10 @@ class Server:
         self._end_later(agent)
 
     def _end_later(self, agent: Agent) -> None:
-        """Put an agent away on the side. A session that is opened meanwhile waits for it."""
-        ending = asyncio.ensure_future(self._put_away(agent, keep=False))
-        self._ending.add(ending)
-        ending.add_done_callback(self._ending.discard)
+        """Put an agent away on the side. Its session, if it is opened meanwhile, waits for it."""
+        ending = asyncio.ensure_future(self._put_away(agent))
+        self._ending[ending] = agent.id
+        ending.add_done_callback(lambda done: self._ending.pop(done, None))
 
     def _grant_again(self, agent: Agent) -> None:
         """Give a session that is opened the longer yeses that it was given in this run.

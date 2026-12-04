@@ -21915,17 +21915,24 @@ _SERVE = (
     mutant(
         "the session that the conversation left is not ended",
         SERVE_SERVER,
-        "        if left is not None:\n            ending = asyncio.ensure_future(self._put_away(left))\n",
-        "        if False:\n            ending = asyncio.ensure_future(self._put_away(left))\n",
+        "        if left is not None and not self._keep(left):\n",
+        "        if False:\n",
     ),
     mutant(
         "an agent that is still being ended is not waited for before a session is opened",
         SERVE_SERVER,
-        "        while self._ending:\n"
+        "        if holding := [ending for ending, held in self._ending.items() if held == named]:\n"
         "            # An agent that is still ending may hold the session that is asked for. One that\n"
-        "            # is put away meanwhile, to make room for one that is kept, may hold it too.\n"
-        "            await asyncio.wait(self._ending)\n",
+        "            # was put away to make room for one that is kept may hold it too. Those that hold\n"
+        "            # other sessions are not waited for: opening this one has nothing to do with them.\n"
+        "            await asyncio.wait(holding)\n",
         "",
+    ),
+    mutant(
+        "a session that is opened waits for agents that hold other sessions to be ended",
+        SERVE_SERVER,
+        "        if holding := [ending for ending, held in self._ending.items() if held == named]:\n",
+        "        if holding := list(self._ending):\n",
     ),
     mutant(
         "a session is said to hold one event more than it does",
@@ -22211,7 +22218,8 @@ _SERVE = (
     mutant(
         "a turn that runs when the program leaves is not written down as stopped",
         SERVE_SERVER,
-        '        if TURN.of(agent.session).in_turn:\n            agent.cancel("user")\n',
+        '        if stopped is None and TURN.of(agent.session).in_turn:\n'
+        '            agent.cancel("user")\n',
         "        pass\n",
     ),
     mutant(
@@ -22486,11 +22494,17 @@ _SERVE = (
         "a turn that cannot be told to stop keeps its agent from being ended",
         SERVE_SERVER,
         "    try:\n"
-        "        if TURN.of(agent.session).in_turn:\n"
+        "        if stopped is None and TURN.of(agent.session).in_turn:\n"
         '            agent.cancel("user")\n'
         "    except Exception as error:\n"
         "        failure = error\n",
-        '    if TURN.of(agent.session).in_turn:\n        agent.cancel("user")\n',
+        '    if stopped is None and TURN.of(agent.session).in_turn:\n        agent.cancel("user")\n',
+    ),
+    mutant(
+        "a turn that could not be told to stop is told again, and the log says what failed then",
+        SERVE_SERVER,
+        "        if stopped is None and TURN.of(agent.session).in_turn:\n",
+        "        if TURN.of(agent.session).in_turn:\n",
     ),
     mutant(
         "what kept a turn from being stopped is forgotten for what went wrong after it",
@@ -22666,15 +22680,21 @@ _SERVE = (
     mutant(
         "an agent that is put away on the side is not waited for before its session is opened",
         SERVE_SERVER,
-        "        ending = asyncio.ensure_future(self._put_away(agent, keep=False))\n"
-        "        self._ending.add(ending)\n",
-        "        ending = asyncio.ensure_future(self._put_away(agent, keep=False))\n",
+        "        ending = asyncio.ensure_future(self._put_away(agent))\n"
+        "        self._ending[ending] = agent.id\n",
+        "        ending = asyncio.ensure_future(self._put_away(agent))\n",
     ),
     mutant(
         "an agent that one more kept pushed out is not waited for before its session is opened",
         SERVE_SERVER,
-        "        while self._ending:\n",
-        "        if self._ending:\n",
+        "            self._end_later(self._stop_keeping(next(iter(self._kept))))\n",
+        "            asyncio.ensure_future(self._put_away(self._stop_keeping(next(iter(self._kept)))))\n",
+    ),
+    mutant(
+        "what failed the order to stop the turn of a conversation to be kept is forgotten",
+        SERVE_SERVER,
+        "            self._unstopped[agent] = error\n",
+        "            pass\n",
     ),
     mutant(
         "the conversations that were kept are left open when the program leaves",

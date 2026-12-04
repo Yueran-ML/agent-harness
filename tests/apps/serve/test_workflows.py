@@ -1428,11 +1428,17 @@ async def test_a_person_says_and_prompts_over_the_wire_no_more_than_a_script_may
 # A conversation that the window leaves while a workflow of it runs is kept (W3-08)
 
 
-async def begun(rig: Rig, parent: Agent | None = None) -> tuple[Run, str]:
-    """Begin a run in a conversation that waits at its one agent; return it and that key."""
+async def begun(
+    rig: Rig, parent: Agent | None = None, *, asked: str = "waiting"
+) -> tuple[Run, str]:
+    """Begin a run in a conversation that waits at its one agent; return it and that key.
+
+    The key is made of what the agent is ``asked``, and releasing a key lets every agent that
+    has it go on: runs that are to end one at a time ask their agents different things.
+    """
     run = await rig.workflows.start(
         rig.parent if parent is None else parent,
-        StartRequest(script("return await agent('waiting')"), SOURCE, None, "call-kept"),
+        StartRequest(script(f"return await agent({asked!r})"), SOURCE, None, "call-kept"),
     )
     order = await asyncio.wait_for(rig.runner.delegate.entered.get(), GUARD_SECONDS)
     return run, order.key
@@ -1490,13 +1496,14 @@ def seqs_told(far: Far, session_id: str, start: int) -> list[int]:
 
 async def crowded(rig: Rig, count: int) -> dict[str, tuple[Agent, Run, str]]:
     """Open conversations kept-0, kept-1, … one after another, each beginning a workflow that
-    waits. The last one stays open; the others are left while their workflows run."""
+    waits. The last one stays open; the others are left while their workflows run. Each
+    workflow asks its agent something of its own, so that each key lets one of them go on."""
     far, live = rig.served.far, rig.served.harness.agents.live
     opened: dict[str, tuple[Agent, Run, str]] = {}
     for number in range(count):
         name = f"kept-{number}"
         await far.result("session/open", {"session_id": name})
-        run, key = await begun(rig, live[name])
+        run, key = await begun(rig, live[name], asked=f"waiting in {name}")
         opened[name] = (live[name], run, key)
     # A conversation that was left is put away or kept on the side: a request on the side that
     # is answered after it finds that done.
@@ -1701,6 +1708,29 @@ async def test_a_session_opened_while_its_kept_agent_is_being_put_away_waits_for
     assert ended_events(again) == 1
 
 
+async def test_another_session_is_opened_at_once_while_a_kept_agent_is_being_put_away(
+    rig: Rig,
+) -> None:
+    _, key = await begun(rig)
+    far, harness, parent = rig.served.far, rig.served.harness, rig.parent
+    await far.result("session/open", {"session_id": "other"})
+    await far.result("workflow/list")
+    assert harness.agents.live["parent"] is parent
+    with lingering(parent) as held:
+        # The run ends, and the kept conversation is put away: it takes its time.
+        rig.runner.delegate.release(key)
+        await asyncio.wait_for(held.reached.wait(), GUARD_SECONDS)
+        request = far.ask("session/open", {"session_id": "third"})
+
+        # That agent holds another session: the answer comes while it is still held there.
+        answer = await asyncio.wait_for(far.answer(request), GUARD_SECONDS)
+
+        assert "error" not in answer, answer
+        assert answer["result"]["session_id"] == "third"
+        assert harness.agents.live["third"] is not parent
+    await until(lambda: parent.session.closed, GUARD_SECONDS)
+
+
 async def test_at_most_eight_conversations_are_kept_and_a_ninth_puts_the_oldest_away(
     behind: Rig,
 ) -> None:
@@ -1820,7 +1850,8 @@ async def test_leaving_puts_every_kept_conversation_away_and_wakes_none_with_the
     _, key = await begun(behind)
     await far.result("session/open", {"session_id": "second"})
     second = harness.agents.live["second"]
-    later, _ = await begun(behind, second)
+    # Its workflow asks something else, so that letting the first one go on keeps it waiting.
+    later, _ = await begun(behind, second, asked="waiting too")
     # The first conversation works on the notice of its workflow, unseen, when the program leaves.
     harness.model.add(Reply(text="Looking at what it found.", hold=True))
     behind.runner.delegate.release(key)
@@ -1872,3 +1903,6 @@ async def test_a_conversation_whose_turn_cannot_be_told_to_stop_is_put_away_thou
         "the agent of the session parent stopped for good: "
         "the session 'parent' cannot be written: [Errno 28] No space left on device"
     ]
+    # That one line is all that is told: the turn was not told to stop a second time, which
+    # could only fail again and say so in other words.
+    assert not any("can no longer be written" in record.getMessage() for record in caplog.records)

@@ -67,6 +67,14 @@ def _shown(value: object) -> str:
     return text if len(text) <= _SHOWN else text[: _SHOWN - 3] + "..."
 
 
+def _limit(number: object) -> str:
+    try:
+        return str(number)
+    except ValueError:
+        # A schema's bound may be as large as an answer: naming it must not crash a refusal.
+        return "a number too large to display"
+
+
 def _where(path: str) -> str:
     return path or "the answer"
 
@@ -274,14 +282,14 @@ def _number(value: int | float, part: Mapping[str, Any], here: str) -> list[str]
     )
     for word, beyond, said in bounds:
         if word in part and beyond(part[word]):
-            found.append(f"{here} is {_shown(value)}, which is {said} {part[word]}")
+            found.append(f"{here} is {_shown(value)}, which is {said} {_limit(part[word])}")
     step = part.get("multipleOf")
     if step:
         # Decimal floats from JSON keep their written value; integer arithmetic never overflows.
         number = Fraction(value) if isinstance(value, int) else Fraction(str(value))
         divisor = Fraction(step) if isinstance(step, int) else Fraction(str(step))
         if (number / divisor).denominator != 1:
-            found.append(f"{here} is {_shown(value)}, which is no multiple of {step}")
+            found.append(f"{here} is {_shown(value)}, which is no multiple of {_limit(step)}")
     return found
 
 

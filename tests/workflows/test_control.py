@@ -301,11 +301,14 @@ def test_reuse_of_all_takes_every_finished_call_and_never_ends_the_reuse() -> No
         old("done"),
         old("skipped", outcome="skipped"),
         old("v1w:tree"),
+        old("v1m:merge"),
         old("stopped", outcome="stopped"),
     )
     scheduler = Scheduler(journal_of(), replay(*records), clock=FakeClock(), reuse_all=True)
     assert scheduler.decide("new") == Decision(None, None, False)
     assert scheduler.decide("failed") == Decision(None, None, False)
+    # A merge is done again: work committed since in its worktrees would be lost otherwise.
+    assert scheduler.decide("v1m:merge") == Decision(None, None, False)
     assert not scheduler.diverged
     for key in ("done", "skipped", "v1w:tree"):
         assert scheduler.decide(key).cached is not None

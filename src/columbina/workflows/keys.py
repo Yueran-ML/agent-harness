@@ -7,6 +7,8 @@ from dataclasses import asdict, dataclass
 from pydantic import JsonValue
 
 KEY_VERSION = "v1"
+MERGES = f"{KEY_VERSION}m:"
+"""How the key of every merge() call begins (see digest)."""
 
 
 @dataclass(frozen=True, slots=True)

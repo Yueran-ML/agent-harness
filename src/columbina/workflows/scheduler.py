@@ -19,6 +19,7 @@ from .journal import (
     Replay,
     StartedLine,
 )
+from .keys import MERGES
 from .records import UsageRecord, WorktreeLine
 from .script.errors import ScriptError, ScriptLimit
 from .types import AgentResult, Resumption
@@ -135,9 +136,11 @@ class Scheduler:
 
         A call that a person gave a new prompt in the resumed run runs with that prompt
         again, also once reuse has ended. With reuse_all nothing ends reuse: a failed or
-        new call runs, and every later done or skipped one is still taken from the record.
+        new call runs, and every later done or skipped one is still taken from the record,
+        except a merge(): calls run again or new may have committed work in its worktrees
+        since, which a recorded merge would never bring over, so it is always done again.
         """
-        if self._replay is None:
+        if self._replay is None or (self._reuse_all and key.startswith(MERGES)):
             return Decision(None, None, False)
         old = self._replay.calls.get(key)
         prompt = None if old is None else old.prompt

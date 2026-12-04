@@ -227,6 +227,98 @@ fn absolute(path: &str) -> Result<PathBuf, Fault> {
     }
 }
 
+/// Where the path of a file leads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Reach {
+    /// To this computer: a drive, a drive letter that is mapped to a share among them, or a
+    /// path of a system without drives.
+    Here,
+    /// To a share of another computer, `host/share` in lowercase: `\\host\share\…`,
+    /// `//host/share/…` or `\\?\UNC\host\share\…`.
+    Share(String),
+    /// Elsewhere, through the namespaces of devices (`\\?\GLOBALROOT\…`, `\\.\pipe\…`), or to a
+    /// host that names no share.
+    Elsewhere,
+}
+
+/// Where `path` leads, with either slash.
+fn reach(path: &str) -> Reach {
+    let path = path.replace('\\', "/");
+    let Some(rest) = path.strip_prefix("//") else {
+        return Reach::Here;
+    };
+    let rest = match rest.strip_prefix("?/").or_else(|| rest.strip_prefix("./")) {
+        Some(inner) => {
+            let bytes = inner.as_bytes();
+            let drive = bytes.len() >= 2
+                && bytes[0].is_ascii_alphabetic()
+                && bytes[1] == b':'
+                && bytes.get(2).is_none_or(|after| *after == b'/');
+            if drive {
+                return Reach::Here;
+            }
+            match inner.get(..4) {
+                Some(unc) if unc.eq_ignore_ascii_case("UNC/") => &inner[4..],
+                _ => return Reach::Elsewhere,
+            }
+        }
+        None => rest,
+    };
+    let mut parts = rest.split('/');
+    match (parts.next(), parts.next()) {
+        (Some(host), Some(share)) if !host.is_empty() && !share.is_empty() => {
+            Reach::Share(format!("{}/{}", host.to_lowercase(), share.to_lowercase()))
+        }
+        _ => Reach::Elsewhere,
+    }
+}
+
+/// The shares of other computers that media of the project lies on.
+fn shares_of(project: &[Candidate]) -> BTreeSet<String> {
+    project
+        .iter()
+        .filter_map(|candidate| match reach(&candidate.media.path) {
+            Reach::Share(share) => Some(share),
+            Reach::Here | Reach::Elsewhere => None,
+        })
+        .collect()
+}
+
+/// The files of `inspect` that an import reads, and those that it does not open because they
+/// lie on another computer: each on a share that no media of the project lies on (`shares`),
+/// or elsewhere than on a share. Opening one would have Windows sign in to that computer with
+/// the user's name, for a file that the user named only by the timeline.
+fn near_and_far(inspect: Vec<String>, shares: &BTreeSet<String>) -> (Vec<String>, Vec<String>) {
+    inspect.into_iter().partition(|path| match reach(path) {
+        Reach::Here => true,
+        Reach::Share(share) => shares.contains(&share),
+        Reach::Elsewhere => false,
+    })
+}
+
+/// Why each media of `timeline`, and of its multicam clips, whose file is one of `far` is
+/// offline, by its id in the file.
+fn far_reasons(timeline: &Timeline, far: &[String]) -> BTreeMap<String, String> {
+    let multicams = timeline
+        .multicams
+        .iter()
+        .flat_map(|multicam| &multicam.timeline.media);
+    timeline
+        .media
+        .iter()
+        .chain(multicams)
+        .filter(|media| far.contains(&otio::path_of_url(&media.path)))
+        .map(|media| {
+            let why = format!(
+                "the file of {} is on another computer ({}), on a share that no media of the \
+                 project lies on: it was not opened, and its clips are left out, as gaps",
+                media.name, media.path
+            );
+            (media.id.clone(), why)
+        })
+        .collect()
+}
+
 /// A note as it is answered: its kind, what it is of, and its reason.
 fn note_json(note: &Note) -> Value {
     let place = match &note.place {
@@ -778,6 +870,7 @@ async fn import(
         (candidates, asked.rate.or(first))
     };
     let rate = rate.unwrap_or(Rate { num: 24, den: 1 });
+    let shares = shares_of(&candidates);
     let start = asked.start;
     let named = asked.path.clone();
     // The name that is asked for, without the spaces about it: one of nothing is refused.
@@ -817,11 +910,15 @@ async fn import(
     let (said, wanted) = read_file
         .await
         .map_err(|error| Fault::new(rpc::CANNOT_READ, format!("the engine failed: {error}")))??;
+    // A file on another computer is not opened, unless media of the project lies on its share:
+    // it is offline, as a file that is not there is.
+    let (near, far) = near_and_far(wanted.inspect, &shares);
+    let far = far_reasons(&said.timeline, &far);
     // Asked only what the file would bring: nothing but the file was read, and nothing changes.
     if asked.dry {
         let told = json!({
             "name": said.timeline.name,
-            "media": wanted.inspect,
+            "media": near,
             "notes": notes_json(&said.timeline.notes),
         });
         return Ok(match connection.queue(rpc::result_line(id, &told)) {
@@ -829,7 +926,7 @@ async fn import(
             Err(refused) => Reply::Refused(refused),
         });
     }
-    let files = inspected(engine, wanted.inspect).await;
+    let files = inspected(engine, near).await;
     // The CDLs that are put as nodes: those of the file, where that is asked for.
     let apply = asked.cdl == Some(CdlUse::Apply);
     let none = BTreeMap::new();
@@ -851,6 +948,15 @@ async fn import(
                         .with_data(json!({"reason": "import"}))
                 })?;
             let mut notes = made.notes;
+            for note in &mut notes {
+                let of_far = match &note.place {
+                    Place::Media(media) if note.kind == NoteKind::Offline => far.get(media),
+                    _ => None,
+                };
+                if let Some(why) = of_far {
+                    note.reason.clone_from(why);
+                }
+            }
             // A CDL saturates about the luma of BT.709, and the engine about that of the
             // space that the project works in.
             let saturated = put.values().any(|cdl| (cdl.saturation - 1.0).abs() > 1e-9);
@@ -1063,6 +1169,68 @@ mod tests {
             (asked.format, asked.start, asked.revision),
             (None, None, None)
         );
+    }
+
+    #[test]
+    fn a_file_on_another_computer_is_opened_only_where_media_of_the_project_lies_on_its_share() {
+        let share = |share: &str| Reach::Share(share.to_owned());
+        // Drives, mapped ones among them, are of this computer, as the paths of other systems.
+        assert_eq!(reach("C:/films/a.mov"), Reach::Here);
+        assert_eq!(reach("Z:\\films\\a.mov"), Reach::Here);
+        assert_eq!(reach("/Volumes/films/a.mov"), Reach::Here);
+        assert_eq!(reach("\\\\?\\C:\\films\\a.mov"), Reach::Here);
+        assert_eq!(reach("//./d:"), Reach::Here);
+        // A share, written in every way that names it.
+        assert_eq!(reach("\\\\Far\\Films\\a.mov"), share("far/films"));
+        assert_eq!(reach("//far/films/a.mov"), share("far/films"));
+        assert_eq!(reach("\\\\?\\UNC\\far\\films\\a.mov"), share("far/films"));
+        assert_eq!(reach("//./unc/FAR/films/a.mov"), share("far/films"));
+        assert_eq!(reach("\\\\10.0.0.7\\c$\\a.mov"), share("10.0.0.7/c$"));
+        // Another host through the namespaces of devices, or one that names no share.
+        for elsewhere in [
+            "\\\\?\\GLOBALROOT\\Device\\Mup\\far\\films\\a.mov",
+            "\\\\.\\pipe\\far",
+            "\\\\far",
+            "\\\\far\\",
+            "//",
+        ] {
+            assert_eq!(reach(elsewhere), Reach::Elsewhere, "{elsewhere}");
+        }
+        // The shares that media of the project lies on are opened, in any case and either
+        // slash; no other, nor anything elsewhere.
+        let lying = |path: &str| {
+            let media = json!({
+                "id": "m1", "path": path, "name": "a.mov", "bin": null, "mark_in": null,
+                "mark_out": null,
+                "identity": { "size": 1, "modified_us": 1, "digest": "0".repeat(64) },
+                "facts": {
+                    "duration": { "ticks": 15360, "scale": 15360 },
+                    "video": {
+                        "width": 1920, "height": 1080, "rate": { "num": 25, "den": 1 },
+                        "codec": "h264", "bits": 8, "rotation": 0,
+                    },
+                },
+            });
+            Candidate::of(serde_json::from_value(media).unwrap())
+        };
+        let project = [lying("\\\\Near\\Films\\a.mov"), lying("C:/films/b.mov")];
+        let shares = shares_of(&project);
+        assert_eq!(shares, BTreeSet::from(["near/films".to_owned()]));
+        let inspect = [
+            "C:/films/c.mov",
+            "//near/films/d.mov",
+            "//?/UNC/NEAR/FILMS/e.mov",
+            "//near/other/f.mov",
+            "//far/films/g.mov",
+            "//?/GLOBALROOT/Device/Mup/near/films/h.mov",
+        ];
+        let (near, far) = near_and_far(inspect.map(str::to_owned).to_vec(), &shares);
+        assert_eq!(near, &inspect[..3]);
+        assert_eq!(far, &inspect[3..]);
+        // A project with no media on a share opens none.
+        let (near, far) = near_and_far(inspect.map(str::to_owned).to_vec(), &BTreeSet::new());
+        assert_eq!(near, &inspect[..1]);
+        assert_eq!(far, &inspect[1..]);
     }
 
     #[test]

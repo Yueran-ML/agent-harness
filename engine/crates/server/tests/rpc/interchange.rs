@@ -222,6 +222,58 @@ async fn a_timeline_is_written_as_the_files_of_other_editors_and_read_back_in_on
     assert_eq!(refused["data"]["reason"], "format", "{refused}");
 }
 
+#[tokio::test]
+async fn an_import_opens_no_file_on_another_computer_and_leaves_its_media_offline() {
+    let dir = project_dir();
+    let engine = engine(dir.path(), &["--headless", "--idle-seconds", "1"]).await;
+    let mut agent = engine.client("agent").await;
+    // Two files on a share of another computer, written two ways, and one of this computer
+    // that is not there.
+    let list = dir.path().join("far.edl");
+    std::fs::write(
+        &list,
+        "TITLE: Far\nFCM: NON-DROP FRAME\n\n\
+         001  AX       V     C        00:00:00:00 00:00:01:00 01:00:00:00 01:00:01:00\n\
+         * FROM CLIP NAME: far.mov\n\
+         * SOURCE FILE: \\\\far.invalid\\films\\far.mov\n\
+         002  AX       V     C        00:00:00:00 00:00:01:00 01:00:01:00 01:00:02:00\n\
+         * FROM CLIP NAME: verbatim.mov\n\
+         * SOURCE FILE: \\\\?\\UNC\\far.invalid\\films\\verbatim.mov\n\
+         003  AX       V     C        00:00:00:00 00:00:01:00 01:00:02:00 01:00:03:00\n\
+         * FROM CLIP NAME: near.mov\n\
+         * SOURCE FILE: Z:/nowhere/near.mov\n",
+    )
+    .unwrap();
+    let params = json!({ "path": list, "rate": { "num": 25, "den": 1 } });
+    // Asked first, the files that the import would read are those of this computer alone.
+    let mut dry = params.clone();
+    dry["dry"] = json!(true);
+    let would = agent.result("timeline.import", Some(dry)).await;
+    assert_eq!(would["media"], json!(["Z:/nowhere/near.mov"]), "{would}");
+    // Each is offline, with its clips left out, and the notes say which were not opened.
+    let imported = agent.result("timeline.import", Some(params)).await;
+    let offline = imported["beside"]["offline"].as_array().unwrap();
+    assert_eq!(offline.len(), 3, "{imported}");
+    assert_eq!(
+        imported["beside"]["left_out"].as_array().unwrap().len(),
+        3,
+        "{imported}"
+    );
+    let notes = imported["notes"].as_array().unwrap();
+    for media in offline {
+        let note = notes
+            .iter()
+            .find(|note| note["kind"] == "offline" && note["place"]["media"] == media["id"])
+            .unwrap_or_else(|| panic!("no note of {media}: {imported}"));
+        let reason = note["reason"].as_str().unwrap();
+        let far = media["name"] != "near.mov";
+        assert_eq!(reason.contains("on another computer"), far, "{reason}");
+        assert_eq!(reason.contains("is not there"), !far, "{reason}");
+    }
+    let now = project(&mut agent).await["project"].clone();
+    assert_eq!(now["media"].as_array().unwrap().len(), 0, "{now}");
+}
+
 /// The names of what is in the folder `dir`, in their order.
 fn listed(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)

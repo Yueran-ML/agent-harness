@@ -1731,7 +1731,8 @@ project has not, in one transaction: one step to undo, told to every client as a
 - With `"dry": true` only the file is read, and nothing changes: the answer is `{"name": "Reel
   2", "media": ["<file>", ...], "notes": [note, ...]}`, the name that its timeline would
   have, the files that an import would read as media (those that the file names and the
-  project has not, as the file writes them), and what the file itself does not carry. A client
+  project has not, as the file writes them, but for those on another computer that it would not
+  open, below), and what the file itself does not carry. A client
   that may not read every file asks so first.
 
 The media of the file is found among the media of the project: by its reel and the timecode
@@ -1740,6 +1741,18 @@ project has not is read as `media.inspect` reads one, and added. A file that is 
 cannot be read, is offline: its clips are left out, as gaps, and nothing else of the import
 fails for it. A clip that the project refuses (a speed beyond what it plays, a place outside
 its file) is left out with the reason.
+
+A file on another computer is not opened, so that a timeline cannot have the engine reach a
+host (and Windows sign in to it with the user's name) that the user did not choose: one on a
+share (`\\host\share\…`, `//host/share/…`, `\\?\UNC\host\share\…`, or a `file://host/share/…`
+URL), unless media of the project already lies on that same share (the host and the share
+alike, in any case), and any other path that begins with two slashes or backslashes (the
+namespaces of devices, such as `\\?\GLOBALROOT\…` and `\\.\pipe\…`), but for a drive written
+so (`\\?\C:\…`). Such a file is offline as one that is not there is, and the note of its media
+(of the kind `offline`) says that it is on another computer and was not opened; it is added by
+hand, as any file that an import left offline. A drive letter is of this computer, one that is
+mapped to a share among them. A file of a share that media of the project lies on is read as
+any other.
 
 The multicam clips of an FCPXML (each `mc-clip` of the timeline itself, not within another
 clip) are multicam clips of the project: each `multicam` that one is cut from is added once,

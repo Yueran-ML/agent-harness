@@ -45,6 +45,7 @@ from columbina.subagents import SUBAGENTS
 from columbina.subagents.types import SubagentType
 from columbina.tools import TOOLS, ToolFailure
 
+from .agents import refused_service
 from .config import Config
 from .directives import TASK, TaskState
 from .events import (
@@ -551,6 +552,7 @@ class Workflows:
                 spending=self._spending(info.cwd),
                 balance=self._balance,
                 config=self.config,
+                services=lambda run, model: refused_service(self._ctx, self.config, run, model),
             )
             run = Run(
                 deps,

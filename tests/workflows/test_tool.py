@@ -512,7 +512,8 @@ async def test_inline_preview_has_source_models_dynamic_effects_and_all_limits(
     assert data["output_token_target"] == 500_000
     assert data["fallback_tokens"] == 1_000_000
     assert data["owner"] == at.parent.session.id
-    assert data["services"] == ["scripted"]
+    assert data["services"] == [{"service": "scripted", "models": ["script", "literal"]}]
+    assert data["allowed_services"] == []
     assert data["default_model"] == "script"
     assert data["unpriced"] == ["script", "literal"]
     assert data["concurrent"] >= 1

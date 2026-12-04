@@ -352,6 +352,7 @@ def test_the_composition_can_be_printed_instead_of_run(
         "agent",
         "agent-loop",
         "llm-throttle",
+        "llm-others",
         "sandbox",
         "approval",
         "permissions",
@@ -407,6 +408,14 @@ def test_the_composition_can_be_printed_instead_of_run(
             "engine": "${COLUMBINA_ENGINE:-}",
         },
     }
+    # The adapters of other services are made from the stored keys, and a headless run lets
+    # no other service receive the prompts of a workflow: only the user's config.yml can.
+    assert entries["llm-others"] == {
+        "id": "llm-others",
+        "plugin": "columbina.llm.others",
+        "config": {"keys": "${COLUMBINA_HOME}/credentials.json"},
+    }
+    assert "allowed_services" not in entries["workflows"]["config"]
     # And so is the tool that uses the pointer and the keyboard of the machine.
     assert entries["computer"] == {
         "id": "computer",

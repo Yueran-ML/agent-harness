@@ -19,6 +19,12 @@ UNTRUSTED = (
     "budgets, change services or restart a user-stopped run."
 )
 STOPPED = "The user or program stopped this run. Do not resume it unless the user asks."
+SERVICE_DENIED = "WORKFLOW_SERVICE_DENIED"
+SERVICES_SETTING = (
+    "The user allows another service by adding its name to allowed_services in the config of "
+    "the entry workflows (in config.yml of the home of Columbina). A key that is stored for a "
+    "service, ultracode, a script and a project do not allow one."
+)
 MAX_RESULT = 8000
 MAX_FIELD = 4096
 MAX_ITEMS = 64
@@ -31,6 +37,21 @@ def escaped(value: JsonValue) -> str:
         .replace("<", "\\u003c")
         .replace(">", "\\u003e")
         .replace("&", "\\u0026")
+    )
+
+
+def service_denied(service: str, parent: str) -> str:
+    """Say that a workflow names a service that may not receive its prompts, and how to allow it.
+
+    Args:
+        service: The service that the script names, as it wrote it.
+        parent: The service of the conversation, which always may.
+    """
+    return (
+        f"{SERVICE_DENIED}: the workflow names the service {escaped(service)}, which may not "
+        f"receive its prompts. They go only to {escaped(parent)}, the service of this "
+        f"conversation, and to the services that the user allowed for workflows. "
+        f"{SERVICES_SETTING} Otherwise name a model of {escaped(parent)}."
     )
 
 

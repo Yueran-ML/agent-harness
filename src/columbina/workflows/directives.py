@@ -71,17 +71,22 @@ class Directives:
 
 
 def directives(text: str) -> Directives:
-    """Read ASCII-bounded directives, including those touching Chinese words."""
+    """Read ASCII-bounded directives, including those touching Chinese words.
+
+    Without regard to case, ``re`` matches the long s (U+017F) where an s stands and the Kelvin
+    sign (U+212A) where a k does. ``str.lower`` keeps the long s, and a unit or currency matched
+    with it would be found in no table; ``str.casefold`` makes each the letter it stands for.
+    """
     tokens: int | None = None
     for match in TOKENS.finditer(text):
         number, unit = match.groups()
         with localcontext() as context:
             context.prec = len(number) + 10
-            tokens = int(Decimal(number) * UNITS.get((unit or "").lower(), 1))
+            tokens = int(Decimal(number) * UNITS.get((unit or "").casefold(), 1))
     caps: dict[str, Money] = {}
     for match in MONEY.finditer(text):
         prefix, first, second, suffix = match.groups()
-        currency = CURRENCIES[(prefix or suffix).lower()]
+        currency = CURRENCIES[(prefix or suffix).casefold()]
         caps[currency] = Money(currency=currency, amount=float(first or second))
     return Directives(KEYWORD.search(text) is not None, tokens, tuple(caps.values()))
 

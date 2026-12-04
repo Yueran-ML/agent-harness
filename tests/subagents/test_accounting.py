@@ -1,5 +1,8 @@
 """What a subagent cost, as its parent's log keeps it: money by the subagent's own models, once."""
 
+import asyncio
+import logging
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -12,7 +15,7 @@ import columbina.session
 import columbina.subagents
 import columbina.subagents.spawn
 import columbina.tools
-from columbina.agent import AGENTS, Agent
+from columbina.agent import AGENTS, Agent, CancelCause
 from columbina.kernel import Context
 from columbina.llm import LLM, AssistantMessage, CallConfig, Usage
 from columbina.llm.adapters.scripted import Reply, Scripted
@@ -31,8 +34,10 @@ from columbina.session import (
 from columbina.stats import counted
 from columbina.subagents import (
     SUBAGENTS,
+    Child,
     Order,
     Outcome,
+    Provider,
     SubagentEndedEvent,
     Subagents,
     SubagentStartedEvent,
@@ -341,3 +346,197 @@ async def test_a_program_that_loads_the_prices_before_the_sessions_prices_its_su
 
     assert ctx.use(SESSIONS).kinds.get(SpentElsewhereEvent.event_type) is SpentElsewhereEvent
     assert ctx.use(SPENDING).of(parent.session).money == {"CNY": pytest.approx(CHILD_CNY)}
+
+
+# A subagent whose end nobody saw, and one whose parent had ended
+
+
+LATE = Usage(output_tokens=100)
+"""What a request of a subagent cost that ended while the subagent was being closed."""
+LATE_CNY = 100 * 20 / 1_000_000
+
+
+class _Unseen:
+    """A subagent of this process whose end nobody sees: asking fails, or is never answered."""
+
+    def __init__(self, inner: Child, how: str, closing: Callable[[str], None]) -> None:
+        self.inner = inner
+        self.how = how
+        self.closing = closing
+        self.reached = asyncio.Event()
+
+    @property
+    def session_id(self) -> str:
+        return self.inner.session_id
+
+    async def ended(self) -> Outcome:
+        await self.inner.ended()
+        self.reached.set()
+        if self.how == "hangs":
+            await asyncio.Event().wait()
+        raise RuntimeError("how it ended cannot be read")
+
+    def stop(self, cause: CancelCause) -> None:
+        self.inner.stop(cause)
+
+    async def close(self) -> None:
+        self.closing(self.session_id)
+        await self.inner.close()
+
+
+class _Unseeing:
+    """Starts subagents of this process, the first few of which nobody sees end."""
+
+    def __init__(self, spawn: Provider, *hows: str) -> None:
+        self.spawn = spawn
+        self.hows = list(hows)
+        self.closing: Callable[[str], None] = self.nothing
+        self.children: list[_Unseen] = []
+        self.started = asyncio.Event()
+
+    def nothing(self, session_id: str) -> None:
+        return None
+
+    async def start(self, parent: Agent, order: Order) -> Child:
+        child = await self.spawn.start(parent, order)
+        if not self.hows:
+            return child
+        unseen = _Unseen(child, self.hows.pop(0), self.closing)
+        self.children.append(unseen)
+        self.started.set()
+        return unseen
+
+
+async def unseeing(harness: Harness, tmp_path: Path, *hows: str) -> tuple[Subagents, _Unseeing]:
+    kinds = tmp_path / "kinds"
+    a_kind(kinds, "counter", "small-model")
+    await harness.ctx.plugin(columbina.subagents, {"home": kinds, "provider": "unseeing"})
+    await harness.ctx.plugin(columbina.subagents.spawn)
+    subagents = harness.ctx.use(SUBAGENTS)
+    spawn = subagents.providers.get("spawn")
+    assert spawn is not None
+    provider = _Unseeing(spawn, *hows)
+    subagents.providers.add(harness.ctx, "unseeing", provider)
+    return subagents, provider
+
+
+def started_in(parent: Agent) -> SubagentStartedEvent:
+    (started,) = (
+        event.data
+        for event in parent.session.events
+        if isinstance(event.data, SubagentStartedEvent)
+    )
+    return started
+
+
+def money_once(harness: Harness, parent: Agent) -> dict[str, float]:
+    """What the stored logs of a parent and its subagent cost, as the stats count it."""
+    child = harness.sessions.read(harness.cwd, started_in(parent).session_id)
+    tally = counted(
+        [(0, list(parent.session.events)), (child.header.delegation_depth, child.events)],
+        since_ms=0,
+        prices=harness.ctx.use(SPENDING).prices,
+    )
+    return tally.spent.money
+
+
+def charged(paid: EventData) -> list[tuple[str, float]]:
+    assert isinstance(paid, SpentElsewhereEvent)
+    assert (paid.purpose, paid.unpriced) == ("subagent", ())
+    return [(money.currency, money.amount) for money in paid.amounts]
+
+
+async def test_a_subagent_whose_end_cannot_be_read_is_priced_by_its_log_and_the_next_as_ever(
+    harness: Harness, tmp_path: Path
+) -> None:
+    await harness.ctx.plugin(columbina.prices, {"home": str(priced_home(tmp_path))})
+    subagents, _ = await unseeing(harness, tmp_path, "fails")
+    parent = await parent_that_spent(harness)
+    before = len(parent.session.events)
+    harness.model.add(Reply(text="Three files.", usage=CHILD_USED))
+
+    with pytest.raises(RuntimeError, match="how it ended cannot be read"):
+        await subagents.run(parent, task())
+
+    started, ended, paid, aside = after(list(parent.session.events), before)
+    assert isinstance(started, SubagentStartedEvent)
+    assert ended == SubagentEndedEvent(
+        call_id="call-1", session_id=started.session_id, reason="unknown", detail=None, steps=0
+    )
+    assert charged(paid) == [("CNY", pytest.approx(CHILD_CNY))]
+    assert aside == AsideEvent(purpose="subagent", usage=CHILD_USED)
+    both = {"USD": pytest.approx(PARENT_USD), "CNY": pytest.approx(CHILD_CNY)}
+    assert money_once(harness, parent) == both
+
+    # The next subagent is priced as ever: nothing is left over that would swallow its aside.
+    middle = len(parent.session.events)
+    harness.model.add(Reply(text="Two files.", usage=CHILD_USED))
+    assert await subagents.run(parent, task()) == "Two files."
+
+    assert [type(data) for data in after(list(parent.session.events), middle)] == [
+        SubagentStartedEvent,
+        SubagentEndedEvent,
+        SpentElsewhereEvent,
+        AsideEvent,
+    ]
+    assert harness.ctx.use(SPENDING).of(parent.session).money == {
+        "USD": pytest.approx(PARENT_USD),
+        "CNY": pytest.approx(2 * CHILD_CNY),
+    }
+
+
+async def test_a_subagent_that_is_given_up_is_priced_once_nothing_more_is_written_into_it(
+    harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(columbina.subagents, "STOP_SECONDS", 0.05)
+    await harness.ctx.plugin(columbina.prices, {"home": str(priced_home(tmp_path))})
+    subagents, provider = await unseeing(harness, tmp_path, "hangs")
+
+    def late(session_id: str) -> None:
+        # A request of its own subagent, say, is written down while it is being closed.
+        harness.agents.live[session_id].session.append(AsideEvent(purpose="summary", usage=LATE))
+
+    provider.closing = late
+    parent = await parent_that_spent(harness)
+    before = len(parent.session.events)
+    harness.model.add(Reply(text="Three files.", usage=CHILD_USED))
+
+    run = asyncio.ensure_future(subagents.run(parent, task()))
+    await asyncio.wait_for(provider.started.wait(), timeout=5)
+    (child,) = provider.children
+    await asyncio.wait_for(child.reached.wait(), timeout=5)
+    run.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(run, timeout=5)
+
+    _, ended, paid, aside = after(list(parent.session.events), before)
+    assert isinstance(ended, SubagentEndedEvent)
+    assert ended.reason == "unknown"
+    assert charged(paid) == [("CNY", pytest.approx(CHILD_CNY + LATE_CNY))]
+    assert aside == AsideEvent(purpose="subagent", usage=CHILD_USED + LATE)
+    assert money_once(harness, parent) == {
+        "USD": pytest.approx(PARENT_USD),
+        "CNY": pytest.approx(CHILD_CNY + LATE_CNY),
+    }
+
+
+async def test_a_subagent_whose_parent_has_ended_is_said_to_be_counted_nowhere(
+    harness: Harness, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    await harness.ctx.plugin(columbina.prices, {"home": str(priced_home(tmp_path))})
+    subagents = await with_subagents(harness, tmp_path)
+    parent = await parent_that_spent(harness)
+    before = len(parent.session.events)
+    harness.model.add(Reply(text="Three files.", usage=CHILD_USED, hold=True))
+
+    run = asyncio.ensure_future(subagents.run(parent, task()))
+    await asyncio.wait_for(harness.model.held(), timeout=5)
+    parent.session.close()
+    harness.model.release()
+    with caplog.at_level(logging.WARNING, logger="columbina.subagents"):
+        assert await asyncio.wait_for(run, timeout=5) == "Three files."
+
+    # Nothing breaks, and the money that no log counts is not lost without a word.
+    started = started_in(parent)
+    assert after(list(parent.session.events), before) == [started]
+    assert f"what the subagent {started.session_id} cost is counted nowhere" in caplog.text

@@ -1,5 +1,10 @@
 """Only original user input establishes directives; queued turns cannot replace it early."""
 
+import functools
+import itertools
+import re
+from pathlib import Path
+
 import pytest
 
 from columbina.agent.inbox import InboxItem, InboxSplicedEvent, enqueue
@@ -12,12 +17,17 @@ from columbina.session import (
     AssistantAttemptEvent,
     AssistantMessageEvent,
     Session,
+    SessionFile,
+    SessionHeader,
     TurnEndEvent,
     TurnStartEvent,
     UserMessageEvent,
+    read_session,
 )
 from columbina.workflows.directives import (
+    CURRENCIES,
     TASK,
+    UNITS,
     Directives,
     TaskState,
     directives,
@@ -232,3 +242,54 @@ def test_queued_ordinary_text_can_turn_off_keyword_only_before_input_is_claimed(
 
 def test_empty_session_has_no_keyword(ctx: Context) -> None:
     assert not keyword_on(session(ctx))
+
+
+# What re matches without regard to case: the long s (U+017F) for s, the Kelvin sign for k
+
+
+@functools.cache
+def matched(letter: str) -> tuple[str, ...]:
+    """Every character that a pattern of one letter matches without regard to case."""
+    characters = "".join(chr(code) for code in range(0x110000) if not 0xD800 <= code < 0xE000)
+    return tuple(sorted(set(re.findall(re.escape(letter), characters, re.IGNORECASE))))
+
+
+def spellings(word: str) -> list[str]:
+    """Every way of writing a word that a pattern of it matches without regard to case."""
+    return ["".join(letters) for letters in itertools.product(*map(matched, word))]
+
+
+def test_every_spelling_of_a_currency_or_unit_that_is_matched_is_understood() -> None:
+    usd = spellings("usd")
+    assert "u\u017fd" in usd
+    assert "U\u017fD" in usd
+    assert "\u212a" in spellings("k")
+    for written, currency in CURRENCIES.items():
+        for spelling in spellings(written):
+            text = f"+{spelling}5" if written in ("us$", "$", "¥", "￥", "€") else f"+5{spelling}"
+            assert directives(text).caps == (Money(currency=currency, amount=5),), ascii(text)
+    for written, unit in UNITS.items():
+        for spelling in spellings(written):
+            assert directives(f"+5{spelling}").tokens == 5 * unit, ascii(spelling)
+
+
+@pytest.mark.parametrize("text", ["+5u\u017fd", "+5 U\u017fD", "+U\u017f$5", "+u\u017f$ 5"])
+def test_a_long_s_names_the_dollar(text: str) -> None:
+    assert directives(text).caps == (Money(currency="USD", amount=5),)
+
+
+def test_a_stored_task_that_names_its_currency_with_a_long_s_is_read_again(
+    ctx: Context, tmp_path: Path
+) -> None:
+    kinds = {kind.event_type: kind for kind in (*CORE_EVENTS, *WORKFLOW_EVENTS, InboxSplicedEvent)}
+    header = SessionHeader(id="parent", created_at=0, cwd=str(tmp_path))
+    log = Session(ctx, "parent", kinds, store=SessionFile.create(tmp_path, header))
+    log.append(said("ultracode +5u\u017fd +2\u212a"))
+    log.append(AsideEvent(purpose="summary", usage=Usage(output_tokens=4)))
+    log.close()
+
+    again = Session(ctx, "parent", kinds, events=read_session(tmp_path, kinds).events)
+
+    task = TASK.of(again)
+    assert task.caps == (Money(currency="USD", amount=5),)
+    assert (task.ultracode, task.tokens, task.output) == (True, 2000, 4)

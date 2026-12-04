@@ -17004,14 +17004,14 @@ _SUBAGENTS = (
     mutant(
         "how a subagent ended is not written into the log of its parent",
         SUBAGENTS_SEAM,
-        "                _record(parent, task, child.session_id, outcome, self._priced)\n",
-        "                pass\n",
+        "                    _record(parent, task, child.session_id, outcome, log, self._priced)\n",
+        "                    pass\n",
     ),
     mutant(
         "a subagent is not closed",
         SUBAGENTS_SEAM,
-        "            finally:\n                await child.close()\n",
-        "            finally:\n                pass\n",
+        "                try:\n                    await child.close()\n",
+        "                try:\n                    pass\n",
     ),
     mutant(
         "a parent whose session is closed makes the call fail",
@@ -17040,13 +17040,13 @@ _SUBAGENTS = (
     mutant(
         "a subagent that cost nothing is written down as a request",
         SUBAGENTS_SEAM,
-        "    if outcome is not None and outcome.usage != Usage():\n",
-        "    if outcome is not None:\n",
+        "    if usage != Usage():\n",
+        "    if True:\n",
     ),
     mutant(
         "what a subagent cost is not counted for its parent",
         SUBAGENTS_SEAM,
-        "    if outcome is not None and outcome.usage != Usage():\n",
+        "    if usage != Usage():\n",
         "    if False:\n",
     ),
     mutant(
@@ -17065,11 +17065,35 @@ _SUBAGENTS = (
         "the money of a subagent is written down after its tokens",
         SUBAGENTS_SEAM,
         "            _write(parent, elsewhere)\n"
-        "        _write(parent, AsideEvent(purpose=PURPOSE, usage=outcome.usage))\n",
-        "            _write(parent, AsideEvent(purpose=PURPOSE, usage=outcome.usage))\n"
+        "        if not _write(parent, AsideEvent(purpose=PURPOSE, usage=usage)):\n",
+        "            _write(parent, AsideEvent(purpose=PURPOSE, usage=usage))\n"
         "            _write(parent, elsewhere)\n"
-        "        else:\n"
-        "            _write(parent, AsideEvent(purpose=PURPOSE, usage=outcome.usage))\n",
+        "        elif not _write(parent, AsideEvent(purpose=PURPOSE, usage=usage)):\n",
+    ),
+    mutant(
+        "a subagent whose end nobody saw costs its parent nothing",
+        SUBAGENTS_SEAM,
+        "                        _record(parent, task, child.session_id, None, log, self._priced)\n",
+        "                        pass\n",
+    ),
+    mutant(
+        "the tokens of a subagent whose end nobody saw are not read from its log",
+        SUBAGENTS_SEAM,
+        "        usage = Usage() if log is None else USAGE.of(log).usage\n",
+        "        usage = Usage()\n",
+    ),
+    mutant(
+        "a subagent whose end nobody saw is priced before it is closed",
+        SUBAGENTS_SEAM,
+        "                if told and outcome is not None:\n",
+        "                if told:\n",
+        ("                    if told and outcome is None:\n", "                    if False:\n"),
+    ),
+    mutant(
+        "nobody is told that what a subagent cost is counted nowhere",
+        SUBAGENTS_SEAM,
+        '            logger.warning("what the subagent %s cost is counted nowhere", session_id)\n',
+        '            logger.debug("what the subagent %s cost is counted nowhere", session_id)\n',
     ),
     mutant(
         "the models of a subagent that have no price are not named to its parent",
@@ -17491,8 +17515,8 @@ _SUBAGENTS = (
     mutant(
         "the end of a subagent is told though its beginning could not be",
         SUBAGENTS_SEAM,
-        "                if told:\n",
-        "                if True:\n",
+        "                    if told and outcome is None:\n",
+        "                    if outcome is None:\n",
     ),
     mutant(
         "a second cancellation loses what a subagent cost",

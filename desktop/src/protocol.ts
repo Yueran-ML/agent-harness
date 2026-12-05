@@ -139,6 +139,12 @@ export interface SessionStatus {
    * knows; empty where none is known. An older program says nothing of it.
    */
   spent?: Record<string, number> | null;
+  /**
+   * The models of the session's requests whose price the program does not know, as
+   * `provider/model`; empty where it knows every one, and null where it knows no prices at all.
+   * An older program says nothing of it.
+   */
+  unpriced?: string[] | null;
   /** Whether the session is in plan mode. An older program says nothing of it. */
   plan?: boolean;
 }

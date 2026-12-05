@@ -794,6 +794,16 @@ button.task:hover:not(:disabled) {
   font-variant-numeric: tabular-nums;
 }
 
+.status-money[data-tone='quiet'] {
+  color: var(--moon-2);
+}
+
+/* Some of the requests are not counted: a small mark beside the amount, said whole when pointed at. */
+.status-unpriced-mark {
+  margin-left: -3px;
+  color: var(--moon-2);
+}
+
 @container (max-width: 820px) {
   .status-money {
     display: none;

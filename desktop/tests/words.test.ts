@@ -94,6 +94,7 @@ const samples: Record<string, unknown[][]> = {
   'hint.models.none': [['LM Studio']],
   'label.attachments.remove': [['notes.md']],
   'label.talk.recent.forget': [['agent-harness']],
+  'hint.talk.price.unpriced': [['my-model'], ['gpt-x, llama-3']],
   'hint.attachments.refused.gone': [['notes.md']],
   'hint.attachments.refused.notAFile': [['photos']],
   'hint.attachments.refused.tooBig': [['film.mp4']],

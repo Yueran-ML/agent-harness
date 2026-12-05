@@ -37,6 +37,10 @@ export const talkLabelsEn = {
   recent: {
     forget: (name: string) => `Remove ${name} from recent projects`,
   },
+  /** What the task cost, in the status line. */
+  price: {
+    partly: 'Some models are not priced',
+  },
 };
 
 export const talkLabelsZh: typeof talkLabelsEn = {
@@ -66,6 +70,9 @@ export const talkLabelsZh: typeof talkLabelsEn = {
   },
   recent: {
     forget: (name: string) => `从最近的项目中移除 ${name}`,
+  },
+  price: {
+    partly: '部分模型未计价',
   },
 };
 
@@ -97,6 +104,9 @@ export const talkLabelsJa: typeof talkLabelsEn = {
   recent: {
     forget: (name: string) => `${name} を最近のプロジェクトから削除`,
   },
+  price: {
+    partly: '一部のモデルは価格不明',
+  },
 };
 
 export const talkHintsEn = {
@@ -109,6 +119,10 @@ export const talkHintsEn = {
   },
   said: {
     edited: 'What you said is in the field. Sent, it is a new message, and what came after it stays in the task.',
+  },
+  price: {
+    /** The models whose requests are left out of what the task cost, with commas between them. */
+    unpriced: (models: string) => `Columbina knows no price for ${models}, so what their requests cost is not counted.`,
   },
 };
 
@@ -123,6 +137,9 @@ export const talkHintsZh: typeof talkHintsEn = {
   said: {
     edited: '你说过的话已放进输入框。发送后它是一条新消息，之后的对话仍留在任务里。',
   },
+  price: {
+    unpriced: (models: string) => `Columbina 不知道 ${models} 的价格，它们的请求费用没有计入。`,
+  },
 };
 
 export const talkHintsJa: typeof talkHintsEn = {
@@ -135,5 +152,8 @@ export const talkHintsJa: typeof talkHintsEn = {
   },
   said: {
     edited: '以前の発言を入力欄に入れました。送信すると新しいメッセージになり、その後の会話はタスクに残ります。',
+  },
+  price: {
+    unpriced: (models: string) => `Columbina は ${models} の価格を知らないため、そのリクエストの費用は含まれていません。`,
   },
 };

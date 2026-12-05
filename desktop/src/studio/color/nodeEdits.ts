@@ -8,7 +8,7 @@
  * The engine expands the edits (`add_serial` …) into the operations it broadcasts; the editor
  * sends operations itself only where no edit says what it wants (a link, a label, a mixer's inputs).
  */
-import type { Key } from '../../app/keys';
+import { redoesByY, type Key } from '../../app/keys';
 import {
   emptyGrade, sortLinks, type Clip, type Composite, type Corrector, type Grade, type GradeNode, type KeyInput, type Link, type LinkKind, type NodePos, type Op,
   type PowerWindow, type Target, type Timeline,
@@ -429,7 +429,7 @@ export type PageCommand =
 
 /**
  * The keys of the page: Ctrl+Z and Ctrl+Shift+Z undo and redo, in the one history of the engine
- * (as on the Edit page); = and - apply the grade of the clip one or two before (p. 3288); Ctrl+C
+ * (as on the Edit page), and Ctrl+Y redoes too except on macOS; = and - apply the grade of the clip one or two before (p. 3288); Ctrl+C
  * and Ctrl+V copy and paste whole grades where the thumbnail timeline has the focus (p. 3286).
  */
 export function pageKey(key: Key): PageCommand | null {
@@ -437,6 +437,7 @@ export function pageKey(key: Key): PageCommand | null {
   const letter = /^Key([A-Z])$/.exec(key.code ?? '')?.[1]?.toLowerCase() ?? (key.key.length === 1 ? key.key.toLowerCase() : '');
   if (key.ctrl && !key.alt) {
     if (letter === 'z') return { kind: 'history', method: key.shift ? 'history.redo' : 'history.undo' };
+    if (redoesByY(key, letter)) return { kind: 'history', method: 'history.redo' };
     if (key.shift) return null;
     if (letter === 'c') return { kind: 'copy' };
     if (letter === 'v') return { kind: 'paste' };

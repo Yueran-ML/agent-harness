@@ -351,6 +351,7 @@ describe('what the Photo page works out', () => {
     expect(photoKey(key({ key: 'ArrowLeft', shift: true }))).toEqual({ kind: 'step', by: -1, extend: true });
     expect(photoKey(key({ key: 'End' }))).toEqual({ kind: 'end', last: true, extend: false });
     expect(photoKey(key({ key: 'z', ctrl: true, shift: true }))).toEqual({ kind: 'history', method: 'history.redo' });
+    expect(photoKey(key({ key: 'y', ctrl: true, code: 'KeyY' }))).toEqual({ kind: 'history', method: 'history.redo' });
     expect(photoKey(key({ key: 'a', ctrl: true }))).toEqual({ kind: 'all' });
     expect(photoKey(key({ key: 'g' }))).toEqual({ kind: 'lightbox' });
     // Ctrl+B, Ctrl+N and Ctrl+K are the window's; a key held down rates once; an input method's key is its own.

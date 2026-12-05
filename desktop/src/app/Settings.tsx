@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Download, FileText, KeyRound, TriangleAlert } from 'lucide-react';
 import { MusicSettings, type BackgroundMusic } from '../BackgroundMusic';
-import type { WorkflowSettings, WorkflowSettingsRead } from '../bridge';
+import type { VideoTools, WorkflowSettings, WorkflowSettingsRead } from '../bridge';
 import { called, changedBeyondKey } from '../key/form';
 import type { Hello } from '../protocol';
 import { sizes, type SizeId } from '../size';
@@ -28,18 +28,90 @@ import { languages, useWords, type LanguageChoice } from './locale';
 import { reasoningChoices, type ReasoningChoice } from './reasoning';
 import { loginItemOf, type LoginItem } from './system';
 import { anotherServiceChosen, presetOf, presets, servicesToSwitchTo, servicesToTell, serviceTitle } from './tell';
+import { videoToolsWaiting } from './videoTools';
 
 /** The part of the settings that a way into them leads to. */
 export type SettingsPart = 'appearance' | 'model' | 'account' | 'permissions';
 
 /** What the keyboard can be at in a part of the settings. */
 const FIRST_CONTROL = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+/** How far below the top of the sheet the head of a part may stand and still be the part that is read. */
+const IN_VIEW_PX = 64;
+
+/** A part of the settings, as the list at their side names it: its section, and the words of its head. */
+interface Section {
+  element: HTMLElement;
+  title: string;
+}
+
+/**
+ * The parts that the settings show, in their order, as they come and go (some are there only where the shell says
+ * something), and the one that is read now: the last whose head has gone past the top of the sheet, or the last of all
+ * once the sheet is scrolled to its end. `go` brings a part to the top, and gives the keyboard to its first control
+ * where `focus` says so.
+ */
+function useSections(box: RefObject<HTMLDivElement | null>) {
+  const [sections, setSections] = useState<Section[]>([]);
+  const [current, setCurrent] = useState(0);
+  // The part that was chosen in the list: it stays the one that is read while it is in view, though the sheet may not
+  // scroll far enough to bring it to the top.
+  const chosen = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const parts = box.current;
+    if (!parts) return undefined;
+    const find = () => {
+      const found: Section[] = [];
+      for (const child of parts.children) {
+        if (!(child instanceof HTMLElement) || !child.matches('section.setting')) continue;
+        const title = child.querySelector(':scope > h3')?.textContent?.trim() ?? '';
+        if (title !== '') found.push({ element: child, title });
+      }
+      setSections(old => (old.length === found.length && old.every((one, at) => one.element === found[at].element && one.title === found[at].title)
+        ? old : found));
+    };
+    find();
+    const watch = new MutationObserver(find);
+    watch.observe(parts, { childList: true, subtree: true, characterData: true });
+    return () => watch.disconnect();
+  }, [box]);
+  useEffect(() => {
+    const scroller = box.current?.closest<HTMLElement>('.sheet-body');
+    if (!scroller || sections.length === 0) return undefined;
+    const spy = () => {
+      const { top, bottom } = scroller.getBoundingClientRect();
+      let at = 0;
+      sections.forEach((section, index) => { if (section.element.getBoundingClientRect().top - top <= IN_VIEW_PX) at = index; });
+      if (scroller.scrollHeight > scroller.clientHeight && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
+        at = sections.length - 1;
+      }
+      const pinned = chosen.current === null ? -1 : sections.findIndex(section => section.element === chosen.current);
+      if (pinned >= 0) {
+        const head = sections[pinned].element.getBoundingClientRect().top;
+        if (head >= top - 1 && head < bottom) at = pinned;
+        else chosen.current = null;
+      }
+      setCurrent(at);
+    };
+    spy();
+    scroller.addEventListener('scroll', spy, { passive: true });
+    return () => scroller.removeEventListener('scroll', spy);
+  }, [box, sections]);
+  const go = (at: number, focus: boolean) => {
+    const section = sections[at];
+    if (!section) return;
+    chosen.current = section.element;
+    setCurrent(at);
+    section.element.scrollIntoView({ block: 'start' });
+    if (focus) section.element.querySelector<HTMLElement>(FIRST_CONTROL)?.focus({ preventScroll: true });
+  };
+  return { sections, current: Math.min(current, Math.max(0, sections.length - 1)), go };
+}
 
 export function Settings({
   workspace, part, theme, onTheme, themeLibrary, onThemePreview, size, onSize, language, onLanguage, shownLanguage, reasoning, onReasoning,
   playOpening, onPlayOpening, onPlayNow,
   tellMe, onTellMe, music, github, models, updates, checkingUpdates, onCheckingUpdates, skipped, onSkip, onOpen, onChooseModel,
-  onSwitchService, onChooseEffort, onCommand, notKept, onClose,
+  onSwitchService, onChooseEffort, onCommand, notKept, videoTools, onOpenScheduled, onClose,
 }: {
   workspace: Workspace;
   part: SettingsPart;
@@ -87,6 +159,13 @@ export function Settings({
   onCommand: (line: string) => void;
   /** What is said of a model or a level that was chosen and is in use, and could not be kept. */
   notKept: string | null;
+  /**
+   * Whether the agent of a project may use the tools of video and photo, as the shell keeps it, and what changes it. Without
+   * it, as where the shell does not say, the part is not there.
+   */
+  videoTools?: VideoTools & { onChoose: (on: boolean) => void };
+  /** Open the conversation of the last run of a task that runs at set times, in the folder of the task. */
+  onOpenScheduled?: (session: string, cwd: string) => void;
   onClose: () => void;
 }) {
   const words = useWords();
@@ -150,6 +229,9 @@ export function Settings({
     if (part !== 'appearance') start.current?.querySelector<HTMLElement>(FIRST_CONTROL)?.focus({ preventScroll: true });
   }, []);
   const at = (name: SettingsPart) => (part === name ? start : undefined);
+  // The list of the parts, at their side, or above them as a list to choose from where the sheet is narrow.
+  const partsBox = useRef<HTMLDivElement>(null);
+  const { sections, current, go } = useSections(partsBox);
 
   const { about, found } = updates;
   // Whether the application starts with the system, where the shell can say. Where it cannot, as
@@ -198,9 +280,37 @@ export function Settings({
   return <><Sheet
     title={words.label.settings}
     onClose={close}
-    wide
+    wide={920}
     foot={<button type="button" className="btn btn-main" onClick={close} data-test="settings-done">{words.label.done}</button>}
   >
+    <div className="settings-layout"><div className="settings-grid">
+    <nav className="settings-nav" aria-label={words.label.settingsSections} data-test="settings-nav">
+      <ul>
+        {sections.map((section, index) => <li key={index}>
+          <button
+            type="button"
+            aria-current={index === current ? 'true' : undefined}
+            onClick={() => go(index, true)}
+            data-test="settings-nav-item"
+          >
+            {section.title}
+          </button>
+        </li>)}
+      </ul>
+    </nav>
+    <div className="settings-nav-narrow">
+      {/* Choosing with the arrows of a list that is closed changes it at once: the keyboard stays in it. */}
+      <select
+        className="field"
+        aria-label={words.label.settingsSections}
+        value={sections.length > 0 ? current : ''}
+        onChange={event => go(Number(event.target.value), false)}
+        data-test="settings-nav-select"
+      >
+        {sections.map((section, index) => <option key={index} value={index}>{section.title}</option>)}
+      </select>
+    </div>
+    <div className="settings-parts" ref={partsBox}>
     <section className="setting" ref={at('appearance')}>
       <h3>{words.label.appearance}</h3>
       <ThemeSettings theme={theme} onTheme={onTheme} library={themeLibrary} onPreview={onThemePreview} language={shownLanguage} />
@@ -335,11 +445,34 @@ export function Settings({
       <QqGroups />
     </section>
 
-    <Schedules workspace={workspace} language={shownLanguage} />
+    <Schedules workspace={workspace} language={shownLanguage} onOpenRun={onOpenScheduled} />
 
     <PetSettings />
 
     <WorkflowSettingsPart workspace={workspace} onUnsaved={unsavedIn('workflows')} />
+
+    {videoTools && <section className="setting" data-test="video-tools-setting">
+      <h3>{words.label.work.videoTools.title}</h3>
+      <div className="setting-row">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={videoTools.on}
+            onChange={event => videoTools.onChoose(event.target.checked)}
+            data-test="video-tools-on"
+          />
+          {words.label.work.videoTools.allow}
+        </label>
+      </div>
+      <p className="caption">{words.hint.work.videoTools.about}</p>
+      {/* The service of the project that runs was started otherwise. It is started again at once where nothing is under way. */}
+      {videoToolsWaiting(videoTools) && <div className="setting-row" data-test="video-tools-restart">
+        <p className="caption setting-grow">{words.hint.work.videoTools.restart}</p>
+        <button type="button" className="btn" disabled={running || workspace.loading} onClick={() => void workspace.reconnect()}>
+          {words.label.restart}
+        </button>
+      </div>}
+    </section>}
 
     <section className="setting" ref={at('permissions')}>
       <h3>{words.label.permissions}</h3>
@@ -468,6 +601,8 @@ export function Settings({
 
     {/* What the application is made with, after what it is. */}
     <Credits onOpen={onOpen} />
+    </div>
+    </div></div>
   </Sheet>
   {leaving !== null && <Sheet
     title={words.label.unsavedSettings.title}

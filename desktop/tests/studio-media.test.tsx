@@ -198,7 +198,7 @@ describe('the media pool used for editing', () => {
 });
 
 describe('the keys of the Media page', () => {
-  it('take back a step of the project by Ctrl+Z and do it again by Ctrl+Shift+Z, but leave them to a field written in', async () => {
+  it('take back a step of the project by Ctrl+Z and do it again by Ctrl+Shift+Z or Ctrl+Y, but leave them to a field written in', async () => {
     likeABrowser();
     const listeners = new Set<(event: EngineEvent) => void>();
     const project: Project = { schema: 6, groups: [], next_id: 10, media: [media('m1')], bins: [], timelines: [] };
@@ -225,11 +225,16 @@ describe('the keys of the Media page', () => {
     fireEvent.keyDown(document.body, { key: 'z', code: 'KeyZ', ctrlKey: true });
     fireEvent.keyDown(document.body, { key: 'Z', code: 'KeyZ', ctrlKey: true, shiftKey: true });
     expect(history()).toEqual([['history.undo', { expectedSession: 1 }], ['history.redo', { expectedSession: 1 }]]);
+    fireEvent.keyDown(document.body, { key: 'y', code: 'KeyY', ctrlKey: true });
+    expect(history()).toEqual([
+      ['history.undo', { expectedSession: 1 }], ['history.redo', { expectedSession: 1 }], ['history.redo', { expectedSession: 1 }],
+    ]);
     // A field written in takes back what was written in it.
     const field = document.createElement('input');
     document.querySelector('.studio')!.append(field);
     fireEvent.keyDown(field, { key: 'z', code: 'KeyZ', ctrlKey: true });
-    expect(history()).toHaveLength(2);
+    fireEvent.keyDown(field, { key: 'y', code: 'KeyY', ctrlKey: true });
+    expect(history()).toHaveLength(3);
     copy.dispose();
   });
 });

@@ -90,6 +90,15 @@ asked for, and a switch shows only what went wrong. A search looks through the r
 to the next find, and a row opens to show all that it holds, to be copied. Each task keeps the
 view that it was last shown in.
 
+*Workflows*, beside the switch of the views, or Ctrl+Shift+J, shows the workflows of the project:
+the scripts that the agent ran to hand the parts of a task to many agents. The runs are listed
+by the task that ran them, each with its state, how many of its agents are done and what it cost.
+A run that is chosen shows its script, its log, the questions it asks and the tree of its
+agents. An agent that runs can be told something, which it reads at its next step; one that
+waits can be given another prompt; and one can be skipped. A run can be saved as a workflow,
+for the project or for all projects, and the saved workflows, with those that come with
+Columbina, are listed there to be run.
+
 | Key | What it does |
 |---|---|
 | Enter | Sends what is written. Shift+Enter starts a new line |
@@ -100,6 +109,7 @@ view that it was last shown in.
 | Ctrl+B | Shows or hides the list of tasks |
 | Ctrl+K | Goes to the input field. On an empty field it opens the list of commands |
 | Ctrl+J | Shows the task that is open as its conversation or as its trace |
+| Ctrl+Shift+J | Shows the workflows of the project, or the conversation again |
 | Ctrl+, | Opens the settings |
 
 On macOS ⌘ is held where the table says Ctrl, and the window writes its shortcuts with ⌘.
@@ -151,7 +161,8 @@ after that go without it unless the settings say that it is to play every time.
 ## The editing studio
 
 *Studio* in the side bar opens the editing studio of the project folder, on Windows. It is made
-after DaVinci Resolve, with a Media, a Cut and an Edit page, and its project,
+after DaVinci Resolve, with a Media, a Cut, an Edit, a Fusion, a Color, a Photo, a Fairlight and
+a Deliver page, and its project,
 `.columbina/studio`, is the one that the agent's video tools edit too. The shell starts
 `columbina-engine` for the folder, which draws the source and timeline viewers in windows of its
 own laid over the page; the page sends its edits to the engine, and never a path to write: an
@@ -159,6 +170,24 @@ export asks for its file in the save dialog of the system, through the shell. Wh
 opens a folder, the shell runs `columbina video migrate` in the background, and the page tells
 what came of it. On macOS and Linux the entry is greyed out and says that the studio comes to macOS
 later; the shell starts no engine there.
+
+The Color page grades each clip on a tree of nodes, with the palettes, Power Windows, tracker,
+LUTs, Gallery and scopes of Resolve, and the Fairlight page mixes the audio tracks of the Edit page
+with faders, buses, sends, effects and automation. The Fusion page builds the composition of a
+clip as a graph of nodes, with its Inspector and Spline Editor, and shows the node chosen and its
+controls on the viewer. On the Edit and Cut pages a multicam clip, made in the media pool from
+clips laid against each other by timecode, In or Out points or sound, shows its angles as a grid
+in the source viewer, and a click chooses one. The Photo page keeps albums of stills, rated,
+flagged and labelled with the keys of Lightroom, and develops each photo in an inspector of its
+own. The Deliver page puts renders of a timeline in a queue that the engine keeps beside the
+project: Add to Render Queue asks for the folder in the dialog of the system, and the page names
+no folder and no file. What the pages edit is undone in the one history of the engine.
+
+The agent of a project edits the same project with its video tools where *Video tools* in the
+settings, or its button in the head of the conversation beside the studio, lets it. The shell
+then starts the service of a project with `COLUMBINA_VIDEO=1`, and never that of a chat. The
+service starts again at once where nothing is under way; while a turn runs or the agent waits
+for a yes, the choice waits for the next start, and the settings offer to start it again.
 
 ## The service of the model, and its key
 
@@ -292,6 +321,15 @@ The shell runs `columbina wecom` with the same options as `columbina feishu`, an
 assistants run side by side, each in a process of its own with a log of its own,
 `columbina-wecom.log`. While either runs, closing the window keeps the application in the tray,
 and quitting stops both.
+
+## The assistant in QQ
+
+The assistant in QQ has its part of the settings below the one in WeCom, with the AppID and the
+AppSecret of its bot. Under it are the groups that the bot was asked in. Each can be given a
+name, which its folder takes, and its memory, what the people of the group asked the assistant to
+remember, is shown with how many of its 4000 characters it holds, and forgotten after a question.
+The shell asks `columbina qq --groups` for the list, and `--name-group`, `--memory` and
+`--forget-memory` for the rest.
 
 ## On Windows and on macOS
 

@@ -755,6 +755,8 @@ describe('the rules of the node editor', () => {
     expect(table.map(([pressed]) => nodeKey(pressed))).toEqual(table.map(([, command]) => command));
     expect(pageKey(k('z', { ctrl: true, code: 'KeyZ' }))).toEqual({ kind: 'history', method: 'history.undo' });
     expect(pageKey(k('Z', { ctrl: true, shift: true, code: 'KeyZ' }))).toEqual({ kind: 'history', method: 'history.redo' });
+    expect(pageKey(k('y', { ctrl: true, code: 'KeyY' }))).toEqual({ kind: 'history', method: 'history.redo' });
+    expect(pageKey(k('Y', { ctrl: true, shift: true, code: 'KeyY' }))).toBeNull();
     expect(pageKey(k('='))).toEqual({ kind: 'prior', back: 1 });
     expect(pageKey(k('-'))).toEqual({ kind: 'prior', back: 2 });
   });

@@ -602,6 +602,8 @@ function readPreferences() {
     petOn: given.petOn === true,
     pet: typeof given.pet === 'string' && /^(builtin|user)\/[^\\/]{1,128}$/.test(given.pet) ? given.pet : 'builtin/moon',
     petAt: Number.isInteger(given.petAt?.x) && Number.isInteger(given.petAt?.y) ? { x: given.petAt.x, y: given.petAt.y } : null,
+    // Whether the agent of a project is given the tools of video and photo (COLUMBINA_VIDEO). Off unless the user turned it on.
+    videoTools: given.videoTools === true,
   };
 }
 /** Write down what is kept. It is written beside its place and moved there, so that a start never finds half of it. */
@@ -752,7 +754,7 @@ function chatFolder() {
  * works in when the turn of this start has come, and `words` follow `serve` in the command of the
  * program, such as a profile. A replay takes none.
  */
-async function startServiceIn(where, words) {
+async function startServiceIn(where, words, project = false) {
   if (exiting) throw new Error('The application is closing.');
   const cwd = where();
   await stopService();
@@ -760,6 +762,8 @@ async function startServiceIn(where, words) {
   if (exiting) throw new Error('The application is closing.');
   const config = serviceCommand();
   const args = config.mode === 'service' && config.args.includes('serve') ? [...config.args, ...words] : config.args;
+  // Taken as the start is made: a change after it counts from the next start.
+  const video = project && preferences.videoTools;
   mkdirSync(path.dirname(logPath()), { recursive: true });
   const log = createWriteStream(logPath(), { flags: 'a' });
   log.on('error', () => {});
@@ -767,11 +771,12 @@ async function startServiceIn(where, words) {
     // The service writes what its task does to the file that the pet reads, as the plugin
     // columbina.pets does where it is named.
     // Its agent reaches the studio's project through the same engine as the window.
-    cwd, env: { ...config.env, COLUMBINA_PET_STATE: petStateFile(), ...engineOfTheService() }, windowsHide: true,
-    detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
+    // The agent of a project has the tools of video and photo where the user let it, as it reads COLUMBINA_VIDEO when it starts.
+    cwd, env: { ...config.env, COLUMBINA_PET_STATE: petStateFile(), ...engineOfTheService(), ...(video ? { COLUMBINA_VIDEO: '1' } : {}) },
+    windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
   });
   service = child;
-  serviceProject = { child, cwd, mode: config.mode };
+  serviceProject = { child, cwd, mode: config.mode, video: project ? video : null };
   lastWords = listenForErrors(child);
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   lines.on('line', (line) => { if (service === child) tell('columbina:line', line); });
@@ -2858,7 +2863,7 @@ function installHandlers() {
     checkSender(event);
     // Validate before queueing so an unapproved request cannot stop a running project.
     approvedDirectory(options);
-    return enqueueService(() => startServiceIn(() => approvedDirectory(options), []));
+    return enqueueService(() => startServiceIn(() => approvedDirectory(options), [], true));
   });
   ipcMain.handle('columbina:start-chat', async (event) => {
     checkSender(event);
@@ -3020,6 +3025,26 @@ function installHandlers() {
     keepPreferences();
     if (preferences.petOn) openPet();
     else closePet();
+  });
+  // Whether the agent of a project may use the tools of video and photo, and whether the service of a project that runs now
+  // was started with them (null where none runs, or a chat does): a change counts from the next start of the service.
+  const videoTools = () => ({
+    on: preferences.videoTools,
+    now: serviceProject?.child === service && service !== null && serviceProject.video !== null ? serviceProject.video : null,
+  });
+  ipcMain.handle('columbina:video-tools', (event) => {
+    checkSender(event);
+    return videoTools();
+  });
+  ipcMain.handle('columbina:set-video-tools', (event, on) => {
+    checkSender(event);
+    // Only a yes is a yes.
+    const wanted = on === true;
+    if (preferences.videoTools !== wanted) {
+      preferences.videoTools = wanted;
+      keepPreferences();
+    }
+    return videoTools();
   });
   ipcMain.handle('columbina:open-pets-folder', async (event) => {
     checkSender(event);
@@ -3274,8 +3299,12 @@ function installHandlers() {
     checkSender(event);
     const what = asked?.what;
     const words = ['schedules'];
+    const known = typeof asked?.id === 'string' && /^[0-9a-z][\w-]{0,63}$/i.test(asked.id);
     if (what === 'list') words.push('list');
-    else if (what === 'add') {
+    else if (what === 'add' || (what === 'edit' && known)) {
+      // An edit names the task first, and then every value of the form again, as an addition does.
+      if (what === 'edit') words.push('edit', asked.id);
+      else words.push('add');
       const task = asked?.task ?? {};
       // A task runs in a folder that the user chose in the dialog, as a project does.
       const cwd = approvedDirectory({ cwd: task.cwd });
@@ -3284,16 +3313,24 @@ function installHandlers() {
       const prompt = line(task.prompt);
       if (name === null || prompt === null || !['minutes', 'hour', 'day', 'week'].includes(task.every)) throw new Error('That is no task that can run at set times.');
       // Every value is given with its option in one word, so that none is read as an option itself.
-      words.push('add', `--name=${name}`, `--cwd=${cwd}`, `--prompt=${prompt}`, `--every=${task.every}`);
+      words.push(`--name=${name}`, `--cwd=${cwd}`, `--prompt=${prompt}`, `--every=${task.every}`);
       if (Number.isInteger(task.minutes)) words.push(`--minutes=${task.minutes}`);
       if (typeof task.at === 'string' && /^\d{0,2}:\d{2}$/.test(task.at)) words.push(`--at=${task.at}`);
       if (['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].includes(task.weekday)) words.push(`--weekday=${task.weekday}`);
       if (['run', 'skip'].includes(task.missed)) words.push(`--missed=${task.missed}`);
-    } else if (['remove', 'enable', 'disable'].includes(what) && typeof asked?.id === 'string' && /^[0-9a-z][\w-]{0,63}$/i.test(asked.id)) {
+    } else if (['remove', 'enable', 'disable'].includes(what) && known) {
       words.push(what, asked.id);
     } else throw new Error('That is nothing that can be done with the tasks that run at set times.');
     const said = await runProgram([...words, '--json']);
     if (typeof said.error === 'string') throw new Error(said.error);
+    // A task runs in a folder that the user chose, which may be opened as a project, at the conversation that a run had there;
+    // and the task may be changed to run there again.
+    if (what === 'list') {
+      for (const one of Array.isArray(said.schedules) ? said.schedules : []) {
+        if (typeof one?.cwd !== 'string' || !path.isAbsolute(one.cwd)) continue;
+        try { approvedDirectories.add(directoryKey(realpathSync(one.cwd))); } catch { /* It is gone. */ }
+      }
+    }
     return said;
   });
   ipcMain.handle('columbina:worktrees', async (event, asked) => {
@@ -4837,7 +4874,7 @@ app.whenReady().then(() => {
   // Started at login, the application waits in the tray, and its window shows when it is asked for.
   const hidden = process.argv.includes(HIDDEN);
   window = new BrowserWindow({
-    width: 1380, height: 920, minWidth: 860, minHeight: 640, backgroundColor: theme.color, title: 'Columbina', show: !hidden,
+    width: 1380, height: 920, minWidth: 760, minHeight: 640, backgroundColor: theme.color, title: 'Columbina', show: !hidden,
     icon: path.join(__dirname, 'icon.ico'),
     ...windowBar(theme),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, autoplayPolicy: 'no-user-gesture-required' },

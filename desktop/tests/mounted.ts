@@ -152,6 +152,7 @@ export function workspaceWith(given: Partial<Workspace> = {}): Workspace {
     pickFolder: vi.fn(async () => null),
     pickRecent: vi.fn(async () => null),
     openFolder: vi.fn(async () => {}),
+    runSchedule: vi.fn<Workspace['runSchedule']>(async () => null),
     openChat: vi.fn(async () => {}),
     setUpService: vi.fn(async () => null),
     refreshServices: vi.fn(async () => null),

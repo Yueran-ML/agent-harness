@@ -717,6 +717,34 @@ describe('Electron project and process boundary', () => {
     expect(other.spawn.mock.calls.at(-1)![1]).toEqual(['replay.py']);
   });
 
+  it('gives the agent of a project the tools of video where the user let it, from the next start, and never a chat', async () => {
+    const shell = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python });
+    const env = () => shell.spawn.mock.calls.at(-1)![2].env;
+    const project = await shell.select('/selected-project');
+    expect(shell.invoke('video-tools')).toEqual({ on: false, now: null });
+    await shell.invoke('start', { cwd: project });
+    expect(env().COLUMBINA_VIDEO).toBeUndefined();
+    expect(shell.invoke('video-tools')).toEqual({ on: false, now: false });
+    // Turned on, it is kept, and the service that runs is still the one without them.
+    expect(shell.invoke('set-video-tools', true)).toEqual({ on: true, now: false });
+    expect(shell.preferences().videoTools).toBe(true);
+    await shell.invoke('start', { cwd: project });
+    expect(env().COLUMBINA_VIDEO).toBe('1');
+    expect(shell.invoke('video-tools')).toEqual({ on: true, now: true });
+    // A chat has no tools of video, whatever was chosen.
+    await shell.invoke('start-chat');
+    expect(env().COLUMBINA_VIDEO).toBeUndefined();
+    expect(shell.invoke('video-tools')).toEqual({ on: true, now: null });
+    // Only a yes is a yes.
+    expect(shell.invoke('set-video-tools', 'yes')).toEqual({ on: false, now: null });
+    expect(shell.preferences().videoTools).toBe(false);
+    expect(() => shell.handlers.get('columbina:set-video-tools')!(shell.unrelated, true)).toThrow('IPC sender');
+    expect(shell.preferences().videoTools).toBe(false);
+    // What was kept holds at the next start of the application, as far as it is a yes.
+    expect((await shellHarness(JSON.stringify({ videoTools: true }))).invoke('video-tools')).toEqual({ on: true, now: null });
+    expect((await shellHarness(JSON.stringify({ videoTools: 'true' }))).invoke('video-tools')).toEqual({ on: false, now: null });
+  });
+
   it('finishes closing as soon as the renderer stops the service', async () => {
     const shell = await shellHarness();
     await shell.invoke('start', { cwd: await shell.select('/selected-project') });
@@ -1529,7 +1557,7 @@ describe('what the shell keeps from one start to the next', () => {
     expect(shell.preferences()).toEqual({
       theme: 'moonwhite', recent: [], githubSkipped: false, feishuOn: false, feishuLanguage: null,
       wecomOn: false, wecomLanguage: null, qqOn: false, qqLanguage: null, language: null,
-      petOn: false, pet: 'builtin/moon', petAt: null,
+      petOn: false, pet: 'builtin/moon', petAt: null, videoTools: false,
     });
     expect(() => shell.invoke('set-theme', 'frostlight')).toThrow('Unknown application theme.');
     expect(shell.preferences().theme).toBe('moonwhite');
@@ -2490,6 +2518,25 @@ describe('tasks at set times, worktrees, the groups of QQ and pasted pictures', 
     expect(program(shell)).toEqual(['schedules', 'add', '--name=n', `--cwd=${cwd}`, '--prompt=p', '--every=day', '--json']);
     await shell.invoke('schedules', { what: 'disable', id: 'a1b2' });
     expect(program(shell)).toEqual(['schedules', 'disable', 'a1b2', '--json']);
+    // A task is edited by its id, with every value of the form again.
+    await shell.invoke('schedules', { what: 'edit', id: 'a1b2', task: { name: 'n', cwd, prompt: 'p', every: 'hour', at: ':05', missed: 'run' } });
+    expect(program(shell)).toEqual([
+      'schedules', 'edit', 'a1b2', '--name=n', `--cwd=${cwd}`, '--prompt=p', '--every=hour', '--at=:05', '--missed=run', '--json',
+    ]);
+  });
+
+  it('lets the folder of a task that is listed be opened as a project, and its task be changed there', async () => {
+    const shell = await answering();
+    const folder = path.resolve('/work/scheduled');
+    await expect(shell.invoke('start', { cwd: folder })).rejects.toThrow('native folder dialog');
+    shell.setup.answer = () => ({
+      out: `${JSON.stringify({ schedules: [{ id: 't1', cwd: folder }, { id: 't2', cwd: 'relative' }, { id: 't3' }, 'nothing'] })}\n`, code: 0,
+    });
+    await shell.invoke('schedules', { what: 'list' });
+    shell.setup.answer = () => ({ out: '{}\n', code: 0 });
+    await shell.invoke('schedules', { what: 'edit', id: 't1', task: { name: 'n', cwd: folder, prompt: 'p', every: 'day', at: '09:00' } });
+    expect(program(shell)).toEqual(['schedules', 'edit', 't1', '--name=n', `--cwd=${folder}`, '--prompt=p', '--every=day', '--at=09:00', '--json']);
+    await expect(shell.invoke('start', { cwd: folder })).resolves.toMatchObject({ cwd: folder });
   });
 
   it('adds no task in a folder that was not chosen, or that is no task at all', async () => {
@@ -2502,6 +2549,8 @@ describe('tasks at set times, worktrees, the groups of QQ and pasted pictures', 
       { what: 'add', task: { name: 'n', cwd, prompt: 'a\u0007b', every: 'day' } },
       { what: 'add', task: { name: 'n', cwd, prompt: 'p', every: 'fortnight' } },
       { what: 'remove', id: '--all' },
+      { what: 'edit', id: '--all', task: { name: 'n', cwd, prompt: 'p', every: 'day' } },
+      { what: 'edit', task: { name: 'n', cwd, prompt: 'p', every: 'day' } },
       { what: 'run', id: 'a1' },
       undefined,
     ]) {

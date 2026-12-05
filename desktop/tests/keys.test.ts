@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
-import { composerKey, isYes, keyOf, pickerKey, settled, SETTLE_MS, type ComposerState, type Key } from '../src/app/keys';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { composerKey, isYes, keyOf, pickerKey, redoesByY, settled, SETTLE_MS, type ComposerState, type Key } from '../src/app/keys';
 import { controlPasses, editingAllowed } from '../src/studio/keys';
 
 const key = (name: string, given: Partial<Key> = {}): Key => ({
@@ -266,5 +266,26 @@ describe('the keys of the studio on a control that has the keyboard', () => {
       expect(editingAllowed(field, undo)).toBe(false);
     }
     expect(editingAllowed(input('range'), { ...undo, composing: true })).toBe(false);
+  });
+});
+
+describe('Ctrl+Y in the studio', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('redoes on Windows and Linux, alone and by its letter only', () => {
+    for (const platform of ['win32', 'linux']) {
+      vi.stubGlobal('columbina', { platform });
+      expect(redoesByY(key('y', { ctrl: true }), 'y')).toBe(true);
+      expect(redoesByY(key('z', { ctrl: true }), 'z')).toBe(false);
+      for (const fields of [{ shift: true }, { alt: true }, { meta: true }, { composing: true }]) {
+        expect(redoesByY(key('y', { ctrl: true, ...fields }), 'y')).toBe(false);
+      }
+      expect(redoesByY(key('y'), 'y')).toBe(false);
+    }
+  });
+
+  it('does nothing on macOS, where only Cmd+Shift+Z redoes', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    expect(redoesByY(key('y', { ctrl: true }), 'y')).toBe(false);
   });
 });

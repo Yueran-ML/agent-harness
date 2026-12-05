@@ -3,7 +3,7 @@
  * page so that each part can be tried by itself: the rows of the album tree, the photos of an album, the filters of the LightBox,
  * the keys of the page, and the operations that move albums and put stills into them.
  */
-import type { Key } from '../../app/keys';
+import { redoesByY, type Key } from '../../app/keys';
 import {
   albumParent, EARLIEST_PHOTO_TIME, frameCanvas, LATEST_PHOTO_TIME, MOST_ALBUM_DEPTH, MOST_PHOTO_ALTITUDE, MOST_PHOTO_OFFSET, orderAlbums,
   type Media, type Op, type Photo, type PhotoAlbum, type PhotoFlag, type PhotoLabel, type PhotoLocation, type PhotoTime,
@@ -374,7 +374,7 @@ export type PhotoCommand =
  * picks, X rejects and U takes the flag off; 6 to 9 set a label (`LABEL_KEYS`); ← and → go along the filmstrip, Home and End to
  * its ends, with Shift choosing the range; Ctrl+A chooses every photo shown; Delete takes the photos chosen out; G shows the
  * LightBox or the viewer and Esc leaves the LightBox; Alt with ← and → moves the photos chosen a place earlier or later in the
- * album, and with Home and End to its start or its end; Ctrl+Z and Ctrl+Shift+Z undo and redo in the one history of the engine.
+ * album, and with Home and End to its start or its end; Ctrl+Z and Ctrl+Shift+Z undo and redo in the one history of the engine (Ctrl+Y redoes too, not on macOS).
  * R turns the crop tool on and off, and `\` compares the photo with a look before it, as in Lightroom's Develop module.
  * Ctrl+Shift+C copies the settings of the current photo (its dialog chooses what), Ctrl+Shift+V pastes them onto the photos chosen,
  * Ctrl+Shift+S syncs those of the current photo onto the others chosen (its dialog), as in Lightroom, and Ctrl+Shift+E exports.
@@ -388,6 +388,7 @@ export function photoKey(key: Key, yields: (key: Key) => boolean = () => false):
   if (key.ctrl) {
     if (key.alt || key.repeat) return null;
     if (letter === 'z') return { kind: 'history', method: key.shift ? 'history.redo' : 'history.undo' };
+    if (redoesByY(key, letter)) return { kind: 'history', method: 'history.redo' };
     if (letter === 'a' && !key.shift) return { kind: 'all' };
     if (!key.shift) return null;
     if (letter === 'c') return { kind: 'copySettings' };

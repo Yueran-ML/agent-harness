@@ -1023,6 +1023,89 @@ button.task:hover:not(:disabled) {
   padding-top: var(--s1);
 }
 
+/*
+ * The list of the parts of the settings, at their side. It stays in view as they scroll. Where the
+ * sheet is narrow it gives way to a list to choose from, above the parts.
+ */
+.settings-layout {
+  container: settings / inline-size;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: 172px minmax(0, 1fr);
+  gap: var(--s5);
+  align-items: start;
+}
+
+.settings-nav {
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - 240px);
+  overflow-y: auto;
+  padding-top: var(--s1);
+}
+
+.settings-nav ul {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-nav button {
+  display: block;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px var(--s3);
+  border-radius: var(--r1);
+  color: var(--moon-2);
+  text-align: left;
+  transition: background var(--quick) var(--ease), color var(--quick) var(--ease);
+}
+
+.settings-nav button:hover {
+  background: var(--ink-3);
+  color: var(--moon-0);
+}
+
+.settings-nav button[aria-current='true'] {
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+.settings-nav-narrow {
+  display: none;
+}
+
+@container settings (max-width: 680px) {
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .settings-nav {
+    display: none;
+  }
+
+  .settings-nav-narrow {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: var(--s2) 0;
+    border-bottom: 1px solid var(--line);
+    background: var(--ink-2);
+  }
+
+  /* A part that is chosen comes to stand under the list, not behind it. */
+  .settings-parts .setting {
+    scroll-margin-top: 56px;
+  }
+}
+
 .setting h3 {
   font-size: var(--text-ui);
   font-weight: 600;
@@ -1452,6 +1535,14 @@ select.field {
   flex-direction: column;
   gap: 2px;
   overflow-wrap: anywhere;
+}
+
+/* The way to the conversation of the last run of a task, under what is said of it: as wide as its words, at their start. */
+.work-link {
+  align-self: flex-start;
+  min-height: 26px;
+  margin-left: calc(-1 * var(--s3));
+  white-space: normal;
 }
 
 .work-form,

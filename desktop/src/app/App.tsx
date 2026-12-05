@@ -52,12 +52,20 @@ import {
   anotherServiceChosen, folderName, goneWords, joined, retryText, skillLine, STILL_STARTING_MS, taskTitle, waitingWords,
 } from './tell';
 import { storeChecking, storedChecking, storedSkipped, storeSkipped, toldOf } from './updates';
+import { Clapperboard } from 'lucide-react';
+import { useVideoTools, videoToolsWaiting } from './videoTools';
+import { sameFolder } from './work';
 
 const tellingKey = 'columbina-tell-me';
 /** Whether the conversation beside the studio was put away, as the user left it. */
 export const conversationKey = 'columbina-studio-conversation';
 /** A window narrower than this puts the conversation away as the studio opens: the viewer would have no room. */
 export const STUDIO_ROOMY_PX = 1280;
+/**
+ * A window narrower than this has no room for the tasks, the studio and the conversation side by side: while the
+ * conversation is beside the studio, the list of tasks is put away, and its button brings it back.
+ */
+export const STUDIO_CROWDED_PX = 1024;
 
 function storedConversationHidden(): boolean {
   try {
@@ -201,6 +209,13 @@ export default function App() {
     setConversationHidden(window.innerWidth < STUDIO_ROOMY_PX || storedConversationHidden());
     setStudioFor(folder);
   };
+  useEffect(() => {
+    if (!studioShown || conversationHidden) return undefined;
+    const crowded = () => { if (window.innerWidth < STUDIO_CROWDED_PX) setSidebarHidden(true); };
+    crowded();
+    window.addEventListener('resize', crowded);
+    return () => window.removeEventListener('resize', crowded);
+  }, [studioShown, conversationHidden]);
   const toggleConversation = () => {
     const hidden = !conversationHidden;
     setConversationHidden(hidden);
@@ -521,6 +536,16 @@ export default function App() {
     workspace.fail(notice);
     setNotKept(notice);
   };
+  // --- Whether the agent of a project may use the tools of video and photo. The service reads it as it starts: where nothing
+  // is under way, the service of the project starts again at once, at the task that is open. A turn is not cut off, and the
+  // settings offer the new start for when it has ended.
+  const videoTools = useVideoTools(workspace.hello);
+  const chooseVideoTools = async (on: boolean) => {
+    const atRest = workspace.hasProject && !workspace.chat && !running && !workspace.loading && !workspace.sending
+      && workspace.approval === null;
+    const told = await videoTools.choose(on).catch((problem: unknown) => { workspace.fail(problem); return null; });
+    if (atRest && videoToolsWaiting(told)) void workspace.reconnect();
+  };
   const confirmPermission = async () => {
     const change = pendingPermission;
     setPendingPermission(null);
@@ -543,6 +568,15 @@ export default function App() {
   // not tell of either: the conversation is with another task by then. What waited is kept
   // above, with the draft of the task.
   const openTask = (id: string) => leave(() => void workspace.openSession(id));
+  // The conversation of a run of a task at set times, from the settings: in the project that is open where the task runs in its
+  // folder, and otherwise in the folder of the task, opened as a project at that conversation.
+  const openScheduled = (session: string, cwd: string) => {
+    setSettings(null);
+    setNotKept(null);
+    const here = workspace.hasProject && !workspace.chat && workspace.folder !== null && sameFolder(workspace.folder, cwd);
+    if (here) openTask(session);
+    else leave(() => void workspace.openFolder(cwd, session));
+  };
   const leaveProject = async (chosen: Promise<string | null>) => {
     const folder = await chosen;
     if (folder !== null) await workspace.openFolder(folder);
@@ -831,6 +865,19 @@ export default function App() {
             </button>}
             {/* An empty page says what it is in its middle, and the panel has these two ways into it itself. */}
             <h1 className="topbar-title" title={title} data-test="title">{bare ? '' : title}</h1>
+            {/* Beside the studio, the conversation of a project says whether its agent may use the tools of video. */}
+            {studioShown && !workspace.chat && videoTools.tools && <button
+              type="button"
+              className="icon-btn"
+              aria-pressed={videoTools.tools.on}
+              aria-label={words.label.work.videoTools.allow}
+              title={videoToolsWaiting(videoTools.tools)
+                ? `${words.label.work.videoTools.allow}\n${words.hint.work.videoTools.restart}` : words.label.work.videoTools.allow}
+              onClick={() => void chooseVideoTools(!videoTools.tools!.on)}
+              data-test="video-tools"
+            >
+              <Clapperboard size={16} />
+            </button>}
             {!workspace.hasProject && <button
               type="button"
               className="icon-btn"
@@ -1064,6 +1111,8 @@ export default function App() {
         // What is changed here shows here: the answer of the command is not written into the conversation.
         onCommand={line => void send(line, true)}
         notKept={notKept}
+        videoTools={videoTools.tools === null ? undefined : { ...videoTools.tools, onChoose: on => void chooseVideoTools(on) }}
+        onOpenScheduled={openScheduled}
         onClose={() => { setSettings(null); setNotKept(null); }}
       />}
 

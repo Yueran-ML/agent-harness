@@ -178,6 +178,9 @@ contextBridge.exposeInMainWorld('columbina', {
   setPet: (asked) => ipcRenderer.invoke('columbina:set-pet', { on: asked?.on, chosen: asked?.chosen }),
   openPetsFolder: () => ipcRenderer.invoke('columbina:open-pets-folder'),
   onPet: (callback) => subscribe('columbina:pet', callback),
+  // Whether the agent of a project may use the tools of video and photo. Only a yes turns them on.
+  videoTools: () => ipcRenderer.invoke('columbina:video-tools'),
+  setVideoTools: (on) => ipcRenderer.invoke('columbina:set-video-tools', on === true),
   // The settings of workflows. The shell checks all of what the page hands over, and refuses any other key.
   workflowSettings: () => ipcRenderer.invoke('columbina:workflow-settings'),
   setWorkflowSettings: (settings) => ipcRenderer.invoke('columbina:set-workflow-settings', settings),

@@ -250,6 +250,7 @@ export const zhCN: Messages = {
     workflows: workflowsLabelsZh,
     work: {
       spent: (amount: string) => `约 ${amount}`,
+      videoTools: { title: '视频工具', allow: '允许 Agent 使用视频工具' },
       plan: '计划',
       planning: '计划模式',
       exportTask: '导出',
@@ -276,6 +277,10 @@ export const zhCN: Messages = {
         add: '添加任务',
         remove: '删除',
         on: '启用',
+        edit: '编辑',
+        save: '保存任务',
+        runNow: '立即运行',
+        openRun: '打开这次运行的任务',
         when: {
           minutes: (count: number) => `每 ${count} 分钟`,
           hour: (minute: string) => `每小时第 ${minute} 分`,
@@ -311,6 +316,7 @@ export const zhCN: Messages = {
     chat: '聊天',
     justChat: '只聊天',
     settings: '设置',
+    settingsSections: '设置的各个部分',
     hideTasks: '收起任务列表',
     showTasks: '展开任务列表',
     changes: '改动',
@@ -1298,6 +1304,10 @@ export const zhCN: Messages = {
     workflows: workflowsHintsZh,
     work: {
       spent: '按 Columbina 知道的价格估算的本任务请求费用，实际以服务商账单为准。',
+      videoTools: {
+        about: '打开后，项目里的 Agent 会用自己的工具编辑工作室里的项目，就像你在各个页面上操作一样。聊天里始终没有这些工具。',
+        restart: '项目的服务下次启动后才有这些工具。',
+      },
       plan: '计划模式下，Agent 只阅读和制定计划，不改文件、不运行命令。再按一次退出。',
       exportTask: '把这段对话写成一个 HTML 页面，放在 Columbina 的导出文件夹里。',
       rewindAsk: (turn: number) => `把项目文件恢复到第 ${turn} 轮之前的样子吗？之后可以用 /rewind back 撤销。`,
@@ -1308,6 +1318,11 @@ export const zhCN: Messages = {
         none: '还没有定时任务。',
         failed: '定时任务没能修改。',
         removeAsk: (name: string) => `删除定时任务「${name}」吗？它以后不会再运行。`,
+        editing: (name: string) => `表单里是定时任务「${name}」，保存后会修改它。`,
+        running: '这个任务已经在运行。',
+        unknown: '这个任务已经不存在了。',
+        runFailed: '这个任务没能启动。',
+        runHere: '要立即运行任务，需要先打开一个项目。',
       },
       worktrees: {
         about: 'Worktree 是项目在独立分支上的一份副本。在里面运行的任务不会动你的文件，合并之后才进入项目。',

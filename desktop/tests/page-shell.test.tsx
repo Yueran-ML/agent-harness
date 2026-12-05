@@ -13,7 +13,7 @@ import type { Listed } from '../src/key/form';
 import { projectEvents } from '../src/state';
 import type { Workspace } from '../src/useWorkspace';
 import {
-  begin, call, end, gitHubWith, likeABrowser, log, modelsWith, reply, result, service, statusOf, user, workspaceWith,
+  begin, call, end, gitHubWith, likeABrowser, log, modelsWith, reply, result, service, standing, statusOf, user, workspaceWith,
   type Written,
 } from './mounted';
 
@@ -617,10 +617,13 @@ describe('the settings', () => {
   // The service lists two models, of which the first is in use.
   const deepseekModels = () => modelsWith({ deepseek: { kind: 'listed', models: ['deepseek-flash', 'deepseek-pro'], at: 0 } });
   // The words of this window are English here, whatever language the window for the key is asked for in.
-  const sheet = (workspace: Workspace, part: SettingsPart = 'model', models = deepseekModels()) => <Settings
+  const sheet = (
+    workspace: Workspace, part: SettingsPart = 'model', models = deepseekModels(), more: Partial<Parameters<typeof Settings>[0]> = {},
+  ) => <Settings
     workspace={workspace} part={part} theme="moonveil" size="standard" language="system" shownLanguage="ja" reasoning="none"
     playOpening={false} tellMe music={music} github={gitHubWith()} models={models} updates={updates} checkingUpdates
     skipped={null} notKept={null} themeLibrary={{ themes: [], reload: vi.fn(), put: vi.fn() }} onThemePreview={vi.fn()} {...calls}
+    {...more}
   />;
   const services = () => [...one('services').querySelectorAll('li')].map(row =>
     [...row.children].map(part => part.textContent).join(' | '));
@@ -707,6 +710,80 @@ describe('the settings', () => {
     // The appearance is at the top already.
     opened('appearance');
     expect(seen[0].contains(document.activeElement)).toBe(false);
+  });
+
+  it('let the agent of a project use the tools of video, and offer a new start while the service runs without what was chosen', () => {
+    const onChoose = vi.fn();
+    const workspace = workspaceWith();
+    const tools = (on: boolean, now: boolean | null) => ({ videoTools: { on, now, onChoose } });
+    // Where the shell does not say, there is no such part.
+    const { rerender } = render(sheet(workspace));
+    expect(marked('video-tools-setting')).toEqual([]);
+    rerender(sheet(workspace, 'model', deepseekModels(), tools(false, false)));
+    expect(one('video-tools-setting').querySelector('h3')?.textContent).toBe('Video tools');
+    expect(one('video-tools-setting').textContent).toContain('Let the agent use the video tools');
+    expect(one('video-tools-setting').textContent).toContain('A chat never has them.');
+    expect(marked('video-tools-restart')).toEqual([]);
+    fireEvent.click(one('video-tools-on'));
+    expect(onChoose.mock.calls).toEqual([[true]]);
+    rerender(sheet(workspace, 'model', deepseekModels(), tools(true, false)));
+    expect((one('video-tools-on') as HTMLInputElement).checked).toBe(true);
+    expect(one('video-tools-restart').textContent).toContain('The service of the project has them from its next start.');
+    fireEvent.click(button('Start it again', one('video-tools-restart')));
+    expect(workspace.reconnect).toHaveBeenCalledTimes(1);
+    rerender(sheet({ ...workspace, status: atWork }, 'model', deepseekModels(), tools(true, false)));
+    expect(button('Start it again', one('video-tools-restart')).disabled).toBe(true);
+    // Where no service of a project runs, as in a chat, nothing waits for a start.
+    rerender(sheet(workspace, 'model', deepseekModels(), tools(true, null)));
+    expect(marked('video-tools-restart')).toEqual([]);
+  });
+
+  it('list their parts at their side, say which is read, and bring the one chosen to the top', async () => {
+    const seen: Element[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { seen.push(this); };
+    render(sheet(workspaceWith({ hello: able }), 'appearance'));
+    await act(async () => {});
+    const items = () => marked('settings-nav-item');
+    const titles = items().map(item => item.textContent);
+    // Every part that is there, in its order, by the words of its head.
+    expect(titles).toEqual([...document.querySelectorAll('.settings-parts > section.setting > h3')].map(head => head.textContent));
+    expect(titles.slice(0, 3)).toEqual(['Appearance', 'Model', 'GitHub account']);
+    expect(titles.slice(-2)).toEqual(['About', 'Credits and licences']);
+    expect(one('settings-nav').getAttribute('aria-label')).toBe('Sections of the settings');
+    expect(items().map(item => item.getAttribute('aria-current'))).toEqual(titles.map((_, at) => (at === 0 ? 'true' : null)));
+    // Where the sheet is narrow, a list to choose from offers the same.
+    expect([...one('settings-nav-select').querySelectorAll('option')].map(option => option.textContent)).toEqual(titles);
+    expect(one('settings-nav-select').getAttribute('aria-label')).toBe('Sections of the settings');
+
+    // A part chosen at the side comes to the top, and the keyboard goes to its first control.
+    const permissions = titles.indexOf('Permissions');
+    seen.length = 0;
+    fireEvent.click(items()[permissions]);
+    expect(seen.map(part => part.querySelector('h3')?.textContent)).toEqual(['Permissions']);
+    expect(seen[0].contains(document.activeElement)).toBe(true);
+    expect(items()[permissions].getAttribute('aria-current')).toBe('true');
+    expect(items()[0].getAttribute('aria-current')).toBeNull();
+    // One chosen from the narrow list comes to the top too, and the keyboard stays in the list, whose arrows choose at once.
+    const select = one('settings-nav-select') as HTMLSelectElement;
+    select.focus();
+    fireEvent.change(select, { target: { value: '1' } });
+    expect(seen.at(-1)?.querySelector('h3')?.textContent).toBe('Model');
+    expect(document.activeElement).toBe(select);
+    expect(select.value).toBe('1');
+    expect(items()[1].getAttribute('aria-current')).toBe('true');
+  });
+
+  it('say which part is read as the sheet is scrolled', async () => {
+    render(sheet(workspaceWith({ hello: able }), 'appearance'));
+    await act(async () => {});
+    const body = document.querySelector<HTMLElement>('.sheet-body')!;
+    const parts = [...document.querySelectorAll<HTMLElement>('.settings-parts > section.setting')];
+    // The head of the third part stands at the top of the sheet, and the fourth lies below it.
+    const back = standing(element => (element === body ? [100, 600]
+      : parts.includes(element) ? [100 + (parts.indexOf(element) - 2) * 300, 380 + (parts.indexOf(element) - 2) * 300] : null));
+    act(() => { body.dispatchEvent(new Event('scroll')); });
+    expect(marked('settings-nav-item').map(item => item.getAttribute('aria-current'))).toEqual(parts.map((_, at) => (at === 2 ? 'true' : null)));
+    back();
   });
 
   it('are closed by the one button at their foot', () => {

@@ -327,6 +327,8 @@ export const en = {
      */
     work: {
       spent: (amount: string) => `~${amount}`,
+      /** Whether the agent of a project may use the tools of video and photo, in the settings and in the head of the conversation beside the studio. */
+      videoTools: { title: 'Video tools', allow: 'Let the agent use the video tools' },
       plan: 'Plan',
       planning: 'Plan mode',
       exportTask: 'Export',
@@ -353,6 +355,10 @@ export const en = {
         add: 'Add the task',
         remove: 'Remove',
         on: 'Runs',
+        edit: 'Edit',
+        save: 'Save the task',
+        runNow: 'Run now',
+        openRun: 'Open the task it ran',
         when: {
           minutes: (count: number) => `every ${count} minutes`,
           hour: (minute: string) => `every hour at minute ${minute}`,
@@ -390,6 +396,8 @@ export const en = {
     chat: 'Chat',
     justChat: 'Just chat',
     settings: 'Settings',
+    /** The list of the parts of the settings, at their side or above them in a narrow sheet. */
+    settingsSections: 'Sections of the settings',
     hideTasks: 'Hide the list of tasks',
     showTasks: 'Show the list of tasks',
     changes: 'Changes',
@@ -1546,6 +1554,11 @@ export const en = {
     /** What is said of the tools of a task beside its conversation, as `label.work` names them. */
     work: {
       spent: 'About what the requests of this task cost, by the prices that Columbina knows. The bill of the service is what counts.',
+      videoTools: {
+        about: 'The agent of a project then edits the project of the studio with tools of its own, as you do on its pages. '
+          + 'A chat never has them.',
+        restart: 'The service of the project has them from its next start.',
+      },
       plan: 'In plan mode the agent reads and plans, and changes no file and runs no command. Press again to leave it.',
       exportTask: 'Write this conversation into a page of HTML, in the folder of exports of Columbina.',
       rewindAsk: (turn: number) => `Put the files of the project back as they were before turn ${turn}? The command /rewind back undoes it.`,
@@ -1556,6 +1569,11 @@ export const en = {
         none: 'There are no tasks yet.',
         failed: 'The tasks could not be changed.',
         removeAsk: (name: string) => `Remove the task ${name}? It does not run again.`,
+        editing: (name: string) => `The form holds the task ${name}. Saving it changes the task.`,
+        running: 'The task is running already.',
+        unknown: 'There is no such task any more.',
+        runFailed: 'The task could not be started.',
+        runHere: 'A task is run at once from an open project.',
       },
       worktrees: {
         about: 'A worktree is a copy of the project on a branch of its own. A task there changes none of your files until it is merged.',

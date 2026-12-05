@@ -22,6 +22,13 @@ export const talkLabelsEn = {
     showArchived: 'Show archived tasks',
     hideArchived: 'Hide archived tasks',
   },
+  /** What waits to be read, above the field. */
+  queue: {
+    withdraw: 'Withdraw',
+    edit: 'Edit',
+    sendNow: 'Send now',
+    field: 'The waiting message',
+  },
 };
 
 export const talkLabelsZh: typeof talkLabelsEn = {
@@ -39,6 +46,12 @@ export const talkLabelsZh: typeof talkLabelsEn = {
     deleteTitle: '删除任务',
     showArchived: '显示已归档的任务',
     hideArchived: '隐藏已归档的任务',
+  },
+  queue: {
+    withdraw: '撤回',
+    edit: '编辑',
+    sendNow: '立即发送',
+    field: '等待中的消息',
   },
 };
 
@@ -58,12 +71,21 @@ export const talkLabelsJa: typeof talkLabelsEn = {
     showArchived: 'アーカイブしたタスクを表示',
     hideArchived: 'アーカイブしたタスクを隠す',
   },
+  queue: {
+    withdraw: '取り消す',
+    edit: '編集',
+    sendNow: '今すぐ送信',
+    field: '待機中のメッセージ',
+  },
 };
 
 export const talkHintsEn = {
   tasks: {
     deleteForever: 'Deleting it cannot be undone.',
     refused: 'The task was not changed.',
+  },
+  queue: {
+    sendNow: 'Columbina reads it at once, and the step at work is cut short.',
   },
 };
 
@@ -72,11 +94,17 @@ export const talkHintsZh: typeof talkHintsEn = {
     deleteForever: '删除后无法恢复。',
     refused: '任务没有改动。',
   },
+  queue: {
+    sendNow: 'Columbina 会立即读到它，正在进行的这一步会被打断。',
+  },
 };
 
 export const talkHintsJa: typeof talkHintsEn = {
   tasks: {
     deleteForever: '削除すると元に戻せません。',
     refused: 'タスクは変更されませんでした。',
+  },
+  queue: {
+    sendNow: 'Columbina がすぐに読みます。作業中のステップは中断されます。',
   },
 };

@@ -77,6 +77,11 @@ export interface InboxEntry {
   source: string;
 }
 
+/** The service refuses to change a stored task that is open, here or in another window. */
+export const SESSION_BUSY = 1009;
+/** What was to be taken back or reworded waits no longer: it was taken, or taken back. */
+export const NOT_QUEUED = 1010;
+
 export interface Hello {
   features?: string[];
   protocol: number;

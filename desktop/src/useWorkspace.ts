@@ -4,8 +4,9 @@ import type {
   ApprovalRequest, ApprovalWithdrawn, Hello, RpcId, RpcMessage, SavedWorkflow, ScheduleDone, SessionEvent, SessionStatus, SessionSummary,
   SkillSummary, StreamNotification, WorkflowAgentEvents, WorkflowDetail, WorkflowDone, WorkflowRun, WorkflowUpdate,
 } from './protocol';
+import { NOT_QUEUED } from './protocol';
 import { emptyPreview, projectEvents, reduceChunk } from './state';
-import { createElectronTransport, RpcClient } from './transport';
+import { createElectronTransport, RpcClient, RpcError } from './transport';
 import { HISTORY_PAGE } from './app/tell';
 import { listedOf, type Listed } from './key/form';
 import { createMockTransport } from './mock';
@@ -745,6 +746,33 @@ export function useWorkspace() {
     return sent(() => command(text.trim(), quiet));
   }, [command, prompt, sent]);
 
+  /**
+   * Take back something that the user said and that waits to be read, by the id that the service
+   * knows it by. Resolves to its text, or to null where it waits no longer: it was taken meanwhile.
+   */
+  const unqueue = useCallback(async (seq: number, index: number): Promise<string | null> => {
+    const rpc = client.current;
+    if (!rpc) return null;
+    try {
+      return (await rpc.request<{ text: string }>('session/unqueue', { seq, index })).text;
+    } catch (problem) {
+      if (problem instanceof RpcError && problem.code === NOT_QUEUED) return null;
+      throw problem;
+    }
+  }, []);
+  /** Reword something that waits to be read. Resolves to whether it still waited. */
+  const requeue = useCallback(async (seq: number, index: number, text: string): Promise<boolean> => {
+    const rpc = client.current;
+    if (!rpc) return false;
+    try {
+      await rpc.request('session/requeue', { seq, index, text });
+      return true;
+    } catch (problem) {
+      if (problem instanceof RpcError && problem.code === NOT_QUEUED) return false;
+      throw problem;
+    }
+  }, []);
+
   /** Ask for the saved workflows anew: the ones of the project, the user's and the built-in ones. */
   const listSaved = useCallback(async () => {
     const rpc = client.current;
@@ -870,7 +898,7 @@ export function useWorkspace() {
     answerRunQuestion,
     savedWorkflows, listSaved, saveRun, runSaved,
     cancelClosing, stopAndContinue,
-    archivedShown, showArchived, renameSession, pinSession, archiveSession, deleteSession,
+    archivedShown, showArchived, renameSession, pinSession, archiveSession, deleteSession, unqueue, requeue,
     reading, openSession, send, prompt, cancel, answer, command, pickFolder, pickRecent, openFolder, openChat, setUpService,
     refreshServices, cancelStart,
     reconnect: () => navigate(inChat.current ? 'chat' : 'project', () => connect(selectedDirectory.current ?? undefined, sessionId ?? undefined)),

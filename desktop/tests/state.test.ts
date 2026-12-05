@@ -303,6 +303,45 @@ describe('durable event projection', () => {
     ]).queues['next-turn']).toEqual([]);
   });
 
+  it('knows each queued item by the splice that added it and its place there, and folds what was reworded or taken back', () => {
+    const entry = (text: string, source = 'user') => ({ message: message(text), source });
+    const texts = (items: { message: Message }[]) => items.map(item => item.message.content[0].text);
+    const ids = (items: { seq?: number; index?: number }[]) => items.map(item => [item.seq, item.index]);
+    const spliced = [
+      event(0, 'agent/inbox/spliced', { queue: 'next-turn', removed: 0, added: [entry('one'), entry('two')] }),
+      event(1, 'agent/inbox/spliced', { queue: 'next-step', removed: 0, added: [entry('change', 'steer')] }),
+      event(2, 'agent/inbox/spliced', { queue: 'next-turn', removed: 0, added: [entry('three')] }),
+    ];
+    const before = projectEvents(spliced);
+    expect(ids(before.queues['next-turn'])).toEqual([[0, 0], [0, 1], [2, 0]]);
+    expect(ids(before.queues['next-step'])).toEqual([[1, 0]]);
+    const after = projectEvents([
+      ...spliced,
+      // Reworded: it stands where it stood, with the same id.
+      event(3, 'agent/inbox/edited', { queue: 'next-turn', at: 1, item: entry('two, reworded') }),
+      // Taken back: it is gone, and the one after it moves up.
+      event(4, 'agent/inbox/edited', { queue: 'next-turn', at: 0, item: null }),
+      event(5, 'agent/inbox/edited', { queue: 'next-step', at: 0, item: entry('change it', 'steer') }),
+      // What names no item, or no queue, changes nothing.
+      event(6, 'agent/inbox/edited', { queue: 'next-turn', at: 7, item: null }),
+      event(7, 'agent/inbox/edited', { queue: 'next-turn', at: -1, item: null }),
+      event(8, 'agent/inbox/edited', { queue: 'future-queue', at: 0, item: null }),
+    ]);
+    expect(texts(after.queues['next-turn'])).toEqual(['two, reworded', 'three']);
+    expect(ids(after.queues['next-turn'])).toEqual([[0, 1], [2, 0]]);
+    expect(after.queues['next-step']).toEqual([{ ...entry('change it', 'steer'), message: expect.objectContaining(message('change it')), seq: 1, index: 0 }]);
+    // What was taken back was not dropped: it is the person's, and no turn read it.
+    expect(after.dropped).toEqual([]);
+    // A splice after them takes from the queue as it stands.
+    const taken = projectEvents([
+      ...spliced,
+      event(3, 'agent/inbox/edited', { queue: 'next-turn', at: 0, item: null }),
+      event(4, 'turn/start', { turn: 1 }),
+      event(5, 'agent/inbox/spliced', { queue: 'next-turn', removed: 1, added: [] }),
+    ]);
+    expect(texts(taken.queues['next-turn'])).toEqual(['three']);
+  });
+
   describe('input that was dropped unread', () => {
     const entry = (text: string, source = 'user') => ({ message: message(text), source });
     const said = (text: string, source = 'user') => ({ message: message(text), source });

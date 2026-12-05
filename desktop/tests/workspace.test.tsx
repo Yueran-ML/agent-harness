@@ -782,6 +782,40 @@ describe('what the user sends', () => {
   });
 });
 
+describe('what waits to be read', () => {
+  it('is taken back and reworded by the id that the service knows it by', async () => {
+    const service = new Service();
+    service.on('session/unqueue', () => ({ text: 'Then run the tests.' }));
+    service.on('session/requeue', () => ({ text: 'Then run the tests.' }));
+    const { now } = await started(service);
+    let text: string | null = null;
+    let kept = false;
+    await act(async () => { text = await now().unqueue(4, 0); });
+    await act(async () => { kept = await now().requeue(6, 1, 'Mind the whole build.'); });
+    expect([text, kept]).toEqual(['Then run the tests.', true]);
+    expect(service.asked.slice(-2).map(one => [one.method, one.params])).toEqual([
+      ['session/unqueue', { seq: 4, index: 0 }],
+      ['session/requeue', { seq: 6, index: 1, text: 'Mind the whole build.' }],
+    ]);
+  });
+
+  it('is nothing more to say where it was taken meanwhile, and what else the service refused is thrown', async () => {
+    const service = new Service();
+    service.on('session/unqueue', () => { throw new Refused(1010, 'That does not wait: it was taken, or taken back.'); });
+    service.on('session/requeue', () => { throw new Refused(1010, 'That does not wait: it was taken, or taken back.'); });
+    const { now } = await started(service);
+    let text: string | null = 'not asked';
+    let kept = true;
+    await act(async () => { text = await now().unqueue(4, 0); });
+    await act(async () => { kept = await now().requeue(4, 0, 'Other words.'); });
+    expect([text, kept, now().error]).toEqual([null, false, null]);
+    service.on('session/requeue', () => { throw new Refused(-32602, 'There is nothing in the text to give to the agent.'); });
+    let refused: unknown = null;
+    await act(async () => { await now().requeue(4, 0, ' ').catch((problem: unknown) => { refused = problem; }); });
+    expect((refused as Error).message).toBe('There is nothing in the text to give to the agent.');
+  });
+});
+
 describe('another task that is opened', () => {
   const two = () => {
     const service = new Service();

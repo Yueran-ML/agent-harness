@@ -62,7 +62,7 @@ const FRAMES: [i64; 14] = [3, 6, 7, 12, 19, 21, 23, 26, 33, 41, 42, 43, 53, 59];
 /// a small place (the number at the top left of a picture of the media), which the PSNR of the
 /// whole picture hardly feels; the mean of R'G'B' finds a colour that is wrong over the picture.
 #[derive(Clone, Copy, Debug)]
-struct Measure {
+pub(super) struct Measure {
     psnr: f64,
     block: f64,
     rgb: f64,
@@ -71,7 +71,7 @@ struct Measure {
 impl Measure {
     /// Whether it is within `tolerance`: its PSNR as high or higher, its worst block and its
     /// mean of R'G'B' as near or nearer.
-    fn within(self, tolerance: Measure) -> bool {
+    pub(super) fn within(self, tolerance: Measure) -> bool {
         self.psnr >= tolerance.psnr && self.block <= tolerance.block && self.rgb <= tolerance.rgb
     }
 }
@@ -93,9 +93,29 @@ const H264: Measure = Measure {
     rgb: 8.0,
 };
 
+/// The codec that a film compared with the monitor is exported in, the name of the film (`stem`
+/// and its extension), and the loss of the codec: `ProRes` where the machine has it, else H.264
+/// on the card. None where it has neither, which fails where a card is required.
+pub(super) fn codec(stem: &str) -> Option<(&'static str, String, Measure)> {
+    let chosen = [
+        (Codec::ProRes, "prores", "mov", PRORES),
+        (Codec::H264, "h264", "mp4", H264),
+    ]
+    .into_iter()
+    .find(|(codec, ..)| !columbina_media::encoders_for(*codec).is_empty());
+    let Some((_, codec, extension, tolerance)) = chosen else {
+        assert!(
+            std::env::var_os("COLUMBINA_REQUIRE_GPU").is_none(),
+            "an encoder of ProRes or H.264 is required"
+        );
+        return None;
+    };
+    Some((codec, format!("{stem}.{extension}"), tolerance))
+}
+
 /// A frame as it is compared: the luma of each pixel, from 0 (black) to 1 (white), and its
 /// R'G'B' in codes of 8 bits, row by row.
-struct Shown {
+pub(super) struct Shown {
     luma: Vec<f64>,
     rgb: Vec<[f64; 3]>,
 }
@@ -127,7 +147,11 @@ impl Shown {
     /// A frame of the film as it was decoded: its luma from its codes, by the range that it
     /// says, and its R'G'B' as the engine draws a picture of its coding, through `compose`
     /// into `target`.
-    fn of_film(picture: NativePicture, compose: &mut Compositor, target: &Target) -> Shown {
+    pub(super) fn of_film(
+        picture: NativePicture,
+        compose: &mut Compositor,
+        target: &Target,
+    ) -> Shown {
         assert_eq!((picture.width, picture.height), (320, 180));
         assert!(!picture.format.is_rgb(), "{:?}", picture.format);
         // The luma of a still is worked out by the weights that the codes of the film were.
@@ -191,7 +215,7 @@ impl Shown {
 }
 
 /// How far `film` is from `monitor`.
-fn distance(monitor: &Shown, film: &Shown) -> Measure {
+pub(super) fn distance(monitor: &Shown, film: &Shown) -> Measure {
     let mut squares = 0.0_f64;
     let mut pixels = 0.0_f64;
     let mut block = 0.0_f64;
@@ -253,7 +277,7 @@ async fn slow(client: &mut Client, method: &str, params: Value) -> Value {
 }
 
 /// Export by `params` of `render.start`, and give the last progress of the job.
-async fn rendered(client: &mut Client, params: Value) -> Value {
+pub(super) async fn rendered(client: &mut Client, params: Value) -> Value {
     client.take_notifications();
     let job = slow(client, "render.start", params).await["job"].clone();
     let deadline = Instant::now() + SLOW;
@@ -297,7 +321,7 @@ fn png16(path: &Path) -> (u32, u32, Vec<u16>) {
 /// still into the gallery at `gallery`, a PNG of 16 bits, which holds R'G'B' within 0 and 1 as
 /// the export makes its codes of them. The first four pixels of the still are those that the
 /// monitor's own digest reads.
-async fn shown(client: &mut Client, gallery: &Path, frame: i64) -> Shown {
+pub(super) async fn shown(client: &mut Client, gallery: &Path, frame: i64) -> Shown {
     client.take_notifications();
     client
         .result(
@@ -615,18 +639,7 @@ async fn what_phase_4_adds_to_the_picture_is_exported_as_the_timeline_monitor_sh
     let Some(gpu) = columbina_compose::gpu_for_tests() else {
         return;
     };
-    // ProRes where the machine has it, else H.264 on the card, each with its own loss.
-    let chosen = [
-        (Codec::ProRes, "prores", "phase4.mov", PRORES),
-        (Codec::H264, "h264", "phase4.mp4", H264),
-    ]
-    .into_iter()
-    .find(|(codec, ..)| !columbina_media::encoders_for(*codec).is_empty());
-    let Some((_, codec, leaf, tolerance)) = chosen else {
-        assert!(
-            std::env::var_os("COLUMBINA_REQUIRE_GPU").is_none(),
-            "an encoder of ProRes or H.264 is required"
-        );
+    let Some((codec, leaf, tolerance)) = codec("phase4") else {
         return;
     };
     let dir = project_dir();

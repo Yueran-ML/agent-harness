@@ -1,12 +1,19 @@
 //! A multicam clip made of media through the real engine connection (`multicam.create`): laid
 //! by timecode in one step to undo, with the media that could not be laid told; by sound as a
 //! job that tells how far it is, reads what it kept of the files again, and makes nothing once
-//! cancelled.
+//! cancelled. A multicam clip cut into a timeline and cut to another angle is exported as the
+//! timeline monitor shows it.
+use std::sync::Arc;
+
+use columbina_compose::{Compositor, Target};
+use columbina_media::{Converter, Hardware, VideoDecoder};
 use columbina_model::shared::shared;
 use columbina_model::{Project, Timecode};
-use serde_json::json;
+use serde_json::{json, Value};
 
-use super::{engine, project, project_dir, Client};
+use super::{
+    clip, engine, phase4_export, project, project_dir, support, transport_engine_with, Client,
+};
 
 #[tokio::test]
 async fn a_multicam_clip_is_made_by_timecode_in_one_step_and_media_without_one_is_told() {
@@ -352,4 +359,145 @@ fn synced_project_dir() -> tempfile::TempDir {
     )
     .unwrap();
     dir
+}
+
+/// A multicam clip cut into a timeline and cut to its second angle halfway (`cut_angle`, as a
+/// click on the Multicam Viewer does) is exported as the timeline monitor shows it. Its two
+/// angles are tracks of the same media from pictures 0 and 30, whose every picture carries its
+/// number at its top left, so a frame of the wrong angle is beyond the loss of the codec: once
+/// the second part is switched back to the first angle, the monitor no longer shows what the
+/// film holds there.
+#[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "a multicam clip made and cut, shown, exported and compared frame by frame"
+)]
+async fn a_multicam_clip_cut_to_another_angle_is_exported_as_the_timeline_monitor_shows_it() {
+    /// Of the first angle: 5, 17 and 29, the last before the cut. Of the second: 30, the first,
+    /// 31, 44 and 59, the last.
+    const FRAMES: [i64; 7] = [5, 17, 29, 30, 31, 44, 59];
+    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        return;
+    };
+    let Some((codec, leaf, tolerance)) = phase4_export::codec("multicam") else {
+        return;
+    };
+    let dir = project_dir();
+    let output = project_dir();
+    let Some((_engine, mut client)) = transport_engine_with(
+        dir.path(),
+        &[support::Sample::Fhd],
+        &["--sound", "null", "--test-hooks"],
+    )
+    .await
+    else {
+        return;
+    };
+    let scale = project(&mut client).await["project"]["media"][0]["facts"]["duration"]["scale"]
+        .as_i64()
+        .unwrap();
+    let from = |id: &str, picture: i64| {
+        let mut made = clip(id, "m1", 0, 60);
+        made["source"]["in"] = json!({"ticks": picture * scale / 25, "scale": scale});
+        made
+    };
+    let track = |id: &str, clips: Vec<Value>| {
+        json!({"id": id, "kind": "video", "name": id, "enabled": true, "locked": false,
+            "clips": clips, "transitions": []})
+    };
+    let timeline = |id: &str, name: &str, tracks: Vec<Value>| {
+        json!({"id": id, "name": name, "width": 320, "height": 180,
+            "rate": {"num": 25, "den": 1}, "sample_rate": 48000, "tracks": tracks})
+    };
+    let mut container = timeline(
+        "mc",
+        "Multicam",
+        vec![
+            track("mcv0", vec![from("$a", 0)]),
+            track("mcv1", vec![from("$b", 30)]),
+        ],
+    );
+    container["multicam"] = json!({"angles": [{"name": "Cam A", "video": "mcv0"},
+        {"name": "Cam B", "video": "mcv1"}], "sync": "timecode", "bin": null});
+    // A clip of a track of another timeline counts its `in` in ticks of 1/1024 of a frame of it.
+    let mut cut = clip("$cut", "unused", 0, 60);
+    cut["source"] = json!({"kind": "nested", "timeline": "mc", "track": "mcv0",
+        "in": {"ticks": 0, "scale": 25 * 1024}});
+    let names = client
+        .apply(json!([
+            {"op": "add_timeline", "timeline": container},
+            {"op": "add_timeline", "timeline": timeline("$t", "Edit", vec![track("$e1", vec![cut])])},
+        ]))
+        .await["names"]
+        .clone();
+    let edit = names["$t"].clone();
+    client
+        .apply(
+            json!([{"edit": "cut_angle", "timeline": edit, "clips": [names["$cut"]],
+            "at": 30, "angle": 1}]),
+        )
+        .await;
+    let made = project(&mut client).await;
+    let clips = made["project"]["timelines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|each| each["id"] == edit)
+        .unwrap()["tracks"][0]["clips"]
+        .clone();
+    assert_eq!(clips[1]["start"], 30, "{clips}");
+    assert_eq!(clips[1]["source"]["track"], "mcv1", "{clips}");
+    let second = clips[1]["id"].clone();
+    client
+        .result(
+            "transport.load",
+            Some(json!({"monitor": "timeline", "timeline": edit})),
+        )
+        .await;
+    let gallery = dir.path().join("gallery");
+    let mut monitor = Vec::new();
+    for frame in FRAMES {
+        monitor.push(phase4_export::shown(&mut client, &gallery, frame).await);
+    }
+
+    let path = output.path().join(leaf);
+    let done = phase4_export::rendered(
+        &mut client,
+        json!({"timeline": edit, "path": path, "codec": codec, "quality": "high"}),
+    )
+    .await;
+    assert_eq!(done["state"], "done", "{done}");
+    let mut decoder = VideoDecoder::open(&path, Hardware::Off).unwrap();
+    let mut converter = Converter::new();
+    let mut compose = Compositor::new(Arc::clone(&gpu));
+    let target = Target::preview(&gpu, 320, 180).unwrap();
+    let mut exported = Vec::new();
+    for (frame, seen) in FRAMES.into_iter().zip(&monitor) {
+        let picture = converter
+            .native(&decoder.decoded_at(frame).unwrap())
+            .unwrap();
+        let film = phase4_export::Shown::of_film(picture, &mut compose, &target);
+        let far = phase4_export::distance(seen, &film);
+        eprintln!("frame {frame} of the {codec} film of the multicam clip: {far:?}");
+        assert!(
+            far.within(tolerance),
+            "frame {frame} of the film is {far:?} from the monitor's, beyond {tolerance:?}"
+        );
+        exported.push(film);
+    }
+
+    // The second part switched back to the first angle: frame 44 shows picture 44, not 74.
+    client
+        .apply(
+            json!([{"edit": "switch_angle", "timeline": edit, "clips": [second],
+            "angle": 0}]),
+        )
+        .await;
+    let wrong = phase4_export::shown(&mut client, &gallery, 44).await;
+    let far = phase4_export::distance(&wrong, &exported[5]);
+    eprintln!("frame 44 of the first angle against the film: {far:?}");
+    assert!(
+        !far.within(tolerance),
+        "frame 44 of the first angle is within {tolerance:?} of the film of the second: {far:?}"
+    );
 }

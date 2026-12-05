@@ -9,8 +9,10 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
+import columbina.fs
 import columbina.lsp
 import columbina.tools
+from columbina.fs import Fs
 from columbina.kernel import Context
 from columbina.llm import ToolCallBlock
 from columbina.lsp import Config, Language, LspArgs, Servers, lsp_tool, told
@@ -153,6 +155,7 @@ async def wrote(args: Write, run: ToolRun) -> str:
 
 async def loaded(ctx: Context, **config: object) -> Tools:
     await ctx.plugin(columbina.tools)
+    await ctx.plugin(columbina.fs)
     await ctx.plugin(
         columbina.lsp,
         {"languages": [language().model_dump()], "seconds": 5, "settle_seconds": 0.2, **config},
@@ -212,7 +215,7 @@ async def test_the_config_may_keep_changes_untold(ctx: Context, tmp_path: Path) 
 
 
 async def asked(servers: Servers, work: Path, **args: object) -> str:
-    tool = lsp_tool(servers)
+    tool = lsp_tool(servers, Fs())
     return await tool.execute(LspArgs.model_validate(args), run(work))
 
 
@@ -281,8 +284,21 @@ async def test_what_the_tool_cannot_do_is_said(
     assert str(caught.value) == said
 
 
+async def test_a_file_outside_the_working_directory_is_not_asked_about(
+    servers: Servers, tmp_path: Path
+) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    (tmp_path / "secret.py").write_text("x = 1\n", encoding="utf-8")
+
+    with pytest.raises(ToolFailure) as refused:
+        await asked(servers, work, operation="hover", path="../secret.py")
+
+    assert refused.value.code == "OUTSIDE_WORKING_DIRECTORY"
+
+
 def test_the_tool_only_reads_and_names_the_file() -> None:
-    tool = lsp_tool(Servers(Config()))
+    tool = lsp_tool(Servers(Config()), Fs())
     args = LspArgs(operation="hover", path="a.py")
 
     assert tool.effect == "read"
@@ -370,6 +386,7 @@ async def test_withheld_sessions_get_neither_tool_answers_nor_after_write_diagno
     ctx: Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await ctx.plugin(columbina.tools)
+    await ctx.plugin(columbina.fs)
     await ctx.plugin(columbina.lsp)
     servers = ctx.use(columbina.lsp.LSP)
 
@@ -382,7 +399,7 @@ async def test_withheld_sessions_get_neither_tool_answers_nor_after_write_diagno
     servers.withheld.add(scope, "workflow", lambda session: session is caller.session)
     assert servers.withholds(caller.session)
     with pytest.raises(ToolFailure) as withheld:
-        await lsp_tool(servers).execute(LspArgs(operation="hover", path="missing.py"), caller)
+        await lsp_tool(servers, Fs()).execute(LspArgs(operation="hover", path="missing.py"), caller)
     assert withheld.value.code == "LSP_WITHHELD"
     assert str(withheld.value) == "No language server answers in this session."
 

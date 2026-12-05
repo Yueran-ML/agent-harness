@@ -10,10 +10,10 @@ from columbina.commands import COMMANDS, Commands
 from columbina.commands import plan as plan_command
 from columbina.llm import UserMessage
 from columbina.llm.adapters.scripted import Call, Reply
-from columbina.session import ToolResultEvent
+from columbina.session import ToolResultEvent, UserMessageEvent
 from columbina.tools import Tool, ToolRun
 from columbina.tools.tool import Effect
-from support.loop import Harness, idle
+from support.loop import Harness, idle, user
 
 
 class Args(BaseModel):
@@ -100,6 +100,27 @@ async def test_in_plan_mode_nothing_is_written_or_run_and_the_model_is_told(
         if isinstance(event.data, ToolResultEvent) and event.data.error is not None
     ]
     assert refused[0] == f"The call was not allowed: {plan.OUT_OF_PLAN_MODE}"
+
+
+async def test_the_end_of_plan_mode_is_told_once_and_not_again_after_a_summary(
+    harness: Harness,
+) -> None:
+    commands = await loaded(harness)
+    agent = await harness.agent(Reply(text="1. Do it."), Reply(text="Done."), Reply(text="Yes."))
+    await commands.run(agent, "/plan")
+    await turn(agent, "Plan it.")
+    await commands.run(agent, "/plan")
+    await turn(agent, "Do it.")
+    # What shortens the conversation puts a summary in the place of all that it held.
+    agent.session.append(
+        UserMessageEvent(message=user("(a summary)"), source="summary"),
+        replaces=agent.session.surface,
+    )
+
+    await turn(agent, "Anything else?")
+
+    assert plan.LEFT in told(harness, 1)
+    assert plan.LEFT not in told(harness, 2)
 
 
 async def test_a_conversation_that_never_planned_is_told_nothing(harness: Harness) -> None:

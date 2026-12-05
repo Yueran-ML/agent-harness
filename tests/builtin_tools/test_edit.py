@@ -198,13 +198,39 @@ async def test_a_file_with_plain_line_feeds_keeps_them(desk: Desk) -> None:
 async def test_a_file_with_both_kinds_of_line_breaks_is_matched_as_it_is(desk: Desk) -> None:
     file = await shown(desk, "a.txt", b"one\r\ntwo\nthree\n")
 
-    missed = await desk.call("edit", path="a.txt", old="one\ntwo", new="x")
+    missed = await desk.call("edit", path="a.txt", old="one\ntwo!", new="x")
     hit = await desk.call("edit", path="a.txt", old="two\nthree", new="2\n3")
 
     assert missed.error is not None
     assert missed.error.code == "NO_MATCH"
     assert hit.error is None
     assert file.read_bytes() == b"one\r\n2\n3\n"
+
+
+async def test_lines_of_such_a_file_that_end_like_windows_are_matched_as_they_are_shown(
+    desk: Desk,
+) -> None:
+    # The model is shown the lines without their returns.
+    file = await shown(desk, "a.txt", b"one\r\ntwo\r\nthree\nfour\n")
+
+    windows = await desk.call("edit", path="a.txt", old="one\ntwo\n", new="1\n2\n2.5\n")
+    both = await desk.call("edit", path="a.txt", old="2.5\nthree\nfour", new="3\n4")
+
+    assert (windows.error, both.error) == (None, None)
+    # New lines end like the lines of the piece that they take the place of.
+    assert file.read_bytes() == b"1\r\n2\r\n3\n4\n"
+
+
+async def test_such_lines_that_occur_more_than_once_are_not_replaced_by_guessing(
+    desk: Desk,
+) -> None:
+    file = await shown(desk, "a.txt", b"a\r\nb\na\nb\r\n")
+
+    outcome = await desk.call("edit", path="a.txt", old="a\nb\n", new="c\n", replace_all=True)
+
+    assert outcome.error is not None
+    assert outcome.error.code == "AMBIGUOUS"
+    assert file.read_bytes() == b"a\r\nb\na\nb\r\n"
 
 
 async def test_a_mark_at_the_beginning_of_a_file_stays_there(desk: Desk) -> None:

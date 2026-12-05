@@ -439,16 +439,22 @@ class TaskSpendStore:
             await asyncio.to_thread(self._lease_path(lease.identity).unlink, missing_ok=True)
 
     def _read_sessions(
-        self, sessions: Sequence[str], binding: tuple[Sessions, Path, Prices | None] | None
+        self,
+        sessions: Sequence[str | tuple[str, Path]],
+        binding: tuple[Sessions, Path, Prices | None] | None,
     ) -> list[_Read]:
+        where: dict[str, Path | None] = {}
+        for one in sessions:
+            session_id, cwd = (one, None) if isinstance(one, str) else one
+            where.setdefault(session_id, cwd)
         read: list[_Read] = []
-        for session_id in dict.fromkeys(sessions):
+        for session_id, cwd in where.items():
             if binding is None:
                 read.append(_Read(session_id, None, "the session service is not bound"))
                 continue
-            service, cwd, _ = binding
+            service, bound, _ = binding
             try:
-                events = service.read(cwd, session_id).events
+                events = service.read(bound if cwd is None else cwd, session_id).events
             except (OSError, UnreadableSessionError, ValueError) as error:
                 read.append(_Read(session_id, None, str(error)))
             else:
@@ -589,8 +595,14 @@ class TaskSpendStore:
     def _unfinished(self, state: _State, scope: SpendScope, session_id: str, seq: int) -> None:
         _fold(state, scope, session_id, seq, _Entry(scope=scope, usage=Usage(), unknown=True))
 
-    async def reconcile(self, scope: SpendScope, sessions: Sequence[str]) -> None:
-        """Rebuild unseen usage before adoption, retaining every identity's original owner."""
+    async def reconcile(
+        self, scope: SpendScope, sessions: Sequence[str | tuple[str, Path]]
+    ) -> None:
+        """Rebuild unseen usage before adoption, retaining every identity's original owner.
+
+        Each session is named by its id, and read under the bound working directory, or by its
+        id and the working directory that it was kept under, such as the checkout of a worktree.
+        """
         requested = tuple(sessions)
         while True:
             binding = self._binding

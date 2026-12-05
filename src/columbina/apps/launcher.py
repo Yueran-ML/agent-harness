@@ -123,6 +123,9 @@ from columbina.wecom.app import WecomError
 __all__ = ["main"]
 
 _FRONTEND = "frontend"
+_SCHEDULES = "schedules"
+_CALLERS = (_FRONTEND, _SCHEDULES)
+"""The entries that call a model: the tasks that run at set times call the one of the frontend."""
 _PERMISSIONS = "permissions"
 _SANDBOX = "sandbox"
 _INTERRUPTED = 130
@@ -249,10 +252,10 @@ def _served(
 
     The config of the adapter is written anew as a whole: what a profile
     says of one service says nothing of another. So is its plugin, which is
-    the one for the protocol of the service. Of what the frontend says
-    of the model, the provider, the model and the size of its window change,
-    and how much it reasons where the user chose that for the service. The
-    rest stays.
+    the one for the protocol of the service. Of what the frontend and the
+    tasks at set times say of the model, the provider, the model and the
+    size of its window change, and how much it reasons where the user chose
+    that for the service. The rest stays.
 
     Args:
         entries: The entries. They are changed in place.
@@ -291,7 +294,7 @@ def _served(
     plugin = _ADAPTERS[protocol_at(service, env)]
     entries[at] = entries[at].model_copy(update={"plugin": plugin, "config": config})
     for position, entry in enumerate(entries):
-        if entry.id == _FRONTEND and not entry.disabled:
+        if entry.id in _CALLERS and not entry.disabled:
             config = _config_of(entry)
             call = _call_of(config)
             call["provider"] = service.name
@@ -332,10 +335,11 @@ def _thinks_as_kept(entries: list[Entry], stored: chosen_service.Chosen) -> None
     """Have the frontend think as hard as the user chose for the service that its profile names.
 
     Where no service is chosen the profile talks to the service that it names, and a level that
-    was kept for that service holds all the same. The entries are changed in place.
+    was kept for that service holds all the same. So it does for the tasks at set times. The
+    entries are changed in place.
     """
     for position, entry in enumerate(entries):
-        if entry.id == _FRONTEND and not entry.disabled:
+        if entry.id in _CALLERS and not entry.disabled:
             config = _config_of(entry)
             call = _call_of(config)
             provider = call.get("provider")
@@ -480,6 +484,14 @@ def _entries(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> li
                 f"{_SPEAKS_RESPONSES} or {_SPEAKS_ANTHROPIC}, or it is disabled, so there is "
                 f"nothing to point at the service {named}"
             )
+    if args.model is not None:
+        # The tasks at set times call the model that the frontend calls.
+        itself = args.model.replace("$", "$$")
+        for position, entry in enumerate(entries):
+            if entry.id == _SCHEDULES and not entry.disabled:
+                config = _config_of(entry)
+                config["model"] = {**_call_of(config), "model": itself}
+                entries[position] = entry.model_copy(update={"config": config})
     for position, entry in enumerate(entries):
         if entry.id == _FRONTEND:
             if entry.disabled:

@@ -12203,7 +12203,7 @@ _TODO = (
     mutant(
         "a list whose call the model no longer sees is not told again",
         TODO,
-        "    return reply in session.surface\n",
+        "    return reply is None or reply in session.surface\n",
         "    return True\n",
     ),
 )

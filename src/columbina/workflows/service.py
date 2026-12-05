@@ -1424,10 +1424,14 @@ class Workflows:
             raise
 
     async def _reconcile(self, record: RunRecord) -> None:
-        await self._spending(Path(record.cwd)).reconcile(
+        cwd = Path(record.cwd)
+        # An agent that worked elsewhere, as in a worktree, kept its session under that place.
+        await self._spending(cwd).reconcile(
             SpendScope(record.parent_session, record.task_seq, record.chain_id),
             tuple(
-                dict.fromkeys(row.session_id for row in record.agents if row.session_id is not None)
+                (row.session_id, cwd if row.cwd is None else Path(row.cwd))
+                for row in record.agents
+                if row.session_id is not None
             ),
         )
 

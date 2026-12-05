@@ -30,6 +30,12 @@ patch:
     disabled: true
   - id: skills
     disabled: true
+  # Where the user turns on the tools of video and of the screen for every program, their schemas
+  # would crowd a chat.
+  - id: video
+    disabled: true
+  - id: computer
+    disabled: true
   # A call that would need a yes asks nobody, so it does not run. The rules of the user hold.
   - id: permissions
     config:

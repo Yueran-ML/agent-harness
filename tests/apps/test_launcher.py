@@ -1149,6 +1149,9 @@ def test_a_conversation_in_no_project_changes_nothing_and_is_told_where_it_is(
         "tool-subagent",
         "workflows",
         "command-workflows",
+        "schedules",
+        "video",
+        "computer",
     ]
     assert [entry for entry in off if entries[entry].get("disabled")] == off
     # It reads, and it has what the user keeps for every conversation.
@@ -1169,6 +1172,17 @@ def test_a_conversation_in_no_project_changes_nothing_and_is_told_where_it_is(
         "Where something needs the files of a project, say that the user can open the project "
         "in Columbina."
     )
+
+
+@pytest.mark.parametrize("chosen", ["feishu", "wecom", "qq"])
+def test_an_assistant_in_a_chat_app_is_given_no_tools_of_video_or_of_the_screen(
+    home: Path, work: Path, capsys: pytest.CaptureFixture[str], chosen: str
+) -> None:
+    code = main(["run", "Do it.", "--cwd", str(work), "--profile", chosen, "--dump-config"])
+
+    entries = {entry["id"]: entry for entry in yaml.safe_load(capsys.readouterr().out)}
+    assert code == 0
+    assert (entries["video"].get("disabled"), entries["computer"].get("disabled")) == (True, True)
 
 
 def test_the_program_that_serves_can_be_printed_instead_of_run(
@@ -1209,6 +1223,20 @@ def test_the_program_that_serves_can_be_printed_instead_of_run(
         },
     }
     assert not home.exists()
+
+
+@pytest.mark.parametrize(
+    "chosen", [["--model", "other"], ["--provider", "openai", "--model", "gpt-test"]]
+)
+def test_the_tasks_at_set_times_call_the_model_of_the_frontend(
+    home: Path, work: Path, capsys: pytest.CaptureFixture[str], chosen: list[str]
+) -> None:
+    code = main(["serve", "--cwd", str(work), *chosen, "--dump-config"])
+
+    entries = {entry["id"]: entry for entry in yaml.safe_load(capsys.readouterr().out)}
+    assert code == 0
+    assert entries["schedules"]["config"]["model"] == entries["frontend"]["config"]["model"]
+    assert entries["schedules"]["config"]["model"]["model"] == chosen[-1]
 
 
 def test_serving_takes_what_a_session_may_do_from_the_command_line_like_the_others(

@@ -465,6 +465,11 @@ let updateAsking = null;
 // lets nothing out but the files of the application, and stays so.
 const RELEASES_PARTITION = 'columbina-releases';
 let releasesSession = null;
+/**
+ * The height of a window that opens over the main one: as it is asked for, or that of the work area
+ * of the screen that the main window is on, where that is less.
+ */
+const heightOnScreen = (asked) => Math.min(asked, screen.getDisplayMatching(window.getBounds()).workArea.height);
 /** The language that a page names, if the shell speaks it, and English if not. */
 const spoken = (language) => (typeof language === 'string' && Object.hasOwn(WORDS, language) ? language : 'en');
 // The window for the key while it is open, what it was opened for, whether something was
@@ -480,6 +485,9 @@ let windowScopesRound = 0;
 let keyAsked = { service: null, language: 'en' };
 let keyChanged = false;
 let keyClosed = null;
+// How many stores and deletions of the window for the key are under way: it is not closed meanwhile,
+// so that whoever waits for it hears what was stored.
+let keyStoring = 0;
 // The services that the window for the key was told of last, and the pages on which their keys are made.
 let keyListed = { names: [], pages: [] };
 // The services that the main window was told of last, by name. A model is listed and kept for one of them.
@@ -3345,7 +3353,7 @@ function installHandlers() {
     keyListed = { names: [], pages: [] };
     // A window of its own, so that the key is never in the window that shows what a model wrote.
     const opened = new BrowserWindow({
-      parent: window, modal: true, width: 540, height: 680, resizable: false, minimizable: false, maximizable: false,
+      parent: window, modal: true, width: 540, height: heightOnScreen(680), resizable: false, minimizable: false, maximizable: false,
       show: false, backgroundColor: barOf(themeLook).color, title: 'Columbina',
       icon: path.join(__dirname, 'icon.ico'),
       webPreferences: { preload: path.join(__dirname, 'key-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
@@ -3353,6 +3361,7 @@ function installHandlers() {
     keyWindow = opened;
     opened.setMenuBarVisibility(false);
     closeToTheWorld(opened);
+    opened.on('close', (closing) => { if (keyStoring > 0) closing.preventDefault(); });
     opened.once('ready-to-show', () => opened.show());
     keyClosed = new Promise((resolve) => {
       opened.once('closed', () => {
@@ -3383,9 +3392,14 @@ function installHandlers() {
     checkKeySender(event);
     // Only a service that the window was told of: the name goes on a command line.
     if (typeof name !== 'string' || !keyListed.names.includes(name)) throw new Error('That service is not among those that are set up.');
-    const answer = await inTurn(() => runProgram(['setup', '--forget', name, '--json']));
-    if (answer.forgotten) keyChanged = true;
-    return answer;
+    keyStoring += 1;
+    try {
+      const answer = await inTurn(() => runProgram(['setup', '--forget', name, '--json']));
+      if (answer.forgotten) keyChanged = true;
+      return answer;
+    } finally {
+      keyStoring -= 1;
+    }
   });
   ipcMain.handle('columbina-key:open-page', async (event, address) => {
     checkKeySender(event);
@@ -3403,9 +3417,14 @@ function installHandlers() {
       if (typeof given?.[name] === 'string') document[name] = given[name];
     }
     if (Number.isInteger(given?.context_window)) document.context_window = given.context_window;
-    const answer = await inTurn(() => runProgram(['setup', '--from-stdin'], JSON.stringify(document)));
-    if (answer.stored) keyChanged = true;
-    return answer;
+    keyStoring += 1;
+    try {
+      const answer = await inTurn(() => runProgram(['setup', '--from-stdin'], JSON.stringify(document)));
+      if (answer.stored) keyChanged = true;
+      return answer;
+    } finally {
+      keyStoring -= 1;
+    }
   });
   ipcMain.handle('columbina-key:close', (event) => {
     checkKeySender(event);
@@ -4464,7 +4483,7 @@ function installAssistant(one) {
     one.changed = false;
     // A window of its own, so that the secret is never in the window that shows what a model wrote.
     const opened = new BrowserWindow({
-      parent: window, modal: true, width: 560, height: 720, resizable: false, minimizable: false, maximizable: false,
+      parent: window, modal: true, width: 560, height: heightOnScreen(720), resizable: false, minimizable: false, maximizable: false,
       show: false, backgroundColor: barOf(themeLook).color, title: 'Columbina',
       icon: path.join(__dirname, 'icon.ico'),
       webPreferences: { preload: path.join(__dirname, `${kind}-preload.cjs`), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },

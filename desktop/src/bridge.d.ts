@@ -61,6 +61,8 @@ export interface ColumbinaBridge {
   recentProjects(): Promise<{ path: string; name: string }[]>;
   /** Choose one of the recent projects again. The answer is the folder to start in. */
   openRecent(folder: string): Promise<string>;
+  /** Take a folder off the recent projects. Nothing of the folder itself is touched. */
+  forgetRecent(folder: string): Promise<void>;
   /**
    * What `columbina setup --list` says: the services, and where the key of each comes from.
    * It holds no key. Null where the application does not run the service itself.
@@ -141,6 +143,17 @@ export interface ColumbinaBridge {
    * The answer names where each is now, from the folder of the project.
    */
   keepAttachments(ids: string[]): Promise<unknown>;
+  /**
+   * A picture that is held for a message, by its id, as an address of its own data (a `data:`
+   * address), to be shown small. Null where it is of no kind that is shown, too large, or gone.
+   */
+  attachmentPicture(id: string): Promise<string | null>;
+  /**
+   * A picture that went with a message, where the message names it from the folder of the project
+   * of the service (`.columbina/attachments/<when>/<name>`), as `attachmentPicture` gives one. Null
+   * for any other path, and where it cannot be shown.
+   */
+  keptPicture(where: string): Promise<string | null>;
   /**
    * Open the window in which a service is chosen and its key is given, and wait until it is
    * closed. This window is told whether something was stored or deleted there, and nothing of what.

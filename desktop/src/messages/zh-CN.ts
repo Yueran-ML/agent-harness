@@ -23,6 +23,7 @@ import { multicamZh } from './multicam';
 import { vividHintsZh, vividLabelsZh } from './vivid';
 import { lensHintsZh, lensLabelsZh } from './lens';
 import { workflowsHintsZh, workflowsLabelsZh } from './workflows';
+import { talkHintsZh, talkLabelsZh } from './talk';
 import { photoToolsHintsZh, photoToolsLabelsZh } from './photoTools';
 import { photoLayersHintsZh, photoLayersLabelsZh } from './photoLayers';
 import { photoAiHintsZh, photoAiLabelsZh } from './photoAi';
@@ -248,6 +249,7 @@ export const zhCN: Messages = {
 
   label: {
     workflows: workflowsLabelsZh,
+    talk: talkLabelsZh,
     work: {
       spent: (amount: string) => `约 ${amount}`,
       videoTools: { title: '视频工具', allow: '允许 Agent 使用视频工具' },
@@ -1302,6 +1304,7 @@ export const zhCN: Messages = {
 
   hint: {
     workflows: workflowsHintsZh,
+    talk: talkHintsZh,
     work: {
       spent: '按 Columbina 知道的价格估算的本任务请求费用，实际以服务商账单为准。',
       videoTools: {

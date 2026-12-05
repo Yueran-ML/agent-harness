@@ -24,6 +24,7 @@ import { multicamJa } from './multicam';
 import { vividHintsJa, vividLabelsJa } from './vivid';
 import { lensHintsJa, lensLabelsJa } from './lens';
 import { workflowsHintsJa, workflowsLabelsJa } from './workflows';
+import { talkHintsJa, talkLabelsJa } from './talk';
 import { photoToolsHintsJa, photoToolsLabelsJa } from './photoTools';
 import { photoLayersHintsJa, photoLayersLabelsJa } from './photoLayers';
 import { photoAiHintsJa, photoAiLabelsJa } from './photoAi';
@@ -296,6 +297,7 @@ export const ja: Messages = {
 
   label: {
     workflows: workflowsLabelsJa,
+    talk: talkLabelsJa,
     work: {
       spent: (amount: string) => `約 ${amount}`,
       videoTools: { title: '動画ツール', allow: 'エージェントに動画ツールを使わせる' },
@@ -1354,6 +1356,7 @@ export const ja: Messages = {
 
   hint: {
     workflows: workflowsHintsJa,
+    talk: talkHintsJa,
     work: {
       spent: 'Columbina が知っている価格で見積もった、このタスクのリクエストの費用です。実際の金額はサービスの請求に従います。',
       videoTools: {

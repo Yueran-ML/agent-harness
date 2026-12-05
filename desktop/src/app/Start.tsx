@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type RefObject } from 'react';
-import { Check, ExternalLink, FolderOpen, MessageCircle, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
+import { Check, ExternalLink, FolderOpen, MessageCircle, ShieldAlert, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useRefreshOnFocus, type GitHub } from '../useGitHub';
 import type { Workspace } from '../useWorkspace';
 import { sayPermissions } from '../words';
@@ -7,7 +7,7 @@ import { Avatar, GitHubSignIn } from './GitHubSignIn';
 import { useNow } from './Sidebar';
 import { firstStepsOf, gitHubStepOf, modelStepOf } from './firstSteps';
 import { useWords } from './locale';
-import { agoOf, skillsToShow, taskTitle } from './tell';
+import { agoOf, sessionTitle, skillsToShow } from './tell';
 
 /** How many earlier tasks the first page offers. */
 const RECENT = 4;
@@ -169,16 +169,28 @@ function FirstPage({ workspace, github, onOpenProject, onOpenRecent, onOpenChat,
     </button>}
     {workspace.recent.length > 0 && <div className="recent recent-projects" data-test="recent-projects">
       <div className="overline">{words.label.recentProjects}</div>
-      {workspace.recent.map(project => <button
-        type="button"
-        className="task"
-        key={project.path}
-        title={project.path}
-        onClick={() => onOpenRecent(project.path)}
-      >
-        <span className="task-name">{project.name}</span>
-        <span className="task-when mono">{project.path}</span>
-      </button>)}
+      {workspace.recent.map(project => <div className="task-row" key={project.path}>
+        <button
+          type="button"
+          className="task"
+          title={project.path}
+          onClick={() => onOpenRecent(project.path)}
+        >
+          <span className="task-name">{project.name}</span>
+          <span className="task-when mono">{project.path}</span>
+        </button>
+        {/* The folder only leaves the list: nothing of it is touched, and it can be chosen again. */}
+        <button
+          type="button"
+          className="icon-btn task-more"
+          aria-label={words.label.talk.recent.forget(project.name)}
+          title={words.label.talk.recent.forget(project.name)}
+          onClick={() => void workspace.forgetRecent(project.path)}
+          data-test="recent-forget"
+        >
+          <X size={14} />
+        </button>
+      </div>)}
     </div>}
   </div>;
 }
@@ -270,7 +282,7 @@ export function Recent({ workspace, onOpenTask }: { workspace: Workspace; onOpen
   return <div className="recent" data-test="recent">
     <div className="overline">{words.label.recentTasks}</div>
     {recent.map(session => <button type="button" className="task" key={session.id} onClick={() => onOpenTask(session.id)}>
-      <span className="task-name">{taskTitle(words, session.first_input)}</span>
+      <span className="task-name">{sessionTitle(words, session)}</span>
       <span className="task-when">{agoOf(words, session.modified_ms, now)}</span>
     </button>)}
   </div>;

@@ -29,6 +29,8 @@
 .workflow-run-choice strong { color: var(--moon-0); }
 .workflow-run-choice[aria-current="true"] { border-color: var(--accent); background: var(--accent-wash); }
 .workflow-run-choice:hover { background: var(--ink-3); }
+.workflow-run-choice[data-waiting] { border-color: var(--warn); }
+.workflow-run-waiting { color: var(--warn); font-weight: 600; }
 .workflow-empty { padding: 32px; color: var(--moon-1); }
 .workflow-card { padding: 14px; margin-block: 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--ink-1); }
 .workflow-card header, .workflow-detail > header, .workflow-agent header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

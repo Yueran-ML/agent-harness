@@ -50,6 +50,27 @@
   white-space: nowrap;
 }
 
+/* What can be done with what waits: read it at once, reword it, take it back. */
+.queue-tools {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin-right: calc(-1 * var(--s2));
+}
+
+.queue-tools .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.queue-edit {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  height: 24px;
+  padding: 0 var(--s2);
+}
+
 /* --- The field. */
 .composer {
   position: relative;
@@ -223,6 +244,15 @@
 .attachment svg {
   flex: none;
   color: var(--moon-2);
+}
+
+.attachment-thumb {
+  flex: none;
+  width: 32px;
+  height: 20px;
+  border-radius: 3px;
+  object-fit: cover;
+  background: var(--ink-3);
 }
 
 .attachment-name {

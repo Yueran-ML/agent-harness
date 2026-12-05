@@ -916,7 +916,7 @@ describe('workflow controls through the actual page', () => {
     const service = await openedApp();
     fireEvent.click(marked('view-workflows'));
     expect(marked('view-workflows').getAttribute('aria-pressed')).toBe('true');
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Review changes\s*Running/ })));
+    // The run that is under way is chosen by itself, where none was.
     await settled();
     expect(service.of('workflow/get')).toEqual([{ run_id: 'wr-1' }]);
     expect(service.of('workflow/watch').at(-1)).toEqual({ run_ids: ['wr-1'] });
@@ -943,18 +943,26 @@ describe('workflow controls through the actual page', () => {
     expect(marked('view-workflows').getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('offers workflows in an empty task and makes no workflow RPC to an old service', async () => {
+  it('offers workflows in an empty task, and neither the view nor its key to an old service', async () => {
     const service = new Service();
     service.events = [];
-    service.greeting = { ...hello, features: [] };
+    service.runs = [];
     await openedApp(service);
     fireEvent.click(marked('view-workflows'));
     expect(screen.getByText('No workflow has run in this project yet.')).toBeDefined();
-    expect(service.asked.some(one => one.method.startsWith('workflow/'))).toBe(false);
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true, shiftKey: true, repeat: true });
     expect(marked('view-workflows').getAttribute('aria-pressed')).toBe('true');
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true, shiftKey: true, altKey: true });
     expect(marked('view-workflows').getAttribute('aria-pressed')).toBe('true');
+    cleanup();
+    const old = new Service();
+    old.events = [];
+    old.greeting = { ...hello, features: [] };
+    await openedApp(old);
+    expect(document.querySelector('[data-test="view-workflows"]')).toBeNull();
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true, shiftKey: true });
+    expect(screen.queryByText('No workflow has run in this project yet.')).toBeNull();
+    expect(old.asked.some(one => one.method.startsWith('workflow/'))).toBe(false);
   });
 
   it('reopens finished agents from fresh details instead of keeping the last running rows', async () => {

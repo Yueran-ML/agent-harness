@@ -266,6 +266,108 @@ button.task:hover:not(:disabled) {
   padding: var(--s2) var(--s3);
 }
 
+/* A stored task, with the button of its menu at its end: shown where the row is pointed at or has the keyboard. */
+.task-row {
+  flex: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.task-row > .task {
+  flex: 1;
+  min-width: 0;
+}
+
+.task-row[data-archived] .task-name {
+  color: var(--moon-2);
+}
+
+.task-mark {
+  flex: none;
+  color: var(--moon-2);
+}
+
+.task-more {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translateY(-50%);
+  opacity: 0;
+}
+
+.task-row:hover .task-more,
+.task-row:focus-within .task-more,
+.task-more[aria-expanded='true'] {
+  opacity: 1;
+}
+
+/* The button stands over when the task was written last. */
+.task-row:hover .task-when,
+.task-row:focus-within .task-when {
+  visibility: hidden;
+}
+
+.task-rename {
+  height: 34px;
+}
+
+.task-menu {
+  position: fixed;
+  z-index: 82;
+  display: flex;
+  flex-direction: column;
+  min-width: 170px;
+  padding: var(--s1);
+  overflow-y: auto;
+  border-radius: var(--r2);
+  border: 1px solid var(--line-strong);
+  background: var(--ink-2);
+  box-shadow: var(--shadow);
+}
+
+.task-menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 30px;
+  padding: 0 var(--s2);
+  border-radius: var(--r1);
+  color: var(--moon-1);
+  text-align: left;
+}
+
+.task-menu button svg {
+  flex: none;
+  color: var(--moon-2);
+}
+
+.task-menu button:hover,
+.task-menu button:focus-visible {
+  background: var(--ink-3);
+  color: var(--moon-0);
+}
+
+.task-menu button[data-tone='bad'],
+.task-menu button[data-tone='bad'] svg {
+  color: var(--bad);
+}
+
+.tasks-refused {
+  padding: var(--s2) var(--s3) 0;
+}
+
+.tasks-refused p:first-child {
+  color: var(--warn);
+}
+
+.task-delete-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 /* The worktrees of the tasks of the project, folded under the list of tasks. */
 .worktrees {
   display: flex;
@@ -690,6 +792,16 @@ button.task:hover:not(:disabled) {
   gap: 6px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.status-money[data-tone='quiet'] {
+  color: var(--moon-2);
+}
+
+/* Some of the requests are not counted: a small mark beside the amount, said whole when pointed at. */
+.status-unpriced-mark {
+  margin-left: -3px;
+  color: var(--moon-2);
 }
 
 @container (max-width: 820px) {

@@ -220,6 +220,19 @@ export function WorkflowsView(props: WorkflowsViewProps & SavedWorkflowsProps & 
     const group = groups.get(run.session_id);
     if (group) group.push(run); else groups.set(run.session_id, [run]);
   }
+  // A run waits for the user where one of its agents asks to be allowed something, or where it
+  // is held at its budget and goes on only once the user gives it more.
+  const waits = (run: WorkflowRun) => isLive(run)
+    && (props.questions.some(question => question.run_id === run.run_id) || run.held?.why === 'spend');
+  // A view that opens with no run chosen shows the first one that is under way, once.
+  const firstLive = [...groups.values()].flat().find(isLive)?.run_id ?? null;
+  const looked = useRef(false);
+  const { detail, onOpen } = props;
+  useEffect(() => {
+    if (looked.current || runs.length === 0) return;
+    looked.current = true;
+    if (detail === null && firstLive !== null) onOpen(firstLive);
+  }, [runs.length, detail, firstLive, onOpen]);
   const savedList = props.saved && <SavedList saved={props.saved} onRunSaved={props.onRunSaved} />;
   // Without runs the saved workflows have the whole view, and scroll in it.
   if (runs.length === 0) {
@@ -232,8 +245,10 @@ export function WorkflowsView(props: WorkflowsViewProps & SavedWorkflowsProps & 
     <nav className="workflow-runs" aria-label={labels.Workflows}>
       {[...groups].map(([session, group]) => <section key={session} data-test="workflow-task"><h3>{props.tasks[session] ?? session}</h3>
         {group.map(run => <button type="button" className="workflow-run-choice" key={run.run_id}
-          aria-current={selected?.run_id === run.run_id ? 'true' : undefined} onClick={() => props.onOpen(run.run_id)}>
+          aria-current={selected?.run_id === run.run_id ? 'true' : undefined} onClick={() => props.onOpen(run.run_id)}
+          data-waiting={waits(run) ? '' : undefined}>
           <strong>{run.name}</strong><span>{labels[statusKey(run.status)]}</span>
+          {waits(run) && <small className="workflow-run-waiting" data-test="run-waiting">{labels['Waiting for you']}</small>}
           <span>{labels.Done} {run.counts.done + run.counts.cached}/{run.agents} · {moneyText(run.spent) || '—'}</span>
           {run.resumed_by && <small>{labels['Resumed in another run']}</small>}
           {run.resumed_from && <small>{labels['Resumes an earlier run']}</small>}

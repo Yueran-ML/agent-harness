@@ -1,12 +1,17 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ChevronRight, CornerDownRight, RotateCcw, SquareTerminal, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { ArrowDown, ChevronRight, CornerDownRight, PencilLine, RotateCcw, SquareTerminal, ThumbsDown, ThumbsUp } from 'lucide-react';
 import type { Listed } from '../key/form';
 import { classifyModelFailure, turnOutcome, type ActionKey, type TurnOutcome } from '../outcomes';
 import type { AssistantItem, ConversationItem, StreamPreview, UserItem } from '../state';
 import { foldsAway, goingOn, groupTurns, lastThought, placed, type Turn } from '../turns';
 import type { Workspace } from '../useWorkspace';
+import { en } from '../messages/en';
+import { ja } from '../messages/ja';
+import { zhCN } from '../messages/zh-CN';
 import { sayModelFailure, sayTurn } from '../words';
 import { CopyButton, Markdown } from './Markdown';
+import { Thumbnail } from './Thumbnail';
+import { keptPicturesOf } from './attachments';
 import { ToolRow } from './ToolRow';
 import { useWords } from './locale';
 import { keyAtHand, serviceTitle, skillNamed } from './tell';
@@ -31,6 +36,35 @@ interface TurnActs {
   rewind: ((turn: number) => void) | null;
 }
 const Acts = createContext<TurnActs>({ verdicts: {}, kept: [], judge: null, rewind: null });
+
+/** Put what a person said into the field again, to be changed and sent anew. Null where there is no field to put it in. */
+const EditFrom = createContext<((text: string) => void) | null>(null);
+
+/** The thought that the model is thinking now, before it is in the log. */
+const LIVE_THOUGHT = 'live';
+/**
+ * Which thoughts the user opened or closed, by the id of the reply that they belong to, and
+ * by `LIVE_THOUGHT` the one that is being written. A thought that nobody chose for is closed.
+ */
+const Thoughts = createContext<{ open: Record<string, boolean>; choose(id: string, open: boolean): void }>({
+  open: {}, choose: () => {},
+});
+
+/** What the model thought, put away under one line that the user can open. */
+function Thought({ id, text }: { id: string; text: string }) {
+  const words = useWords();
+  const { open, choose } = useContext(Thoughts);
+  const opened = open[id] ?? false;
+  return <details
+    className="aside"
+    open={opened}
+    onToggle={event => { if (event.currentTarget.open !== opened) choose(id, event.currentTarget.open); }}
+    data-test="thought"
+  >
+    <summary><ChevronRight size={13} aria-hidden="true" />{words.label.thought}</summary>
+    <p className="thought">{text}</p>
+  </details>;
+}
 
 /** The tools under a turn that has ended. They show where the turn is pointed at, as the copy of an answer does. */
 function TurnTools({ number }: { number: number }) {
@@ -92,7 +126,36 @@ function Said({ item }: { item: UserItem }) {
       <pre className="block" tabIndex={0}>{item.text}</pre>
     </details>;
   }
-  return <div className="said" data-test="said">{item.text}</div>;
+  return <SaidByUser text={item.text} />;
+}
+
+/** The lines that a list of files at the end of a message begins with, in each language that it was sent in. */
+const ATTACHED_HEADINGS = [en, zhCN, ja].map(words => words.label.attachments.heading);
+
+/** What the user said, with the pictures that went with it, a copy of it and a way to say it again in other words. */
+function SaidByUser({ text }: { text: string }) {
+  const words = useWords();
+  const editFrom = useContext(EditFrom);
+  const pictures = useMemo(() => keptPicturesOf(text, ATTACHED_HEADINGS), [text]);
+  return <div className="said-wrap" data-test="said-wrap">
+    <div className="said" data-test="said">{text}</div>
+    {pictures.length > 0 && <div className="said-pictures" data-test="said-pictures">
+      {pictures.map(where => <Thumbnail key={where} source={{ kept: where }} alt={where.split('/').at(-1) ?? where} className="said-picture" />)}
+    </div>}
+    <div className="said-tools" data-test="said-tools">
+      <CopyButton text={text} />
+      {editFrom && <button
+        type="button"
+        className="icon-btn"
+        aria-label={words.label.talk.said.editFrom}
+        title={words.label.talk.said.editFrom}
+        onClick={() => editFrom(text)}
+        data-test="said-edit"
+      >
+        <PencilLine size={14} />
+      </button>}
+    </div>
+  </div>;
 }
 
 function Summary({ text }: { text: string }) {
@@ -161,10 +224,7 @@ function Step({ item, live = false, last = false, onLink }: {
     }
     case 'assistant':
       return <div className="step-text">
-        {item.reasoning && <details className="aside">
-          <summary><ChevronRight size={13} aria-hidden="true" />{words.label.thought}</summary>
-          <p className="thought">{item.reasoning}</p>
-        </details>}
+        {item.reasoning && <Thought id={item.id} text={item.reasoning} />}
         {item.text && <Markdown text={item.text} onLink={onLink} />}
         {item.steered && <p className="caption" data-test="steered">{words.label.steeredAway}</p>}
       </div>;
@@ -233,14 +293,9 @@ function Live({ preview, before, onLink }: {
     : preview.tools.length > 0 ? words.label.preparing
       : preview.text ? words.label.writing : words.label.thinking;
   return <div className="live" data-test="live">
-    {before?.reasoning && <details className="aside">
-      <summary><ChevronRight size={13} aria-hidden="true" />{words.label.thought}</summary>
-      <p className="thought">{before.reasoning}</p>
-    </details>}
-    {preview?.reasoning && !preview.text && <details className="aside">
-      <summary><ChevronRight size={13} aria-hidden="true" />{words.label.thought}</summary>
-      <p className="thought">{preview.reasoning}</p>
-    </details>}
+    {before?.reasoning && <Thought id={before.id} text={before.reasoning} />}
+    {/* What the model thinks stands above what it writes for as long as the step lasts. */}
+    {preview?.reasoning && <Thought id={LIVE_THOUGHT} text={preview.reasoning} />}
     {text && <Markdown text={text} onLink={onLink} />}
     {/* While nothing is being written, the turn says below what it waits for. */}
     {busy !== null && <Waiting>{busy}</Waiting>}
@@ -330,11 +385,8 @@ function TurnView({ turn, preview, goesOn, waiting, onLink, onAction }: {
         last={item === turn.steps.at(-1)}
         onLink={onLink}
       />)}
-      {thought !== '' && <div className="step-text" data-test="last-thought">
-        <details className="aside">
-          <summary><ChevronRight size={13} aria-hidden="true" />{words.label.thought}</summary>
-          <p className="thought">{thought}</p>
-        </details>
+      {thought !== '' && turn.answer && <div className="step-text" data-test="last-thought">
+        <Thought id={turn.answer.id} text={thought} />
       </div>}
     </div>}
 
@@ -361,11 +413,13 @@ function TurnView({ turn, preview, goesOn, waiting, onLink, onAction }: {
  * It follows what is written for as long as the user stays at its end. Whoever
  * scrolls up to read is left there, and is offered a way back.
  */
-export function Conversation({ workspace, onLink, onAction, onOpenRun }: {
+export function Conversation({ workspace, onLink, onAction, onOpenRun, onEditFrom }: {
   workspace: Workspace;
   onLink: (url: string) => void;
   onAction: (action: ActionKey, turn: Turn) => void;
   onOpenRun?: (id: string) => void;
+  /** Put what the user said into the field again. Without it, what the user said has only its copy. */
+  onEditFrom?: (text: string) => void;
 }) {
   const words = useWords();
   const { projection, preview, outputs, status } = workspace;
@@ -394,6 +448,30 @@ export function Conversation({ workspace, onLink, onAction, onOpenRun }: {
   const last = entries.at(-1);
   const liveTurn = last?.kind === 'turn' && last.running ? last : null;
   const lastItem = projection.items.at(-1);
+
+  // Whether the user opened what the model thinks stays so once the step is in the log: the
+  // choice for the thought that was being written goes to the reply that came of it.
+  const [thoughts, setThoughts] = useState<Record<string, boolean>>({});
+  const thoughtsOf = useMemo(() => ({
+    open: thoughts,
+    choose: (id: string, open: boolean) => setThoughts(was => ({ ...was, [id]: open })),
+  }), [thoughts]);
+  const lastReply = useMemo(() => {
+    for (let at = projection.items.length - 1; at >= 0; at -= 1) {
+      if (projection.items[at].type === 'assistant') return projection.items[at].id;
+    }
+    return null;
+  }, [projection.items]);
+  const landed = useRef(lastReply);
+  useEffect(() => {
+    if (landed.current === lastReply) return;
+    landed.current = lastReply;
+    setThoughts(was => {
+      if (!(LIVE_THOUGHT in was)) return was;
+      const { [LIVE_THOUGHT]: chosen, ...rest } = was;
+      return lastReply === null ? rest : { ...rest, [lastReply]: chosen };
+    });
+  }, [lastReply]);
   // A call that runs, or waits for a yes, says so in its own row, and so does a request
   // that is about to be tried again.
   const callOpen = lastItem?.type === 'tool' && lastItem.result === null && !lastItem.interrupted;
@@ -414,6 +492,7 @@ export function Conversation({ workspace, onLink, onAction, onOpenRun }: {
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
+    setThoughts({});
     follows.current = true;
     setAway(false);
     const node = scroller.current;
@@ -445,6 +524,8 @@ export function Conversation({ workspace, onLink, onAction, onOpenRun }: {
         <Services.Provider value={services}>
         <WorkflowCards.Provider value={{ workspace, calls: runCalls, onOpen: onOpenRun ?? (id => void workspace.getRun(id).catch(workspace.fail)) }}>
         <Acts.Provider value={acts}>
+        <Thoughts.Provider value={thoughtsOf}>
+        <EditFrom.Provider value={onEditFrom ?? null}>
         {drawn.map(entry => entry.kind === 'beside'
           ? <div className="command-said" key={`said-${entry.said.id}`} data-test="command-said">
               <div className="caption"><SquareTerminal size={12} aria-hidden="true" /><code>{entry.said.line}</code></div>
@@ -465,6 +546,8 @@ export function Conversation({ workspace, onLink, onAction, onOpenRun }: {
           : entry.item.type === 'compaction'
             ? <Summary key={entry.item.id} text={entry.item.text} />
             : <Step key={entry.item.id} item={entry.item} onLink={onLink} />)}
+        </EditFrom.Provider>
+        </Thoughts.Provider>
         </Acts.Provider>
         </WorkflowCards.Provider>
         </Services.Provider>

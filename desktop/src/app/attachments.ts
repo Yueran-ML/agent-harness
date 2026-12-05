@@ -90,6 +90,27 @@ export function withAttachments(written: string, heading: string, kept: readonly
   return said === '' ? list : `${said}\n\n${list}`;
 }
 
+/**
+ * The pictures that went with a message, where the list at its end names them, as
+ * `withAttachments` wrote it under one of `headings`. Only what lies where files are kept for
+ * messages is taken. A message without such a list has none.
+ */
+export function keptPicturesOf(said: string, headings: readonly string[]): string[] {
+  const lines = said.split('\n');
+  let at = -1;
+  for (let line = lines.length - 1; line >= 0; line -= 1) {
+    if (headings.includes(lines[line].trim())) {
+      at = line;
+      break;
+    }
+  }
+  if (at < 0) return [];
+  const listed = lines.slice(at + 1);
+  if (listed.length === 0 || !listed.every(line => line.startsWith('- '))) return [];
+  return listed.map(line => line.slice(2).trim())
+    .filter(where => where.startsWith('.columbina/attachments/') && isPicture(where));
+}
+
 /** The files of the messages that are being written. Every task keeps its own, as it keeps its draft. */
 export class Attachments {
   private readonly kept = new Map<string, Attachment[]>();

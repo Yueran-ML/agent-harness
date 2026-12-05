@@ -26,6 +26,7 @@ import { multicamEn } from './multicam';
 import { vividHintsEn, vividLabelsEn } from './vivid';
 import { lensHintsEn, lensLabelsEn } from './lens';
 import { workflowsHintsEn, workflowsLabelsEn } from './workflows';
+import { talkHintsEn, talkLabelsEn } from './talk';
 import { photoToolsHintsEn, photoToolsLabelsEn } from './photoTools';
 import { photoLayersHintsEn, photoLayersLabelsEn } from './photoLayers';
 import { photoAiHintsEn, photoAiLabelsEn } from './photoAi';
@@ -321,6 +322,7 @@ export const en = {
    */
   label: {
     workflows: workflowsLabelsEn,
+    talk: talkLabelsEn,
     /**
      * The tools of a task beside its conversation: what it cost, planning, export, what the user
      * says of a turn, going back, tasks at set times, worktrees and the groups of the assistant in QQ.
@@ -1551,6 +1553,7 @@ export const en = {
   /** Sentences that explain: under a field, in an empty place, while something is waited for. */
   hint: {
     workflows: workflowsHintsEn,
+    talk: talkHintsEn,
     /** What is said of the tools of a task beside its conversation, as `label.work` names them. */
     work: {
       spent: 'About what the requests of this task cost, by the prices that Columbina knows. The bill of the service is what counts.',

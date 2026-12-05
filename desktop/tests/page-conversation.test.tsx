@@ -376,12 +376,12 @@ describe('a reply that reached its length limit, while the model goes on from it
     expect(marked('working').map(line => line.textContent)).toEqual(['Thinking']);
   });
 
-  it('keeps what the model thought before it, and shows what it thinks now until it writes', () => {
+  it('keeps what the model thought before it, and what it thinks now above what it writes', () => {
     const events = log(begin(1), user('Write it.'), cut('Half an', 'what to write first'), goOn);
-    drawn(workspaceWith({ events, status: atWork, preview: { ...emptyPreview(), reasoning: 'how to go on' } }));
+    drawn(workspaceWith({ events, status: atWork, preview: { ...emptyPreview(), reasoning: 'how to go on', text: 'swer.' } }));
     const [live] = marked('live');
     expect([...live.querySelectorAll('.thought')].map(thought => thought.textContent)).toEqual(['what to write first', 'how to go on']);
-    expect(live.querySelector('.markdown')?.textContent).toBe('Half an');
+    expect(live.querySelector('.markdown')?.textContent).toBe('Half answer.');
   });
 
   it('stands among the steps as it is where something else came after it', () => {
@@ -403,5 +403,67 @@ describe('a reply that reached its length limit, while the model goes on from it
     expect(answer.querySelector('pre')?.textContent).toBe('def mean(values):\n    return sum(values) / len(values)\n');
     // Nothing of it is left on the way to it: there is nothing to unfold.
     expect(marked('steps-toggle')).toHaveLength(0);
+  });
+});
+
+describe('what the model thinks before it writes', () => {
+  const atWork = statusOf({ status: 'running' });
+  const thinking = { ...emptyPreview(), reasoning: 'the parser first', text: 'I will look at' };
+  const step: Written = ['assistant/message', {
+    message: { role: 'assistant', content: [{ type: 'reasoning', text: 'the parser first' }, { type: 'text', text: 'I will look at the parser.' }] },
+    finish_reason: 'stop',
+  }];
+  const shown = (workspace: Workspace) => <Conversation workspace={workspace} onLink={() => {}} onAction={vi.fn()} />;
+  const turnTo = (details: HTMLDetailsElement, open: boolean) => {
+    details.open = open;
+    fireEvent(details, new Event('toggle'));
+  };
+
+  it('stays above what is written for the whole step, and as the user left it once the step is in the log', () => {
+    const asked = log(begin(1), user('Fix the parser.'));
+    const { rerender } = render(shown(workspaceWith({ events: asked, status: atWork, preview: thinking })));
+    const [thought] = marked('thought') as HTMLDetailsElement[];
+    expect(thought.open).toBe(false);
+    expect(thought.compareDocumentPosition(marked('live')[0].querySelector('.markdown')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    turnTo(thought, true);
+    rerender(shown(workspaceWith({ events: asked, status: atWork, preview: { ...thinking, text: 'I will look at the parser.' } })));
+    expect((marked('thought')[0] as HTMLDetailsElement).open).toBe(true);
+    // The step is in the log, and nothing more is being written.
+    rerender(shown(workspaceWith({ events: log(begin(1), user('Fix the parser.'), step), status: atWork })));
+    expect(marked('live')).toHaveLength(0);
+    const landed = marked('thought') as HTMLDetailsElement[];
+    expect(landed.map(one => [one.textContent, one.open])).toEqual([['Thoughtthe parser first', true]]);
+  });
+
+  it('is closed in the next step until the user opens it', () => {
+    const asked = log(begin(1), user('Fix the parser.'), step);
+    render(shown(workspaceWith({ events: asked, status: atWork, preview: { ...emptyPreview(), reasoning: 'now the tests' } })));
+    expect((marked('thought') as HTMLDetailsElement[]).map(one => one.open)).toEqual([false, false]);
+  });
+});
+
+describe('what the user said, in the conversation', () => {
+  const asked = log(begin(1), user('Fix the parser.\nAnd the tests.'), reply('Both are fixed.'), end(1));
+
+  it('is copied as it was said, and handed back to be said anew', async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      const onEditFrom = vi.fn();
+      render(<Conversation workspace={workspaceWith({ events: asked })} onLink={() => {}} onAction={vi.fn()} onEditFrom={onEditFrom} />);
+      const [tools] = marked('said-tools');
+      await act(async () => { fireEvent.click(tools.querySelector('button[aria-label="Copy"]')!); });
+      expect(writeText.mock.calls).toEqual([['Fix the parser.\nAnd the tests.']]);
+      fireEvent.click(marked('said-edit')[0]);
+      expect(onEditFrom.mock.calls).toEqual([['Fix the parser.\nAnd the tests.']]);
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('has only its copy where there is no field to say it in again', () => {
+    drawn(workspaceWith({ events: asked }));
+    expect(marked('said-tools').map(tools => tools.querySelectorAll('button').length)).toEqual([1]);
+    expect(marked('said-edit')).toEqual([]);
   });
 });

@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type RefObject } from 'react';
-import { ArrowUp, Clock3, Coins, FileImage, FileText, Network, Paperclip, Square, SquareSlash, X } from 'lucide-react';
-import { messageText } from '../state';
+import { ArrowUp, Clock3, Coins, FileImage, FileText, Network, Paperclip, Pencil, SendHorizontal, Square, SquareSlash, Undo2, X } from 'lucide-react';
+import { messageText, type QueuedEntry } from '../state';
 import { canSubmitInput, isCommand } from '../uiActions';
 import type { ServiceModels } from '../useModels';
 import type { Workspace } from '../useWorkspace';
 import { EffortPicker } from './EffortPicker';
 import { ModelPicker } from './ModelPicker';
+import { Thumbnail } from './Thumbnail';
 import { isPicture, sizeOf, type Attachment, type Refused } from './attachments';
 import { effortOf, type Effort } from './effort';
 import { composerKey, keyOf } from './keys';
@@ -67,10 +68,12 @@ function Marks({ marks, test }: { marks: readonly Mark[]; test: string }) {
  *   onDropFiles: Take files that were dropped on the field.
  *   onPastePictures: Take pictures that were pasted into the field, where nothing else was pasted.
  *   onRemoveAttachment: Take a file out of the message.
+ *   edited: Whether something that the user said earlier has just been put into the field to be said anew.
  */
 export function Composer({
   workspace, draft, onDraft, onSend, field, returned, declined, commandsAsked, models, onChooseModel, onSwitchService,
   onChooseEffort, onModelSettings, attachments, refused, onAttach, onDropFiles, onPastePictures, onRemoveAttachment,
+  edited = false,
 }: {
   workspace: Workspace;
   draft: string;
@@ -91,6 +94,7 @@ export function Composer({
   onDropFiles?: (files: File[]) => void;
   onPastePictures?: (files: File[]) => void;
   onRemoveAttachment: (attachment: Attachment) => void;
+  edited?: boolean;
 }) {
   const words = useWords();
   const { status, hello, projection } = workspace;
@@ -217,14 +221,17 @@ export function Composer({
     : workspace.cancelling ? words.label.stopping
       : armed ? words.hint.escAgain
         : returned ? words.hint.returned
+          : edited ? words.hint.talk.said.edited
           : declined && running ? words.hint.afterNo
             : attachments.length > 0 && isCommand(draft) ? words.hint.attachments.command
               : running && draft.trim().startsWith('/') ? words.hint.commandsWhenIdle
                 : running ? words.hint.keysRunning(modifier()) : words.hint.keysIdle;
 
-  // What a person said and nothing has read yet. What a plugin put in is not shown here.
-  const waiting = [...projection.queues['next-turn'], ...projection.queues['next-step']]
-    .filter(entry => entry.source === 'user' || entry.source === 'steer');
+  // What a person said and nothing has read yet, with the queue that it waits in. What a plugin put in is not shown here.
+  const waiting = [
+    ...projection.queues['next-turn'].map(entry => ({ entry, queue: 'next-turn' as const })),
+    ...projection.queues['next-step'].map(entry => ({ entry, queue: 'next-step' as const })),
+  ].filter(({ entry }) => entry.source === 'user' || entry.source === 'steer');
   // The service reads the keyword and the directives where it offers workflows, in a message of the
   // user that begins a task. What is written while a turn runs steers that turn and begins none, and
   // a command is no message. Of what waits, a task of its own waits for the next turn.
@@ -240,14 +247,113 @@ export function Composer({
     ? marksOf(draft).filter(mark => keyword || mark.kind !== 'ultracode') : [];
   const tasks = new Set(workflows ? projection.queues['next-turn'].filter(entry => entry.source === 'user') : []);
 
+  // What waits can be taken back, reworded in its place, or, where it waits for the next turn,
+  // read at once by the turn that runs. Each is known by the id that the service gave it. What was
+  // taken meanwhile is gone from the list, and nothing more is said of it.
+  const queueWords = words.label.talk.queue;
+  const [rewording, setRewording] = useState<{ key: string; text: string } | null>(null);
+  const queueBusy = useRef(false);
+  const idOf = (entry: QueuedEntry) => `${entry.seq}:${entry.index ?? 0}`;
+  const withQueue = async (does: () => Promise<void>) => {
+    if (queueBusy.current) return;
+    queueBusy.current = true;
+    try {
+      await does();
+    } catch (problem) {
+      workspace.fail(problem);
+    } finally {
+      queueBusy.current = false;
+    }
+  };
+  const withdraw = (entry: QueuedEntry) => withQueue(async () => {
+    const text = await workspace.unqueue(entry.seq!, entry.index ?? 0);
+    // What was taken back comes into the field, where nothing is written there.
+    if (text !== null && draft.trim() === '') {
+      onDraft(text);
+      field.current?.focus();
+    }
+  });
+  const sendNow = (entry: QueuedEntry) => withQueue(async () => {
+    const text = await workspace.unqueue(entry.seq!, entry.index ?? 0);
+    if (text === null) return;
+    // As what is sent with Ctrl+Enter while a turn runs. What does not go is not lost: it comes into the field.
+    if (!(await workspace.prompt(text, true))) onDraft(draft.trim() === '' ? text : `${text}\n${draft}`);
+  });
+  const reword = (entry: QueuedEntry, text: string) => withQueue(async () => {
+    setRewording(null);
+    if (text.trim() === '' || text === messageText(entry.message)) return;
+    await workspace.requeue(entry.seq!, entry.index ?? 0, text);
+  });
+
   return <div className="composer-area" data-test="composer-area">
     {waiting.length > 0 && <ul className="queue" data-test="queue" aria-label={words.label.waiting}>
-      {waiting.map((entry, index) => <li key={index}>
-        <Clock3 size={12} aria-hidden="true" />
-        <span className="queue-text">{messageText(entry.message)}</span>
-        {tasks.has(entry) && <Marks marks={marksOf(taskText(entry.message.content))} test="queue-marks" />}
-        <span className="caption">{words.label.waiting}</span>
-      </li>)}
+      {waiting.map(({ entry, queue }, index) => {
+        const known = typeof entry.seq === 'number';
+        const key = known ? idOf(entry) : String(index);
+        if (known && rewording?.key === key) {
+          return <li key={key} data-test="queued">
+            <Pencil size={12} aria-hidden="true" />
+            <input
+              className="field queue-edit"
+              value={rewording.text}
+              aria-label={queueWords.field}
+              spellCheck={false}
+              autoFocus
+              onChange={event => setRewording({ key, text: event.target.value })}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  void reword(entry, rewording.text);
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setRewording(null);
+                }
+              }}
+              onBlur={() => setRewording(null)}
+              data-test="queue-edit"
+            />
+          </li>;
+        }
+        return <li key={key} data-test="queued">
+          <Clock3 size={12} aria-hidden="true" />
+          <span className="queue-text">{messageText(entry.message)}</span>
+          {tasks.has(entry) && <Marks marks={marksOf(taskText(entry.message.content))} test="queue-marks" />}
+          <span className="caption">{words.label.waiting}</span>
+          {known && !unavailable && <span className="queue-tools">
+            {queue === 'next-turn' && running && <button
+              type="button"
+              className="icon-btn"
+              aria-label={queueWords.sendNow}
+              title={words.hint.talk.queue.sendNow}
+              onClick={() => void sendNow(entry)}
+              data-test="queue-send-now"
+            >
+              <SendHorizontal size={13} />
+            </button>}
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={queueWords.edit}
+              title={queueWords.edit}
+              onClick={() => setRewording({ key, text: messageText(entry.message) })}
+              data-test="queue-reword"
+            >
+              <Pencil size={13} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={queueWords.withdraw}
+              title={queueWords.withdraw}
+              onClick={() => void withdraw(entry)}
+              data-test="queue-withdraw"
+            >
+              <Undo2 size={13} />
+            </button>
+          </span>}
+        </li>;
+      })}
     </ul>}
 
     <form
@@ -301,7 +407,10 @@ export function Composer({
 
       {attachments.length > 0 && <ul className="attachments" aria-label={words.label.attachments.list} data-test="attachments">
         {attachments.map(file => <li className="attachment" key={file.id} title={file.name} data-test="attachment">
-          {isPicture(file.name) ? <FileImage size={13} aria-hidden="true" /> : <FileText size={13} aria-hidden="true" />}
+          {/* A picture is shown small, as the shell reads it; its name stands beside it. */}
+          {isPicture(file.name)
+            ? <Thumbnail source={{ held: file.id }} alt="" className="attachment-thumb" fallback={<FileImage size={13} aria-hidden="true" />} />
+            : <FileText size={13} aria-hidden="true" />}
           <span className="attachment-name">{file.name}</span>
           <span className="attachment-size">{sizeOf(file.size)}</span>
           <button

@@ -2655,6 +2655,31 @@ async function attach(paths) {
   }
   return { attached, refused };
 }
+/** The kinds of picture that the page is shown, by the ending of the file, and how large one may be to be shown. */
+const SHOWN_PICTURES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif' };
+const PICTURE_SHOWN_MOST = 8 * 1024 * 1024;
+/**
+ * A picture as an address of its own data, for the page is shown nothing from a file. Null where
+ * it is of no kind that is shown, too large, or not there.
+ */
+async function pictureOf(file) {
+  const kind = SHOWN_PICTURES[path.extname(file).slice(1).toLowerCase()];
+  if (kind === undefined) return null;
+  let handle;
+  try {
+    handle = await open(file, 'r');
+    const details = await handle.stat();
+    if (!details.isFile() || details.size > PICTURE_SHOWN_MOST) return null;
+    const bytes = await handle.readFile();
+    // A file that grew after it was measured is held to the same bound.
+    if (bytes.length > PICTURE_SHOWN_MOST) return null;
+    return `data:${kind};base64,${Buffer.from(bytes).toString('base64')}`;
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
 /** The name of the folder that the files of one message are kept in: when they were sent, to the second. */
 function sentAt(date) {
   const two = (number) => String(number).padStart(2, '0');
@@ -2858,6 +2883,15 @@ function installHandlers() {
     approvedDirectories.add(directoryKey(cwd));
     remember(cwd);
     return cwd;
+  });
+  ipcMain.handle('columbina:forget-recent', (event, asked) => {
+    checkSender(event);
+    // The folder is only taken off the list: nothing of it is touched, and it can be chosen again.
+    if (typeof asked !== 'string') return;
+    const left = preferences.recent.filter((known) => directoryKey(known) !== directoryKey(asked));
+    if (left.length === preferences.recent.length) return;
+    preferences.recent = left;
+    keepPreferences();
   });
   ipcMain.handle('columbina:start', async (event, options) => {
     checkSender(event);
@@ -3294,6 +3328,30 @@ function installHandlers() {
       paths.push(written);
     }
     return attach(paths);
+  });
+  ipcMain.handle('columbina:attachment-picture', async (event, id) => {
+    checkSender(event);
+    // A picture that is held for a message, by the id that the page knows it by.
+    const held = typeof id === 'string' ? attachments.get(id) : undefined;
+    return held === undefined ? null : pictureOf(held.path);
+  });
+  ipcMain.handle('columbina:kept-picture', async (event, where) => {
+    checkSender(event);
+    // A picture that went with a message, where the message names it: `.columbina/attachments/<when>/<name>`
+    // in the project of the service. Nothing else of the project is read.
+    const project = projectOfTheService();
+    if (project === null || typeof where !== 'string') return null;
+    const parts = where.split('/');
+    if (parts.length !== 4 || parts[0] !== ATTACHMENTS_FOLDER[0] || parts[1] !== ATTACHMENTS_FOLDER[1]
+      || parts.slice(2).some((part) => part === '' || part === '.' || part === '..' || /[\x5c:\u0000-\u001f]/.test(part))) return null;
+    const root = path.join(project, ...ATTACHMENTS_FOLDER);
+    const file = path.join(root, parts[2], parts[3]);
+    // A link there that leads out of the folder is not followed.
+    const [realRoot, realFile] = await Promise.all([realpath(root).catch(() => null), realpath(file).catch(() => null)]);
+    if (realRoot === null || realFile === null) return null;
+    const inside = path.relative(realRoot, realFile);
+    if (inside === '' || inside.startsWith('..') || path.isAbsolute(inside)) return null;
+    return pictureOf(realFile);
   });
   ipcMain.handle('columbina:schedules', async (event, asked) => {
     checkSender(event);

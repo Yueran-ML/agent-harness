@@ -324,7 +324,7 @@ describe('leaving a task', () => {
     });
     none.pickRecent = vi.fn(async (kept: string) => kept);
     page(none);
-    await act(async () => { fireEvent.click(one('recent-projects').querySelectorAll('button')[1]); });
+    await act(async () => { fireEvent.click(one('recent-projects').querySelectorAll('button.task')[1]); });
     expect(called(none.pickRecent)).toEqual([['D:\\notes']]);
     expect(called(none.openFolder)).toEqual([['D:\\notes']]);
   });
@@ -972,6 +972,29 @@ describe('files that go with a message', () => {
     expect(called(task.fail).at(-1)).toEqual([new Error('Those are no files that were dropped.')]);
     expect(files()).toEqual(['notes.md1 KB']);
   });
+
+  it('show a picture small, in its card and in the message that it went with, as the shell reads it', async () => {
+    const bridge = {
+      ...shell(),
+      attachmentPicture: vi.fn(async (id: string) => (id === shot.id ? 'data:image/png;base64,AQID' : null)),
+      keptPicture: vi.fn(async (where: string) => (where.endsWith('shot.png') ? 'data:image/png;base64,BAUG' : 'file:///C:/x.png')),
+    };
+    vi.stubGlobal('columbina', bridge);
+    const sent = log(begin(1), user(`Sum these up.\n\nAttached files:\n${kept('notes.md', 'shot.png', 'other.png').map(where => `- ${where}`).join('\n')}`), reply('Done.'), end(1));
+    page(first({ events: sent }));
+    await act(async () => {});
+    // What the model was given stays as it was; only the pictures are shown beside it.
+    expect(one('said').textContent).toContain('- .columbina/attachments/20261016-153012/shot.png');
+    expect(bridge.keptPicture.mock.calls.map(([where]) => where)).toEqual(kept('shot.png', 'other.png'));
+    // An address of anything but a picture's own data is not shown.
+    expect([...one('said-pictures').querySelectorAll('img')].map(picture => [picture.getAttribute('src'), picture.alt]))
+      .toEqual([['data:image/png;base64,BAUG', 'shot.png']]);
+    await attach();
+    await act(async () => {});
+    expect(bridge.attachmentPicture.mock.calls).toEqual([[shot.id]]);
+    expect(marked('attachment').map(card => card.querySelector('img')?.getAttribute('src') ?? null)).toEqual([null, 'data:image/png;base64,AQID']);
+    expect(files()).toEqual(['notes.md1 KB', 'shot.png3.3 MB']);
+  });
 });
 
 describe('a link in the conversation', () => {
@@ -1390,6 +1413,27 @@ describe('telling of what waits while the window is in the background', () => {
   });
 });
 
+describe('what the user said, said anew', () => {
+  it('is put into the field before what is written there, with a line that says what sending it does', () => {
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
+    const task = first();
+    const { now } = page(task);
+    write('Mind the build.');
+    fireEvent.click(one('said-edit'));
+    expect(box().value).toBe('Fix the parser.\nMind the build.');
+    expect(document.activeElement).toBe(box());
+    expect(hint()).toBe('What you said is in the field. Sent, it is a new message, and what came after it stays in the task.');
+    // Nothing is sent or changed in the task by it.
+    expect(task.send).not.toHaveBeenCalled();
+    expect(task.prompt).not.toHaveBeenCalled();
+    write('Fix the parser again.');
+    expect(hint()).toBe(keysIdle);
+    fireEvent.click(one('said-edit'));
+    now(inTask(task, 's-2'));
+    expect(hint()).toBe(keysIdle);
+  });
+});
+
 describe('the tools of a task in the bar above it', () => {
   it('have the agent plan, and leave that again, without a line in the conversation', async () => {
     vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
@@ -1422,6 +1466,19 @@ describe('the tools of a task in the bar above it', () => {
     page(first({ chat: true }));
     expect(marked('plan')).toEqual([]);
     expect(marked('export')).toHaveLength(1);
+  });
+
+  it('ask for a plan before the first message, though not in a conversation of no project', async () => {
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
+    const task = inTask(first(), 's-3');
+    const { now } = page(task);
+    expect(one('plan').getAttribute('aria-pressed')).toBe('false');
+    await act(async () => { fireEvent.click(one('plan')); });
+    expect(called(task.send)).toEqual([['/plan on', true]]);
+    now({ ...task, status: statusOf({ session_id: 's-3', plan: true }) });
+    expect(one('plan').getAttribute('aria-pressed')).toBe('true');
+    now({ ...task, chat: true });
+    expect(marked('plan')).toEqual([]);
   });
 });
 
@@ -1516,6 +1573,9 @@ describe('what the page is called and what stands at its top', () => {
     page(task);
     expect(one('title').textContent).toBe('');
     expect(marked('show-changes')).toEqual([]);
+    // Only a plan can be asked for before anything is said.
+    expect(marked('plan')).toHaveLength(1);
+    expect(marked('export')).toEqual([]);
     expect(document.querySelector('.stage')?.hasAttribute('data-empty')).toBe(true);
     expect(one('start').querySelector('h2')?.textContent).toBe('What shall we work on?');
     // The tasks that were worked on last, and the skills that there are.
@@ -2226,10 +2286,31 @@ describe('the trace of the task that is open', () => {
     expect(marked('views')).toEqual([]);
     expect(chord('j')).toBe(false);
     cleanup();
-    page(first({ events: [] }));
+    page(first({ events: [], hello: { ...able, features: ['workflows'] } }));
     expect(marked('view-conversation')).toEqual([]);
     expect(marked('view-trace')).toEqual([]);
     expect(marked('view-workflows')).toHaveLength(1);
     expect(chord('j')).toBe(false);
+  });
+
+  it('has no view of workflows where the service offers none, and no key that opens one', () => {
+    page(first());
+    expect(marked('view-trace')).toHaveLength(1);
+    expect(marked('view-workflows')).toEqual([]);
+    expect(chord('J', { ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(one('view-conversation').getAttribute('aria-pressed')).toBe('true');
+    cleanup();
+    page(first({ events: [] }));
+    expect(marked('views')).toEqual([]);
+  });
+
+  it('counts what the agents of the runs wait for the user to allow', () => {
+    const offering = { ...able, features: ['workflows'] };
+    const asking = { ...asked({ run_id: 'wr-1' }), run_id: 'wr-1' };
+    const shown = page(first({ hello: offering }));
+    expect(marked('workflows-waiting')).toEqual([]);
+    shown.now(first({ hello: offering, runQuestions: [asking, { ...asking, requestId: 8, call_id: 'c-2' }] }));
+    expect(one('workflows-waiting').textContent).toBe('2');
+    expect(one('workflows-waiting').title).toBe('Waiting for you 2');
   });
 });

@@ -137,6 +137,32 @@ describe('the status line', () => {
     expect(onPlan).toHaveBeenCalledTimes(1);
   });
 
+  it('says that the models are not priced where nothing is counted, and marks the amount where some are not', () => {
+    const shown = (status: Parameters<typeof statusOf>[0]) => render(
+      <StatusLine workspace={workspaceWith({ status: statusOf(status) })} locale="en" onPermissions={vi.fn()} onDetails={vi.fn()} onPlan={vi.fn()} />,
+    );
+    shown({ spent: {}, unpriced: ['local/llama-3', 'my/model'] });
+    expect(marked('status-money')).toEqual([]);
+    expect(one('status-unpriced').textContent).toBe('Not priced');
+    expect(one('status-unpriced').title).toBe('Columbina knows no price for local/llama-3, my/model, so what their requests cost is not counted.');
+    cleanup();
+    shown({ spent: { USD: 0.25 }, unpriced: ['local/llama-3'] });
+    expect(one('status-money').textContent).toBe('~$0.25');
+    expect(one('status-unpriced-mark').getAttribute('aria-label')).toBe('Some models are not priced');
+    expect(one('status-money').title).toContain('Columbina knows no price for local/llama-3');
+    expect(marked('status-unpriced')).toEqual([]);
+    cleanup();
+    // Every model priced, or no prices known at all: nothing is said of it.
+    for (const unpriced of [[], null, undefined]) {
+      shown({ spent: { USD: 0.25 }, unpriced });
+      expect(marked('status-unpriced-mark')).toEqual([]);
+      expect(one('status-money').title).toBe(en.hint.work.spent);
+      cleanup();
+    }
+    shown({ spent: {}, unpriced: null });
+    expect(marked('status-unpriced')).toEqual([]);
+  });
+
   it('says neither where nothing was spent and the task does not plan', () => {
     render(<StatusLine workspace={workspaceWith({ status: statusOf({ spent: {} }) })} locale="en" onPermissions={vi.fn()} onDetails={vi.fn()} onPlan={vi.fn()} />);
     expect(marked('status-money')).toEqual([]);

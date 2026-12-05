@@ -149,7 +149,6 @@ async def test_constructors_match_python(
         ("sum", (["x"], ""), {}),
         ("sum", ([1], 0), {"start": 1}),
         ("sorted", ([1], True), {}),
-        ("sorted", ([1],), {"reverse": "yes"}),
         ("zip", ([1], [1, 2]), {"strict": True}),
         ("enumerate", (list[object](), 1.5), {}),
         ("abs", ("1",), {}),
@@ -198,6 +197,15 @@ async def test_error_kinds_match_python(
         await invoke(Meter(), name, *args, **kwargs)
     assert actual.value.kind == type(expected.value).__name__
     assert actual.value.where == HERE
+
+
+async def test_sorted_takes_reverse_as_python_311_does_on_every_version() -> None:
+    # Python 3.11 refuses a reverse that is no integer; 3.12 takes any truth value.
+    with pytest.raises(ScriptError) as refused:
+        await invoke(Meter(), "sorted", [1], reverse="yes")
+    assert refused.value.kind == "TypeError"
+    assert refused.value.where == HERE
+    assert await invoke(Meter(), "sorted", [1, 2], reverse=1) == [2, 1]
 
 
 async def test_key_callbacks_for_min_max_and_sorted() -> None:

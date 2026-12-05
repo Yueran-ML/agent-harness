@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
@@ -166,7 +166,7 @@ async def behind(harness: Harness) -> AsyncIterator[Rig]:
 
 
 @contextlib.asynccontextmanager
-async def rigged(harness: Harness, *, background: bool) -> AsyncIterator[Rig]:
+async def rigged(harness: Harness, *, background: bool) -> AsyncGenerator[Rig]:
     workflows, runner = await installed(harness, background=background)
     far = Far()
     running = await loaded(harness, far)

@@ -26,7 +26,7 @@ from columbina.workflows.config import Config
 from columbina.workflows.events import WORKFLOW_EVENTS
 from columbina.workflows.isolation import IsolationUsage
 from columbina.workflows.mode import Mode
-from columbina.workflows.records import RunStore
+from columbina.workflows.records import ConsentedRecord, RunStore
 from columbina.workflows.run import Run
 from columbina.workflows.script import Script
 from columbina.workflows.service import Workflows
@@ -210,6 +210,8 @@ class FrontendWorkflows(Workflows):
         user_requested: bool = False,
         call_id: str | None = None,
         reuse_all: bool = False,
+        ask_merge: bool = False,
+        consented: tuple[ConsentedRecord, ...] | None = None,
     ) -> Run:
         self.calls.append(("resume", cwd, run_id, parent, user_requested, reuse_all))
         if self.refused is not None:

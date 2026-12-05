@@ -1363,7 +1363,7 @@ class Merging:
     """Answer the questions about merges into the parent checkout, and keep them."""
 
     def __init__(self, answer: RunAnswer | None) -> None:
-        self.answer = answer
+        self.answer: RunAnswer | None = answer
         self.asked: list[tuple[str, str, Path]] = []
 
     async def __call__(self, run: RunHandle, worktree: str, top: Path) -> RunAnswer | None:

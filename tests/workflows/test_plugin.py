@@ -13,6 +13,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from pydantic import JsonValue
 
 import columbina.approval
 import columbina.fs
@@ -996,7 +997,7 @@ async def test_a_workflow_is_told_to_the_hooks_once_as_it_begins_and_once_as_it_
     await with_hooks(harness)
     await plugins(harness, *SECURITY)
     fiber, service = await loaded(harness)
-    arguments = {"script": SOURCE, "args": {"answer": 42}}
+    arguments: dict[str, JsonValue] = {"script": SOURCE, "args": {"answer": 42}}
     parent = await harness.agent(
         Reply(calls=(Call(name="workflow", arguments=arguments, call_id="start"),)),
         Reply(text="Reviewed."),

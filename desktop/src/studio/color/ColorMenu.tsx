@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight } from 'lucide-react';
+import './ColorMenu.css';
 
 /** An item of a right-click menu: a command, or a submenu (▸) of more items. */
 export interface MenuItem {

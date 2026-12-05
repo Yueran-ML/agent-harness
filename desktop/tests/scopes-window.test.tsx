@@ -6,6 +6,7 @@
  * says it was closed; the window's page reaches the engine for its scopes through its own bridge,
  * draws their pictures, keeps the settings of its panes with the page's, and closes itself.
  */
+import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineEvent } from '../src/studio/engine';
@@ -199,5 +200,26 @@ describe('the window of the scopes', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('the right-click menus of the scopes window', () => {
+  it('bring their own styles, so the window, which has no node editor, lays them out as the Color page does', () => {
+    // The window's page loads the scopes and so the menu, but never the node editor's nodes.css.
+    expect(readFileSync('src/studio/color/Scopes.tsx', 'utf8')).toMatch(/from '\.\/ColorMenu'/);
+    expect(readFileSync('src/studio/color/ColorMenu.tsx', 'utf8')).toMatch(/^import '\.\/ColorMenu\.css';$/m);
+    const css = readFileSync('src/studio/color/ColorMenu.css', 'utf8');
+    for (const rule of ['.color-menu-layer {', '.color-menu {', '.color-menu-entry > button {', '.color-menu-keys {']) expect(css).toContain(rule);
+    expect(css).toMatch(/\.color-menu-layer \{[^}]*position: fixed;/);
+    // Once only: nodes.css no longer has them.
+    expect(readFileSync('src/studio/color/nodes.css', 'utf8')).not.toContain('.color-menu');
+  });
+
+  it('are laid in the window over its scopes, as the option menu (…) opens', async () => {
+    windowBridge({ session: 1, loaded: true, language: 'en', theme: { base: 'moonveil', colors: {} } });
+    render(<ScopesApp />);
+    await settle();
+    fireEvent.click(document.querySelector('[data-test="scope-options"]')!);
+    expect(document.querySelector('.color-menu-layer .color-menu[role="menu"]')).not.toBeNull();
   });
 });

@@ -426,10 +426,12 @@ describe('the size of type', () => {
     for (const page of ['src/main.tsx', 'src/key/main.tsx']) {
       expect(read(page), page).toContain('document.documentElement.dataset.size = initialSize();');
     }
-    // And so is the theme of the main window, as it looked when it was chosen last.
-    const main = read('src/main.tsx');
-    expect(main).toContain('applyTheme(initialLook());');
-    expect(main.indexOf('applyTheme(initialLook());')).toBeLessThan(main.indexOf('ReactDOM.createRoot'));
+    // And so is the theme of the main window, as it looked when it was chosen last, in the windows that it opens too.
+    for (const page of ['src/main.tsx', 'src/key/main.tsx', 'src/feishu/main.tsx', 'src/wecom/main.tsx', 'src/qq/main.tsx']) {
+      const main = read(page);
+      expect(main, page).toContain('applyTheme(initialLook());');
+      expect(main.indexOf('applyTheme(initialLook());'), page).toBeLessThan(main.indexOf('ReactDOM.createRoot'));
+    }
   });
 });
 

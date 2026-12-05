@@ -1201,4 +1201,191 @@ mod tests {
         assert!(begun.elapsed() < SETTLE, "took {:?}", begun.elapsed());
         assert_eq!(grid.told, None);
     }
+
+    /// A project of `angles` angles, each a track `V{n}` of a whole copy `{name}-{n}.mp4` in
+    /// `dir` of the film `facts` tell of, and a timeline `edit` of the size and rate of the films
+    /// holding a clip `cut` of the first angle along the whole of them.
+    fn of_films(
+        dir: &std::path::Path,
+        name: &str,
+        facts: &columbina_model::project::Facts,
+        angles: usize,
+    ) -> Arc<Project> {
+        let video = facts.video.as_ref().expect("a film of picture");
+        let rate = video.rate;
+        let frames = facts.duration.ticks * i64::from(rate.num)
+            / (i64::from(facts.duration.scale) * i64::from(rate.den));
+        let mut project = Project::sample();
+        let template = (*project.media[0]).clone();
+        project.media = (0..angles)
+            .map(|n| {
+                let mut media = template.clone();
+                media.id = format!("m{n}");
+                media.path = dir
+                    .join(format!("{name}-{n}.mp4"))
+                    .to_string_lossy()
+                    .into_owned();
+                media.name = format!("{name}-{n}.mp4");
+                media.facts = facts.clone();
+                media.proxy = None;
+                columbina_model::Shared::new(media)
+            })
+            .collect();
+        let mut container = Timeline::new("mc", "Multicam 1", rate);
+        (container.width, container.height) = (video.width, video.height);
+        let from = Time {
+            ticks: 0,
+            scale: facts.duration.scale,
+        };
+        container.tracks = (0..angles)
+            .map(|n| {
+                let clip = Clip::of_media(format!("c{n}"), format!("m{n}"), from, 0, frames);
+                columbina_model::Shared::new(
+                    Track::new(format!("V{n}"), TrackKind::Video).with_clips(vec![clip]),
+                )
+            })
+            .collect();
+        container.multicam = Some(Multicam {
+            angles: (0..angles)
+                .map(|n| Angle {
+                    name: format!("Cam {n}"),
+                    video: Some(format!("V{n}")),
+                    audio: None,
+                })
+                .collect(),
+            sync: SyncBy::Timecode,
+            bin: None,
+        });
+        let mut edit = Timeline::new("edit", "Edit", rate);
+        (edit.width, edit.height) = (video.width, video.height);
+        let cut = Clip::of_nested(
+            "cut",
+            "mc",
+            "V0",
+            Time {
+                ticks: 0,
+                scale: 1024,
+            },
+            0,
+            frames,
+        );
+        edit.tracks = columbina_model::shared::shared(vec![
+            Track::new("E1", TrackKind::Video).with_clips(vec![cut])
+        ]);
+        project.timelines = vec![container.into(), edit.into()];
+        Arc::new(project)
+    }
+
+    /// How the grid keeps up while the timeline plays at 2脳2, 3脳3 and 4脳4, each cell a film of
+    /// 1080p at 30 frames a second: of intra frames of HEVC, as the proxies are, and of H.264 with
+    /// a key frame every 2 s, as media that is given no proxy is. A measurement for Q13 (whether
+    /// 4脳4 may be offered), not a test; the picture of the timeline is not drawn beside it. Run it
+    /// alone, in release, under the lock of the card:
+    /// `cargo test --release --package columbina-server --bin columbina-engine -- --ignored
+    /// --nocapture how_the_grid_keeps_up`.
+    #[test]
+    #[ignore = "a measure of time: run it on its own, in release, under the lock of the card"]
+    #[allow(
+        clippy::too_many_lines,
+        clippy::cast_precision_loss,
+        reason = "a measurement, printed"
+    )]
+    fn how_the_grid_keeps_up_while_playing() {
+        let Some(ffmpeg) = crate::test_media::ffmpeg_program() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let films: [(&str, &[&str]); 2] = [
+            (
+                "hevc-intra",
+                &[
+                    "-c:v",
+                    "libx265",
+                    "-preset",
+                    "ultrafast",
+                    "-x265-params",
+                    "keyint=1:log-level=error",
+                ],
+            ),
+            (
+                "h264-gop60",
+                &["-c:v", "libx264", "-preset", "veryfast", "-g", "60"],
+            ),
+        ];
+        for (name, codec) in films {
+            let first = dir.path().join(format!("{name}-0.mp4"));
+            let made = std::process::Command::new(ffmpeg)
+                .args([
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                ])
+                .arg("testsrc2=size=1920x1080:rate=30:duration=12")
+                .args(codec)
+                .args(["-pix_fmt", "yuv420p"])
+                .arg(&first)
+                .status()
+                .unwrap();
+            assert!(made.success(), "{name} was not made");
+            for n in 1..16 {
+                std::fs::copy(&first, dir.path().join(format!("{name}-{n}.mp4"))).unwrap();
+            }
+            let facts = columbina_media::probe(&first).unwrap();
+            for side in [2_u8, 3, 4] {
+                let project = of_films(dir.path(), name, &facts, cells(side));
+                let mut grid = grid(side);
+                let graphics = Graphics::new();
+                // Paused at the first frame, as the viewer is opened: every cell read.
+                for _ in 0..4 {
+                    grid.draw(&graphics, &moment(&project, 0, false));
+                }
+                let paused_late = grid.told.as_ref().map_or(usize::MAX, |told| told.late);
+                let frames = 300_i64;
+                let mut costs = Vec::new();
+                let (mut late_cells, mut late_draws) = (0_usize, 0_usize);
+                let mut levels = [0_usize; 4];
+                let begun = Instant::now();
+                for frame in 1..=frames {
+                    let at = begun + Duration::from_secs_f64(frame as f64 / 30.0);
+                    if let Some(wait) = at.checked_duration_since(Instant::now()) {
+                        std::thread::sleep(wait);
+                    }
+                    let now = moment(&project, frame, true);
+                    if !grid.pace.due(frame) {
+                        continue;
+                    }
+                    let drawing = Instant::now();
+                    grid.draw(&graphics, &now);
+                    costs.push(drawing.elapsed().as_secs_f64() * 1000.0);
+                    let told = grid.told.as_ref().expect("the grid tells");
+                    late_cells += told.late;
+                    late_draws += usize::from(told.late > 0);
+                    levels[usize::from(told.level.min(3))] += 1;
+                }
+                let behind = begun.elapsed().as_secs_f64() - frames as f64 / 30.0;
+                costs.sort_by(f64::total_cmp);
+                let mean = costs.iter().sum::<f64>() / costs.len().max(1) as f64;
+                let p95 = costs
+                    .get((costs.len() * 95 / 100).min(costs.len().saturating_sub(1)))
+                    .copied()
+                    .unwrap_or(0.0);
+                let max = costs.last().copied().unwrap_or(0.0);
+                eprintln!(
+                    "grid {{\"film\":\"{name}\",\"side\":{side},\"cells\":{},\"frames\":{frames},\
+                     \"drawn\":{},\"draw_ms_mean\":{mean:.2},\"draw_ms_p95\":{p95:.2},\
+                     \"draw_ms_max\":{max:.2},\"late_cells\":{late_cells},\
+                     \"draws_with_late\":{late_draws},\"levels\":{levels:?},\
+                     \"level_at_end\":{},\"paused_late\":{paused_late},\
+                     \"behind_s\":{behind:.3}}}",
+                    cells(side),
+                    costs.len(),
+                    grid.pace.level,
+                );
+            }
+        }
+    }
 }

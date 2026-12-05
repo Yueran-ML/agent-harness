@@ -1871,7 +1871,9 @@ async def test_a_nested_name_that_leads_elsewhere_than_when_agreed_to_is_not_run
     )
     ran = await desk.done(third)
     assert (ran.status, ran.consented) == ("completed", anew)
-    # Agreed to as the built-in one, which the project's file now shadows.
+    # Agreed to as the built-in one, which the project's file now shadows. The runs so far spent
+    # the budget of the task: this one is of a task of its own.
+    desk.parent.session.append(UserMessageEvent(message=user("Judge again +100 tokens +$7")))
     run, key = await started_with(desk, (ConsentedRecord(name="judge", place="builtin"),))
     desk.runner.delegate.release(key)
     record = await desk.done(run)

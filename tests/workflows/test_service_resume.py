@@ -563,38 +563,41 @@ async def test_a_task_cap_raised_by_continuing_is_kept_by_a_resume_in_the_same_t
         desk.parent.session.append(UserMessageEvent(message=user("Look closer +$2")))
         old = await desk.start("await agent('one')\nreturn await agent('two')")
         order = await asyncio.wait_for(accounting.entered.get(), GUARD_SECONDS)
-        permit = await old.request_permit(order.key)
-        await permit.release()
-        accounting.release(order.key)
-        # The task's $2 are spent: the second agent is held before its first request.
+        # The first agent has spent the task's $2 already: its first request is held.
+        asking = asyncio.ensure_future(old.request_permit(order.key))
         await until(lambda: old.status == "held")
         assert old.record.task_caps == {"USD": 2}
         assert old.record.raised_task_caps == {}
-        desk.service.proceed(old.id, {"USD": 5})
+        desk.service.proceed(old.id, {"USD": 7})
         # Recorded apart, and on disk at once: a crash from here on keeps it too.
-        assert desk.store.read(desk.files(old)).raised_task_caps == {"USD": 5}
+        assert desk.store.read(desk.files(old)).raised_task_caps == {"USD": 7}
+        permit = await asyncio.wait_for(asking, GUARD_SECONDS)
+        await permit.release()
+        accounting.release(order.key)
         second = await asyncio.wait_for(accounting.entered.get(), GUARD_SECONDS)
-        permit = await old.request_permit(second.key)
+        permit = await asyncio.wait_for(old.request_permit(second.key), GUARD_SECONDS)
         await permit.release()
         # The run stops before its second agent ends, as a crash or the user would stop it.
         desk.service.stop(old.id)
         before = await desk.done(old)
-        assert before.task_caps == before.raised_task_caps == {"USD": 5}
+        assert before.task_caps == before.raised_task_caps == {"USD": 7}
         assert before.task_spent == {"USD": 4}
         resumed = await desk.service.resume(
             desk.harness.cwd, old.id, parent=desk.parent, user_requested=True
         )
+        # The raised ceiling of the task still applies to the successor.
+        assert resumed.record.task_caps == {"USD": 7}
         again = await asyncio.wait_for(accounting.entered.get(), GUARD_SECONDS)
         assert again.prompt == "two"
-        # Not held at once: the raised ceiling of the task still applies.
+        # Not held: $6 spent are under the raised $7.
+        permit = await asyncio.wait_for(resumed.request_permit(again.key), GUARD_SECONDS)
         assert resumed.status == "running"
-        permit = await resumed.request_permit(again.key)
         await permit.release()
         accounting.release(again.key)
         after = await desk.done(resumed)
         assert after.status == "completed"
         # The successor keeps what was raised, for a resume of its own in this task.
-        assert after.task_caps == after.raised_task_caps == {"USD": 5}
+        assert after.task_caps == after.raised_task_caps == {"USD": 7}
         # What was spent stays spent, once: the cached first agent is not charged again.
         assert after.task_spent == after.chain_spent == {"USD": 6}
         assert after.money == {"USD": 2}

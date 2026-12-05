@@ -264,3 +264,10 @@ it('keeps fractional cents and the existing semitone setting', async () => {
   type('cents', '-20.5'); await settle();
   expect(v.requests()[0].ops[0].pitch).toEqual({ semitones: -5, cents: -20.5 });
 });
+
+it('names each clip of the Effects tab of the Fairlight inspector as the timeline does, not by its id', () => {
+  mount([clip('a', 0, 25), clip('b', 30, 25, { name: 'Dialogue' })], true);
+  fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+  const names = [...document.querySelectorAll('.fairlight-inspector > div > strong')].map(each => each.textContent);
+  expect(names).toEqual([media.name, 'Dialogue']);
+});

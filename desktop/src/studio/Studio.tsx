@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
-import { Film, FolderOpen, Image as PhotoIcon, Palette, PanelRightClose, PanelRightOpen, Rocket, Scissors, Settings, WandSparkles, X } from 'lucide-react';
+import { AudioLines, Film, FolderOpen, Image as PhotoIcon, Palette, PanelRightClose, PanelRightOpen, Rocket, Scissors, Settings, WandSparkles, X } from 'lucide-react';
 import { useWords } from '../app/locale';
 import { shortcut, studioSupported } from '../app/system';
 import { sentenceOf } from '../key/form';
@@ -45,7 +45,7 @@ import { AiWindows, useAiWindows } from './ai/windows';
 
 /** The pages of the studio, at its foot as in DaVinci Resolve. Those of the later phases come with them. */
 export type StudioPage = 'media' | 'cut' | 'edit' | 'fusion' | 'color' | 'photo' | 'fairlight' | 'deliver';
-const PAGE_ICONS = { media: FolderOpen, cut: Scissors, edit: Film, fusion: WandSparkles, color: Palette, photo: PhotoIcon, fairlight: Film, deliver: Rocket } as const;
+const PAGE_ICONS = { media: FolderOpen, cut: Scissors, edit: Film, fusion: WandSparkles, color: Palette, photo: PhotoIcon, fairlight: AudioLines, deliver: Rocket } as const;
 /**
  * The pages, in DaVinci Resolve's order, the Fusion page between Edit and Color, the Photo page
  * of Resolve 21 after Color, and the Deliver page last (plan of phase 5, T11; Ctrl+M shows it). The

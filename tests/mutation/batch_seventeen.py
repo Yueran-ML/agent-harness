@@ -355,8 +355,8 @@ _JSON_SCHEMA = (
     mutant(
         "a whole number written with a point is no integer",
         JSON_SCHEMA,
-        '    return kind == "number" or float(value).is_integer()\n',
-        '    return kind == "number" or isinstance(value, int)\n',
+        '        math.isfinite(value) and (kind == "number" or value.is_integer())\n',
+        '        math.isfinite(value) and kind == "number"\n',
     ),
     mutant(
         "a word that is not checked is let through",
@@ -553,6 +553,24 @@ _CONTEXT_COMPACT = (
 
 
 _PRICES_STATS_VERDICTS = (
+    mutant(
+        "an already priced aside is charged again",
+        PRICES,
+        "    if isinstance(data, AsideEvent) and data.purpose in kept.priced_elsewhere:\n",
+        "    if False:\n",
+    ),
+    mutant(
+        "workflow child spending is charged in addition to the parent",
+        STATS,
+        "    if not delegated:\n",
+        "    if True:\n",
+    ),
+    mutant(
+        "what the session of a subagent spent is charged in addition to its parent",
+        STATS,
+        "    if not delegated:\n",
+        '    if not any(event.type == "workflow/agent" for event in events):\n',
+    ),
     mutant(
         "what is found kept costs nothing unless the price says",
         PRICES,
@@ -779,6 +797,12 @@ _PICTURES = (
 
 _LSP = (
     mutant(
+        "withheld sessions still ask a language server",
+        LSP,
+        "        if servers.withholds(run.session):\n",
+        "        if False:\n",
+    ),
+    mutant(
         "errors are not told first",
         LSP,
         "key=lambda one: (order.get(one.severity, 4), one.line, one.column))",
@@ -817,8 +841,8 @@ _LSP = (
     mutant(
         "the config cannot keep changes untold",
         LSP,
-        "            not config.after_a_change\n            or not isinstance(verdict, Accept)\n",
-        "            not isinstance(verdict, Accept)\n",
+        "            not config.after_a_change\n            or servers.withholds(invocation.run.session)\n",
+        "            servers.withholds(invocation.run.session)\n",
     ),
     mutant(
         "a change that is right is told with nothing in it",

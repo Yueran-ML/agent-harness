@@ -22,6 +22,7 @@ import { poolZh } from './pool';
 import { multicamZh } from './multicam';
 import { vividHintsZh, vividLabelsZh } from './vivid';
 import { lensHintsZh, lensLabelsZh } from './lens';
+import { workflowsHintsZh, workflowsLabelsZh } from './workflows';
 import { photoToolsHintsZh, photoToolsLabelsZh } from './photoTools';
 import { photoLayersHintsZh, photoLayersLabelsZh } from './photoLayers';
 import { photoAiHintsZh, photoAiLabelsZh } from './photoAi';
@@ -154,6 +155,7 @@ export const zhCN: Messages = {
       }),
     },
     quota: { what: '模型服务的账户余额不足。' },
+    usageLimit: { what: '模型服务的用量已达上限。', why: '上限重置后它才会再接受请求。' },
     rateLimit: { what: '模型服务正忙。', why: '它眼下收到的请求太多。' },
     contextTooLong: { what: '对话太长，超出了模型能处理的长度。' },
     contentFilter: { what: '模型服务扣下了这条回复。', why: '回复没有通过它的内容审核。' },
@@ -245,6 +247,7 @@ export const zhCN: Messages = {
   },
 
   label: {
+    workflows: workflowsLabelsZh,
     work: {
       spent: (amount: string) => `约 ${amount}`,
       plan: '计划',
@@ -576,7 +579,7 @@ export const zhCN: Messages = {
       cached: (percent: string) => `缓存 ${percent}%`,
     },
     trace: {
-      view: { conversation: '对话', trace: '轨迹' },
+      view: { conversation: '对话', trace: '轨迹', workflows: '工作流' },
       views: '任务的视图',
       kinds: { input: '输入', thinking: '思考', reply: '回复', tool: '工具', notice: '提示' },
       overview: '任务的各步',
@@ -1291,6 +1294,7 @@ export const zhCN: Messages = {
   },
 
   hint: {
+    workflows: workflowsHintsZh,
     work: {
       spent: '按 Columbina 知道的价格估算的本任务请求费用，实际以服务商账单为准。',
       plan: '计划模式下，Agent 只阅读和制定计划，不改文件、不运行命令。再按一次退出。',

@@ -2169,7 +2169,9 @@ describe('the trace of the task that is open', () => {
     expect(chord('j')).toBe(false);
     cleanup();
     page(first({ events: [] }));
-    expect(marked('views')).toEqual([]);
+    expect(marked('view-conversation')).toEqual([]);
+    expect(marked('view-trace')).toEqual([]);
+    expect(marked('view-workflows')).toHaveLength(1);
     expect(chord('j')).toBe(false);
   });
 });

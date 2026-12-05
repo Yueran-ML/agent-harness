@@ -19,6 +19,10 @@ A task that is handed to a subagent is a call like any other, and what the
 subagent does is not shown. Two lines say that it has begun, with the
 session that holds its work, and how it ended.
 
+A workflow is shown by its name, never by its script: the call names it,
+one line says that it runs in the background and how to look at it, and one
+says how it ended. What the run gives back to the model is not shown again.
+
 A hook of the user is a command that may take its time. While one runs, a
 word stands where a reply would grow and says which. What a hook stops is
 told where that takes effect, and once: a call that it refused fails with its
@@ -35,6 +39,7 @@ are those of the colours that were chosen here.
 
 import io
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import cast
@@ -52,6 +57,7 @@ from columbina.commands.compact import told as what_came_of_it
 from columbina.compaction import CompactionEndEvent, CompactionStartEvent, Why
 from columbina.hooks import HookInvokedEvent, HookResultEvent
 from columbina.llm import BlockEnd, BlockStart, Chunk, TextDelta
+from columbina.prices import Spent
 from columbina.retry import RetryEvent
 from columbina.session import (
     AssistantAttemptEvent,
@@ -68,6 +74,7 @@ from columbina.subagents import SubagentEndedEvent, SubagentStartedEvent
 from columbina.todo import TOOL as TODO_TOOL
 from columbina.todo import TodoWriteEvent
 from columbina.todo import shown as listed
+from columbina.workflows.events import WorkflowEndedEvent, WorkflowStartedEvent
 
 __all__ = ["Symbols", "Transcript", "fit", "on_screen", "recap"]
 
@@ -87,6 +94,8 @@ _REASON_LINES = 3
 _RECAP_LINES = 12
 _NAMED_FIRST = ("command", "path", "pattern", "description")
 """The arguments that say what a call acts on or is about, the most telling one first."""
+
+_WORKFLOW_NAME = re.compile(r'"name"\s*:\s*"([^"\\]{1,64})"')
 
 _SHORTER = "making the conversation shorter..."
 """What stands where a reply would grow, for as long as a conversation is being made shorter."""
@@ -119,6 +128,7 @@ class Symbols:
     done: str = chr(0x2713)
     failed: str = chr(0x2717)
     steer: str = chr(0xBB)
+    workflow: str = chr(0x25C6)
 
     @classmethod
     def of(cls, terminal: Terminal) -> "Symbols":
@@ -129,6 +139,7 @@ class Symbols:
             done=terminal.symbol(wanted.done, "ok"),
             failed=terminal.symbol(wanted.failed, "failed"),
             steer=terminal.symbol(wanted.steer, ">>"),
+            workflow=terminal.symbol(wanted.workflow, "*"),
         )
 
 
@@ -250,6 +261,35 @@ def _end(data: TurnEndEvent) -> list[Text]:
     return [_note(told, _BAD if data.reason == "error" else _NOTE)]
 
 
+def _workflow_call(arguments: dict[str, object] | None) -> str:
+    """Show a name, never a script or its malformed serialized arguments."""
+    if arguments is None:
+        return ""
+    resume = arguments.get("resume")
+    if isinstance(resume, str):
+        return f"resume {resume}"
+    script = arguments.get("script")
+    match = _WORKFLOW_NAME.search(script) if isinstance(script, str) else None
+    return "" if match is None else match[1]
+
+
+def _workflow_end(data: WorkflowEndedEvent, mark: str) -> Text:
+    """Say how a run ended. Results taken from an earlier run count as done, as on the desktop."""
+    line = (
+        f"{mark} the workflow {data.name} ended: {data.status}, "
+        f"{data.done + data.cached} of {data.agents} agents done"
+    )
+    if data.failed:
+        line += f", {data.failed} failed"
+    if data.skipped:
+        line += f", {data.skipped} skipped"
+    line += f", after {_took(data.duration_ms)}"
+    money = Spent({item.currency: item.amount for item in data.money}).told()
+    if money:
+        line += f", about {money}"
+    return _note(line, _BAD if data.status in {"failed", "stopped", "interrupted"} else _NOTE)
+
+
 class Transcript:
     """The lines that a conversation is shown as, made as the conversation goes on."""
 
@@ -361,6 +401,15 @@ class Transcript:
             return [_note(f"({came[0].lower()}{came[1:]})")]
         if isinstance(data, SubagentStartedEvent):
             return self._handed_over(data)
+        if isinstance(data, WorkflowStartedEvent):
+            return [
+                _note(
+                    f"    (the workflow {data.name} runs in the background as {data.run_id}: "
+                    f"/workflows show {data.run_id} shows it)"
+                )
+            ]
+        if isinstance(data, WorkflowEndedEvent):
+            return [_workflow_end(data, self._symbols.workflow)]
         if isinstance(data, SubagentEndedEvent):
             return self._handed_back(data)
         if isinstance(data, HookInvokedEvent):
@@ -402,6 +451,11 @@ class Transcript:
         line = Text()
         line.append(f"{self._symbols.call} ", style=_MARK)
         line.append(harmless(data.name), style=_NAME)
+        if data.name == "workflow":
+            told = _workflow_call(arguments)
+            if told:
+                line.append(harmless(f" {_one_line(told)}"))
+            return [line]
         if data.name == TODO_TOOL and arguments is not None:
             # The list that the call writes is shown when it is written, thing by thing.
             return [line]

@@ -19,6 +19,10 @@ patch:
     disabled: true
   - id: tool-subagent
     disabled: true
+  - id: workflows
+    disabled: true
+  - id: command-workflows
+    disabled: true
   - id: permissions
     config:
       preset: read-only

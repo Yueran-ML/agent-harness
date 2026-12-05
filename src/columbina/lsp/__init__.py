@@ -31,7 +31,7 @@ working directory, and are ended with it.
 import asyncio
 import logging
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -39,8 +39,9 @@ from typing import Any, Literal, cast
 from pydantic import BaseModel, Field
 
 from columbina import programs
-from columbina.kernel import Context, Next
+from columbina.kernel import Context, Next, Registry, ServiceKey
 from columbina.lsp.client import Diagnostic, LspError, Server, path_of, uri_of
+from columbina.session import Session
 from columbina.tools import (
     POST_EXECUTE,
     TOOLS,
@@ -53,6 +54,7 @@ from columbina.tools import (
 )
 
 __all__ = [
+    "LSP",
     "SERVERS",
     "SHOWN",
     "Config",
@@ -171,6 +173,30 @@ class Servers:
         self._running: dict[_Key, Server] = {}
         self._starting: dict[_Key, asyncio.Future[Server | None]] = {}
         self._failed: set[_Key] = set()
+        self.withheld: Registry[Callable[[Session], bool]] = Registry("language server withholding")
+
+    def withholds(self, session: Session) -> bool:
+        """Whether this session may ask no language server, including after writes."""
+        return any(check(session) for check in self.withheld.values())
+
+    async def release(self, root: Path) -> None:
+        """End and forget servers rooted here or below, allowing a later fresh start."""
+        present = self._running.keys() | self._starting.keys() | self._failed
+
+        def below() -> set[_Key]:
+            resolved = root.resolve()
+            return {key for key in present if key.root.resolve().is_relative_to(resolved)}
+
+        keys = await asyncio.to_thread(below)
+        starting = [self._starting[key] for key in keys if key in self._starting]
+        for task in starting:
+            task.cancel()
+        await asyncio.gather(*starting, return_exceptions=True)
+        servers = [self._running.pop(key) for key in keys if key in self._running]
+        for key in keys:
+            self._starting.pop(key, None)
+            self._failed.discard(key)
+        await asyncio.gather(*(server.stop() for server in servers))
 
     @property
     def seconds(self) -> float:
@@ -352,6 +378,8 @@ def lsp_tool(servers: Servers) -> Tool[LspArgs, str]:
     """Make the tool that asks a language server about a file."""
 
     async def ask(args: LspArgs, run: ToolRun) -> str:
+        if servers.withholds(run.session):
+            raise ToolFailure("No language server answers in this session.", code="LSP_WITHHELD")
         path = (run.cwd / args.path).resolve()
         if servers.language_of(path) is None:
             raise ToolFailure(f"No language server is known for {args.path}.", code="NO_SERVER")
@@ -417,9 +445,14 @@ def lsp_tool(servers: Servers) -> Tool[LspArgs, str]:
     )
 
 
+LSP = ServiceKey[Servers]("lsp")
+"""Language servers, including the per-session withholding registry."""
+
+
 def apply(ctx: Context, config: Config) -> None:
     """Start servers as they are needed, tell what they say after a change, and give the tool."""
     servers = Servers(config)
+    ctx.provide(LSP, servers)
 
     async def after_a_call(executed: Executed, proceed: Next[Executed, Verdict]) -> Verdict:
         verdict = await proceed(executed)
@@ -427,6 +460,7 @@ def apply(ctx: Context, config: Config) -> None:
         target = invocation.run.target
         if (
             not config.after_a_change
+            or servers.withholds(invocation.run.session)
             or not isinstance(verdict, Accept)
             or invocation.tool.effect != "write"
             or target is None

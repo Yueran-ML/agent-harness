@@ -1018,3 +1018,44 @@ async def test_what_is_known_of_the_window_of_one_model_is_not_said_of_another(
     # the other model takes, so nothing is said of it.
     assert another == CallConfig(provider="scripted", model="big-model")
     assert the_same == wide == like_the_parent
+
+
+async def test_hidden_tools_and_workflow_are_not_handed_on(harness: Harness) -> None:
+    provider = Provider()
+    subagents = await loaded(harness, provider)
+    tools(harness, "read", TOOL, "workflow")
+    harness.tools.add(harness.ctx, Tool("secret", "Secret", Args, nothing, hidden=True))
+    parent = await harness.agent()
+    await subagents.run(parent, task())
+    assert provider.orders[0].spec.tools == frozenset({"read"})
+    empty = await harness.agent(session_id="empty", tools=frozenset[str]())
+    await subagents.run(empty, task(call_id="call-2"))
+    assert provider.orders[1].spec.tools == frozenset()
+
+
+def test_public_derived_spec_preserves_explicit_empty_tools_and_schemas(tmp_path: Path) -> None:
+    parent = AgentSpec(
+        cwd=tmp_path,
+        model=CallConfig(provider="p", model="m"),
+        tools=frozenset(),
+        tool_schemas={"read": {"type": "object"}},
+        strangers=True,
+    )
+    child = columbina.subagents.derived_spec(
+        parent,
+        None,
+        every={"read"},
+        steps=3,
+        left_out={"workflow"},
+        on_project_model=lambda kind: None,
+    )
+    assert child.tools == frozenset()
+    assert child.max_steps == 3
+    assert child.tool_schemas == parent.tool_schemas
+    assert child.strangers is True
+    assert {"NOT_HANDED_ON", "derived_spec", "how_it_ended"} <= set(columbina.subagents.__all__)
+    assert "_how" not in columbina.subagents.__dict__
+    assert (
+        columbina.subagents.how_it_ended(replace(DONE, reason="aborted", detail="parent"))
+        == "its turn was stopped (parent)"
+    )

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronRight, Download, FileDiff, FileOutput, FileText, ListTree, MessageSquare, NotebookPen, PanelLeft, Settings2,
+  ChevronRight, Download, FileDiff, FileOutput, FileText, ListTree, MessageSquare, Network, NotebookPen, PanelLeft, Settings2,
   SlidersHorizontal, X,
 } from 'lucide-react';
 import { MusicTitlebar, useBackgroundMusic } from '../BackgroundMusic';
@@ -34,6 +34,11 @@ import { themeShelf, useThemeLibrary } from './themeLibrary';
 import { Recent, StartHead, StartSkills } from './Start';
 import { StatusLine } from './StatusLine';
 import { TraceView } from './TraceView';
+import { WorkflowsView } from './workflows/WorkflowsView';
+import { CloseRuns } from './workflows/CloseRuns';
+import { isLive } from './workflows/runs';
+import { WorkflowsAvailable } from './EffortPicker';
+import type { RpcId } from '../protocol';
 import {
   added, Attachments, attachedOf, keptOf, withAttachments, type Attachment, type Refused,
 } from './attachments';
@@ -108,7 +113,7 @@ interface PendingPermission {
 }
 
 /** How a task is shown: as its conversation, or as its trace. */
-type TaskView = 'conversation' | 'trace';
+type TaskView = 'conversation' | 'trace' | 'workflows';
 
 export default function App() {
   const workspace = useWorkspace();
@@ -279,7 +284,9 @@ export default function App() {
   // Kept from the first moment on: a start that came this far has had its opening.
   useEffect(() => storeOpening(playOpening), [playOpening]);
   // A question of the agent is not kept waiting behind a film.
-  useEffect(() => { if (workspace.approval) setShowOpening(false); }, [workspace.approval]);
+  useEffect(() => {
+    if (workspace.approval || workspace.runQuestions.length || workspace.askingToClose) setShowOpening(false);
+  }, [workspace.approval, workspace.runQuestions.length, workspace.askingToClose]);
 
   // --- What is written and not sent. Every task of every project keeps its own.
   const [draft, setDraft] = useState('');
@@ -579,6 +586,27 @@ export default function App() {
     void window.columbina?.notify({ title: words.label.notice.consent, body: asked.target ?? asked.summary }).catch(() => {});
     // Told once for each question. The words are those of the moment it came.
   }, [asked?.requestId]);
+  const priorQuestions = useRef(new Set<RpcId>());
+  useEffect(() => {
+    const last = workspace.runNotices.at(-1);
+    if (!last) return;
+    if (tellMe && !document.hasFocus()) for (const notice of workspace.runNotices) {
+      const key = notice.status === 'held' ? 'A workflow waits for you'
+        : notice.status === 'stopped' || notice.status === 'interrupted' ? 'A workflow has stopped' : 'A workflow has finished';
+      void window.columbina?.notify({ title: words.label.workflows[key], body: notice.name }).catch(() => {});
+    }
+    workspace.consumeRunNotices(last.id);
+  }, [workspace.runNotices, workspace.consumeRunNotices]);
+  useEffect(() => {
+    const before = priorQuestions.current;
+    priorQuestions.current = new Set(workspace.runQuestions.map(question => question.requestId));
+    if (!tellMe || document.hasFocus()) return;
+    for (const question of workspace.runQuestions) {
+      if (!before.has(question.requestId)) void window.columbina?.notify({
+        title: words.label.workflows['A workflow agent needs your consent'], body: question.target ?? question.summary,
+      }).catch(() => {});
+    }
+  }, [workspace.runQuestions]);
   const wasRunning = useRef(false);
   useEffect(() => {
     const ended = wasRunning.current && !running;
@@ -604,6 +632,12 @@ export default function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (showOpening || document.querySelector('dialog[open]')) return;
+      if (workspace.hasProject && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && !event.repeat
+        && event.key.toLowerCase() === 'j') {
+        event.preventDefault();
+        showView(view === 'workflows' ? 'conversation' : 'workflows');
+        return;
+      }
       // The conversation beside the studio is put away, or brought back.
       if (studioShown && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && !event.repeat
         && event.key.toLowerCase() === 'b') {
@@ -669,11 +703,27 @@ export default function App() {
   const gone = workspace.hasProject && workspace.closed !== null && empty;
   // A task with something to show can be shown as its conversation or as its trace.
   const traced = workspace.hasProject && !bare && !starting && !gone && workspace.sessionId !== null;
-  const view: TaskView = traced ? views[workspace.sessionId!] ?? 'conversation' : 'conversation';
+  const viewId = workspace.sessionId ?? `project:${workspace.folder ?? ''}`;
+  const wantedView = views[viewId] ?? 'conversation';
+  const view: TaskView = workspace.hasProject && wantedView === 'workflows' ? 'workflows'
+    : traced ? wantedView : 'conversation';
   const showView = (next: TaskView) => {
-    const id = workspace.sessionId;
-    if (id !== null) setViews(current => ({ ...current, [id]: next }));
+    setViews(current => ({ ...current, [viewId]: next }));
   };
+  const openRun = (id: string) => {
+    showView('workflows');
+    void workspace.getRun(id).catch(workspace.fail);
+  };
+  const selectedRun = view === 'workflows' ? workspace.runDetail?.run.run_id : undefined;
+  useEffect(() => {
+    void workspace.watchRuns(selectedRun ? [selectedRun] : []).catch(workspace.fail);
+  }, [selectedRun, workspace.hello, workspace.watchRuns, workspace.fail]);
+  // The saved workflows are looked for anew whenever the view of workflows is opened.
+  useEffect(() => {
+    if (view === 'workflows') void workspace.listSaved().catch(workspace.fail);
+  }, [view, workspace.hello, workspace.listSaved, workspace.fail]);
+  const workflowTasks = useMemo(() => new Set(Object.values(workspace.runs.runs).filter(isLive).map(run => run.session_id)), [workspace.runs]);
+  const runTasks = useMemo(() => Object.fromEntries(workspace.sessions.map(task => [task.id, taskTitle(words, task.first_input)])), [workspace.sessions, words]);
   // Without a project there are no tasks to list.
   const noSidebar = sidebarHidden || !workspace.hasProject;
   const showInspector = (tab: InspectorTab) => setInspector(current => (current === tab ? null : tab));
@@ -682,7 +732,7 @@ export default function App() {
     document.title = folder ? `${folder} · Columbina` : 'Columbina';
   }, [folder]);
 
-  return <Words.Provider value={words}>
+  return <Words.Provider value={words}><WorkflowsAvailable.Provider value={workspace.hello?.features?.includes('workflows') ?? false}>
     <div
       className="window"
       data-native={window.columbina ? window.columbina.platform ?? '' : undefined}
@@ -693,8 +743,8 @@ export default function App() {
         {folder && <span className="titlebar-project" title={workspace.hello?.cwd}>{folder}</span>}
         <MusicTitlebar music={music} />
         {/* How the task that is open is shown: as its conversation, or as its trace. Not over the opening. */}
-        {traced && !showOpening && <div className="titlebar-views" role="group" aria-label={words.label.trace.views} data-test="views">
-          {(['conversation', 'trace'] as const).map(each => <button
+        {workspace.hasProject && !showOpening && <div className="titlebar-views" role="group" aria-label={words.label.trace.views} data-test="views">
+          {traced && (['conversation', 'trace'] as const).map(each => <button
             key={each}
             type="button"
             aria-pressed={view === each}
@@ -705,6 +755,10 @@ export default function App() {
             {each === 'conversation' ? <MessageSquare size={13} aria-hidden="true" /> : <ListTree size={13} aria-hidden="true" />}
             <span>{words.label.trace.view[each]}</span>
           </button>)}
+          <button type="button" aria-pressed={view === 'workflows'} title={`${words.label.workflows.Workflows} (${onMac() ? '⌘⇧J' : 'Ctrl+Shift+J'})`}
+            onClick={() => showView(view === 'workflows' ? 'conversation' : 'workflows')} data-test="view-workflows">
+            <Network size={13} aria-hidden="true" /><span>{words.label.workflows.Workflows}</span>
+          </button>
         </div>}
         {/* A newer version, at the end of the bar: a click opens the page of its release. Not over the opening. */}
         {told && !showOpening && <button
@@ -739,6 +793,7 @@ export default function App() {
 
         {!noSidebar && <Sidebar
           workspace={workspace}
+          running={workflowTasks}
           title={title}
           onNewTask={newTask}
           onOpenTask={openTask}
@@ -873,7 +928,24 @@ export default function App() {
 
           {/* The field keeps its place among these, so that it keeps the keyboard when the page changes. */}
           <div className="stage" data-empty={bare ? '' : undefined}>
-            {starting
+            {view === 'workflows'
+              ? <WorkflowsView state={workspace.runs} detail={workspace.runDetail} questions={workspace.runQuestions}
+                  tasks={runTasks} onOpen={openRun}
+                  onStop={id => void workspace.stopRun(id).catch(workspace.fail)}
+                  onPause={id => void workspace.pauseRun(id).catch(workspace.fail)}
+                  onContinue={(id, caps) => void workspace.continueRun(id, caps).catch(workspace.fail)}
+                  onResume={id => void workspace.resumeRun(id).catch(workspace.fail)}
+                  onSkip={(id, key) => void workspace.skipAgent(id, key).catch(workspace.fail)}
+                  onSteer={(id, key, text) => void workspace.steerAgent(id, key, text).catch(workspace.fail)}
+                  onReprompt={(id, key, prompt) => void workspace.repromptAgent(id, key, prompt).catch(workspace.fail)}
+                  onResumeAll={id => void workspace.resumeRun(id, true).catch(workspace.fail)}
+                  agentEvents={workspace.agentEvents} locale={shownLanguage(language)}
+                  onAnswer={workspace.answerRunQuestion}
+                  saved={workspace.savedWorkflows}
+                  onSave={(id, name, home, replace) => workspace.saveRun(id, name, home, replace)
+                    .then(() => true, (problem: unknown) => { workspace.fail(problem); return false; })}
+                  onRunSaved={name => { showView('conversation'); void workspace.runSaved(name).catch(workspace.fail); }} />
+              : starting
               ? <Starting workspace={workspace} />
               : gone ? null
                 : bare
@@ -890,11 +962,11 @@ export default function App() {
                     />
                   : view === 'trace'
                     ? <TraceView workspace={workspace} locale={shownLanguage(language)} />
-                    : <Conversation workspace={workspace} onLink={setLink} onAction={onAction} />}
+                    : <Conversation workspace={workspace} onLink={setLink} onAction={onAction} onOpenRun={openRun} />}
             <div className="dock" hidden={!workspace.hasProject || starting || gone}>
               {/* A card of its own for every question, so that nothing of one question is left for the next. */}
               {workspace.approval && <ApprovalCard
-                key={workspace.approval.requestId}
+                key={`${typeof workspace.approval.requestId}:${workspace.approval.requestId}`}
                 approval={workspace.approval}
                 cancelling={workspace.cancelling}
                 onAnswer={(outcome, remember) => {
@@ -925,7 +997,7 @@ export default function App() {
                 onRemoveAttachment={removeAttachment}
               />
             </div>
-            {bare && !starting && !gone && workspace.hasProject && <>
+            {view !== 'workflows' && bare && !starting && !gone && workspace.hasProject && <>
               <Recent workspace={workspace} onOpenTask={openTask} />
               <StartSkills
                 workspace={workspace}
@@ -1012,6 +1084,11 @@ export default function App() {
         {workspace.hello && <p className="caption mono">{workspace.hello.cwd}</p>}
       </Sheet>}
 
+      {workspace.askingToClose && <CloseRuns
+        runs={Object.values(workspace.runs.runs)} reason={workspace.askingToClose}
+        onCancel={workspace.cancelClosing} onStopAndContinue={() => void workspace.stopAndContinue()}
+      />}
+
       {pendingLeave && <Sheet
         title={words.label.confirmLeave}
         onClose={() => setPendingLeave(null)}
@@ -1055,5 +1132,5 @@ export default function App() {
         <pre className="block" tabIndex={0}>{link}</pre>
       </Sheet>}
     </div>
-  </Words.Provider>;
+  </WorkflowsAvailable.Provider></Words.Provider>;
 }

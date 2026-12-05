@@ -31,6 +31,7 @@ class Config(BaseModel):
         base_delay_seconds: The wait before the second attempt. It doubles
             with every further one.
         max_delay_seconds: The longest wait.
+        longest_seconds: The longest provider-requested wait a conversation accepts.
         jitter: How far a wait is spread around its value, as a fraction of
             it, so that many agents do not come back at the same moment.
         seed: The seed of the spreading. Set it to get the same waits again.
@@ -47,6 +48,7 @@ class Config(BaseModel):
     )
     base_delay_seconds: float = Field(default=0.5, ge=0)
     max_delay_seconds: float = Field(default=10.0, ge=0)
+    longest_seconds: float = Field(default=60.0, ge=0)
     jitter: float = Field(default=0.1, ge=0, le=1)
     seed: int | None = None
 
@@ -77,18 +79,18 @@ class RetryEvent(EventData):
 
 def delay_for(
     failure: LlmFailure, attempt: int, config: Config, randomness: random.Random
-) -> float:
+) -> float | None:
     """Return how many seconds to wait after ``attempt`` failed.
 
-    A wait that the provider asked for is kept as it is, if it is within the
-    limit. Otherwise the wait doubles with every attempt up to the limit, and
-    is then spread by the jitter.
+    A provider's wait is a lower bound. If it exceeds ``longest_seconds``,
+    return ``None`` so the turn ends instead of retrying too soon.
     """
     asked = failure.retry_after_ms
-    if asked is not None and asked / 1000 <= config.max_delay_seconds:
-        return asked / 1000
+    if asked is not None and asked / 1000 > config.longest_seconds:
+        return None
     delay = min(config.max_delay_seconds, config.base_delay_seconds * 2 ** (attempt - 1))
-    return delay * (1 + randomness.uniform(-config.jitter, config.jitter))
+    backoff = delay * (1 + randomness.uniform(-config.jitter, config.jitter))
+    return backoff if asked is None else max(asked / 1000, backoff)
 
 
 def apply(ctx: Context, config: Config) -> None:
@@ -102,6 +104,8 @@ def apply(ctx: Context, config: Config) -> None:
         if failure.code not in config.codes or failed.attempt >= config.max_attempts:
             return await proceed(failed)
         delay = delay_for(failure, failed.attempt, config, randomness)
+        if delay is None:
+            return await proceed(failed)
         failed.agent.session.append(
             RetryEvent(
                 turn=failed.turn,

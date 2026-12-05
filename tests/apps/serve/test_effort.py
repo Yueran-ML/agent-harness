@@ -13,9 +13,10 @@ from pydantic import BaseModel
 import columbina.subagents
 import columbina.subagents.spawn
 import columbina.system_prompt
+from apps.serve.test_workflows import installed
 from columbina.agent import PRE_STEP, Agent, StepDecision, StepInfo
-from columbina.apps import common
-from columbina.apps.effort import LEFT, ULTRA, Reasoning, Style, offered
+from columbina.apps import FRONTEND, common
+from columbina.apps.effort import LEFT, ULTRA, EffortHolder, Reasoning, Style, offered
 from columbina.apps.serve import server
 from columbina.commands import COMMANDS
 from columbina.compaction import SUMMARY_SOURCE
@@ -118,6 +119,59 @@ async def test_a_service_that_is_told_nothing_of_reasoning_offers_the_default_an
     # Such a service is asked for no reasoning at ultra either.
     request = await asked(served, "Go on.")
     assert request.config.reasoning is None
+
+
+async def test_ultracode_alias_preserves_legacy_ultra_without_the_workflows_plugin(
+    served: Served,
+) -> None:
+    await served.opened()
+    assert (
+        await said(served, "/effort UltraCode") == "The effort is ultra from the next request on."
+    )
+    request = await asked(served, "Plan the work.")
+    assert told_of_the_effort(request) == [ULTRA]
+    frontend = served.harness.ctx.use(FRONTEND)
+    assert isinstance(frontend, EffortHolder)
+    assert frontend.effort_for(served.agent()) == "ultra"
+    other = await served.harness.agent(session_id="outside-conversation")
+    assert frontend.effort_for(other) is None
+
+
+async def test_loading_workflows_withdraws_old_team_text_and_exposes_standing_ultra(
+    served: Served,
+) -> None:
+    await served.opened()
+    await said(served, "/effort ultra")
+    await asked(served, "Plan the work.")
+    workflows, _ = await installed(served.harness)
+    served.harness.agents.context.add(served.harness.ctx, "ultracode", workflows.mode.source())
+    try:
+        request = await asked(served, "Continue the plan.")
+        assert told_of_the_effort(request) == [ULTRA, LEFT]
+        assert workflows.mode.on(served.agent())
+        assert workflows.mode.text() in request.model_dump_json().replace("\\n", "\n")
+        await said(served, "/effort default")
+        request = await asked(served, "A new small task.")
+        assert workflows.mode.left() in request.model_dump_json().replace("\\n", "\n")
+        assert not workflows.mode.on(served.agent())
+    finally:
+        await workflows.close()
+
+
+async def test_ultra_is_the_team_where_the_workflows_are_switched_off_in_the_settings(
+    served: Served,
+) -> None:
+    workflows, _ = await installed(served.harness, enabled=False)
+    try:
+        await served.opened()
+        await said(served, "/effort ultra")
+        request = await asked(served, "Plan the work.")
+        assert told_of_the_effort(request) == [ULTRA]
+        frontend = served.harness.ctx.use(FRONTEND)
+        assert isinstance(frontend, EffortHolder)
+        assert frontend.effort_for(served.agent()) == "ultra"
+    finally:
+        await workflows.close()
 
 
 async def test_a_service_that_reasons_like_deepseek_is_asked_for_the_level_that_is_chosen(

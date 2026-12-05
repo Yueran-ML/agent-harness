@@ -315,7 +315,11 @@ def body(skill: Skill) -> tuple[Skill, str]:
 
 
 def roots(
-    project: Path, home: Path | None, user: Path | None, extra: Sequence[Path]
+    project: Path,
+    home: Path | None,
+    user: Path | None,
+    extra: Sequence[Path],
+    packaged: Sequence[Path] = (),
 ) -> tuple[Root, ...]:
     """Return the places where skills are looked for, in the order in which they count.
 
@@ -327,6 +331,7 @@ def roots(
         user: The directory of skills that the user shares between tools, if
             there is one.
         extra: Further directories, which count last.
+        packaged: Plugin directories, searched after all user and project roots.
     """
     found = [
         Root(project / ".columbina" / "skills", "project", own=False),
@@ -337,4 +342,5 @@ def roots(
     if user is not None:
         found.append(Root(user, "user, .agents", own=True))
     found.extend(Root(path, "extra", own=True) for path in extra)
+    found.extend(Root(path, "built in", own=True) for path in packaged)
     return tuple(found)

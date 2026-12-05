@@ -87,3 +87,38 @@ def test_what_the_command_line_cannot_do_is_said(
     monkeypatch.setattr(programs, "found", nowhere)
     assert main(["worktrees", "list", *where]) == 2
     assert capsys.readouterr().out == "columbina: git is not on the search path\n"
+
+
+def test_legacy_worktree_can_be_merged_only_into_an_explicit_checkout_from_cli(
+    home: Path, project: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del home
+    parent = tmp_path / "linked-parent"
+    git(project, "worktree", "add", "--quiet", "-b", "linked", str(parent))
+    assert main(["worktrees", "add", "legacy", "--cwd", str(parent), "--json"]) == 0
+    made = json.loads(capsys.readouterr().out)
+    child = Path(made["path"])
+    admin = Path(git(child, "rev-parse", "--absolute-git-dir"))
+    (admin / "columbina-parent.json").unlink()
+    (child / "result.txt").write_text("legacy change", encoding="utf-8")
+    command = ["worktrees", "merge", "legacy", "--cwd", str(project)]
+    assert main(command) == 2
+    assert "--target" in capsys.readouterr().out
+    assert child.is_dir()
+    assert main([*command, "--target", str(parent)]) == 0
+    assert "Merged columbina/legacy" in capsys.readouterr().out
+    assert (parent / "result.txt").read_text(encoding="utf-8") == "legacy change"
+    assert not (project / "result.txt").exists()
+    assert not child.exists()
+
+
+def test_explicit_cli_target_cannot_redirect_a_recorded_linked_parent(
+    home: Path, project: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del home
+    parent = tmp_path / "linked-parent"
+    git(project, "worktree", "add", "--quiet", "-b", "linked", str(parent))
+    assert main(["worktrees", "add", "new", "--cwd", str(parent)]) == 0
+    capsys.readouterr()
+    assert main(["worktrees", "merge", "new", "--cwd", str(project), "--target", str(project)]) == 2
+    assert "recorded parent checkout" in capsys.readouterr().out

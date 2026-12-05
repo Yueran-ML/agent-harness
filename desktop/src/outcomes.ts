@@ -29,6 +29,7 @@ export type ModelFailureKind =
   | 'keyRefused'
   | 'keyProblem'
   | 'quota'
+  | 'usageLimit'
   | 'rateLimit'
   | 'contextTooLong'
   | 'contentFilter'
@@ -65,6 +66,7 @@ export interface FailureGiven {
 const MODEL_FAILURES: Record<string, { kind: ModelFailureKind; next: ActionKey }> = {
   // HTTP 402, or the service names the failure `insufficient_quota`.
   QUOTA: { kind: 'quota', next: 'openModelSettings' },
+  USAGE_LIMIT: { kind: 'usageLimit', next: 'openModelSettings' },
   // HTTP 429.
   RATE_LIMIT: { kind: 'rateLimit', next: 'retry' },
   // HTTP 400 that speaks of the length of the context.

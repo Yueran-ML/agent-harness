@@ -335,8 +335,18 @@ describe('how a call ended', () => {
   it.each(logs)('reads every call of %s', (name) => {
     const outcomes = toolsOf(eventsOf(name)).map(item => [item.callId, classifyTool(item).kind]);
     const notDone = outcomes.filter(([, kind]) => kind !== 'done');
-    // In the sample the user did not allow one commit. Every other call of the three logs is done.
+    // In the sample the user did not allow one commit. Every other call is done.
     expect(notDone).toEqual(name === 'tour' ? [['call-8', 'declined']] : []);
+  });
+
+  it('keeps the workflow parent and child call identities and outcomes fixed', () => {
+    const workflow = toolsOf(eventsOf('tour')).filter(item => item.callId === 'workflow-start');
+    expect(workflow.map(item => [item.callId, classifyTool(item).kind])).toEqual([
+      ['workflow-start', 'done'],
+    ]);
+    expect(toolsOf(eventsOf('tour-workflow-agent')).map(item => [item.callId, classifyTool(item).kind])).toEqual([
+      ['workflow-answer', 'done'],
+    ]);
   });
 
   it('says of the calls of the sample which ones the user allowed', () => {
@@ -350,6 +360,7 @@ describe('why a request to the model failed', () => {
     // The code alone does not say whether a key is missing or was refused. See below.
     AUTH: ['keyProblem', 'openModelSettings'],
     QUOTA: ['quota', 'openModelSettings'],
+    USAGE_LIMIT: ['usageLimit', 'openModelSettings'],
     RATE_LIMIT: ['rateLimit', 'retry'],
     CONTEXT_WINDOW_EXCEEDED: ['contextTooLong', 'compact'],
     CONTENT_FILTER: ['contentFilter', 'none'],
@@ -589,7 +600,11 @@ describe('the outcome of a turn', () => {
 
   it('reads the turns of the sample', () => {
     const outcomes = turnsOf(eventsOf('tour')).map(turn => turnOutcome(turn));
-    expect(outcomes.map(outcome => outcome?.kind)).toEqual(['completed', 'stopped', 'completed', 'completed']);
+    expect(outcomes.map(outcome => outcome?.kind)).toEqual(['completed', 'stopped', 'completed', 'completed', 'completed']);
     expect(outcomes[1]).toMatchObject({ kind: 'stopped', by: 'you' });
+  });
+
+  it('reads the workflow child as one completed turn', () => {
+    expect(turnsOf(eventsOf('tour-workflow-agent')).map(turn => turnOutcome(turn)?.kind)).toEqual(['completed']);
   });
 });

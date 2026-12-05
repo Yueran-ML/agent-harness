@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, TypeVar
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 
 from columbina.agent.inbox import InboxItem, enqueue
 from columbina.data import Data
@@ -45,6 +45,7 @@ class AgentSpec(Data):
         max_steps: How many steps a turn of the agent may take, or ``None``
             if the spec sets no limit. The loop does not count steps itself.
             Whatever keeps turns within a budget goes by this.
+        tool_schemas: Parameters presented to this agent's model, by tool name.
         strangers: Whether people other than the user talk with the agent, as
             in a group chat. Such an agent is given nothing that the user
             keeps for their own work: their instruction file and their skills.
@@ -55,6 +56,7 @@ class AgentSpec(Data):
     system_prompt: str = ""
     loop: str = "default"
     tools: frozenset[str] | None = None
+    tool_schemas: dict[str, dict[str, JsonValue]] | None = None
     max_steps: int | None = Field(default=None, ge=1)
     strangers: bool = False
 

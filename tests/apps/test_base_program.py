@@ -141,6 +141,7 @@ def test_the_model_is_offered_the_tools_of_the_base_program(program: Program) ->
         "github_comment",
         "todo_write",
         "skill",
+        "workflow",
         "subagent",
         shell.NAME,
     ]
@@ -387,6 +388,7 @@ def test_without_the_permissions_and_the_shell_tool_the_other_tools_are_there(
         "github_comment",
         "todo_write",
         "skill",
+        "workflow",
         "subagent",
     ]
 
@@ -537,7 +539,13 @@ def test_what_the_model_is_told_stands_before_the_task(program: Program) -> None
         for event in program.session().events
         if isinstance(event.data, UserMessageEvent)
     ]
-    assert sources == ["context/instructions", "context/runtime", "user"]
+    assert sources == [
+        "context/instructions",
+        "context/runtime",
+        "context/skills",
+        "context/workflows",
+        "user",
+    ]
 
 
 def test_a_plugin_adds_to_the_system_prompt(
@@ -608,7 +616,12 @@ def test_the_skills_of_the_user_are_looked_for_in_the_home_of_the_program(
 
     (told,) = program.told("context/skills")
     assert ran.errors == ""
-    assert told.splitlines()[1:] == ["- release-notes: Write the notes of a release."]
+    assert told.splitlines()[1:] == [
+        "- release-notes: Write the notes of a release.",
+        "- workflow-authoring: How to write a script for the tool workflow — the language, "
+        "the primitives, resume, the quality patterns and examples. Load it before you write "
+        "the first script of a conversation.",
+    ]
     assert ran.results == [
         (
             "Skill: release-notes\n"

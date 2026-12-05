@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, FileText, KeyRound, TriangleAlert } from 'lucide-react';
 import { MusicSettings, type BackgroundMusic } from '../BackgroundMusic';
+import type { WorkflowSettings, WorkflowSettingsRead } from '../bridge';
 import { called, changedBeyondKey } from '../key/form';
 import type { Hello } from '../protocol';
 import { sizes, type SizeId } from '../size';
@@ -312,6 +313,8 @@ export function Settings({
 
     <PetSettings />
 
+    <WorkflowSettingsPart workspace={workspace} />
+
     <section className="setting" ref={at('permissions')}>
       <h3>{words.label.permissions}</h3>
       {running && <p className="caption">{words.hint.settingsWhenIdle}</p>}
@@ -440,4 +443,213 @@ export function Settings({
     {/* What the application is made with, after what it is. */}
     <Credits onOpen={onOpen} />
   </Sheet>;
+}
+
+/** The fields of the settings of workflows as the page edits them: what the user wrote, and the two switches. */
+interface WorkflowForm {
+  enabled: boolean;
+  keyword: boolean;
+  heavy: string;
+  quiet: string;
+  caps: string;
+  taskCaps: string;
+  tokens: string;
+  services: string;
+  guideline: string;
+  concurrent: string;
+}
+type WorkflowField = Exclude<keyof WorkflowForm, 'enabled' | 'keyword'>;
+
+const QUIET_HOURS = /^([01][0-9]|2[0-3]):([0-5][0-9])-([01][0-9]|2[0-3]):([0-5][0-9])$/;
+const PRINTABLE = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]+$/u;
+// An amount with as many places after the point as the shell and the service take, such as 0.125 from a file written by hand.
+const AMOUNT_LINE = /^([A-Za-z][A-Za-z0-9_]{0,15})\s+([0-9]{1,10}(?:\.[0-9]+)?)$/;
+const SERVICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** The lines of a field that say something, without the blanks around them. */
+const linesOf = (text: string) => text.split('\n').map(line => line.trim()).filter(line => line !== '');
+const amountsText = (amounts: Record<string, number> | undefined) =>
+  Object.entries(amounts ?? {}).map(([currency, amount]) => `${currency} ${amount}`).join('\n');
+
+/** The fields for settings as the file holds them. A setting that it leaves out is an empty field: the program's own. */
+function workflowFormOf(settings: WorkflowSettings): WorkflowForm {
+  return {
+    enabled: settings.enabled ?? true,
+    keyword: settings.keyword ?? true,
+    heavy: (settings.heavy ?? []).join('\n'),
+    quiet: settings.quiet_hours ?? '',
+    caps: amountsText(settings.caps),
+    taskCaps: amountsText(settings.task_caps),
+    tokens: settings.fallback_tokens?.toString() ?? '',
+    services: (settings.allowed_services ?? []).join('\n'),
+    guideline: settings.guideline?.toString() ?? '',
+    concurrent: settings.concurrent?.toString() ?? '',
+  };
+}
+
+/**
+ * The settings that the fields say, checked as the shell checks them, or the fields whose values cannot be used. An empty field
+ * leaves its setting out, so that the program's own applies.
+ */
+function workflowSettingsOf(form: WorkflowForm): { settings: WorkflowSettings | null; wrong: Set<WorkflowField> } {
+  const wrong = new Set<WorkflowField>();
+  const settings: WorkflowSettings = { enabled: form.enabled, keyword: form.keyword };
+  const heavy = linesOf(form.heavy);
+  if (heavy.length > 64 || heavy.some(line => line.length > 200 || !PRINTABLE.test(line))) wrong.add('heavy');
+  else if (heavy.length > 0) settings.heavy = heavy;
+  const quiet = form.quiet.trim();
+  const hours = QUIET_HOURS.exec(quiet);
+  if (quiet !== '' && (hours === null || (hours[1] === hours[3] && hours[2] === hours[4]))) wrong.add('quiet');
+  else if (quiet !== '') settings.quiet_hours = quiet;
+  const amounts = (field: 'caps' | 'taskCaps'): Record<string, number> | undefined => {
+    const lines = linesOf(form[field]);
+    const found: Record<string, number> = {};
+    for (const line of lines) {
+      const parts = AMOUNT_LINE.exec(line);
+      const amount = parts === null ? Number.NaN : Number(parts[2]);
+      // An amount so small that it is written with an exponent is one that YAML reads as text, which the shell refuses.
+      if (parts === null || Object.hasOwn(found, parts[1]) || !(amount <= 1e9) || /e/i.test(String(amount)) || lines.length > 16) {
+        wrong.add(field);
+        return undefined;
+      }
+      found[parts[1]] = amount;
+    }
+    return lines.length > 0 ? found : undefined;
+  };
+  const caps = amounts('caps');
+  if (caps !== undefined) settings.caps = caps;
+  const taskCaps = amounts('taskCaps');
+  if (taskCaps !== undefined) settings.task_caps = taskCaps;
+  const services = linesOf(form.services);
+  if (services.length > 64 || services.some(line => !SERVICE.test(line))) wrong.add('services');
+  else if (services.length > 0) settings.allowed_services = services;
+  const whole = (field: 'tokens' | 'guideline' | 'concurrent', most: number): number | undefined => {
+    const text = form[field].trim();
+    if (text === '') return undefined;
+    const value = /^[0-9]{1,10}$/.test(text) ? Number(text) : Number.NaN;
+    if (!(value >= 1 && value <= most)) wrong.add(field);
+    return value;
+  };
+  const tokens = whole('tokens', 1e9);
+  if (tokens !== undefined) settings.fallback_tokens = tokens;
+  const guideline = whole('guideline', 1000);
+  if (guideline !== undefined) settings.guideline = guideline;
+  const concurrent = whole('concurrent', 1000);
+  if (concurrent !== undefined) settings.concurrent = concurrent;
+  return { settings: wrong.size > 0 ? null : settings, wrong };
+}
+
+/**
+ * The part of the settings for workflows. They are kept in a file of the home of the program, which the service reads when
+ * it starts: what is saved here counts from the next start. A file that was not written here is not shown or written over.
+ * Without the shell, as in a replay, there is no part for them.
+ */
+export function WorkflowSettingsPart({ workspace }: { workspace: Workspace }) {
+  const words = useWords();
+  const said = words.label.workflows;
+  const told = words.hint.workflows;
+  const bridge = window.columbina?.workflowSettings ? window.columbina : undefined;
+  const [read, setRead] = useState<WorkflowSettingsRead | null>(null);
+  const [form, setForm] = useState<WorkflowForm | null>(null);
+  const [wrong, setWrong] = useState<ReadonlySet<WorkflowField>>(new Set());
+  const [saved, setSaved] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    if (!bridge) return;
+    void bridge.workflowSettings().then((found) => {
+      setRead(found);
+      if (found.state !== 'other') setForm(workflowFormOf(found.settings));
+    }).catch((problem: unknown) => setFailed(problem instanceof Error ? problem.message : String(problem)));
+  }, [bridge]);
+  if (!bridge || (read === null && failed === null)) return null;
+
+  const change = <K extends keyof WorkflowForm>(name: K, value: WorkflowForm[K]) => {
+    setForm(now => (now === null ? now : { ...now, [name]: value }));
+    setSaved(false);
+  };
+  const save = async () => {
+    if (form === null) return;
+    const { settings, wrong: found } = workflowSettingsOf(form);
+    setWrong(found);
+    setFailed(null);
+    setSaved(false);
+    if (settings === null) return;
+    try {
+      const after = await bridge.setWorkflowSettings(settings);
+      setRead(after);
+      setForm(workflowFormOf(after.settings));
+      setSaved(true);
+    } catch (problem) {
+      setFailed(problem instanceof Error ? problem.message : String(problem));
+    }
+  };
+  const text = (name: WorkflowField, label: string, options: { lines?: boolean; placeholder?: string; hint?: string }) => <>
+    <label className="setting-name" htmlFor={`workflow-${name}`}>{label}</label>
+    {options.lines
+      ? <textarea
+        id={`workflow-${name}`} className="field work-prompt" rows={3} value={form?.[name] ?? ''} placeholder={options.placeholder}
+        aria-invalid={wrong.has(name) || undefined} onChange={event => change(name, event.target.value)} data-test={`workflow-${name}`}
+      />
+      : <input
+        id={`workflow-${name}`} className="field" value={form?.[name] ?? ''} placeholder={options.placeholder}
+        aria-invalid={wrong.has(name) || undefined} onChange={event => change(name, event.target.value)} data-test={`workflow-${name}`}
+      />}
+    {options.hint && <p className="caption">{options.hint}</p>}
+  </>;
+
+  return <section className="setting" data-test="workflow-settings">
+    <h3>{said.Workflows}</h3>
+    <p className="caption">{told['Columbina reads these settings when it starts, so a change counts from the next start.']}</p>
+    {read?.state === 'other' && <>
+      <p className="caption" data-tone="warn" data-test="workflow-other">
+        {told['This file was not written by these settings, or cannot be read, so it is not changed here. Change it in a text editor, or delete it to use these settings.']}
+      </p>
+      <p className="mono caption">{read.file}</p>
+    </>}
+    {form !== null && <div className="work-form" data-test="workflow-form">
+      <div className="setting-row">
+        <label className="check">
+          <input type="checkbox" checked={form.enabled} onChange={event => change('enabled', event.target.checked)} data-test="workflow-enabled" />
+          {said['Use workflows']}
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={form.keyword} onChange={event => change('keyword', event.target.checked)} data-test="workflow-keyword" />
+          {said['Ultracode by its keyword']}
+        </label>
+      </div>
+      <p className="caption">{told['Writing ultracode in a task turns Ultracode on for that task.']}</p>
+      {text('heavy', said['Heavy commands'], {
+        lines: true, placeholder: 'make *',
+        hint: told['One pattern a line, written as in a rule of the shell, such as make *. Workflow agents run such commands one at a time.'],
+      })}
+      {text('quiet', said['Quiet hours'], {
+        placeholder: '23:00-08:00',
+        hint: told['Written as 23:00-08:00 in local time. No workflow agent begins in these hours, and those at work go on.'],
+      })}
+      {text('caps', said['Spend cap'], { lines: true, placeholder: 'USD 20' })}
+      {text('taskCaps', said['Task spend cap'], {
+        lines: true, placeholder: 'USD 20', hint: told["One currency and amount a line, such as USD 20. Left empty, the program's own applies."],
+      })}
+      {text('tokens', said['Token ceiling'], { placeholder: '1000000' })}
+      {text('services', said['Allowed services'], {
+        lines: true, hint: told['One service a line. Besides the service of the conversation, a script may give its agents these.'],
+      })}
+      {text('guideline', said['Usual number of agents'], { placeholder: '10' })}
+      {text('concurrent', said['Agents at once in a run'], {})}
+      {read !== null && read.state !== 'other' && <p className="mono caption" data-test="workflow-file">{read.file}</p>}
+      <div className="setting-row">
+        <button type="button" className="btn" onClick={() => void save()} data-test="workflow-save">{said.Save}</button>
+      </div>
+    </div>}
+    {wrong.size > 0 && <p className="caption" data-tone="warn" role="alert" data-test="workflow-wrong">{told['The marked values cannot be used.']}</p>}
+    {failed && <p className="caption" data-tone="warn" role="alert" data-test="workflow-failed">{failed}</p>}
+    {saved && <div className="setting-row" data-test="workflow-saved">
+      <p className="caption setting-grow">{told['The settings were saved. They count from the next start of Columbina.']}</p>
+      {workspace.hasProject && <button
+        type="button" className="btn" disabled={workspace.status?.status === 'running' || workspace.loading}
+        onClick={() => void workspace.reconnect()} data-test="workflow-restart"
+      >
+        {words.label.restart}
+      </button>}
+    </div>}
+  </section>;
 }

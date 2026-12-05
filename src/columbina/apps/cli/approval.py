@@ -26,8 +26,9 @@ from columbina.apps.cli.prompt import Prompt
 from columbina.apps.cli.transcript import fit
 from columbina.apps.terminal_text import harmless, spelled_out
 from columbina.session import Session
+from columbina.workflows.events import RunAnswer, RunQuestion
 
-__all__ = ["Granting", "Responder"]
+__all__ = ["Granting", "Responder", "RunResponder"]
 
 _NOTE = "dim"
 _NAME = "bold"
@@ -104,3 +105,42 @@ class Responder:
 
     def _say(self, text: str) -> None:
         self.prompt.show([Text(text, style=_NOTE)])
+
+
+class RunResponder:
+    """Ask about one workflow agent, with a longer yes scoped to this run."""
+
+    def __init__(self, prompt: Prompt) -> None:
+        self.prompt = prompt
+
+    async def __call__(self, question: RunQuestion) -> RunAnswer:
+        """Serialize questions at the prompt; only offered keys can authorize work."""
+        request = question.request
+        head = fit(
+            f"[{question.run_name} · {question.label}] {request.tool} asks for a yes:", _NAME
+        )
+        about = (
+            []
+            if request.target is None
+            else [Text(f"    {spelled_out(line)}") for line in request.target.split("\n")]
+        )
+        keys = [Text("  y  yes, this once")]
+        if question.run_standing is not None:
+            keys.append(fit("  r  yes, and for every agent of this run: " + question.run_standing))
+        keys.append(Text("  n  no"))
+        offered = "yn" if question.run_standing is None else "yrn"
+        try:
+            key = await self.prompt.ask(
+                offered, f"[{'/'.join(offered)}]", [head, *about, fit(request.reason, _NOTE), *keys]
+            )
+        except asyncio.CancelledError:
+            self.prompt.show([Text("(the workflow question was withdrawn)", style=_NOTE)])
+            raise
+        if key == "r" and question.run_standing is not None:
+            self.prompt.show([Text("(allowed for this run)", style=_NOTE)])
+            return "allowed-for-run"
+        if key == "y":
+            self.prompt.show([Text("(allowed, this once)", style=_NOTE)])
+            return "allowed-once"
+        self.prompt.show([Text("(not allowed)", style=_NOTE)])
+        return "rejected"

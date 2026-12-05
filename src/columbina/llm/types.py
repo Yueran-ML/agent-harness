@@ -143,6 +143,7 @@ class LlmFailure(Data):
         status: The HTTP status, when the failure came with one.
         retry_after_ms: How long the provider asked the caller to wait.
         request_id: The provider's identifier of the request.
+        resets_at_ms: When the service takes requests again, in milliseconds since the epoch.
     """
 
     message: str
@@ -150,6 +151,7 @@ class LlmFailure(Data):
     status: int | None = None
     retry_after_ms: int | None = None
     request_id: str | None = None
+    resets_at_ms: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 NOTHING_ARRIVED = LlmFailure(

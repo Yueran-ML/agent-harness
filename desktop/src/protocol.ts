@@ -78,6 +78,7 @@ export interface InboxEntry {
 }
 
 export interface Hello {
+  features?: string[];
   protocol: number;
   server: { name: string; version: string };
   cwd: string;
@@ -139,6 +140,11 @@ export interface ApprovalRequest {
   reason: string;
   target: string | null;
   standing: string | null;
+  run_id?: string;
+  run_name?: string;
+  parent_session_id?: string;
+  agent?: { key: string; label: string; phase: string | null };
+  run_standing?: string | null;
 }
 
 export interface StreamChunk {
@@ -162,3 +168,40 @@ export interface StreamNotification {
   step: number;
   chunk: StreamChunk;
 }
+
+export type WorkflowStatus = 'starting' | 'running' | 'paused' | 'held' | 'stopping' | 'completed'
+  | 'completed-with-failures' | 'failed' | 'stopped' | 'interrupted';
+export type WorkflowAgentState = 'queued' | 'starting' | 'running' | 'waiting' | 'held' | 'done'
+  | 'failed' | 'skipped' | 'stopped' | 'cached' | 'interrupted';
+export interface WorkflowPhase { title: string; detail: string; total: number; done: number; running: number; failed: number; queued: number }
+export interface WorkflowCounts { queued: number; running: number; waiting: number; held: number; done: number; failed: number; skipped: number; stopped: number; cached: number; interrupted: number }
+export interface WorkflowHeld { why: 'limit' | 'spend' | 'rate'; service: string | null; said: string; resets_at: number | null; code: string | null }
+export interface WorkflowRun {
+  run_id: string; session_id: string; call_id: string | null; name: string; description: string;
+  status: WorkflowStatus; held: WorkflowHeld | null; detail: string | null;
+  started_at: number; ended_at: number | null; phases: WorkflowPhase[]; counts: WorkflowCounts;
+  agents: number; usage: Usage; spent: Record<string, number>; unpriced: string[];
+  chain_spent: Record<string, number>; task_spent: Record<string, number>; task_caps: Record<string, number>;
+  fallback: { limit: number; chain_used: number; task_used: number; unknown: boolean };
+  caps: Record<string, number>; budget: { total: number | null; spent: number }; log: string[];
+  here: boolean; resumed_from: string | null; resumed_by: string | null; script: string;
+}
+export interface WorkflowAgent {
+  key: string; index: number; label: string; phase: string | null; state: WorkflowAgentState;
+  model: string | null; session_id: string | null; cwd: string | null; worktree: string | null;
+  steps: number; calls: number; tool: string | null; doing: string | null;
+  queued_at: number; started_at: number | null; ended_at: number | null;
+  usage: Usage; spent: Record<string, number>; result: string | null; why: string | null;
+}
+export interface WorkflowUpdate { run: WorkflowRun; agents?: WorkflowAgent[] }
+export interface WorkflowDone { run_id: string; session_id: string; name: string; status: WorkflowStatus; detail: string | null }
+export interface WorkflowDetail { run: WorkflowRun; agents: WorkflowAgent[]; log: string[]; script: string; args: unknown }
+/** A page of the events of one agent of a run, read only; `next` is where the next page begins. */
+export interface WorkflowAgentEvents { events: SessionEvent[]; next: number | null }
+/** Where a saved workflow lies: the project, the user's own directory, or the program. */
+export type SavedWorkflowPlace = 'project' | 'home' | 'builtin';
+/** A saved workflow; `shadowed` where one of the same name in an earlier place is run instead. */
+export interface SavedWorkflow {
+  name: string; description: string; when_to_use: string | null; place: SavedWorkflowPlace; shadowed?: boolean;
+}
+export interface ApprovalWithdrawn { request_id: RpcId }

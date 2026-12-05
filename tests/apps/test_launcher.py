@@ -351,6 +351,8 @@ def test_the_composition_can_be_printed_instead_of_run(
         "tool-read",
         "agent",
         "agent-loop",
+        "llm-throttle",
+        "llm-others",
         "sandbox",
         "approval",
         "permissions",
@@ -384,6 +386,7 @@ def test_the_composition_can_be_printed_instead_of_run(
         "subagents",
         "subagent-spawn",
         "tool-subagent",
+        "workflows",
         "mcp",
         "pets",
         "video",
@@ -405,6 +408,14 @@ def test_the_composition_can_be_printed_instead_of_run(
             "engine": "${COLUMBINA_ENGINE:-}",
         },
     }
+    # The adapters of other services are made from the stored keys, and a headless run lets
+    # no other service receive the prompts of a workflow: only the user's config.yml can.
+    assert entries["llm-others"] == {
+        "id": "llm-others",
+        "plugin": "columbina.llm.others",
+        "config": {"keys": "${COLUMBINA_HOME}/credentials.json"},
+    }
+    assert "allowed_services" not in entries["workflows"]["config"]
     # And so is the tool that uses the pointer and the keyboard of the machine.
     assert entries["computer"] == {
         "id": "computer",
@@ -1018,7 +1029,7 @@ def test_the_program_of_a_conversation_can_be_printed_instead_of_run(
 
     entries = {entry["id"]: entry for entry in yaml.safe_load(capsys.readouterr().out)}
     assert code == 0
-    assert list(entries)[-15:] == [
+    assert list(entries)[-16:] == [
         "commands",
         "command-tools",
         "command-permissions",
@@ -1033,6 +1044,7 @@ def test_the_program_of_a_conversation_can_be_printed_instead_of_run(
         "command-fork",
         "command-skills",
         "command-mcp",
+        "command-workflows",
         "frontend",
     ]
     assert entries["frontend"] == {
@@ -1135,6 +1147,8 @@ def test_a_conversation_in_no_project_changes_nothing_and_is_told_where_it_is(
         "subagents",
         "subagent-spawn",
         "tool-subagent",
+        "workflows",
+        "command-workflows",
     ]
     assert [entry for entry in off if entries[entry].get("disabled")] == off
     # It reads, and it has what the user keeps for every conversation.
@@ -1164,7 +1178,7 @@ def test_the_program_that_serves_can_be_printed_instead_of_run(
 
     entries = {entry["id"]: entry for entry in yaml.safe_load(capsys.readouterr().out)}
     assert code == 0
-    assert list(entries)[-15:] == [
+    assert list(entries)[-16:] == [
         "commands",
         "command-tools",
         "command-permissions",
@@ -1178,6 +1192,7 @@ def test_the_program_that_serves_can_be_printed_instead_of_run(
         "command-todos",
         "command-skills",
         "command-mcp",
+        "command-workflows",
         "schedules",
         "frontend",
     ]
@@ -1255,6 +1270,7 @@ def test_the_program_that_serves_holds_a_conversation_over_the_wire_of_its_proce
         "todos",
         "tools",
         "verdict",
+        "workflows",
     ]
     assert (opened["result"]["session_id"], opened["result"]["resumed"]) == ("s-1", False)
     assert status["params"] == {

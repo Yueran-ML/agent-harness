@@ -211,7 +211,8 @@ def test_what_was_passed_over_stands_after_the_hooks_that_count(
         "      pytest -q",
         "Not all of the file is used:",
         '  "Later" is no moment at which hooks run here, and is passed over. The moments are: '
-        "SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop",
+        "SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, WorkflowStart, "
+        "WorkflowEnd",
     ]
 
 
@@ -303,7 +304,8 @@ def test_what_cannot_be_seen_in_a_file_is_named_and_nothing_of_it_moves_the_term
         "      echo <U+202E>ko",
         "Not all of the file is used:",
         f'  "Later{STAND_IN}" is no moment at which hooks run here, and is passed over. The '
-        "moments are: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop",
+        "moments are: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, "
+        "WorkflowStart, WorkflowEnd",
         NOT_TRUSTED.rstrip("\n"),
     ]
     assert not {escape, hidden, turned, "\r"} & set(out)

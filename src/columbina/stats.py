@@ -9,7 +9,10 @@ directory, or of every one with ``--all``, and adds up:
   That is the rate of success that counts, where enough was said;
 - how the turns of subagents ended, which is how often a task that was handed
   on came back done;
-- what the requests cost, as :mod:`columbina.prices` works it out;
+- what the requests cost, as :mod:`columbina.prices` works it out. That is
+  counted in the logs of conversations, which hold what their subagents and
+  workflows cost: the session of a subagent or of an agent of a workflow adds
+  its turns and calls, and not its money again;
 - what was wasted: calls that failed, by their codes; calls that were made
   again in the same turn with the same arguments and nothing written in
   between; files that were read again in the same turn although nothing had
@@ -59,7 +62,8 @@ class Tally:
             with nothing written in between.
         read_again: Reads of a file that had been read in the same turn and
             not written since.
-        spent: What the requests cost.
+        spent: What the requests of conversations cost, with those of their
+            subagents and workflows.
     """
 
     sessions: int = 0
@@ -163,8 +167,10 @@ def _counted_session(
                     read.discard(_path(call) or "")
     for right in verdicts.values():
         tally.verdicts["right" if right else "wrong"] += 1
-    # The header of the requests of a turn may stand before the turn, so it is read from there.
-    tally.spent.add(spent(_from(events, first), prices))
+    # The log of the conversation holds what a delegated session cost. The header of the
+    # requests of a turn may stand before the turn, so it is read from there.
+    if not delegated:
+        tally.spent.add(spent(_from(events, first), prices))
 
 
 def _from(
@@ -195,11 +201,12 @@ def counted(
             isinstance(event.data, TurnStartEvent) and event.time >= since_ms for event in events
         ):
             continue
-        if depth:
+        delegated = depth > 0 or any(event.type == "workflow/agent" for event in events)
+        if delegated:
             tally.subagent_sessions += 1
         else:
             tally.sessions += 1
-        _counted_session(events, tally, delegated=depth > 0, since_ms=since_ms, prices=prices)
+        _counted_session(events, tally, delegated=delegated, since_ms=since_ms, prices=prices)
     return tally
 
 

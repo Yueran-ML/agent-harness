@@ -67,7 +67,10 @@ async def test_after_so_many_attempts_the_failure_stands(harness: Harness) -> No
     assert harness.model.remaining == 1
 
 
-@pytest.mark.parametrize("code", ["AUTH", "INVALID_REQUEST", "CONTEXT_WINDOW_EXCEEDED", "INTERNAL"])
+@pytest.mark.parametrize(
+    "code",
+    ["AUTH", "INVALID_REQUEST", "CONTEXT_WINDOW_EXCEEDED", "INTERNAL", "QUOTA", "USAGE_LIMIT"],
+)
 async def test_a_failure_that_will_not_pass_is_not_tried_again(harness: Harness, code: str) -> None:
     await harness.ctx.plugin(columbina.retry, QUICK)
     agent = await harness.agent(
@@ -156,7 +159,7 @@ async def test_a_session_with_retries_can_be_read_without_the_plugin(harness: Ha
 # The wait
 
 
-def wait(attempt: int, failure: LlmFailure = BUSY, **changes: object) -> float:
+def wait(attempt: int, failure: LlmFailure = BUSY, **changes: object) -> float | None:
     config = Config.model_validate({"jitter": 0, **changes})
     return delay_for(failure, attempt, config, random.Random(0))
 
@@ -175,11 +178,13 @@ def test_the_wait_follows_the_config() -> None:
 
 def test_a_wait_that_the_provider_asks_for_is_kept_if_it_is_within_the_limit() -> None:
     asked = LlmFailure(message="slow down", code="RATE_LIMIT", retry_after_ms=2500)
-    too_long = LlmFailure(message="slow down", code="RATE_LIMIT", retry_after_ms=60_000)
+    boundary = LlmFailure(message="slow down", code="RATE_LIMIT", retry_after_ms=60_000)
+    too_long = LlmFailure(message="slow down", code="RATE_LIMIT", retry_after_ms=60_001)
 
     assert wait(1, asked) == 2.5
-    assert wait(4, asked) == 2.5
-    assert wait(1, too_long) == 0.5
+    assert wait(4, asked) == 4
+    assert wait(1, boundary) == 60
+    assert wait(1, too_long) is None
     assert wait(1, asked, jitter=0.5) == 2.5
 
 
@@ -189,8 +194,10 @@ def test_the_wait_is_spread_a_little() -> None:
 
     waits = [delay_for(BUSY, 3, config, randomness) for _ in range(200)]
 
-    assert all(1.8 <= value <= 2.2 for value in waits)
-    assert min(waits) < 1.9 < 2.1 < max(waits)
+    values = [value for value in waits if value is not None]
+    assert len(values) == 200
+    assert all(1.8 <= value <= 2.2 for value in values)
+    assert min(values) < 1.9 < 2.1 < max(values)
 
 
 def test_the_same_seed_gives_the_same_waits() -> None:
@@ -211,6 +218,7 @@ def test_the_same_seed_gives_the_same_waits() -> None:
         {"max_attempts": 0},
         {"base_delay_seconds": -1},
         {"max_delay_seconds": -1},
+        {"longest_seconds": -1},
         {"jitter": 1.5},
         {"jitter": -0.1},
     ],
@@ -220,3 +228,18 @@ async def test_a_config_that_makes_no_sense_is_refused(
 ) -> None:
     with pytest.raises(ValidationError):
         await harness.ctx.plugin(columbina.retry, bad)
+
+
+async def test_a_service_wait_above_the_ceiling_ends_without_retrying(harness: Harness) -> None:
+    await harness.ctx.plugin(columbina.retry, {**QUICK, "longest_seconds": 0.001})
+    agent = await harness.agent(
+        Reply(failure=LlmFailure(message="tomorrow", code="RATE_LIMIT", retry_after_ms=2)),
+        Reply(text="never"),
+    )
+    agent.followup("Say hello.")
+    await idle(agent)
+    assert retries(agent.session) == []
+    assert len(harness.model.requests) == 1
+    assert agent.session.events[-1].data == TurnEndEvent(
+        turn=1, reason="error", detail="RATE_LIMIT: tomorrow", code="RATE_LIMIT"
+    )

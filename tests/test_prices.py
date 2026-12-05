@@ -13,11 +13,13 @@ from columbina.llm import AssistantMessage, CallConfig, LlmFailure, Usage
 from columbina.prices import (
     PRICES,
     SPENDING,
+    Money,
     Price,
     Prices,
     PricesError,
     Spending,
     Spent,
+    SpentElsewhereEvent,
     spent,
 )
 from columbina.session import (
@@ -250,6 +252,7 @@ async def test_what_an_open_session_has_cost_is_kept_up_with_its_log(
 
 
 async def test_the_plugin_reads_the_prices_of_the_user(ctx: Context, tmp_path: Path) -> None:
+    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
     (tmp_path / "prices.yml").write_text(
         "- provider: openai\n  model: gpt\n  input: 1\n  output: 1\n", encoding="utf-8"
     )
@@ -262,6 +265,7 @@ async def test_the_plugin_reads_the_prices_of_the_user(ctx: Context, tmp_path: P
 async def test_prices_that_cannot_be_read_leave_the_known_ones(
     ctx: Context, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
     (tmp_path / "prices.yml").write_text("nonsense: [", encoding="utf-8")
 
     with caplog.at_level(logging.WARNING, "columbina.prices"):
@@ -269,3 +273,51 @@ async def test_prices_that_cannot_be_read_leave_the_known_ones(
 
     assert "the prices that are known count alone" in caplog.text
     assert ctx.use(SPENDING).prices.own == ()
+
+
+def test_elsewhere_spending_is_added_without_pricing_the_matching_aside() -> None:
+    elsewhere = SpentElsewhereEvent(
+        purpose="workflow:w1",
+        amounts=(
+            Money(currency="USD", amount=2),
+            Money(currency="CNY", amount=3),
+            Money(currency="USD", amount=4),
+        ),
+        unpriced=("x/y", "x/y"),
+    )
+    result = spent(
+        events(
+            (0, elsewhere),
+            (1, header("anthropic", "claude-opus-5-5")),
+            (2, AsideEvent(purpose="other", usage=Usage(output_tokens=MILLION))),
+            (3, AsideEvent(purpose="workflow:w1", usage=Usage(output_tokens=MILLION))),
+            (4, AsideEvent(purpose="workflow:w1", usage=Usage(output_tokens=MILLION))),
+            (5, SpentElsewhereEvent(purpose="empty", amounts=(), unpriced=("x/y", "z/w"))),
+        ),
+        Prices(),
+    )
+    assert result.money == {"USD": pytest.approx(46), "CNY": 3}
+    assert result.unpriced == ["x/y", "z/w"]
+    assert set(Money.model_fields) == {"currency", "amount"}
+    assert set(SpentElsewhereEvent.model_fields) == {"purpose", "amounts", "unpriced"}
+    assert SpentElsewhereEvent.ignorable is True
+    assert SpentElsewhereEvent.event_type == "request/spent"
+
+
+async def test_spending_keeps_pending_aside_marks_across_incremental_reads(
+    ctx: Context, tmp_path: Path
+) -> None:
+    await ctx.plugin(columbina.session, {"root": tmp_path / "sessions"})
+    await ctx.plugin(columbina.prices)
+    session = ctx.use(SESSIONS).create(ctx, tmp_path)
+    session.append(header("missing", "model"))
+    session.append(
+        SpentElsewhereEvent(purpose="workflow:w", amounts=(Money(currency="EUR", amount=1),))
+    )
+    service = ctx.use(SPENDING)
+    assert service.of(session).money == {"EUR": 1}
+    session.append(AsideEvent(purpose="workflow:w", usage=Usage(output_tokens=10)))
+    assert service.of(session).unpriced == []
+    session.append(AsideEvent(purpose="ordinary", usage=Usage(output_tokens=10)))
+    assert service.of(session).unpriced == ["missing/model"]
+    assert service.of(session) == spent(session.events, service.prices)

@@ -14,7 +14,9 @@ repository is its own project.
 import os
 from pathlib import Path
 
-__all__ = ["root_of", "way_down"]
+from columbina.project_policy import ORIGINS
+
+__all__ = ["ORIGINS", "root_of", "way_down"]
 
 
 def way_down(here: Path) -> list[Path]:

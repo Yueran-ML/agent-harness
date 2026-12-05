@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type RefObject } from 'react';
-import { ArrowUp, Clock3, FileImage, FileText, Paperclip, Square, SquareSlash, X } from 'lucide-react';
+import { ArrowUp, Clock3, Coins, FileImage, FileText, Network, Paperclip, Square, SquareSlash, X } from 'lucide-react';
 import { messageText } from '../state';
 import { canSubmitInput, isCommand } from '../uiActions';
 import type { ServiceModels } from '../useModels';
@@ -13,6 +13,7 @@ import { useWords } from './locale';
 import { useOverlay } from './overlay';
 import { modifier } from './system';
 import { goneWords, servicesToSwitchTo } from './tell';
+import { marksOf, taskText, type Mark } from './workflows/marks';
 
 /** How long the first Esc of two stays in mind. */
 const ESC_TWICE_MS = 2000;
@@ -21,6 +22,26 @@ const MOST_HEIGHT = 220;
 
 /** The kinds of picture that can be pasted to go with a message, as a screenshot is. */
 const PASTED_PICTURES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+
+/**
+ * The keyword and the directives in what begins a task, each marked with what the service makes
+ * of it: ultracode for that task, or a budget of it. They are spans, which also stand in a row of
+ * what waits.
+ */
+function Marks({ marks, test }: { marks: readonly Mark[]; test: string }) {
+  const labels = useWords().label.workflows;
+  if (marks.length === 0) return null;
+  return <span className="attachments" data-test={test}>
+    {marks.map(mark => {
+      const title = mark.kind === 'ultracode' ? labels['Ultracode for this task'] : labels['Budget of this task'];
+      return <span className="attachment" key={mark.at} title={title} data-test="composer-mark" data-kind={mark.kind}>
+        {mark.kind === 'ultracode' ? <Network size={13} aria-hidden="true" /> : <Coins size={13} aria-hidden="true" />}
+        <span className="attachment-name">{mark.text}</span>
+        <span className="sr-only">{title}</span>
+      </span>;
+    })}
+  </span>;
+}
 
 /**
  * The field where the user writes, with what belongs to it: the list of
@@ -204,12 +225,27 @@ export function Composer({
   // What a person said and nothing has read yet. What a plugin put in is not shown here.
   const waiting = [...projection.queues['next-turn'], ...projection.queues['next-step']]
     .filter(entry => entry.source === 'user' || entry.source === 'steer');
+  // The service reads the keyword and the directives where it offers workflows, in a message of the
+  // user that begins a task. What is written while a turn runs steers that turn and begins none, and
+  // a command is no message. Of what waits, a task of its own waits for the next turn.
+  const workflows = hello?.features?.includes('workflows') ?? false;
+  // Where the user turned the keyword off, the service does not read it, and it is not marked. The service read the
+  // settings when it started, so they are read again with each greeting.
+  const [keyword, setKeyword] = useState(true);
+  useEffect(() => {
+    void window.columbina?.workflowSettings?.()
+      .then(found => setKeyword(found.state === 'other' || found.settings.keyword !== false)).catch(() => {});
+  }, [hello]);
+  const marks = workflows && !running && !isCommand(draft)
+    ? marksOf(draft).filter(mark => keyword || mark.kind !== 'ultracode') : [];
+  const tasks = new Set(workflows ? projection.queues['next-turn'].filter(entry => entry.source === 'user') : []);
 
   return <div className="composer-area" data-test="composer-area">
     {waiting.length > 0 && <ul className="queue" data-test="queue" aria-label={words.label.waiting}>
       {waiting.map((entry, index) => <li key={index}>
         <Clock3 size={12} aria-hidden="true" />
         <span className="queue-text">{messageText(entry.message)}</span>
+        {tasks.has(entry) && <Marks marks={marksOf(taskText(entry.message.content))} test="queue-marks" />}
         <span className="caption">{words.label.waiting}</span>
       </li>)}
     </ul>}
@@ -288,6 +324,7 @@ export function Composer({
         </p>)}
       </div>}
 
+      <Marks marks={marks} test="composer-marks" />
       <label htmlFor="composer" className="sr-only">{placeholder}</label>
       <textarea
         id="composer"

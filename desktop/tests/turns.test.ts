@@ -159,7 +159,7 @@ describe('the record of a turn', () => {
   it.each([
     ['deepseek-read', [2]],
     ['deepseek-fix', [4]],
-    ['tour', [5, 2, 4, 1]],
+    ['tour', [5, 2, 4, 1, 2]],
   ] as const)('counts the steps of every turn of %s', (name, steps) => {
     const projection = projectEvents(eventsOf(name));
     expect(projection.turns.map(turn => turn.steps)).toEqual(steps);
@@ -209,10 +209,10 @@ describe('a conversation by turn', () => {
     expect(turn.end?.time).toBe(1791534420269);
   });
 
-  it('reads the sample as four turns, with a summary after the third and after the fourth', () => {
+  it('reads the sample as five turns, with a summary after the third and after the fourth', () => {
     const entries = groupTurns(projectEvents(eventsOf('tour')));
-    expect(outline(entries)).toEqual([1, 2, 3, 'summary', 4, 'summary']);
-    const [first, second, third, fourth] = turns(entries);
+    expect(outline(entries)).toEqual([1, 2, 3, 'summary', 4, 'summary', 5]);
+    const [first, second, third, fourth, fifth] = turns(entries);
 
     expect(first.opening.map(sketch)).toEqual(['user']);
     expect(first.steps.map(sketch)).toEqual([
@@ -239,7 +239,11 @@ describe('a conversation by turn', () => {
     expect(fourth.opening.map(item => item.text)).toEqual(['What is left to do?']);
     expect(fourth.steps).toEqual([]);
     expect(fourth.answer?.text.startsWith('Only the commit.')).toBe(true);
-    expect(turns(entries).map(turn => turn.rounds)).toEqual([5, 2, 4, 1]);
+
+    // The model ran a workflow and waited for it: one call, and the answer after it.
+    expect(fifth.opening.map(item => item.text)).toEqual(['Use a workflow to confirm the calculator fix.']);
+    expect(fifth.answer?.text).toBe('The workflow confirms the calculator fix.');
+    expect(turns(entries).map(turn => turn.rounds)).toEqual([5, 2, 4, 1, 2]);
   });
 
   it('gives a turn that runs no answer yet, although the model has written', () => {

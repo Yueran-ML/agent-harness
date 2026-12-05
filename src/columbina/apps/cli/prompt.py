@@ -238,6 +238,10 @@ class Prompt:
             # While the prompt is open, this prints above it and draws it again below.
             print_formatted_text(ANSI(sent), output=self._terminal.output, end="")
 
+    def refresh(self) -> None:
+        """Redraw the status line when state changes without a key or a reply."""
+        self._redraw()
+
     async def _until_the_keys_count(self, answer: "asyncio.Future[str]") -> None:
         """Wait until a question is on the screen and the keys have been still for a while.
 

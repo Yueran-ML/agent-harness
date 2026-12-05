@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from columbina.kernel import Context
 from columbina.llm.assembler import Assembler, MalformedStreamError
 from columbina.llm.render import render_request, render_requests
-from columbina.llm.runtime import LLM, Llm, LlmAdapter, LlmCall, LlmError
+from columbina.llm.runtime import LLM, Gate, Llm, LlmAdapter, LlmCall, LlmError
 from columbina.llm.types import (
     NOTHING_ARRIVED,
     AssistantBlock,
@@ -52,6 +52,7 @@ __all__ = [
     "Config",
     "Finish",
     "FinishReason",
+    "Gate",
     "Llm",
     "LlmAdapter",
     "LlmCall",

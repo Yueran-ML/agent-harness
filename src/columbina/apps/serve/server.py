@@ -7,11 +7,22 @@ reply that is being written, and where the agent stands.
 
 A request is done in the order in which it came. A line is read, and what it
 asks for is done before the next one is read, so something that is said to a
-turn on its way does not overtake the task that began the turn. Two kinds of
-request may take long, a command and the list of the stored sessions. What
-they need to look at is looked at when they come, like everything else, and
-the work itself is done on the side. So a request that stops the agent is
-heard while a command has the agent sum up the conversation.
+turn on its way does not overtake the task that began the turn. Some kinds of
+request may take long: a command, the lists of the stored sessions and of the
+skills, and every request about workflows. What they need to look at is looked
+at when they come, like everything else, and the work itself is done on the
+side. So a request that stops the agent is heard while a command has the agent
+sum up the conversation, and a workflow is stopped while the agent works.
+
+An interface that asks about workflows is told of the runs of its workspace as
+they go, and is asked the questions of their agents. One that never asks hears
+nothing of them, nor of withdrawn questions.
+
+The conversation is with one agent at a time. One that it leaves while a
+workflow that it began still runs in this process is kept open, though nothing
+of it is told: the notice of the workflow reaches it at once and has it go on
+with its work. Once its workflows have ended and it is at rest, it is put away.
+A session that is opened while its agent is kept is taken up by that agent.
 
 A command that was taken comes before whatever is asked for after it, although
 its work begins a little later than the next line is read. What is given to
@@ -32,14 +43,16 @@ included, is a no.
 """
 
 import asyncio
+import contextlib
 import functools
 import logging
 import sys
-from collections.abc import AsyncIterator, Awaitable, Callable
+import weakref
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import Annotated, Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat, ValidationError
 
 import columbina
 from columbina.agent import (
@@ -70,9 +83,12 @@ from columbina.apps.serve.rpc import (
     INVALID_REQUEST,
     LEAVING,
     METHOD_NOT_FOUND,
+    NO_RUN,
     NO_SESSION,
     NOT_IDLE,
     NOT_INITIALIZED,
+    RUN_ELSEWHERE,
+    RUN_STATE,
     STOPPED,
     Id,
     MalformedLineError,
@@ -100,13 +116,39 @@ from columbina.session import (
     SESSION_EVENT,
     TURN,
     Committed,
+    EventData,
     Session,
     SessionError,
+    SessionEvent,
     Sessions,
     encode_event,
 )
 from columbina.session.store import SESSION_FILE
 from columbina.skills import SKILLS, one_line
+from columbina.workflows.events import (
+    WORKFLOW_ASK,
+    WORKFLOW_ASKABLE,
+    WORKFLOW_ENDED,
+    WORKFLOW_UPDATE,
+    RunAnswer,
+    RunEnded,
+    RunPlace,
+    RunQuestion,
+    RunUpdate,
+)
+from columbina.workflows.records import RUN_ID
+from columbina.workflows.run import Run
+from columbina.workflows.saved import SaveRefused
+from columbina.workflows.script import ScriptInvalid
+from columbina.workflows.service import WORKFLOWS, Workflows
+from columbina.workflows.types import (
+    LIVE,
+    Edit,
+    EditsInvalid,
+    RunError,
+    RunErrorCode,
+    RunStatus,
+)
 
 __all__ = ["PAGE_BYTES", "PAGE_EVENTS", "PROTOCOL", "Config", "Server"]
 
@@ -124,6 +166,9 @@ PAGE_BYTES = 4 * 1024 * 1024
 _LAST_WORK_SECONDS = 1.0
 """How long what is done on the side is given to come to its end when the program leaves."""
 
+_KEPT = 8
+"""How many agents that the conversation left are kept open for their live workflows, at most."""
+
 _NO_TERMINAL = (
     "columbina: serve talks over its standard input and output, and this process has none: {}"
 )
@@ -133,6 +178,15 @@ _GREETED = "initialize was asked for already. It is asked for once."
 _NO_SESSION = "No session is open. session/open opens one."
 _INSIDE = "Something went wrong inside the service process. Its log says what."
 _LEAVING = "The program is leaving, and this was broken off."
+_NO_WORKFLOWS = "Workflows are not available in this program."
+_RUN_CODES: dict[RunErrorCode, int] = {
+    "NO_RUN": NO_RUN,
+    "RUN_STATE": RUN_STATE,
+    "RUN_ELSEWHERE": RUN_ELSEWHERE,
+}
+"""The code of the answer to a workflow that cannot do what was asked, by the service's name."""
+_STOPPABLE: frozenset[RunStatus] = frozenset(status for status in LIVE if status != "stopping")
+"""Where a run is told to stop. One that is stopping or has ended is only waited for."""
 
 
 class Config(BaseModel):
@@ -190,6 +244,73 @@ class _Nothing(_Params):
     pass
 
 
+def _run_id(value: str) -> str:
+    if RUN_ID.fullmatch(value) is None:
+        raise ValueError("not a workflow run id")
+    return value
+
+
+_RunId = Annotated[str, AfterValidator(_run_id)]
+
+
+class _Runs(_Params):
+    all: bool = False
+
+
+class _Run(_Params):
+    run_id: _RunId
+
+
+class _Watch(_Params):
+    run_ids: list[_RunId]
+
+
+class _Continue(_Run):
+    caps: dict[str, FiniteFloat] | None = None
+
+
+class _Edit(_Params):
+    old: str
+    new: str
+
+
+class _Resume(_Run):
+    edits: list[_Edit] = []
+    reuse: Literal["all"] | None = None
+
+
+class _Skip(_Run):
+    key: str
+
+
+def _words(value: str) -> str:
+    if not value.strip():
+        raise ValueError("there is nothing in it")
+    return value
+
+
+_Words = Annotated[str, AfterValidator(_words)]
+
+
+class _Steer(_Skip):
+    text: _Words
+
+
+class _Reprompt(_Skip):
+    prompt: _Words
+
+
+class _AgentEvents(_Skip):
+    start: int = Field(alias="from", ge=0)
+    limit: int = Field(default=PAGE_EVENTS, ge=1)
+
+
+class _Save(_Run):
+    name: str
+    home: bool = False
+    replace: bool = False
+
+
 Work = Awaitable[str | None]
 """What is left to do for a request. It gives the result as JSON, or ``None`` if the
 request was answered meanwhile."""
@@ -202,7 +323,7 @@ def _what_is_wrong(error: ValidationError) -> str:
     return f"{where}: {first['msg']}" if where else first["msg"]
 
 
-async def _ended(agent: Agent) -> Exception | None:
+async def _ended(agent: Agent, stopped: Exception | None = None) -> Exception | None:
     """End an agent properly: a turn that is running is stopped first.
 
     The agent is ended as far as it can be, whatever goes wrong on the way. A
@@ -210,12 +331,19 @@ async def _ended(agent: Agent) -> Exception | None:
     which has to write down what it drops, and its agent is put away all the
     same.
 
+    Args:
+        agent: The agent to end.
+        stopped: What failed the order to stop its turn, if that order was given before and
+            failed. The turn was stopped all the same, and is not told again: that could only
+            fail once more, for the same reason told in other words.
+
     Returns:
-        What kept the session from being written to its end, if something did.
+        What kept the session from being written to its end, if something did: what went
+        wrong first.
     """
-    failure: Exception | None = None
+    failure = stopped
     try:
-        if TURN.of(agent.session).in_turn:
+        if stopped is None and TURN.of(agent.session).in_turn:
             agent.cancel("user")
     except Exception as error:
         failure = error
@@ -265,12 +393,27 @@ class Server:
         # What was said last of where the agent stands.
         self._said: str | None = None
         self._watching: asyncio.Future[None] | None = None
-        # What is done on the side, and the agents that are being ended.
+        # What is done on the side, and the agents that are being ended, each with the id of the
+        # session that it holds until it is.
         self._working: set[asyncio.Future[None]] = set()
-        self._ending: set[asyncio.Future[None]] = set()
+        self._ending: dict[asyncio.Future[None], str] = {}
+        # What failed the order to stop the turn of an agent that was to be kept, which is put
+        # away instead: that is what is told of it.
+        self._unstopped: dict[Agent, Exception] = {}
+        # The agents that the conversation left while a run of theirs was live, the oldest
+        # first, each with what puts it away once its runs have ended and it is at rest.
+        self._kept: dict[str, tuple[Agent, asyncio.Future[None]]] = {}
+        # The agents whose events and questions are listened to: one that is taken up again
+        # after it was kept is listened to as it was, and not a second time.
+        self._listened: weakref.WeakSet[Agent] = weakref.WeakSet()
         # The questions that wait for an answer of the interface, by their ids.
         self._questions: dict[Id, asyncio.Future[Response]] = {}
         self._asked = 0
+        # Whether the interface has asked about workflows: only then is it told of them, so that
+        # an interface that knows nothing of them hears exactly what it heard before they came.
+        self._told_workflows = False
+        # The runs whose agents every update of the run carries.
+        self._watched_runs: set[str] = set()
         self._methods: dict[str, tuple[type[_Params], Callable[[Any, Id], Work]]] = {
             "initialize": (_Initialize, self._initialize),
             "session/list": (_Nothing, self._list),
@@ -281,6 +424,19 @@ class Server:
             "session/cancel": (_Nothing, self._cancel),
             "session/command": (_Line, self._command),
             "session/skills": (_Nothing, self._skills),
+            "workflow/list": (_Runs, self._workflow_list),
+            "workflow/get": (_Run, self._workflow_get),
+            "workflow/watch": (_Watch, self._workflow_watch),
+            "workflow/stop": (_Run, self._workflow_stop),
+            "workflow/pause": (_Run, self._workflow_pause),
+            "workflow/continue": (_Continue, self._workflow_continue),
+            "workflow/resume": (_Resume, self._workflow_resume),
+            "workflow/skip": (_Skip, self._workflow_skip),
+            "workflow/steer": (_Steer, self._workflow_steer),
+            "workflow/reprompt": (_Reprompt, self._workflow_reprompt),
+            "workflow/agent_events": (_AgentEvents, self._workflow_agent_events),
+            "workflow/save": (_Save, self._workflow_save),
+            "workflow/saved": (_Nothing, self._workflow_saved),
             "shutdown": (_Nothing, self._shutdown),
         }
 
@@ -294,6 +450,10 @@ class Server:
             be written to its end, and 2 if there is no wire to speak over.
         """
         self._ctx.on(SCHEDULE_DONE, self._scheduled)
+        self._ctx.on(WORKFLOW_UPDATE, self._workflow_update)
+        self._ctx.on(WORKFLOW_ENDED, self._workflow_done)
+        self._ctx.on(WORKFLOW_ASK, self._workflow_ask)
+        self._ctx.on(WORKFLOW_ASKABLE, self._workflow_askable)
         wire = self._ctx.get(WIRE)
         if wire is None:
             try:
@@ -408,6 +568,8 @@ class Server:
         if not self._greeted and request.method not in ("initialize", "shutdown"):
             self._send(refused(request.id, NOT_INITIALIZED, _NOT_GREETED))
             return
+        if request.method.startswith("workflow/"):
+            self._told_workflows = True
         try:
             params = shape.model_validate(dict(request.params))
         except ValidationError as error:
@@ -420,7 +582,11 @@ class Server:
         except RpcError as error:
             self._send(refused(request.id, error.code, error.message))
             return
-        if request.method in ("session/command", "session/list", "session/skills"):
+        if request.method.startswith("workflow/") or request.method in (
+            "session/command",
+            "session/list",
+            "session/skills",
+        ):
             doing = asyncio.ensure_future(self._answer(request, work))
             self._working.add(doing)
             doing.add_done_callback(self._working.discard)
@@ -433,6 +599,10 @@ class Server:
             result = await work
         except RpcError as error:
             self._send(refused(request.id, error.code, error.message))
+        except RunError as error:
+            self._send(refused(request.id, _RUN_CODES[error.code], str(error)))
+        except (ScriptInvalid, EditsInvalid) as error:
+            self._send(refused(request.id, INVALID_PARAMS, str(error)))
         except asyncio.CancelledError:
             # Broken off, because the program leaves. Every request is answered all the same.
             self._send(refused(request.id, LEAVING, _LEAVING))
@@ -472,6 +642,7 @@ class Server:
                 "server": {"name": "columbina", "version": columbina.__version__},
                 "cwd": str(self._config.cwd),
                 "commands": commands,
+                **({"features": ["workflows"]} if self._ctx.get(WORKFLOWS) is not None else {}),
             }
         )
 
@@ -482,6 +653,154 @@ class Server:
             for one in stored
         ]
         return text({"sessions": listed})
+
+    def _workflows(self) -> Workflows:
+        """The service of the workflows, or the refusal of a program that has none."""
+        workflows = self._ctx.get(WORKFLOWS)
+        if workflows is None:
+            raise RpcError(METHOD_NOT_FOUND, _NO_WORKFLOWS)
+        return workflows
+
+    async def _workflow_list(self, params: _Runs, id: Id) -> str:
+        runs = await self._workflows().listed(self._config.cwd, superseded=params.all)
+        return text({"runs": [run.to_json() for run in runs]})
+
+    async def _workflow_get(self, params: _Run, id: Id) -> str:
+        run, agents, log, script, args = await self._workflows().detail(
+            self._config.cwd, params.run_id
+        )
+        return text(
+            {
+                "run": run.to_json(),
+                "agents": [row.to_json() for row in agents],
+                "log": list(log),
+                "script": script,
+                "args": args,
+            }
+        )
+
+    async def _workflow_watch(self, params: _Watch, id: Id) -> str:
+        """Have the updates of these runs, and of no others, carry their agents."""
+        self._workflows()
+        self._watched_runs = set(params.run_ids)
+        return "{}"
+
+    async def _local_run(
+        self, workflows: Workflows, run_id: str, elsewhere: RunErrorCode = "RUN_ELSEWHERE"
+    ) -> Run:
+        """Find a run of this workspace that this process runs, or say why there is none.
+
+        A run that another process holds is refused with ``elsewhere``; one that has ended,
+        with ``RUN_STATE``; one that is nowhere in this workspace, with ``NO_RUN``.
+        """
+        run = workflows.run(run_id)
+        if run is not None:
+            if not self._in_workspace(run.parent.cwd):
+                raise RunError("NO_RUN", "There is no such workflow in this workspace.")
+            return run
+        summary, _, _, _, _ = await workflows.detail(self._config.cwd, run_id)
+        if summary.status in LIVE:
+            raise RunError(elsewhere, "Another window holds this workflow.")
+        raise RunError("RUN_STATE", "This workflow has ended; resume it to do more work.")
+
+    async def _workflow_stop(self, params: _Run, id: Id) -> str:
+        """Stop a run, and answer once it is cleaned up: an interface may leave only then.
+
+        A run that is stopping already, or has ended and is still telling of it, is waited for
+        in the same way, so that an interface that stops every run before it leaves is not
+        refused for one that came to its end meanwhile.
+        """
+        workflows = self._workflows()
+        run = await self._local_run(workflows, params.run_id)
+        if run.status in _STOPPABLE:
+            workflows.stop(params.run_id)
+        await workflows.wait_cleaned(params.run_id)
+        return "{}"
+
+    async def _workflow_pause(self, params: _Run, id: Id) -> str:
+        workflows = self._workflows()
+        await self._local_run(workflows, params.run_id)
+        workflows.pause(params.run_id)
+        return "{}"
+
+    async def _workflow_continue(self, params: _Continue, id: Id) -> str:
+        workflows = self._workflows()
+        await self._local_run(workflows, params.run_id)
+        workflows.proceed(params.run_id, params.caps)
+        return "{}"
+
+    def _workflow_resume(self, params: _Resume, id: Id) -> Work:
+        """Make a new run of an ended one, as the person asked for in the interface.
+
+        This is the one place that says the user asked for it: a run that the user stopped
+        is resumed only so. The run goes on in the conversation that is open when the request
+        comes, which has to be the run's own; with none open, nothing is begun.
+        """
+        workflows = self._workflows()
+        parent = self._agent
+        if parent is None:
+            raise RpcError(RUN_STATE, "Open the workflow's original conversation before resuming.")
+
+        async def resume() -> str:
+            run = await workflows.resume(
+                self._config.cwd,
+                params.run_id,
+                parent=parent,
+                edits=tuple(Edit(edit.old, edit.new) for edit in params.edits),
+                user_requested=True,
+                reuse_all=params.reuse == "all",
+            )
+            return text({"run_id": run.id})
+
+        return resume()
+
+    async def _workflow_skip(self, params: _Skip, id: Id) -> str:
+        workflows = self._workflows()
+        # A skip is refused with no run or the wrong state, as the protocol documents.
+        await self._local_run(workflows, params.run_id, elsewhere="RUN_STATE")
+        workflows.skip(params.run_id, params.key)
+        return "{}"
+
+    async def _workflow_steer(self, params: _Steer, id: Id) -> str:
+        """Give a running agent of a run that this process holds words from the person."""
+        workflows = self._workflows()
+        await self._local_run(workflows, params.run_id)
+        workflows.steer(params.run_id, params.key, params.text)
+        return "{}"
+
+    async def _workflow_reprompt(self, params: _Reprompt, id: Id) -> str:
+        """Give a queued call of a run that this process holds another prompt."""
+        workflows = self._workflows()
+        await self._local_run(workflows, params.run_id)
+        workflows.reprompt(params.run_id, params.key, params.prompt)
+        return "{}"
+
+    async def _workflow_agent_events(self, params: _AgentEvents, id: Id) -> str:
+        """Give a page of the events of one agent of a run, as session/events gives them."""
+        events = await self._workflows().agent_events(self._config.cwd, params.run_id, params.key)
+        return self._page(events, params.start, params.limit)
+
+    async def _workflow_save(self, params: _Save, id: Id) -> str:
+        """Save the script of a run as a workflow, as the person asked for in the interface."""
+        workflows = self._workflows()
+        try:
+            path = await workflows.save(
+                self._config.cwd,
+                params.run_id,
+                params.name,
+                home=params.home,
+                replace=params.replace,
+            )
+        except SaveRefused as error:
+            raise RpcError(INVALID_PARAMS, str(error)) from None
+        return text({"path": str(path)})
+
+    async def _workflow_saved(self, params: _Nothing, id: Id) -> str:
+        """List the saved workflows, those passed over for one of the same name marked."""
+        found = await self._workflows().saved.found(self._config.cwd)
+        listed = [one.to_json() for one in found.workflows.values()]
+        listed += [one.to_json(shadowed=True) for one in found.shadowed]
+        return text({"workflows": listed})
 
     def _is_stored(self, session_id: str | None) -> bool:
         """Tell whether an id names a session that is stored.
@@ -502,25 +821,41 @@ class Server:
         be opened again.
 
         The answer goes out before anything is told of the new session.
+
+        A session whose agent was kept for its workflows is taken up by that agent: a session
+        is held by one agent at a time.
         """
         named = params.session_id
-        if self._ending:
-            # An agent that is still ending may hold the session that is asked for.
-            await asyncio.wait(self._ending)
+        if holding := [ending for ending, held in self._ending.items() if held == named]:
+            # An agent that is still ending may hold the session that is asked for. One that
+            # was put away to make room for one that is kept may hold it too. Those that hold
+            # other sessions are not waited for: opening this one has nothing to do with them.
+            await asyncio.wait(holding)
         left = self._agent
+        again: Agent | None = None
         if left is not None and named == left.id:
             self._let_go()
-            await self._put_away(left)
+            if self._to_keep(left):
+                # It is taken up again as it is, and keeps no other one from being kept.
+                again = left
+            else:
+                await self._put_away(left)
             left = None
         try:
             resumed = self._is_stored(named)
-            agent = await open_agent(self._ctx, self._agents, self._sessions, self._spec(), named)
+            kept = again or self._take_back(named)
+            agent = kept or await open_agent(
+                self._ctx, self._agents, self._sessions, self._spec(), named
+            )
         except ValueError as error:
             raise RpcError(INVALID_PARAMS, f"{error}.") from None
         except (SessionError, AgentError) as error:
             raise RpcError(CANNOT_OPEN, f"The session cannot be opened: {error}.") from None
         self._let_go()
         self._adopt(agent)
+        if kept is not None:
+            # It may have stopped for good while it was kept, and nobody was told of that.
+            self._watching = asyncio.ensure_future(self._rest(agent))
         # A model or a level that was named while the agent was made holds for it too.
         self._hand_down(agent)
         self._grant_again(agent)
@@ -533,22 +868,115 @@ class Server:
         # Nothing was let in between the agent and this: every event from here on is told.
         self._send(answered(id, text(opened)))
         self._look()
-        if left is not None:
-            ending = asyncio.ensure_future(self._put_away(left))
-            self._ending.add(ending)
-            ending.add_done_callback(self._ending.discard)
+        # Whether the agent that was left is kept is settled here, not on the side: one that it
+        # pushes out is ending from here on, and a request to open its session waits for that.
+        if left is not None and not self._keep(left):
+            self._end_later(left)
 
     async def _put_away(self, agent: Agent) -> None:
         """End an agent, and note it if its session could not be written to its end.
 
         Nobody is told of that at the time: the conversation has left the
         agent, or the program is leaving. It is told by the log, and by the
-        exit code of the program.
+        exit code of the program. What is told is what went wrong first: for one
+        that was to be kept, and whose turn could not be told to stop, that order.
         """
-        failure = await _ended(agent)
+        failure = await _ended(agent, self._unstopped.pop(agent, None))
         if failure is not None:
             logger.error("the agent of the session %s stopped for good: %s", agent.id, failure)
             self._lost = True
+
+    def _live_runs(self, agent: Agent) -> tuple[str, ...]:
+        """The runs of this process that the agent's session began, until their notices are given.
+
+        A run that has ended is among them until it has told its conversation: that is what
+        an agent is kept for.
+        """
+        workflows = self._ctx.get(WORKFLOWS)
+        if workflows is None:
+            return ()
+        return tuple(run.id for run in workflows.live() if run.parent_session_id == agent.id)
+
+    def _to_keep(self, agent: Agent) -> bool:
+        """Tell whether an agent that the conversation leaves is kept for its workflows.
+
+        It is, while a workflow that its session began is live and the program does not
+        leave. Its turn is stopped then, as when an agent is put away. One whose turn cannot
+        be told to stop is put away instead, and that is told as it always was: what failed
+        the order is kept for :meth:`_put_away`, which tells it and gives no second order.
+        """
+        if self._ended is not None or not self._live_runs(agent):
+            return False
+        try:
+            turn = TURN.of(agent.session)
+            if turn.in_turn:
+                agent.cancel("user")
+        except Exception as error:
+            self._unstopped[agent] = error
+            return False
+        return True
+
+    def _keep(self, agent: Agent) -> bool:
+        """Keep an agent that the conversation leaves while a workflow of its session runs.
+
+        It stays open, and nothing of it is told: a workflow that ends tells it at once, and
+        a notice that opens a turn has it go on with its work. A workflow that the user or
+        the program stopped tells it without a turn, and one that delivers in the foreground
+        tells it nothing more. It is put away once its workflows have ended and it is at
+        rest. Of more than _KEPT agents the oldest is put away at once: its workflows go on,
+        and tell their conversation when it is taken up again, as they do for one that is put
+        away.
+
+        Returns:
+            Whether it is kept (see :meth:`_to_keep`).
+        """
+        if not self._to_keep(agent):
+            return False
+        if len(self._kept) >= _KEPT:
+            self._end_later(self._stop_keeping(next(iter(self._kept))))
+        self._kept[agent.id] = (agent, asyncio.ensure_future(self._until_done(agent)))
+        return True
+
+    def _stop_keeping(self, agent_id: str) -> Agent:
+        """Let go of a kept agent: nothing puts it away by itself any more."""
+        agent, until_done = self._kept.pop(agent_id)
+        until_done.cancel()
+        return agent
+
+    def _take_back(self, session_id: str | None) -> Agent | None:
+        """Take up the agent that was kept for a session, if one was."""
+        if session_id is None or session_id not in self._kept:
+            return None
+        return self._stop_keeping(session_id)
+
+    async def _until_done(self, agent: Agent) -> None:
+        """Wait until the workflows of a kept agent have ended and it is at rest, then put it away.
+
+        A workflow that ends tells the agent before it leaves this process, so the turn that
+        its notice opens has begun by then, and is waited for too, as is a workflow that the
+        turn begins. Whoever takes the agent up, or puts it away, meanwhile stops this.
+        """
+        while True:
+            runs = self._live_runs(agent)
+            if runs:
+                for run_id in runs:
+                    # A run whose end went wrong has left all the same, and its log says what.
+                    with contextlib.suppress(Exception):
+                        await self._workflows().wait_cleaned(run_id)
+            elif not agent.at_rest:
+                # One that stops for good comes to rest too.
+                with contextlib.suppress(Exception):
+                    await agent.when_idle()
+            else:
+                break
+        del self._kept[agent.id]
+        self._end_later(agent)
+
+    def _end_later(self, agent: Agent) -> None:
+        """Put an agent away on the side. Its session, if it is opened meanwhile, waits for it."""
+        ending = asyncio.ensure_future(self._put_away(agent))
+        self._ending[ending] = agent.id
+        ending.add_done_callback(lambda done: self._ending.pop(done, None))
 
     def _grant_again(self, agent: Agent) -> None:
         """Give a session that is opened the longer yeses that it was given in this run.
@@ -567,11 +995,15 @@ class Server:
                 logger.warning("a longer yes could not be given again: %s", error)
 
     async def _events(self, params: _Events, id: Id) -> str:
-        events = self._open_agent().session.events
+        return self._page(self._open_agent().session.events, params.start, params.limit)
+
+    @staticmethod
+    def _page(events: Sequence[SessionEvent[EventData]], start: int, limit: int) -> str:
+        """Give events from ``start`` on, at most ``limit`` and about PAGE_BYTES of them."""
         page: list[str] = []
         size = 0
-        position = params.start
-        most = min(params.limit, PAGE_EVENTS)
+        position = start
+        most = min(limit, PAGE_EVENTS)
         while position < len(events) and len(page) < most:
             line = encode_event(events[position])
             if page and size + len(line) > PAGE_BYTES:
@@ -738,8 +1170,26 @@ class Server:
             self._watching = None
 
     def _adopt(self, agent: Agent) -> None:
-        """Make an agent the one of the conversation, and listen to what happens to it."""
+        """Make an agent the one of the conversation, and listen to what happens to it.
+
+        The service of the workflows is told each time: a kept agent that is taken up again
+        is given what it is owed, if anything.
+        """
         self._agent = agent
+        self._listen(agent)
+        workflows = self._ctx.get(WORKFLOWS)
+        if workflows is not None:
+            workflows.adopted(agent)
+
+    def _listen(self, agent: Agent) -> None:
+        """Listen to what happens to an agent, once for as long as it lives.
+
+        An agent that was kept and is taken up again is still listened to, so what happens
+        to it from then on is told once.
+        """
+        if agent in self._listened:
+            return
+        self._listened.add(agent)
 
         # What is heard in the scope of an agent is what happens there, and what happens
         # outside every scope as well. Only what is this agent's own is told, and only for
@@ -771,8 +1221,20 @@ class Server:
         """Tell the agent of the conversation how to work at the level of effort, and no other.
 
         A subagent, or an agent that the conversation has left, is told nothing.
+        Where the workflows are switched on, ultra is ultracode, which they tell of
+        themselves; switched off, ultra is the team.
         """
-        return told_at(self._chosen_effort(), agent.session) if agent is self._agent else None
+        if agent is not self._agent:
+            return None
+        level = self._chosen_effort()
+        workflows = self._ctx.get(WORKFLOWS)
+        if level == "ultra" and workflows is not None and workflows.config.enabled:
+            level = "default"
+        return told_at(level, agent.session)
+
+    def effort_for(self, agent: Agent) -> Effort | None:
+        """Expose the standing choice only for the conversation this frontend holds."""
+        return self._chosen_effort() if agent is self._agent else None
 
     # Where the agent stands
 
@@ -868,6 +1330,105 @@ class Server:
 
     # Questions
 
+    def _in_workspace(self, cwd: Path) -> bool:
+        """Tell whether a directory is the one this program works in."""
+        return cwd.resolve() == self._config.cwd.resolve()
+
+    def _tells_of(self, run_id: str) -> bool:
+        """Tell whether the interface is to hear of a run: one of this workspace, run here.
+
+        An interface hears of runs once it has asked about workflows. One that never does
+        hears exactly what it heard before there were any.
+        """
+        if not self._told_workflows:
+            return False
+        workflows = self._ctx.get(WORKFLOWS)
+        run = None if workflows is None else workflows.run(run_id)
+        return run is not None and self._in_workspace(run.parent.cwd)
+
+    def _workflow_update(self, update: RunUpdate) -> None:
+        if not self._tells_of(update.summary.run_id):
+            return
+        payload: dict[str, object] = {"run": update.summary.to_json()}
+        if update.summary.run_id in self._watched_runs:
+            payload["agents"] = [row.to_json() for row in update.rows]
+        self._send(told("workflow.update", text(payload)))
+
+    def _workflow_done(self, ended: RunEnded) -> None:
+        run = ended.summary
+        if not self._tells_of(run.run_id):
+            return
+        self._send(
+            told(
+                "workflow.done",
+                text(
+                    {
+                        "run_id": run.run_id,
+                        "session_id": run.session_id,
+                        "name": run.name,
+                        "status": run.status,
+                        "detail": run.detail,
+                    }
+                ),
+            )
+        )
+
+    def _workflow_askable(self, place: RunPlace) -> bool | None:
+        """Say that the questions of a run begun there are put to the interface, as _tells_of.
+
+        An interface that never asked about workflows is put none of them.
+        """
+        return True if self._told_workflows and self._in_workspace(place.cwd) else None
+
+    async def _workflow_ask(self, asked_run: RunQuestion) -> RunAnswer | None:
+        """Put the question of an agent of a run to the interface, whatever task is open.
+
+        Only a plain yes lets the call go ahead, as with every question. A yes for the rest
+        of the run is taken only where the run can be given one.
+        """
+        if not self._tells_of(asked_run.run_id):
+            return None
+        request = asked_run.request
+        self._asked += 1
+        question = self._asked
+        waiting: asyncio.Future[Response] = asyncio.get_running_loop().create_future()
+        self._questions[question] = waiting
+        # The run itself asks with no key (a merge into the parent checkout): no agent then.
+        agent = (
+            {"agent": {"key": asked_run.key, "label": asked_run.label, "phase": asked_run.phase}}
+            if asked_run.key
+            else {}
+        )
+        about = {
+            "session_id": request.session.id,
+            "call_id": request.call_id,
+            "tool": request.tool,
+            "summary": request.summary,
+            "reason": request.reason,
+            "target": request.target,
+            "standing": None,
+            "run_id": asked_run.run_id,
+            "run_name": asked_run.run_name,
+            "parent_session_id": asked_run.parent_session_id,
+            **agent,
+            "run_standing": asked_run.run_standing,
+        }
+        try:
+            self._send(asked(question, "approval/ask", text(about)))
+            answer = await waiting
+        except asyncio.CancelledError:
+            self._send(told("approval.withdrawn", text({"request_id": question})))
+            raise
+        finally:
+            del self._questions[question]
+        given = None if answer.failed else answer.result
+        said = cast("dict[str, object]", given) if isinstance(given, dict) else {}
+        if said.get("outcome") != "allowed-once":
+            return "rejected"
+        if said.get("remember") == "run" and asked_run.run_standing is not None:
+            return "allowed-for-run"
+        return "allowed-once"
+
     def _asker(self, agent: Agent) -> Callable[[ApprovalRequest], Awaitable[Outcome | None]]:
         """Return what puts the questions of an agent to the interface."""
 
@@ -894,6 +1455,11 @@ class Server:
             self._send(asked(question, "approval/ask", text(about)))
             try:
                 answer = await waiting
+            except asyncio.CancelledError:
+                # An interface that knows of workflows is told, so that it takes the question down.
+                if self._told_workflows:
+                    self._send(told("approval.withdrawn", text({"request_id": question})))
+                raise
             finally:
                 # Also when the question is withdrawn: what comes for it later means nothing.
                 del self._questions[question]
@@ -929,6 +1495,17 @@ class Server:
         if self._watching is not None:
             self._watching.cancel()
             self._watching = None
+        workflows = self._ctx.get(WORKFLOWS)
+        if workflows is not None:
+            # The runs are stopped and cleaned up before the answer to shutdown goes out, for
+            # the interface ends the process then. They tell their conversations while it is open.
+            try:
+                await workflows.close()
+            except Exception:
+                logger.exception("the workflows could not be closed cleanly")
+        for kept in tuple(self._kept):
+            # The agents that were kept for their workflows are put away with the one that is open.
+            self._end_later(self._stop_keeping(kept))
         if agent is not None:
             await self._put_away(agent)
         if self._ending:

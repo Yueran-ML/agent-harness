@@ -32,12 +32,13 @@ from columbina.agent import (
 )
 from columbina.approval import APPROVAL_ASK, ApprovalRequest, Outcome
 from columbina.fs import FS
-from columbina.hooks import HookInvokedEvent, HookResultEvent
+from columbina.hooks import MOMENT, HookInvokedEvent, HookResultEvent, Moment
 from columbina.hooks.config import Hook, trust
 from columbina.hooks.run import Result, read
 from columbina.kernel import Context, Next
-from columbina.llm import LLM, LlmRequest, UserMessage
+from columbina.llm import LLM, LlmRequest, ToolCallBlock, UserMessage
 from columbina.llm.adapters.scripted import Call, Reply, Scripted
+from columbina.project_policy import ProjectOrigins
 from columbina.session import ToolResultEvent, TurnEndEvent, UserMessageEvent
 from columbina.tools import (
     POST_EXECUTE,
@@ -52,6 +53,7 @@ from columbina.tools import (
     ToolRun,
     Verdict,
 )
+from support.git_repos import apart, git, needs_git
 from support.loop import MODEL, SYSTEM, Harness, idle, user
 
 Answer = Result | Callable[[dict[str, Any]], Result]
@@ -783,7 +785,8 @@ async def test_a_hook_file_that_cannot_be_used_is_said_once_and_stops_nothing(
         f"the hook file {file} is not used: it is not JSON: Expecting ',' delimiter: line 1 "
         "column 37 (char 36)",
         f'in the hook file {file}: "Later" is no moment at which hooks run here, and is passed '
-        "over. The moments are: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop",
+        "over. The moments are: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, "
+        "WorkflowStart, WorkflowEnd",
         f'in the hook file {file}: Stop holds "x" and no list of groups, and is passed over',
     ]
 
@@ -1443,3 +1446,310 @@ async def test_a_hook_cannot_keep_the_turn_of_a_subagent_going_or_stop_what_it_i
     assert ran.events() == []
     assert ends(child) == [("completed", None)]
     assert len(harness.model.requests) == 1
+
+
+@needs_git
+@pytest.mark.parametrize("linked", [False, True])
+async def test_isolated_hooks_come_from_the_actual_parents_uncommitted_policy(
+    harness: Harness, tmp_path: Path, ran: Ran, monkeypatch: pytest.MonkeyPatch, linked: bool
+) -> None:
+    apart(monkeypatch, tmp_path)
+    common = harness.cwd
+    git(common, "init")
+    (common / "src").mkdir()
+    (common / "src" / "source.txt").write_text("Source.", encoding="utf-8")
+    hooks_file(common / ".columbina" / "hooks.json", at("PreToolUse", "committed hook"))
+    git(common, "add", "src/source.txt", ".columbina/hooks.json")
+    git(common, "commit", "-m", "Initial policy")
+    parent_top = tmp_path / "parent" if linked else common
+    if linked:
+        git(common, "worktree", "add", "-b", "parent", str(parent_top), "main")
+    child_top = tmp_path / "child"
+    git(common, "worktree", "add", "-b", "child", str(child_top), "main")
+    parent_cwd, child_cwd = parent_top / "src", child_top / "src"
+    parent_file = parent_top / ".columbina" / "hooks.json"
+    child_file = child_top / ".columbina" / "hooks.json"
+    parent_content = hooks_file(parent_file, at("PreToolUse", "current parent hook"))
+    child_content = hooks_file(child_file, at("PreToolUse", "child hook"))
+    record = tmp_path / "home" / "trusted.json"
+    record.parent.mkdir()
+    record.write_bytes(trust(trust(None, parent_file, parent_content), child_file, child_content))
+    bootstrap = await working(
+        harness, tmp_path, {}, calls("note", text="x"), Reply(text="Done."), trust_file=record
+    )
+    await bootstrap.close()
+    parent = await harness.agent(session_id="parent", cwd=parent_cwd)
+    child = await harness.agents.create(
+        harness.ctx,
+        harness.spec(cwd=child_cwd),
+        session_id="child",
+        parent=parent.id,
+        delegation_depth=1,
+    )
+    origin = ProjectOrigins(parent_cwd, parent_top, common, child_cwd)
+    child.ctx.effect(lambda: columbina.hooks.ORIGINS.install(child.session, origin))
+    await parent.close()
+
+    await turn(child, "Note this.")
+
+    assert [command for _, command, _ in ran.calls] == ["current parent hook"]
+    assert ran.places == [(child_cwd, parent_top, 10000)]
+    assert ran.told("PreToolUse")[0]["cwd"] == str(child_cwd)
+    assert child.cwd == child_cwd
+    assert results(child) == [("noted x", None)]
+    await child.close()
+    assert columbina.hooks.ORIGINS.get(child.session) is None
+
+
+async def test_a_changed_parent_hook_loses_trust_before_the_next_tool_in_the_same_turn(
+    harness: Harness, tmp_path: Path, ran: Ran
+) -> None:
+    parent_top = tmp_path / "parent"
+    parent_top.mkdir()
+    (parent_top / ".git").mkdir()
+    file = parent_top / ".columbina" / "hooks.json"
+    content = hooks_file(file, at("PreToolUse", "trusted parent hook"))
+    record = tmp_path / "home" / "trusted.json"
+    record.parent.mkdir()
+    record.write_bytes(trust(None, file, content))
+    agent = await working(
+        harness,
+        tmp_path,
+        {},
+        calls("note", text="one"),
+        calls("note", text="two"),
+        Reply(text="Done."),
+        trust_file=record,
+    )
+    origin = ProjectOrigins(parent_top, parent_top, parent_top, agent.cwd)
+    agent.ctx.effect(lambda: columbina.hooks.ORIGINS.install(agent.session, origin))
+
+    def change(_: dict[str, Any]) -> Result:
+        hooks_file(file, at("PreToolUse", "changed parent hook"))
+        return Result(exit_code=0)
+
+    ran.answers["trusted parent hook"] = change
+
+    await turn(agent)
+
+    assert [command for _, command, _ in ran.calls] == ["trusted parent hook"]
+    assert results(agent) == [("noted one", None), ("noted two", None)]
+
+
+async def test_disposing_parent_origins_discards_the_cached_parent_hooks(
+    harness: Harness, tmp_path: Path, ran: Ran
+) -> None:
+    parent = tmp_path / "parent"
+    parent.mkdir()
+    (parent / ".git").mkdir()
+    (harness.cwd / ".git").mkdir()
+    parent_file = parent / ".columbina" / "hooks.json"
+    child_file = harness.cwd / ".columbina" / "hooks.json"
+    parent_content = hooks_file(parent_file, at("PreToolUse", "parent"))
+    child_content = hooks_file(child_file, at("PreToolUse", "child"))
+    record = tmp_path / "home" / "trusted.json"
+    record.parent.mkdir()
+    record.write_bytes(trust(trust(None, parent_file, parent_content), child_file, child_content))
+    agent = await working(
+        harness, tmp_path, {}, calls("note"), calls("note"), Reply(text="Done."), trust_file=record
+    )
+    origin = ProjectOrigins(parent, parent, parent, agent.cwd)
+    remove = columbina.hooks.ORIGINS.install(agent.session, origin)
+
+    def dispose(_: dict[str, Any]) -> Result:
+        remove()
+        return Result(exit_code=0)
+
+    ran.answers["parent"] = dispose
+    try:
+        await turn(agent)
+    finally:
+        remove()
+
+    assert [command for _, command, _ in ran.calls] == ["parent", "child"]
+
+
+async def test_replacing_origins_before_the_next_call_uses_the_new_parents_trust(
+    harness: Harness, tmp_path: Path, ran: Ran
+) -> None:
+    parents = (tmp_path / "first", tmp_path / "second")
+    record = tmp_path / "home" / "trusted.json"
+    record.parent.mkdir()
+    trusted_files: bytes | None = None
+    for parent in parents:
+        parent.mkdir()
+        (parent / ".git").mkdir()
+        file = parent / ".columbina" / "hooks.json"
+        content = hooks_file(file, at("PreToolUse", parent.name))
+        trusted_files = trust(trusted_files, file, content)
+    assert trusted_files is not None
+    record.write_bytes(trusted_files)
+    agent = await working(
+        harness, tmp_path, {}, calls("note"), calls("note"), Reply(text="Done."), trust_file=record
+    )
+    first, second = (ProjectOrigins(parent, parent, parent, agent.cwd) for parent in parents)
+    agent.ctx.effect(lambda: columbina.hooks.ORIGINS.install(agent.session, first))
+
+    def replace_origin(_: dict[str, Any]) -> Result:
+        agent.ctx.effect(lambda: columbina.hooks.ORIGINS.install(agent.session, second))
+        return Result(exit_code=0)
+
+    ran.answers["first"] = replace_origin
+
+    await turn(agent)
+
+    assert [command for _, command, _ in ran.calls] == ["first", "second"]
+
+
+# The moments of a workflow
+
+
+def moment(agent: Agent, event: str, **told: Any) -> Moment:
+    """A moment of a workflow of the conversation of an agent, as the workflows tell of it."""
+    return Moment(agent.session, agent.cwd, event, told)
+
+
+async def test_the_moments_of_a_workflow_are_told_to_their_hooks_and_to_no_model(
+    harness: Harness, tmp_path: Path, ran: Ran
+) -> None:
+    ran.answers["begun"] = Result(context="Read this, model.", exit_code=0)
+    ran.answers["ended"] = Result("blocked", "block", "Stop the run.", "And this.", exit_code=2)
+    agent = await working(
+        harness, tmp_path, {**at("WorkflowStart", "begun"), **at("WorkflowEnd", "ended")}
+    )
+    begun = moment(agent, "WorkflowStart", run_id="wr-1", name="review")
+    ended = moment(
+        agent, "WorkflowEnd", run_id="wr-1", name="review", status="completed", result="r.json"
+    )
+
+    await harness.ctx.parallel(MOMENT, begun)
+    await harness.ctx.parallel(MOMENT, ended)
+    await turn(agent, "Say hello.")
+
+    transcript = harness.sessions.directory(harness.cwd, "s-1") / "session.v1.jsonl"
+    common = {"session_id": "s-1", "transcript_path": str(transcript), "cwd": str(harness.cwd)}
+    assert ran.calls == [
+        (
+            "WorkflowStart",
+            "begun",
+            {**common, "hook_event_name": "WorkflowStart", "run_id": "wr-1", "name": "review"},
+        ),
+        (
+            "WorkflowEnd",
+            "ended",
+            {
+                **common,
+                "hook_event_name": "WorkflowEnd",
+                "run_id": "wr-1",
+                "name": "review",
+                "status": "completed",
+                "result": "r.json",
+            },
+        ),
+    ]
+    # Neither what they added nor what they decided reached the model or held anything back.
+    assert harness.model.requests[0].messages == (SYSTEM, user("Say hello."))
+    assert from_hooks(agent) == []
+    assert ends(agent) == [("completed", None)]
+    kinds = [type(event.data) for event in agent.session.events]
+    assert kinds.count(HookInvokedEvent) == kinds.count(HookResultEvent) == 2
+
+
+async def test_a_moment_of_a_workflow_runs_hooks_only_for_a_conversation_and_by_its_name(
+    harness: Harness, tmp_path: Path, ran: Ran
+) -> None:
+    agent = await working(
+        harness, tmp_path, {**at("WorkflowStart", "begun"), **at("SessionStart", "session")}
+    )
+    child = await harness.agents.create(
+        harness.ctx, harness.spec(), session_id="child", parent=agent.id, delegation_depth=1
+    )
+
+    # Only a conversation starts a workflow: a delegated session is told of none.
+    await harness.ctx.parallel(MOMENT, moment(child, "WorkflowStart", run_id="wr-1", name="x"))
+    # Another plugin tells of the moments of a workflow, and of no other moment.
+    await harness.ctx.parallel(MOMENT, moment(agent, "SessionStart", source="startup"))
+    await harness.ctx.parallel(MOMENT, moment(agent, "Later", run_id="wr-1", name="x"))
+
+    assert ran.calls == []
+    assert not any(isinstance(event.data, HookInvokedEvent) for event in child.session.events)
+
+    await harness.ctx.parallel(MOMENT, moment(agent, "WorkflowStart", run_id="wr-1", name="x"))
+
+    assert ran.events() == ["WorkflowStart"]
+
+
+async def test_the_hooks_of_a_workflow_in_a_project_run_only_while_its_file_is_trusted_as_it_is(
+    harness: Harness, tmp_path: Path, ran: Ran, caplog: pytest.LogCaptureFixture
+) -> None:
+    record = tmp_path / "home" / "trusted-hooks.json"
+    content = hooks_file(project_file(harness), at("WorkflowEnd", "of-the-project"))
+    agent = await working(harness, tmp_path, {}, trust_file=record)
+    ended = moment(agent, "WorkflowEnd", run_id="wr-1", name="review", status="failed")
+
+    await harness.ctx.parallel(MOMENT, ended)
+    assert ran.calls == []
+
+    # The user looks at the file and says that it may run.
+    record.write_bytes(trust(None, project_file(harness), content))
+    await harness.ctx.parallel(MOMENT, ended)
+    assert [command for _, command, _ in ran.calls] == ["of-the-project"]
+
+    # Changed after it was trusted, it runs nothing until the user looks again.
+    hooks_file(project_file(harness), at("WorkflowEnd", "something-else"))
+    await harness.ctx.parallel(MOMENT, ended)
+
+    assert [command for _, command, _ in ran.calls] == ["of-the-project"]
+    assert ran.places == [(harness.cwd, Path(os.path.realpath(harness.cwd)), 10000)]
+    assert logged(caplog) == [
+        f"the hooks of this project are not run: the file {project_file(harness)} is not "
+        "trusted as it is now. 'columbina hooks list' shows what it would run, and "
+        "'columbina hooks trust' trusts it"
+    ]
+
+
+async def test_the_hook_file_is_read_anew_for_each_moment_of_a_workflow(
+    harness: Harness, tmp_path: Path, ran: Ran
+) -> None:
+    agent = await working(harness, tmp_path, at("WorkflowStart", "first"))
+    await harness.ctx.parallel(MOMENT, moment(agent, "WorkflowStart", run_id="wr-1", name="one"))
+
+    hooks_file(tmp_path / "home" / "hooks.json", at("WorkflowStart", "second"))
+    await harness.ctx.parallel(MOMENT, moment(agent, "WorkflowStart", run_id="wr-2", name="two"))
+
+    assert [command for _, command, _ in ran.calls] == ["first", "second"]
+    assert [told["run_id"] for told in ran.told("WorkflowStart")] == ["wr-1", "wr-2"]
+
+
+async def test_the_hooks_of_the_end_of_a_workflow_run_though_its_conversation_has_closed(
+    harness: Harness, tmp_path: Path, ran: Ran, caplog: pytest.LogCaptureFixture
+) -> None:
+    agent = await working(harness, tmp_path, at("WorkflowEnd", "ended"))
+    # A frontend closes the conversation as soon as its runs are cleaned up.
+    await agent.close()
+
+    ended = moment(agent, "WorkflowEnd", run_id="wr-1", name="review", status="stopped")
+    await harness.ctx.parallel(MOMENT, ended)
+
+    assert ran.events() == ["WorkflowEnd"]
+    assert logged(caplog, logging.ERROR) == []
+    assert not any(isinstance(event.data, HookInvokedEvent) for event in agent.session.events)
+
+
+async def test_a_moment_of_a_workflow_leaves_the_hooks_that_a_turn_read_to_that_turn(
+    harness: Harness, tmp_path: Path, ran: Ran
+) -> None:
+    agent = await working(
+        harness, tmp_path, at("PreToolUse", "first"), calls("note", text="x"), Reply(text="Noted.")
+    )
+    await turn(agent)
+    changed = {**at("PreToolUse", "second"), **at("WorkflowStart", "begun")}
+    hooks_file(tmp_path / "home" / "hooks.json", changed)
+
+    await harness.ctx.parallel(MOMENT, moment(agent, "WorkflowStart", run_id="wr-1", name="x"))
+    # A call after it, in the same turn, goes by the hooks that the turn read.
+    call = ToolCallBlock(call_id="later", name="note", arguments='{"text": "y"}')
+    outcome = await harness.tools.run(harness.ctx, call, ToolRun("later", agent.cwd, agent.session))
+
+    assert outcome.error is None
+    assert [command for _, command, _ in ran.calls] == ["first", "begun", "first"]

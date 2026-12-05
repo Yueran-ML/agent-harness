@@ -23,6 +23,7 @@ import { poolJa } from './pool';
 import { multicamJa } from './multicam';
 import { vividHintsJa, vividLabelsJa } from './vivid';
 import { lensHintsJa, lensLabelsJa } from './lens';
+import { workflowsHintsJa, workflowsLabelsJa } from './workflows';
 import { photoToolsHintsJa, photoToolsLabelsJa } from './photoTools';
 import { photoLayersHintsJa, photoLayersLabelsJa } from './photoLayers';
 import { photoAiHintsJa, photoAiLabelsJa } from './photoAi';
@@ -188,6 +189,7 @@ export const ja: Messages = {
       }),
     },
     quota: { what: 'モデルサービスのアカウントに残高がありません。' },
+    usageLimit: { what: 'モデルサービスの利用上限に達しました。', why: '上限がリセットされると、またリクエストを受け付けます。' },
     rateLimit: {
       what: 'モデルサービスが混み合っています。',
       why: '現在受け付けられる数を超えるリクエストが送られています。',
@@ -293,6 +295,7 @@ export const ja: Messages = {
   },
 
   label: {
+    workflows: workflowsLabelsJa,
     work: {
       spent: (amount: string) => `約 ${amount}`,
       plan: '計画',
@@ -625,7 +628,7 @@ export const ja: Messages = {
       cached: (percent: string) => `キャッシュ ${percent}%`,
     },
     trace: {
-      view: { conversation: '会話', trace: 'トレース' },
+      view: { conversation: '会話', trace: 'トレース', workflows: 'ワークフロー' },
       views: 'タスクの表示',
       kinds: { input: '入力', thinking: '思考', reply: '応答', tool: 'ツール', notice: 'お知らせ' },
       overview: 'タスクの各ステップ',
@@ -1343,6 +1346,7 @@ export const ja: Messages = {
   },
 
   hint: {
+    workflows: workflowsHintsJa,
     work: {
       spent: 'Columbina が知っている価格で見積もった、このタスクのリクエストの費用です。実際の金額はサービスの請求に従います。',
       plan: '計画モードでは、エージェントは読んで計画を立てるだけで、ファイルを変えずコマンドも実行しません。もう一度押すと終わります。',

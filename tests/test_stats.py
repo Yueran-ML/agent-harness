@@ -5,8 +5,9 @@ import json
 import pytest
 
 from columbina.llm import AssistantMessage, CallConfig, ToolMessage, Usage
-from columbina.prices import Prices
+from columbina.prices import Money, Prices, SpentElsewhereEvent
 from columbina.session import (
+    AsideEvent,
     AssistantMessageEvent,
     EventData,
     RequestHeaderEvent,
@@ -207,3 +208,89 @@ def test_what_was_counted_is_given_to_a_program() -> None:
         "spent": {},
         "unpriced": [],
     }
+
+
+def test_workflow_agent_turns_are_delegated_and_the_parent_alone_counts_money() -> None:
+    class WorkflowAgent(EventData):
+        event_type = "workflow/agent"
+        ignorable = True
+
+    parent = log(
+        TurnStartEvent(turn=1),
+        SpentElsewhereEvent(purpose="workflow:w", amounts=(Money(currency="USD", amount=3),)),
+        ended(1),
+    )
+    child = log(
+        WorkflowAgent(),
+        header_for_workflow(),
+        TurnStartEvent(turn=1),
+        paid(1_000_000),
+        ended(1),
+    )
+    tally = tallied((0, parent), (0, child))
+    assert tally.sessions == 1
+    assert tally.subagent_sessions == 1
+    assert dict(tally.turns) == {"completed": 1}
+    assert dict(tally.subagent_turns) == {"completed": 1}
+    assert tally.spent.money == {"USD": 3}
+
+
+def header_for_workflow() -> RequestHeaderEvent:
+    return RequestHeaderEvent(
+        config=CallConfig(provider="anthropic", model="claude-opus-5-5"), tools=()
+    )
+
+
+def aside(purpose: str, output: int) -> AsideEvent:
+    return AsideEvent(purpose=purpose, usage=Usage(output_tokens=output))
+
+
+def test_a_subagent_adds_its_turns_and_its_parent_alone_counts_its_money() -> None:
+    # The parent's log prices the subagent by the subagent's own model, in yuan, before the
+    # tokens; the subagent's own log says the same again, at another model's price.
+    parent = log(
+        header_for_workflow(),
+        TurnStartEvent(turn=1),
+        paid(1_000_000),
+        SpentElsewhereEvent(purpose="subagent", amounts=(Money(currency="CNY", amount=7),)),
+        aside("subagent", 1_000_000),
+        ended(1),
+    )
+    child = log(
+        RequestHeaderEvent(
+            config=CallConfig(provider="anthropic", model="claude-sonnet-5-5"), tools=()
+        ),
+        TurnStartEvent(turn=1),
+        paid(1_000_000),
+        ended(1),
+    )
+
+    tally = tallied((0, parent), (1, child))
+
+    assert (tally.sessions, tally.subagent_sessions) == (1, 1)
+    assert dict(tally.subagent_turns) == {"completed": 1}
+    assert tally.spent.money == {"USD": pytest.approx(20), "CNY": 7}
+
+
+def test_a_log_from_before_prices_its_subagent_by_the_parent_and_counts_it_once() -> None:
+    parent = log(
+        header_for_workflow(),
+        TurnStartEvent(turn=1),
+        aside("subagent", 1_000_000),
+        ended(1),
+    )
+    child = log(
+        RequestHeaderEvent(
+            config=CallConfig(provider="anthropic", model="claude-sonnet-5-5"), tools=()
+        ),
+        TurnStartEvent(turn=1),
+        paid(1_000_000),
+        ended(1),
+    )
+
+    tally = tallied((0, parent), (1, child))
+
+    # As before this round, the aside costs what the parent's model asks: $20 for a million
+    # tokens written by claude-opus-5-5. The $10 of the subagent's own log are not added.
+    assert tally.spent.money == {"USD": pytest.approx(20)}
+    assert dict(tally.subagent_turns) == {"completed": 1}

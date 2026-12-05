@@ -114,3 +114,17 @@ async def test_what_the_model_is_sent_over_a_session(harness: Harness) -> None:
     assert ends == ["completed", "completed", "aborted", "aborted", "completed"]
     seen = render_requests(harness.model.requests) + "\n"
     assert seen == stored(SNAPSHOTS / "a_session.txt", seen)
+
+
+async def test_request_uses_the_agents_schema_override(harness: Harness) -> None:
+    async def look(args: File, run: ToolRun) -> str:
+        return args.path
+
+    tool = Tool("look", "Look", File, look)
+    harness.tools.add(harness.ctx, tool)
+    own = {"look": {"type": "object", "properties": {"path": {"enum": ["one"]}}}}
+    agent = await harness.agent(Reply(text="Done."), tool_schemas=own)
+    agent.followup("Go.")
+    await idle(agent)
+    assert harness.model.requests[0].tools[0].parameters == own["look"]
+    assert tool.schema.parameters != own["look"]

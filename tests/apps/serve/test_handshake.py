@@ -139,10 +139,18 @@ async def test_nothing_else_is_done_before_the_first_request(served: Served) -> 
             ("session/steer", {"text": "Hi"}),
             ("session/cancel", None),
             ("session/command", {"line": "/help"}),
+            ("workflow/list", None),
+            ("workflow/get", None),
+            ("workflow/watch", None),
+            ("workflow/stop", None),
+            ("workflow/pause", None),
+            ("workflow/continue", None),
+            ("workflow/resume", None),
+            ("workflow/skip", None),
         ]
     ]
 
-    assert refusals == [(NOT_INITIALIZED, NOT_GREETED)] * 7
+    assert refusals == [(NOT_INITIALIZED, NOT_GREETED)] * 15
     assert list(served.harness.agents.live) == []
 
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Brain, Check, ChevronDown } from 'lucide-react';
 import type { Effort } from './effort';
 import { keyOf, pickerKey } from './keys';
@@ -6,6 +6,9 @@ import { useWords } from './locale';
 import { useOverlay } from './overlay';
 import type { ModelChoice } from './ModelPicker';
 import { useRoom } from './room';
+
+/** The connected service, shared by the pickers in the composer and settings. */
+export const WorkflowsAvailable = createContext(false);
 
 /**
  * How hard the model thinks, on a button beside the model, and the levels that the service offers
@@ -33,6 +36,7 @@ export function EffortPicker({ effort, efforts, choice, placement, onOpen, onCho
   afterChoice?: () => void;
 }) {
   const words = useWords();
+  const workflows = useContext(WorkflowsAvailable);
   const [open, setOpen] = useState(false);
   // Its panel may reach over the viewer of the studio.
   useOverlay(open);
@@ -51,7 +55,12 @@ export function EffortPicker({ effort, efforts, choice, placement, onOpen, onCho
   const listId = `${id}list`;
   // Where the service is not told how much to think, ultra is the work of a team alone.
   const thinks = efforts.includes('max');
-  const noteOf = (level: Effort) => (level === 'ultra' && !thinks ? words.hint.effort.notes.ultraTeam : words.hint.effort.notes[level]);
+  const noteOf = (level: Effort) => {
+    if (level === 'ultra' && workflows) return thinks
+      ? words.hint.workflows['Ultracode: the most thinking, and a workflow for every task that is more than a question. The slowest and the dearest, and only for this run.']
+      : words.hint.workflows['Ultracode: a workflow for every task that is more than a question. The service is not asked to think harder. Only for this run.'];
+    return level === 'ultra' && !thinks ? words.hint.effort.notes.ultraTeam : words.hint.effort.notes[level];
+  };
   const active = Math.max(0, efforts.indexOf(marked));
 
   // A panel of which nothing can be used any more is closed.

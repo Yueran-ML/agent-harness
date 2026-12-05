@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator
 from typing import Protocol, Self
@@ -40,6 +41,18 @@ class LlmAdapter(Protocol):
 
     def stream(self, request: LlmRequest) -> AsyncIterator[Chunk]:
         """Yield the chunks of the reply to ``request``, ending with a finish."""
+        ...
+
+
+class Gate(Protocol):
+    """Admission and feedback for a model request's whole stream lifetime."""
+
+    def slot(self, request: LlmRequest) -> contextlib.AbstractAsyncContextManager[None]:
+        """Wait for admission and release it when the call ends."""
+        ...
+
+    def observed(self, request: LlmRequest, failure: LlmFailure | None) -> None:
+        """Observe the settled finish of an admitted request."""
         ...
 
 
@@ -90,6 +103,7 @@ class LlmCall:
         "_adapter",
         "_assembler",
         "_finish",
+        "_gate",
         "_idle_timeout",
         "_request",
         "_seen",
@@ -99,9 +113,14 @@ class LlmCall:
     )
 
     def __init__(
-        self, adapter: LlmAdapter | None, request: LlmRequest, idle_timeout: float
+        self,
+        adapter: LlmAdapter | None,
+        request: LlmRequest,
+        idle_timeout: float,
+        gate: Gate | None = None,
     ) -> None:
         self._adapter = adapter
+        self._gate = gate
         self._request = request
         self._idle_timeout = idle_timeout
         self._assembler = Assembler()
@@ -159,6 +178,14 @@ class LlmCall:
         await self.aclose()
 
     async def _run(self) -> AsyncGenerator[Chunk]:
+        slot = (
+            self._gate.slot(self._request) if self._gate is not None else contextlib.nullcontext()
+        )
+        async with slot, contextlib.aclosing(self._produce()) as stream:
+            async for chunk in stream:
+                yield chunk
+
+    async def _produce(self) -> AsyncGenerator[Chunk]:
         opened = self._open()
         if isinstance(opened, Finish):
             ending = opened
@@ -179,6 +206,8 @@ class LlmCall:
         finish = self._settle(ending)
         self._finish = finish
         self.chunks.append(finish)
+        if self._gate is not None:
+            self._gate.observed(self._request, finish.failure)
         yield finish
 
     def _open(self) -> AsyncIterator[Chunk] | Finish:
@@ -293,16 +322,17 @@ class Llm:
         adapters: The adapters, by the name of the provider each one answers for.
     """
 
-    __slots__ = ("_idle_timeout", "adapters")
+    __slots__ = ("_idle_timeout", "adapters", "gate")
 
     def __init__(self, idle_timeout_seconds: float) -> None:
         self.adapters: Registry[LlmAdapter] = Registry("model provider")
         self._idle_timeout = idle_timeout_seconds
+        self.gate: Gate | None = None
 
     def call(self, request: LlmRequest) -> LlmCall:
         """Prepare a call. Nothing is sent until the returned call is iterated."""
         adapter = self.adapters.get(request.config.provider)
-        return LlmCall(adapter, request, self._idle_timeout)
+        return LlmCall(adapter, request, self._idle_timeout, self.gate)
 
 
 LLM = ServiceKey[Llm]("llm")

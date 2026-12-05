@@ -105,6 +105,45 @@ def test_enum_and_const() -> None:
     assert check(2, {"const": 1}) == ["the answer is 2, and has to be 1"]
 
 
+@pytest.mark.parametrize(
+    ("left", "right", "same"),
+    [
+        (True, 1, False),
+        (False, 0.0, False),
+        ({"x": [True]}, {"x": [1]}, False),
+        (1, 1.0, True),
+        ({"x": [1], "y": None}, {"y": None, "x": [1.0]}, True),
+        ([1, 2], [2, 1], False),
+        ("1", 1, False),
+        (None, False, False),
+        ("same", "same", True),
+    ],
+)
+def test_enum_const_and_uniqueness_use_the_same_json_equality(
+    left: object, right: object, same: bool
+) -> None:
+    assert (check(left, {"const": right}) == []) is same
+    assert (check(left, {"enum": [right]}) == []) is same
+    assert (check([left, right], {"uniqueItems": True}) == []) is not same
+
+
+def test_large_json_integers_are_checked_without_conversion_to_float() -> None:
+    large = 10**400
+    assert check(large, {"type": "integer", "minimum": large, "multipleOf": 2}) == []
+    assert check(large + 1, {"multipleOf": 2}) != []
+    assert check(large, {"multipleOf": 0.5}) == []
+    assert check(0.3, {"multipleOf": 0.1}) == []
+    assert check(1.0000000001, {"multipleOf": 1}) != []
+
+
+def test_a_refusal_can_describe_an_integer_beyond_pythons_decimal_limit() -> None:
+    large = 10**5000
+    assert check(large, {"type": "integer"}) == []
+    assert check({"value": large}, {"const": None}) == [
+        "the answer is a JSON value too large to display, and has to be null"
+    ]
+
+
 def test_combinations() -> None:
     assert check(1, {"anyOf": [{"type": "string"}, {"type": "integer"}]}) == []
     assert check(1.5, {"anyOf": [{"type": "string"}, {"type": "integer"}]}) == [

@@ -1,7 +1,7 @@
 """The types of event that the package declares, as the code has them.
 
-The sample session of ``tests/protocol/test_tour.py`` is held to these: everything that can
-happen in a session happens in it once.
+The parent and workflow-child samples of ``tests/protocol/test_tour.py`` are held to
+these: their union contains everything that can happen in a session.
 """
 
 import importlib

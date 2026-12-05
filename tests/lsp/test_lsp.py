@@ -364,3 +364,97 @@ async def test_a_server_that_cannot_be_written_to_is_done_with(
         assert server.ended == "it could not be written to: gone"
     finally:
         await server.stop()
+
+
+async def test_withheld_sessions_get_neither_tool_answers_nor_after_write_diagnostics(
+    ctx: Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await ctx.plugin(columbina.tools)
+    await ctx.plugin(columbina.lsp)
+    servers = ctx.use(columbina.lsp.LSP)
+
+    async def no_diagnostics(root: Path, path: Path) -> tuple[Diagnostic, ...] | None:
+        pytest.fail("a withheld session requested diagnostics")
+
+    monkeypatch.setattr(servers, "diagnostics", no_diagnostics)
+    scope = ctx.scope("withholding")
+    caller = run(tmp_path)
+    servers.withheld.add(scope, "workflow", lambda session: session is caller.session)
+    assert servers.withholds(caller.session)
+    with pytest.raises(ToolFailure) as withheld:
+        await lsp_tool(servers).execute(LspArgs(operation="hover", path="missing.py"), caller)
+    assert withheld.value.code == "LSP_WITHHELD"
+    assert str(withheld.value) == "No language server answers in this session."
+
+    class Args(BaseModel):
+        pass
+
+    async def write(args: Args, run: ToolRun) -> str:
+        return "wrote"
+
+    tools = ctx.use(TOOLS)
+    tools.add(
+        ctx,
+        Tool("write-test", "Write", Args, write, effect="write", target=lambda args, run: "a.py"),
+    )
+    outcome = await tools.run(
+        ctx, ToolCallBlock(call_id="write", name="write-test", arguments="{}"), caller
+    )
+    assert outcome.text == "wrote"
+    await scope.fiber.dispose()
+    assert not servers.withholds(caller.session)
+
+
+async def test_release_stops_only_matching_servers_and_allows_restart(
+    servers: Servers, tmp_path: Path
+) -> None:
+    nested, other = tmp_path / "root" / "nested", tmp_path / "other"
+    nested.mkdir(parents=True)
+    other.mkdir()
+    first = await servers.of(nested, nested / "a.py")
+    second = await servers.of(other, other / "a.py")
+    assert first is not None
+    assert second is not None
+    await servers.release(tmp_path / "root")
+    assert first.ended is not None
+    assert second.ended is None
+    restarted = await servers.of(nested, nested / "a.py")
+    assert restarted is not None
+    assert restarted is not first
+    assert await servers.of(other, other / "a.py") is second
+    await servers.release(tmp_path / "absent")
+
+
+async def test_release_cancels_a_server_still_starting(
+    servers: Servers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entered = asyncio.Event()
+
+    async def stalled(key: object, language: Language) -> Server | None:
+        entered.set()
+        await asyncio.Event().wait()
+        return None
+
+    with monkeypatch.context() as patch:
+        patch.setattr(servers, "_start", stalled)
+        pending = asyncio.create_task(servers.of(tmp_path, tmp_path / "a.py"))
+        await entered.wait()
+        await servers.release(tmp_path)
+        with pytest.raises(asyncio.CancelledError):
+            await pending
+    restarted = await servers.of(tmp_path, tmp_path / "a.py")
+    assert restarted is not None
+
+
+async def test_release_forgets_failed_roots(
+    servers: Servers, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(*args: object, **kwargs: object) -> None:
+        return None
+
+    with monkeypatch.context() as patch:
+        patch.setattr("columbina.programs.found", missing)
+        assert await servers.of(tmp_path, tmp_path / "a.py") is None
+    assert await servers.of(tmp_path, tmp_path / "a.py") is None
+    await servers.release(tmp_path)
+    assert await servers.of(tmp_path, tmp_path / "a.py") is not None

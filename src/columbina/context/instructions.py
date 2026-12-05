@@ -49,9 +49,10 @@ from columbina.fs import bound, locate
 from columbina.fs.paths import usable
 from columbina.kernel import Context
 from columbina.project import way_down
+from columbina.project_policy import ORIGINS
 from columbina.session import EventData, Projection, SessionEvent, UserMessageEvent
 
-__all__ = ["Config", "apply", "inject", "name"]
+__all__ = ["ORIGINS", "Config", "apply", "inject", "name"]
 
 name = "context-instructions"
 inject = (AGENTS,)
@@ -226,7 +227,9 @@ def apply(ctx: Context, config: Config) -> None:
 
     async def render(agent: Agent) -> str | None:
         used = among_strangers if agent.spec.strangers else config
-        gathered = await asyncio.to_thread(_gather, agent.cwd, used)
+        origin = ORIGINS.get(agent.session)
+        cwd = agent.cwd if origin is None else origin.parent_cwd
+        gathered = await asyncio.to_thread(_gather, cwd, used)
         said = _said(gathered, config.max_bytes)
         if said is None and _GIVEN.of(agent.session):
             return _GONE

@@ -621,7 +621,7 @@ _LOOP = (
     mutant(
         "an agent is told about the tools that its spec leaves out",
         LOOP,
-        "        schemas = self._tools.schemas(self.spec.tools)\n",
+        "        schemas = self._tools.schemas(self.spec.tools, self.spec.tool_schemas)\n",
         "        schemas = self._tools.schemas()\n",
     ),
     mutant(
@@ -1739,6 +1739,18 @@ _CUT_OFF = (
 
 _TOOLS = (
     mutant(
+        "a tool loses its prepared target before the checks",
+        PIPELINE,
+        "                invocation = replace(invocation, run=aimed, target=target)\n",
+        "                invocation = replace(invocation, run=aimed)\n",
+    ),
+    mutant(
+        "a tool ignores the schema supplied by an agent",
+        PIPELINE,
+        "            if own is not None and name in own\n",
+        "            if False\n",
+    ),
+    mutant(
         "the guards are not asked",
         PIPELINE,
         "        elif await self._passes_the_guards(invocation):\n            self._authorized = True\n",
@@ -1759,8 +1771,8 @@ _TOOLS = (
     mutant(
         "arguments that were changed after the checks are run all the same",
         PIPELINE,
-        "            if invocation.args.model_dump() != self._written:",
-        "            if False:",
+        "            if invocation.args.model_dump() != self._written:\n                raise _NotRunError(",
+        "            if False:\n                raise _NotRunError(",
     ),
     mutant(
         "a tool that left while a listener held the call runs",
@@ -1771,8 +1783,8 @@ _TOOLS = (
     mutant(
         "a tool is not told what the checks were told",
         PIPELINE,
-        "        aimed = ToolRun(run.call_id, run.cwd, run.session, target)",
-        "        aimed = ToolRun(run.call_id, run.cwd, run.session)",
+        "\n        aimed = ToolRun(run.call_id, run.cwd, run.session, target)",
+        "\n        aimed = ToolRun(run.call_id, run.cwd, run.session)",
     ),
     mutant(
         "a call is checked although its tool has left",
@@ -1789,13 +1801,13 @@ _TOOLS = (
     mutant(
         "a caller is told about the tools that it may not use",
         PIPELINE,
-        "        return [name for name in self.registry if only is None or name in only]\n",
-        "        return list(self.registry)\n",
+        "            if (not tool.hidden if only is None else name in only)\n",
+        "            if True\n",
     ),
     mutant(
         "a tool that a caller may not use is carried out for it",
         PIPELINE,
-        "        tool = self.registry.get(call.name) if only is None or call.name in only else None\n",
+        "        tool = self.registry.get(call.name) if call.name in self._names(only) else None\n",
         "        tool = self.registry.get(call.name)\n",
     ),
     mutant(
@@ -2343,8 +2355,8 @@ _FS = (
     mutant(
         "what was written beside the file stays there after a failure",
         BOUND,
-        "        except BaseException:\n            directory.remove(beside)\n            raise\n",
-        "        except BaseException:\n            raise\n",
+        "            directory.remove(beside)\n            raise\n",
+        "            raise\n",
     ),
     mutant(
         "directories that are missing are not made",
@@ -2437,6 +2449,18 @@ _FS = (
 
 _SANDBOX = (
     mutant(
+        "registered worktree ancestors never get their sandbox exception",
+        SANDBOX,
+        "    root = worktrees.registered_root(where.root)",
+        "    root = None",
+    ),
+    mutant(
+        "Studio ignores registration inside an isolated checkout",
+        SANDBOX,
+        "    registered = worktrees.registered_root(root)",
+        "    registered = None",
+    ),
+    mutant(
         "a sandbox that is to use containers does not say that it finds no docker program",
         SANDBOX,
         "        if missing is not None:\n            logger.warning(missing)\n",
@@ -2487,7 +2511,7 @@ _SANDBOX = (
     mutant(
         "a protected name counts only below the working directory",
         SANDBOX,
-        "    for part in where.path.parts:",
+        "    for part in parts:",
         '    for part in where.relative.split("/"):',
     ),
     mutant(
@@ -6726,6 +6750,24 @@ _APPROVAL = (
 
 _PERMISSIONS = (
     mutant(
+        "a session grant overrides the explicit ask of an asks-first tool",
+        PERMISSIONS,
+        "        if granted and asks_first is None:\n",
+        "        if granted:\n",
+    ),
+    mutant(
+        "a policy lease overlooks parent ask rules for unnamed reads",
+        PERMISSIONS,
+        "        for rule in (*lease.rules.deny, *lease.rules.ask):\n",
+        "        for rule in lease.rules.deny:\n",
+    ),
+    mutant(
+        "unknown file restrictions are silently omitted from a lease",
+        PERMISSIONS,
+        "        for restriction in self._fs.restrictions.values():\n",
+        "        for restriction in ():\n",
+    ),
+    mutant(
         "a command that the sandbox holds fully is asked about all the same",
         PERMISSIONS,
         '    if held == "full":\n        return Decided("allow", None, _HELD, held=True)\n',
@@ -7121,7 +7163,7 @@ _SHELL = (
     mutant(
         "the call is stopped at the moment its command would be",
         SHELL,
-        "        timeout_seconds=MAX_SECONDS + _GRACE_SECONDS,",
+        "        timeout_seconds=MAX_SECONDS + GRACE_SECONDS,",
         "        timeout_seconds=MAX_SECONDS,",
     ),
     mutant(
@@ -9759,7 +9801,7 @@ _CLI = (
     mutant(
         "the line below the prompt is empty",
         CLI_FRONTEND,
-        "        return status(\n            session,\n            self._model,\n            sandbox,\n            busy=self._prompt.busy,\n            mode=mode,\n            meter=self._ctx.get(TOKEN_METER),\n            spending=self._ctx.get(SPENDING),\n        )\n",
+        "        return status(\n            session,\n            self._model,\n            sandbox,\n            busy=self._prompt.busy,\n            mode=mode,\n            meter=self._ctx.get(TOKEN_METER),\n            spending=self._ctx.get(SPENDING),\n            runs=self._runs_of(session),\n        )\n",
         '        return ""\n',
     ),
     mutant(
@@ -10726,8 +10768,8 @@ _GRANTS = (
     mutant(
         "what was allowed for the rest of a session does not count for a file",
         PERMISSIONS,
-        '        if granted:\n            return Decided("allow", None, _GRANTED)\n',
-        '        if granted and not tool:\n            return Decided("allow", None, _GRANTED)\n',
+        '        if granted and asks_first is None:\n            return Decided("allow", None, _GRANTED)\n',
+        '        if granted and asks_first is None and not tool:\n            return Decided("allow", None, _GRANTED)\n',
     ),
     mutant(
         "what was allowed for the rest of a session does not count for a command",
@@ -10780,16 +10822,14 @@ _GRANTS = (
     mutant(
         "what was allowed for the session counts for the tool, whatever it acts on",
         PERMISSIONS,
-        "            granted=(tool.name, invocation.target) in self._grants.get(session, ()),\n",
-        "            granted=any(tool.name == held[0] for held in self._grants.get(session, ())),\n",
+        "                granted=(tool.name, None if tool.asks_first is not None else invocation.target)\n                in self._grants.get(session, ()),\n",
+        "                granted=any(tool.name == held[0] for held in self._grants.get(session, ())),\n",
     ),
     mutant(
         "what was allowed for the session counts for whatever tool acts on the same thing",
         PERMISSIONS,
-        "            granted=(tool.name, invocation.target) in self._grants.get(session, ()),\n",
-        "            granted=any(\n"
-        "                invocation.target == held[1] for held in self._grants.get(session, ())\n"
-        "            ),\n",
+        "                granted=(tool.name, None if tool.asks_first is not None else invocation.target)\n                in self._grants.get(session, ()),\n",
+        "                granted=any(\n                    invocation.target == held[1] for held in self._grants.get(session, ())\n                ),\n",
     ),
     mutant(
         "a question does not say what a yes for the session would cover",
@@ -13502,6 +13542,12 @@ _BUDGET = (
 
 _SKILLS = (
     mutant(
+        "packaged skill roots are omitted",
+        SKILL_FILES,
+        '    found.extend(Root(path, "built in", own=True) for path in packaged)\n',
+        "",
+    ),
+    mutant(
         "a file that does not begin with dashes is taken for a skill file",
         FRONT_MATTER,
         "    if lines[0].rstrip() != _DASHES:\n",
@@ -14086,8 +14132,8 @@ _SKILLS = (
     mutant(
         "the place that the user shares between tools counts before the home of the program",
         SKILLS_PLUGIN,
-        "files.roots(project, config.home, config.user, config.extra)",
-        "files.roots(project, config.user, config.home, config.extra)",
+        "project, config.home, config.user, config.extra, tuple(self.packaged.values())",
+        "project, config.user, config.home, config.extra, tuple(self.packaged.values())",
     ),
     mutant(
         "a look that fails in a way that nobody foresaw ends the turn",
@@ -15176,7 +15222,7 @@ _HOOKS = (
     mutant(
         "the hook files are read once for a session and never again",
         HOOKS_PLUGIN,
-        "        loaded = None if anew else self._loaded.get(session)\n",
+        "        loaded = None if anew or origin is not None else self._loaded.get(session)\n",
         "        loaded = self._loaded.get(session)\n",
     ),
     mutant(
@@ -15200,7 +15246,7 @@ _HOOKS = (
     mutant(
         "the run of a hook is not written into the log of its session",
         HOOKS_PLUGIN,
-        "            session.append(HookInvokedEvent(event=event, command=hook.command))\n",
+        "            self._logged(session, HookInvokedEvent(event=event, command=hook.command))\n",
         "",
     ),
     mutant(
@@ -16772,80 +16818,80 @@ _SUBAGENTS = (
     mutant(
         "a subagent has every tool, whatever its parent has",
         SUBAGENTS_SEAM,
-        "        tools = frozenset(self._tools.registry) if spec.tools is None else spec.tools\n",
-        "        tools = frozenset(self._tools.registry)\n",
+        "    tools = frozenset(every) if parent.tools is None else parent.tools\n",
+        "    tools = frozenset(every)\n",
     ),
     mutant(
         "the limit of steps of the config is not the one of a subagent",
         SUBAGENTS_SEAM,
-        "        steps = config.max_steps\n",
-        "        steps = 50\n",
+        "            steps=self._config.max_steps,\n",
+        "            steps=50,\n",
     ),
     mutant(
         "the tools of a kind are not the ones of its subagents",
         SUBAGENTS_SEAM,
-        "                tools &= frozenset(kind.tools)\n",
-        "                pass\n",
+        "            tools &= frozenset(kind.tools)\n",
+        "            pass\n",
     ),
     mutant(
         "a kind gives a subagent a tool that its parent has not",
         SUBAGENTS_SEAM,
-        "                tools &= frozenset(kind.tools)\n",
-        "                tools = frozenset(kind.tools)\n",
+        "            tools &= frozenset(kind.tools)\n",
+        "            tools = frozenset(kind.tools)\n",
     ),
     mutant(
         "the steps of a kind are not the ones of its subagents",
         SUBAGENTS_SEAM,
-        "                steps = min(steps, kind.max_steps)\n",
-        "                pass\n",
+        "            steps = min(steps, kind.max_steps)\n",
+        "            pass\n",
     ),
     mutant(
         "a kind gives a subagent more steps than the config allows",
         SUBAGENTS_SEAM,
-        "                steps = min(steps, kind.max_steps)\n",
-        "                steps = kind.max_steps\n",
+        "            steps = min(steps, kind.max_steps)\n",
+        "            steps = kind.max_steps\n",
     ),
     mutant(
         "the prompt of a kind is not the one of its subagents",
         SUBAGENTS_SEAM,
-        "                prompt = kind.prompt\n",
-        "                pass\n",
+        "            prompt = kind.prompt\n",
+        "            pass\n",
     ),
     mutant(
         "a kind of a project chooses the model",
         SUBAGENTS_SEAM,
-        "                if not kind.root.own:\n",
-        "                if False:\n",
+        "            if not kind.root.own:\n",
+        "            if False:\n",
     ),
     mutant(
         "a kind of the user cannot choose the model",
         SUBAGENTS_SEAM,
-        "                if not kind.root.own:\n",
-        "                if True:\n",
+        "            if not kind.root.own:\n",
+        "            if True:\n",
     ),
     mutant(
         "nothing is said of the model that a kind of a project names",
         SUBAGENTS_SEAM,
-        "                    self._say_of_the_model(kind)\n",
-        "                    pass\n",
+        "                on_project_model(kind)\n",
+        "                pass\n",
     ),
     mutant(
         "a subagent has the tool that hands tasks on",
         SUBAGENTS_SEAM,
-        "            tools=tools - {TOOL},\n",
-        "            tools=tools,\n",
+        "        tools=tools - frozenset(left_out),\n",
+        "        tools=tools,\n",
     ),
     mutant(
         "a subagent has no limit of steps",
         SUBAGENTS_SEAM,
-        "            tools=tools - {TOOL},\n            max_steps=steps,\n",
-        "            tools=tools - {TOOL},\n",
+        "        tools=tools - frozenset(left_out),\n        max_steps=steps,\n",
+        "        tools=tools - frozenset(left_out),\n",
     ),
     mutant(
         "a subagent has the system prompt of nobody",
         SUBAGENTS_SEAM,
-        "            system_prompt=prompt,\n            loop=spec.loop,\n",
-        "            loop=spec.loop,\n",
+        "        system_prompt=prompt,\n        loop=parent.loop,\n",
+        "        loop=parent.loop,\n",
     ),
     mutant(
         "a subagent may hand its task on",
@@ -16958,14 +17004,14 @@ _SUBAGENTS = (
     mutant(
         "how a subagent ended is not written into the log of its parent",
         SUBAGENTS_SEAM,
-        "                _record(parent, task, child.session_id, outcome)\n",
-        "                pass\n",
+        "                    _record(parent, task, child.session_id, outcome, log, self._priced)\n",
+        "                    pass\n",
     ),
     mutant(
         "a subagent is not closed",
         SUBAGENTS_SEAM,
-        "            finally:\n                await child.close()\n",
-        "            finally:\n                pass\n",
+        "                try:\n                    await child.close()\n",
+        "                try:\n                    pass\n",
     ),
     mutant(
         "a parent whose session is closed makes the call fail",
@@ -16994,13 +17040,13 @@ _SUBAGENTS = (
     mutant(
         "a subagent that cost nothing is written down as a request",
         SUBAGENTS_SEAM,
-        "    if outcome is not None and outcome.usage != Usage():\n",
-        "    if outcome is not None:\n",
+        "    if usage != Usage():\n",
+        "    if True:\n",
     ),
     mutant(
         "what a subagent cost is not counted for its parent",
         SUBAGENTS_SEAM,
-        "    if outcome is not None and outcome.usage != Usage():\n",
+        "    if usage != Usage():\n",
         "    if False:\n",
     ),
     mutant(
@@ -17008,6 +17054,52 @@ _SUBAGENTS = (
         SUBAGENTS_SEAM,
         'PURPOSE = "subagent"\n',
         'PURPOSE = "aside"\n',
+    ),
+    mutant(
+        "the money of a subagent is priced by the model of its parent",
+        SUBAGENTS_SEAM,
+        "        if elsewhere is not None:\n            _write(parent, elsewhere)\n",
+        "        if False:\n            _write(parent, elsewhere)\n",
+    ),
+    mutant(
+        "the money of a subagent is written down after its tokens",
+        SUBAGENTS_SEAM,
+        "            _write(parent, elsewhere)\n"
+        "        if not _write(parent, AsideEvent(purpose=PURPOSE, usage=usage)):\n",
+        "            _write(parent, AsideEvent(purpose=PURPOSE, usage=usage))\n"
+        "            _write(parent, elsewhere)\n"
+        "        elif not _write(parent, AsideEvent(purpose=PURPOSE, usage=usage)):\n",
+    ),
+    mutant(
+        "a subagent whose end nobody saw costs its parent nothing",
+        SUBAGENTS_SEAM,
+        "                        _record(parent, task, child.session_id, None, log, self._priced)\n",
+        "                        pass\n",
+    ),
+    mutant(
+        "the tokens of a subagent whose end nobody saw are not read from its log",
+        SUBAGENTS_SEAM,
+        "        usage = Usage() if log is None else USAGE.of(log).usage\n",
+        "        usage = Usage()\n",
+    ),
+    mutant(
+        "a subagent whose end nobody saw is priced before it is closed",
+        SUBAGENTS_SEAM,
+        "                if told and outcome is not None:\n",
+        "                if told:\n",
+        ("                    if told and outcome is None:\n", "                    if False:\n"),
+    ),
+    mutant(
+        "nobody is told that what a subagent cost is counted nowhere",
+        SUBAGENTS_SEAM,
+        '            logger.warning("what the subagent %s cost is counted nowhere", session_id)\n',
+        '            logger.debug("what the subagent %s cost is counted nowhere", session_id)\n',
+    ),
+    mutant(
+        "the models of a subagent that have no price are not named to its parent",
+        SUBAGENTS_SEAM,
+        "            unpriced=tuple(cost.unpriced),\n",
+        "            unpriced=(),\n",
     ),
     mutant(
         "the event of a subagent that ended is no event of a session",
@@ -17398,13 +17490,13 @@ _SUBAGENTS = (
     mutant(
         "every agent is told that it is a subagent",
         TOOL_SUBAGENT,
-        "        return _DELEGATED if agent.session.delegation_depth else None\n",
-        "        return _DELEGATED\n",
+        "        if agent.session.delegation_depth == 0 or any(\n",
+        "        if False or any(\n",
     ),
     mutant(
         "a subagent is not told where it stands",
         TOOL_SUBAGENT,
-        "        return _DELEGATED if agent.session.delegation_depth else None\n",
+        "        return _DELEGATED\n",
         "        return None\n",
     ),
     mutant(
@@ -17423,8 +17515,8 @@ _SUBAGENTS = (
     mutant(
         "the end of a subagent is told though its beginning could not be",
         SUBAGENTS_SEAM,
-        "                if told:\n",
-        "                if True:\n",
+        "                    if told and outcome is None:\n",
+        "                    if outcome is None:\n",
     ),
     mutant(
         "a second cancellation loses what a subagent cost",
@@ -17453,14 +17545,14 @@ _SUBAGENTS = (
     mutant(
         "a kind that names the model of the parent loses what is known of its window",
         SUBAGENTS_SEAM,
-        "                elif kind.model != model.model:\n",
-        "                else:\n",
+        "            elif kind.model != model.model:\n",
+        "            else:\n",
     ),
     mutant(
         "another model is said to take what the model of the parent takes",
         SUBAGENTS_SEAM,
-        '                    model = model.model_copy(update={"model": kind.model, "context_window": None})\n',
-        '                    model = model.model_copy(update={"model": kind.model})\n',
+        '                model = model.model_copy(update={"model": kind.model, "context_window": None})\n',
+        '                model = model.model_copy(update={"model": kind.model})\n',
     ),
 )
 
@@ -21679,20 +21771,29 @@ _SERVE = (
     mutant(
         "a command is carried out before the next request is read",
         SERVE_SERVER,
-        '        if request.method in ("session/command", "session/list", "session/skills"):\n',
-        '        if request.method in ("session/list", "session/skills"):\n',
+        '        if request.method.startswith("workflow/") or request.method in (\n'
+        '            "session/command",\n            "session/list",\n            "session/skills",\n'
+        "        ):\n",
+        '        if request.method.startswith("workflow/") or request.method in (\n'
+        '            "session/list",\n            "session/skills",\n        ):\n',
     ),
     mutant(
         "the sessions are listed before the next request is read",
         SERVE_SERVER,
-        '        if request.method in ("session/command", "session/list", "session/skills"):\n',
-        '        if request.method in ("session/command", "session/skills"):\n',
+        '        if request.method.startswith("workflow/") or request.method in (\n'
+        '            "session/command",\n            "session/list",\n            "session/skills",\n'
+        "        ):\n",
+        '        if request.method.startswith("workflow/") or request.method in (\n'
+        '            "session/command",\n            "session/skills",\n        ):\n',
     ),
     mutant(
         "the skills are looked for before the next request is read",
         SERVE_SERVER,
-        '        if request.method in ("session/command", "session/list", "session/skills"):\n',
-        '        if request.method in ("session/command", "session/list"):\n',
+        '        if request.method.startswith("workflow/") or request.method in (\n'
+        '            "session/command",\n            "session/list",\n            "session/skills",\n'
+        "        ):\n",
+        '        if request.method.startswith("workflow/") or request.method in (\n'
+        '            "session/command",\n            "session/list",\n        ):\n',
     ),
     mutant(
         "the skills are looked for in the directory that the program was started in",
@@ -21814,14 +21915,24 @@ _SERVE = (
     mutant(
         "the session that the conversation left is not ended",
         SERVE_SERVER,
-        "        if left is not None:\n            ending = asyncio.ensure_future(self._put_away(left))\n",
-        "        if False:\n            ending = asyncio.ensure_future(self._put_away(left))\n",
+        "        if left is not None and not self._keep(left):\n",
+        "        if False:\n",
     ),
     mutant(
         "an agent that is still being ended is not waited for before a session is opened",
         SERVE_SERVER,
-        "        if self._ending:\n            # An agent that is still ending may hold the session that is asked for.\n            await asyncio.wait(self._ending)\n",
+        "        if holding := [ending for ending, held in self._ending.items() if held == named]:\n"
+        "            # An agent that is still ending may hold the session that is asked for. One that\n"
+        "            # was put away to make room for one that is kept may hold it too. Those that hold\n"
+        "            # other sessions are not waited for: opening this one has nothing to do with them.\n"
+        "            await asyncio.wait(holding)\n",
         "",
+    ),
+    mutant(
+        "a session that is opened waits for agents that hold other sessions to be ended",
+        SERVE_SERVER,
+        "        if holding := [ending for ending, held in self._ending.items() if held == named]:\n",
+        "        if holding := list(self._ending):\n",
     ),
     mutant(
         "a session is said to hold one event more than it does",
@@ -21844,8 +21955,8 @@ _SERVE = (
     mutant(
         "a page of events is as long as whoever asks wants it",
         SERVE_SERVER,
-        "        most = min(params.limit, PAGE_EVENTS)\n",
-        "        most = params.limit\n",
+        "        most = min(limit, PAGE_EVENTS)\n",
+        "        most = limit\n",
     ),
     mutant(
         "how long a page of events is does not count",
@@ -22107,7 +22218,8 @@ _SERVE = (
     mutant(
         "a turn that runs when the program leaves is not written down as stopped",
         SERVE_SERVER,
-        '        if TURN.of(agent.session).in_turn:\n            agent.cancel("user")\n',
+        "        if stopped is None and TURN.of(agent.session).in_turn:\n"
+        '            agent.cancel("user")\n',
         "        pass\n",
     ),
     mutant(
@@ -22382,11 +22494,17 @@ _SERVE = (
         "a turn that cannot be told to stop keeps its agent from being ended",
         SERVE_SERVER,
         "    try:\n"
-        "        if TURN.of(agent.session).in_turn:\n"
+        "        if stopped is None and TURN.of(agent.session).in_turn:\n"
         '            agent.cancel("user")\n'
         "    except Exception as error:\n"
         "        failure = error\n",
-        '    if TURN.of(agent.session).in_turn:\n        agent.cancel("user")\n',
+        '    if stopped is None and TURN.of(agent.session).in_turn:\n        agent.cancel("user")\n',
+    ),
+    mutant(
+        "a turn that could not be told to stop is told again, and the log says what failed then",
+        SERVE_SERVER,
+        "        if stopped is None and TURN.of(agent.session).in_turn:\n",
+        "        if TURN.of(agent.session).in_turn:\n",
     ),
     mutant(
         "what kept a turn from being stopped is forgotten for what went wrong after it",
@@ -22428,6 +22546,161 @@ _SERVE = (
         SERVE_WIRE,
         "            piled_up = self._unsent > self._backlog\n",
         "            piled_up = self._unsent >= self._backlog\n",
+    ),
+    # Workflows over the protocol
+    mutant(
+        "the interface is not told that the program has workflows",
+        SERVE_SERVER,
+        '                **({"features": ["workflows"]} if self._ctx.get(WORKFLOWS) is not None else {}),\n',
+        "",
+    ),
+    mutant(
+        "an interface that never asked about workflows is told of them",
+        SERVE_SERVER,
+        "        if not self._told_workflows:\n            return False\n",
+        "",
+    ),
+    mutant(
+        "an interface hears of the runs of another workspace",
+        SERVE_SERVER,
+        "        return run is not None and self._in_workspace(run.parent.cwd)\n",
+        "        return run is not None\n",
+    ),
+    mutant(
+        "every update carries the agents of its run, watched or not",
+        SERVE_SERVER,
+        "        if update.summary.run_id in self._watched_runs:\n",
+        "        if update.summary.run_id or self._watched_runs:\n",
+    ),
+    mutant(
+        "a stop is answered before the run is cleaned up",
+        SERVE_SERVER,
+        "        await workflows.wait_cleaned(params.run_id)\n",
+        "",
+    ),
+    mutant(
+        "a run that is stopping already is told to stop again",
+        SERVE_SERVER,
+        "        if run.status in _STOPPABLE:\n",
+        "        if True:\n",
+    ),
+    mutant(
+        "a skip of a run that another window holds is refused with a code the protocol has not",
+        SERVE_SERVER,
+        '        await self._local_run(workflows, params.run_id, elsewhere="RUN_STATE")\n',
+        "        await self._local_run(workflows, params.run_id)\n",
+    ),
+    mutant(
+        "a resume that the interface asks for is not taken as the user's",
+        SERVE_SERVER,
+        "                user_requested=True,\n",
+        "                user_requested=False,\n",
+    ),
+    mutant(
+        "a run question is allowed for the run where the run cannot be given that",
+        SERVE_SERVER,
+        '        if said.get("remember") == "run" and asked_run.run_standing is not None:\n',
+        '        if said.get("remember") == "run":\n',
+    ),
+    mutant(
+        "a question of the conversation that is withdrawn is not told of",
+        SERVE_SERVER,
+        "                if self._told_workflows:\n"
+        '                    self._send(told("approval.withdrawn", text({"request_id": question})))\n',
+        "                pass\n",
+    ),
+    mutant(
+        "a workflow that cannot do what was asked is answered as a failure inside",
+        SERVE_SERVER,
+        "            self._send(refused(request.id, _RUN_CODES[error.code], str(error)))\n",
+        "            raise\n",
+    ),
+    mutant(
+        "an edit that does not apply is answered as a failure inside",
+        SERVE_SERVER,
+        "        except (ScriptInvalid, EditsInvalid) as error:\n"
+        "            self._send(refused(request.id, INVALID_PARAMS, str(error)))\n",
+        "",
+    ),
+    mutant(
+        "a conversation that is opened is not handed to the workflows",
+        SERVE_SERVER,
+        "            workflows.adopted(agent)\n",
+        "            pass\n",
+    ),
+    # An agent that is kept for its workflows
+    mutant(
+        "a conversation that the window leaves is put away though a workflow of it runs",
+        SERVE_SERVER,
+        "        if self._ended is not None or not self._live_runs(agent):\n",
+        "        if True:\n",
+    ),
+    mutant(
+        "a conversation that is kept goes on with the turn that the window left",
+        SERVE_SERVER,
+        '            if turn.in_turn:\n                agent.cancel("user")\n',
+        "            pass\n",
+    ),
+    mutant(
+        "more conversations are kept than may be",
+        SERVE_SERVER,
+        "        if len(self._kept) >= _KEPT:\n",
+        "        if False:\n",
+    ),
+    mutant(
+        "a session whose conversation is kept is opened by a second agent",
+        SERVE_SERVER,
+        "            kept = again or self._take_back(named)\n",
+        "            kept = again\n",
+    ),
+    mutant(
+        "the open conversation that is opened again is put away though its workflow runs",
+        SERVE_SERVER,
+        "            if self._to_keep(left):\n",
+        "            if False:\n",
+    ),
+    mutant(
+        "a conversation that is taken up again is listened to twice",
+        SERVE_SERVER,
+        "        if agent in self._listened:\n            return\n",
+        "",
+    ),
+    mutant(
+        "a kept conversation is never put away once its workflows have ended",
+        SERVE_SERVER,
+        "        del self._kept[agent.id]\n        self._end_later(agent)\n",
+        "        del self._kept[agent.id]\n",
+    ),
+    mutant(
+        "a kept conversation is put away before the turn that a notice opened is over",
+        SERVE_SERVER,
+        "            elif not agent.at_rest:\n",
+        "            elif False:\n",
+    ),
+    mutant(
+        "an agent that is put away on the side is not waited for before its session is opened",
+        SERVE_SERVER,
+        "        ending = asyncio.ensure_future(self._put_away(agent))\n"
+        "        self._ending[ending] = agent.id\n",
+        "        ending = asyncio.ensure_future(self._put_away(agent))\n",
+    ),
+    mutant(
+        "an agent that one more kept pushed out is not waited for before its session is opened",
+        SERVE_SERVER,
+        "            self._end_later(self._stop_keeping(next(iter(self._kept))))\n",
+        "            asyncio.ensure_future(self._put_away(self._stop_keeping(next(iter(self._kept)))))\n",
+    ),
+    mutant(
+        "what failed the order to stop the turn of a conversation to be kept is forgotten",
+        SERVE_SERVER,
+        "            self._unstopped[agent] = error\n",
+        "            pass\n",
+    ),
+    mutant(
+        "the conversations that were kept are left open when the program leaves",
+        SERVE_SERVER,
+        "        for kept in tuple(self._kept):\n",
+        "        for kept in ():\n",
     ),
 )
 
@@ -24441,6 +24714,12 @@ _GITHUB_TOOLS = (
 )
 
 _EFFORT = (
+    mutant(
+        "ultracode alias is ignored",
+        EFFORT_APP,
+        '    if named == "ultracode" and "ultra" in levels:\n        named = "ultra"\n',
+        "",
+    ),
     # The levels, and what each asks of a service.
     mutant(
         "every service offers every level",
@@ -24671,8 +24950,9 @@ _EFFORT = (
     mutant(
         "every agent is told how the agent of the conversation works",
         SERVE_SERVER,
-        "        return told_at(self._chosen_effort(), agent.session) if agent is self._agent else None\n",
-        "        return told_at(self._chosen_effort(), agent.session)\n",
+        "        if agent is not self._agent:\n            return None\n"
+        "        level = self._chosen_effort()\n",
+        "        level = self._chosen_effort()\n",
     ),
     mutant(
         "the status tells of no levels",
@@ -24754,7 +25034,7 @@ _EFFORT = (
     mutant(
         "the agent at the terminal is told of the team at the level of the config",
         CLI_FRONTEND,
-        "        return told_at(self._chosen_effort(), agent.session) if agent is self._agent else None\n",
+        "        return told_at(level, agent.session) if agent is self._agent else None\n",
         '        return told_at("default", agent.session) if agent is self._agent else None\n',
     ),
     mutant(
@@ -26760,8 +27040,8 @@ _ANTHROPIC = (
     mutant(
         "an error of a stream is named as though it had a status",
         ANTHROPIC_MESSAGES,
-        "    return LlmFailure(message=error.message, code=_code_of(error.type, error.message, None))\n",
-        "    return LlmFailure(message=error.message, code=_code_of(error.type, error.message, 400))\n",
+        "        code=_code_of(error.type, error.message, None, error_code),\n",
+        "        code=_code_of(error.type, error.message, 400, error_code),\n",
     ),
     mutant(
         "an error of a stream that cannot be read says nothing",
@@ -28915,6 +29195,367 @@ _PETS = (
     ),
 )
 
+WORKFLOW_POOL = "src/columbina/workflows/pool.py"
+WORKFLOW_AGENTS = "src/columbina/workflows/agents.py"
+WORKFLOW_RUN = "src/columbina/workflows/run.py"
+WORKFLOW_CONFIG = "src/columbina/workflows/config.py"
+
+_MACHINE = (
+    # Quiet hours
+    mutant(
+        "quiet hours over midnight are taken as hours within a day",
+        WORKFLOW_POOL,
+        "            else minute >= self.start or minute < self.end\n",
+        "            else minute >= self.start and minute < self.end\n",
+    ),
+    mutant(
+        "quiet hours within a day begin a minute late",
+        WORKFLOW_POOL,
+        "            self.start <= minute < self.end\n",
+        "            self.start < minute < self.end\n",
+    ),
+    mutant(
+        "the end of quiet hours over midnight is taken on the day that they began",
+        WORKFLOW_POOL,
+        "        if ends <= at:\n",
+        "        if False:\n",
+    ),
+    mutant(
+        "the wait for the end of the quiet hours sleeps through them without a look at the clock",
+        WORKFLOW_POOL,
+        "            await self.sleep(min(left, LOOK_AGAIN_SECONDS))\n",
+        "            await self.sleep(left)\n",
+    ),
+    mutant(
+        "an agent says that it waits for the quiet hours outside them",
+        WORKFLOW_POOL,
+        "        if quiet is None or quiet.left(quiet.now()) == 0:\n",
+        "        if quiet is None:\n",
+    ),
+    # The clock of a run in the quiet hours
+    mutant(
+        "a run rests while another agent of it works",
+        WORKFLOW_POOL,
+        "            self._resting(self._calming and not working)\n",
+        "            self._resting(self._calming)\n",
+    ),
+    mutant(
+        "a run is not told that its last working agent ended in the quiet hours",
+        WORKFLOW_POOL,
+        "            if self._calming:\n"
+        "                # The last agent that worked has ended while the next waits for the quiet hours.\n"
+        "                self._rest()\n",
+        "",
+    ),
+    mutant(
+        "a run goes on resting once the quiet hours are over",
+        WORKFLOW_POOL,
+        "            self._calming = False\n            self._rest()\n",
+        "            self._calming = False\n",
+    ),
+    mutant(
+        "the clock of a run counts the quiet hours",
+        WORKFLOW_RUN,
+        '        return self.status == "running" and not self._resting\n',
+        '        return self.status == "running"\n',
+    ),
+    mutant(
+        "the time before a run rests is not counted",
+        WORKFLOW_RUN,
+        "            self._elapsed_ms += max(0, now - self._clock_at)\n"
+        "        self._clock_at = now\n"
+        "        self._resting = resting\n",
+        "            pass\n        self._clock_at = now\n        self._resting = resting\n",
+    ),
+    # What a row says of a wait on the machine
+    mutant(
+        "a wait that ends leaves its row saying nothing",
+        WORKFLOW_RUN,
+        "            self._row(key, why=before)\n",
+        "            self._row(key, why=None)\n",
+    ),
+    mutant(
+        "a wait that goes on over a hold forgets what its row said before",
+        WORKFLOW_RUN,
+        '            if row.state == "held":\n                self._before_wait[key] = before\n',
+        '            if row.state == "held":\n                pass\n',
+    ),
+    mutant(
+        "a wait that goes on into another gives its row back the words of the first",
+        WORKFLOW_RUN,
+        "                self._before_wait[key] = before if ours else row.why\n",
+        "                self._before_wait[key] = row.why\n",
+    ),
+    # Heavy commands
+    mutant(
+        "a heavy command waits into the time that the shell has to stop it",
+        WORKFLOW_AGENTS,
+        "        return max(0.0, limit - asked - GRACE_SECONDS)\n",
+        "        return max(0.0, limit - asked)\n",
+    ),
+    mutant(
+        "a heavy command that asks for more than the most is taken to run that long",
+        WORKFLOW_AGENTS,
+        "        asked = min(args.timeout_seconds or DEFAULT_SECONDS, MAX_SECONDS)\n",
+        "        asked = args.timeout_seconds or DEFAULT_SECONDS\n",
+    ),
+    mutant(
+        "a heavy command that says no time is taken to run as long as the most",
+        WORKFLOW_AGENTS,
+        "        asked = min(args.timeout_seconds or DEFAULT_SECONDS, MAX_SECONDS)\n",
+        "        asked = min(args.timeout_seconds or MAX_SECONDS, MAX_SECONDS)\n",
+    ),
+    mutant(
+        "a heavy command of a tool without a limit waits without end beside a limit of every tool",
+        WORKFLOW_AGENTS,
+        "            limit = self._tools.timeout_seconds\n",
+        "            pass\n",
+    ),
+    mutant(
+        "a heavy pattern speaks only of the whole line",
+        WORKFLOW_AGENTS,
+        "    spoken_of = (command, *(apart or ()))\n",
+        "    spoken_of = (command,)\n",
+    ),
+    mutant(
+        "a heavy command keeps the lock once it has ended",
+        WORKFLOW_AGENTS,
+        "        try:\n            return await proceed(invocation)\n        finally:\n            lock.release()\n",
+        "        return await proceed(invocation)\n",
+    ),
+    mutant(
+        "a heavy command of a conversation of no workflow takes the lock",
+        WORKFLOW_AGENTS,
+        "            ref is None\n            or not isinstance(args, ShellArgs)\n",
+        "            False\n            or not isinstance(args, ShellArgs)\n",
+    ),
+    mutant(
+        "the row of an agent that waited for the heavy lock goes on saying that it waits",
+        WORKFLOW_AGENTS,
+        "        finally:\n            if busy:\n                ref.run.waits(ref.key, None)\n",
+        "        finally:\n            pass\n",
+    ),
+    # The settings file
+    mutant(
+        "true and false are taken for amounts",
+        WORKFLOW_CONFIG,
+        "    return isinstance(value, int | float) and not isinstance(value, bool)\n",
+        "    return isinstance(value, int | float)\n",
+    ),
+    mutant(
+        "a settings file as large as the bound is not read",
+        WORKFLOW_CONFIG,
+        "    if len(raw) > MAX_SETTINGS_BYTES:\n",
+        "    if len(raw) >= MAX_SETTINGS_BYTES:\n",
+    ),
+)
+
+WORKFLOW_MODE = "src/columbina/workflows/mode.py"
+WORKFLOW_TOOL = "src/columbina/workflows/tool.py"
+WORKFLOW_SERVICE = "src/columbina/workflows/service.py"
+WORKFLOW_PLUGIN = "src/columbina/workflows/__init__.py"
+
+_SWITCHES = (
+    # Switched off in the settings
+    mutant(
+        "switched off, the word ultracode still turns the mode on",
+        WORKFLOW_MODE,
+        "        return self._enabled and self._keyword and keyword_on(session)\n",
+        "        return self._keyword and keyword_on(session)\n",
+    ),
+    mutant(
+        "switched off, a standing ultra still turns the mode on",
+        WORKFLOW_MODE,
+        "            self._enabled\n            and agent.session.delegation_depth == 0\n",
+        "            agent.session.delegation_depth == 0\n",
+    ),
+    mutant(
+        "switched off, the mode still says that ultracode is over",
+        WORKFLOW_MODE,
+        "        if not self._enabled or agent.session.delegation_depth != 0:\n",
+        "        if agent.session.delegation_depth != 0:\n",
+    ),
+    mutant(
+        "the plugin does not hand the switch of the settings to the mode",
+        WORKFLOW_PLUGIN,
+        "    mode = Mode(bound, guideline=config.guideline, keyword=config.keyword, enabled=config.enabled)\n",
+        "    mode = Mode(bound, guideline=config.guideline, keyword=config.keyword)\n",
+    ),
+    mutant(
+        "a call of the tool switched off is not told where it was switched off",
+        WORKFLOW_CONFIG,
+        'SWITCHED_OFF = "Workflows are switched off in the settings."\n',
+        'SWITCHED_OFF = "Workflows are switched off."\n',
+    ),
+    mutant(
+        "switched off, the tool starts a workflow all the same",
+        WORKFLOW_TOOL,
+        "        if not self._workflows.config.enabled:\n",
+        "        if False:\n",
+    ),
+    mutant(
+        "switched off, a frontend still resumes or starts a workflow",
+        WORKFLOW_SERVICE,
+        "        if not self._config.enabled:\n            # Also what a frontend asks",
+        "        if False:\n            # Also what a frontend asks",
+    ),
+    mutant(
+        "switched off, a prepared successor begins when its conversation is adopted",
+        WORKFLOW_SERVICE,
+        "                or not self._config.enabled\n",
+        "",
+    ),
+    # Hooks at the moments of a workflow
+    mutant(
+        "the start of a workflow is not told to the hooks",
+        WORKFLOW_SERVICE,
+        '                self._moment(parent, run.id, "WorkflowStart", {"run_id": run.id, "name": run.name})\n',
+        "",
+    ),
+    mutant(
+        "the end of a workflow is not told to the hooks",
+        WORKFLOW_SERVICE,
+        '            self._moment(parent, record.id, "WorkflowEnd", told)\n',
+        "",
+    ),
+    mutant(
+        "the hooks of the end of a workflow are not told where its result lies",
+        WORKFLOW_SERVICE,
+        '            if ended.result is not None:\n                told["result"] = ended.result\n',
+        "",
+    ),
+    mutant(
+        "the hooks of the end of a run do not wait for those of its start",
+        WORKFLOW_SERVICE,
+        "                await asyncio.wait((before,))\n",
+        "                pass\n",
+    ),
+    mutant(
+        "the service unloads before the hooks of the ends that it caused are through",
+        WORKFLOW_SERVICE,
+        "        while telling := [task for task in self._moments.values() if not task.done()]:\n",
+        "        while telling := []:\n",
+    ),
+    mutant(
+        "the hooks of ends that outlast the deadline are waited for without a word",
+        WORKFLOW_SERVICE,
+        "            if pending and not warned:\n                warned = True\n",
+        "            if False:\n                warned = True\n",
+    ),
+    mutant(
+        "a moment of a workflow is told to the hooks of a delegated session",
+        HOOKS_PLUGIN,
+        "        if session.delegation_depth or moment.event not in RUN_EVENTS:\n",
+        "        if moment.event not in RUN_EVENTS:\n",
+    ),
+    mutant(
+        "another plugin can run the hooks of any moment",
+        HOOKS_PLUGIN,
+        "        if session.delegation_depth or moment.event not in RUN_EVENTS:\n",
+        "        if session.delegation_depth:\n",
+    ),
+    mutant(
+        "the hooks of a moment of a workflow are read from what was read before",
+        HOOKS_PLUGIN,
+        "        await self._run(session, moment.cwd, moment.event, lambda: told, anew=True, kept=False)\n",
+        "        await self._run(session, moment.cwd, moment.event, lambda: told, kept=False)\n",
+    ),
+    mutant(
+        "a moment of a workflow puts the hooks that it read in the place of those of the turn",
+        HOOKS_PLUGIN,
+        "        await self._run(session, moment.cwd, moment.event, lambda: told, anew=True, kept=False)\n",
+        "        await self._run(session, moment.cwd, moment.event, lambda: told, anew=True)\n",
+    ),
+    mutant(
+        "the hooks of a conversation that has closed are not run",
+        HOOKS_PLUGIN,
+        "        if not session.closed:\n            session.append(data)\n",
+        "        session.append(data)\n",
+    ),
+    mutant(
+        "the hooks do not listen for the moments of a workflow",
+        HOOKS_PLUGIN,
+        "    ctx.on(MOMENT, bridge.told)\n",
+        "",
+    ),
+    mutant(
+        "a hook file may not name the end of a workflow",
+        HOOK_FILES,
+        'RUN_EVENTS = ("WorkflowStart", "WorkflowEnd")\n',
+        'RUN_EVENTS = ("WorkflowStart",)\n',
+    ),
+)
+
+LLM_OTHERS = "src/columbina/llm/others.py"
+
+# What a name of a model names: a service only where its first part is one.
+_SERVICE_NAMES = (
+    mutant(
+        "a first part that is no service is taken for a service",
+        LLM_OTHERS,
+        "    return (service, rest) if slash and service in known else (None, model)\n",
+        "    return (service, rest) if slash else (None, model)\n",
+    ),
+    mutant(
+        "a service with an adapter is not one that a name can start with",
+        LLM_OTHERS,
+        "        (*(service.name for service in PRESETS), *(() if llm is None else llm.adapters), *allowed)\n",
+        "        (*(service.name for service in PRESETS), *allowed)\n",
+    ),
+    mutant(
+        "a service that the user allowed is not one that a name can start with",
+        LLM_OTHERS,
+        "        (*(service.name for service in PRESETS), *(() if llm is None else llm.adapters), *allowed)\n",
+        "        (*(service.name for service in PRESETS), *(() if llm is None else llm.adapters))\n",
+    ),
+    mutant(
+        "an agent takes no service that the user allowed for one that its model names",
+        WORKFLOW_AGENTS,
+        "        known = known_services(self._ctx, self._config.allowed_services)\n",
+        "        known = known_services(self._ctx)\n",
+    ),
+    mutant(
+        "a preview takes no service that the user allowed for one that a model names",
+        WORKFLOW_TOOL,
+        "        known = known_services(self._ctx, config.allowed_services)\n",
+        "        known = known_services(self._ctx)\n",
+    ),
+)
+
+# Switched off in the settings when the program starts.
+_SWITCHED_OFF = (
+    mutant(
+        "switched off, ultra at the command line still leaves the team to ultracode",
+        CLI_FRONTEND,
+        '        if level == "ultra" and workflows is not None and workflows.config.enabled:\n',
+        '        if level == "ultra" and workflows is not None:\n',
+    ),
+    mutant(
+        "switched off, ultra of the server still leaves the team to ultracode",
+        SERVE_SERVER,
+        '        if level == "ultra" and workflows is not None and workflows.config.enabled:\n',
+        '        if level == "ultra" and workflows is not None:\n',
+    ),
+    mutant(
+        "switched off, the model is still offered the workflow tool",
+        WORKFLOW_PLUGIN,
+        "    tools.add(bound, *((tool.tool,) if config.enabled else ()), structured.tool())\n",
+        "    tools.add(bound, tool.tool, structured.tool())\n",
+    ),
+    mutant(
+        "switched off, the skill of writing workflows is still offered",
+        WORKFLOW_PLUGIN,
+        "        if self.skill and skills is not None and skills.packaged.get(_ENTRY) != SKILL_DIRECTORY:\n",
+        "        if skills is not None and skills.packaged.get(_ENTRY) != SKILL_DIRECTORY:\n",
+    ),
+    mutant(
+        "the plugin does not hand the switch of the settings to the skill",
+        WORKFLOW_PLUGIN,
+        "    composition = _Composition(bound, workflows, store, tool, skill=config.enabled)\n",
+        "    composition = _Composition(bound, workflows, store, tool, skill=True)\n",
+    ),
+)
+
 
 SETS: dict[str, MutantSet] = {
     "withheld": MutantSet(
@@ -29167,6 +29808,26 @@ SETS: dict[str, MutantSet] = {
             "tests/apps/test_setup_check.py",
         ),
         _ANTHROPIC_APPS,
+    ),
+    "machine": MutantSet(("tests/workflows/test_machine.py",), _MACHINE),
+    "switches": MutantSet(
+        (
+            "tests/workflows/test_mode.py",
+            "tests/workflows/test_tool.py",
+            "tests/workflows/test_plugin.py",
+            "tests/workflows/test_service_resume.py",
+            "tests/hooks",
+        ),
+        _SWITCHES,
+    ),
+    "service-names": MutantSet(("tests/llm/test_others.py",), _SERVICE_NAMES),
+    "switched-off": MutantSet(
+        (
+            "tests/workflows/test_plugin.py",
+            "tests/apps/cli/test_workflows.py",
+            "tests/apps/serve/test_effort.py",
+        ),
+        _SWITCHED_OFF,
     ),
 }
 """The sets of mutants, by the name that ``mutate.py`` takes."""

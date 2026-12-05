@@ -4,6 +4,17 @@
 extends: minimal
 patch:
   - insert:
+      # Workflow requests share a service limit and a pause after rate limiting.
+      # Conversation requests pass without waiting.
+      - id: llm-throttle
+        plugin: columbina.llm.throttle
+      # Models of other services for the agents of workflows: the adapter of a service whose key
+      # is stored is made the first time that a workflow names one of its models. A workflow's
+      # prompts go to another service only where the user allowed it in the config of workflows.
+      - id: llm-others
+        plugin: columbina.llm.others
+        config:
+          keys: ${COLUMBINA_HOME}/credentials.json
       # What a call may do, and who is asked about it.
       # COLUMBINA_SANDBOX=docker runs the commands in a container.
       - id: sandbox
@@ -131,6 +142,15 @@ patch:
         plugin: columbina.subagents.spawn
       - id: tool-subagent
         plugin: columbina.builtin_tools.subagent
+      # Workflows: scripts that hand the parts of a task to many agents and put together what they
+      # give back, and the mode ultracode, in which the agent runs one for every task. The runs are
+      # kept in COLUMBINA_HOME/runs.
+      - id: workflows
+        plugin: columbina.workflows
+        config:
+          home: ${COLUMBINA_HOME}/runs
+          saved: ${COLUMBINA_HOME}/workflows
+          settings: ${COLUMBINA_HOME}/workflows.yml
       # A server is an entry of its own that loads columbina.mcp.server, and the
       # user adds it. What a server writes to its standard error goes to a file
       # in this directory.

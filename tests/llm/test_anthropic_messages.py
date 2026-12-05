@@ -1,8 +1,9 @@
 """The adapter for Claude, through the Messages API of Anthropic."""
 
 import json
+from datetime import UTC, datetime, tzinfo
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import httpx
 import pytest
@@ -1205,6 +1206,83 @@ async def test_a_refusal_without_a_body_is_named_by_its_status(ctx: Context, llm
     call = await ask(llm)
 
     assert call.failure == LlmFailure(message="HTTP 529 ", code="SERVER", status=529)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    ("message", "details", "code", "reset"),
+    [
+        ("too many", {"error_code": "ramp_limit_exceeded", "extra": 1}, "RATE_LIMIT", None),
+        (
+            "You have reached your specified API usage limits. You will regain access on "
+            "2027-01-02 at 03:04 UTC",
+            None,
+            "USAGE_LIMIT",
+            int(datetime(2027, 1, 2, 3, 4, tzinfo=UTC).timestamp() * 1000),
+        ),
+        ("YOU HAVE REACHED YOUR SPECIFIED API USAGE LIMITS", {}, "USAGE_LIMIT", None),
+        (
+            "You have reached your specified API usage limits: regain access on "
+            "2027-02-30 at 03:04 UTC",
+            {},
+            "USAGE_LIMIT",
+            None,
+        ),
+        ("too many", None, "RATE_LIMIT", None),
+    ],
+)
+async def test_usage_limits_and_reset_dates_in_refusals_and_streams(
+    ctx: Context,
+    llm: Llm,
+    stream: bool,
+    message: str,
+    details: dict[str, Any] | None,
+    code: str,
+    reset: int | None,
+) -> None:
+    error = {"type": "rate_limit_error", "message": message, "details": details, "extra": True}
+    response = streamed(sse({"type": "error", "error": error})) if stream else refused(429, error)
+    connect(ctx, llm, Service(response))
+    call = await ask(llm)
+    assert call.failure == LlmFailure(
+        message=message, code=code, status=None if stream else 429, resets_at_ms=reset
+    )
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    "now", [datetime(2026, 11, 30, tzinfo=UTC), datetime(2026, 12, 31, tzinfo=UTC)]
+)
+async def test_enforced_spend_limit_resets_at_the_next_utc_month(
+    ctx: Context,
+    llm: Llm,
+    monkeypatch: pytest.MonkeyPatch,
+    stream: bool,
+    now: datetime,
+) -> None:
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> Self:
+            return cls.fromtimestamp(now.timestamp(), tz)
+
+    monkeypatch.setattr(anthropic_messages, "datetime", Frozen)
+    error = {
+        "type": "rate_limit_error",
+        "message": "monthly ceiling",
+        "details": {"error_code": "enforced_spend_limit_reached"},
+    }
+    response = streamed(sse({"type": "error", "error": error})) if stream else refused(429, error)
+    connect(ctx, llm, Service(response))
+    call = await ask(llm)
+    expected = (
+        datetime(2027, 1, 1, tzinfo=UTC) if now.month == 12 else datetime(2026, 12, 1, tzinfo=UTC)
+    )
+    assert call.failure == LlmFailure(
+        message="monthly ceiling",
+        code="USAGE_LIMIT",
+        status=None if stream else 429,
+        resets_at_ms=int(expected.timestamp() * 1000),
+    )
 
 
 async def test_the_key_is_cut_out_of_what_the_service_and_the_connection_say(

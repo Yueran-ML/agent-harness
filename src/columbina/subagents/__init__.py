@@ -33,7 +33,11 @@ What is handed back
 What the parent keeps of it
     Two events in its log, one when the subagent has started and one when it
     has ended, and what the subagent cost, counted as a request of the
-    parent that is no part of its conversation.
+    parent that is no part of its conversation. Its requests went to its own
+    model, which a kind may have chosen, so their money is worked out from
+    its own log and written down before the tokens: the parent's model does
+    not price them. Of a subagent that was given up before anybody saw it
+    end, they are read from its log once it is closed.
 
 When the call that waits for a subagent is cancelled, the subagent is stopped
 for its parent, and whatever happens it is closed in the end.
@@ -41,22 +45,25 @@ for its parent, and whatever happens it is closed in the end.
 
 import asyncio
 import logging
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Protocol
 
 from pydantic import BaseModel, Field, field_validator
 
-from columbina.agent import Agent, AgentSpec, CancelCause
+from columbina.agent import AGENTS, Agent, AgentSpec, CancelCause
 from columbina.fs import locate
 from columbina.kernel import Context, Registry, ServiceKey
 from columbina.llm import Usage
+from columbina.prices import SPENDING, Money, SpentElsewhereEvent, spent
 from columbina.project import root_of
 from columbina.session import (
     SESSIONS,
+    USAGE,
     AsideEvent,
     EventData,
+    Session,
     SessionClosedError,
     TurnEndReason,
 )
@@ -66,6 +73,7 @@ from columbina.text import whole
 from columbina.tools import TOOLS, Tools
 
 __all__ = [
+    "NOT_HANDED_ON",
     "STOP_SECONDS",
     "SUBAGENTS",
     "TOOL",
@@ -80,6 +88,8 @@ __all__ = [
     "Subagents",
     "Task",
     "apply",
+    "derived_spec",
+    "how_it_ended",
     "inject",
     "name",
 ]
@@ -91,6 +101,9 @@ logger = logging.getLogger(__name__)
 
 TOOL = "subagent"
 """The name of the tool that hands a task to a subagent. No subagent has it."""
+
+NOT_HANDED_ON: frozenset[str] = frozenset({TOOL, "workflow"})
+"""Tools for delegating work that ordinary children do not inherit."""
 
 PURPOSE = "subagent"
 """What the cost of a subagent is written down as in the log of its parent."""
@@ -284,7 +297,7 @@ class SubagentFailed(Exception):  # noqa: N818 - named after what happened
         self.partial = partial
 
 
-def _how(outcome: Outcome) -> str:
+def how_it_ended(outcome: Outcome) -> str:
     """Say how a turn ended that did not come to its end, in words for a model."""
     reason, detail = outcome.reason, outcome.detail
     if reason is None:
@@ -315,7 +328,7 @@ def handed_back(outcome: Outcome) -> str:
             code="SUBAGENT_FAILED",
             reason="completed",
         )
-    message = f"The subagent did not finish its task: {_how(outcome)}."
+    message = f"The subagent did not finish its task: {how_it_ended(outcome)}."
     if outcome.changed:
         # What it changed is there, finished or not, and whoever goes on from it starts there.
         message += f"\nIts tools changed these files: {', '.join(outcome.changed)}."
@@ -329,6 +342,42 @@ def handed_back(outcome: Outcome) -> str:
     )
 
 
+def derived_spec(
+    parent: AgentSpec,
+    kind: SubagentType | None,
+    *,
+    every: Collection[str],
+    steps: int,
+    left_out: Collection[str],
+    on_project_model: Callable[[SubagentType], None],
+) -> AgentSpec:
+    """Narrow a parent's tools and steps, applying the chosen kind's prompt and model."""
+    tools = frozenset(every) if parent.tools is None else parent.tools
+    model, prompt = parent.model, parent.system_prompt
+    if kind is not None:
+        if kind.tools is not None:
+            tools &= frozenset(kind.tools)
+        if kind.max_steps is not None:
+            steps = min(steps, kind.max_steps)
+        if kind.prompt is not None:
+            prompt = kind.prompt
+        if kind.model is not None:
+            if not kind.root.own:
+                on_project_model(kind)
+            elif kind.model != model.model:
+                model = model.model_copy(update={"model": kind.model, "context_window": None})
+    return AgentSpec(
+        cwd=parent.cwd,
+        model=model,
+        system_prompt=prompt,
+        loop=parent.loop,
+        tools=tools - frozenset(left_out),
+        max_steps=steps,
+        tool_schemas=parent.tool_schemas,
+        strangers=parent.strangers,
+    )
+
+
 class Subagents:
     """Hands tasks to subagents, through the provider that the config names.
 
@@ -336,12 +385,14 @@ class Subagents:
         providers: The providers, by name.
     """
 
-    __slots__ = ("_config", "_places", "_said", "_tools", "providers")
+    __slots__ = ("_config", "_ctx", "_places", "_said", "_tools", "framers", "providers")
 
-    def __init__(self, config: Config, tools: Tools) -> None:
+    def __init__(self, config: Config, tools: Tools, ctx: Context) -> None:
         self.providers: Registry[Provider] = Registry("provider of subagents")
+        self.framers: Registry[Callable[[Agent], bool]] = Registry("subagent framer")
         self._config = config
         self._tools = tools
+        self._ctx = ctx
         self._places = asyncio.Semaphore(config.max_running)
         self._said: set[tuple[str, ...]] = set()
 
@@ -393,33 +444,13 @@ class Subagents:
 
     def _spec(self, parent: Agent, kind: SubagentType | None) -> AgentSpec:
         """Return what a subagent of ``parent`` is made from."""
-        config = self._config
-        spec = parent.spec
-        # No subagent has a tool that its parent has not, and none hands a task on.
-        tools = frozenset(self._tools.registry) if spec.tools is None else spec.tools
-        steps = config.max_steps
-        model = spec.model
-        prompt = spec.system_prompt
-        if kind is not None:
-            if kind.tools is not None:
-                tools &= frozenset(kind.tools)
-            if kind.max_steps is not None:
-                steps = min(steps, kind.max_steps)
-            if kind.prompt is not None:
-                prompt = kind.prompt
-            if kind.model is not None:
-                if not kind.root.own:
-                    self._say_of_the_model(kind)
-                elif kind.model != model.model:
-                    # What is known of the size of a window is known of the parent's model.
-                    model = model.model_copy(update={"model": kind.model, "context_window": None})
-        return AgentSpec(
-            cwd=spec.cwd,
-            model=model,
-            system_prompt=prompt,
-            loop=spec.loop,
-            tools=tools - {TOOL},
-            max_steps=steps,
+        return derived_spec(
+            parent.spec,
+            kind,
+            every=self._tools.visible(),
+            steps=self._config.max_steps,
+            left_out=NOT_HANDED_ON,
+            on_project_model=self._say_of_the_model,
         )
 
     def _say_of_the_model(self, kind: SubagentType) -> None:
@@ -510,12 +541,44 @@ class Subagents:
                 raise
             return handed_back(outcome)
         finally:
+            # Its log is looked up while it is still an agent of this process.
+            log = self._log_of(child.session_id)
             try:
                 # No end is told of a subagent of which no beginning could be told.
-                if told:
-                    _record(parent, task, child.session_id, outcome)
+                if told and outcome is not None:
+                    _record(parent, task, child.session_id, outcome, log, self._priced)
             finally:
-                await child.close()
+                try:
+                    await child.close()
+                finally:
+                    # Of one whose end nobody saw, what it cost is read from its log once
+                    # nothing more is written into it: it may have been at work until then.
+                    if told and outcome is None:
+                        _record(parent, task, child.session_id, None, log, self._priced)
+
+    def _log_of(self, session_id: str) -> Session | None:
+        """Return the log of a subagent, if it is an agent of this process."""
+        agents = self._ctx.get(AGENTS)
+        child = None if agents is None else agents.live.get(session_id)
+        return None if child is None else child.session
+
+    def _priced(self, log: Session | None) -> SpentElsewhereEvent | None:
+        """Price what a subagent cost by its own log, or return ``None`` where that cannot be.
+
+        Its log names the model that its requests went to, and its own subagents are priced
+        in it already. Without the prices plugin nothing is priced, and a subagent that is no
+        agent of this process has no log here: its aside alone is written then, as before
+        there was this event, and the model of the parent prices it.
+        """
+        spending = self._ctx.get(SPENDING)
+        if spending is None or log is None:
+            return None
+        cost = spent(log.events, spending.prices)
+        return SpentElsewhereEvent(
+            purpose=PURPOSE,
+            amounts=tuple(Money(currency=key, amount=value) for key, value in cost.money.items()),
+            unpriced=tuple(cost.unpriced),
+        )
 
 
 async def _stopped(child: Child) -> Outcome | None:
@@ -546,17 +609,35 @@ async def _stopped(child: Child) -> Outcome | None:
     return ending.result()
 
 
-def _write(parent: Agent, event: EventData) -> None:
-    """Write into the log of a parent, if it is still there to be written into."""
+def _write(parent: Agent, event: EventData) -> bool:
+    """Write into the log of a parent, if it is still there to be written into.
+
+    Returns:
+        Whether it was written.
+    """
     try:
         parent.session.append(event)
     except SessionClosedError:
         # The parent has ended, and with it everything that would read this.
         logger.debug("the session %s is closed, so %s is not written", parent.id, event.event_type)
+        return False
+    return True
 
 
-def _record(parent: Agent, task: Task, session_id: str, outcome: Outcome | None) -> None:
-    """Write down in the log of a parent how its subagent ended and what it cost."""
+def _record(
+    parent: Agent,
+    task: Task,
+    session_id: str,
+    outcome: Outcome | None,
+    log: Session | None,
+    priced: Callable[[Session | None], SpentElsewhereEvent | None],
+) -> None:
+    """Write down in the log of a parent how its subagent ended and what it cost.
+
+    What it cost in money, where that is known, goes right before its tokens, so that the aside
+    is not priced again by the model of the parent. Of a subagent whose end nobody saw, its
+    tokens are read from its log.
+    """
     _write(
         parent,
         SubagentEndedEvent(
@@ -568,8 +649,17 @@ def _record(parent: Agent, task: Task, session_id: str, outcome: Outcome | None)
             code=None if outcome is None else outcome.code,
         ),
     )
-    if outcome is not None and outcome.usage != Usage():
-        _write(parent, AsideEvent(purpose=PURPOSE, usage=outcome.usage))
+    if outcome is not None:
+        usage = outcome.usage
+    else:
+        usage = Usage() if log is None else USAGE.of(log).usage
+    if usage != Usage():
+        elsewhere = priced(log)
+        if elsewhere is not None:
+            _write(parent, elsewhere)
+        if not _write(parent, AsideEvent(purpose=PURPOSE, usage=usage)):
+            # Only the log of the parent counts the money of its subagents.
+            logger.warning("what the subagent %s cost is counted nowhere", session_id)
 
 
 SUBAGENTS = ServiceKey[Subagents]("subagents")
@@ -579,4 +669,4 @@ SUBAGENTS = ServiceKey[Subagents]("subagents")
 def apply(ctx: Context, config: Config) -> None:
     """Provide the subagents."""
     ctx.use(SESSIONS).declare(ctx, SubagentStartedEvent, SubagentEndedEvent)
-    ctx.provide(SUBAGENTS, Subagents(config, ctx.use(TOOLS)))
+    ctx.provide(SUBAGENTS, Subagents(config, ctx.use(TOOLS), ctx))

@@ -15,12 +15,22 @@ characters it is sent. So the answer is printed as the model wrote it only
 where the output is a file or another program. On a terminal, and in whatever
 is said about the run, such characters are shown and not sent. The lines of
 JSON write them by their numbers, which is the same JSON.
+
+Where the workflows are loaded, the conversation is taken in hand by this
+frontend, so that its agent may run workflows. A run goes on while the call
+that started it waits, and nobody is asked before it begins: nobody would be
+there to answer. The rules, the spending caps of the task and of the run, and
+the ceilings of tokens that no price covers hold all the same. The lines of
+JSON tell when a run begins and ends, and at most every five seconds how it is
+getting on. The answer is what the agent says at the end of the task's own
+turn: a turn that a notice of a run opens is not the answer.
 """
 
 import asyncio
 import json
 import re
 import sys
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -47,8 +57,17 @@ from columbina.session import (
     ToolCallEvent,
     ToolResultEvent,
     TurnEndEvent,
+    UserMessageEvent,
     tools_used,
 )
+from columbina.workflows.events import (
+    WORKFLOW_UPDATE,
+    RunUpdate,
+    WorkflowEndedEvent,
+    WorkflowStartedEvent,
+)
+from columbina.workflows.service import WORKFLOWS
+from columbina.workflows.types import LIVE
 
 __all__ = ["DEFAULT_PROMPT", "Config", "Headless", "apply", "inject", "name"]
 
@@ -82,6 +101,18 @@ class Config(BaseModel):
     session_id: str | None = None
     output_schema: Path | None = None
     schema_attempts: int = Field(default=2, ge=0, strict=True)
+
+
+_PROGRESS_SECONDS = 5.0
+"""How long a run waits after a line of JSON about how it is getting on before the next one."""
+
+_NOTICE = "workflow"
+"""The source of what a workflow tells the conversation that it belongs to."""
+
+
+def _now() -> float:
+    """Return the time by which the lines of progress are spaced out, in seconds."""
+    return time.monotonic()
 
 
 def _emit(line: dict[str, JsonValue]) -> None:
@@ -175,7 +206,54 @@ def _report(data: EventData) -> list[dict[str, JsonValue]]:
                 "error": None if data.error is None else data.error.code,
             }
         ]
+    if isinstance(data, WorkflowStartedEvent):
+        return [
+            {
+                "type": "workflow",
+                "event": "started",
+                "run_id": data.run_id,
+                "name": data.name,
+                "script": data.script,
+            }
+        ]
+    if isinstance(data, WorkflowEndedEvent):
+        spent: dict[str, JsonValue] = {money.currency: money.amount for money in data.money}
+        return [
+            {
+                "type": "workflow",
+                "event": "ended",
+                "run_id": data.run_id,
+                "status": data.status,
+                "agents": data.agents,
+                "done": data.done,
+                "failed": data.failed,
+                "skipped": data.skipped,
+                "spent": spent,
+            }
+        ]
     return []
+
+
+def _task_turn(events: list[EventData]) -> list[EventData]:
+    """Return the events of the turn that the task opened, with the end of that turn.
+
+    A run that ended while nobody held the conversation owes it a notice, and
+    the notice is given once the conversation is taken in hand again. It opens
+    a turn of its own, before or after the task's, and what the agent says
+    there is not the answer to the task. A turn that holds no notice, or that
+    holds what was asked, is the task's. Without such a turn the events are
+    taken as they are.
+    """
+    task = events
+    turn: list[EventData] = []
+    for data in events:
+        turn.append(data)
+        if isinstance(data, TurnEndEvent):
+            sources = {said.source for said in turn if isinstance(said, UserMessageEvent)}
+            if "user" in sources or _NOTICE not in sources:
+                task = turn
+            turn = []
+    return task
 
 
 def _fitted(
@@ -192,13 +270,17 @@ def _fitted(
 class Headless:
     """Runs one task and reports how it went."""
 
-    __slots__ = ("_agents", "_config", "_ctx", "_sessions")
+    __slots__ = ("_agents", "_config", "_ctx", "_session_id", "_sessions", "_told")
 
     def __init__(self, ctx: Context, config: Config, agents: Agents, sessions: Sessions) -> None:
         self._ctx = ctx
         self._config = config
         self._agents = agents
         self._sessions = sessions
+        self._session_id: str | None = None
+        self._told: dict[str, float] = {}
+        # Runs are told of at the root, outside the scope of any agent.
+        ctx.on(WORKFLOW_UPDATE, self._progress)
 
     async def run(self) -> int:
         """Run the task. Return 0 if the turn was completed, and 1 otherwise.
@@ -224,6 +306,7 @@ class Headless:
         session = agent.session
         before = len(session)
         spent = USAGE.of(session)
+        self._session_id = agent.id
         if config.json_lines:
             agent.ctx.on(SESSION_EVENT, self._follow)
             _emit(
@@ -235,6 +318,11 @@ class Headless:
                     "model": config.model.model,
                 }
             )
+        workflows = self._ctx.get(WORKFLOWS)
+        if workflows is not None:
+            # Only a conversation that a frontend holds may run workflows, and the notices
+            # that runs owe it are given to it from now on.
+            workflows.adopted(agent)
         output: JsonValue = None
         wrong: list[str] = []
         attempts = 0
@@ -251,7 +339,7 @@ class Headless:
             except Exception as error:
                 _tell(f"the agent has stopped: {error}")
                 return 1
-            events = [event.data for event in session.events[asked_from:]]
+            events = _task_turn([event.data for event in session.events[asked_from:]])
             ends = [data for data in events if isinstance(data, TurnEndEvent)]
             # A reply that was cut off and taken up again is one answer with what went on.
             said = replies(events)
@@ -307,6 +395,32 @@ class Headless:
         config = self._config
         spec = AgentSpec(cwd=config.cwd, model=config.model, system_prompt=config.system_prompt)
         return await open_agent(self._ctx, self._agents, self._sessions, spec, config.session_id)
+
+    def _progress(self, update: RunUpdate) -> None:
+        """Tell how a run of this task is getting on, at most once in a while for each run."""
+        summary = update.summary
+        if (
+            not self._config.json_lines
+            or summary.session_id != self._session_id
+            or summary.status not in LIVE
+        ):
+            return
+        now = _now()
+        last = self._told.get(summary.run_id)
+        if last is not None and now - last < _PROGRESS_SECONDS:
+            return
+        self._told[summary.run_id] = now
+        _emit(
+            {
+                "type": "workflow",
+                "event": "progress",
+                "run_id": summary.run_id,
+                "status": summary.status,
+                "done": summary.counts.done,
+                "agents": summary.agents,
+                "running": summary.counts.running,
+            }
+        )
 
     def _follow(self, committed: Committed) -> None:
         if committed.event.replaces:

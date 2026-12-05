@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowDown, Check, ChevronRight, Copy, Search, X } from 'lucide-react';
-import type { Usage } from '../protocol';
+import type { SessionEvent, Usage, WorkflowAgentEvents } from '../protocol';
+import { projectEvents } from '../state';
 import type { Workspace } from '../useWorkspace';
 import { useWords } from './locale';
 import { countOf } from './tell';
@@ -16,6 +17,8 @@ const WORTH_SAYING = 50;
 const SEARCH_WAIT = 100;
 /** How close to its end the list is still at its end, in pixels. */
 const NEAR_END = 80;
+/** How long a live agent of a workflow is left before its events are read again, in milliseconds. */
+const AGENT_POLL = 1500;
 
 const firstLine = (text: string) => text.split('\n').find(line => line.trim() !== '')?.trim() ?? '';
 const read = (usage: Usage) => usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens;
@@ -223,7 +226,10 @@ function Detail({ row }: { row: TraceRow }) {
  * took. Rows can be left out by their kind, looked through, and opened to read all that they
  * hold. It follows what comes for as long as the user stays at its end.
  */
-export function TraceView({ workspace, locale }: { workspace: Workspace; locale: string }) {
+/** What a trace is drawn from: the events of one session and what they come to. */
+export type TraceSource = Pick<Workspace, 'events' | 'projection' | 'sessionId'>;
+
+export function TraceView({ workspace, locale }: { workspace: TraceSource; locale: string }) {
   const words = useWords();
   const trace = useMemo(() => traceOf(workspace.events, workspace.projection), [workspace.events, workspace.projection]);
   const [shown, setShown] = useState<ReadonlySet<TraceKind>>(() => new Set(SHOWN_AT_FIRST));
@@ -491,4 +497,43 @@ export function TraceView({ workspace, locale }: { workspace: Workspace; locale:
       </button>}
     </div>
   </div>;
+}
+
+/**
+ * The trace of one agent of a workflow, read only. Its events are read page by page from the
+ * run, and again now and then while the agent is at work. A read that fails is said for as long
+ * as reads fail; while the agent is at work, the same page is tried again after the same wait.
+ */
+export function AgentTrace({ read, live, sessionId, locale }: {
+  read(from: number): Promise<WorkflowAgentEvents | null>; live: boolean; sessionId: string; locale: string;
+}) {
+  const words = useWords();
+  const [events, setEvents] = useState<SessionEvent[]>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const pull = async (from: number) => {
+      let page: WorkflowAgentEvents | null;
+      try { page = await read(from); } catch {
+        if (gone) return;
+        setFailed(true);
+        if (live) timer = setTimeout(() => void pull(from), AGENT_POLL);
+        return;
+      }
+      if (gone || page === null) return;
+      const got = page.events;
+      setFailed(false);
+      if (from === 0 || got.length > 0) setEvents(old => (from === 0 ? got : [...old, ...got]));
+      if (page.next !== null) void pull(page.next);
+      else if (live) timer = setTimeout(() => void pull(from + got.length), AGENT_POLL);
+    };
+    void pull(0);
+    return () => { gone = true; clearTimeout(timer); };
+  }, [read, live]);
+  const projection = useMemo(() => projectEvents(events, !live), [events, live]);
+  const failure = failed ? <p className="workflow-held" role="alert">{words.hint.workflows['What this agent did cannot be read.']}</p> : null;
+  if (events.length === 0) return failure ?? <p className="caption">{words.hint.workflows['Nothing is shown for this agent yet.']}</p>;
+  // What was read stays in sight, with its place and its filters, while a read fails.
+  return <>{failure}<TraceView workspace={{ events, projection, sessionId }} locale={locale} /></>;
 }

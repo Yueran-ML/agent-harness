@@ -60,16 +60,19 @@ from typing import BinaryIO, Literal
 
 __all__ = [
     "ChangedError",
+    "Directory",
     "GivenUpError",
     "Listed",
     "MovedError",
     "NotAFileError",
     "NotShownError",
+    "held_directory",
     "link_at",
     "link_on_the_way",
     "listing",
     "open_for_reading",
     "replace",
+    "replace_stream",
 ]
 
 _JUNCTION = 0xA0000003
@@ -305,8 +308,39 @@ if sys.platform == "win32":  # pragma: windows only
             finally:
                 self.close()
 
+        def child(self, name: str) -> "_Held":
+            return _Held(self.path / name)
+
+        def unlink(self, name: str, directory: bool) -> None:
+            path = self.path / name
+            if directory:
+                path.rmdir()
+            else:
+                path.unlink()
+
+        def metadata(self, name: str, descriptor: int, source: os.stat_result) -> None:
+            path = self.path / name
+            path.chmod(stat.S_IMODE(source.st_mode))
+            os.utime(path, ns=(source.st_atime_ns, source.st_mtime_ns))
+
+        def writable(self, name: str, created: os.stat_result) -> None:
+            """Undo read-only metadata only on the temporary inode we created."""
+            path = self.path / name
+            file, current = open_for_reading(path)
+            with file:
+                if os.path.samestat(created, current):
+                    path.chmod(current.st_mode | stat.S_IWRITE)
+
         def status(self, name: str) -> os.stat_result:
             return (self.path / name).lstat()
+
+        def stat(self) -> os.stat_result:
+            return self.path.stat()
+
+        def read_bytes(self, name: str, at_most: int) -> bytes:
+            file, _ = open_for_reading(self.path / name)
+            with file:
+                return file.read(at_most)
 
         def entries(self, at_most: int) -> tuple[list[Listed], bool]:
             with os.scandir(self.path) as found:
@@ -408,8 +442,40 @@ else:  # pragma: posix only
             finally:
                 self.close()
 
+        def child(self, name: str) -> "_Held":
+            descriptor = os.open(name, _DIRECTORY_FLAGS | os.O_NOFOLLOW, dir_fd=self._descriptor)
+            return _Held(self.path / name, descriptor)
+
+        def unlink(self, name: str, directory: bool) -> None:
+            if directory:
+                os.rmdir(name, dir_fd=self._descriptor)
+            else:
+                os.unlink(name, dir_fd=self._descriptor)
+
+        def metadata(self, name: str, descriptor: int, source: os.stat_result) -> None:
+            os.fchmod(descriptor, stat.S_IMODE(source.st_mode))
+            os.utime(descriptor, ns=(source.st_atime_ns, source.st_mtime_ns))
+
+        def writable(self, name: str, created: os.stat_result) -> None:
+            """Do nothing: POSIX can unlink a read-only temporary file."""
+
         def status(self, name: str) -> os.stat_result:
             return os.stat(name, dir_fd=self._descriptor, follow_symlinks=False)
+
+        def stat(self) -> os.stat_result:
+            return os.fstat(self._descriptor)
+
+        def read_bytes(self, name: str, at_most: int) -> bytes:
+            descriptor = os.open(name, _OPEN_FLAGS | os.O_NOFOLLOW, dir_fd=self._descriptor)
+            try:
+                if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                    raise NotAFileError(f"{self.path / name} is not a regular file")
+                file = os.fdopen(descriptor, "rb")
+            except BaseException:
+                os.close(descriptor)
+                raise
+            with file:
+                return file.read(at_most)
 
         def entries(self, at_most: int) -> tuple[list[Listed], bool]:
             with os.scandir(self._descriptor) as found:
@@ -519,6 +585,92 @@ def _held(directory: Path) -> Generator[_Held, None, None]:
         held.close()
 
 
+def _entry(name: str) -> str:
+    """Keep public directory operations on one child, never a relative traversal."""
+    if not name or name in (".", "..") or Path(name).name != name:
+        raise ValueError(f"{name!r} is not one directory entry")
+    return name
+
+
+class Directory:
+    """Entries anchored to an open directory until its enclosing scope ends.
+
+    Windows holds the directory and its ancestors against renaming. POSIX uses
+    directory-relative operations even if its former pathname is replaced.
+    Child scopes retain their parent; names always denote a single entry.
+    """
+
+    def __init__(self, held: _Held) -> None:
+        self._held = held
+
+    @property
+    def path(self) -> Path:
+        """The original spelling, for messages rather than filesystem operations."""
+        return self._held.path
+
+    def status(self, name: str) -> os.stat_result:
+        """Read one entry without following it."""
+        return self._held.status(_entry(name))
+
+    def stat(self) -> os.stat_result:
+        """Identify this held directory, including after a POSIX rename."""
+        return self._held.stat()
+
+    def read_bytes(self, name: str, at_most: int) -> bytes:
+        """Read at most this many bytes from one regular file, without following links."""
+        if at_most < 0:
+            raise ValueError("the read limit cannot be negative")
+        return self._held.read_bytes(_entry(name), at_most)
+
+    def write_new(self, name: str, data: bytes) -> None:
+        """Create one file in the held directory, refusing any existing entry."""
+        descriptor = self._held.create(_entry(name))
+        try:
+            file = os.fdopen(descriptor, "wb")
+        except BaseException:
+            os.close(descriptor)
+            raise
+        with file:
+            file.write(data)
+
+    def names(self) -> tuple[str, ...]:
+        """List the held directory, keeping the handle alive for later operations."""
+        entries, _ = self._held.entries(sys.maxsize)
+        return tuple(sorted(entry.name for entry in entries))
+
+    @contextlib.contextmanager
+    def child(self, name: str) -> Generator["Directory", None, None]:
+        """Hold an existing child directory, refusing links before entering it."""
+        status = self.status(name)
+        linked = _is_link(status) or bool(
+            getattr(status, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        )
+        if linked:
+            raise MovedError(f"{self.path / name} is a link, not a child directory")
+        if not stat.S_ISDIR(status.st_mode):
+            raise NotADirectoryError(f"{self.path / name} is not a directory")
+        with contextlib.closing(self._held.child(name)) as held:
+            if not os.path.samestat(status, held.stat()):
+                raise MovedError(f"{self.path / name} changed while it was opened")
+            yield Directory(held)
+
+    def unlink(self, name: str, *, directory: bool = False) -> None:
+        """Remove this entry, propagating failures; never follow a directory link."""
+        self._held.unlink(_entry(name), directory)
+
+
+@contextlib.contextmanager
+def held_directory(path: Path, *, create: bool = False) -> Generator[Directory, None, None]:
+    """Keep directory operations anchored throughout their scope.
+
+    With ``create``, missing directories are made under held parents. Otherwise
+    the directory must already exist. A replaced path is refused before use.
+    """
+    scope = _held(path) if create else contextlib.closing(_Held(path))
+    with scope as held:
+        yield Directory(held)
+
+
 def _there(directory: _Held, path: Path, seen: tuple[int, int] | None) -> os.stat_result | None:
     """Return what the system says about a file that may be replaced, or ``None`` if none is there.
 
@@ -574,18 +726,40 @@ def replace(
         GivenUpError: ``given_up`` was set in time. Nothing has changed.
         OSError: The file cannot be written.
     """
+    return replace_stream(path, lambda output: output.write(data), seen, given_up)
+
+
+def replace_stream(
+    path: Path,
+    write: Callable[[BinaryIO], object],
+    seen: tuple[int, int] | None,
+    given_up: threading.Event | None = None,
+    *,
+    metadata: os.stat_result | None = None,
+) -> os.stat_result:
+    """Stream a replacement through the same held-directory checks as ``replace``.
+
+    ``write`` receives a temporary file, never the destination inode. An error
+    discards the temporary file and preserves the destination. Optional mode
+    and timestamps come from an already opened source, without reopening its
+    pathname. The parent remains held until metadata and publication finish.
+    """
     name = path.name
     with _held(path.parent) as directory:
         # Asked before anything is made ready, so that nothing is made ready in vain.
         existing = _there(directory, path, seen)
         beside = f".columbina-{secrets.token_hex(8)}.tmp"
         descriptor = directory.create(beside)
+        created: os.stat_result | None = None
         try:
             with os.fdopen(descriptor, "wb") as file:
+                created = os.fstat(descriptor)
                 if existing is not None:
                     directory.keep_mode(descriptor, existing)
-                file.write(data)
+                write(file)
                 file.flush()
+                if metadata is not None:
+                    directory.metadata(beside, descriptor, metadata)
                 os.fsync(descriptor)
             written = directory.status(beside)
             # Asked again: making the content ready took time, and the file may have
@@ -601,6 +775,9 @@ def replace(
             else:
                 directory.rename(beside, name)
         except BaseException:
+            if metadata is not None and created is not None:
+                with contextlib.suppress(OSError):
+                    directory.writable(beside, created)
             directory.remove(beside)
             raise
         directory.sync()

@@ -9,7 +9,7 @@
 @media (hover: none) {
   .track-group-row > button[aria-label] { opacity: 1; }
 }
-.track-group-row[data-active] { background: var(--surface-2, #30343a); }
+.track-group-row[data-active] { background: var(--raised); }
 .track-group-dialog { width: 100%; display: grid; gap: 14px; }
 .track-group-dialog fieldset { display: flex; flex-wrap: wrap; gap: 12px; }
 .track-group-members { display: flex; gap: 12px; }

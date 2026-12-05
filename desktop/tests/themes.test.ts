@@ -574,6 +574,19 @@ function narrowerThan(stylesheet: string, container = ''): Map<number, string> {
   return widths;
 }
 
+describe('the panel beside the conversation', () => {
+  it('is styled where it stands in the shell, and not wherever an inspector of the studio has its name', () => {
+    const shell = read('src/ui/shell.css');
+    // A bare name would make the inspectors of the studio panels that lie over the page.
+    expect(shell).not.toMatch(/^\s*\.inspector \{/m);
+    expect(blockOf(shell, '.shell > .inspector')).toContain('  border-left: 1px solid var(--line);');
+    const narrow = /\n@media \(max-width: 1120px\) \{\n[\s\S]*?\n\}\n/.exec(shell)?.[0] ?? '';
+    expect(narrow).toContain('\n  .shell > .inspector {\n    position: absolute;');
+    // The panel of the shell is a child of the shell, where the rules reach it.
+    expect(read('src/studio/Studio.css')).toContain('\n.shell[data-studio] > .inspector {\n');
+  });
+});
+
 describe('a form of work in the settings', () => {
   it('gives a name over a field of the whole width the room of its words, and not that of a name beside a field', () => {
     const shell = read('src/ui/shell.css');

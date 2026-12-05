@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import type { WorkflowAgent, WorkflowAgentState, WorkflowPhase } from '../../protocol';
+import type { Usage, WorkflowAgent, WorkflowAgentState, WorkflowPhase } from '../../protocol';
 import type { WorkflowsLabel } from '../../messages/workflows';
 import { useWindowed } from '../../studio/useWindowed';
 import { itemsIn } from '../../studio/windowing';
 import { useWords } from '../locale';
+import { countOf } from '../tell';
 import { PhaseBar, useRunClock } from './RunCard';
 import { grouped, isLive, moneyText, rowsShown, stateKey, type RowFilter, type RunTreeProps } from './runs';
 
@@ -16,6 +17,8 @@ const filters: [RowFilter, WorkflowsLabel][] = [
 ];
 type Entry = { kind: 'phase'; phase: WorkflowPhase; open: boolean }
   | { kind: 'agent'; row: WorkflowAgent };
+/** What an agent read: the input, from the cache too and written to it, as the trace of a conversation counts it. */
+const readOf = (usage: Usage) => usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens;
 /** The agents that hear what a person says to them: those at work. */
 const hearing: ReadonlySet<WorkflowAgentState> = new Set(['running', 'waiting', 'held']);
 
@@ -59,6 +62,7 @@ function Tree({ run, rows, onSkip, onSteer, onReprompt, onOpenAgent }: RunTreePr
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const windowed = useWindowed();
   const now = useRunClock(isLive(run));
+  const locale = document.documentElement.lang || 'en';
   const entries = useMemo(() => {
     const result: Entry[] = [];
     for (const group of grouped(run, rows)) {
@@ -111,7 +115,7 @@ function Tree({ run, rows, onSkip, onSteer, onReprompt, onOpenAgent }: RunTreePr
             </header>
             <p className="caption workflow-agent-meta">
               {labels.Model}: {entry.row.model ?? '—'} · {labels.Steps}: {entry.row.steps} · {labels.Calls}: {entry.row.calls} · {labels.Took}: {words.duration(Math.max(0, (entry.row.ended_at ?? run.ended_at ?? now) - (entry.row.started_at ?? entry.row.queued_at)) / 1000)}
-              {' · '}{words.label.trace.tokens(String(entry.row.usage.input_tokens), String(entry.row.usage.output_tokens))} · {labels.Cost}: {moneyText(entry.row.spent) || '—'}
+              {' · '}{words.label.trace.tokens(countOf(readOf(entry.row.usage), locale), countOf(entry.row.usage.output_tokens, locale))} · {labels.Cost}: {moneyText(entry.row.spent) || '—'}
             </p>
             <div className="workflow-agent-content" tabIndex={0}>
               {(entry.row.tool || entry.row.doing) && <p>{[entry.row.tool, entry.row.doing].filter(Boolean).join(' · ')}</p>}

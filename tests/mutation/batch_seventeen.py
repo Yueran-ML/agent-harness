@@ -983,14 +983,20 @@ _PLAN = (
     mutant(
         "a conversation that never planned is told to plan",
         PLAN,
-        "        if last is None:\n            return None\n        return PLANNING",
-        "        if last is None:\n            return PLANNING\n        return PLANNING",
+        "                return None if answered else LEFT\n        return None\n",
+        "                return None if answered else LEFT\n        return PLANNING\n",
     ),
     mutant(
         "the model is told the mode the wrong way round",
         PLAN,
-        "        return PLANNING if last.on else LEFT",
-        "        return LEFT if last.on else PLANNING",
+        "                if event.data.on:",
+        "                if not event.data.on:",
+    ),
+    mutant(
+        "the end of plan mode is told again after the model answered",
+        PLAN,
+        "                return None if answered else LEFT",
+        "                return LEFT",
     ),
     mutant(
         "the model of plan mode is asked after the plan",

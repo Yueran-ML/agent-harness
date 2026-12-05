@@ -74,6 +74,13 @@ export async function startPet(
   pet.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
     pressed = { x: event.screenX, y: event.screenY, dragging: false };
+    // The pet holds the pointer until it is let go, so that a drag that is quicker than the window
+    // still ends where the button is let go, outside the window as well.
+    try {
+      pet.setPointerCapture(event.pointerId);
+    } catch {
+      // A pointer that is no longer pressed is not held.
+    }
     void bridge.drag('start');
   });
   pet.addEventListener('pointermove', (event) => {
@@ -87,6 +94,14 @@ export async function startPet(
     const dragged = pressed.dragging;
     pressed = null;
     void (dragged ? bridge.drag('end') : bridge.click());
+  });
+  // The pointer was taken from the pet without being let go over it, as when the window lost the
+  // focus: a drag ends where it is, and a press is no click.
+  pet.addEventListener('lostpointercapture', () => {
+    if (!pressed) return;
+    const dragged = pressed.dragging;
+    pressed = null;
+    if (dragged) void bridge.drag('end');
   });
   pet.addEventListener('contextmenu', (event) => {
     event.preventDefault();

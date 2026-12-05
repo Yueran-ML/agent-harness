@@ -617,10 +617,13 @@ describe('the settings', () => {
   // The service lists two models, of which the first is in use.
   const deepseekModels = () => modelsWith({ deepseek: { kind: 'listed', models: ['deepseek-flash', 'deepseek-pro'], at: 0 } });
   // The words of this window are English here, whatever language the window for the key is asked for in.
-  const sheet = (workspace: Workspace, part: SettingsPart = 'model', models = deepseekModels()) => <Settings
+  const sheet = (
+    workspace: Workspace, part: SettingsPart = 'model', models = deepseekModels(), more: Partial<Parameters<typeof Settings>[0]> = {},
+  ) => <Settings
     workspace={workspace} part={part} theme="moonveil" size="standard" language="system" shownLanguage="ja" reasoning="none"
     playOpening={false} tellMe music={music} github={gitHubWith()} models={models} updates={updates} checkingUpdates
     skipped={null} notKept={null} themeLibrary={{ themes: [], reload: vi.fn(), put: vi.fn() }} onThemePreview={vi.fn()} {...calls}
+    {...more}
   />;
   const services = () => [...one('services').querySelectorAll('li')].map(row =>
     [...row.children].map(part => part.textContent).join(' | '));
@@ -707,6 +710,32 @@ describe('the settings', () => {
     // The appearance is at the top already.
     opened('appearance');
     expect(seen[0].contains(document.activeElement)).toBe(false);
+  });
+
+  it('let the agent of a project use the tools of video, and offer a new start while the service runs without what was chosen', () => {
+    const onChoose = vi.fn();
+    const workspace = workspaceWith();
+    const tools = (on: boolean, now: boolean | null) => ({ videoTools: { on, now, onChoose } });
+    // Where the shell does not say, there is no such part.
+    const { rerender } = render(sheet(workspace));
+    expect(marked('video-tools-setting')).toEqual([]);
+    rerender(sheet(workspace, 'model', deepseekModels(), tools(false, false)));
+    expect(one('video-tools-setting').querySelector('h3')?.textContent).toBe('Video tools');
+    expect(one('video-tools-setting').textContent).toContain('Let the agent use the video tools');
+    expect(one('video-tools-setting').textContent).toContain('A chat never has them.');
+    expect(marked('video-tools-restart')).toEqual([]);
+    fireEvent.click(one('video-tools-on'));
+    expect(onChoose.mock.calls).toEqual([[true]]);
+    rerender(sheet(workspace, 'model', deepseekModels(), tools(true, false)));
+    expect((one('video-tools-on') as HTMLInputElement).checked).toBe(true);
+    expect(one('video-tools-restart').textContent).toContain('The service of the project has them from its next start.');
+    fireEvent.click(button('Start it again', one('video-tools-restart')));
+    expect(workspace.reconnect).toHaveBeenCalledTimes(1);
+    rerender(sheet({ ...workspace, status: atWork }, 'model', deepseekModels(), tools(true, false)));
+    expect(button('Start it again', one('video-tools-restart')).disabled).toBe(true);
+    // Where no service of a project runs, as in a chat, nothing waits for a start.
+    rerender(sheet(workspace, 'model', deepseekModels(), tools(true, null)));
+    expect(marked('video-tools-restart')).toEqual([]);
   });
 
   it('are closed by the one button at their foot', () => {

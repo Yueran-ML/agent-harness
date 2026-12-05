@@ -171,6 +171,7 @@ describe('the bridge of the main window', () => {
     expect(handed('setPet', { on: true, chosen: 'builtin/cat', share: false, more: 1 }))
       .toEqual(['columbina:set-pet', { on: true, chosen: 'builtin/cat' }]);
     expect(handed('setPet')).toEqual(['columbina:set-pet', { on: undefined, chosen: undefined }]);
+    expect(handed('setVideoTools', true, more)).toEqual(['columbina:set-video-tools', true]);
     // The settings of workflows go as the page gave them, with any key too much: the shell refuses those.
     expect(handed('setWorkflowSettings', { enabled: false, more: 1 }))
       .toEqual(['columbina:set-workflow-settings', { enabled: false, more: 1 }]);
@@ -178,6 +179,7 @@ describe('the bridge of the main window', () => {
       expect(handed('feishuWritable', asked)).toEqual(['columbina:feishu-writable', false]);
       expect(handed('wecomWritable', asked)).toEqual(['columbina:wecom-writable', false]);
       expect(handed('setLoginItem', asked)).toEqual(['columbina:set-login-item', false]);
+      expect(handed('setVideoTools', asked)).toEqual(['columbina:set-video-tools', false]);
     }
     // A call that is made with nothing asks all the same, and the shell says what is missing.
     for (const call of [
@@ -193,6 +195,7 @@ describe('the bridge of the main window', () => {
       'feishuStatus', 'feishuStop', 'feishuForget', 'feishuLog', 'openFeishuFolder',
       'wecomStatus', 'wecomStop', 'wecomForget', 'wecomLog', 'openWecomFolder',
       'qqStatus', 'qqStop', 'qqForget', 'qqLog', 'openQqFolder', 'pets', 'openPetsFolder', 'workflowSettings',
+      'videoTools',
     ]) {
       expect(handed(call, more), call).toHaveLength(1);
     }

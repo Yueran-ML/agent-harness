@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, FileText, KeyRound, TriangleAlert } from 'lucide-react';
 import { MusicSettings, type BackgroundMusic } from '../BackgroundMusic';
-import type { WorkflowSettings, WorkflowSettingsRead } from '../bridge';
+import type { VideoTools, WorkflowSettings, WorkflowSettingsRead } from '../bridge';
 import { called, changedBeyondKey } from '../key/form';
 import type { Hello } from '../protocol';
 import { sizes, type SizeId } from '../size';
@@ -28,6 +28,7 @@ import { languages, useWords, type LanguageChoice } from './locale';
 import { reasoningChoices, type ReasoningChoice } from './reasoning';
 import { loginItemOf, type LoginItem } from './system';
 import { anotherServiceChosen, presetOf, presets, servicesToSwitchTo, servicesToTell, serviceTitle } from './tell';
+import { videoToolsWaiting } from './videoTools';
 
 /** The part of the settings that a way into them leads to. */
 export type SettingsPart = 'appearance' | 'model' | 'account' | 'permissions';
@@ -39,7 +40,7 @@ export function Settings({
   workspace, part, theme, onTheme, themeLibrary, onThemePreview, size, onSize, language, onLanguage, shownLanguage, reasoning, onReasoning,
   playOpening, onPlayOpening, onPlayNow,
   tellMe, onTellMe, music, github, models, updates, checkingUpdates, onCheckingUpdates, skipped, onSkip, onOpen, onChooseModel,
-  onSwitchService, onChooseEffort, onCommand, notKept, onClose,
+  onSwitchService, onChooseEffort, onCommand, notKept, videoTools, onClose,
 }: {
   workspace: Workspace;
   part: SettingsPart;
@@ -87,6 +88,11 @@ export function Settings({
   onCommand: (line: string) => void;
   /** What is said of a model or a level that was chosen and is in use, and could not be kept. */
   notKept: string | null;
+  /**
+   * Whether the agent of a project may use the tools of video and photo, as the shell keeps it, and what changes it. Without
+   * it, as where the shell does not say, the part is not there.
+   */
+  videoTools?: VideoTools & { onChoose: (on: boolean) => void };
   onClose: () => void;
 }) {
   const words = useWords();
@@ -340,6 +346,29 @@ export function Settings({
     <PetSettings />
 
     <WorkflowSettingsPart workspace={workspace} onUnsaved={unsavedIn('workflows')} />
+
+    {videoTools && <section className="setting" data-test="video-tools-setting">
+      <h3>{words.label.work.videoTools.title}</h3>
+      <div className="setting-row">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={videoTools.on}
+            onChange={event => videoTools.onChoose(event.target.checked)}
+            data-test="video-tools-on"
+          />
+          {words.label.work.videoTools.allow}
+        </label>
+      </div>
+      <p className="caption">{words.hint.work.videoTools.about}</p>
+      {/* The service of the project that runs was started otherwise. It is started again at once where nothing is under way. */}
+      {videoToolsWaiting(videoTools) && <div className="setting-row" data-test="video-tools-restart">
+        <p className="caption setting-grow">{words.hint.work.videoTools.restart}</p>
+        <button type="button" className="btn" disabled={running || workspace.loading} onClick={() => void workspace.reconnect()}>
+          {words.label.restart}
+        </button>
+      </div>}
+    </section>}
 
     <section className="setting" ref={at('permissions')}>
       <h3>{words.label.permissions}</h3>

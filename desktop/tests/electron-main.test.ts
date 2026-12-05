@@ -717,6 +717,34 @@ describe('Electron project and process boundary', () => {
     expect(other.spawn.mock.calls.at(-1)![1]).toEqual(['replay.py']);
   });
 
+  it('gives the agent of a project the tools of video where the user let it, from the next start, and never a chat', async () => {
+    const shell = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python });
+    const env = () => shell.spawn.mock.calls.at(-1)![2].env;
+    const project = await shell.select('/selected-project');
+    expect(shell.invoke('video-tools')).toEqual({ on: false, now: null });
+    await shell.invoke('start', { cwd: project });
+    expect(env().COLUMBINA_VIDEO).toBeUndefined();
+    expect(shell.invoke('video-tools')).toEqual({ on: false, now: false });
+    // Turned on, it is kept, and the service that runs is still the one without them.
+    expect(shell.invoke('set-video-tools', true)).toEqual({ on: true, now: false });
+    expect(shell.preferences().videoTools).toBe(true);
+    await shell.invoke('start', { cwd: project });
+    expect(env().COLUMBINA_VIDEO).toBe('1');
+    expect(shell.invoke('video-tools')).toEqual({ on: true, now: true });
+    // A chat has no tools of video, whatever was chosen.
+    await shell.invoke('start-chat');
+    expect(env().COLUMBINA_VIDEO).toBeUndefined();
+    expect(shell.invoke('video-tools')).toEqual({ on: true, now: null });
+    // Only a yes is a yes.
+    expect(shell.invoke('set-video-tools', 'yes')).toEqual({ on: false, now: null });
+    expect(shell.preferences().videoTools).toBe(false);
+    expect(() => shell.handlers.get('columbina:set-video-tools')!(shell.unrelated, true)).toThrow('IPC sender');
+    expect(shell.preferences().videoTools).toBe(false);
+    // What was kept holds at the next start of the application, as far as it is a yes.
+    expect((await shellHarness(JSON.stringify({ videoTools: true }))).invoke('video-tools')).toEqual({ on: true, now: null });
+    expect((await shellHarness(JSON.stringify({ videoTools: 'true' }))).invoke('video-tools')).toEqual({ on: false, now: null });
+  });
+
   it('finishes closing as soon as the renderer stops the service', async () => {
     const shell = await shellHarness();
     await shell.invoke('start', { cwd: await shell.select('/selected-project') });
@@ -1529,7 +1557,7 @@ describe('what the shell keeps from one start to the next', () => {
     expect(shell.preferences()).toEqual({
       theme: 'moonwhite', recent: [], githubSkipped: false, feishuOn: false, feishuLanguage: null,
       wecomOn: false, wecomLanguage: null, qqOn: false, qqLanguage: null, language: null,
-      petOn: false, pet: 'builtin/moon', petAt: null,
+      petOn: false, pet: 'builtin/moon', petAt: null, videoTools: false,
     });
     expect(() => shell.invoke('set-theme', 'frostlight')).toThrow('Unknown application theme.');
     expect(shell.preferences().theme).toBe('moonwhite');

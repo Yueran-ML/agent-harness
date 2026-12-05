@@ -250,6 +250,7 @@ export const zhCN: Messages = {
     workflows: workflowsLabelsZh,
     work: {
       spent: (amount: string) => `约 ${amount}`,
+      videoTools: { title: '视频工具', allow: '允许 Agent 使用视频工具' },
       plan: '计划',
       planning: '计划模式',
       exportTask: '导出',
@@ -1298,6 +1299,10 @@ export const zhCN: Messages = {
     workflows: workflowsHintsZh,
     work: {
       spent: '按 Columbina 知道的价格估算的本任务请求费用，实际以服务商账单为准。',
+      videoTools: {
+        about: '打开后，项目里的 Agent 会用自己的工具编辑工作室里的项目，就像你在各个页面上操作一样。聊天里始终没有这些工具。',
+        restart: '项目的服务下次启动后才有这些工具。',
+      },
       plan: '计划模式下，Agent 只阅读和制定计划，不改文件、不运行命令。再按一次退出。',
       exportTask: '把这段对话写成一个 HTML 页面，放在 Columbina 的导出文件夹里。',
       rewindAsk: (turn: number) => `把项目文件恢复到第 ${turn} 轮之前的样子吗？之后可以用 /rewind back 撤销。`,

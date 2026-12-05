@@ -298,6 +298,7 @@ export const ja: Messages = {
     workflows: workflowsLabelsJa,
     work: {
       spent: (amount: string) => `約 ${amount}`,
+      videoTools: { title: '動画ツール', allow: 'エージェントに動画ツールを使わせる' },
       plan: '計画',
       planning: '計画モード',
       exportTask: 'エクスポート',
@@ -1350,6 +1351,11 @@ export const ja: Messages = {
     workflows: workflowsHintsJa,
     work: {
       spent: 'Columbina が知っている価格で見積もった、このタスクのリクエストの費用です。実際の金額はサービスの請求に従います。',
+      videoTools: {
+        about: 'オンにすると、プロジェクトのエージェントが自分のツールでスタジオのプロジェクトを編集します。各ページであなたが操作するのと同じです。'
+          + 'チャットではこのツールは使えません。',
+        restart: 'プロジェクトのサービスを次に起動したときから使えます。',
+      },
       plan: '計画モードでは、エージェントは読んで計画を立てるだけで、ファイルを変えずコマンドも実行しません。もう一度押すと終わります。',
       exportTask: 'この会話を HTML のページにして、Columbina のエクスポート用フォルダーに保存します。',
       rewindAsk: (turn: number) => `プロジェクトのファイルを、ターン ${turn} の前の状態に戻しますか？/rewind back で元に戻せます。`,

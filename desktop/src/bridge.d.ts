@@ -280,6 +280,13 @@ export interface ColumbinaBridge {
   openPetsFolder(): Promise<void>;
   /** Hear that the pet was hidden from its own menu. */
   onPet(listener: (said: { on: boolean }) => void): () => void;
+  /**
+   * Whether the agent of a project may use the tools of video and photo (`on`), and whether the service of the project that
+   * runs now was started with them (`now`; null where none runs, or a chat does). A change counts from the next start.
+   */
+  videoTools(): Promise<VideoTools>;
+  /** Let the agent of a project use the tools of video and photo from the next start of the service, or not. It answers as `videoTools`. */
+  setVideoTools(on: boolean): Promise<VideoTools>;
   /** The settings of workflows, as their file holds them. The service reads the file when it starts. */
   workflowSettings(): Promise<WorkflowSettingsRead>;
   /**
@@ -546,6 +553,12 @@ export interface PetChoices {
   pets: PetChoice[];
   folder: string;
   stateFile: string;
+}
+
+/** Whether the agent of a project may use the tools of video and photo, and whether the service that runs now was started so. */
+export interface VideoTools {
+  on: boolean;
+  now: boolean | null;
 }
 
 /**

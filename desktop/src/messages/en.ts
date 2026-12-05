@@ -327,6 +327,8 @@ export const en = {
      */
     work: {
       spent: (amount: string) => `~${amount}`,
+      /** Whether the agent of a project may use the tools of video and photo, in the settings and in the head of the conversation beside the studio. */
+      videoTools: { title: 'Video tools', allow: 'Let the agent use the video tools' },
       plan: 'Plan',
       planning: 'Plan mode',
       exportTask: 'Export',
@@ -1546,6 +1548,11 @@ export const en = {
     /** What is said of the tools of a task beside its conversation, as `label.work` names them. */
     work: {
       spent: 'About what the requests of this task cost, by the prices that Columbina knows. The bill of the service is what counts.',
+      videoTools: {
+        about: 'The agent of a project then edits the project of the studio with tools of its own, as you do on its pages. '
+          + 'A chat never has them.',
+        restart: 'The service of the project has them from its next start.',
+      },
       plan: 'In plan mode the agent reads and plans, and changes no file and runs no command. Press again to leave it.',
       exportTask: 'Write this conversation into a page of HTML, in the folder of exports of Columbina.',
       rewindAsk: (turn: number) => `Put the files of the project back as they were before turn ${turn}? The command /rewind back undoes it.`,

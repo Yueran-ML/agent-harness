@@ -602,6 +602,8 @@ function readPreferences() {
     petOn: given.petOn === true,
     pet: typeof given.pet === 'string' && /^(builtin|user)\/[^\\/]{1,128}$/.test(given.pet) ? given.pet : 'builtin/moon',
     petAt: Number.isInteger(given.petAt?.x) && Number.isInteger(given.petAt?.y) ? { x: given.petAt.x, y: given.petAt.y } : null,
+    // Whether the agent of a project is given the tools of video and photo (COLUMBINA_VIDEO). Off unless the user turned it on.
+    videoTools: given.videoTools === true,
   };
 }
 /** Write down what is kept. It is written beside its place and moved there, so that a start never finds half of it. */
@@ -752,7 +754,7 @@ function chatFolder() {
  * works in when the turn of this start has come, and `words` follow `serve` in the command of the
  * program, such as a profile. A replay takes none.
  */
-async function startServiceIn(where, words) {
+async function startServiceIn(where, words, project = false) {
   if (exiting) throw new Error('The application is closing.');
   const cwd = where();
   await stopService();
@@ -760,6 +762,8 @@ async function startServiceIn(where, words) {
   if (exiting) throw new Error('The application is closing.');
   const config = serviceCommand();
   const args = config.mode === 'service' && config.args.includes('serve') ? [...config.args, ...words] : config.args;
+  // Taken as the start is made: a change after it counts from the next start.
+  const video = project && preferences.videoTools;
   mkdirSync(path.dirname(logPath()), { recursive: true });
   const log = createWriteStream(logPath(), { flags: 'a' });
   log.on('error', () => {});
@@ -767,11 +771,12 @@ async function startServiceIn(where, words) {
     // The service writes what its task does to the file that the pet reads, as the plugin
     // columbina.pets does where it is named.
     // Its agent reaches the studio's project through the same engine as the window.
-    cwd, env: { ...config.env, COLUMBINA_PET_STATE: petStateFile(), ...engineOfTheService() }, windowsHide: true,
-    detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
+    // The agent of a project has the tools of video and photo where the user let it, as it reads COLUMBINA_VIDEO when it starts.
+    cwd, env: { ...config.env, COLUMBINA_PET_STATE: petStateFile(), ...engineOfTheService(), ...(video ? { COLUMBINA_VIDEO: '1' } : {}) },
+    windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
   });
   service = child;
-  serviceProject = { child, cwd, mode: config.mode };
+  serviceProject = { child, cwd, mode: config.mode, video: project ? video : null };
   lastWords = listenForErrors(child);
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   lines.on('line', (line) => { if (service === child) tell('columbina:line', line); });
@@ -2858,7 +2863,7 @@ function installHandlers() {
     checkSender(event);
     // Validate before queueing so an unapproved request cannot stop a running project.
     approvedDirectory(options);
-    return enqueueService(() => startServiceIn(() => approvedDirectory(options), []));
+    return enqueueService(() => startServiceIn(() => approvedDirectory(options), [], true));
   });
   ipcMain.handle('columbina:start-chat', async (event) => {
     checkSender(event);
@@ -3020,6 +3025,26 @@ function installHandlers() {
     keepPreferences();
     if (preferences.petOn) openPet();
     else closePet();
+  });
+  // Whether the agent of a project may use the tools of video and photo, and whether the service of a project that runs now
+  // was started with them (null where none runs, or a chat does): a change counts from the next start of the service.
+  const videoTools = () => ({
+    on: preferences.videoTools,
+    now: serviceProject?.child === service && service !== null && serviceProject.video !== null ? serviceProject.video : null,
+  });
+  ipcMain.handle('columbina:video-tools', (event) => {
+    checkSender(event);
+    return videoTools();
+  });
+  ipcMain.handle('columbina:set-video-tools', (event, on) => {
+    checkSender(event);
+    // Only a yes is a yes.
+    const wanted = on === true;
+    if (preferences.videoTools !== wanted) {
+      preferences.videoTools = wanted;
+      keepPreferences();
+    }
+    return videoTools();
   });
   ipcMain.handle('columbina:open-pets-folder', async (event) => {
     checkSender(event);

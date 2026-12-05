@@ -11,7 +11,7 @@ import { openingStorageKey } from '../src/app/opening';
 import type { EngineAnswer, EngineEvent, MigrationReport } from '../src/studio/engine';
 import type { Updates } from '../src/useUpdates';
 import type { Workspace } from '../src/useWorkspace';
-import { gitHubWith, likeABrowser, log, reply, user, workspaceWith } from './mounted';
+import { gitHubWith, likeABrowser, log, reply, statusOf, user, workspaceWith } from './mounted';
 
 const held = vi.hoisted(() => ({ workspace: null as unknown, github: null as unknown, updates: null as unknown }));
 vi.mock('../src/useWorkspace', () => ({ useWorkspace: () => held.workspace }));
@@ -317,6 +317,41 @@ describe('the studio in the page', () => {
     fireEvent.click(one('open-studio'));
     await settle();
     expect(shell().dataset.conversation).toBe('hidden');
+  });
+
+  it('lets the agent use the tools of video from the head of the conversation beside it, and starts the service again at rest', async () => {
+    const videoTools = vi.fn(async () => ({ on: false, now: false }));
+    const setVideoTools = vi.fn(async (on: boolean) => ({ on, now: false }));
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), engine, videoTools, setVideoTools });
+    const workspace = task();
+    page(workspace);
+    await settle();
+    // Without the studio the head of the conversation has no such button.
+    expect(marked('video-tools')).toEqual([]);
+    fireEvent.click(one('open-studio'));
+    await settle();
+    expect(one('video-tools').getAttribute('aria-pressed')).toBe('false');
+    expect(one('video-tools').getAttribute('aria-label')).toBe('Let the agent use the video tools');
+    expect(one('video-tools').title).toBe('Let the agent use the video tools');
+    await act(async () => { fireEvent.click(one('video-tools')); });
+    expect(setVideoTools.mock.calls).toEqual([[true]]);
+    expect(workspace.reconnect).toHaveBeenCalledTimes(1);
+    // Until the service has started again, the button says that the choice waits for that.
+    expect(one('video-tools').getAttribute('aria-pressed')).toBe('true');
+    expect(one('video-tools').title).toBe('Let the agent use the video tools\nThe service of the project has them from its next start.');
+  });
+
+  it('cuts no turn off for the tools of video: the choice waits for the next start', async () => {
+    const setVideoTools = vi.fn(async (on: boolean) => ({ on, now: false }));
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), engine, videoTools: vi.fn(async () => ({ on: false, now: false })), setVideoTools });
+    const workspace = task({ status: statusOf({ status: 'running' }) });
+    page(workspace);
+    fireEvent.click(one('open-studio'));
+    await settle();
+    await act(async () => { fireEvent.click(one('video-tools')); });
+    expect(setVideoTools.mock.calls).toEqual([[true]]);
+    expect(workspace.reconnect).not.toHaveBeenCalled();
+    expect(marked('confirm-leave')).toEqual([]);
   });
 
   it('offers the list of tasks in the head of the studio where it and the conversation are both put away', async () => {

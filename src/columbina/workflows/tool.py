@@ -17,7 +17,7 @@ from columbina.agent import Agent, Agents
 from columbina.approval import ApprovalDecidedEvent
 from columbina.fs import FS, Access, Permit, locate
 from columbina.kernel import Context
-from columbina.llm.others import named
+from columbina.llm.others import known_services, named
 from columbina.permissions import PERMISSIONS, PolicyLease, RuleSet
 from columbina.prices import SPENDING
 from columbina.project_policy import ProjectOrigins
@@ -472,8 +472,9 @@ class WorkflowTool:
         # The models that the script writes, by the service that each one would ask. A project's
         # script asks only the parent's service: its models are passed over when it runs.
         services: dict[str, list[str]] = {own: [parent.spec.model.model]}
+        known = known_services(self._ctx, config.allowed_services)
         for written in script.models:
-            service, model = named(written)
+            service, model = named(written, known)
             if service is not None and service != own and not source.may_choose_model:
                 continue
             chosen = services.setdefault(own if service is None else service, [])

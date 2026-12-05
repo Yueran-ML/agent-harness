@@ -3,10 +3,12 @@
 import asyncio
 import json
 import logging
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+import columbina.prices
 from columbina.agent import STREAM, StreamFrame
 from columbina.apps.serve.rpc import INVALID_PARAMS, NO_SESSION, NOT_QUEUED, STOPPED
 from columbina.llm import BlockEnd, BlockStart, Finish, TextDelta, Usage
@@ -504,3 +506,43 @@ async def test_a_reply_that_is_written_elsewhere_is_not_told(served: Served) -> 
 
     assert served.far.told("session.stream") == []
     await other.close()
+
+
+# What a session costs
+
+
+def last_status(served: Served) -> dict[str, Any]:
+    return served.far.told("session.status")[-1]
+
+
+async def test_the_models_that_have_no_known_price_are_named_from_the_beginning(
+    served: Served, tmp_path: Path
+) -> None:
+    await served.harness.ctx.plugin(columbina.prices, {"home": str(tmp_path)})
+    await served.opened()
+    before = last_status(served)
+    served.harness.model.add(Reply(text="Hi.", usage=Usage(input_tokens=5, output_tokens=1)))
+
+    await served.far.result("session/prompt", {"text": "Say hi."})
+    await rested(served)
+
+    assert (before["spent"], before["unpriced"]) == ({}, ["scripted/script"])
+    assert (last_status(served)["spent"], last_status(served)["unpriced"]) == (
+        {},
+        ["scripted/script"],
+    )
+
+
+async def test_a_model_whose_price_is_known_is_not_named(served: Served, tmp_path: Path) -> None:
+    (tmp_path / "prices.yml").write_text(
+        "- provider: scripted\n  model: script\n  input: 1\n  output: 2\n", encoding="utf-8"
+    )
+    await served.harness.ctx.plugin(columbina.prices, {"home": str(tmp_path)})
+    await served.opened()
+    served.harness.model.add(Reply(text="Hi.", usage=Usage(input_tokens=5, output_tokens=1)))
+
+    await served.far.result("session/prompt", {"text": "Say hi."})
+    await rested(served)
+
+    assert last_status(served)["unpriced"] == []
+    assert list(last_status(served)["spent"]) == ["USD"]

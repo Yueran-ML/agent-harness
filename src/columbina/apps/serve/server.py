@@ -1458,6 +1458,7 @@ class Server:
                 "sandbox": held,
                 "approval": None if approval is None else policy or approval.policy(session),
                 "spent": self._spent(session),
+                "unpriced": self._unpriced(session),
                 "plan": planning(session),
             }
         )
@@ -1470,6 +1471,23 @@ class Server:
         return {
             currency: round(amount, 6) for currency, amount in spending.of(session).money.items()
         }
+
+    def _unpriced(self, session: Session) -> list[str] | None:
+        """Name the models that have no known price, as ``provider/model``, if prices are known.
+
+        Those are the models of the requests of a session that cost nothing that is known, and
+        the model in use, if it has none: so a session whose requests are not priced is said to
+        be so before it makes one.
+        """
+        spending = self._ctx.get(SPENDING)
+        if spending is None:
+            return None
+        named = list(spending.of(session).unpriced)
+        model = self._model
+        in_use = f"{model.provider}/{model.model}"
+        if spending.prices.of(model.provider, model.model) is None and in_use not in named:
+            named.append(in_use)
+        return named
 
     async def _schedule_run(self, params: _Task, id: Id) -> str:
         """Run a task that runs at set times once now, as the person asked for in the interface.

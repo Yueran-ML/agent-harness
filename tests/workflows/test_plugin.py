@@ -597,8 +597,10 @@ async def test_a_person_does_not_reach_an_agent_whose_turn_its_run_cancels(
     harness: Harness, monkeypatch: pytest.MonkeyPatch, how: str, cause: CancelCause
 ) -> None:
     await plugins(harness, *SECURITY)
-    # A working time this short only makes the run give its agent up; nothing waits for it.
-    _, service = await loaded(harness, **({"agent_seconds": 0.02} if how == "out of time" else {}))
+    # A working time this short only makes the run give its agent up once its request is under
+    # way; nothing waits for it. Shorter, the agent could be given up before its request, and
+    # the reply that holds would go to the parent instead.
+    _, service = await loaded(harness, **({"agent_seconds": 1.0} if how == "out of time" else {}))
     parent = await harness.agent(
         Reply(calls=(Call(name="workflow", arguments={"script": DELEGATING}, call_id="start"),)),
         Reply(text="Half of it.", hold=True),
@@ -620,8 +622,8 @@ async def test_a_person_does_not_reach_an_agent_whose_turn_its_run_cancels(
 
     monkeypatch.setattr(kind, "cancel", cancelled)
     parent.followup("Start a workflow.")
+    await asyncio.wait_for(harness.model.held(), GUARD_SECONDS)
     if how == "skipped":
-        await asyncio.wait_for(harness.model.held(), GUARD_SECONDS)
         (run,) = service.live()
         service.skip(run.id, run.rows()[0].key)
     await idle(parent)

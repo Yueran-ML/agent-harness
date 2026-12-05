@@ -515,7 +515,7 @@ describe('checking a service, and deleting its key', () => {
   });
 
   it('marks a model that looks like a key, and a key with a blank inside it, which is neither checked nor stored', async () => {
-    await opened();
+    const shell = await opened();
     write('key-model', 'sk-proj-0123456789');
     expect(one('key-like-a-key').textContent).toBe('This looks like a key, and not like the name of a model.');
     write('key-model', 'deepseek-flash');
@@ -524,6 +524,9 @@ describe('checking a service, and deleting its key', () => {
     expect(one('key-blank').textContent).toBe('A key has no blank in it. See whether what was pasted brought more along.');
     expect((one('key-check') as HTMLButtonElement).disabled).toBe(true);
     expect((one('key-store') as HTMLButtonElement).disabled).toBe(true);
+    // Nor is it stored where the form is sent by its key rather than its button.
+    await store();
+    expect(shell.store).not.toHaveBeenCalled();
     write('key-key', '  sk-one-two  ');
     expect(marked('key-blank')).toEqual([]);
     expect((one('key-check') as HTMLButtonElement).disabled).toBe(false);
@@ -540,6 +543,12 @@ describe('checking a service, and deleting its key', () => {
     fireEvent.click(one('key-forget-keep'));
     expect(marked('key-forget-ask')).toEqual([]);
     expect(shell.forget).not.toHaveBeenCalled();
+    // Esc while it asks goes back to the form, and does not close the window.
+    fireEvent.click(one('key-forget'));
+    expect(!fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+    expect(marked('key-forget-ask')).toEqual([]);
+    expect(marked('key-forget')).toHaveLength(1);
+    expect(shell.close).not.toHaveBeenCalled();
 
     const after = listed();
     after.services[1] = { ...after.services[1], key: 'none' };

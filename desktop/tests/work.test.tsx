@@ -12,7 +12,8 @@ import { QqGroups } from '../src/app/QqGroups';
 import { Schedules } from '../src/app/Schedules';
 import { spentOf, StatusLine } from '../src/app/StatusLine';
 import { Worktrees } from '../src/app/Worktrees';
-import { failureOf, groupsOf, schedulesOf, taskOf, whenOf, worktreesOf, type Schedule } from '../src/app/work';
+import { failureOf, formOf, groupsOf, sameFolder, schedulesOf, taskOf, whenOf, worktreesOf, type Schedule } from '../src/app/work';
+import { RpcError } from '../src/transport';
 import { en } from '../src/messages/en';
 import { zhCN } from '../src/messages/zh-CN';
 import { projectEvents } from '../src/state';
@@ -45,20 +46,27 @@ describe('what the shell answers', () => {
   it('is read as far as it says what a task, a worktree or a group is', () => {
     expect(schedulesOf({
       schedules: [
-        { id: 't1', name: 'News', cwd: 'F:\\work', prompt: 'Sum up.', every: 'week', weekday: 'wed', at: '18:30', missed: 'skip', enabled: false, last: 5, last_end: 'completed' },
+        { id: 't1', name: 'News', cwd: 'F:\\work', prompt: 'Sum up.', every: 'week', weekday: 'wed', at: '18:30', missed: 'skip', enabled: false, last: 5, last_end: 'completed', last_session: 's-9' },
         { id: 't2', name: 'Often', cwd: '/w', every: 'minutes', minutes: 10 },
         { id: 't3', name: 'Broken', cwd: '/w', every: 'fortnight' },
         'nothing',
       ],
     })).toEqual([
-      { id: 't1', name: 'News', cwd: 'F:\\work', prompt: 'Sum up.', every: 'week', minutes: null, at: '18:30', weekday: 'wed', missed: 'skip', enabled: false, last: 5, lastEnd: 'completed' },
-      { id: 't2', name: 'Often', cwd: '/w', prompt: '', every: 'minutes', minutes: 10, at: null, weekday: null, missed: 'run', enabled: true, last: null, lastEnd: null },
+      { id: 't1', name: 'News', cwd: 'F:\\work', prompt: 'Sum up.', every: 'week', minutes: null, at: '18:30', weekday: 'wed', missed: 'skip', enabled: false, last: 5, lastEnd: 'completed', lastSession: 's-9' },
+      { id: 't2', name: 'Often', cwd: '/w', prompt: '', every: 'minutes', minutes: 10, at: null, weekday: null, missed: 'run', enabled: true, last: null, lastEnd: null, lastSession: null },
     ]);
     expect(schedulesOf(null)).toEqual([]);
     expect(worktreesOf({ worktrees: [{ name: 'a', path: '/p/a', branch: 'columbina/a' }, { name: 'b' }] }))
       .toEqual([{ name: 'a', path: '/p/a', branch: 'columbina/a' }]);
     expect(groupsOf({ groups: [{ id: 'G1', name: null, memory: 4, most: 4000 }, { id: 'G2', name: 'Home' }, { name: 'x' }] }))
       .toEqual([{ id: 'G1', name: null, memory: 4, most: 4000 }, { id: 'G2', name: 'Home', memory: 0, most: 0 }]);
+  });
+
+  it('knows a folder however the shell writes it, on Windows whatever the case and the slashes', () => {
+    expect(sameFolder('F:\\Work\\film\\', 'f:/work/film', 'win32')).toBe(true);
+    expect(sameFolder('F:\\work', 'F:\\work\\film', 'win32')).toBe(false);
+    expect(sameFolder('/home/me/Film/', '/home/me/Film', 'linux')).toBe(true);
+    expect(sameFolder('/home/me/Film', '/home/me/film', 'linux')).toBe(false);
   });
 
   it('says what failed without the channel that it came through', () => {
@@ -70,7 +78,7 @@ describe('what the shell answers', () => {
 describe('when a task runs', () => {
   const task = (changes: Partial<Schedule>): Schedule => ({
     id: 't', name: 'n', cwd: '/w', prompt: 'p', every: 'day', minutes: null, at: '09:00', weekday: null,
-    missed: 'run', enabled: true, last: null, lastEnd: null, ...changes,
+    missed: 'run', enabled: true, last: null, lastEnd: null, lastSession: null, ...changes,
   });
 
   it('is said in the words of the page', () => {
@@ -95,6 +103,18 @@ describe('when a task runs', () => {
     expect(taskOf({ ...form, time: '24:00' })).toBeNull();
     expect(taskOf({ ...form, name: ' ' })).toBeNull();
     expect(taskOf({ ...form, cwd: '' })).toBeNull();
+  });
+
+  it('is put back into the form as it is, to be changed, and the form gives it back the same', () => {
+    const kept = (changes: Partial<Schedule>) => {
+      const one = task(changes);
+      return taskOf({ ...formOf(one), cwd: one.cwd });
+    };
+    expect(formOf(task({ every: 'hour', at: ':05', missed: 'skip' }))).toMatchObject({ every: 'hour', minute: '5', time: '09:00', missed: 'skip' });
+    expect(kept({ every: 'hour', at: ':05' })).toEqual({ name: 'n', cwd: '/w', prompt: 'p', every: 'hour', at: ':05', missed: 'run' });
+    expect(kept({ every: 'minutes', minutes: 45, at: null })).toEqual({ name: 'n', cwd: '/w', prompt: 'p', every: 'minutes', minutes: 45, missed: 'run' });
+    expect(kept({ every: 'week', weekday: 'sat', at: '18:30' })).toMatchObject({ every: 'week', weekday: 'sat', at: '18:30' });
+    expect(kept({})).toMatchObject({ every: 'day', at: '09:00' });
   });
 });
 
@@ -234,6 +254,105 @@ describe('the tasks that run at set times', () => {
     render(<Schedules workspace={workspaceWith()} language="en" />);
     await act(async () => {});
     expect(marked('schedules')).toEqual([]);
+  });
+
+  it('are changed in the form that adds one, which holds the task as it is, and then adds again', async () => {
+    const hourly = { schedules: [{ ...listed.schedules[0], every: 'hour', at: ':15', missed: 'skip' }] };
+    const schedules = vi.fn(async (asked: Parameters<ColumbinaBridge['schedules']>[0]) => (asked.what === 'list' ? hourly : {}));
+    shellWith({ schedules });
+    render(<Schedules workspace={workspaceWith({ folder: 'F:\\home' })} language="en" />);
+    await waitFor(() => expect(marked('schedule')).toHaveLength(1));
+    expect(marked('schedule-editing')).toEqual([]);
+    fireEvent.click(one('schedule-edit'));
+    expect(one('schedule-editing').textContent).toBe('The form holds the task News. Saving it changes the task.');
+    expect(one('schedule-edit').getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement).toBe(one('schedule-name'));
+    expect((one('schedule-name') as HTMLInputElement).value).toBe('News');
+    expect((one('schedule-prompt') as HTMLTextAreaElement).value).toBe('Sum up.');
+    expect((one('schedule-every') as HTMLSelectElement).value).toBe('hour');
+    expect((one('schedule-minute') as HTMLInputElement).value).toBe('15');
+    expect((one('schedule-missed') as HTMLSelectElement).value).toBe('skip');
+    expect(one('schedule-cwd').textContent).toBe('F:\\work');
+    expect(one('schedule-add').textContent).toBe('Save the task');
+    fireEvent.change(one('schedule-minute'), { target: { value: '45' } });
+    await act(async () => { fireEvent.click(one('schedule-add')); });
+    expect(schedules).toHaveBeenCalledWith({
+      what: 'edit', id: 't1', task: { name: 'News', cwd: 'F:\\work', prompt: 'Sum up.', every: 'hour', at: ':45', missed: 'skip' },
+    });
+    // Saved, the form adds a task again, in the folder of the project.
+    expect(marked('schedule-editing')).toEqual([]);
+    expect(one('schedule-add').textContent).toBe('Add the task');
+    expect((one('schedule-name') as HTMLInputElement).value).toBe('');
+    expect(one('schedule-cwd').textContent).toBe('F:\\home');
+    // A change that is given up changes nothing.
+    fireEvent.click(one('schedule-edit'));
+    fireEvent.click(one('schedule-edit-cancel'));
+    expect(marked('schedule-editing')).toEqual([]);
+    expect((one('schedule-name') as HTMLInputElement).value).toBe('');
+    expect(schedules.mock.calls.filter(([asked]) => asked.what === 'edit')).toHaveLength(1);
+  });
+
+  it('run at once by the service of the project, and say why one did not', async () => {
+    const schedules = vi.fn(async (asked: Parameters<ColumbinaBridge['schedules']>[0]) => (asked.what === 'list' ? listed : {}));
+    shellWith({ schedules });
+    const runSchedule = vi.fn<Workspace['runSchedule']>(async () => 's-run');
+    render(<Schedules workspace={workspaceWith({ runSchedule })} language="en" />);
+    await waitFor(() => expect(marked('schedule')).toHaveLength(1));
+    expect(one('schedule-run').getAttribute('aria-label')).toBe('Run now');
+    const lists = () => schedules.mock.calls.filter(([asked]) => asked.what === 'list').length;
+    const before = lists();
+    await act(async () => { fireEvent.click(one('schedule-run')); });
+    expect(runSchedule.mock.calls).toEqual([['t1']]);
+    // The list is asked again, and says that the task runs.
+    expect(lists()).toBe(before + 1);
+    expect(marked('schedule-not-run')).toEqual([]);
+    for (const [problem, said] of [
+      [new RpcError(1003, 'The task is running already.'), 'The task is running already.'],
+      [new RpcError(-32602, 'There is no task t1.'), 'There is no such task any more.'],
+      [new RpcError(-32601, 'No schedules here.'), 'The task could not be started. No schedules here.'],
+    ] as const) {
+      runSchedule.mockRejectedValueOnce(problem);
+      await act(async () => { fireEvent.click(one('schedule-run')); });
+      expect(one('schedule-not-run').textContent).toBe(said);
+    }
+  });
+
+  it('are run at once by no chat, and not again while a run goes on', async () => {
+    const running = { schedules: [{ ...listed.schedules[0], last_end: 'running', last_session: 's-7' }] };
+    shellWith({ schedules: vi.fn(async () => running) });
+    render(<Schedules workspace={workspaceWith()} language="en" />);
+    await waitFor(() => expect(marked('schedule')).toHaveLength(1));
+    expect((one('schedule-run') as HTMLButtonElement).disabled).toBe(true);
+    expect(one('schedule-last').textContent).toContain('running');
+    expect(marked('schedules-run-here')).toEqual([]);
+    cleanup();
+    render(<Schedules workspace={workspaceWith({ chat: true })} language="en" />);
+    await waitFor(() => expect(marked('schedule')).toHaveLength(1));
+    expect((one('schedule-run') as HTMLButtonElement).disabled).toBe(true);
+    expect(one('schedules-run-here').textContent).toBe('A task is run at once from an open project.');
+  });
+
+  it('lead to the conversation of the last run of a task, where it began', async () => {
+    const ran = { schedules: [{ ...listed.schedules[0], last_session: 's-9' }, { ...listed.schedules[0], id: 't2', last_session: null }] };
+    shellWith({ schedules: vi.fn(async () => ran) });
+    const onOpenRun = vi.fn();
+    render(<Schedules workspace={workspaceWith()} language="en" onOpenRun={onOpenRun} />);
+    await waitFor(() => expect(marked('schedule')).toHaveLength(2));
+    expect(marked('schedule-open-run')).toHaveLength(1);
+    expect(one('schedule-open-run').textContent).toBe('Open the task it ran');
+    fireEvent.click(one('schedule-open-run'));
+    expect(onOpenRun.mock.calls).toEqual([['s-9', 'F:\\work']]);
+  });
+
+  it('are listed again as a task that ran ends', async () => {
+    const schedules = vi.fn(async () => listed);
+    shellWith({ schedules });
+    const { rerender } = render(<Schedules workspace={workspaceWith()} language="en" />);
+    await waitFor(() => expect(marked('schedule')).toHaveLength(1));
+    const before = schedules.mock.calls.length;
+    rerender(<Schedules workspace={workspaceWith({ scheduled: { id: 't1', name: 'News', session_id: 's-9', end: 'completed', told: 5 } })} language="en" />);
+    await act(async () => {});
+    expect(schedules.mock.calls.length).toBe(before + 1);
   });
 });
 

@@ -110,11 +110,12 @@ export interface ColumbinaBridge {
   attachPasted(pictures: { type: string; bytes: ArrayBuffer }[]): Promise<unknown>;
   /**
    * What `columbina schedules` answers with `--json`: the tasks that run at set times with
-   * `list`, the task that was added with `add`, and what was done with the others. A task runs in
-   * a folder that was chosen in the dialog of the system.
+   * `list`, the task that was added with `add` or changed with `edit` (by its id, with every value
+   * of the form again), and what was done with the others. A task runs in a folder that was chosen
+   * in the dialog of the system; the folders of the tasks that are listed may be opened as projects.
    */
   schedules(asked: {
-    what: 'list' | 'add' | 'remove' | 'enable' | 'disable';
+    what: 'list' | 'add' | 'edit' | 'remove' | 'enable' | 'disable';
     id?: string;
     task?: {
       name: string; cwd: string; prompt: string; every: 'minutes' | 'hour' | 'day' | 'week';

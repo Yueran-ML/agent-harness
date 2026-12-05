@@ -222,6 +222,32 @@ describe('what is written and not sent', () => {
 });
 
 describe('leaving a task', () => {
+  it('goes from the settings to the conversation of a run of a task at set times, in its project or in the folder of the task', async () => {
+    const listed = {
+      schedules: [
+        { id: 't1', name: 'Here', cwd: 'F:\\work', every: 'day', at: '09:00', last: 5, last_end: 'completed', last_session: 's-run' },
+        { id: 't2', name: 'There', cwd: 'G:\\other', every: 'day', at: '09:00', last: 5, last_end: 'completed', last_session: 's-far' },
+      ],
+    };
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), schedules: vi.fn(async () => listed) });
+    const task = first();
+    page(task);
+    const openRun = async (at: number) => {
+      fireEvent.click(one('status-may'));
+      await act(async () => {});
+      fireEvent.click(marked('schedule-open-run')[at]);
+    };
+    // The task runs in the folder of the project that is open: its conversation is opened there, and the settings are closed.
+    await openRun(0);
+    expect(sheet()).toBeNull();
+    expect(called(task.openSession)).toEqual([['s-run']]);
+    expect(task.openFolder).not.toHaveBeenCalled();
+    // Another folder is opened as a project, at the conversation of the run.
+    await openRun(1);
+    expect(called(task.openFolder)).toEqual([['G:\\other', 's-far']]);
+    expect(task.openSession).toHaveBeenCalledTimes(1);
+  });
+
   it('asks first where a turn is under way, and keeps with the task what was sent and never read', () => {
     const waiting = {
       ...projectEvents(working, false),

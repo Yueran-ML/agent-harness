@@ -733,6 +733,17 @@ export function useWorkspace() {
     await rpc.request('workflow/save', { run_id: id, name, home, replace });
     if (client.current === rpc) await listSaved();
   }, [listSaved]);
+  /**
+   * Run a task that runs at set times once now, in a conversation of its own, whatever its times say. The answer is the
+   * conversation, once the run has begun, or null where it could not begin (schedule.done says why). It fails where no
+   * service of a project runs: a chat runs no such task.
+   */
+  const runSchedule = useCallback(async (id: string): Promise<string | null> => {
+    const rpc = client.current;
+    if (!rpc) throw new Error('No service runs to start the task in.');
+    const begun = await rpc.request<{ session_id?: unknown }>('schedule/run', { id });
+    return typeof begun?.session_id === 'string' ? begun.session_id : null;
+  }, []);
   /** Have the conversation run a saved workflow: the model gives the args that it asks for. */
   const runSaved = useCallback((name: string) => prompt(`Run the saved workflow ${name}`), [prompt]);
 
@@ -793,13 +804,13 @@ export function useWorkspace() {
     }
   }, [fail]);
 
-  /** Start the service in a folder that the shell has let through, and open a task there. */
-  const openFolder = useCallback(async (chosen: string) => navigate('project', async () => {
+  /** Start the service in a folder that the shell has let through, and open a task there: the one named, or a new one. */
+  const openFolder = useCallback(async (chosen: string, resumeId?: string) => navigate('project', async () => {
     inChat.current = false;
     setChat(false);
     selectedDirectory.current = chosen;
     setHasProject(true);
-    await connect(chosen);
+    await connect(chosen, resumeId);
   }), [connect, navigate]);
 
   /** Start a conversation that belongs to no project, and open a task in it. */
@@ -838,6 +849,7 @@ export function useWorkspace() {
     listRuns, getRun, watchRuns, stopRun, pauseRun, continueRun, resumeRun, skipAgent, steerAgent, repromptAgent, agentEvents,
     answerRunQuestion,
     savedWorkflows, listSaved, saveRun, runSaved,
+    runSchedule,
     cancelClosing, stopAndContinue,
     reading, openSession, send, prompt, cancel, answer, command, pickFolder, pickRecent, openFolder, openChat, setUpService,
     refreshServices, cancelStart,

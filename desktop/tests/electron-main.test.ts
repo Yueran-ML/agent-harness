@@ -2518,6 +2518,25 @@ describe('tasks at set times, worktrees, the groups of QQ and pasted pictures', 
     expect(program(shell)).toEqual(['schedules', 'add', '--name=n', `--cwd=${cwd}`, '--prompt=p', '--every=day', '--json']);
     await shell.invoke('schedules', { what: 'disable', id: 'a1b2' });
     expect(program(shell)).toEqual(['schedules', 'disable', 'a1b2', '--json']);
+    // A task is edited by its id, with every value of the form again.
+    await shell.invoke('schedules', { what: 'edit', id: 'a1b2', task: { name: 'n', cwd, prompt: 'p', every: 'hour', at: ':05', missed: 'run' } });
+    expect(program(shell)).toEqual([
+      'schedules', 'edit', 'a1b2', '--name=n', `--cwd=${cwd}`, '--prompt=p', '--every=hour', '--at=:05', '--missed=run', '--json',
+    ]);
+  });
+
+  it('lets the folder of a task that is listed be opened as a project, and its task be changed there', async () => {
+    const shell = await answering();
+    const folder = path.resolve('/work/scheduled');
+    await expect(shell.invoke('start', { cwd: folder })).rejects.toThrow('native folder dialog');
+    shell.setup.answer = () => ({
+      out: `${JSON.stringify({ schedules: [{ id: 't1', cwd: folder }, { id: 't2', cwd: 'relative' }, { id: 't3' }, 'nothing'] })}\n`, code: 0,
+    });
+    await shell.invoke('schedules', { what: 'list' });
+    shell.setup.answer = () => ({ out: '{}\n', code: 0 });
+    await shell.invoke('schedules', { what: 'edit', id: 't1', task: { name: 'n', cwd: folder, prompt: 'p', every: 'day', at: '09:00' } });
+    expect(program(shell)).toEqual(['schedules', 'edit', 't1', '--name=n', `--cwd=${folder}`, '--prompt=p', '--every=day', '--at=09:00', '--json']);
+    await expect(shell.invoke('start', { cwd: folder })).resolves.toMatchObject({ cwd: folder });
   });
 
   it('adds no task in a folder that was not chosen, or that is no task at all', async () => {
@@ -2530,6 +2549,8 @@ describe('tasks at set times, worktrees, the groups of QQ and pasted pictures', 
       { what: 'add', task: { name: 'n', cwd, prompt: 'a\u0007b', every: 'day' } },
       { what: 'add', task: { name: 'n', cwd, prompt: 'p', every: 'fortnight' } },
       { what: 'remove', id: '--all' },
+      { what: 'edit', id: '--all', task: { name: 'n', cwd, prompt: 'p', every: 'day' } },
+      { what: 'edit', task: { name: 'n', cwd, prompt: 'p', every: 'day' } },
       { what: 'run', id: 'a1' },
       undefined,
     ]) {

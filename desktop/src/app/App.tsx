@@ -54,6 +54,7 @@ import {
 import { storeChecking, storedChecking, storedSkipped, storeSkipped, toldOf } from './updates';
 import { Clapperboard } from 'lucide-react';
 import { useVideoTools, videoToolsWaiting } from './videoTools';
+import { sameFolder } from './work';
 
 const tellingKey = 'columbina-tell-me';
 /** Whether the conversation beside the studio was put away, as the user left it. */
@@ -555,6 +556,15 @@ export default function App() {
   // not tell of either: the conversation is with another task by then. What waited is kept
   // above, with the draft of the task.
   const openTask = (id: string) => leave(() => void workspace.openSession(id));
+  // The conversation of a run of a task at set times, from the settings: in the project that is open where the task runs in its
+  // folder, and otherwise in the folder of the task, opened as a project at that conversation.
+  const openScheduled = (session: string, cwd: string) => {
+    setSettings(null);
+    setNotKept(null);
+    const here = workspace.hasProject && !workspace.chat && workspace.folder !== null && sameFolder(workspace.folder, cwd);
+    if (here) openTask(session);
+    else leave(() => void workspace.openFolder(cwd, session));
+  };
   const leaveProject = async (chosen: Promise<string | null>) => {
     const folder = await chosen;
     if (folder !== null) await workspace.openFolder(folder);
@@ -1090,6 +1100,7 @@ export default function App() {
         onCommand={line => void send(line, true)}
         notKept={notKept}
         videoTools={videoTools.tools === null ? undefined : { ...videoTools.tools, onChoose: on => void chooseVideoTools(on) }}
+        onOpenScheduled={openScheduled}
         onClose={() => { setSettings(null); setNotKept(null); }}
       />}
 

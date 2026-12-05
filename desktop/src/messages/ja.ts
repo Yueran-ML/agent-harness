@@ -325,6 +325,10 @@ export const ja: Messages = {
         add: 'タスクを追加',
         remove: '削除',
         on: '有効',
+        edit: '編集',
+        save: 'タスクを保存',
+        runNow: '今すぐ実行',
+        openRun: '実行したタスクを開く',
         when: {
           minutes: (count: number) => `${count} 分ごと`,
           hour: (minute: string) => `毎時 ${minute} 分`,
@@ -1367,6 +1371,11 @@ export const ja: Messages = {
         none: 'まだタスクはありません。',
         failed: 'タスクを変更できませんでした。',
         removeAsk: (name: string) => `タスク「${name}」を削除しますか？今後は実行されません。`,
+        editing: (name: string) => `フォームにはタスク「${name}」が入っています。保存するとこのタスクが変わります。`,
+        running: 'このタスクはすでに実行中です。',
+        unknown: 'このタスクはもうありません。',
+        runFailed: 'タスクを開始できませんでした。',
+        runHere: 'タスクをすぐに実行するには、プロジェクトを開いてください。',
       },
       worktrees: {
         about: 'ワークツリーは、プロジェクトを専用のブランチに写したものです。そこでのタスクは、マージするまであなたのファイルを変えません。',

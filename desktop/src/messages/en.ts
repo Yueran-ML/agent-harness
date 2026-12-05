@@ -355,6 +355,10 @@ export const en = {
         add: 'Add the task',
         remove: 'Remove',
         on: 'Runs',
+        edit: 'Edit',
+        save: 'Save the task',
+        runNow: 'Run now',
+        openRun: 'Open the task it ran',
         when: {
           minutes: (count: number) => `every ${count} minutes`,
           hour: (minute: string) => `every hour at minute ${minute}`,
@@ -1565,6 +1569,11 @@ export const en = {
         none: 'There are no tasks yet.',
         failed: 'The tasks could not be changed.',
         removeAsk: (name: string) => `Remove the task ${name}? It does not run again.`,
+        editing: (name: string) => `The form holds the task ${name}. Saving it changes the task.`,
+        running: 'The task is running already.',
+        unknown: 'There is no such task any more.',
+        runFailed: 'The task could not be started.',
+        runHere: 'A task is run at once from an open project.',
       },
       worktrees: {
         about: 'A worktree is a copy of the project on a branch of its own. A task there changes none of your files until it is merged.',

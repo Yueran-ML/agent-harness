@@ -111,7 +111,7 @@ export function Settings({
   workspace, part, theme, onTheme, themeLibrary, onThemePreview, size, onSize, language, onLanguage, shownLanguage, reasoning, onReasoning,
   playOpening, onPlayOpening, onPlayNow,
   tellMe, onTellMe, music, github, models, updates, checkingUpdates, onCheckingUpdates, skipped, onSkip, onOpen, onChooseModel,
-  onSwitchService, onChooseEffort, onCommand, notKept, videoTools, onClose,
+  onSwitchService, onChooseEffort, onCommand, notKept, videoTools, onOpenScheduled, onClose,
 }: {
   workspace: Workspace;
   part: SettingsPart;
@@ -164,6 +164,8 @@ export function Settings({
    * it, as where the shell does not say, the part is not there.
    */
   videoTools?: VideoTools & { onChoose: (on: boolean) => void };
+  /** Open the conversation of the last run of a task that runs at set times, in the folder of the task. */
+  onOpenScheduled?: (session: string, cwd: string) => void;
   onClose: () => void;
 }) {
   const words = useWords();
@@ -443,7 +445,7 @@ export function Settings({
       <QqGroups />
     </section>
 
-    <Schedules workspace={workspace} language={shownLanguage} />
+    <Schedules workspace={workspace} language={shownLanguage} onOpenRun={onOpenScheduled} />
 
     <PetSettings />
 

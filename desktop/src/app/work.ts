@@ -21,9 +21,11 @@ export interface Schedule {
   weekday: Weekday | null;
   missed: 'run' | 'skip';
   enabled: boolean;
-  /** When it ran last, in milliseconds since 1970, and how that ended. */
+  /** When it ran last, in milliseconds since 1970, and how that ended ("running" while it runs). */
   last: number | null;
   lastEnd: string | null;
+  /** The conversation of its last run, from when that began. None where the run was passed over or did not begin. */
+  lastSession: string | null;
 }
 
 /** The worktree of a task in a project. */
@@ -69,6 +71,7 @@ export function schedulesOf(answer: unknown): Schedule[] {
       enabled: one.enabled !== false,
       last: whole(one.last),
       lastEnd: text(one.last_end),
+      lastSession: text(one.last_session),
     });
   }
   return found;
@@ -135,9 +138,39 @@ export function taskOf(form: {
   return form.every === 'day' ? { ...base, at: form.time } : { ...base, at: form.time, weekday: form.weekday };
 }
 
+/** The fields of the form, holding a task as it is, so that it can be changed. What its kind does not use is as a new form has it. */
+export function formOf(schedule: Schedule): {
+  name: string; prompt: string; every: Every; minutes: string; time: string; minute: string; weekday: Weekday; missed: 'run' | 'skip';
+} {
+  const at = schedule.at ?? '';
+  return {
+    name: schedule.name,
+    prompt: schedule.prompt,
+    every: schedule.every,
+    minutes: String(schedule.minutes ?? 30),
+    time: schedule.every === 'day' || schedule.every === 'week' ? at : '09:00',
+    // An hourly task is at a minute of the hour, written :05.
+    minute: schedule.every === 'hour' ? String(Number(at.split(':').at(-1)) || 0) : '0',
+    weekday: schedule.weekday ?? 'mon',
+    missed: schedule.missed,
+  };
+}
+
 /** The message of what failed, as the shell said it. */
 export function failureOf(problem: unknown): string {
   const said = problem instanceof Error ? problem.message : String(problem);
   // What a handler of the shell threw comes with the name of the channel before it.
   return said.replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+}
+
+/**
+ * Whether two paths name the same folder, as the shell writes them: on Windows whatever the case of the letters and the kind of
+ * slash, and without a separator at the end.
+ */
+export function sameFolder(one: string, other: string, platform = window.columbina?.platform): boolean {
+  const key = (folder: string) => {
+    const plain = folder.replace(/[\\/]+$/, '');
+    return platform === 'win32' ? plain.replace(/\//g, '\\').toLowerCase() : plain;
+  };
+  return key(one) === key(other);
 }

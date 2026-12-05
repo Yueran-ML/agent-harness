@@ -277,6 +277,10 @@ export const zhCN: Messages = {
         add: '添加任务',
         remove: '删除',
         on: '启用',
+        edit: '编辑',
+        save: '保存任务',
+        runNow: '立即运行',
+        openRun: '打开这次运行的任务',
         when: {
           minutes: (count: number) => `每 ${count} 分钟`,
           hour: (minute: string) => `每小时第 ${minute} 分`,
@@ -1314,6 +1318,11 @@ export const zhCN: Messages = {
         none: '还没有定时任务。',
         failed: '定时任务没能修改。',
         removeAsk: (name: string) => `删除定时任务「${name}」吗？它以后不会再运行。`,
+        editing: (name: string) => `表单里是定时任务「${name}」，保存后会修改它。`,
+        running: '这个任务已经在运行。',
+        unknown: '这个任务已经不存在了。',
+        runFailed: '这个任务没能启动。',
+        runHere: '要立即运行任务，需要先打开一个项目。',
       },
       worktrees: {
         about: 'Worktree 是项目在独立分支上的一份副本。在里面运行的任务不会动你的文件，合并之后才进入项目。',

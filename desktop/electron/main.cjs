@@ -3299,8 +3299,12 @@ function installHandlers() {
     checkSender(event);
     const what = asked?.what;
     const words = ['schedules'];
+    const known = typeof asked?.id === 'string' && /^[0-9a-z][\w-]{0,63}$/i.test(asked.id);
     if (what === 'list') words.push('list');
-    else if (what === 'add') {
+    else if (what === 'add' || (what === 'edit' && known)) {
+      // An edit names the task first, and then every value of the form again, as an addition does.
+      if (what === 'edit') words.push('edit', asked.id);
+      else words.push('add');
       const task = asked?.task ?? {};
       // A task runs in a folder that the user chose in the dialog, as a project does.
       const cwd = approvedDirectory({ cwd: task.cwd });
@@ -3309,16 +3313,24 @@ function installHandlers() {
       const prompt = line(task.prompt);
       if (name === null || prompt === null || !['minutes', 'hour', 'day', 'week'].includes(task.every)) throw new Error('That is no task that can run at set times.');
       // Every value is given with its option in one word, so that none is read as an option itself.
-      words.push('add', `--name=${name}`, `--cwd=${cwd}`, `--prompt=${prompt}`, `--every=${task.every}`);
+      words.push(`--name=${name}`, `--cwd=${cwd}`, `--prompt=${prompt}`, `--every=${task.every}`);
       if (Number.isInteger(task.minutes)) words.push(`--minutes=${task.minutes}`);
       if (typeof task.at === 'string' && /^\d{0,2}:\d{2}$/.test(task.at)) words.push(`--at=${task.at}`);
       if (['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].includes(task.weekday)) words.push(`--weekday=${task.weekday}`);
       if (['run', 'skip'].includes(task.missed)) words.push(`--missed=${task.missed}`);
-    } else if (['remove', 'enable', 'disable'].includes(what) && typeof asked?.id === 'string' && /^[0-9a-z][\w-]{0,63}$/i.test(asked.id)) {
+    } else if (['remove', 'enable', 'disable'].includes(what) && known) {
       words.push(what, asked.id);
     } else throw new Error('That is nothing that can be done with the tasks that run at set times.');
     const said = await runProgram([...words, '--json']);
     if (typeof said.error === 'string') throw new Error(said.error);
+    // A task runs in a folder that the user chose, which may be opened as a project, at the conversation that a run had there;
+    // and the task may be changed to run there again.
+    if (what === 'list') {
+      for (const one of Array.isArray(said.schedules) ? said.schedules : []) {
+        if (typeof one?.cwd !== 'string' || !path.isAbsolute(one.cwd)) continue;
+        try { approvedDirectories.add(directoryKey(realpathSync(one.cwd))); } catch { /* It is gone. */ }
+      }
+    }
     return said;
   });
   ipcMain.handle('columbina:worktrees', async (event, asked) => {

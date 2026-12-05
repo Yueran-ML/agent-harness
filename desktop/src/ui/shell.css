@@ -1537,6 +1537,14 @@ select.field {
   overflow-wrap: anywhere;
 }
 
+/* The way to the conversation of the last run of a task, under what is said of it: as wide as its words, at their start. */
+.work-link {
+  align-self: flex-start;
+  min-height: 26px;
+  margin-left: calc(-1 * var(--s3));
+  white-space: normal;
+}
+
 .work-form,
 .qq-groups {
   display: flex;

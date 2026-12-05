@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  added, ATTACHMENTS_MOST, Attachments, attachedOf, isPicture, keptOf, sizeOf, withAttachments, type Attachment,
+  added, ATTACHMENTS_MOST, Attachments, attachedOf, isPicture, keptOf, keptPicturesOf, sizeOf, withAttachments, type Attachment,
 } from '../src/app/attachments';
 
 const file = (id: string, name = `${id}.md`, size = 100): Attachment => ({ id, name, size });
@@ -106,5 +106,22 @@ describe('a message with files', () => {
 
   it('is the list alone where nothing was written', () => {
     expect(withAttachments(' \n ', '附件：', kept.slice(0, 1))).toBe('附件：\n- .columbina/attachments/20261016-153012/notes.md');
+  });
+});
+
+describe('the pictures that went with a message', () => {
+  const headings = ['Attached files:', '附件：', '添付ファイル：'];
+  const kept = ['.columbina/attachments/20261016-153012/notes.md', '.columbina/attachments/20261016-153012/shot.PNG', '.columbina/attachments/20261016-153012/b.webp'];
+
+  it('are read from the list at the end of the message, in any language that it was sent in', () => {
+    expect(keptPicturesOf(withAttachments('Look at these.', 'Attached files:', kept), headings)).toEqual(kept.slice(1));
+    expect(keptPicturesOf(withAttachments('', '附件：', kept), headings)).toEqual(kept.slice(1));
+  });
+
+  it('are none where the message has no such list, or a list of something else', () => {
+    expect(keptPicturesOf('Attached files: none, as it happens.', headings)).toEqual([]);
+    expect(keptPicturesOf('Attached files:\n- shot.png', headings)).toEqual([]);
+    expect(keptPicturesOf('Attached files:\n- .columbina/attachments/1/shot.png\nAnd then this.', headings)).toEqual([]);
+    expect(keptPicturesOf('Attached files:', headings)).toEqual([]);
   });
 });

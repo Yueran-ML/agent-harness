@@ -246,6 +246,15 @@
   color: var(--moon-2);
 }
 
+.attachment-thumb {
+  flex: none;
+  width: 32px;
+  height: 20px;
+  border-radius: 3px;
+  object-fit: cover;
+  background: var(--ink-3);
+}
+
 .attachment-name {
   min-width: 0;
   overflow: hidden;

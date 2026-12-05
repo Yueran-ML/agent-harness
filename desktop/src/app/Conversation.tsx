@@ -5,8 +5,13 @@ import { classifyModelFailure, turnOutcome, type ActionKey, type TurnOutcome } f
 import type { AssistantItem, ConversationItem, StreamPreview, UserItem } from '../state';
 import { foldsAway, goingOn, groupTurns, lastThought, placed, type Turn } from '../turns';
 import type { Workspace } from '../useWorkspace';
+import { en } from '../messages/en';
+import { ja } from '../messages/ja';
+import { zhCN } from '../messages/zh-CN';
 import { sayModelFailure, sayTurn } from '../words';
 import { CopyButton, Markdown } from './Markdown';
+import { Thumbnail } from './Thumbnail';
+import { keptPicturesOf } from './attachments';
 import { ToolRow } from './ToolRow';
 import { useWords } from './locale';
 import { keyAtHand, serviceTitle, skillNamed } from './tell';
@@ -124,12 +129,19 @@ function Said({ item }: { item: UserItem }) {
   return <SaidByUser text={item.text} />;
 }
 
-/** What the user said, with a copy of it and a way to say it again in other words. */
+/** The lines that a list of files at the end of a message begins with, in each language that it was sent in. */
+const ATTACHED_HEADINGS = [en, zhCN, ja].map(words => words.label.attachments.heading);
+
+/** What the user said, with the pictures that went with it, a copy of it and a way to say it again in other words. */
 function SaidByUser({ text }: { text: string }) {
   const words = useWords();
   const editFrom = useContext(EditFrom);
+  const pictures = useMemo(() => keptPicturesOf(text, ATTACHED_HEADINGS), [text]);
   return <div className="said-wrap" data-test="said-wrap">
     <div className="said" data-test="said">{text}</div>
+    {pictures.length > 0 && <div className="said-pictures" data-test="said-pictures">
+      {pictures.map(where => <Thumbnail key={where} source={{ kept: where }} alt={where.split('/').at(-1) ?? where} className="said-picture" />)}
+    </div>}
     <div className="said-tools" data-test="said-tools">
       <CopyButton text={text} />
       {editFrom && <button

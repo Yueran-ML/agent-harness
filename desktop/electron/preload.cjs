@@ -135,6 +135,8 @@ contextBridge.exposeInMainWorld('columbina', {
   qqGroups: (asked) => ipcRenderer.invoke('columbina:qq-groups', { what: asked?.what, id: asked?.id, name: asked?.name }),
   forgetAttachments: (ids) => ipcRenderer.invoke('columbina:forget-attachments', idsOf(ids)),
   keepAttachments: (ids) => ipcRenderer.invoke('columbina:keep-attachments', idsOf(ids)),
+  attachmentPicture: (id) => ipcRenderer.invoke('columbina:attachment-picture', typeof id === 'string' ? id : ''),
+  keptPicture: (where) => ipcRenderer.invoke('columbina:kept-picture', typeof where === 'string' ? where : ''),
   setUpService: (asked) => ipcRenderer.invoke('columbina:set-up-service', { service: asked?.service, language: asked?.language }),
   openExternal: (url) => ipcRenderer.invoke('columbina:open-external', url),
   about: () => ipcRenderer.invoke('columbina:about'),

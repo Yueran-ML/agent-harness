@@ -6,6 +6,7 @@ import type { ServiceModels } from '../useModels';
 import type { Workspace } from '../useWorkspace';
 import { EffortPicker } from './EffortPicker';
 import { ModelPicker } from './ModelPicker';
+import { Thumbnail } from './Thumbnail';
 import { isPicture, sizeOf, type Attachment, type Refused } from './attachments';
 import { effortOf, type Effort } from './effort';
 import { composerKey, keyOf } from './keys';
@@ -406,7 +407,10 @@ export function Composer({
 
       {attachments.length > 0 && <ul className="attachments" aria-label={words.label.attachments.list} data-test="attachments">
         {attachments.map(file => <li className="attachment" key={file.id} title={file.name} data-test="attachment">
-          {isPicture(file.name) ? <FileImage size={13} aria-hidden="true" /> : <FileText size={13} aria-hidden="true" />}
+          {/* A picture is shown small, as the shell reads it; its name stands beside it. */}
+          {isPicture(file.name)
+            ? <Thumbnail source={{ held: file.id }} alt="" className="attachment-thumb" fallback={<FileImage size={13} aria-hidden="true" />} />
+            : <FileText size={13} aria-hidden="true" />}
           <span className="attachment-name">{file.name}</span>
           <span className="attachment-size">{sizeOf(file.size)}</span>
           <button

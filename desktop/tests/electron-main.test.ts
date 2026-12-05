@@ -2448,6 +2448,39 @@ describe('files that go with a message', () => {
     expect(await shell.invoke('keep-attachments', [two])).toMatchObject({ kept: [expect.stringMatching(/two\.md$/)] });
   });
 
+  it('show the page a picture as an address of its own data, the one held by its id and the one kept by where its message names it', async () => {
+    const { shell, cwd } = await working();
+    const told = await choose(shell, put(shell, 'shot.png'), put(shell, 'notes.md'), put(shell, 'scan.tiff'));
+    const [shot, notes, scan] = told.attached.map(each => each.id);
+    expect(await shell.invoke('attachment-picture', shot)).toBe('data:image/png;base64,AQID');
+    expect(shell.disk.open).toHaveBeenLastCalledWith(at('shot.png'), 'r');
+    const opened = shell.disk.open.mock.calls.length;
+    // What is no picture, or of a kind that the page cannot show, or not held, is not read.
+    for (const given of [notes, scan, 'attachment-999', 7, undefined]) expect(await shell.invoke('attachment-picture', given)).toBeNull();
+    expect(shell.disk.open).toHaveBeenCalledTimes(opened);
+    const where = '.columbina/attachments/20261016-153012/shot (2).JPG';
+    expect(await shell.invoke('kept-picture', where)).toBe('data:image/jpeg;base64,AQID');
+    expect(shell.disk.open).toHaveBeenLastCalledWith(kept(cwd, '20261016-153012', 'shot (2).JPG'), 'r');
+    for (const given of [
+      '.columbina/attachments/../secret.png', '.columbina/attachments/20261016-153012/../../x.png', '.columbina/other/1/x.png',
+      '.columbina/attachments/x.png', '.columbina/attachments/1/2/x.png', 'C:/x/.columbina/attachments/1/x.png',
+      '.columbina/attachments/1/notes.md', 7, undefined,
+    ]) expect(await shell.invoke('kept-picture', given), String(given)).toBeNull();
+    expect(shell.disk.open).toHaveBeenCalledTimes(opened + 1);
+    // A link there that leads out of the folder is not followed.
+    shell.disk.realpath.mockImplementation(async (value: string) => (value.endsWith('.png') ? path.resolve('/elsewhere/x.png') : path.resolve(value)));
+    expect(await shell.invoke('kept-picture', '.columbina/attachments/1/x.png')).toBeNull();
+    shell.disk.realpath.mockImplementation(async (value: string) => path.resolve(value));
+    // A picture that is too large, or not there, is not shown.
+    shell.file.stat.mockResolvedValueOnce({ isFile: () => true, size: 8 * 1024 * 1024 + 1 });
+    expect(await shell.invoke('kept-picture', where)).toBeNull();
+    shell.disk.open.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+    expect(await shell.invoke('attachment-picture', shot)).toBeNull();
+    // Without a project of the service, nothing of a project is read.
+    await shell.invoke('stop');
+    expect(await shell.invoke('kept-picture', where)).toBeNull();
+  });
+
   it('answer none of this to anything but the page of the application', async () => {
     const { shell } = await working();
     const notes = put(shell, 'notes.md');
@@ -2457,6 +2490,8 @@ describe('files that go with a message', () => {
     await expect(from('attach-paths', [notes])).rejects.toThrow('IPC sender');
     await expect(from('forget-attachments', [told.attached[0].id])).rejects.toThrow('IPC sender');
     await expect(from('keep-attachments', [told.attached[0].id])).rejects.toThrow('IPC sender');
+    await expect(from('attachment-picture', told.attached[0].id)).rejects.toThrow('IPC sender');
+    await expect(from('kept-picture', '.columbina/attachments/1/x.png')).rejects.toThrow('IPC sender');
     expect(shell.dialog.showOpenDialog).toHaveBeenCalledTimes(2);
     expect(shell.disk.copyFile).not.toHaveBeenCalled();
     // The file is still held: nothing that was asked from elsewhere let go of it.

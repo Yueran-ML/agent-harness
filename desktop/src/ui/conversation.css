@@ -70,6 +70,26 @@
   max-width: 100%;
 }
 
+.said-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s1);
+  margin-top: var(--s1);
+}
+
+.said-pictures:empty {
+  display: none;
+}
+
+.said-picture {
+  max-width: 160px;
+  max-height: 120px;
+  border-radius: var(--r2);
+  border: 1px solid var(--line-strong);
+  object-fit: cover;
+}
+
 .said-tools {
   display: flex;
   gap: 2px;

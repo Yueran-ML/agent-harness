@@ -946,6 +946,29 @@ describe('files that go with a message', () => {
     expect(called(task.fail).at(-1)).toEqual([new Error('Those are no files that were dropped.')]);
     expect(files()).toEqual(['notes.md1 KB']);
   });
+
+  it('show a picture small, in its card and in the message that it went with, as the shell reads it', async () => {
+    const bridge = {
+      ...shell(),
+      attachmentPicture: vi.fn(async (id: string) => (id === shot.id ? 'data:image/png;base64,AQID' : null)),
+      keptPicture: vi.fn(async (where: string) => (where.endsWith('shot.png') ? 'data:image/png;base64,BAUG' : 'file:///C:/x.png')),
+    };
+    vi.stubGlobal('columbina', bridge);
+    const sent = log(begin(1), user(`Sum these up.\n\nAttached files:\n${kept('notes.md', 'shot.png', 'other.png').map(where => `- ${where}`).join('\n')}`), reply('Done.'), end(1));
+    page(first({ events: sent }));
+    await act(async () => {});
+    // What the model was given stays as it was; only the pictures are shown beside it.
+    expect(one('said').textContent).toContain('- .columbina/attachments/20261016-153012/shot.png');
+    expect(bridge.keptPicture.mock.calls.map(([where]) => where)).toEqual(kept('shot.png', 'other.png'));
+    // An address of anything but a picture's own data is not shown.
+    expect([...one('said-pictures').querySelectorAll('img')].map(picture => [picture.getAttribute('src'), picture.alt]))
+      .toEqual([['data:image/png;base64,BAUG', 'shot.png']]);
+    await attach();
+    await act(async () => {});
+    expect(bridge.attachmentPicture.mock.calls).toEqual([[shot.id]]);
+    expect(marked('attachment').map(card => card.querySelector('img')?.getAttribute('src') ?? null)).toEqual([null, 'data:image/png;base64,AQID']);
+    expect(files()).toEqual(['notes.md1 KB', 'shot.png3.3 MB']);
+  });
 });
 
 describe('a link in the conversation', () => {

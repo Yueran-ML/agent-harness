@@ -9,12 +9,17 @@ change a place it did not mean. Nothing else in the file is touched.
 A file whose lines all end the way Windows ends them keeps that: line breaks
 in the old and the new text are taken to mean the line break of the file. A
 model writes a plain line feed whatever the file uses, and an edit that put
-plain line feeds into such a file would leave it with two kinds.
+plain line feeds into such a file would leave it with two kinds. In a file
+with both kinds, old text that is not there word for word is looked for once
+more with each of its line breaks taken as either kind, as the model is shown
+the lines without their returns. It is replaced where it occurs once, and the
+new text ends its lines the way Windows does where every line of that piece did.
 
 The file is read and written through the seam of the file system. It has to
 be one that the model has read, in the state in which it read it.
 """
 
+import re
 import threading
 
 from pydantic import BaseModel, Field
@@ -61,12 +66,37 @@ def _like_windows(piece: str) -> str:
     return piece.replace("\r\n", "\n").replace("\n", "\r\n")
 
 
+def _change_across_breaks(text: str, args: EditArgs) -> str | None:
+    """Return the text with the old piece replaced, where its line breaks may be of either kind.
+
+    Return None where the piece has no line breaks, the file has none of Windows, or the piece
+    does not occur.
+    """
+    lines = args.old.replace("\r\n", "\n").split("\n")
+    if len(lines) == 1 or "\r\n" not in text:
+        return None
+    found = list(re.finditer("\r?\n".join(re.escape(line) for line in lines), text))
+    if len(found) > 1:
+        raise ToolFailure(
+            f"The old text occurs {len(found)} times in {args.path} with the line breaks of the "
+            "file. Give more of the text around the place you mean, so that it occurs once.",
+            code="AMBIGUOUS",
+        )
+    if not found:
+        return None
+    (match,) = found
+    new = _like_windows(args.new) if _ends_lines_like_windows(match[0]) else args.new
+    return text[: match.start()] + new + text[match.end() :]
+
+
 def _change(text: str, args: EditArgs) -> tuple[str, int]:
     """Return the text with the old piece replaced, and how often it was replaced."""
     old, new = args.old, args.new
     if _ends_lines_like_windows(text):
         old, new = _like_windows(old), _like_windows(new)
     count = text.count(old)
+    if count == 0 and (changed := _change_across_breaks(text, args)) is not None:
+        return changed, 1
     if count == 0:
         raise ToolFailure(
             f"The old text does not occur in {args.path}. It has to match the file exactly, "

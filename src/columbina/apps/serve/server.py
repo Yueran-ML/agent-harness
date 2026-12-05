@@ -61,7 +61,11 @@ from columbina.agent import (
     AgentError,
     Agents,
     AgentSpec,
+    InboxItem,
     StreamFrame,
+    reword,
+    take_back,
+    waiting,
 )
 from columbina.approval import APPROVAL, APPROVAL_ASK, ApprovalRequest, Outcome
 from columbina.apps.common import DEFAULT_PROMPT, model_named, open_agent
@@ -87,6 +91,7 @@ from columbina.apps.serve.rpc import (
     NO_SESSION,
     NOT_IDLE,
     NOT_INITIALIZED,
+    NOT_QUEUED,
     RUN_ELSEWHERE,
     RUN_STATE,
     SESSION_BUSY,
@@ -183,6 +188,8 @@ _NO_SESSION = "No session is open. session/open opens one."
 _INSIDE = "Something went wrong inside the service process. Its log says what."
 _LEAVING = "The program is leaving, and this was broken off."
 _NO_WORKFLOWS = "Workflows are not available in this program."
+_YOURS = frozenset({"user", "steer"})
+"""Where what waits came from where it may be taken back or reworded: what the person said."""
 _RUN_CODES: dict[RunErrorCode, int] = {
     "NO_RUN": NO_RUN,
     "RUN_STATE": RUN_STATE,
@@ -264,6 +271,15 @@ class _Line(_Params):
     line: str
 
 
+class _Queued(_Params):
+    seq: int = Field(ge=0)
+    index: int = Field(default=0, ge=0)
+
+
+class _Requeued(_Queued):
+    text: str
+
+
 class _Nothing(_Params):
     pass
 
@@ -338,6 +354,10 @@ class _Save(_Run):
 Work = Awaitable[str | None]
 """What is left to do for a request. It gives the result as JSON, or ``None`` if the
 request was answered meanwhile."""
+
+
+def _words_of(item: InboxItem) -> str:
+    return "\n".join(block.text for block in item.message.content)
 
 
 def _what_is_wrong(error: ValidationError) -> str:
@@ -450,6 +470,8 @@ class Server:
             "session/prompt": (_Said, self._prompt),
             "session/steer": (_Steered, self._steer),
             "session/cancel": (_Nothing, self._cancel),
+            "session/unqueue": (_Queued, self._unqueue),
+            "session/requeue": (_Requeued, self._requeue),
             "session/command": (_Line, self._command),
             "session/skills": (_Nothing, self._skills),
             "workflow/list": (_Runs, self._workflow_list),
@@ -1175,6 +1197,38 @@ class Server:
             self._held = []
         self._look()
 
+    async def _unqueue(self, params: _Queued, id: Id) -> str:
+        """Take back what the person said and what waits still, and answer with its words."""
+        session, item = self._queued(params)
+        take_back(session, (params.seq, params.index))
+        self._look()
+        return text({"text": _words_of(item)})
+
+    async def _requeue(self, params: _Requeued, id: Id) -> str:
+        """Give what the person said and what waits still other words, in the same place.
+
+        The answer holds the words that it had before.
+        """
+        said = self._words(params)
+        session, item = self._queued(params)
+        reword(session, (params.seq, params.index), said)
+        return text({"text": _words_of(item)})
+
+    def _queued(self, params: _Queued) -> tuple[Session, InboxItem]:
+        """Find what was named in the inbox of the open session, if it waits and the person said it.
+
+        Nothing reads the inbox between this and the change that follows it: both are done
+        before anything else is.
+        """
+        session = self._open_agent().session
+        found = waiting(session, (params.seq, params.index))
+        if found is None:
+            raise RpcError(NOT_QUEUED, "That does not wait: it was taken, or taken back.")
+        item = found[2]
+        if item.source not in _YOURS:
+            raise RpcError(INVALID_PARAMS, "Only what the person said is taken back or reworded.")
+        return session, item
+
     async def _cancel(self, params: _Nothing, id: Id) -> str:
         agent = self._open_agent()
         # What waits is dropped: here, and by the agent what it holds itself.
@@ -1246,7 +1300,7 @@ class Server:
             raise RpcError(STOPPED, f"The agent has stopped: {self._stopped}.")
         return agent
 
-    def _words(self, params: _Said) -> str:
+    def _words(self, params: _Said | _Requeued) -> str:
         said = params.text.strip()
         if not said:
             raise RpcError(INVALID_PARAMS, "There is nothing in the text to give to the agent.")

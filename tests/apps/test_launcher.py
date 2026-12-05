@@ -1211,6 +1211,20 @@ def test_the_program_that_serves_can_be_printed_instead_of_run(
     assert not home.exists()
 
 
+@pytest.mark.parametrize(
+    "chosen", [["--model", "other"], ["--provider", "openai", "--model", "gpt-test"]]
+)
+def test_the_tasks_at_set_times_call_the_model_of_the_frontend(
+    home: Path, work: Path, capsys: pytest.CaptureFixture[str], chosen: list[str]
+) -> None:
+    code = main(["serve", "--cwd", str(work), *chosen, "--dump-config"])
+
+    entries = {entry["id"]: entry for entry in yaml.safe_load(capsys.readouterr().out)}
+    assert code == 0
+    assert entries["schedules"]["config"]["model"] == entries["frontend"]["config"]["model"]
+    assert entries["schedules"]["config"]["model"]["model"] == chosen[-1]
+
+
 def test_serving_takes_what_a_session_may_do_from_the_command_line_like_the_others(
     home: Path, work: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

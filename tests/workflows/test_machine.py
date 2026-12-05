@@ -548,9 +548,7 @@ async def test_no_agent_begins_in_the_quiet_hours_and_it_begins_once_they_end(
     ctx: Context, tmp_path: Path
 ) -> None:
     night = Night(at(7, 59))
-    pool, context, runner, answers = quiet_pool(
-        ctx, tmp_path, night.quiet(), asyncio.Semaphore(32)
-    )
+    pool, context, runner, answers = quiet_pool(ctx, tmp_path, night.quiet(), asyncio.Semaphore(32))
     pool.submit(order(0))
     pool.submit(order(1))
     await until(lambda: night.slept == [60.0])

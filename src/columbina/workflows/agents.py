@@ -121,9 +121,7 @@ def heavy_lock() -> asyncio.Lock:
     return lock
 
 
-def is_heavy(
-    patterns: tuple[str, ...], tool: str, command: str, splitter: Splitter | None
-) -> bool:
+def is_heavy(patterns: tuple[str, ...], tool: str, command: str, splitter: Splitter | None) -> bool:
     """Tell whether a command is heavy, as a rule ``run(pattern)`` would speak about it.
 
     A pattern counts if it speaks about the whole line or about any of the simple commands

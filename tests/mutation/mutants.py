@@ -22218,7 +22218,7 @@ _SERVE = (
     mutant(
         "a turn that runs when the program leaves is not written down as stopped",
         SERVE_SERVER,
-        '        if stopped is None and TURN.of(agent.session).in_turn:\n'
+        "        if stopped is None and TURN.of(agent.session).in_turn:\n"
         '            agent.cancel("user")\n',
         "        pass\n",
     ),

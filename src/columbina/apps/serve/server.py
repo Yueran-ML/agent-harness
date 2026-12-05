@@ -332,6 +332,7 @@ async def _ended(agent: Agent, stopped: Exception | None = None) -> Exception | 
     same.
 
     Args:
+        agent: The agent to end.
         stopped: What failed the order to stop its turn, if that order was given before and
             failed. The turn was stopped all the same, and is not told again: that could only
             fail once more, for the same reason told in other words.

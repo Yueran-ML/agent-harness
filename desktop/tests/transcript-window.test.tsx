@@ -337,7 +337,7 @@ describe('the window in the studio', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('says where it lies, so that the engine's view of a viewer under it is hidden, and lies nowhere once it is gone', async () => {
+  it('says where it lies, so that the view the engine draws of a viewer under it is hidden, and lies nowhere once it is gone', async () => {
     const box = { left: 8, top: 8, right: 448, bottom: 600 };
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const at = this.dataset.test === 'transcript-window' ? box : { left: 0, top: 0, right: 0, bottom: 0 };

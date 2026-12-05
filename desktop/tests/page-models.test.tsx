@@ -3,6 +3,7 @@
  * The model on a button, and the models of its service in the panel that the button opens: on
  * its own, and at the foot of the field.
  */
+import { readFileSync } from 'node:fs';
 import { useState, type ComponentProps } from 'react';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +15,7 @@ import type { Switching } from '../src/app/ModelPicker';
 import type { Models, ServiceModels } from '../src/useModels';
 import type { Workspace } from '../src/useWorkspace';
 import { likeABrowser, modelsWith, service, standing, statusOf, workspaceWith } from './mounted';
+import { blockOf } from './stylesheet';
 
 beforeEach(likeABrowser);
 afterEach(() => {
@@ -766,5 +768,28 @@ describe('the model at the foot of the field', () => {
     again({ mode: 'mock' });
     open();
     expect(notes()).toEqual(['The models of a service are listed where the application runs the service itself, not in a replay.']);
+  });
+});
+
+describe('the foot of the field where it is narrow, as beside the studio', () => {
+  const css = readFileSync('src/ui/composer.css', 'utf8');
+
+  it('cuts the name of the model short before the row is broken, and then breaks it with Send at the end of a line', () => {
+    const row = blockOf(css, '.composer-row');
+    expect(row).toContain('  flex-wrap: wrap;');
+    // A picker takes the room that its name needs before the hint takes any, and gives way where there is less.
+    const picker = blockOf(css, '.composer-row > .model-picker');
+    expect(picker).toContain('  flex: 1000 1 4.5em;');
+    expect(picker).toContain('  min-width: 0;');
+    expect(picker).toContain('  max-width: max-content;');
+    expect(blockOf(css, '.composer-row .model-button')).toContain('  max-width: 100%;');
+    expect(blockOf(css, '.model-button-name')).toContain('  text-overflow: ellipsis;');
+    // Stop and Send stand at the end of the line that they are on.
+    expect(blockOf(css, '.composer-row > .stop,\n.composer-row > .send')).toContain('  margin-left: auto;');
+    expect(blockOf(css, '.send')).toContain('  flex: none;');
+  });
+
+  it('opens the panel of the models no wider than the field', () => {
+    expect(blockOf(css, '.composer .model-panel')).toContain('  width: min(320px, calc(100% + 2px));');
   });
 });

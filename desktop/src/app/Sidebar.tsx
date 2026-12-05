@@ -1,9 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Clapperboard, Folder, MessageCircle, Network, PanelLeftClose, Search, Settings2, SquarePen } from 'lucide-react';
+import { useEffect, useState, type KeyboardEvent } from 'react';
+import {
+  Archive, ArchiveRestore, Clapperboard, Ellipsis, Folder, MessageCircle, Network, PanelLeftClose, Pencil, Pin, PinOff, Search, Settings2,
+  SquarePen, Trash2,
+} from 'lucide-react';
+import type { SessionSummary } from '../protocol';
+import { PortalMenu } from '../studio/audio/PortalMenu';
 import type { Workspace } from '../useWorkspace';
 import { useWords } from './locale';
+import { Sheet } from './Sheet';
 import { shortcut, studioSupported } from './system';
-import { agoOf, folderName, standingOf, taskTitle } from './tell';
+import { agoOf, folderName, sessionTitle, standingOf } from './tell';
 import { Worktrees } from './Worktrees';
 
 /** The time, told anew every minute. */
@@ -55,9 +61,40 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
   const busy = (workspace.loading && workspace.reading === null) || !workspace.connected;
 
   const wanted = search.trim().toLowerCase();
-  const shown = sessions.filter(session => (session.first_input ?? '').toLowerCase().includes(wanted));
+  // A task is found by the name that it was given and by what it began with. The pinned ones stand first.
+  const shown = sessions.filter(session => (session.first_input ?? '').toLowerCase().includes(wanted)
+    || (session.title ?? '').toLowerCase().includes(wanted))
+    .sort((one, other) => Number(other.pinned === true) - Number(one.pinned === true));
   // A task that nothing was said in yet is in no list of the service.
   const fresh = sessionId !== null && !sessions.some(session => session.id === sessionId);
+
+  // What can be done with a stored task: its menu, by its button or a right-click, a new name
+  // written in its place, and a question before it is deleted. A replay changes nothing.
+  const labels = words.label.talk.tasks;
+  const canChange = workspace.mode !== 'mock' && workspace.connected;
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState<SessionSummary | null>(null);
+  // What the service said when it refused the last change, in its own words.
+  const [refused, setRefused] = useState<string | null>(null);
+  const change = (made: () => Promise<void>) => {
+    setRefused(null);
+    void made().catch((problem: unknown) => setRefused(problem instanceof Error ? problem.message : String(problem)));
+  };
+  const menuOf = menu === null ? undefined : sessions.find(session => session.id === menu.id);
+  const rename = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (renaming === null) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const { id, name } = renaming;
+      setRenaming(null);
+      change(() => workspace.renameSession(id, name));
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      setRenaming(null);
+    }
+  };
 
   return <aside className="sidebar" aria-label={words.label.tasks} data-test="sidebar">
     <div className="sidebar-head">
@@ -90,28 +127,134 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
       </div>}
       {shown.map(session => {
         const current = session.id === sessionId;
-        const title = taskTitle(words, session.first_input);
-        return <button
-          type="button"
-          className="task"
-          key={session.id}
-          aria-current={current || undefined}
-          disabled={busy}
-          title={title}
-          onClick={() => { if (!current) onOpenTask(session.id); }}
-          data-test="task"
-        >
-          <span className="task-name">{title}</span>
-          {workflowTasks?.has(session.id) && <Network size={12} role="img" aria-label={words.label.workflows['A workflow runs in this task']} />}
-          {current && mark}
-          {/* While the task is at work, when it was last written is this moment. */}
-          {!(current && running) && <span className="task-when">{agoOf(words, session.modified_ms, now)}</span>}
-        </button>;
+        const title = sessionTitle(words, session);
+        if (renaming?.id === session.id) {
+          return <div className="task-row" key={session.id}>
+            <input
+              className="field task-rename"
+              value={renaming.name}
+              aria-label={labels.name}
+              placeholder={sessionTitle(words, { first_input: session.first_input })}
+              spellCheck={false}
+              autoFocus
+              onFocus={event => event.currentTarget.select()}
+              onChange={event => setRenaming({ id: session.id, name: event.target.value })}
+              onKeyDown={rename}
+              onBlur={() => setRenaming(null)}
+              data-test="task-rename"
+            />
+          </div>;
+        }
+        return <div className="task-row" key={session.id} data-archived={session.archived || undefined}>
+          <button
+            type="button"
+            className="task"
+            aria-current={current || undefined}
+            disabled={busy}
+            title={title}
+            onClick={() => { if (!current) onOpenTask(session.id); }}
+            onContextMenu={event => {
+              if (!canChange) return;
+              event.preventDefault();
+              setMenu({ id: session.id, x: event.clientX, y: event.clientY });
+            }}
+            data-test="task"
+          >
+            {session.pinned && <Pin size={12} className="task-mark" role="img" aria-label={labels.pinned} data-test="task-pinned" />}
+            {session.archived && <Archive size={12} className="task-mark" role="img" aria-label={labels.archived} data-test="task-archived" />}
+            <span className="task-name">{title}</span>
+            {workflowTasks?.has(session.id) && <Network size={12} role="img" aria-label={words.label.workflows['A workflow runs in this task']} />}
+            {current && mark}
+            {/* While the task is at work, when it was last written is this moment. */}
+            {!(current && running) && <span className="task-when">{agoOf(words, session.modified_ms, now)}</span>}
+          </button>
+          {canChange && <button
+            type="button"
+            className="icon-btn task-more"
+            aria-label={labels.menu}
+            title={labels.menu}
+            aria-haspopup="menu"
+            aria-expanded={menu?.id === session.id}
+            onClick={event => {
+              const box = event.currentTarget.getBoundingClientRect();
+              setMenu(open => (open?.id === session.id ? null : { id: session.id, x: box.left, y: box.bottom }));
+            }}
+            data-test="task-more"
+          >
+            <Ellipsis size={14} />
+          </button>}
+        </div>;
       })}
       {shown.length === 0 && !(fresh && !wanted) && <p className="caption tasks-none">
         {wanted ? words.hint.noMatch : words.hint.noTasks}
       </p>}
     </nav>
+    {refused !== null && <div className="tasks-refused" role="alert" data-test="task-refused">
+      <p className="caption">{words.hint.talk.tasks.refused}</p>
+      <p className="caption">{refused}</p>
+    </div>}
+    {canChange && <button
+      type="button"
+      className="foot-row tasks-archived"
+      aria-pressed={workspace.archivedShown}
+      onClick={() => change(() => workspace.showArchived(!workspace.archivedShown))}
+      data-test="show-archived"
+    >
+      <Archive size={15} aria-hidden="true" />
+      <span>{workspace.archivedShown ? labels.hideArchived : labels.showArchived}</span>
+    </button>}
+
+    {menu !== null && menuOf && <PortalMenu anchor={{ x: menu.x, y: menu.y }} label={labels.menu} onClose={() => setMenu(null)} className="task-menu" test="task-menu">
+      <button type="button" role="menuitem" onClick={() => {
+        setMenu(null);
+        setRenaming({ id: menuOf.id, name: menuOf.title ?? '' });
+      }} data-test="task-menu-rename">
+        <Pencil size={14} aria-hidden="true" />{labels.rename}
+      </button>
+      <button type="button" role="menuitem" onClick={() => {
+        setMenu(null);
+        change(() => workspace.pinSession(menuOf.id, !menuOf.pinned));
+      }} data-test="task-menu-pin">
+        {menuOf.pinned ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />}
+        {menuOf.pinned ? labels.unpin : labels.pin}
+      </button>
+      <button type="button" role="menuitem" onClick={() => {
+        setMenu(null);
+        change(() => workspace.archiveSession(menuOf.id, !menuOf.archived));
+      }} data-test="task-menu-archive">
+        {menuOf.archived ? <ArchiveRestore size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
+        {menuOf.archived ? labels.unarchive : labels.archive}
+      </button>
+      <button type="button" role="menuitem" data-tone="bad" onClick={() => {
+        setMenu(null);
+        setDeleting(menuOf);
+      }} data-test="task-menu-delete">
+        <Trash2 size={14} aria-hidden="true" />{labels.delete}
+      </button>
+    </PortalMenu>}
+
+    {deleting !== null && <Sheet
+      title={labels.deleteTitle}
+      onClose={() => setDeleting(null)}
+      foot={<>
+        <button type="button" className="btn" data-first onClick={() => setDeleting(null)}>{words.label.cancel}</button>
+        <button
+          type="button"
+          className="btn btn-bad"
+          onClick={() => {
+            const gone = deleting;
+            setDeleting(null);
+            change(() => workspace.deleteSession(gone.id));
+          }}
+          data-test="task-delete-yes"
+        >
+          {labels.delete}
+        </button>
+      </>}
+    >
+      <p className="task-delete-name" data-test="task-delete-name">{sessionTitle(words, deleting)}</p>
+      <p>{words.hint.talk.tasks.deleteForever}</p>
+    </Sheet>}
 
     <Worktrees workspace={workspace} />
 

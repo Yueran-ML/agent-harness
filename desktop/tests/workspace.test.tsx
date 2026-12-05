@@ -1069,6 +1069,64 @@ describe('another task that is opened', () => {
   });
 });
 
+describe('the stored tasks', () => {
+  const marks = (params: Record<string, unknown>) => ({ session_id: params.session_id, title: null, pinned: false, archived: false });
+  const changing = () => {
+    const service = new Service();
+    for (const method of ['session/rename', 'session/pin', 'session/archive']) service.on(method, marks);
+    service.on('session/delete', params => ({ deleted: [params.session_id] }));
+    return service;
+  };
+
+  it('are renamed, pinned, put away and deleted by the service, and listed again after each', async () => {
+    const service = changing();
+    const { now } = await started(service);
+    service.sessions = [{ id: 's-1', modified_ms: 9, first_input: 'Fix the parser.', title: 'Parser', pinned: true, archived: false }];
+    await act(async () => { await now().renameSession('s-1', '  Parser  '); });
+    // An empty name takes the name away.
+    await act(async () => { await now().renameSession('s-1', '   '); });
+    await act(async () => { await now().pinSession('s-1', true); });
+    await act(async () => { await now().archiveSession('s-2', true); });
+    await act(async () => { await now().deleteSession('s-2'); });
+    expect(service.asked.filter(one => one.method !== 'session/list').slice(-5).map(one => [one.method, one.params])).toEqual([
+      ['session/rename', { session_id: 's-1', title: 'Parser' }],
+      ['session/rename', { session_id: 's-1', title: null }],
+      ['session/pin', { session_id: 's-1', pinned: true }],
+      ['session/archive', { session_id: 's-2', archived: true }],
+      ['session/delete', { session_id: 's-2' }],
+    ]);
+    expect(service.of('session/list')).toHaveLength(6);
+    expect(now().sessions).toEqual(service.sessions);
+  });
+
+  it('say what the service refused with, and are listed again all the same', async () => {
+    const service = changing();
+    service.on('session/delete', () => { throw new Refused(1009, 'The session is open in a conversation.'); });
+    const { now } = await started(service);
+    let refused: unknown = null;
+    await act(async () => { await now().deleteSession('s-1').catch((problem: unknown) => { refused = problem; }); });
+    expect(refused).toBeInstanceOf(Error);
+    expect((refused as Error).message).toBe('The session is open in a conversation.');
+    expect(service.of('session/list')).toHaveLength(2);
+  });
+
+  it('are listed with those that were put away where that is asked for, until it is not', async () => {
+    const service = new Service();
+    const { now } = await started(service);
+    expect(now().archivedShown).toBe(false);
+    await act(async () => { await now().showArchived(true); });
+    expect(now().archivedShown).toBe(true);
+    expect(service.of('session/list').at(-1)).toEqual({ all: true });
+    // A turn that ends lists them as they are shown.
+    act(() => { service.tell('session.event', telling('s-1', event(0, end(1)))); });
+    await settled();
+    expect(service.of('session/list').at(-1)).toEqual({ all: true });
+    await act(async () => { await now().showArchived(false); });
+    expect(now().archivedShown).toBe(false);
+    expect(service.of('session/list').at(-1)).toEqual({});
+  });
+});
+
 describe('a service process that ends', () => {
   it('is said to have ended, with why and with what it wrote last', async () => {
     const service = new Service();

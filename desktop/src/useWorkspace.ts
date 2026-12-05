@@ -279,11 +279,42 @@ export function useWorkspace() {
     setEvents([...eventStore.current.values()].sort((a, b) => a.seq - b.seq));
   }, []);
 
+  // Whether the tasks that were put away are listed too, as the user chose at the foot of the list.
+  const [archivedShown, setArchivedShown] = useState(false);
+  const listAll = useRef(false);
   const refreshSessions = useCallback(async () => {
     if (!client.current) return;
-    const result = await client.current.request<{ sessions: SessionSummary[] }>('session/list');
+    const result = await client.current.request<{ sessions: SessionSummary[] }>('session/list', listAll.current ? { all: true } : undefined);
     setSessions(result.sessions);
   }, []);
+  /** List the tasks that were put away as well, or no longer. */
+  const showArchived = useCallback(async (shown: boolean) => {
+    listAll.current = shown;
+    setArchivedShown(shown);
+    await refreshSessions();
+  }, [refreshSessions]);
+  /**
+   * Change a stored task. The list is read again afterwards, also where the service refused: it
+   * says how the tasks stand. What the service refused with is thrown, in its own words.
+   */
+  const changeSession = useCallback(async (method: string, params: Record<string, unknown>) => {
+    const rpc = client.current;
+    if (!rpc) return;
+    try {
+      await rpc.request(method, params);
+    } finally {
+      if (client.current === rpc) await refreshSessions().catch(() => {});
+    }
+  }, [refreshSessions]);
+  /** Give a task a name. An empty one takes the name away: the task is called by what it began with again. */
+  const renameSession = useCallback((id: string, title: string) =>
+    changeSession('session/rename', { session_id: id, title: title.trim() === '' ? null : title.trim() }), [changeSession]);
+  const pinSession = useCallback((id: string, pinned: boolean) =>
+    changeSession('session/pin', { session_id: id, pinned }), [changeSession]);
+  const archiveSession = useCallback((id: string, archived: boolean) =>
+    changeSession('session/archive', { session_id: id, archived }), [changeSession]);
+  /** Delete a stored task and the tasks of its agents, for good. The service refuses one that is open. */
+  const deleteSession = useCallback((id: string) => changeSession('session/delete', { session_id: id }), [changeSession]);
 
   const refreshSkills = useCallback(async () => {
     const rpc = client.current;
@@ -839,6 +870,7 @@ export function useWorkspace() {
     answerRunQuestion,
     savedWorkflows, listSaved, saveRun, runSaved,
     cancelClosing, stopAndContinue,
+    archivedShown, showArchived, renameSession, pinSession, archiveSession, deleteSession,
     reading, openSession, send, prompt, cancel, answer, command, pickFolder, pickRecent, openFolder, openChat, setUpService,
     refreshServices, cancelStart,
     reconnect: () => navigate(inChat.current ? 'chat' : 'project', () => connect(selectedDirectory.current ?? undefined, sessionId ?? undefined)),

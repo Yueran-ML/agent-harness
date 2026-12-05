@@ -100,6 +100,20 @@ export interface SessionSummary {
   id: string;
   modified_ms: number;
   first_input: string | null;
+  /** The name that the user gave the task, or null where it has none. An older program says nothing of it. */
+  title?: string | null;
+  /** Whether the task stands first in the list. An older program says nothing of it. */
+  pinned?: boolean;
+  /** Whether the task is put away, and listed only where all are asked for. An older program says nothing of it. */
+  archived?: boolean;
+}
+
+/** What `session/rename`, `session/pin` and `session/archive` answer: how the task stands now. */
+export interface SessionMarks {
+  session_id: string;
+  title: string | null;
+  pinned: boolean;
+  archived: boolean;
 }
 
 export interface SessionStatus {

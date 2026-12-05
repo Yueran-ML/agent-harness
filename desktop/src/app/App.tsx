@@ -49,7 +49,7 @@ import { reasoningLanguage, rememberTold, shellSkipped, storedReasoning, storeRe
 import { storedOpening, storeOpening } from './opening';
 import { onMac, shortcut, studioSupported } from './system';
 import {
-  anotherServiceChosen, folderName, goneWords, joined, retryText, skillLine, STILL_STARTING_MS, taskTitle, waitingWords,
+  anotherServiceChosen, folderName, goneWords, joined, retryText, sessionTitle, skillLine, STILL_STARTING_MS, taskTitle, waitingWords,
 } from './tell';
 import { storeChecking, storedChecking, storedSkipped, storeSkipped, toldOf } from './updates';
 
@@ -578,7 +578,9 @@ export default function App() {
   };
 
   // --- Telling the user of what waits for them while the window is in the background.
-  const title = taskTitle(words, projection.items.find(
+  // A name that the user gave the task stands for it, and what it began with otherwise.
+  const named = workspace.sessions.find(session => session.id === workspace.sessionId)?.title?.trim();
+  const title = named || taskTitle(words, projection.items.find(
     (item): item is UserItem => item.type === 'user' && item.source === 'user')?.text ?? null);
   const asked = workspace.approval;
   useEffect(() => {
@@ -723,7 +725,7 @@ export default function App() {
     if (view === 'workflows') void workspace.listSaved().catch(workspace.fail);
   }, [view, workspace.hello, workspace.listSaved, workspace.fail]);
   const workflowTasks = useMemo(() => new Set(Object.values(workspace.runs.runs).filter(isLive).map(run => run.session_id)), [workspace.runs]);
-  const runTasks = useMemo(() => Object.fromEntries(workspace.sessions.map(task => [task.id, taskTitle(words, task.first_input)])), [workspace.sessions, words]);
+  const runTasks = useMemo(() => Object.fromEntries(workspace.sessions.map(task => [task.id, sessionTitle(words, task)])), [workspace.sessions, words]);
   // Without a project there are no tasks to list.
   const noSidebar = sidebarHidden || !workspace.hasProject;
   const showInspector = (tab: InspectorTab) => setInspector(current => (current === tab ? null : tab));

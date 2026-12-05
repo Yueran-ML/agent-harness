@@ -427,6 +427,144 @@ describe('the list of tasks', () => {
     act(() => { vi.advanceTimersByTime(1_000); });
     expect(rows()[0].when).toBe('2 min ago');
   });
+
+  describe('what can be done with a stored task', () => {
+    const kept = [
+      { id: 's-1', modified_ms: Date.now() - 60_000, first_input: 'Fix the parser.', title: null, pinned: false, archived: false },
+      { id: 's-2', modified_ms: Date.now() - 3 * 3_600_000, first_input: 'Write the notes.', title: 'Release notes', pinned: true, archived: false },
+    ];
+    const changing = (given: Partial<Workspace> = {}) => workspaceWith({
+      sessions: kept, archivedShown: false, showArchived: vi.fn(async () => {}), renameSession: vi.fn(async () => {}),
+      pinSession: vi.fn(async () => {}), archiveSession: vi.fn(async () => {}), deleteSession: vi.fn(async () => {}), ...given,
+    });
+    const calls = (fn: unknown) => vi.mocked(fn as (...given: unknown[]) => unknown).mock.calls;
+    /** Open the menu of a row by its button, and return it. */
+    const menuOf = (row: number) => {
+      fireEvent.click(marked('task-more')[row]);
+      return one('task-menu');
+    };
+    const items = () => [...one('task-menu').querySelectorAll('button')].map(item => item.textContent);
+
+    it('calls a task by the name that it was given, puts the pinned ones first with a mark, and finds a task by either', () => {
+      drawn(changing());
+      expect(rows().map(row => row.name)).toEqual(['Release notes', 'Fix the parser.']);
+      expect(marked('task-pinned').map(mark => mark.getAttribute('aria-label'))).toEqual(['Pinned']);
+      expect(marked('task')[0].contains(one('task-pinned'))).toBe(true);
+      search('release');
+      expect(rows().map(row => row.name)).toEqual(['Release notes']);
+      // What it began with finds it too.
+      search('write');
+      expect(rows().map(row => row.name)).toEqual(['Release notes']);
+    });
+
+    it('is renamed in its place: Enter keeps the name, Escape leaves it as it was', () => {
+      const workspace = changing();
+      drawn(workspace);
+      menuOf(1);
+      expect(items()).toEqual(['Rename', 'Pin', 'Archive', 'Delete']);
+      fireEvent.click(one('task-menu-rename'));
+      expect(marked('task-menu')).toEqual([]);
+      const field = one('task-rename') as HTMLInputElement;
+      expect([field.value, field.placeholder, field.getAttribute('aria-label')]).toEqual(['', 'Fix the parser.', 'Name of the task']);
+      fireEvent.change(field, { target: { value: 'Parser' } });
+      fireEvent.keyDown(field, { key: 'Escape' });
+      expect(marked('task-rename')).toEqual([]);
+      expect(workspace.renameSession).not.toHaveBeenCalled();
+      menuOf(1);
+      fireEvent.click(one('task-menu-rename'));
+      fireEvent.change(one('task-rename'), { target: { value: 'Parser' } });
+      fireEvent.keyDown(one('task-rename'), { key: 'Enter' });
+      expect(marked('task-rename')).toEqual([]);
+      // A task that has a name begins with it, and an empty one takes it away.
+      menuOf(0);
+      fireEvent.click(one('task-menu-rename'));
+      expect((one('task-rename') as HTMLInputElement).value).toBe('Release notes');
+      fireEvent.change(one('task-rename'), { target: { value: '' } });
+      fireEvent.keyDown(one('task-rename'), { key: 'Enter' });
+      expect(calls(workspace.renameSession)).toEqual([['s-1', 'Parser'], ['s-2', '']]);
+    });
+
+    it('is pinned, unpinned, put away and brought back from its menu, which a right-click opens too', () => {
+      const workspace = changing({ sessions: [...kept, { ...kept[0], id: 's-3', archived: true, first_input: 'Old work.' }] });
+      drawn(workspace);
+      fireEvent.contextMenu(marked('task')[1]);
+      expect(items()).toEqual(['Rename', 'Pin', 'Archive', 'Delete']);
+      fireEvent.click(one('task-menu-pin'));
+      menuOf(0);
+      expect(items()).toEqual(['Rename', 'Unpin', 'Archive', 'Delete']);
+      fireEvent.click(one('task-menu-pin'));
+      menuOf(1);
+      fireEvent.click(one('task-menu-archive'));
+      expect(marked('task-archived').map(mark => mark.getAttribute('aria-label'))).toEqual(['Archived']);
+      menuOf(2);
+      expect(items()).toEqual(['Rename', 'Pin', 'Unarchive', 'Delete']);
+      fireEvent.click(one('task-menu-archive'));
+      expect(calls(workspace.pinSession)).toEqual([['s-1', true], ['s-2', false]]);
+      expect(calls(workspace.archiveSession)).toEqual([['s-1', true], ['s-3', false]]);
+      // The menu closes with Escape and gives back nothing.
+      menuOf(0);
+      fireEvent.keyDown(one('task-menu'), { key: 'Escape' });
+      expect(marked('task-menu')).toEqual([]);
+    });
+
+    it('is deleted only after a question that names it and says that this cannot be undone', async () => {
+      const workspace = changing();
+      drawn(workspace);
+      menuOf(0);
+      fireEvent.click(one('task-menu-delete'));
+      const sheet = document.querySelector('dialog')!;
+      expect(sheet.getAttribute('aria-label')).toBe('Delete the task');
+      expect(one('task-delete-name').textContent).toBe('Release notes');
+      expect(sheet.textContent).toContain('Deleting it cannot be undone.');
+      // It begins at the answer that changes nothing.
+      expect(document.activeElement?.textContent).toBe('Cancel');
+      fireEvent.click(button('Cancel', sheet));
+      expect(document.querySelector('dialog')).toBeNull();
+      expect(workspace.deleteSession).not.toHaveBeenCalled();
+      menuOf(0);
+      fireEvent.click(one('task-menu-delete'));
+      await act(async () => { fireEvent.click(one('task-delete-yes')); });
+      expect(calls(workspace.deleteSession)).toEqual([['s-2']]);
+      expect(document.querySelector('dialog')).toBeNull();
+    });
+
+    it('says what the service said where it refused a change, until the next one', async () => {
+      const workspace = changing({
+        deleteSession: vi.fn(async () => { throw new Error('The session is open in a conversation.'); }),
+      });
+      drawn(workspace);
+      menuOf(1);
+      fireEvent.click(one('task-menu-delete'));
+      await act(async () => { fireEvent.click(one('task-delete-yes')); });
+      expect([...one('task-refused').querySelectorAll('p')].map(line => line.textContent))
+        .toEqual(['The task was not changed.', 'The session is open in a conversation.']);
+      expect(one('task-refused').getAttribute('role')).toBe('alert');
+      menuOf(1);
+      await act(async () => { fireEvent.click(one('task-menu-pin')); });
+      expect(marked('task-refused')).toEqual([]);
+    });
+
+    it('lists the archived tasks from the foot of the list, and offers no change in a replay', () => {
+      const workspace = changing();
+      drawn(workspace);
+      expect(one('show-archived').textContent).toBe('Show archived tasks');
+      expect(one('show-archived').getAttribute('aria-pressed')).toBe('false');
+      fireEvent.click(one('show-archived'));
+      expect(calls(workspace.showArchived)).toEqual([[true]]);
+      cleanup();
+      const showing = changing({ archivedShown: true });
+      drawn(showing);
+      expect(one('show-archived').textContent).toBe('Hide archived tasks');
+      expect(one('show-archived').getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(one('show-archived'));
+      expect(calls(showing.showArchived)).toEqual([[false]]);
+      cleanup();
+      drawn(changing({ mode: 'mock' }));
+      expect([marked('task-more'), marked('show-archived')]).toEqual([[], []]);
+      fireEvent.contextMenu(marked('task')[0]);
+      expect(marked('task-menu')).toEqual([]);
+    });
+  });
 });
 
 describe('the page of a new task', () => {

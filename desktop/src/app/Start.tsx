@@ -7,7 +7,7 @@ import { Avatar, GitHubSignIn } from './GitHubSignIn';
 import { useNow } from './Sidebar';
 import { firstStepsOf, gitHubStepOf, modelStepOf } from './firstSteps';
 import { useWords } from './locale';
-import { agoOf, skillsToShow, taskTitle } from './tell';
+import { agoOf, sessionTitle, skillsToShow } from './tell';
 
 /** How many earlier tasks the first page offers. */
 const RECENT = 4;
@@ -270,7 +270,7 @@ export function Recent({ workspace, onOpenTask }: { workspace: Workspace; onOpen
   return <div className="recent" data-test="recent">
     <div className="overline">{words.label.recentTasks}</div>
     {recent.map(session => <button type="button" className="task" key={session.id} onClick={() => onOpenTask(session.id)}>
-      <span className="task-name">{taskTitle(words, session.first_input)}</span>
+      <span className="task-name">{sessionTitle(words, session)}</span>
       <span className="task-when">{agoOf(words, session.modified_ms, now)}</span>
     </button>)}
   </div>;

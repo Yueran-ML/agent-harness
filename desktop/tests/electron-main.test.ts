@@ -2563,6 +2563,41 @@ describe('tasks at set times, worktrees, the groups of QQ and pasted pictures', 
       await expect((async () => shell.invoke('attach-pasted', given))(), String(given)).rejects.toThrow();
     }
   });
+
+  it('clears the pasted pictures at the start, and removes each once the page lets go of it and it is not being copied', async () => {
+    const shell = await shellHarness(undefined, real);
+    const folder = path.resolve('/columbina-test/temp/columbina-pasted');
+    // No message holds what was pasted before the application started.
+    expect(shell.disk.rm).toHaveBeenCalledWith(folder, { recursive: true, force: true });
+    const cwd = await shell.select('/work/project');
+    await shell.invoke('start', { cwd });
+    const bytes = new Uint8Array([137, 80, 78, 71]).buffer;
+    const told = await shell.invoke('attach-pasted', [{ type: 'image/png', bytes }, { type: 'image/png', bytes }]) as { attached: { id: string; name: string }[] };
+    const [one, two] = told.attached;
+    const written = (name: string) => path.join(folder, name);
+    expect(shell.drive.has(written(one.name))).toBe(true);
+    // A file of the user's that was dropped is never removed.
+    const notes = path.resolve('/home/me/notes.md');
+    shell.drive.set(notes, { size: 100 });
+    const dropped = (await shell.invoke('attach-paths', [notes]) as { attached: { id: string }[] }).attached[0];
+    shell.disk.rm.mockClear();
+    await shell.invoke('forget-attachments', [one.id, dropped.id]);
+    expect(shell.disk.rm.mock.calls).toEqual([[written(one.name), { force: true }]]);
+    expect(shell.drive.has(written(one.name))).toBe(false);
+    expect(shell.drive.has(notes)).toBe(true);
+    // Let go of while it is copied into the project, a picture stays until the copy is done.
+    let copied!: () => void;
+    const copying = new Promise<void>((resolve) => { copied = resolve; });
+    const copy = shell.disk.copyFile.getMockImplementation()!;
+    shell.disk.copyFile.mockImplementationOnce(async (from: string, to: string, mode?: number) => { await copying; return copy(from, to, mode); });
+    const keeping = shell.invoke('keep-attachments', [two.id]) as Promise<{ kept: string[] }>;
+    await vi.waitFor(() => expect(shell.disk.copyFile).toHaveBeenCalled());
+    await shell.invoke('forget-attachments', [two.id]);
+    expect(shell.drive.has(written(two.name))).toBe(true);
+    copied();
+    expect((await keeping).kept).toEqual([expect.stringContaining(two.name)]);
+    expect(shell.drive.has(written(two.name))).toBe(false);
+  });
 });
 
 describe('signing in to GitHub', () => {

@@ -434,6 +434,20 @@ const ATTACHMENTS_FOLDER = ['.columbina', 'attachments'];
 /** The kinds of picture that may be pasted, with the ending of the file that each is written to. */
 const PASTED_KINDS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 let pastedNumber = 0;
+/** The folder of the shell's own that pasted pictures are written to. */
+const pastedFolder = () => path.join(app.getPath('temp'), 'columbina-pasted');
+// The pictures that were pasted before are let go of when the application starts, for no message
+// holds them any more: one application at a time. A picture is pasted only once this is done.
+let clearingPasted = Promise.resolve();
+// The files that are being copied into a project for a message just now, by their paths, with how
+// many copies of each are under way: a pasted picture among them is removed only once they are done.
+const keeping = new Map();
+/** Remove a pasted picture that nothing holds or copies any longer; a file outside the folder of pasted pictures stays. */
+async function dropPasted(file) {
+  if (path.relative(pastedFolder(), path.dirname(file)) !== '') return;
+  if (keeping.has(file) || [...attachments.values()].some((held) => held.path === file)) return;
+  await rm(file, { force: true }).catch(() => undefined);
+}
 // Where a package asks which version of the application is the newest: the releases of its
 // repository on GitHub. The page of a release is named here as well, so that the page is never
 // told an address of GitHub's answer to open.
@@ -3172,15 +3186,39 @@ function installHandlers() {
       || paths.some((each) => typeof each !== 'string' || !path.isAbsolute(each))) throw new Error('Those are no files that were dropped.');
     return attach(paths);
   });
-  ipcMain.handle('columbina:forget-attachments', (event, ids) => {
+  ipcMain.handle('columbina:forget-attachments', async (event, ids) => {
     checkSender(event);
-    for (const id of Array.isArray(ids) ? ids : []) attachments.delete(id);
+    const forgotten = [];
+    for (const id of Array.isArray(ids) ? ids : []) {
+      const held = attachments.get(id);
+      attachments.delete(id);
+      if (held !== undefined) forgotten.push(held.path);
+    }
+    // A picture that was pasted has no file of the user's: it is removed once nothing holds it.
+    for (const file of forgotten) await dropPasted(file);
   });
   ipcMain.handle('columbina:keep-attachments', async (event, ids) => {
     checkSender(event);
     if (!Array.isArray(ids) || ids.length === 0 || ids.length > ATTACHMENTS_MOST) throw new Error('That is no set of files for a message.');
     const chosen = ids.map((id) => (typeof id === 'string' ? attachments.get(id) : undefined));
     if (chosen.includes(undefined)) throw new Error('A file that is to go with the message was not chosen.');
+    // While they are copied, a pasted picture that the page lets go of stays, and is removed after.
+    for (const file of chosen) keeping.set(file.path, (keeping.get(file.path) ?? 0) + 1);
+    try {
+      return await keptInProject(chosen);
+    } finally {
+      for (const file of chosen) {
+        const left = keeping.get(file.path) - 1;
+        if (left > 0) keeping.set(file.path, left);
+        else {
+          keeping.delete(file.path);
+          await dropPasted(file.path);
+        }
+      }
+    }
+  });
+  /** Copy the files that go with a message into the project, each as it was chosen, or none. */
+  const keptInProject = async (chosen) => {
     const project = projectOfTheService();
     if (project === null) throw new Error('No project is open, so the files have nowhere to be kept.');
     // Each file is as it was chosen, or none is copied.
@@ -3201,13 +3239,14 @@ function installHandlers() {
     // The files are still held until the page lets go of them: a message that does not go is sent
     // again with them.
     return { kept };
-  });
+  };
   ipcMain.handle('columbina:attach-pasted', async (event, pasted) => {
     checkSender(event);
     // Pictures that were pasted have no file. Each is written into a folder of the shell's own,
     // and held from there as a chosen file is.
     if (!Array.isArray(pasted) || pasted.length === 0 || pasted.length > ATTACHMENTS_MOST) throw new Error('Those are no pictures that were pasted.');
-    const folder = path.join(app.getPath('temp'), 'columbina-pasted');
+    await clearingPasted;
+    const folder = pastedFolder();
     await mkdir(folder, { recursive: true });
     const paths = [];
     for (const one of pasted) {
@@ -4752,6 +4791,7 @@ app.whenReady().then(() => {
   if (!alone) return;
   if (!existsSync(indexPath)) throw new Error('Build the desktop client before starting Electron: npm run build');
   installHandlers();
+  clearingPasted = rm(pastedFolder(), { recursive: true, force: true }).catch(() => undefined);
   preferences = readPreferences();
   // The window opens in the theme that was chosen last, so that it does not begin in another one.
   // A theme of the user's own whose file is gone, or cannot be used, gives way to its base.

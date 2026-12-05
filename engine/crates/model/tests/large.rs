@@ -88,7 +88,7 @@ const L: Today = Today {
     copies_a_step_back: 1,    // from reading, to be set by the first run
     told_a_trim: 2_000,       // from reading, to be set by the first run
     told_a_ripple: 1_500_000, // from reading, to be set by the first run
-    told_a_move: 2_000,       // from reading, to be set by the first run
+    told_a_move: 6_000,       // 5143 at the first run (2026-12-05)
     told_a_turn: 1_000,       // from reading, to be set by the first run
     told_an_undo: 64_000,     // from reading, to be set by the first run
     looks_a_frame: 200_000,   // from reading, to be set by the first run

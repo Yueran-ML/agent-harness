@@ -202,8 +202,10 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel, initia
             <h3 className="overline">{labels.color}</h3>
             <Check label={labels.sCurve} checked={settings.s_curve_contrast} onChange={on => edit({ s_curve_contrast: on })} test="s_curve_contrast" />
           </section>}
-        {/* The panels of the AI features act at once, as they send their changes themselves: Save is not what applies them. */}
-        {panel !== 'master' && panel !== 'subtitles' && <p className="caption">{said.settings.applied}</p>}
+        {/* The panels of the AI features, the render cache and the AI models act at once, as they send their changes themselves:
+            Save is not what applies them. */}
+        {panel !== 'master' && panel !== 'subtitles' && panel !== 'cache' && panel !== 'ai'
+          && <p className="caption" data-test="settings-applied">{said.settings.applied}</p>}
       </div>
     </div>
   </Sheet>;
@@ -239,12 +241,12 @@ function Choice<T extends string>({ id, label, value, options, onChange, test, a
   </select>;
 }
 
-/** A number of nits, sent when it is left or Enter is pressed; Escape puts it back. */
+/** A number of nits, sent when it is left or Enter is pressed, held to 1 to 10,000 as the field says; Escape puts it back. */
 function Nits({ id, label, value, onCommit, test }: { id: string; label: string; value: number; onCommit: (value: number) => void; test: string }) {
   const [typed, setTyped] = useState<string | null>(null);
   const commit = () => {
     if (typed === null) return;
-    const number = Number(typed);
+    const number = Math.min(10000, Math.max(1, Number(typed)));
     setTyped(null);
     if (typed.trim() !== '' && Number.isFinite(number) && number !== value) onCommit(number);
   };

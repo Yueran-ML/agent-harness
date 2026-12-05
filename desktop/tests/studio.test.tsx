@@ -914,6 +914,22 @@ describe('the timecode', () => {
 });
 
 describe('the studio as a keyboard and a reader know it', () => {
+  it('offers the list of tasks in its head where the shell gives a way to show it, and not otherwise', async () => {
+    const engine = engineWith(projectOf());
+    const copy = new ProjectCopy(engine.bridge);
+    const onShowTasks = vi.fn();
+    const { rerender } = render(<Studio cwd={'F:\\film'} engine={{ bridge: engine.bridge, copy, native: true }} language="en"
+      onShowTasks={onShowTasks} onClose={() => {}} />);
+    await settle();
+    const shown = one('studio-show-tasks');
+    expect(shown.closest('.studio-head')).not.toBeNull();
+    expect(shown.getAttribute('aria-label')).toBe('Show the list of tasks');
+    fireEvent.click(shown);
+    expect(onShowTasks).toHaveBeenCalledOnce();
+    rerender(<Studio cwd={'F:\\film'} engine={{ bridge: engine.bridge, copy, native: true }} language="en" onClose={() => {}} />);
+    expect(marked('studio-show-tasks')).toEqual([]);
+  });
+
   it('goes from page to page with the arrows, one tab taking the Tab key', async () => {
     const engine = engineWith(projectOf(mediaOf('m1')));
     await studio(engine);

@@ -30,11 +30,13 @@ __all__ = [
     "METHOD_NOT_FOUND",
     "NOT_IDLE",
     "NOT_INITIALIZED",
+    "NOT_QUEUED",
     "NO_RUN",
     "NO_SESSION",
     "PARSE_ERROR",
     "RUN_ELSEWHERE",
     "RUN_STATE",
+    "SESSION_BUSY",
     "STOPPED",
     "Id",
     "MalformedLineError",
@@ -76,6 +78,10 @@ RUN_STATE = 1007
 """The workflow cannot do that in its current state."""
 RUN_ELSEWHERE = 1008
 """Another process owns the workflow run."""
+SESSION_BUSY = 1009
+"""The session is open in a conversation, in this process or in another one."""
+NOT_QUEUED = 1010
+"""What was named does not wait in the inbox: it was taken, or taken back, or never was."""
 
 Id = int | str
 """What a request is known by. Each side numbers its own."""

@@ -4,7 +4,11 @@ This module is a plugin. Loading it looks at the tasks of :mod:`.store` every so
 as long as the program runs, and runs each task when it is due: an agent of its own, in the
 working directory of the task, with a session of its own, is asked the prompt of the task, and
 the end of its turn is written down beside the task. :data:`SCHEDULE_DONE` is emitted then, for an
-interface to tell the user.
+interface to tell the user. The session of the run is written down beside the task once the run
+has begun, so that whoever lists the tasks can open it while it runs.
+
+Loading it also provides :data:`RUNNER`, by which an interface runs a task at once when the user
+asks for it: as when it is due, and written down in the same way.
 
 Nobody watches such a run, so nobody is asked anything: a call that would need a yes does not
 run, as where nobody answers. The sandbox and the rules hold as in any conversation, in the mode
@@ -26,13 +30,23 @@ from pydantic import BaseModel, Field
 
 from columbina.agent import AGENTS, Agents, AgentSpec
 from columbina.apps.common import DEFAULT_PROMPT
-from columbina.kernel import Context, EmitEvent
+from columbina.kernel import Context, EmitEvent, ServiceKey
 from columbina.llm import CallConfig
 from columbina.permissions import PERMISSIONS
 from columbina.schedules.store import Schedule, Schedules, SchedulesError, changed, due, read
 from columbina.session import TurnEndEvent
 
-__all__ = ["SCHEDULE_DONE", "Config", "Done", "Runner", "apply", "inject", "name"]
+__all__ = [
+    "RUNNER",
+    "SCHEDULE_DONE",
+    "Config",
+    "Done",
+    "Runner",
+    "TaskRunningError",
+    "apply",
+    "inject",
+    "name",
+]
 
 name = "schedules"
 inject = (AGENTS,)
@@ -59,6 +73,10 @@ class Done:
 
 SCHEDULE_DONE: EmitEvent[Done] = EmitEvent("schedules/done")
 """Emitted when a task has run, or could not."""
+
+
+class TaskRunningError(Exception):
+    """A task runs already. It is not begun again before it has ended."""
 
 
 class Config(BaseModel):
@@ -105,16 +123,49 @@ class Runner:
                 await self._noted(schedule.id, now, None, "passed over: its time was missed")
             elif what == "run":
                 await self._noted(schedule.id, now, None, "running")
-                task = asyncio.ensure_future(self._run(schedule))
-                self._running[schedule.id] = task
-                task.add_done_callback(lambda done, key=schedule.id: self._running.pop(key, None))
+                if schedule.id not in self._running:
+                    self._start(schedule, now)
+
+    def running(self, key: str) -> bool:
+        """Tell whether a task runs now."""
+        return key in self._running
+
+    async def run_now(self, key: str) -> str | None:
+        """Run a task once now, whatever its times say and whether or not it is enabled.
+
+        It runs as when it is due, and how it ends is written down and emitted in the same way.
+
+        Returns:
+            The session of the run, once it has begun, or ``None`` where it could not begin.
+            :data:`SCHEDULE_DONE` says why.
+
+        Raises:
+            SchedulesError: The tasks cannot be read.
+            LookupError: There is no such task.
+            TaskRunningError: The task runs already.
+        """
+        schedules = await asyncio.to_thread(read, self._config.home)
+        schedule = next((one for one in schedules.schedules if one.id == key), None)
+        if schedule is None:
+            raise LookupError(f"there is no task {key}")
+        if key in self._running:
+            raise TaskRunningError(f"the task {key} runs already")
+        return await self._start(schedule, self.clock())
+
+    def _start(self, schedule: Schedule, at: int) -> "asyncio.Future[str | None]":
+        """Begin a run, and return what gives its session once it has begun."""
+        began: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
+        task = asyncio.ensure_future(self._run(schedule, at, began))
+        self._running[schedule.id] = task
+        task.add_done_callback(lambda done, key=schedule.id: self._running.pop(key, None))
+        return began
 
     async def _noted(self, key: str, at: int, session_id: str | None, end: str) -> None:
         def note(schedules: Schedules) -> Schedules:
             for schedule in schedules.schedules:
                 if schedule.id == key:
                     schedule.last = at
-                    schedule.last_session = session_id or schedule.last_session
+                    schedule.last_session = session_id
                     schedule.last_end = end
             return schedules
 
@@ -123,8 +174,12 @@ class Runner:
         except SchedulesError as error:
             logger.warning("what became of the task %s cannot be written down: %s", key, error)
 
-    async def _run(self, schedule: Schedule) -> None:
-        """Run a task: an agent of its own is asked its prompt, and how that ended is noted."""
+    async def _run(self, schedule: Schedule, at: int, began: "asyncio.Future[str | None]") -> None:
+        """Run a task: an agent of its own is asked its prompt, and how that ended is noted.
+
+        The session is written down beside the task, and given to ``began``, before the agent
+        is asked anything.
+        """
         session_id = None
         end = "it did not end"
         try:
@@ -133,18 +188,20 @@ class Runner:
             )
             agent = await self._agents.create(self._ctx, spec)
             session_id = agent.id
-            permissions = self._ctx.get(PERMISSIONS)
-            if permissions is not None:
-                permissions.set_preset(agent.session, "workspace-write")
-            began = len(agent.session.events)
-            agent.followup(schedule.prompt)
             try:
+                permissions = self._ctx.get(PERMISSIONS)
+                if permissions is not None:
+                    permissions.set_preset(agent.session, "workspace-write")
+                await self._noted(schedule.id, at, session_id, "running")
+                began.set_result(session_id)
+                first = len(agent.session.events)
+                agent.followup(schedule.prompt)
                 await agent.when_idle()
             finally:
                 await agent.close()
             ended = [
                 event.data.reason
-                for event in agent.session.events[began:]
+                for event in agent.session.events[first:]
                 if isinstance(event.data, TurnEndEvent)
             ]
             end = next(reversed(ended), end)
@@ -155,6 +212,8 @@ class Runner:
             logger.warning("the task %s could not run: %s", schedule.id, error)
             end = f"it could not run: {error}"
         finally:
+            if not began.done():
+                began.set_result(None)
             with contextlib.suppress(Exception):
                 await asyncio.shield(self._noted(schedule.id, self.clock(), session_id, end))
             self._ctx.emit(SCHEDULE_DONE, Done(schedule.id, schedule.name, session_id, end))
@@ -176,9 +235,14 @@ class Runner:
         await asyncio.gather(*self._running.values(), return_exceptions=True)
 
 
+RUNNER = ServiceKey[Runner]("schedules")
+"""What runs the tasks, and runs one at once when it is asked to."""
+
+
 def apply(ctx: Context, config: Config) -> None:
     """Look at the tasks and run them, for as long as the program runs."""
     runner = Runner(ctx, config, ctx.use(AGENTS))
+    ctx.provide(RUNNER, runner)
     looking = asyncio.ensure_future(runner.run_forever())
 
     async def stopped() -> None:

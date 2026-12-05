@@ -1,6 +1,7 @@
 """The session service: where sessions are created and reopened."""
 
 import itertools
+import logging
 from pathlib import Path
 from typing import ClassVar
 
@@ -209,3 +210,45 @@ async def test_a_session_with_an_event_type_that_is_gone_cannot_be_resumed(
 
     with pytest.raises(UnreadableSessionError, match="the event type 'test/note' is not known"):
         sessions.resume(ctx, tmp_path, "s-1")
+
+
+async def test_the_session_of_a_subagent_that_is_open_stays_when_its_conversation_is_deleted(
+    ctx: Context, sessions: Sessions, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    talk = sessions.create(ctx, tmp_path, session_id="talk")
+    talk.append(said("Fix the parser."))
+    talk.close()
+    child = sessions.create(ctx, tmp_path, session_id="child", parent="talk", delegation_depth=1)
+    child.append(said("Look."))
+
+    with caplog.at_level(logging.WARNING, "columbina.session"):
+        gone = sessions.delete(tmp_path, "talk")
+
+    assert gone == ("talk",)
+    assert not sessions.directory(tmp_path, "talk").exists()
+    assert (sessions.directory(tmp_path, "child") / SESSION_FILE).exists()
+    assert "a session of a subagent of talk stays" in caplog.text
+    child.close()
+
+
+async def test_a_session_that_is_open_for_writing_is_not_deleted(
+    ctx: Context, sessions: Sessions, tmp_path: Path
+) -> None:
+    session = sessions.create(ctx, tmp_path, session_id="s-1")
+    session.append(said("Fix the parser."))
+
+    with pytest.raises(SessionLockedError):
+        sessions.delete(tmp_path, "s-1")
+    with pytest.raises(UnreadableSessionError, match="there is no stored session 'nowhere'"):
+        sessions.delete(tmp_path, "nowhere")
+    assert sessions.read(tmp_path, "s-1").events[0].data == said("Fix the parser.")
+    session.close()
+
+
+async def test_sessions_in_memory_have_no_marks(ctx: Context, tmp_path: Path) -> None:
+    await ctx.plugin(columbina.session)
+    sessions = ctx.use(SESSIONS)
+
+    assert sessions.marks(tmp_path) == {}
+    with pytest.raises(SessionError, match="kept in memory"):
+        sessions.mark(tmp_path, "s-1", lambda mark: mark)

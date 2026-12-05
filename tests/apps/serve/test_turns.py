@@ -3,12 +3,14 @@
 import asyncio
 import json
 import logging
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+import columbina.prices
 from columbina.agent import STREAM, StreamFrame
-from columbina.apps.serve.rpc import INVALID_PARAMS, STOPPED
+from columbina.apps.serve.rpc import INVALID_PARAMS, NO_SESSION, NOT_QUEUED, STOPPED
 from columbina.llm import BlockEnd, BlockStart, Finish, TextDelta, Usage
 from columbina.llm.adapters.scripted import Reply
 from columbina.session import Session, TurnEndEvent, UserMessageEvent, encode_event
@@ -155,6 +157,103 @@ async def test_a_second_task_waits_for_the_first_and_the_agent_is_not_said_to_re
     assert [end["turn"] for end in ends] == [1, 2]
     # Two turns, and one stretch of work.
     assert statuses(served) == ["idle", "running", "idle"]
+
+
+def queued(served: Served, text: str) -> dict[str, int]:
+    """What the interface knows an input that waits by: the event that told of it, and its place."""
+    for one in served.far.told("session.event"):
+        event = one["event"]
+        if event["type"] != "agent/inbox/spliced":
+            continue
+        for index, added in enumerate(event["data"]["added"]):
+            if added["message"]["content"][0]["text"] == text:
+                return {"seq": event["seq"], "index": index}
+    raise AssertionError(f"{text!r} was never told to wait")
+
+
+async def test_a_task_that_waits_is_taken_back_or_reworded_before_its_turn(
+    served: Served,
+) -> None:
+    await served.opened()
+    model = served.harness.model
+    model.add(Reply(text="One.", hold=True), Reply(text="Three."))
+
+    await served.far.result("session/prompt", {"text": "First."})
+    await model.held()
+    await served.far.result("session/prompt", {"text": "Second."})
+    await served.far.result("session/prompt", {"text": "Third."})
+    taken = await served.far.result("session/unqueue", queued(served, "Second."))
+    reworded = await served.far.result(
+        "session/requeue", {**queued(served, "Third."), "text": " Third, and better. "}
+    )
+    model.release()
+    await rested(served)
+
+    assert taken == {"text": "Second."}
+    assert reworded == {"text": "Third."}
+    assert said(served) == [("user", "First."), ("user", "Third, and better.")]
+    edits = [
+        one["event"]["data"]
+        for one in served.far.told("session.event")
+        if one["event"]["type"] == "agent/inbox/edited"
+    ]
+    assert [(edit["queue"], edit["at"]) for edit in edits] == [("next-turn", 0), ("next-turn", 0)]
+    assert edits[0]["item"] is None
+    assert edits[1]["item"]["source"] == "user"
+    assert edits[1]["item"]["message"]["content"][0]["text"] == "Third, and better."
+
+
+async def test_words_for_the_next_step_are_taken_back_before_the_step_reads_them(
+    served: Served,
+) -> None:
+    await served.opened()
+    model = served.harness.model
+    model.add(Reply(text="Reading a.txt.", hold=True))
+
+    await served.far.result("session/prompt", {"text": "Read a.txt."})
+    await model.held()
+    await served.far.result("session/steer", {"text": "No, read b.txt."})
+    taken = await served.far.result("session/unqueue", queued(served, "No, read b.txt."))
+    model.release()
+    await rested(served)
+
+    assert taken == {"text": "No, read b.txt."}
+    assert said(served) == [("user", "Read a.txt.")]
+
+
+async def test_what_was_taken_already_or_was_not_said_by_the_person_is_not_taken_back(
+    served: Served,
+) -> None:
+    await served.opened()
+    model = served.harness.model
+    model.add(Reply(text="One.", hold=True))
+    await served.far.result("session/prompt", {"text": "First."})
+    await model.held()
+    agent = served.agent()
+    agent.followup("A workflow has ended.", source="workflow")
+    first = queued(served, "First.")
+    notice = queued(served, "A workflow has ended.")
+
+    gone = await served.far.refusal("session/unqueue", first)
+    others = await served.far.refusal("session/requeue", {**notice, "text": "Nothing."})
+    nothing = await served.far.refusal("session/requeue", {**notice, "text": "  "})
+    never = await served.far.refusal("session/unqueue", {"seq": 999})
+    agent.cancel("user")
+    await rested(served)
+
+    assert gone == (NOT_QUEUED, "That does not wait: it was taken, or taken back.")
+    assert others == (INVALID_PARAMS, "Only what the person said is taken back or reworded.")
+    assert nothing == (INVALID_PARAMS, "There is nothing in the text to give to the agent.")
+    assert never[0] == NOT_QUEUED
+
+
+async def test_nothing_is_taken_back_while_no_session_is_open(served: Served) -> None:
+    await served.greeted()
+
+    assert await served.far.refusal("session/unqueue", {"seq": 0}) == (
+        NO_SESSION,
+        "No session is open. session/open opens one.",
+    )
 
 
 @pytest.mark.parametrize("method", ["session/prompt", "session/steer"])
@@ -407,3 +506,43 @@ async def test_a_reply_that_is_written_elsewhere_is_not_told(served: Served) -> 
 
     assert served.far.told("session.stream") == []
     await other.close()
+
+
+# What a session costs
+
+
+def last_status(served: Served) -> dict[str, Any]:
+    return served.far.told("session.status")[-1]
+
+
+async def test_the_models_that_have_no_known_price_are_named_from_the_beginning(
+    served: Served, tmp_path: Path
+) -> None:
+    await served.harness.ctx.plugin(columbina.prices, {"home": str(tmp_path)})
+    await served.opened()
+    before = last_status(served)
+    served.harness.model.add(Reply(text="Hi.", usage=Usage(input_tokens=5, output_tokens=1)))
+
+    await served.far.result("session/prompt", {"text": "Say hi."})
+    await rested(served)
+
+    assert (before["spent"], before["unpriced"]) == ({}, ["scripted/script"])
+    assert (last_status(served)["spent"], last_status(served)["unpriced"]) == (
+        {},
+        ["scripted/script"],
+    )
+
+
+async def test_a_model_whose_price_is_known_is_not_named(served: Served, tmp_path: Path) -> None:
+    (tmp_path / "prices.yml").write_text(
+        "- provider: scripted\n  model: script\n  input: 1\n  output: 2\n", encoding="utf-8"
+    )
+    await served.harness.ctx.plugin(columbina.prices, {"home": str(tmp_path)})
+    await served.opened()
+    served.harness.model.add(Reply(text="Hi.", usage=Usage(input_tokens=5, output_tokens=1)))
+
+    await served.far.result("session/prompt", {"text": "Say hi."})
+    await rested(served)
+
+    assert last_status(served)["unpriced"] == []
+    assert list(last_status(served)["spent"]) == ["USD"]

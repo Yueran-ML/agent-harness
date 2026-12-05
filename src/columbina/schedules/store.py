@@ -60,9 +60,11 @@ class Schedule(BaseModel):
         weekday: The day, ``mon`` to ``sun``, for ``week``.
         missed: Whether a time that was missed is made up for once, ``run``, or passed over.
         enabled: Whether it runs at all.
-        created: When it was made, in milliseconds since 1970.
+        created: When it was made, or when its times were last changed, in milliseconds since
+            1970. A time before it is never made up for.
         last: When it last ran, or was passed over, in milliseconds since 1970.
-        last_session: The session of its last run.
+        last_session: The session of its last run, from when the run has begun: none where
+            the last time was passed over, or the run could not begin.
         last_end: How its last run ended: how the turn ended, or what kept it from running.
     """
 
@@ -147,7 +149,7 @@ def slot_before(schedule: Schedule, now_ms: int) -> int:
     now = _local(now_ms)
     if schedule.every == "minutes":
         step = (schedule.minutes or 0) * 60_000
-        since = schedule.last if schedule.last is not None else schedule.created
+        since = _since(schedule)
         return since + step * max((now_ms - since) // step, 0)
     assert schedule.at is not None
     hour, minute = schedule.at.split(":")
@@ -169,17 +171,22 @@ def slot_before(schedule: Schedule, now_ms: int) -> int:
     return round(slot.timestamp() * 1000)
 
 
+def _since(schedule: Schedule) -> int:
+    """Return the moment from which the times of a task count: its last run, or its change."""
+    return schedule.created if schedule.last is None else max(schedule.last, schedule.created)
+
+
 def due(schedule: Schedule, now_ms: int) -> Literal["run", "skip"] | None:
     """Say whether a task is to run now, to be passed over, or neither.
 
-    A task runs at its time and not before it was made. One whose time came while nothing ran it
-    is made up for once, or passed over where it says so and its time is more than
-    :data:`GRACE_MS` ago.
+    A task runs at its time and not before it was made, or its times were changed. One whose
+    time came while nothing ran it is made up for once, or passed over where it says so and its
+    time is more than :data:`GRACE_MS` ago.
     """
     if not schedule.enabled:
         return None
     slot = slot_before(schedule, now_ms)
-    since = schedule.last if schedule.last is not None else schedule.created
+    since = _since(schedule)
     if slot <= since:
         return None
     if schedule.missed == "skip" and now_ms - slot > GRACE_MS:

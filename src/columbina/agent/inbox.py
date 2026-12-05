@@ -3,13 +3,21 @@
 The inbox is not kept beside the session log, it is in it. Every change is an
 event, and the queues are a projection of those events, so input that was
 waiting when a run ended is still waiting when the session is resumed.
+
+An input that waits is known by where it was given: the place in the log of
+the event that added it, and its place among what that event added. Whoever
+reads the log knows that of each input without being told. By it, an input
+that waits can be taken back, or given other words, before anything reads it.
 """
 
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, TypeVar
+
+from pydantic import Field
 
 from columbina.data import Data
-from columbina.llm.types import UserMessage
+from columbina.llm.types import TextBlock, UserMessage
 from columbina.session import EventData, Projection, Session, SessionEvent
+from columbina.text import whole
 
 Queue = Literal["next-turn", "next-step"]
 """The two queues: tasks that each open a turn, and input for the next step of a turn."""
@@ -37,6 +45,22 @@ class InboxSplicedEvent(EventData):
     added: tuple[InboxItem, ...] = ()
 
 
+class InboxEditedEvent(EventData):
+    """An input that waits was taken back, or given other words, before anything read it.
+
+    Attributes:
+        queue: The queue it waits in.
+        at: Its place in the queue when this was written, the first being 0.
+        item: What waits there from now on, or ``None`` where it was taken back.
+    """
+
+    event_type: ClassVar[str] = "agent/inbox/edited"
+
+    queue: Queue
+    at: int = Field(ge=0)
+    item: InboxItem | None = None
+
+
 class Inbox(Data):
     """The input that waits for an agent.
 
@@ -53,8 +77,32 @@ class Inbox(Data):
         return bool(self.next_turn or self.next_step)
 
 
+_T = TypeVar("_T")
+
+
+def _edited(items: tuple[_T, ...], at: int, now: _T | None) -> tuple[_T, ...]:
+    """Put ``now`` in the place ``at``, or leave the place out where it is ``None``."""
+    if at >= len(items):
+        return items
+    return (*items[:at], *(() if now is None else (now,)), *items[at + 1 :])
+
+
+def _kept(places: tuple[_T, ...], edit: InboxEditedEvent) -> tuple[_T, ...]:
+    """Follow an edit in what is kept of each input that waits: the place goes with the input."""
+    same = places[edit.at] if edit.item is not None and edit.at < len(places) else None
+    return _edited(places, edit.at, same)
+
+
 def _fold(state: Inbox, event: SessionEvent[EventData]) -> Inbox:
     data = event.data
+    if isinstance(data, InboxEditedEvent):
+        if data.queue == "next-turn":
+            return Inbox(
+                next_turn=_edited(state.next_turn, data.at, data.item), next_step=state.next_step
+            )
+        return Inbox(
+            next_turn=state.next_turn, next_step=_edited(state.next_step, data.at, data.item)
+        )
     if not isinstance(data, InboxSplicedEvent):
         return state
     if data.queue == "next-turn":
@@ -88,6 +136,11 @@ class Arrivals(Data):
 
 def _came(state: Arrivals, event: SessionEvent[EventData]) -> Arrivals:
     data = event.data
+    if isinstance(data, InboxEditedEvent):
+        # Other words keep the place in the order of those that they stand for.
+        if data.queue == "next-turn":
+            return Arrivals(next_turn=_kept(state.next_turn, data), next_step=state.next_step)
+        return Arrivals(next_turn=state.next_turn, next_step=_kept(state.next_step, data))
     if not isinstance(data, InboxSplicedEvent):
         return state
     added = (event.seq,) * len(data.added)
@@ -104,6 +157,84 @@ _ARRIVALS = Projection("inbox-arrivals", Arrivals(), _came)
 def arrivals(session: Session) -> Arrivals:
     """Return when each input that waits in the inbox of a session was given."""
     return _ARRIVALS.of(session)
+
+
+Given = tuple[int, int]
+"""What an input that waits is known by: the place in the log of the event that added it, and
+its place among what that event added, the first being 0."""
+
+
+class _Given(Data):
+    next_turn: tuple[Given, ...] = ()
+    next_step: tuple[Given, ...] = ()
+
+
+def _given(state: _Given, event: SessionEvent[EventData]) -> _Given:
+    data = event.data
+    if isinstance(data, InboxEditedEvent):
+        if data.queue == "next-turn":
+            return _Given(next_turn=_kept(state.next_turn, data), next_step=state.next_step)
+        return _Given(next_turn=state.next_turn, next_step=_kept(state.next_step, data))
+    if not isinstance(data, InboxSplicedEvent):
+        return state
+    added = tuple((event.seq, index) for index in range(len(data.added)))
+    if data.queue == "next-turn":
+        return _Given(
+            next_turn=(*state.next_turn[data.removed :], *added), next_step=state.next_step
+        )
+    return _Given(next_turn=state.next_turn, next_step=(*state.next_step[data.removed :], *added))
+
+
+_GIVEN = Projection("inbox-given", _Given(), _given)
+
+
+def waiting(session: Session, given: Given) -> tuple[Queue, int, InboxItem] | None:
+    """Find an input that waits by what it is known by: its queue, its place there, and itself.
+
+    Returns:
+        Where it waits, or ``None`` where it does not wait: it was taken, or taken back, or
+        there never was such an input.
+    """
+    places = _GIVEN.of(session)
+    inbox = INBOX.of(session)
+    queues: tuple[tuple[Queue, tuple[Given, ...], tuple[InboxItem, ...]], ...] = (
+        ("next-turn", places.next_turn, inbox.next_turn),
+        ("next-step", places.next_step, inbox.next_step),
+    )
+    for queue, known, items in queues:
+        if given in known:
+            at = known.index(given)
+            return queue, at, items[at]
+    return None
+
+
+def take_back(session: Session, given: Given) -> InboxItem | None:
+    """Take an input that waits out of its queue, before anything reads it.
+
+    Returns:
+        What was taken back, or ``None`` where nothing waits that is known so.
+    """
+    found = waiting(session, given)
+    if found is None:
+        return None
+    queue, at, item = found
+    session.append(InboxEditedEvent(queue=queue, at=at))
+    return item
+
+
+def reword(session: Session, given: Given, text: str) -> InboxItem | None:
+    """Give an input that waits other words. It keeps its place, its source and what it is known by.
+
+    Returns:
+        What it said before, or ``None`` where nothing waits that is known so.
+    """
+    found = waiting(session, given)
+    if found is None:
+        return None
+    queue, at, item = found
+    now = InboxItem(message=UserMessage(content=(TextBlock(text=whole(text)),)), source=item.source)
+    session.append(InboxEditedEvent(queue=queue, at=at, item=now))
+    return item
 
 
 def enqueue(session: Session, queue: Queue, item: InboxItem) -> None:

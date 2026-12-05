@@ -16,7 +16,7 @@ from columbina import schedules
 from columbina.agent import AgentError, Agents
 from columbina.kernel import Context
 from columbina.llm.adapters.scripted import Reply
-from columbina.schedules import SCHEDULE_DONE, Done, Runner
+from columbina.schedules import RUNNER, SCHEDULE_DONE, Done, Runner, TaskRunningError
 from columbina.schedules.store import (
     FILE,
     GRACE_MS,
@@ -76,6 +76,16 @@ def test_a_missed_time_is_made_up_for_or_passed_over() -> None:
     assert due(made_up, late) == "run"
     assert due(passed, late) == "skip"
     assert due(passed, MONDAY_9 + 60_000) == "run"
+
+
+def test_a_time_before_the_times_of_a_task_were_changed_is_not_made_up_for() -> None:
+    changed_after_it_ran = task(last=MONDAY_9 - 24 * HOUR, created=MONDAY_9 + 60_000)
+    often = task(every="minutes", minutes=30, at=None, last=MONDAY_9, created=MONDAY_9 + HOUR)
+
+    assert due(changed_after_it_ran, MONDAY_9 + 2 * 60_000) is None
+    assert due(changed_after_it_ran, MONDAY_9 + 24 * HOUR) == "run"
+    assert due(often, MONDAY_9 + HOUR + 29 * 60_000) is None
+    assert due(often, MONDAY_9 + HOUR + 30 * 60_000) == "run"
 
 
 def test_a_task_that_is_disabled_is_never_due() -> None:
@@ -293,5 +303,104 @@ async def test_the_plugin_looks_until_the_program_ends(ctx: Context, tmp_path: P
         schedules, {"home": str(tmp_path), "model": MODEL.model_dump(), "seconds": 0.01}
     )
     await asyncio.sleep(0.05)
+
+    await ctx.fiber.dispose()
+
+
+async def test_the_session_of_a_run_is_written_down_while_it_runs(
+    harness: Harness, tmp_path: Path
+) -> None:
+    harness.model.add(Reply(text="slow", hold=True))
+    made, done = await runner(harness, tmp_path, task(id="t1", cwd=harness.cwd))
+
+    await made.look()
+    await asyncio.wait_for(harness.model.held(), 5)
+    running = read(tmp_path).schedules[0]
+    harness.model.release()
+    await asyncio.wait_for(made.settled(), 10)
+
+    assert (running.last_end, running.last) == ("running", MONDAY_9 + 60_000)
+    assert running.last_session is not None
+    assert running.last_session == done[0].session_id
+
+
+async def test_a_task_that_is_passed_over_names_no_session(
+    harness: Harness, tmp_path: Path
+) -> None:
+    made, _ = await runner(harness, tmp_path, task(id="t1", missed="skip", last_session="s-old"))
+    made.clock = lambda: MONDAY_9 + GRACE_MS + 60_000
+
+    await made.look()
+
+    assert read(tmp_path).schedules[0].last_session is None
+
+
+async def test_a_task_is_run_at_once_when_it_is_asked_for_even_where_it_is_disabled(
+    harness: Harness, tmp_path: Path
+) -> None:
+    harness.model.add(Reply(text="All quiet."))
+    made, done = await runner(harness, tmp_path, task(id="t1", cwd=harness.cwd, enabled=False))
+
+    session_id = await made.run_now("t1")
+    await asyncio.wait_for(made.settled(), 10)
+
+    assert session_id is not None
+    (only,) = done
+    assert (only.id, only.session_id, only.end) == ("t1", session_id, "completed")
+    kept = read(tmp_path).schedules[0]
+    assert (kept.last, kept.last_session, kept.last_end) == (
+        MONDAY_9 + 60_000,
+        session_id,
+        "completed",
+    )
+    assert not kept.enabled
+
+
+async def test_a_task_that_runs_is_not_run_again_and_one_that_is_not_there_is_not_run(
+    harness: Harness, tmp_path: Path
+) -> None:
+    harness.model.add(Reply(text="slow", hold=True))
+    made, _ = await runner(harness, tmp_path, task(id="t1", cwd=harness.cwd))
+
+    await made.run_now("t1")
+    await asyncio.wait_for(harness.model.held(), 5)
+
+    assert made.running("t1")
+    with pytest.raises(TaskRunningError, match="the task t1 runs already"):
+        await made.run_now("t1")
+    with pytest.raises(LookupError, match="there is no task t2"):
+        await made.run_now("t2")
+    # Nor does a look at the tasks begin it again.
+    await made.look()
+    harness.model.release()
+    await asyncio.wait_for(made.settled(), 10)
+    assert not made.running("t1")
+    assert len(harness.model.requests) == 1
+
+
+async def test_a_task_that_cannot_begin_when_it_is_asked_for_names_no_session(
+    harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made, done = await runner(harness, tmp_path, task(id="t1", cwd=harness.cwd))
+
+    async def refused(*args: object, **more: object) -> object:
+        raise AgentError("no room")
+
+    monkeypatch.setattr(Agents, "create", refused)
+
+    assert await made.run_now("t1") is None
+    await asyncio.wait_for(made.settled(), 10)
+    assert done[0].end == "it could not run: no room"
+
+
+async def test_the_plugin_provides_what_runs_the_tasks(ctx: Context, tmp_path: Path) -> None:
+    import columbina.agent
+    import columbina.session
+
+    await ctx.plugin(columbina.session, {"root": str(tmp_path / "sessions")})
+    await ctx.plugin(columbina.agent)
+    await ctx.plugin(schedules, {"home": str(tmp_path), "model": MODEL.model_dump()})
+
+    assert isinstance(ctx.get(RUNNER), Runner)
 
     await ctx.fiber.dispose()

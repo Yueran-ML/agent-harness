@@ -1316,6 +1316,8 @@ def test_the_program_that_serves_holds_a_conversation_over_the_wire_of_its_proce
         "sandbox": {"mode": "workspace-write", "strength": "none"},
         "approval": "ask",
         "spent": {},
+        # The scripted model of the profile has no known price.
+        "unpriced": ["deepseek/swift-2"],
         "plan": False,
     }
     assert left == {"jsonrpc": "2.0", "id": 3, "result": {}}

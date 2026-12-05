@@ -6,6 +6,7 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KeyApp } from '../src/key/KeyApp';
+import { themeStorageKey } from '../src/themes';
 import { likeABrowser, service } from './mounted';
 
 beforeEach(likeABrowser);
@@ -590,5 +591,21 @@ describe('checking a service, and deleting its key', () => {
     expect(marked('key-forget')).toEqual([]);
     choose('lab');
     expect(marked('key-forget')).toEqual([]);
+  });
+});
+
+describe('the page of the window', () => {
+  afterEach(() => { vi.doUnmock('react-dom/client'); vi.resetModules(); localStorage.clear(); delete document.documentElement.dataset.size; });
+
+  it('wears the theme that was chosen in the main window before anything is drawn', async () => {
+    localStorage.setItem(themeStorageKey, 'moonwhite');
+    // What the theme is when the page is drawn.
+    const drawnIn: (string | undefined)[] = [];
+    vi.resetModules();
+    vi.doMock('react-dom/client', () => ({
+      default: { createRoot: () => ({ render: () => { drawnIn.push(document.documentElement.dataset.theme); } }) },
+    }));
+    await import('../src/key/main');
+    expect(drawnIn).toEqual(['moonwhite']);
   });
 });

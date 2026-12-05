@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
+import { URL as FileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -915,7 +916,7 @@ describe('workflow controls through the actual page', () => {
     const service = await openedApp();
     fireEvent.click(marked('view-workflows'));
     expect(marked('view-workflows').getAttribute('aria-pressed')).toBe('true');
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Review changes Running/ })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Review changes\s*Running/ })));
     await settled();
     expect(service.of('workflow/get')).toEqual([{ run_id: 'wr-1' }]);
     expect(service.of('workflow/watch').at(-1)).toEqual({ run_ids: ['wr-1'] });
@@ -960,7 +961,7 @@ describe('workflow controls through the actual page', () => {
     const service = await openedApp();
     act(() => service.tell('workflow.update', { run: run(), agents: [agent()] }));
     fireEvent.click(marked('view-workflows'));
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Review changes Running/ })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Review changes\s*Running/ })));
     expect(marked('workflow-agent').getAttribute('data-state')).toBe('running');
     const finished = run({ status: 'completed', ended_at: 9000 });
     service.runs = [finished];
@@ -970,7 +971,7 @@ describe('workflow controls through the actual page', () => {
     await act(async () => service.tell('workflow.done', {
       run_id: finished.run_id, session_id: finished.session_id, name: finished.name, status: finished.status, detail: null,
     }));
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Review changes Completed/ })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Review changes\s*Completed/ })));
     fireEvent.click(within(marked('workflow-tree')).getByRole('button', { name: 'Agents' }));
     expect(marked('workflow-agent').getAttribute('data-state')).toBe('done');
     expect(marked('workflow-agent').textContent).toContain('Parser review finished');
@@ -1043,7 +1044,7 @@ describe('workflow controls through the actual page', () => {
   it('routes Skip from a run question to its agent rather than the conversation turn', async () => {
     const service = await openedApp();
     fireEvent.click(marked('view-workflows'));
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Review changes Running/ })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Review changes\s*Running/ })));
     act(() => service.ask('run-question'));
     const questionCard = document.querySelector<HTMLElement>('.workflow-question');
     expect(questionCard).not.toBeNull();
@@ -1126,7 +1127,7 @@ describe('workflow controls through the actual page', () => {
     const service = await openedApp();
     service.handlers.set('workflow/pause', () => { throw new Error('Cannot pause now'); });
     fireEvent.click(marked('view-workflows'));
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Review changes Running/ })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Review changes\s*Running/ })));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Pause' })));
     expect(marked('banner-error').textContent).toContain('Cannot pause now');
   });
@@ -1167,7 +1168,7 @@ describe('workflow words at the existing tool and effort entry points', () => {
   });
 });
 
-const mainSource = readFileSync(new URL('../electron/main.cjs', import.meta.url), 'utf8');
+const mainSource = readFileSync(new FileURL('../electron/main.cjs', import.meta.url), 'utf8');
 /** Evaluate the actual close handlers and their functions, with Electron and timers held by the test. */
 function closeShell() {
   const block = (start: string, end: string) => {
@@ -1246,7 +1247,8 @@ describe('the actual Electron close and preload handlers', () => {
     expect(shell.destroyed()).toBe(true);
     expect(shell.stopService).toHaveBeenCalledOnce();
     expect(shell.stopAssistants).toHaveBeenCalledOnce();
-    expect(shell.quit).toHaveBeenCalledOnce();
+    // With an assistant at work, the shell quits once the assistants have been given their time to stop.
+    await vi.waitFor(() => expect(shell.quit).toHaveBeenCalledOnce());
     await vi.advanceTimersByTimeAsync(2000);
     expect(shell.stopService).toHaveBeenCalledOnce();
   });
@@ -1336,7 +1338,7 @@ describe('the actual Electron close and preload handlers', () => {
       ipcRenderer: { invoke: (...args: unknown[]) => { invoked.push(args); return Promise.resolve(); }, on: vi.fn(), removeListener: vi.fn() },
       webUtils: {},
     };
-    runInNewContext(readFileSync(new URL('../electron/preload.cjs', import.meta.url), 'utf8'), {
+    runInNewContext(readFileSync(new FileURL('../electron/preload.cjs', import.meta.url), 'utf8'), {
       require: (name: string) => { expect(name).toBe('electron'); return electron; }, process: { platform: 'win32' },
     });
     await exposed.keepOpen();

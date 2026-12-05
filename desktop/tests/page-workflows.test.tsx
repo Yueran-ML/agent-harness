@@ -744,6 +744,8 @@ describe('a person controls a run while it runs', () => {
       .mockRejectedValue(new Error('gone'));
     const value = run({ status: 'completed', ended_at: 9000 });
     render(<WorkflowsView {...viewProps(value, { detail: detail(value, [row('done')]) })} agentEvents={agentEvents} />);
+    // The phase of a run that has ended comes folded.
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open the agent' })); });
     expect(within(one('workflow-agent-trace')).getByRole('alert').textContent).toBe('What this agent did cannot be read.');
     await act(async () => { vi.advanceTimersByTime(10000); });

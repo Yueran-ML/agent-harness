@@ -632,9 +632,12 @@ async fn a_grade_too_long_for_the_software_adapter_is_refused_and_told_and_a_car
     desktop
         .result("transport.play", Some(monitor.clone()))
         .await;
+    // Told while it plays: the states of the seeks before, still unread, showed frame 45.
     desktop
         .until_state("playing into the clip of blue", |state| {
-            state["monitor"] == "timeline" && state["shown"].as_i64().is_some_and(|at| at >= 32)
+            state["monitor"] == "timeline"
+                && state["playing"] == true
+                && state["shown"].as_i64().is_some_and(|at| at >= 32)
         })
         .await;
     desktop

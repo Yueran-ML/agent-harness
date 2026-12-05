@@ -82,10 +82,26 @@ GUARD_SECONDS = 10
 SOURCE = RunSource("inline", None, None, True)
 
 
+# How long a wait looks away between two looks. Much of what is waited for is done in threads
+# (the journal, the records, the spending store), and a loop that only yields keeps them from
+# the interpreter: under coverage a wait of 10 ms took a second, and on a runner more than 10 s.
+LOOK_SECONDS = 0.001
+
+
 async def until(condition: Callable[[], bool]) -> None:
     """Bound a rendezvous, without relying on a particular number of scheduling turns."""
     async with asyncio.timeout(GUARD_SECONDS):
         while not condition():  # noqa: ASYNC110 - predicates observe independent real tasks
+            await asyncio.sleep(LOOK_SECONDS)
+
+
+async def soon(condition: Callable[[], bool]) -> None:
+    """Catch a state that lasts only until another task's next turn, by yielding alone.
+
+    Nothing that brings the state about may be done in a thread, which yielding alone holds up.
+    """
+    async with asyncio.timeout(GUARD_SECONDS):
+        while not condition():  # noqa: ASYNC110 - the state is caught before it passes
             await asyncio.sleep(0)
 
 
@@ -1676,7 +1692,7 @@ async def test_a_balance_wait_does_not_begin_for_a_run_already_stopped(
     monkeypatch.setattr(run_module, "sleep", timer)
     run, _runner, key = await with_events(factory)
     held = asyncio.create_task(run.hold(key, Held("limit", "deepseek", "balance", None)))
-    await until(lambda: run.status == "held")
+    await soon(lambda: run.status == "held")
     run.stop("stopped before the balance was asked for")
     end = await factory.finish(run)
     assert end.status == "stopped"

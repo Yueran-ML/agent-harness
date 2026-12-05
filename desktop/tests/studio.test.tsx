@@ -736,6 +736,28 @@ describe('where the viewer lies', () => {
     expect(bridge.viewRect).toHaveBeenCalledTimes(2);
   });
 
+  it('is hidden while what clips it around cuts part of it off, as a page scrolled, and shown again once it is whole', async () => {
+    vi.stubGlobal('devicePixelRatio', 1);
+    const bridge = shell();
+    let box = at(0, 0, 100, 100);
+    render(<div style={{ overflowX: 'hidden', overflowY: 'auto' }} ref={(node) => { if (node) node.getBoundingClientRect = () => at(0, 0, 200, 200); }}>
+      <Viewer bridge={bridge} active box={() => box} />
+    </div>);
+    drawFrame();
+    expect(bridge.viewShow.mock.calls.at(-1)).toEqual([true, 'source']);
+    // The page around it is scrolled: half of the viewer is out of sight.
+    box = at(0, 150, 100, 250);
+    act(() => { window.dispatchEvent(new Event('scroll')); });
+    drawFrame();
+    expect(bridge.viewRect.mock.calls.at(-1)).toEqual([{ x: 0, y: 150, width: 100, height: 100 }, 'source']);
+    expect(bridge.viewShow.mock.calls.at(-1)).toEqual([false, 'source']);
+    // Scrolled back so that all of it is seen.
+    box = at(0, 100, 100, 200);
+    act(() => { window.dispatchEvent(new Event('scroll')); });
+    drawFrame();
+    expect(bridge.viewShow.mock.calls.at(-1)).toEqual([true, 'source']);
+  });
+
   it('is told again when the shell asks, and when the ratio of pixels changes', async () => {
     vi.stubGlobal('devicePixelRatio', 1);
     const queries: { media: string; listener: (() => void) | null }[] = [];

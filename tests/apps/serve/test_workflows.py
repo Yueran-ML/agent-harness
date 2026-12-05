@@ -1526,8 +1526,9 @@ async def test_a_conversation_left_while_its_workflow_runs_is_kept_and_its_notic
     behind.runner.delegate.release(key)
 
     # The notice opened a turn at once, and the conversation was put away once it was over.
-    await until(lambda: "parent" not in harness.agents.live, GUARD_SECONDS)
-    assert parent.session.closed
+    # The agent leaves the live ones first, and its session is closed as it is disposed of.
+    await until(lambda: parent.session.closed, GUARD_SECONDS)
+    assert "parent" not in harness.agents.live
     assert len(from_workflows(parent)) == 1
     assert [end.reason for end in turn_ends(parent)] == ["completed"]
     assert ended_events(parent) == 1
@@ -1654,12 +1655,12 @@ async def test_a_kept_conversation_whose_workflow_the_user_stops_is_told_without
 
     assert await far.result("workflow/stop", {"run_id": run.id}) == {}
 
-    await until(lambda: "parent" not in harness.agents.live, GUARD_SECONDS)
+    await until(lambda: parent.session.closed, GUARD_SECONDS)
+    assert "parent" not in harness.agents.live
     assert run.record.stop_cause == "user"
     # The notice waits for what the conversation is told next, and opened no turn.
     assert given_notices(parent) == ["next-step"]
     assert turns_begun(parent) == began
-    assert parent.session.closed
 
 
 async def test_a_workflow_that_tells_in_the_foreground_does_not_wake_its_kept_conversation(
@@ -1742,8 +1743,8 @@ async def test_at_most_eight_conversations_are_kept_and_a_ninth_puts_the_oldest_
     await far.result("session/open", {"session_id": "plain"})
 
     oldest, run, key = crowd["kept-0"]
-    await until(lambda: "kept-0" not in harness.agents.live, GUARD_SECONDS)
-    assert oldest.session.closed
+    await until(lambda: oldest.session.closed, GUARD_SECONDS)
+    assert "kept-0" not in harness.agents.live
     assert sorted(harness.agents.live) == sorted(["plain", *(f"kept-{n}" for n in range(1, 9))])
     # Its workflow goes on, and tells the conversation when it is taken up again.
     assert run.status == "running"
@@ -1782,8 +1783,8 @@ async def test_a_kept_conversation_that_is_taken_up_and_left_again_is_kept_as_th
     assert live["kept-0"] is crowd["kept-0"][0]
     await far.result("session/open", {"session_id": "plain"})
 
-    await until(lambda: "kept-1" not in live, GUARD_SECONDS)
-    assert crowd["kept-1"][0].session.closed
+    await until(lambda: crowd["kept-1"][0].session.closed, GUARD_SECONDS)
+    assert "kept-1" not in live
     assert live["kept-0"] is crowd["kept-0"][0]
     assert all(not crowd[f"kept-{n}"][0].session.closed for n in (0, *range(2, 9)))
 

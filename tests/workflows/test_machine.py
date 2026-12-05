@@ -592,6 +592,8 @@ async def test_an_agent_that_waits_for_the_quiet_hours_can_be_dropped(
         pool.skip("key-0")
         await until(lambda: "key-0" in answers)
         assert answers["key-0"].outcome == "skipped"
+        # The answer comes at once; the wait is cancelled, and says so, on the next turn.
+        await until(lambda: len(context.waited) == 2)
     else:
         await asyncio.wait_for(pool.stop(), GUARD_SECONDS)
     assert context.waited == [("key-0", QUIET_WAIT), ("key-0", None)]

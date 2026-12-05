@@ -538,16 +538,20 @@ async def test_a_read_only_or_plan_run_neither_makes_a_worktree_nor_merges(
     end = await ended(run)
     assert end.status == "completed"
     assert end.result == ["worktree", "merge"]
-    told = "this run may not change files (read-only or plan mode), so it cannot"
-    logged = "\n".join(run.log_lines())
-    assert f"{told} make a worktree" in logged
-    assert f"{told} merge" in logged
     assert git(project, "rev-parse", "HEAD") == before
     # Refused before anything was issued: nothing is in the journal, on disk or in Git.
     assert journal(factory, run).calls == {}
     assert not (project / worktrees.PLACE).exists()
     assert git(project, "worktree", "list", "--porcelain").count("worktree ") == 1
     assert run.record.isolation.kept == ()
+    # A refusal that the script does not catch ends its run, and says why. (Such a run has no
+    # value of worktree() to give merge(), which refuses anything else first.)
+    failed = await finished(factory, "await worktree('pkg')")
+    assert failed.status == "failed"
+    assert (
+        "this run may not change files (read-only or plan mode), so it cannot make a worktree"
+        in (failed.detail or "")
+    )
 
 
 async def test_an_agent_in_a_scripts_worktree_is_told_so_and_keeps_the_parents_ceiling(
@@ -1475,7 +1479,9 @@ async def test_a_merge_performed_again_that_adds_nothing_asks_nobody_and_new_wor
         factory,
         FIX,
         Checkouts(),
-        usage=usage_of(second),
+        # The worktree is the one that the first run made: a successor's record carries it on
+        # in the service, which this bench leaves out.
+        usage=usage_of(first),
         replay=journal(factory, second),
         reuse_all=True,
         ask_merge=True,

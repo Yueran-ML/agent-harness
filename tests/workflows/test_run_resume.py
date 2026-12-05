@@ -21,7 +21,7 @@ from columbina.workflows.journal import (
     Replay,
     read_journal,
 )
-from columbina.workflows.pool import AgentPool
+from columbina.workflows.pool import AgentPool, QuietHours
 from columbina.workflows.records import RunFiles, RunRecord, RunStoreError
 from columbina.workflows.script.values import Limits
 from columbina.workflows.spending import SpendScope
@@ -347,9 +347,20 @@ class DeadlinePool(AgentPool):
         changed: Callable[[], None],
         fatal: Callable[[BaseException], None],
         late: Callable[[str, AgentResult], None] | None = None,
+        quiet: QuietHours | None = None,
+        resting: Callable[[bool], None] | None = None,
     ) -> None:
         super().__init__(
-            ctx, runner, places, arrived, changed=changed, fatal=fatal, late=late, stop_seconds=0
+            ctx,
+            runner,
+            places,
+            arrived,
+            changed=changed,
+            fatal=fatal,
+            late=late,
+            stop_seconds=0,
+            quiet=quiet,
+            resting=resting,
         )
 
 

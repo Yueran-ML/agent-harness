@@ -716,8 +716,7 @@ describe('the field', () => {
       const refused = queued({ prompt: vi.fn(async () => false) });
       render(<Held workspace={refused} sent={taken()} first="And the docs." />);
       await act(async () => { fireEvent.click(tool(0, 'queue-send-now')!); });
-      expect(box().value).toBe('Then run the tests.
-And the docs.');
+      expect(box().value).toBe('Then run the tests.\nAnd the docs.');
       cleanup();
       const broken = queued({ requeue: vi.fn(async () => { throw new Error('There is nothing in the text to give to the agent.'); }) });
       render(<Held workspace={broken} sent={taken()} />);

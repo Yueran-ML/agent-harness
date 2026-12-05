@@ -276,8 +276,7 @@ export function Composer({
     const text = await workspace.unqueue(entry.seq!, entry.index ?? 0);
     if (text === null) return;
     // As what is sent with Ctrl+Enter while a turn runs. What does not go is not lost: it comes into the field.
-    if (!(await workspace.prompt(text, true))) onDraft(draft.trim() === '' ? text : `${text}
-${draft}`);
+    if (!(await workspace.prompt(text, true))) onDraft(draft.trim() === '' ? text : `${text}\n${draft}`);
   });
   const reword = (entry: QueuedEntry, text: string) => withQueue(async () => {
     setRewording(null);

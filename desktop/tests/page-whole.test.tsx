@@ -1371,8 +1371,7 @@ describe('what the user said, said anew', () => {
     const { now } = page(task);
     write('Mind the build.');
     fireEvent.click(one('said-edit'));
-    expect(box().value).toBe('Fix the parser.
-Mind the build.');
+    expect(box().value).toBe('Fix the parser.\nMind the build.');
     expect(document.activeElement).toBe(box());
     expect(hint()).toBe('What you said is in the field. Sent, it is a new message, and what came after it stays in the task.');
     // Nothing is sent or changed in the task by it.

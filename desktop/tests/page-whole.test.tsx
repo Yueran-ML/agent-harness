@@ -1397,6 +1397,19 @@ describe('the tools of a task in the bar above it', () => {
     expect(marked('plan')).toEqual([]);
     expect(marked('export')).toHaveLength(1);
   });
+
+  it('ask for a plan before the first message, though not in a conversation of no project', async () => {
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
+    const task = inTask(first(), 's-3');
+    const { now } = page(task);
+    expect(one('plan').getAttribute('aria-pressed')).toBe('false');
+    await act(async () => { fireEvent.click(one('plan')); });
+    expect(called(task.send)).toEqual([['/plan on', true]]);
+    now({ ...task, status: statusOf({ session_id: 's-3', plan: true }) });
+    expect(one('plan').getAttribute('aria-pressed')).toBe('true');
+    now({ ...task, chat: true });
+    expect(marked('plan')).toEqual([]);
+  });
 });
 
 describe('what the page is called and what stands at its top', () => {
@@ -1490,6 +1503,9 @@ describe('what the page is called and what stands at its top', () => {
     page(task);
     expect(one('title').textContent).toBe('');
     expect(marked('show-changes')).toEqual([]);
+    // Only a plan can be asked for before anything is said.
+    expect(marked('plan')).toHaveLength(1);
+    expect(marked('export')).toEqual([]);
     expect(document.querySelector('.stage')?.hasAttribute('data-empty')).toBe(true);
     expect(one('start').querySelector('h2')?.textContent).toBe('What shall we work on?');
     // The tasks that were worked on last, and the skills that there are.

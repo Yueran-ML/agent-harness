@@ -709,6 +709,17 @@ export default function App() {
   const wantedView = views[viewId] ?? 'conversation';
   const view: TaskView = workspace.hasProject && wantedView === 'workflows' ? 'workflows'
     : traced ? wantedView : 'conversation';
+  const planToggle = <button
+    type="button"
+    className="btn btn-quiet"
+    aria-pressed={status?.plan === true}
+    disabled={unavailable || running}
+    title={words.hint.work.plan}
+    onClick={() => void act(() => workspace.send(status?.plan ? '/plan off' : '/plan on', true))}
+    data-test="plan"
+  >
+    <NotebookPen size={15} aria-hidden="true" />{words.label.work.plan}
+  </button>;
   const showView = (next: TaskView) => {
     setViews(current => ({ ...current, [viewId]: next }));
   };
@@ -843,19 +854,12 @@ export default function App() {
             >
               <Settings2 size={16} />
             </button>}
+            {/* A plan can be asked for before the first message, so the page with nothing on it has the toggle too. */}
+            {bare && workspace.hasProject && !workspace.chat && !inspector && !starting && !gone && view !== 'workflows'
+              && <div className="topbar-tools">{planToggle}</div>}
             {!bare && !inspector && <div className="topbar-tools">
               {/* A conversation in no project changes nothing anyway, and has nothing to plan. */}
-              {!workspace.chat && <button
-                type="button"
-                className="btn btn-quiet"
-                aria-pressed={status?.plan === true}
-                disabled={unavailable || running}
-                title={words.hint.work.plan}
-                onClick={() => void act(() => workspace.send(status?.plan ? '/plan off' : '/plan on', true))}
-                data-test="plan"
-              >
-                <NotebookPen size={15} aria-hidden="true" />{words.label.work.plan}
-              </button>}
+              {!workspace.chat && planToggle}
               <button
                 type="button"
                 className="icon-btn"

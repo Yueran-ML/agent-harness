@@ -79,7 +79,7 @@ packages = ["src/columbina"]
 # The desktop application is built apart, with packages of Node of its own, and so is the engine,
 # with Cargo. The benchmark is run from the repository.
 [tool.hatch.build.targets.sdist]
-exclude = ["/docs/assets", "/desktop", "/engine", "/bench"]
+exclude = ["/docs/assets", "/desktop", "/engine"]
 
 [tool.ruff]
 line-length = 100

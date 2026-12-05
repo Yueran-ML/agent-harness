@@ -1837,9 +1837,13 @@ async def test_a_cleanup_interrupted_before_the_run_ended_keeps_the_record_last_
     monkeypatch.setattr(run_module, "AgentPool", InterruptedOnStop)
     run, _runner, _key = await with_events(factory)
     run.stop("by hand")
-    await until(lambda: any(task.get_name() == f"finish:{run.id}" for task in asyncio.all_tasks()))
+    # The run keeps its cleanup task: it may have ended, and left the loop's tasks, before a look.
+    await until(lambda: run._cleaner is not None)  # pyright: ignore[reportPrivateUsage]
+    cleaner = run._cleaner  # pyright: ignore[reportPrivateUsage]
+    assert cleaner is not None
+    assert cleaner.get_name() == f"finish:{run.id}"
     with pytest.raises(Interrupted):
-        await asyncio.wait_for(task_named(f"finish:{run.id}"), GUARD_SECONDS)
+        await asyncio.wait_for(cleaner, GUARD_SECONDS)
     await asyncio.wait_for(run.cleaned(), GUARD_SECONDS)
     # No terminal record was formed, so none is invented: a restart reconciles this one.
     stored = factory.store.read(factory.files(run))

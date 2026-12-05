@@ -256,7 +256,9 @@ async def served(harness: Harness) -> Served:
         await harness.ctx.plugin(plugin)
     harness.sessions.declare(harness.ctx, *WORKFLOW_EVENTS, SpentElsewhereEvent)
     runner = Runner()
-    config = Config(home=harness.cwd.parent / "runs")
+    # The places of a run are given: by default they follow the processors of the machine, and
+    # a runner of three leaves one, where the agents of a test that run side by side wait.
+    config = Config(home=harness.cwd.parent / "runs", concurrent=4)
     store = RunStore(config.home)
     service = Workflows(
         harness.ctx,

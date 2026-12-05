@@ -9,10 +9,12 @@
  *
  * Bounds guessed: none (every number that a test expects is one that it gave, or worked out from it as the spec says).
  */
+import { readFileSync } from 'node:fs';
 import { act, cleanup, configure, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiContext } from '../src/studio/ai/context';
 import type { Clip, ClipTrack, EngineEvent, Media, Project } from '../src/studio/engine';
+import { floatingCovers } from '../src/studio/floating';
 import { subclipCuts, subclipOf, subclipOps } from '../src/studio/transcript/edits';
 import { transcriptMarks } from '../src/studio/transcript/marks';
 import {
@@ -134,10 +136,11 @@ function windowOf(subject: { media: string[] } | { timeline: string }) {
   const openWindow = vi.fn();
   const openSettings = vi.fn();
   const ctx = { bridge, session: 1, revision: 5, project, onProblem: vi.fn(), openWindow, openSettings, jobs } as unknown as AiContext;
-  render(<TranscriptWindow ctx={ctx} onClose={vi.fn()} subject={subject} />);
+  const onClose = vi.fn();
+  render(<TranscriptWindow ctx={ctx} onClose={onClose} subject={subject} />);
   /** The params of every call of `method`, in their order. */
   const sent = (method: string) => call.mock.calls.filter(([name]) => name === method).map(([, params]) => params);
-  return { call, sent, chooseTextFile, saveTextFile, jobs, openWindow, openSettings };
+  return { call, sent, chooseTextFile, saveTextFile, jobs, openWindow, openSettings, onClose };
 }
 
 const words = () => screen.getAllByTestId('transcript-word');
@@ -304,6 +307,48 @@ describe('Search and Replace', () => {
     expect(sent('transcript.edit')).toEqual([
       expect.objectContaining({ media: 'm1', changes: [change] }), expect.objectContaining({ media: 'm2', changes: [change] }),
     ]);
+  });
+});
+
+describe('the window in the studio', () => {
+  it('floats over the left of the page above its tabs, taking no room of the page', () => {
+    const css = readFileSync('src/studio/transcript/transcript.css', 'utf8');
+    const rule = /^\.transcript \{([^}]*)\}/m.exec(css)?.[1] ?? '';
+    expect(rule).toContain('position: absolute;');
+    expect(rule).toMatch(/left: var\(--s2\);/);
+    expect(rule).toMatch(/bottom: 44px;/);
+    expect(rule).not.toMatch(/height: 100%/);
+  });
+
+  it('closes by Escape, unless the search or a menu of it takes the key first', async () => {
+    const { onClose } = windowOf({ media: ['m1'] });
+    await settle();
+    fireEvent.click(screen.getByTestId('transcript-search-open'));
+    fireEvent.keyDown(screen.getByTestId('transcript-find'), { key: 'Escape' });
+    expect(screen.queryByTestId('transcript-search')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    // A menu open: Escape on it closes the menu only.
+    fireEvent.click(screen.getByTestId('transcript-options'));
+    expect(screen.getByRole('menu')).toBeTruthy();
+    fireEvent.keyDown(screen.getAllByRole('menuitem')[0], { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByTestId('transcript-window'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('says where it lies, so that the engine's view of a viewer under it is hidden, and lies nowhere once it is gone', async () => {
+    const box = { left: 8, top: 8, right: 448, bottom: 600 };
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const at = this.dataset.test === 'transcript-window' ? box : { left: 0, top: 0, right: 0, bottom: 0 };
+      return { ...at, x: at.left, y: at.top, width: at.right - at.left, height: at.bottom - at.top, toJSON() {} } as DOMRect;
+    });
+    windowOf({ media: ['m1'] });
+    await settle();
+    expect(floatingCovers({ left: 400, top: 40, right: 900, bottom: 400 })).toBe(true);
+    expect(floatingCovers({ left: 460, top: 40, right: 900, bottom: 400 })).toBe(false);
+    cleanup();
+    expect(floatingCovers({ left: 400, top: 40, right: 900, bottom: 400 })).toBe(false);
   });
 });
 

@@ -9,12 +9,14 @@
  *
  * The view is shown once the viewer has been told, and hidden while anything lies over the viewer
  * (see `useOverlay`: a sheet or a dialog lies over all of the page, a menu only where it says it
- * is), while the page is hidden, and when the viewer is no longer shown.
+ * is; and a window that floats over the page, `useFloating`), while the page is hidden, and when
+ * the viewer is no longer shown.
  */
 import { useEffect, type RefObject } from 'react';
 import type { EngineBridge } from '../bridge';
 import { overlayCovers, subscribeOverlay } from '../app/overlay';
 import { deviceRect, type Monitor, type ViewRect } from './engine';
+import { floatingCovers, subscribeFloating } from './floating';
 
 /** What of the engine the viewer needs. */
 export type ViewBridge = Pick<EngineBridge, 'viewRect' | 'viewShow' | 'onEvent'>;
@@ -51,7 +53,8 @@ export function useViewerRect(viewer: RefObject<HTMLElement | null>, bridge: Vie
 
     const showAsItIs = () => {
       // Where the viewer lies is read now, not as it was last told: a menu is asked where it lies now too.
-      const show = measured && document.visibilityState !== 'hidden' && !overlayCovers(element.getBoundingClientRect());
+      const box = element.getBoundingClientRect();
+      const show = measured && document.visibilityState !== 'hidden' && !overlayCovers(box) && !floatingCovers(box);
       if (show === shown) return;
       shown = show;
       quietly(() => bridge.viewShow(show, monitor));
@@ -126,6 +129,7 @@ export function useViewerRect(viewer: RefObject<HTMLElement | null>, bridge: Vie
     const unheard = bridge.onEvent((event) => { if (event.kind === 'measure') schedule(true); });
 
     const overlaid = subscribeOverlay(showAsItIs);
+    const floated = subscribeFloating(showAsItIs);
     document.addEventListener('visibilitychange', showAsItIs);
 
     showAsItIs();
@@ -140,6 +144,7 @@ export function useViewerRect(viewer: RefObject<HTMLElement | null>, bridge: Vie
       resolution?.removeEventListener?.('change', ratioChanged);
       unheard();
       overlaid();
+      floated();
       document.removeEventListener('visibilitychange', showAsItIs);
       if (shown !== false) quietly(() => bridge.viewShow(false, monitor));
     };

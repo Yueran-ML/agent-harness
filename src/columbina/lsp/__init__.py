@@ -39,6 +39,7 @@ from typing import Any, Literal, cast
 from pydantic import BaseModel, Field
 
 from columbina import programs
+from columbina.fs import FS, Access, Fs
 from columbina.kernel import Context, Next, Registry, ServiceKey
 from columbina.lsp.client import Diagnostic, LspError, Server, path_of, uri_of
 from columbina.session import Session
@@ -69,7 +70,7 @@ __all__ = [
 ]
 
 name = "lsp"
-inject = (TOOLS,)
+inject = (TOOLS, FS)
 
 logger = logging.getLogger("columbina.lsp")
 
@@ -374,13 +375,16 @@ def _symbols(found: object, depth: int = 0) -> list[str]:
     return lines
 
 
-def lsp_tool(servers: Servers) -> Tool[LspArgs, str]:
-    """Make the tool that asks a language server about a file."""
+def lsp_tool(servers: Servers, fs: Fs) -> Tool[LspArgs, str]:
+    """Make the tool that asks a language server about a file, which it reaches through ``fs``."""
 
     async def ask(args: LspArgs, run: ToolRun) -> str:
         if servers.withholds(run.session):
             raise ToolFailure("No language server answers in this session.", code="LSP_WITHHELD")
-        path = (run.cwd / args.path).resolve()
+        where = fs.locate(run.session, run.cwd, args.path)
+        # The file is read as the read tool reads it: only where the session may read it.
+        fs.permit(Access(run.session, run.cwd, where, "read", "lsp", call_id=run.call_id))
+        path = where.path
         if servers.language_of(path) is None:
             raise ToolFailure(f"No language server is known for {args.path}.", code="NO_SERVER")
         if not path.is_file():
@@ -478,5 +482,5 @@ def apply(ctx: Context, config: Config) -> None:
         )
 
     ctx.on(POST_EXECUTE, after_a_call)
-    ctx.use(TOOLS).add(ctx, lsp_tool(servers))
+    ctx.use(TOOLS).add(ctx, lsp_tool(servers, ctx.use(FS)))
     ctx.effect(lambda: servers.stop)

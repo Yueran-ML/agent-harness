@@ -1,4 +1,4 @@
-import type { Key } from '../../app/keys';
+import { redoesByY, type Key } from '../../app/keys';
 import type { Applied, Media, Monitor, Op, Rate, Time, Timeline, Transition } from '../engine';
 import { duration } from './geometry';
 import { editPointAfter, editPointBefore, nearestClipEdge, type ClipStep } from './clipIndex';
@@ -58,6 +58,8 @@ export function editKey(key: Key): EditAction | null {
     if (value === '=' || value === '+') return { kind: 'zoom', direction: 1 };
     if (value === '-' && !key.shift) return { kind: 'zoom', direction: -1 };
     if (value === 'z') return { kind: 'history', method: key.shift ? 'history.redo' : 'history.undo' };
+    // Ctrl+Y redoes as well on Windows and Linux, not on macOS.
+    if (redoesByY(key, value)) return { kind: 'history', method: 'history.redo' };
     if (value === 'l' && key.shift) return { kind: 'linked' };
     if (key.shift) return null;
     if (value === 'b' || value === '\\') return { kind: 'blade' };

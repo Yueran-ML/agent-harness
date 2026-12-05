@@ -38,7 +38,7 @@ from columbina.builtin_tools.shell import DEFAULT_SECONDS, GRACE_SECONDS, MAX_SE
 from columbina.fs import FS, Access, Refuse, locate
 from columbina.kernel import Context, Next
 from columbina.llm import LLM, CallConfig, UsageChunk
-from columbina.llm.others import OTHERS, named
+from columbina.llm.others import OTHERS, known_services, named
 from columbina.llm.throttle import THROTTLE, lane
 from columbina.lsp import LSP
 from columbina.permissions import PERMISSIONS, LeaseAdapter, Permissions, Splitter
@@ -206,7 +206,7 @@ async def refused_service(ctx: Context, config: Config, run: RunContext, model: 
     Returns:
         Why the agent cannot be issued, or ``None`` if it can.
     """
-    service, _ = named(model)
+    service, _ = named(model, known_services(ctx, config.allowed_services))
     parent = run.parent.call.provider
     if service is None or service == parent:
         return None
@@ -891,7 +891,8 @@ class WorkflowAgents:
         the config as it is now, before anything can ask the service.
         """
         assert order.model is not None
-        service, model = named(order.model)
+        known = known_services(self._ctx, self._config.allowed_services)
+        service, model = named(order.model, known)
         if service is None or service == call.provider:
             return call.model_copy(update={"model": model, "context_window": None})
         denied = denied_service(self._config, ctx.parent.call.provider, service)

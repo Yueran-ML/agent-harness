@@ -27,7 +27,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Container, Iterable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -40,7 +40,7 @@ from columbina.llm.credentials import CredentialsError, origin_of, stored, trimm
 from columbina.llm.runtime import LLM, Llm, LlmAdapter
 from columbina.llm.services import PRESETS, Service, adapter_config, preset, protocol_at
 
-__all__ = ["OTHERS", "Config", "Others", "apply", "inject", "name", "named"]
+__all__ = ["OTHERS", "Config", "Others", "apply", "inject", "known_services", "name", "named"]
 
 name = "llm-others"
 inject = (LLM,)
@@ -83,15 +83,37 @@ _MAKERS: dict[str, _Make] = {
 """How the adapter of a service is made, by what the service speaks where it is asked."""
 
 
-def named(model: str) -> tuple[str | None, str]:
+def named(model: str, known: Container[str]) -> tuple[str | None, str]:
     """Return the service and the model that a name of a model says.
 
-    ``service/model`` names a model of a service, and the model is all that
-    follows the first ``/``: ``openrouter/anthropic/claude`` is the model
-    ``anthropic/claude`` of OpenRouter. A name without ``/`` names no service.
+    ``service/model`` names a model of a service when what comes before the
+    first ``/`` is a service in ``known``, and the model is all that follows:
+    ``openrouter/anthropic/claude`` is the model ``anthropic/claude`` of
+    OpenRouter. Any other name names no service, and is the whole name of a
+    model of the service in use, such as ``meta-llama/llama-3`` of OpenRouter.
+
+    Args:
+        model: The name of the model.
+        known: The names of the services, see :func:`known_services`.
     """
     service, slash, rest = model.partition("/")
-    return (service, rest) if slash else (None, model)
+    return (service, rest) if slash and service in known else (None, model)
+
+
+def known_services(ctx: Context, allowed: Iterable[str] = ()) -> frozenset[str]:
+    """Return the names of the services that a name of a model can start with.
+
+    They are the services that are known by name, those with an adapter, and
+    those that the user allowed.
+
+    Args:
+        ctx: Where the model service is found.
+        allowed: The services that the user allowed.
+    """
+    llm = ctx.get(LLM)
+    return frozenset(
+        (*(service.name for service in PRESETS), *(() if llm is None else llm.adapters), *allowed)
+    )
 
 
 class Config(BaseModel):

@@ -25,7 +25,7 @@ from columbina.llm.adapters.openai_chat import OpenAIChat
 from columbina.llm.adapters.openai_responses import OpenAIResponses
 from columbina.llm.adapters.scripted import Call, Reply, Scripted
 from columbina.llm.credentials import keep, origin_of
-from columbina.llm.others import OTHERS, Others, named
+from columbina.llm.others import OTHERS, Others, known_services, named
 from columbina.llm.services import PRESETS, preset
 from columbina.llm.throttle import THROTTLE, ServiceState
 from columbina.prices import SPENDING, Price, Prices, Spending, SpentElsewhereEvent
@@ -151,12 +151,26 @@ def leaked(text: str) -> bool:
         ("kimi", (None, "kimi")),
         ("moonshot/kimi", ("moonshot", "kimi")),
         ("openrouter/anthropic/claude", ("openrouter", "anthropic/claude")),
+        # A first part that is no service is part of the name of a model of the service in use.
+        ("meta-llama/llama-3", (None, "meta-llama/llama-3")),
+        ("Moonshot/kimi", (None, "Moonshot/kimi")),
     ],
 )
-def test_a_name_says_its_service_before_the_first_slash(
+def test_a_name_says_its_service_before_the_first_slash_where_that_is_a_known_one(
     model: str, said: tuple[str | None, str]
 ) -> None:
-    assert named(model) == said
+    assert named(model, frozenset({"moonshot", "openrouter"})) == said
+
+
+def test_the_known_services_are_those_known_by_name_with_an_adapter_or_allowed(
+    harness: Harness,
+) -> None:
+    known = known_services(harness.ctx, ("mine",))
+
+    assert {service.name for service in PRESETS} < known
+    assert {"scripted", "mine"} < known
+    assert "meta-llama" not in known
+    assert known_services(Context()) == frozenset(service.name for service in PRESETS)
 
 
 # Which services can be asked, and their adapters
@@ -465,6 +479,46 @@ async def test_the_parents_own_service_named_with_its_name_is_the_parents_model(
     assert fake.requests == []
     assert [(row.label, row.model) for row in record.agents] == [("own", "other")]
     assert harness.model.requests[1].config.model == "other"
+
+
+async def test_a_name_whose_first_part_is_no_service_is_a_model_of_the_parents_service(
+    harness: Harness,
+) -> None:
+    script = HEAD + 'return await agent("Say hello", model="meta-llama/llama-3", label="own")\n'
+    _, fake, record, files = await run_of(harness, script, Reply(text="own answer"))
+
+    assert result_of(files) == "own answer"
+    assert fake.requests == []
+    assert [(row.label, row.model) for row in record.agents] == [("own", "meta-llama/llama-3")]
+    assert harness.model.requests[1].config.model == "meta-llama/llama-3"
+    assert harness.model.requests[1].config.provider == "scripted"
+
+
+async def test_a_preview_counts_a_name_whose_first_part_is_no_service_as_the_parents(
+    harness: Harness,
+) -> None:
+    at = await tool_bench(harness)
+    source = HEAD + 'return await agent("a", model="meta-llama/llama-3")\n'
+    outcome = await at.call(script=source)
+
+    assert outcome.error is None
+    data = data_of(at.questions[0].target)
+    assert data["services"] == [{"service": "scripted", "models": ["script", "meta-llama/llama-3"]}]
+    assert "as well as to" not in (at.questions[0].target or "")
+
+
+async def test_a_service_that_the_user_allowed_is_one_that_a_name_can_start_with(
+    harness: Harness,
+) -> None:
+    at = await tool_bench(harness)
+    at.service.config = at.service.config.model_copy(update={"allowed_services": ("mine",)})
+    outcome = await at.call(script=HEAD + 'return await agent("a", model="mine/m")\n')
+
+    assert outcome.error is None
+    assert data_of(at.questions[0].target)["services"] == [
+        {"service": "scripted", "models": ["script"]},
+        {"service": "mine", "models": ["m"]},
+    ]
 
 
 async def test_a_service_named_statically_and_not_allowed_starts_no_run(harness: Harness) -> None:

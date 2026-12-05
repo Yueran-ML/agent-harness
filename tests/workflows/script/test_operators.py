@@ -109,8 +109,10 @@ async def _native(
 async def test_unary_matches_python(
     node: ast.unaryop, operation: Callable[[Any], object], value: object
 ) -> None:
+    # A script reads ~ on a bool as Python 3.11 does, as ~ on its int, which 3.12 deprecates.
+    native = int(value) if isinstance(node, ast.Invert) and type(value) is bool else value
     try:
-        expected = operation(value)
+        expected = operation(native)
     except (TypeError, ValueError) as error:
         expected_kind = type(error).__name__
         with pytest.raises(ScriptError) as caught:

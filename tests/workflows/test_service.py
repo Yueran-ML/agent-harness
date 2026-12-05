@@ -84,6 +84,8 @@ from support.workflows import FakeRunner, result, script
 
 # Guessed scheduling guard, not a product latency limit. All ordering uses rendezvous.
 GUARD_SECONDS = 10
+# How long a wait looks away between two looks.
+LOOK_SECONDS = 0.001
 SOURCE = RunSource("inline", None, None, True)
 EMPTY_ISOLATION = IsolationUsage()
 EventT = TypeVar("EventT", bound=EventData)
@@ -92,7 +94,9 @@ EventT = TypeVar("EventT", bound=EventData)
 async def until(predicate: Callable[[], bool]) -> None:
     async with asyncio.timeout(GUARD_SECONDS):
         while not predicate():  # noqa: ASYNC110 - observe independent real tasks
-            await asyncio.sleep(0)
+            # Not sleep(0): an adoption, a recovery and a delivery wait on threads, which a
+            # loop that only yields keeps from the interpreter.
+            await asyncio.sleep(LOOK_SECONDS)
 
 
 async def eventually(predicate: Callable[[], bool]) -> None:

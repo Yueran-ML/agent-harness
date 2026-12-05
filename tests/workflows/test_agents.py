@@ -56,9 +56,11 @@ from support.workflows import FakeRunHandle
 from workflows.test_records import sample
 
 # Guards bound a broken test, not product performance. The working-time limit
-# below is a deliberately short input; no exact elapsed duration is asserted.
+# below is a deliberately short input; no exact elapsed duration is asserted. It is long
+# enough for the agent's request to be under way and to have written something when it ends:
+# 0.02 s could end before the first word of the reply.
 GUARD_SECONDS = 5
-WORK_SECONDS = 0.02
+WORK_SECONDS = 1.0
 EMPTY_ISOLATION = IsolationUsage()
 
 
@@ -527,11 +529,13 @@ async def test_time_budget_stops_live_stream_and_releases_permit(harness: Harnes
     made = await bench(harness)
     made.run.limits = replace(made.run.limits, agent_seconds=WORK_SECONDS)
     harness.model.add(Reply(text="partial", hold=True))
-    result = await made.result()
+    task = asyncio.create_task(made.result())
+    await asyncio.wait_for(harness.model.held(), GUARD_SECONDS)
+    result = await task
     assert result.outcome == "failed"
     assert result.value is None
     assert result.reason is not None
-    assert "it worked for 0.02 s" in result.reason
+    assert "it worked for 1 s" in result.reason
     assert "partial" in result.reason
     assert made.run.permits == 0
     assert made.run.children[0].session.closed

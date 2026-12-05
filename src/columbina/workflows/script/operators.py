@@ -443,6 +443,9 @@ async def unary(caller: Caller, op: ast.unaryop, value: object, where: Where) ->
         operation = operations.get(type(op))
         if operation is None:
             raise ScriptError("TypeError", "unknown unary operator", where)
+        if type(value) is bool:
+            # A script reads ~True as Python 3.11 does, as ~1; 3.12 deprecates ~ on a bool.
+            value = int(value)
         return caller.checked(operation(cast(Any, value)), where)
 
 

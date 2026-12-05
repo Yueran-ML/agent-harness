@@ -10,6 +10,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -197,6 +198,66 @@ def stored_sessions(directory: Path, *, delegated: bool = False) -> list[Listed]
         if header.delegation_depth == 0 or delegated:
             listed.append(Listed(entry.name, modified, first, header.delegation_depth))
     return sorted(listed, key=lambda one: (one.modified_ms, one.id), reverse=True)
+
+
+def delegated_from(directory: Path, session_id: str) -> list[str]:
+    """List the sessions that a session delegated to, and those that they delegated to, in turn.
+
+    Only the sessions that lie in the same directory of a working directory are found. A file
+    that cannot be read is passed over.
+
+    Args:
+        directory: The directory of the working directory.
+        session_id: The session whose subagents are looked for.
+    """
+    try:
+        entries = list(directory.iterdir())
+    except FileNotFoundError:
+        return []
+    children: dict[str, list[str]] = {}
+    for entry in entries:
+        try:
+            with (entry / SESSION_FILE).open("rb") as file:
+                header = decode_header(file.readline())
+        except (UnreadableSessionError, OSError):
+            continue
+        if header.delegation_depth > 0 and header.parent_session is not None:
+            children.setdefault(header.parent_session, []).append(entry.name)
+    found: list[str] = []
+    waiting = [session_id]
+    while waiting:
+        for child in sorted(children.pop(waiting.pop(), ())):
+            found.append(child)
+            waiting.append(child)
+    return found
+
+
+def removed_session(directory: Path) -> None:
+    """Take a stored session off the disk, unless it is open for writing.
+
+    The file of the log goes first, while the lock is held, so that nobody opens the session
+    meanwhile. What is left in the directory goes after it. If that cannot go, the session is
+    gone all the same, and the log says what is left.
+
+    Raises:
+        SessionLockedError: The session is open for writing, here or somewhere else.
+        SessionStoreError: The file of the log cannot be removed.
+    """
+    held = lock.acquire(directory / LOCK_FILE)
+    if held is None:
+        raise SessionLockedError(f"the session {directory.name!r} is open for writing")
+    try:
+        (directory / SESSION_FILE).unlink(missing_ok=True)
+    except OSError as error:
+        raise SessionStoreError(
+            f"the session {directory.name!r} cannot be removed: {error}"
+        ) from None
+    finally:
+        held.release()
+    try:
+        shutil.rmtree(directory)
+    except OSError as error:
+        logger.warning("what is left of the session in %s stays there: %s", directory, error)
 
 
 def read_session(directory: Path, kinds: Mapping[str, type[EventData]]) -> StoredSession:

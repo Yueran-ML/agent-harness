@@ -1,25 +1,32 @@
 """The session service: where sessions are created and reopened."""
 
+import logging
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from columbina.kernel import Context, Registry, ServiceKey
 from columbina.session.codec import SessionHeader
-from columbina.session.errors import SessionError
+from columbina.session.errors import SessionError, SessionStoreError, UnreadableSessionError
 from columbina.session.events import EndSeedEvent, EventData, SessionEvent
 from columbina.session.log import Session, now_ms
+from columbina.session.marks import Mark, marked, read_marks
 from columbina.session.repair import CloseReason, closing_events
 from columbina.session.store import (
+    SESSION_FILE,
     Listed,
     SessionFile,
     StoredSession,
     check_session_id,
+    delegated_from,
     new_session_id,
     read_session,
+    removed_session,
     stored_sessions,
     workspace_key,
 )
+
+logger = logging.getLogger("columbina.session")
 
 
 class Sessions:
@@ -76,6 +83,68 @@ class Sessions:
         if self.root is None:
             return []
         return stored_sessions(self.root / workspace_key(cwd), delegated=delegated)
+
+    def marks(self, cwd: str | Path) -> Mapping[str, Mark]:
+        """Return what the person said of the stored sessions of a working directory, by their ids.
+
+        A session that nothing is said of has no entry. This reads a file.
+        """
+        if self.root is None:
+            return {}
+        return read_marks(self.root / workspace_key(cwd)).sessions
+
+    def mark(self, cwd: str | Path, session_id: str, change: Callable[[Mark], Mark]) -> Mark:
+        """Change what is said of a stored session, and return it as it is now. This writes a file.
+
+        Raises:
+            SessionError: Sessions are kept in memory.
+            UnreadableSessionError: No such session is stored.
+            SessionStoreError: What is said cannot be written down.
+            ValueError: The id cannot name a directory.
+        """
+        directory = self._stored_directory(cwd, session_id)
+        return marked(directory.parent, directory.name, change)
+
+    def delete(self, cwd: str | Path, session_id: str) -> tuple[str, ...]:
+        """Take a stored session off the disk, with the sessions of its subagents.
+
+        A session that is open for writing, in this process or in another one, is not taken. A
+        subagent's session that is open is left where it is, and the log says so. What was said
+        of the session goes with it.
+
+        Returns:
+            The ids of the sessions that were taken, the one that was named first.
+
+        Raises:
+            SessionError: Sessions are kept in memory.
+            UnreadableSessionError: No such session is stored.
+            SessionLockedError: The session is open for writing.
+            SessionStoreError: The session cannot be taken off the disk.
+            ValueError: The id cannot name a directory.
+        """
+        directory = self._stored_directory(cwd, session_id)
+        place = directory.parent
+        delegated = delegated_from(place, directory.name)
+        removed_session(directory)
+        gone = [directory.name]
+        for child in delegated:
+            try:
+                removed_session(place / child)
+            except SessionStoreError as error:
+                logger.warning("a session of a subagent of %s stays: %s", session_id, error)
+            else:
+                gone.append(child)
+        try:
+            marked(place, directory.name, lambda _: Mark())
+        except SessionStoreError as error:
+            logger.warning("what was said of the session %s stays written: %s", session_id, error)
+        return tuple(gone)
+
+    def _stored_directory(self, cwd: str | Path, session_id: str) -> Path:
+        directory = self.directory(cwd, session_id)
+        if not (directory / SESSION_FILE).is_file():
+            raise UnreadableSessionError(f"there is no stored session {session_id!r}")
+        return directory
 
     def create(
         self,

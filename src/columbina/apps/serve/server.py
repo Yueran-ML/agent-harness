@@ -89,6 +89,7 @@ from columbina.apps.serve.rpc import (
     NOT_INITIALIZED,
     RUN_ELSEWHERE,
     RUN_STATE,
+    SESSION_BUSY,
     STOPPED,
     Id,
     MalformedLineError,
@@ -120,9 +121,12 @@ from columbina.session import (
     Session,
     SessionError,
     SessionEvent,
+    SessionLockedError,
     Sessions,
+    UnreadableSessionError,
     encode_event,
 )
+from columbina.session.marks import Mark, titled
 from columbina.session.store import SESSION_FILE
 from columbina.skills import SKILLS, one_line
 from columbina.workflows.events import (
@@ -221,6 +225,26 @@ class _Initialize(_Params):
 
 class _Open(_Params):
     session_id: str | None = None
+
+
+class _Listing(_Params):
+    all: bool = False
+
+
+class _Stored(_Params):
+    session_id: str
+
+
+class _Rename(_Stored):
+    title: str | None
+
+
+class _Pin(_Stored):
+    pinned: bool
+
+
+class _Archive(_Stored):
+    archived: bool
 
 
 class _Events(_Params):
@@ -416,7 +440,11 @@ class Server:
         self._watched_runs: set[str] = set()
         self._methods: dict[str, tuple[type[_Params], Callable[[Any, Id], Work]]] = {
             "initialize": (_Initialize, self._initialize),
-            "session/list": (_Nothing, self._list),
+            "session/list": (_Listing, self._list),
+            "session/rename": (_Rename, self._rename),
+            "session/pin": (_Pin, self._pin),
+            "session/archive": (_Archive, self._archive),
+            "session/delete": (_Stored, self._delete),
             "session/open": (_Open, self._open),
             "session/events": (_Events, self._events),
             "session/prompt": (_Said, self._prompt),
@@ -646,13 +674,78 @@ class Server:
             }
         )
 
-    async def _list(self, params: _Nothing, id: Id) -> str:
-        stored = await asyncio.to_thread(self._sessions.stored, self._config.cwd)
+    async def _list(self, params: _Listing, id: Id) -> str:
+        """List the stored conversations of the workspace: the pinned first, then the last used.
+
+        An archived one is listed only where all are asked for.
+        """
+        cwd = self._config.cwd
+        stored = await asyncio.to_thread(self._sessions.stored, cwd)
+        marks = await asyncio.to_thread(self._sessions.marks, cwd)
         listed = [
-            {"id": one.id, "modified_ms": one.modified_ms, "first_input": one.first_input}
+            {
+                "id": one.id,
+                "modified_ms": one.modified_ms,
+                "first_input": one.first_input,
+                **self._marked(marks.get(one.id, Mark())),
+            }
             for one in stored
+            if params.all or not marks.get(one.id, Mark()).archived
         ]
+        listed.sort(key=lambda row: not row["pinned"])
         return text({"sessions": listed})
+
+    @staticmethod
+    def _marked(mark: Mark) -> dict[str, object]:
+        return {"title": mark.title, "pinned": mark.pinned, "archived": mark.archived}
+
+    async def _rename(self, params: _Rename, id: Id) -> str:
+        """Give a stored session a title, or take its title away with nothing in it."""
+        try:
+            title = titled(params.title)
+        except ValueError as error:
+            raise RpcError(INVALID_PARAMS, f"{error}.") from None
+        return await self._mark(params, lambda mark: mark.model_copy(update={"title": title}))
+
+    async def _pin(self, params: _Pin, id: Id) -> str:
+        pinned = params.pinned
+        return await self._mark(params, lambda mark: mark.model_copy(update={"pinned": pinned}))
+
+    async def _archive(self, params: _Archive, id: Id) -> str:
+        archived = params.archived
+        return await self._mark(params, lambda mark: mark.model_copy(update={"archived": archived}))
+
+    async def _mark(self, params: _Stored, change: Callable[[Mark], Mark]) -> str:
+        """Change what is said of a stored session, and answer with what is said of it now."""
+        named = params.session_id
+        try:
+            mark = await asyncio.to_thread(self._sessions.mark, self._config.cwd, named, change)
+        except ValueError as error:
+            raise RpcError(INVALID_PARAMS, f"{error}.") from None
+        except UnreadableSessionError:
+            raise RpcError(INVALID_PARAMS, f"There is no stored session {named}.") from None
+        return text({"session_id": named, **self._marked(mark)})
+
+    async def _delete(self, params: _Stored, id: Id) -> str:
+        """Take a stored session off the disk, with the sessions of its subagents.
+
+        A session that is open in a conversation is not taken: the one of the conversation, one
+        whose agent is kept for its workflows or is being ended, or one that another process has
+        open.
+        """
+        named = params.session_id
+        live = self._agent is not None and self._agent.id == named
+        if live or named in self._kept or named in self._ending.values():
+            raise RpcError(SESSION_BUSY, "The session is open in a conversation.")
+        try:
+            gone = await asyncio.to_thread(self._sessions.delete, self._config.cwd, named)
+        except ValueError as error:
+            raise RpcError(INVALID_PARAMS, f"{error}.") from None
+        except UnreadableSessionError:
+            raise RpcError(INVALID_PARAMS, f"There is no stored session {named}.") from None
+        except SessionLockedError:
+            raise RpcError(SESSION_BUSY, "The session is open in another window.") from None
+        return text({"deleted": list(gone)})
 
     def _workflows(self) -> Workflows:
         """The service of the workflows, or the refusal of a program that has none."""

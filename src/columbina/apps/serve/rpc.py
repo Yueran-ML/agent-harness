@@ -35,6 +35,7 @@ __all__ = [
     "PARSE_ERROR",
     "RUN_ELSEWHERE",
     "RUN_STATE",
+    "SESSION_BUSY",
     "STOPPED",
     "Id",
     "MalformedLineError",
@@ -76,6 +77,8 @@ RUN_STATE = 1007
 """The workflow cannot do that in its current state."""
 RUN_ELSEWHERE = 1008
 """Another process owns the workflow run."""
+SESSION_BUSY = 1009
+"""The session is open in a conversation, in this process or in another one."""
 
 Id = int | str
 """What a request is known by. Each side numbers its own."""

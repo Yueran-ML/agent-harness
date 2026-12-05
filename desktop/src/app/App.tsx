@@ -642,7 +642,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (showOpening || document.querySelector('dialog[open]')) return;
-      if (workspace.hasProject && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && !event.repeat
+      if (workspace.hasProject && workflowsOffered && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && !event.repeat
         && event.key.toLowerCase() === 'j') {
         event.preventDefault();
         showView(view === 'workflows' ? 'conversation' : 'workflows');
@@ -715,7 +715,9 @@ export default function App() {
   const traced = workspace.hasProject && !bare && !starting && !gone && workspace.sessionId !== null;
   const viewId = workspace.sessionId ?? `project:${workspace.folder ?? ''}`;
   const wantedView = views[viewId] ?? 'conversation';
-  const view: TaskView = workspace.hasProject && wantedView === 'workflows' ? 'workflows'
+  // A service that offers no workflows has no view of them, and no way into one.
+  const workflowsOffered = workspace.hello?.features?.includes('workflows') ?? false;
+  const view: TaskView = workspace.hasProject && workflowsOffered && wantedView === 'workflows' ? 'workflows'
     : traced ? wantedView : 'conversation';
   const planToggle = <button
     type="button"
@@ -753,7 +755,7 @@ export default function App() {
     document.title = folder ? `${folder} · Columbina` : 'Columbina';
   }, [folder]);
 
-  return <Words.Provider value={words}><WorkflowsAvailable.Provider value={workspace.hello?.features?.includes('workflows') ?? false}>
+  return <Words.Provider value={words}><WorkflowsAvailable.Provider value={workflowsOffered}>
     <div
       className="window"
       data-native={window.columbina ? window.columbina.platform ?? '' : undefined}
@@ -764,7 +766,7 @@ export default function App() {
         {folder && <span className="titlebar-project" title={workspace.hello?.cwd}>{folder}</span>}
         <MusicTitlebar music={music} />
         {/* How the task that is open is shown: as its conversation, or as its trace. Not over the opening. */}
-        {workspace.hasProject && !showOpening && <div className="titlebar-views" role="group" aria-label={words.label.trace.views} data-test="views">
+        {workspace.hasProject && !showOpening && (traced || workflowsOffered) && <div className="titlebar-views" role="group" aria-label={words.label.trace.views} data-test="views">
           {traced && (['conversation', 'trace'] as const).map(each => <button
             key={each}
             type="button"
@@ -776,10 +778,16 @@ export default function App() {
             {each === 'conversation' ? <MessageSquare size={13} aria-hidden="true" /> : <ListTree size={13} aria-hidden="true" />}
             <span>{words.label.trace.view[each]}</span>
           </button>)}
-          <button type="button" aria-pressed={view === 'workflows'} title={`${words.label.workflows.Workflows} (${onMac() ? '⌘⇧J' : 'Ctrl+Shift+J'})`}
+          {workflowsOffered && <button type="button" aria-pressed={view === 'workflows'} title={`${words.label.workflows.Workflows} (${onMac() ? '⌘⇧J' : 'Ctrl+Shift+J'})`}
             onClick={() => showView(view === 'workflows' ? 'conversation' : 'workflows')} data-test="view-workflows">
             <Network size={13} aria-hidden="true" /><span>{words.label.workflows.Workflows}</span>
-          </button>
+            {/* What the agents of the runs wait for the user to allow. */}
+            {workspace.runQuestions.length > 0 && <span
+              className="count"
+              title={`${words.label.workflows['Waiting for you']} ${workspace.runQuestions.length}`}
+              data-test="workflows-waiting"
+            >{workspace.runQuestions.length}</span>}
+          </button>}
         </div>}
         {/* A newer version, at the end of the bar: a click opens the page of its release. Not over the opening. */}
         {told && !showOpening && <button

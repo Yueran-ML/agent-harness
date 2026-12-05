@@ -2260,10 +2260,31 @@ describe('the trace of the task that is open', () => {
     expect(marked('views')).toEqual([]);
     expect(chord('j')).toBe(false);
     cleanup();
-    page(first({ events: [] }));
+    page(first({ events: [], hello: { ...able, features: ['workflows'] } }));
     expect(marked('view-conversation')).toEqual([]);
     expect(marked('view-trace')).toEqual([]);
     expect(marked('view-workflows')).toHaveLength(1);
     expect(chord('j')).toBe(false);
+  });
+
+  it('has no view of workflows where the service offers none, and no key that opens one', () => {
+    page(first());
+    expect(marked('view-trace')).toHaveLength(1);
+    expect(marked('view-workflows')).toEqual([]);
+    expect(chord('J', { ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(one('view-conversation').getAttribute('aria-pressed')).toBe('true');
+    cleanup();
+    page(first({ events: [] }));
+    expect(marked('views')).toEqual([]);
+  });
+
+  it('counts what the agents of the runs wait for the user to allow', () => {
+    const offering = { ...able, features: ['workflows'] };
+    const asking = { ...asked({ run_id: 'wr-1' }), run_id: 'wr-1' };
+    const shown = page(first({ hello: offering }));
+    expect(marked('workflows-waiting')).toEqual([]);
+    shown.now(first({ hello: offering, runQuestions: [asking, { ...asking, requestId: 8, call_id: 'c-2' }] }));
+    expect(one('workflows-waiting').textContent).toBe('2');
+    expect(one('workflows-waiting').title).toBe('Waiting for you 2');
   });
 });

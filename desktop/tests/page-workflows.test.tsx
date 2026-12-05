@@ -226,10 +226,41 @@ describe('the workflows view', () => {
     const props = viewProps(run(), { state: emptyRuns, detail: null });
     const view = render(<Words.Provider value={words}><WorkflowsView {...props} /></Words.Provider>);
     expect(screen.getByText(words.hint.workflows['No workflow has run in this project yet.'])).toBeTruthy();
-    view.rerender(<Words.Provider value={words}><WorkflowsView {...props} state={withListed(emptyRuns, [run()])} /></Words.Provider>);
+    // A run that has ended is not chosen by itself.
+    const ended = run({ status: 'completed', ended_at: 9000 });
+    view.rerender(<Words.Provider value={words}><WorkflowsView {...props} state={withListed(emptyRuns, [ended])} /></Words.Provider>);
     expect(screen.getByText(words.hint.workflows['Choose a run on the left to see its agents.'])).toBeTruthy();
+    expect(props.onOpen).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Review changes/ }));
     expect(props.onOpen).toHaveBeenCalledExactlyOnceWith('run');
+  });
+
+  it('opens on the first run that is under way where none is chosen, once', () => {
+    const values = [run({ run_id: 'done', name: 'Done', started_at: 9000, status: 'completed', ended_at: 9500 }),
+      run({ run_id: 'live', name: 'Live', started_at: 8000 }), run({ run_id: 'older', name: 'Older', started_at: 1000 })];
+    const props = viewProps(values[0], { state: withListed(emptyRuns, values), detail: null });
+    const view = render(<WorkflowsView {...props} />);
+    expect(vi.mocked(props.onOpen).mock.calls).toEqual([['live']]);
+    view.rerender(<WorkflowsView {...props} state={withListed(emptyRuns, values.slice(2))} />);
+    expect(props.onOpen).toHaveBeenCalledTimes(1);
+    cleanup();
+    // A run that is chosen already stays chosen.
+    const chosen = viewProps(values[2], { state: withListed(emptyRuns, values), detail: detail(values[2]) });
+    render(<WorkflowsView {...chosen} />);
+    expect(chosen.onOpen).not.toHaveBeenCalled();
+  });
+
+  it('marks the runs that wait for the user: for a yes to one of their agents, or for more budget', () => {
+    const values = [run({ run_id: 'asks', name: 'Asks', started_at: 9000 }),
+      run({ run_id: 'spent', name: 'Spent', started_at: 8000, status: 'held', held: { why: 'spend', service: null, said: 'The budget is spent.', resets_at: null, code: null } }),
+      run({ run_id: 'rate', name: 'Rate', started_at: 7000, status: 'held', held: { why: 'rate', service: 'deepseek', said: 'Too many requests.', resets_at: 20000, code: null } }),
+      run({ run_id: 'calm', name: 'Calm', started_at: 6000 })];
+    const asking = { requestId: 9, session_id: 'child', call_id: 'c-1', tool: 'bash', summary: 'Run a command.', reason: '', target: 'npm test', standing: null, run_id: 'asks' };
+    render(<WorkflowsView {...viewProps(values[0], { state: withListed(emptyRuns, values), questions: [asking] })} />);
+    const waiting = marked('workflow-task')[0].querySelectorAll('button');
+    expect([...waiting].map(button => [button.querySelector('strong')?.textContent, button.hasAttribute('data-waiting')]))
+      .toEqual([['Asks', true], ['Spent', true], ['Rate', false], ['Calm', false]]);
+    expect(marked('run-waiting').map(mark => mark.textContent)).toEqual([labels['Waiting for you'], labels['Waiting for you']]);
   });
 
   it('groups runs under task titles newest first, with resume relations and known task fallbacks', () => {

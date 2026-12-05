@@ -117,7 +117,8 @@ from columbina.permissions import PERMISSIONS
 from columbina.plan import planning
 from columbina.prices import SPENDING
 from columbina.sandbox import SANDBOX
-from columbina.schedules import SCHEDULE_DONE, Done
+from columbina.schedules import RUNNER, SCHEDULE_DONE, Done, TaskRunningError
+from columbina.schedules.store import SchedulesError
 from columbina.session import (
     SESSION_EVENT,
     TURN,
@@ -188,6 +189,7 @@ _NO_SESSION = "No session is open. session/open opens one."
 _INSIDE = "Something went wrong inside the service process. Its log says what."
 _LEAVING = "The program is leaving, and this was broken off."
 _NO_WORKFLOWS = "Workflows are not available in this program."
+_NO_SCHEDULES = "Tasks that run at set times are not available in this program."
 _YOURS = frozenset({"user", "steer"})
 """Where what waits came from where it may be taken back or reworded: what the person said."""
 _RUN_CODES: dict[RunErrorCode, int] = {
@@ -282,6 +284,10 @@ class _Requeued(_Queued):
 
 class _Nothing(_Params):
     pass
+
+
+class _Task(_Params):
+    id: str
 
 
 def _run_id(value: str) -> str:
@@ -479,6 +485,7 @@ class Server:
             "session/requeue": (_Requeued, self._requeue),
             "session/command": (_Line, self._command),
             "session/skills": (_Nothing, self._skills),
+            "schedule/run": (_Task, self._schedule_run),
             "workflow/list": (_Runs, self._workflow_list),
             "workflow/get": (_Run, self._workflow_get),
             "workflow/watch": (_Watch, self._workflow_watch),
@@ -1463,6 +1470,25 @@ class Server:
         return {
             currency: round(amount, 6) for currency, amount in spending.of(session).money.items()
         }
+
+    async def _schedule_run(self, params: _Task, id: Id) -> str:
+        """Run a task that runs at set times once now, as the person asked for in the interface.
+
+        The answer comes once the run has begun, and names its session: none where it could not
+        begin. How it ends is told by schedule.done, as for a run at its time.
+        """
+        runner = self._ctx.get(RUNNER)
+        if runner is None:
+            raise RpcError(METHOD_NOT_FOUND, _NO_SCHEDULES)
+        try:
+            session_id = await runner.run_now(params.id)
+        except LookupError:
+            raise RpcError(INVALID_PARAMS, f"There is no task {params.id}.") from None
+        except TaskRunningError:
+            raise RpcError(NOT_IDLE, "The task is running already.") from None
+        except SchedulesError as error:
+            raise RpcError(INTERNAL_ERROR, f"The tasks cannot be read: {error}.") from None
+        return text({"session_id": session_id})
 
     def _scheduled(self, done: Done) -> None:
         """Tell the interface that a task that runs at set times has run."""

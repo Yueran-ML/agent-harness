@@ -7,16 +7,25 @@ import os
 import re
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+import columbina.schedules
 from columbina.agent.inbox import INBOX, InboxItem, InboxSplicedEvent
 from columbina.apps.serve import server as server_module
-from columbina.apps.serve.rpc import CANNOT_OPEN, INVALID_PARAMS, NO_SESSION, SESSION_BUSY
+from columbina.apps.serve.rpc import (
+    CANNOT_OPEN,
+    INVALID_PARAMS,
+    METHOD_NOT_FOUND,
+    NO_SESSION,
+    SESSION_BUSY,
+)
 from columbina.llm import TextBlock, UserMessage
 from columbina.llm.adapters.scripted import Reply
 from columbina.schedules import SCHEDULE_DONE, Done
+from columbina.schedules.store import Schedule, Schedules, changed, read
 from columbina.session import (
     EventData,
     Listed,
@@ -27,8 +36,10 @@ from columbina.session import (
     TurnStartEvent,
     UserMessageEvent,
     encode_event,
+    now_ms,
 )
 from columbina.session.store import SESSION_FILE
+from support.loop import MODEL
 from support.served import Served
 from support.terminal import until
 
@@ -860,3 +871,38 @@ async def test_a_task_that_ran_at_its_time_is_told(served: Served) -> None:
     assert served.far.told("schedule.done") == [
         {"id": "t1", "name": "news", "session_id": "s-9", "end": "completed"}
     ]
+
+
+async def test_a_task_is_run_at_once_when_it_is_asked_for_and_its_session_is_named(
+    served: Served, tmp_path: Path
+) -> None:
+    harness = served.harness
+    home = tmp_path / "home"
+    task = {"id": "t1", "name": "news", "cwd": harness.cwd, "prompt": "Sum up the news."}
+    made = Schedule.model_validate({**task, "every": "day", "at": "00:00", "created": now_ms()})
+    changed(home, lambda kept: Schedules(schedules=[made]))
+    await harness.ctx.plugin(
+        columbina.schedules, {"home": str(home), "model": MODEL.model_dump(), "seconds": 3600}
+    )
+    harness.model.add(Reply(text="All quiet."))
+    await served.greeted()
+
+    answer = await served.far.result("schedule/run", {"id": "t1"})
+    await served.far.until(lambda: bool(served.far.told("schedule.done")))
+    again = await served.far.refusal("schedule/run", {"id": "t2"})
+
+    assert answer["session_id"] is not None
+    assert served.far.told("schedule.done") == [
+        {"id": "t1", "name": "news", "session_id": answer["session_id"], "end": "completed"}
+    ]
+    assert read(home).schedules[0].last_session == answer["session_id"]
+    assert again == (INVALID_PARAMS, "There is no task t2.")
+
+
+async def test_a_task_is_not_run_where_nothing_runs_the_tasks(served: Served) -> None:
+    await served.greeted()
+
+    assert await served.far.refusal("schedule/run", {"id": "t1"}) == (
+        METHOD_NOT_FOUND,
+        "Tasks that run at set times are not available in this program.",
+    )

@@ -925,10 +925,7 @@ def _worktrees(args: argparse.Namespace) -> int:
 
 def _schedules(args: argparse.Namespace, home: Path) -> int:
     """List, add or change the tasks that run at set times."""
-    given = {
-        key: getattr(args, key, None)
-        for key in ("id", "name", "cwd", "prompt", "every", "minutes", "at", "weekday", "missed")
-    }
+    given = {key: getattr(args, key, None) for key in schedules_command.GIVEN}
     if given["cwd"] is not None:
         given["cwd"] = str(Path(str(given["cwd"])).resolve())
     return schedules_command.run(
@@ -2194,6 +2191,9 @@ def _parser() -> argparse.ArgumentParser:
         "--missed",
         choices=["run", "skip"],
         help="run once a time that was missed, or pass it over; run by default",
+    )
+    schedules_command.edit_arguments(
+        planned_whats.add_parser(schedules_command.EDIT, help="change what is given of a task")
     )
     for what, said in (
         (schedules_command.REMOVE, "take a task away"),

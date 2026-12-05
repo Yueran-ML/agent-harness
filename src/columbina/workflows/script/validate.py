@@ -1,7 +1,10 @@
 """Read the bounded Python subset without compiling or executing a script."""
 
 import ast
+import contextlib
+import io
 import re
+import tokenize
 from dataclasses import dataclass, replace
 from typing import cast
 
@@ -94,6 +97,9 @@ class _Check:
         self.dynamic_isolation = False
         self.worktrees = False
         self.merges = False
+        self.lines: list[str] | None = None
+        self.found_comments: list[tuple[int, int]] | None = None
+        self.commented: set[tuple[int, int]] = set()
         if meta is not None:
             for phase in meta.phases:
                 if phase.model is not None and phase.model not in self.models:
@@ -198,17 +204,60 @@ class _Check:
         if match is None:
             return
         quote = match[1]
-        for value in node.values:
-            if not isinstance(value, ast.FormattedValue):
-                continue
-            field = ast.get_source_segment(self.source, value.value) or ""
+        fields = [value.value for value in node.values if isinstance(value, ast.FormattedValue)]
+        for field in fields:
+            text = ast.get_source_segment(self.source, field) or ""
             if (
-                quote in field
-                or "\\" in field
-                or "#" in field
-                or (len(quote) == 1 and ("\n" in field or "\r" in field))
+                quote in text
+                or "\\" in text
+                or "#" in text
+                or (len(quote) == 1 and ("\n" in text or "\r" in text))
             ):
-                self.problem(value.value, _FSTRING)
+                self.problem(field, _FSTRING)
+                # A comment inside this field is told of with it.
+                self.commented.update(
+                    comment
+                    for comment in self.comments()
+                    if self.start(field) < comment < self.end(field)
+                )
+        # Python 3.12 reads a comment that follows the expression of a field, where no expression
+        # holds it; Python 3.11 refuses it.
+        for comment in self.comments():
+            if self.start(node) < comment < self.end(node) and comment not in self.commented:
+                self.commented.add(comment)
+                before = [field for field in fields if self.start(field) < comment]
+                self.problem(before[-1] if before else node, _FSTRING)
+
+    def start(self, node: ast.expr) -> tuple[int, int]:
+        """Where a node begins, as a line and the character column that tokens use."""
+        return node.lineno, self.column(node.lineno, node.col_offset)
+
+    def end(self, node: ast.expr) -> tuple[int, int]:
+        """Where a node ends, as a line and the character column that tokens use."""
+        line = node.end_lineno or node.lineno
+        return line, self.column(line, node.end_col_offset or 0)
+
+    def column(self, line: int, offset: int) -> int:
+        """Turn the UTF-8 byte offset of a node into the character column that tokens use."""
+        if self.lines is None:
+            # Split as the tokenizer below reads the source.
+            self.lines = io.StringIO(self.source).readlines()
+        text = self.lines[line - 1] if 0 < line <= len(self.lines) else ""
+        return len(text.encode("utf-8")[:offset].decode("utf-8", errors="ignore"))
+
+    def comments(self) -> list[tuple[int, int]]:
+        """Where each comment of the source begins, read once."""
+        if self.found_comments is None:
+            found: list[tuple[int, int]] = []
+            # The parser read the source already; a tokenizer that disagrees keeps what it found.
+            with contextlib.suppress(tokenize.TokenError, SyntaxError):
+                found.extend(
+                    token.start
+                    for token in tokenize.generate_tokens(io.StringIO(self.source).readline)
+                    if token.type == tokenize.COMMENT
+                )
+            self.found_comments = found
+        return self.found_comments
 
     def check(self, node: ast.AST, context: _Context, parent: ast.AST | None) -> None:
         if isinstance(node, ast.Constant):

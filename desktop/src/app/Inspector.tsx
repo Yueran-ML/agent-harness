@@ -100,7 +100,8 @@ export function Inspector({ workspace, tab, onTab, onClose, locale }: {
   // The keyboard goes to the tab that the panel opens at, and back to what opened the panel when it
   // closes with the keyboard in it: the button, which comes back in the place of the panel.
   useEffect(() => {
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // The button that opened the panel has gone from the page by now, so the keyboard may already be on the body.
+    const before = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     const opener = tab === 'changes' ? 'show-changes' : 'show-details';
     document.getElementById(`inspector-tab-${tab}`)?.focus();
     return () => {

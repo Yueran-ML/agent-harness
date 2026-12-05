@@ -57,7 +57,7 @@ const run = (given: Partial<WorkflowRun> = {}): WorkflowRun => ({
   counts: { queued: 0, running: 1, waiting: 0, held: 0, done: 0, failed: 0, skipped: 0, stopped: 0, cached: 0, interrupted: 0 },
   agents: 1, usage, spent: { USD: 1 }, unpriced: [], chain_spent: { USD: 1 }, task_spent: { USD: 1 },
   task_caps: { USD: 40 }, fallback: { limit: 1000000, chain_used: 5, task_used: 5, unknown: false },
-  caps: { USD: 20 }, budget: { total: 5000, spent: 5 }, log: ['Starting review'], here: true,
+  caps: { USD: 20 }, budget: { total: 5000, spent: 5 }, log: ['Starting review', ...Array.from({ length: 8 }, (_, index) => `Step ${index + 1}`)], here: true,
   resumed_from: null, resumed_by: null, script: 'script.py', ...given,
 });
 const agent = (given: Partial<WorkflowAgent> = {}): WorkflowAgent => ({

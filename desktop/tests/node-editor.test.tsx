@@ -717,7 +717,8 @@ describe('the Color page on other systems', () => {
     expect(document.querySelector('[data-test="node-editor"]')).toBeNull();
     letter('s', { altKey: true }); letter('z', { ctrlKey: true }); await settle();
     expect(calls(engine.bridge, 'transaction.apply')).toEqual([]);
-    expect(calls(engine.bridge, 'history.undo')).toEqual([]);
+    // Ctrl+Z takes a step back once, on the Media page the studio opens at, and not a second time in a node editor.
+    expect(calls(engine.bridge, 'history.undo')).toHaveLength(1);
   });
 });
 

@@ -141,7 +141,10 @@ export function EffortPicker({ effort, efforts, choice, placement, onOpen, onCho
       style={room === null ? undefined : { maxHeight: room }}
       role="dialog"
       aria-label={words.label.effort.title}
+      tabIndex={-1}
       data-placement={side}
+      // Esc anywhere in the panel closes the panel and nothing else: in the settings, the settings stay open.
+      onKeyDown={onKeyDown}
       data-test="effort-panel"
     >
       <div className="model-head"><span className="model-service">{words.label.effort.title}</span></div>
@@ -154,7 +157,6 @@ export function EffortPicker({ effort, efforts, choice, placement, onOpen, onCho
         tabIndex={0}
         aria-label={words.label.effort.title}
         aria-activedescendant={`${listId}-${active}`}
-        onKeyDown={onKeyDown}
       >
         {efforts.map((level, index) => <div
           key={level}

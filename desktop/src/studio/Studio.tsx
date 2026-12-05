@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
-import { Film, FolderOpen, Image as PhotoIcon, Palette, PanelRightClose, PanelRightOpen, Rocket, Scissors, Settings, WandSparkles, X } from 'lucide-react';
+import { Film, FolderOpen, Image as PhotoIcon, Palette, PanelLeft, PanelRightClose, PanelRightOpen, Rocket, Scissors, Settings, WandSparkles, X } from 'lucide-react';
 import { useWords } from '../app/locale';
 import { shortcut, studioSupported } from '../app/system';
 import { sentenceOf } from '../key/form';
@@ -104,12 +104,14 @@ interface Asked {
  *   onToggleConversation: Put the conversation away, or bring it back.
  *   onClose: Leave the studio.
  */
-export function Studio({ cwd, engine, language, conversationHidden = false, onToggleConversation, onClose }: {
+export function Studio({ cwd, engine, language, conversationHidden = false, onToggleConversation, onShowTasks, onClose }: {
   cwd: string;
   engine: StudioEngine;
   language: string;
   conversationHidden?: boolean;
   onToggleConversation?: () => void;
+  /** Show the list of tasks, which is hidden, where the conversation and the button in it are put away too. */
+  onShowTasks?: () => void;
   onClose: () => void;
 }) {
   const words = useWords();
@@ -376,6 +378,16 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   <AiContextOf.Provider value={aiContext}><AiShellOf.Provider value={aiShell}>
   <section ref={root} className="studio" tabIndex={-1} aria-label={words.label.studio.open} data-page={page} data-test="studio">
     <header className="studio-head">
+      {onShowTasks && <button
+        type="button"
+        className="icon-btn"
+        onClick={onShowTasks}
+        aria-label={words.label.showTasks}
+        title={`${words.label.showTasks} (${shortcut('B')})`}
+        data-test="studio-show-tasks"
+      >
+        <PanelLeft size={16} />
+      </button>}
       <h1 className="studio-title">{words.label.studio.open}</h1>
       <span className="studio-media" title={loaded?.path} data-test="loaded">
         {loaded ? loaded.name : words.label.studio.nothingLoaded}

@@ -812,6 +812,8 @@ export default function App() {
           engine={studioEngine()}
           conversationHidden={conversationHidden}
           onToggleConversation={toggleConversation}
+          // With the conversation put away, its button for the list of tasks is gone, and the studio has one.
+          onShowTasks={sidebarHidden && workspace.hasProject && conversationHidden ? () => setSidebarHidden(false) : undefined}
           language={shownLanguage(language)}
           onClose={() => setStudioFor(null)}
         />}

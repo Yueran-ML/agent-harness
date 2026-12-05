@@ -12,7 +12,7 @@ import type { Updates } from '../useUpdates';
 import type { Workspace } from '../useWorkspace';
 import { sayConfinement, sayPermissions } from '../words';
 import { EffortPicker } from './EffortPicker';
-import { AssistantPanel } from './AssistantPanel';
+import { AssistantPanel, type OnUnsaved } from './AssistantPanel';
 import { BalanceLine } from './BalanceLine';
 import { Credits } from './Credits';
 import { GitHubAccount } from './GitHubSignIn';
@@ -31,6 +31,9 @@ import { anotherServiceChosen, presetOf, presets, servicesToSwitchTo, servicesTo
 
 /** The part of the settings that a way into them leads to. */
 export type SettingsPart = 'appearance' | 'model' | 'account' | 'permissions';
+
+/** What the keyboard can be at in a part of the settings. */
+const FIRST_CONTROL = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
 export function Settings({
   workspace, part, theme, onTheme, themeLibrary, onThemePreview, size, onSize, language, onLanguage, shownLanguage, reasoning, onReasoning,
@@ -139,10 +142,12 @@ export function Settings({
         : service.key === 'stored-for-another-address' ? words.label.key.from.storedElsewhere
           : words.label.key.from.none);
 
-  // The settings open at the part that was asked for.
+  // The settings open at the part that was asked for, and the keyboard begins there too: not at the
+  // top of the sheet, where the dialog put it, which Tab would go on from.
   const start = useRef<HTMLElement>(null);
   useEffect(() => {
     start.current?.scrollIntoView({ block: 'start' });
+    if (part !== 'appearance') start.current?.querySelector<HTMLElement>(FIRST_CONTROL)?.focus({ preventScroll: true });
   }, []);
   const at = (name: SettingsPart) => (part === name ? start : undefined);
 
@@ -169,11 +174,32 @@ export function Settings({
   const current = presetOf(mode, policy);
   const confinement = status?.sandbox ? sayConfinement(words, status.sandbox.strength) : null;
 
-  return <Sheet
+  // The forms that save only by their button and have changes that are not saved, by name, each with
+  // what saves them. Done, Esc and the cross ask about them before the settings are closed.
+  const unsaved = useRef(new Map<string, () => Promise<boolean>>());
+  const unsavedIn = (name: string): OnUnsaved => (save) => {
+    if (save === null) unsaved.current.delete(name);
+    else unsaved.current.set(name, save);
+  };
+  const [leaving, setLeaving] = useState<'asking' | 'saving' | null>(null);
+  const close = () => {
+    if (unsaved.current.size > 0) setLeaving('asking');
+    else onClose();
+  };
+  // Each form is saved. Where one is not, the settings stay open, at what it says of it.
+  const saveAndClose = async () => {
+    setLeaving('saving');
+    let all = true;
+    for (const save of [...unsaved.current.values()]) if (!await save()) all = false;
+    if (all) onClose();
+    else setLeaving(null);
+  };
+
+  return <><Sheet
     title={words.label.settings}
-    onClose={onClose}
+    onClose={close}
     wide
-    foot={<button type="button" className="btn btn-main" onClick={onClose}>{words.label.done}</button>}
+    foot={<button type="button" className="btn btn-main" onClick={close} data-test="settings-done">{words.label.done}</button>}
   >
     <section className="setting" ref={at('appearance')}>
       <h3>{words.label.appearance}</h3>
@@ -295,17 +321,17 @@ export function Settings({
 
     <section className="setting" data-test="feishu">
       <h3>{words.label.feishu.title}</h3>
-      <AssistantPanel kind="feishu" language={shownLanguage} onOpen={onOpen} />
+      <AssistantPanel kind="feishu" language={shownLanguage} onOpen={onOpen} onUnsaved={unsavedIn('feishu')} />
     </section>
 
     <section className="setting" data-test="wecom">
       <h3>{words.label.wecom.title}</h3>
-      <AssistantPanel kind="wecom" language={shownLanguage} onOpen={onOpen} />
+      <AssistantPanel kind="wecom" language={shownLanguage} onOpen={onOpen} onUnsaved={unsavedIn('wecom')} />
     </section>
 
     <section className="setting" data-test="qq">
       <h3>{words.label.qq.title}</h3>
-      <AssistantPanel kind="qq" language={shownLanguage} onOpen={onOpen} />
+      <AssistantPanel kind="qq" language={shownLanguage} onOpen={onOpen} onUnsaved={unsavedIn('qq')} />
       <QqGroups />
     </section>
 
@@ -313,7 +339,7 @@ export function Settings({
 
     <PetSettings />
 
-    <WorkflowSettingsPart workspace={workspace} />
+    <WorkflowSettingsPart workspace={workspace} onUnsaved={unsavedIn('workflows')} />
 
     <section className="setting" ref={at('permissions')}>
       <h3>{words.label.permissions}</h3>
@@ -442,7 +468,25 @@ export function Settings({
 
     {/* What the application is made with, after what it is. */}
     <Credits onOpen={onOpen} />
-  </Sheet>;
+  </Sheet>
+  {leaving !== null && <Sheet
+    title={words.label.unsavedSettings.title}
+    onClose={() => { if (leaving === 'asking') setLeaving(null); }}
+    foot={<>
+      <button type="button" className="btn" data-first disabled={leaving === 'saving'} onClick={() => setLeaving(null)} data-test="unsaved-keep">
+        {words.label.unsavedSettings.keepEditing}
+      </button>
+      <button type="button" className="btn btn-bad" disabled={leaving === 'saving'} onClick={onClose} data-test="unsaved-discard">
+        {words.label.unsavedSettings.discard}
+      </button>
+      <button type="button" className="btn btn-main" disabled={leaving === 'saving'} onClick={() => void saveAndClose()} data-test="unsaved-save">
+        {words.label.unsavedSettings.save}
+      </button>
+    </>}
+  >
+    <p data-test="unsaved-ask">{words.hint.unsavedSettings}</p>
+  </Sheet>}
+  </>;
 }
 
 /** The fields of the settings of workflows as the page edits them: what the user wrote, and the two switches. */
@@ -543,7 +587,11 @@ function workflowSettingsOf(form: WorkflowForm): { settings: WorkflowSettings | 
  * it starts: what is saved here counts from the next start. A file that was not written here is not shown or written over.
  * Without the shell, as in a replay, there is no part for them.
  */
-export function WorkflowSettingsPart({ workspace }: { workspace: Workspace }) {
+export function WorkflowSettingsPart({ workspace, onUnsaved }: {
+  workspace: Workspace;
+  /** Told whether the fields were changed and not saved. */
+  onUnsaved?: OnUnsaved;
+}) {
   const words = useWords();
   const said = words.label.workflows;
   const told = words.hint.workflows;
@@ -553,6 +601,14 @@ export function WorkflowSettingsPart({ workspace }: { workspace: Workspace }) {
   const [wrong, setWrong] = useState<ReadonlySet<WorkflowField>>(new Set());
   const [saved, setSaved] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  // Whether the fields were changed since they were read or saved, and what saves them as they are now.
+  const [edited, setEdited] = useState(false);
+  const saving = useRef<() => Promise<boolean>>(async () => false);
+  useEffect(() => {
+    if (!onUnsaved || !edited) return undefined;
+    onUnsaved(() => saving.current());
+    return () => onUnsaved(null);
+  });
   useEffect(() => {
     if (!bridge) return;
     void bridge.workflowSettings().then((found) => {
@@ -565,23 +621,29 @@ export function WorkflowSettingsPart({ workspace }: { workspace: Workspace }) {
   const change = <K extends keyof WorkflowForm>(name: K, value: WorkflowForm[K]) => {
     setForm(now => (now === null ? now : { ...now, [name]: value }));
     setSaved(false);
+    setEdited(true);
   };
-  const save = async () => {
-    if (form === null) return;
+  /** Save the fields as they are. Says whether they were saved. */
+  const save = async (): Promise<boolean> => {
+    if (form === null) return false;
     const { settings, wrong: found } = workflowSettingsOf(form);
     setWrong(found);
     setFailed(null);
     setSaved(false);
-    if (settings === null) return;
+    if (settings === null) return false;
     try {
       const after = await bridge.setWorkflowSettings(settings);
       setRead(after);
       setForm(workflowFormOf(after.settings));
       setSaved(true);
+      setEdited(false);
+      return true;
     } catch (problem) {
       setFailed(problem instanceof Error ? problem.message : String(problem));
+      return false;
     }
   };
+  saving.current = save;
   const text = (name: WorkflowField, label: string, options: { lines?: boolean; placeholder?: string; hint?: string }) => <>
     <label className="setting-name" htmlFor={`workflow-${name}`}>{label}</label>
     {options.lines

@@ -325,6 +325,9 @@ describe('the bridge of the main window', () => {
       .toEqual(['columbina:engine-import-timeline', { file: 'timeline-file-1', name: undefined, rate: undefined, start: undefined, cdl: undefined }]);
     expect(handed('exportTimeline', { language: 'zh-CN', timeline: 't1', format: 'edl', track: 'V1', cdl: 'comments', luts: true, name: 'Cut', path: 'C:/secret.edl', folder: 'C:/secret', replace: true }))
       .toEqual(['columbina:engine-export-timeline', { language: 'zh-CN', timeline: 't1', format: 'edl', track: 'V1', cdl: 'comments', luts: true, name: 'Cut' }]);
+    // Whether multicam clips are laid flat goes over too, for the main process to check.
+    expect(handed('exportTimeline', { timeline: 't1', format: 'fcpxml', flatten: true, path: 'C:/secret.fcpxml' })![1])
+      .toEqual({ language: undefined, timeline: 't1', format: 'fcpxml', track: undefined, cdl: undefined, luts: undefined, name: undefined, flatten: true });
     expect(handed('viewRect', { x: 1, y: 2, width: 3, height: 4, ...more }, 'timeline'))
       .toEqual(['columbina:engine-view-rect', { monitor: 'timeline', x: 1, y: 2, width: 3, height: 4 }]);
     // Shown only where the page says so in so many words.
@@ -370,6 +373,9 @@ describe('the bridge of the main window', () => {
       burn_in: { watermark: { image: 'watermark-1', anchor: 'top', x: 0, y: 0.1, size: 0.2, opacity: 0.5 },
         data: { timecode: true, source_timecode: true, clip_name: true, frame: true, text: 'Reel', background: false, anchor: 'bottom' } },
       mode: 'clips', clips: { tracks: ['V1'], handles: 12, name: '{clip}' } });
+    // Whether the export reads the render cache goes over as the page said it.
+    expect(handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], use_render_cache: true })![1]).toMatchObject({ use_render_cache: true });
+    expect(handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [] })![1]).not.toHaveProperty('use_render_cache');
     expect(deliver.subtitle_formats).not.toBe(formats);
     expect(deliver.clips.tracks).not.toBe(clipTracks);
     // None of it asked: none of it goes over, not even as undefined.

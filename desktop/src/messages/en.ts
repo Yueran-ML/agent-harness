@@ -653,6 +653,7 @@ export const en = {
     confirmLeave: 'Stop the turn that is under way?',
     stay: 'Stay here',
     stopAndLeave: 'Stop it and leave',
+    unsavedSettings: { title: 'Save the changes to the settings?', keepEditing: 'Keep editing', discard: 'Discard them', save: 'Save them' },
 
     /** How long ago a task was last worked on. */
     ago: {
@@ -1554,6 +1555,7 @@ export const en = {
           + 'Nobody is asked anything while it runs, so a call that needs a yes does not run.',
         none: 'There are no tasks yet.',
         failed: 'The tasks could not be changed.',
+        removeAsk: (name: string) => `Remove the task ${name}? It does not run again.`,
       },
       worktrees: {
         about: 'A worktree is a copy of the project on a branch of its own. A task there changes none of your files until it is merged.',
@@ -1574,6 +1576,7 @@ export const en = {
     escAgain: 'Press Esc once more to stop the turn.',
     returned: 'What you had sent was not read. It is back in the field.',
     confirmLeave: 'Columbina is still at work on this task. Leaving it stops the turn.',
+    unsavedSettings: 'Some settings were changed and not saved. Closed now, they stay as they were.',
     requestFailed: 'That did not go through.',
     commandsWhenIdle: 'A command waits until Columbina is at rest.',
     starting: (folder: string) => `Starting Columbina in ${folder}.`,

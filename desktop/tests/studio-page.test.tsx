@@ -319,6 +319,21 @@ describe('the studio in the page', () => {
     expect(shell().dataset.conversation).toBe('hidden');
   });
 
+  it('offers the list of tasks in the head of the studio where it and the conversation are both put away', async () => {
+    page(task());
+    fireEvent.click(one('open-studio'));
+    await settle();
+    fireEvent.keyDown(document.body, { key: 'b', ctrlKey: true });
+    expect(marked('sidebar')).toEqual([]);
+    // The conversation has the button while it is shown.
+    expect(marked('studio-show-tasks')).toEqual([]);
+    fireEvent.click(one('toggle-conversation'));
+    expect(shell().dataset.conversation).toBe('hidden');
+    fireEvent.click(one('studio-show-tasks'));
+    expect(marked('sidebar')).toHaveLength(1);
+    expect(marked('studio-show-tasks')).toEqual([]);
+  });
+
   it('puts the conversation away as it opens in a narrow window, whatever was chosen', async () => {
     vi.stubGlobal('innerWidth', STUDIO_ROOMY_PX - 1);
     localStorage.setItem(conversationKey, 'shown');

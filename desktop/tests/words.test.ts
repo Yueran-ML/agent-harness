@@ -135,6 +135,7 @@ const samples: Record<string, unknown[][]> = {
   'label.work.schedules.when.day': [['09:00']],
   'label.work.schedules.when.week': [['mon', '09:00'], ['sun', '18:30']],
   'label.work.schedules.last': [['10/26/26, 9:00 AM', 'completed'], ['2026/10/26 09:00', 'passed over: its time was missed']],
+  'hint.work.schedules.removeAsk': [['Morning report'], ['每日汇总']],
   'hint.work.worktrees.mergeAsk': [['fix-the-bug']],
   'hint.work.worktrees.removeAsk': [['fix-the-bug']],
   'label.work.groups.memory': [[0, 4000], [120, 4000]],

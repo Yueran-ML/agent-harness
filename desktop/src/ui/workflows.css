@@ -7,6 +7,8 @@
   overflow: hidden;
 }
 .workflow-runs { overflow: auto; padding: 16px; border-right: 1px solid var(--line); }
+/* Without runs, the saved workflows have the whole view, and scroll in it. */
+.workflow-runs[data-alone] { box-sizing: border-box; height: 100%; min-height: 0; border-right: 0; }
 .workflow-runs h3 { margin: 12px 0 8px; font-size: var(--text-ui); color: var(--moon-1); overflow-wrap: anywhere; }
 .workflow-run-choice {
   display: flex;
@@ -55,6 +57,27 @@
 .workflow-cap-form { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .workflow-cap-form label { display: grid; gap: 4px; }
 .workflow-cap-form input { width: 140px; padding: 7px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--ink-1); color: var(--moon-0); font: inherit; }
+/* The form that saves the script of a run as a workflow, laid out as the form of a new cap. */
+.workflow-save-form {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.workflow-save-form label { display: flex; align-items: center; gap: 6px; min-height: 32px; color: var(--moon-1); }
+.workflow-save-form > label:first-child { display: grid; gap: 4px; }
+.workflow-save-form input.field { width: 220px; max-width: 100%; }
+.workflow-save-form > p { flex-basis: 100%; margin: 0; }
+/* The saved workflows, under the runs or alone. */
+.workflow-saved {
+  margin-top: 16px;
+}
+.workflow-saved h3 { margin: 12px 0 8px; font-size: var(--text-ui); color: var(--moon-1); }
+.workflow-saved ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.workflow-saved li { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--ink-1); overflow-wrap: anywhere; }
+.workflow-saved li p { margin: 6px 0; color: var(--moon-1); }
+.workflow-saved small { color: var(--moon-2); }
 .workflow-script, .workflow-log pre { max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .workflow-log h3 { font-size: var(--text-ui); }
 .workflow-filters { display: flex; gap: 5px; flex-wrap: wrap; padding-block: 10px; }
@@ -67,8 +90,10 @@
 .workflow-phase-toggle { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: var(--moon-0); font: inherit; cursor: pointer; text-align: start; }
 .workflow-agent { display: flex; flex-direction: column; height: 100%; gap: 5px; min-height: 0; }
 .workflow-agent header { flex-wrap: nowrap; flex-shrink: 0; }
-.workflow-agent header > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workflow-agent header > button { flex-shrink: 0; }
+.workflow-agent header > strong { flex: 1 1 6em; min-width: 4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workflow-agent header > .workflow-status { flex-shrink: 0; }
+/* The rows are of one height, so nothing wraps: the buttons give way before the name does, each cut short. */
+.workflow-agent header > button { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 30px; }
 /* The buttons of an agent stand together at the end of its line, however many it has. */
 .workflow-agent header > button:first-of-type { margin-left: auto; }
 .workflow-agent-meta { margin: 0; max-height: 38px; overflow: auto; flex-shrink: 0; }

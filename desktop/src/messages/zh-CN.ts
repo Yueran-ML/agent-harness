@@ -548,6 +548,7 @@ export const zhCN: Messages = {
     confirmLeave: '停下正在进行的回合？',
     stay: '留在这里',
     stopAndLeave: '停下并离开',
+    unsavedSettings: { title: '保存对设置的修改吗？', keepEditing: '继续编辑', discard: '放弃修改', save: '保存' },
 
     ago: {
       now: '刚刚',
@@ -1306,6 +1307,7 @@ export const zhCN: Messages = {
           + '运行时不会询问任何人，所以需要确认的操作不会执行。',
         none: '还没有定时任务。',
         failed: '定时任务没能修改。',
+        removeAsk: (name: string) => `删除定时任务「${name}」吗？它以后不会再运行。`,
       },
       worktrees: {
         about: 'Worktree 是项目在独立分支上的一份副本。在里面运行的任务不会动你的文件，合并之后才进入项目。',
@@ -1326,6 +1328,7 @@ export const zhCN: Messages = {
     escAgain: '再按一次 Esc 停下回合。',
     returned: '你发出的话还没有被读到，已经放回输入框。',
     confirmLeave: 'Columbina 还在处理这个任务，离开会停下这个回合。',
+    unsavedSettings: '有些设置改了还没有保存。现在关闭的话，它们会保持原样。',
     requestFailed: '这一步没有做成。',
     commandsWhenIdle: '命令要等 Columbina 空闲时才能执行。',
     starting: (folder: string) => `正在 ${folder} 里启动 Columbina。`,

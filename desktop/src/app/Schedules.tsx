@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { FolderOpen, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { FolderOpen, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type { Workspace } from '../useWorkspace';
 import { useWords } from './locale';
 import {
@@ -26,6 +26,10 @@ export function Schedules({ workspace, language }: { workspace: Workspace; langu
     weekday: 'mon' as Weekday, missed: 'run' as 'run' | 'skip',
   });
   const task = taskOf({ ...form, cwd });
+  // The task whose removal is asked about, by its id. The keyboard begins at the answer that changes nothing.
+  const [asking, setAsking] = useState<string | null>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (asking !== null) keep.current?.focus(); }, [asking]);
 
   const asked = async (what: () => Promise<unknown>) => {
     if (!bridge) return;
@@ -53,6 +57,10 @@ export function Schedules({ workspace, language }: { workspace: Workspace; langu
     if (task === null) return;
     if (await asked(() => bridge.schedules({ what: 'add', task }))) setForm(current => ({ ...current, name: '', prompt: '' }));
   };
+  const remove = async (id: string) => {
+    if (await asked(() => bridge.schedules({ what: 'remove', id }))) setAsking(null);
+  };
+  const askedAbout = tasks.find(one => one.id === asking) ?? null;
   const choose = async () => {
     const chosen = await workspace.pickFolder(language);
     if (chosen !== null) setCwd(chosen);
@@ -88,13 +96,27 @@ export function Schedules({ workspace, language }: { workspace: Workspace; langu
           aria-label={said.remove}
           title={said.remove}
           disabled={busy}
-          onClick={() => void asked(() => bridge.schedules({ what: 'remove', id: one.id }))}
+          onClick={() => setAsking(one.id)}
           data-test="schedule-remove"
         >
           <Trash2 size={14} />
         </button>
       </li>)}
     </ul>}
+    {askedAbout !== null && <div className="callout" data-tone="warn" role="alert" data-test="schedule-remove-ask">
+      <TriangleAlert size={15} aria-hidden="true" />
+      <div className="callout-words">
+        <p>{told.removeAsk(askedAbout.name)}</p>
+        <div className="callout-actions">
+          <button type="button" ref={keep} className="btn" disabled={busy} onClick={() => setAsking(null)} data-test="schedule-keep">
+            {words.label.work.keep}
+          </button>
+          <button type="button" className="btn btn-bad" disabled={busy} onClick={() => void remove(askedAbout.id)} data-test="schedule-remove-sure">
+            {said.remove}
+          </button>
+        </div>
+      </div>
+    </div>}
 
     <div className="work-form" data-test="schedule-form">
       <div className="setting-row">

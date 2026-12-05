@@ -169,6 +169,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     showInactive = vi.fn();
     position: [number, number] = [0, 0];
     getPosition = () => this.position;
+    getBounds = () => ({ x: this.position[0], y: this.position[1], width: 1380, height: 920 });
     setPosition = vi.fn((x: number, y: number) => { this.position = [x, y]; });
     removeMenu = vi.fn();
     fullScreen = false;
@@ -391,7 +392,13 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   };
   // Where the pointer is on the screen.
   const pointer = { x: 0, y: 0 };
-  const screen = { getCursorScreenPoint: vi.fn(() => ({ ...pointer })) };
+  // The work area of the screen that a window is on: the screen less its task bar.
+  const workArea = { x: 0, y: 0, width: 1920, height: 1040 };
+  const screen = {
+    getCursorScreenPoint: vi.fn(() => ({ ...pointer })),
+    workArea,
+    getDisplayMatching: vi.fn((_bounds: { x: number; y: number; width: number; height: number }) => ({ workArea: { ...workArea } })),
+  };
   // What the windows say without waiting for an answer, by the channel.
   const listeners = new Map<string, (...args: any[]) => any>();
   const modules: Record<string, unknown> = {
@@ -2012,6 +2019,40 @@ describe('the window for the key', () => {
     await expect(forgetting).resolves.toEqual(forgotten);
   });
 
+  it('stays open while something is stored or deleted, so that the main window hears of it', async () => {
+    const { shell, closed } = await told();
+    const closing = () => {
+      const event = { preventDefault: vi.fn() };
+      shell.keyWindow().emit('close', event);
+      return event.preventDefault;
+    };
+    const storing = shell.asKeyWindow('store', { service: 'deepseek', model: 'deepseek-flash', api_key: KEY });
+    await settled();
+    expect(closing()).toHaveBeenCalledOnce();
+    answer(shell.setups.at(-1)!, { stored: { name: 'deepseek', model: 'deepseek-flash' }, key_in: 'keyring' });
+    await storing;
+    expect(closing()).not.toHaveBeenCalled();
+    const forgetting = shell.asKeyWindow('forget', 'deepseek');
+    await settled();
+    expect(closing()).toHaveBeenCalledOnce();
+    answer(shell.setups.at(-1)!, { forgotten: null });
+    await forgetting;
+    expect(closing()).not.toHaveBeenCalled();
+    shell.keyWindow().close();
+    await expect(closed).resolves.toEqual({ changed: true });
+  });
+
+  it('is no taller than the work area of the screen that the main window is on', async () => {
+    const tall = await opened();
+    expect(tall.shell.keyWindow().options.height).toBe(680);
+    const low = await shellHarness(undefined, real);
+    low.screen.workArea.height = 600;
+    void low.invoke('set-up-service', {});
+    await Promise.resolve();
+    expect(low.keyWindow().options.height).toBe(600);
+    expect(low.screen.getDisplayMatching).toHaveBeenLastCalledWith(low.window.getBounds());
+  });
+
   it('deletes nothing for a service that it was not told of, or before it was told of any', async () => {
     const first = await opened();
     await expect((async () => first.shell.asKeyWindow('forget', 'deepseek'))()).rejects.toThrow('not among');
@@ -2562,6 +2603,41 @@ describe('tasks at set times, worktrees, the groups of QQ and pasted pictures', 
     ]) {
       await expect((async () => shell.invoke('attach-pasted', given))(), String(given)).rejects.toThrow();
     }
+  });
+
+  it('clears the pasted pictures at the start, and removes each once the page lets go of it and it is not being copied', async () => {
+    const shell = await shellHarness(undefined, real);
+    const folder = path.resolve('/columbina-test/temp/columbina-pasted');
+    // No message holds what was pasted before the application started.
+    expect(shell.disk.rm).toHaveBeenCalledWith(folder, { recursive: true, force: true });
+    const cwd = await shell.select('/work/project');
+    await shell.invoke('start', { cwd });
+    const bytes = new Uint8Array([137, 80, 78, 71]).buffer;
+    const told = await shell.invoke('attach-pasted', [{ type: 'image/png', bytes }, { type: 'image/png', bytes }]) as { attached: { id: string; name: string }[] };
+    const [one, two] = told.attached;
+    const written = (name: string) => path.join(folder, name);
+    expect(shell.drive.has(written(one.name))).toBe(true);
+    // A file of the user's that was dropped is never removed.
+    const notes = path.resolve('/home/me/notes.md');
+    shell.drive.set(notes, { size: 100 });
+    const dropped = (await shell.invoke('attach-paths', [notes]) as { attached: { id: string }[] }).attached[0];
+    shell.disk.rm.mockClear();
+    await shell.invoke('forget-attachments', [one.id, dropped.id]);
+    expect(shell.disk.rm.mock.calls).toEqual([[written(one.name), { force: true }]]);
+    expect(shell.drive.has(written(one.name))).toBe(false);
+    expect(shell.drive.has(notes)).toBe(true);
+    // Let go of while it is copied into the project, a picture stays until the copy is done.
+    let copied!: () => void;
+    const copying = new Promise<void>((resolve) => { copied = resolve; });
+    const copy = shell.disk.copyFile.getMockImplementation()!;
+    shell.disk.copyFile.mockImplementationOnce(async (from: string, to: string, mode?: number) => { await copying; return copy(from, to, mode); });
+    const keeping = shell.invoke('keep-attachments', [two.id]) as Promise<{ kept: string[] }>;
+    await vi.waitFor(() => expect(shell.disk.copyFile).toHaveBeenCalled());
+    await shell.invoke('forget-attachments', [two.id]);
+    expect(shell.drive.has(written(two.name))).toBe(true);
+    copied();
+    expect((await keeping).kept).toEqual([expect.stringContaining(two.name)]);
+    expect(shell.drive.has(written(two.name))).toBe(false);
   });
 });
 
@@ -3288,7 +3364,7 @@ describe('the assistant in Feishu', () => {
       const { shell } = await opened();
       const window = shell.feishuWindow();
       expect(shell.windows).toHaveLength(2);
-      expect(window.options).toMatchObject({ parent: shell.window, modal: true, resizable: false });
+      expect(window.options).toMatchObject({ parent: shell.window, modal: true, resizable: false, height: 720 });
       expect(window.options.webPreferences).toEqual({
         preload: path.join(path.dirname(mainPath), 'feishu-preload.cjs'),
         contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
@@ -3347,6 +3423,14 @@ describe('the assistant in Feishu', () => {
       expect(JSON.parse(shell.setups.at(-1)!.input!)).toEqual({});
       // No secret goes onto a command line.
       expect(shell.setups.flatMap(each => each.args).join(' ')).not.toContain('made up');
+    });
+
+    it('is no taller than the work area of the screen that the main window is on', async () => {
+      const shell = await withApp();
+      shell.screen.workArea.height = 640;
+      void shell.invoke('set-up-feishu', { language: 'en' });
+      await Promise.resolve();
+      expect(shell.feishuWindow().options.height).toBe(640);
     });
 
     it('stops the assistant that runs while the app is stored, and starts it again then', async () => {

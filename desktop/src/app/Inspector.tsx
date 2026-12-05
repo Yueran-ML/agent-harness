@@ -11,10 +11,10 @@ import { contextPercent, countOf, serviceTitle, stepped } from './tell';
 export type InspectorTab = 'changes' | 'details';
 const tabs: readonly InspectorTab[] = ['changes', 'details'];
 
-/** The calls of a task that change files. */
+/** The calls of a task that change files: not one that failed or was refused, which changed nothing. */
 export function changesOf(workspace: Workspace): ToolItem[] {
   return workspace.projection.items.filter(
-    (item): item is ToolItem => item.type === 'tool' && (item.name === 'edit' || item.name === 'write'),
+    (item): item is ToolItem => item.type === 'tool' && (item.name === 'edit' || item.name === 'write') && item.error === null,
   );
 }
 
@@ -97,6 +97,19 @@ export function Inspector({ workspace, tab, onTab, onClose, locale }: {
   useOverlay(useNarrow());
   const changes = changesOf(workspace);
   const names = { changes: words.label.changes, details: words.label.details };
+  // The keyboard goes to the tab that the panel opens at, and back to what opened the panel when it
+  // closes with the keyboard in it: the button, which comes back in the place of the panel.
+  useEffect(() => {
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const opener = tab === 'changes' ? 'show-changes' : 'show-details';
+    document.getElementById(`inspector-tab-${tab}`)?.focus();
+    return () => {
+      const now = document.activeElement;
+      if (now !== null && now !== document.body && now.isConnected) return;
+      const named = (test: string | undefined) => (test ? document.querySelector<HTMLElement>(`[data-test="${test}"]`) : null);
+      (before?.isConnected ? before : named(before?.dataset.test) ?? named(opener))?.focus();
+    };
+  }, []);
   return <aside className="inspector" aria-label={names[tab]} data-test="inspector">
     <div className="inspector-head">
       {/* Tabs as a keyboard knows them: one of them takes the Tab key, and the arrows go from one to the other. */}

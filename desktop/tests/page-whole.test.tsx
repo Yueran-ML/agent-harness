@@ -1433,21 +1433,40 @@ describe('what the page is called and what stands at its top', () => {
       begin(1), user('Fix the parser.'),
       ['tool/call', { call_id: 'c-1', name: 'edit', arguments: JSON.stringify({ path: 'parser.py', old: 'teh', new: 'the' }) }],
       ['tool/result', { message: { role: 'tool', call_id: 'c-1', content: [{ type: 'text', text: 'Edited parser.py.' }] }, error: null }],
+      // A call that failed changed nothing, and is not counted.
+      ['tool/call', { call_id: 'c-2', name: 'write', arguments: JSON.stringify({ path: 'notes.md', text: 'x' }) }],
+      ['tool/result', { message: { role: 'tool', call_id: 'c-2', content: [{ type: 'text', text: 'Denied.' }] }, error: { code: 'DENIED', reason: 'Denied.' } }],
       reply('It is fixed.'), end(1),
     );
     page(first({ events: changed }));
     expect(one('show-changes').textContent).toBe('Changes1');
+    fireEvent.click(one('show-changes'));
+    expect(one('inspector').querySelectorAll('.steps > *')).toHaveLength(1);
   });
 
   it('opens the panel at what changed or at the details, and closes it from the panel', () => {
     page(first());
     expect(one('show-changes').textContent).toBe('Changes');
+    // A click puts the keyboard on the button, as a browser does.
+    one('show-changes').focus();
     fireEvent.click(one('show-changes'));
     expect(one('inspector').getAttribute('aria-label')).toBe('Changes');
+    // The keyboard goes to the tab that it opens at.
+    expect(document.activeElement?.id).toBe('inspector-tab-changes');
     // The panel has the two ways into it itself.
     expect(marked('show-changes')).toEqual([]);
-    fireEvent.click(document.querySelector('.inspector-head > [aria-label="Close"]')!);
+    const close = document.querySelector<HTMLElement>('.inspector-head > [aria-label="Close"]')!;
+    close.focus();
+    fireEvent.click(close);
     expect(marked('inspector')).toEqual([]);
+    // Closed, it gives the keyboard back to the button that opened it.
+    expect(document.activeElement).toBe(one('show-changes'));
+    one('show-details').focus();
+    fireEvent.click(one('show-details'));
+    expect(document.activeElement?.id).toBe('inspector-tab-details');
+    act(() => { (document.activeElement as HTMLElement).blur(); });
+    fireEvent.click(document.querySelector('.inspector-head > [aria-label="Close"]')!);
+    expect(document.activeElement).toBe(one('show-details'));
     fireEvent.click(one('show-details'));
     expect(one('inspector').getAttribute('aria-label')).toBe('Details');
   });
@@ -2107,6 +2126,19 @@ describe('how hard the model thinks', () => {
     await open(settings);
     await pick('low');
     expect(called(set.send)).toEqual([['/effort low', true]]);
+  });
+
+  it('is closed by Esc from anywhere in its panel in the settings, and the settings stay open', async () => {
+    shell();
+    page(task());
+    chord(',');
+    await open(sheet()!);
+    const panel = sheet()!.querySelector<HTMLElement>('[data-test="effort-panel"]')!;
+    // The panel itself takes the keyboard where a click in it puts it there, and Esc from it closes the panel alone.
+    expect(panel.tabIndex).toBe(-1);
+    expect(fireEvent.keyDown(panel, { key: 'Escape' })).toBe(false);
+    expect(sheet()!.querySelectorAll('[data-test="effort-panel"]')).toHaveLength(0);
+    expect(sheet()?.getAttribute('aria-label')).toBe('Settings');
   });
 
   it('says in the settings that a level that is chosen there is not kept, until they are closed', async () => {

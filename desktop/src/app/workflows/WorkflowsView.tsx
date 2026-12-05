@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SavedWorkflow, WorkflowAgent, WorkflowAgentEvents, WorkflowDetail, WorkflowRun } from '../../protocol';
 import { useWords } from '../locale';
 import { AgentTrace } from '../TraceView';
@@ -35,7 +35,10 @@ function AgentPanel({ run, row, agentEvents, locale, onClose }: {
 }) {
   const labels = useWords().label.workflows;
   const read = useCallback((from: number) => agentEvents(run.run_id, row.key, from), [agentEvents, run.run_id, row.key]);
-  return <section className="workflow-agent-trace" data-test="workflow-agent-trace" aria-label={labels['What the agent did']}>
+  // It opens below the agents, which may fill the view: it is brought into sight, as little as that takes.
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => { panel.current?.scrollIntoView({ block: 'nearest' }); }, []);
+  return <section ref={panel} className="workflow-agent-trace" data-test="workflow-agent-trace" aria-label={labels['What the agent did']}>
     <header><h3>{labels['What the agent did']}: {row.label}</h3>
       <button type="button" className="btn btn-quiet" onClick={onClose}>{labels['Close the agent']}</button>
     </header>
@@ -77,7 +80,7 @@ function SaveForm({ run, saved, onSave, onSaved }: {
       () => { setSaving(false); setFailed(true); });
   }}>
     <label>{labels.Name}
-      <input value={name} required spellCheck={false} aria-invalid={name !== '' && !valid ? true : undefined}
+      <input className="field" value={name} required spellCheck={false} aria-invalid={name !== '' && !valid ? true : undefined}
         onChange={event => setName(event.target.value)} />
     </label>
     <label><input type="checkbox" checked={home} onChange={event => setHome(event.target.checked)} />{labels['For all projects']}</label>
@@ -196,7 +199,10 @@ function RunDetail({ run, ...props }: Omit<WorkflowsViewProps, 'detail'> & Saved
     {log.length > 0 && <section className="workflow-log" aria-label={labels.Log}><h3>{labels.Log}</h3>
       <pre className="block" tabIndex={0}>{log.join('\n')}</pre>
     </section>}
-    {!wholeLog && <button type="button" className="btn btn-quiet" onClick={() => { setWholeLog(true); props.onOpen(run.run_id); }}>{labels['Show the whole log']}</button>}
+    {/* The last lines are all there is of a short log. */}
+    {!wholeLog && run.log.length > 8 && <button type="button" className="btn btn-quiet" onClick={() => { setWholeLog(true); props.onOpen(run.run_id); }}>
+      {labels['Show the whole log']}
+    </button>}
     {live && run.here && run.status !== 'stopping' && <RunQuestions questions={props.questions.filter(question => question.run_id === run.run_id)} onAnswer={props.onAnswer} onSkip={props.onSkip} />}
     <RunTree run={run} rows={rows} onSkip={props.onSkip} onSteer={props.onSteer} onReprompt={props.onReprompt}
       onOpenAgent={props.agentEvents && (key => setAgentShown(key))} />
@@ -215,7 +221,12 @@ export function WorkflowsView(props: WorkflowsViewProps & SavedWorkflowsProps & 
     if (group) group.push(run); else groups.set(run.session_id, [run]);
   }
   const savedList = props.saved && <SavedList saved={props.saved} onRunSaved={props.onRunSaved} />;
-  if (runs.length === 0) return <>{savedList}<p className="workflow-empty">{words.hint.workflows['No workflow has run in this project yet.']}</p></>;
+  // Without runs the saved workflows have the whole view, and scroll in it.
+  if (runs.length === 0) {
+    return <div className="workflow-runs" data-alone="" data-test="workflows-empty">
+      {savedList}<p className="workflow-empty">{words.hint.workflows['No workflow has run in this project yet.']}</p>
+    </div>;
+  }
   const selected = props.detail ? props.state.runs[props.detail.run.run_id] ?? props.detail.run : null;
   return <div className="workflows-view" data-test="workflows-view">
     <nav className="workflow-runs" aria-label={labels.Workflows}>

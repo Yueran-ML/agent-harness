@@ -20,3 +20,22 @@ it('uses Alt and Shift tenth precision, absolute input, reset and cancel', () =>
   fireEvent.pointerDown(input, { button: 0, clientX: 100 }); fireEvent.pointerMove(input, { clientX: 120, altKey: true });
   expect(change).toHaveBeenLastCalledWith(2); fireEvent.pointerUp(input);
 });
+it('goes in to write by a press that does not drag, and sends a number written as its box is left, but not one dropped by Escape', () => {
+  const commit = vi.fn(), end = vi.fn();
+  const knob = (value: number) => <Knob label="Trim" value={value} min={-20} max={20} step={1} fallback={0} onStart={() => true} onChange={() => {}}
+    onEnd={end} onCancel={() => {}} onCommit={commit} />;
+  const view = render(knob(0));
+  const input = screen.getByRole('spinbutton') as HTMLInputElement;
+  fireEvent.pointerDown(input, { button: 0, clientX: 100 }); fireEvent.pointerUp(input);
+  expect(end).toHaveBeenCalledTimes(1);
+  // Still writing: a value that changes meanwhile does not take the box.
+  view.rerender(knob(3));
+  expect(input.value).toBe('0');
+  fireEvent.change(input, { target: { value: '35' } });
+  fireEvent.blur(input);
+  expect(commit.mock.calls).toEqual([[20]]);
+  fireEvent.change(input, { target: { value: '5' } }); fireEvent.keyDown(input, { key: 'Escape' }); fireEvent.blur(input);
+  fireEvent.change(input, { target: { value: 'loud' } }); fireEvent.blur(input);
+  fireEvent.change(input, { target: { value: '-4' } }); fireEvent.keyDown(input, { key: 'Enter' }); fireEvent.blur(input);
+  expect(commit.mock.calls).toEqual([[20], [-4]]);
+});

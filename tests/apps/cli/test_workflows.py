@@ -518,6 +518,22 @@ async def test_ultra_is_exposed_only_for_the_adopted_agent_and_the_old_team_sour
     assert service.calls == []
 
 
+async def test_ultra_is_the_team_where_the_workflows_are_switched_off_in_the_settings(
+    harness: Harness,
+) -> None:
+    service = FrontendWorkflows(enabled=False)
+    with desk() as at:
+        cli = await frontend(harness, at, service)
+        running = asyncio.ensure_future(cli.run())
+        await at.sees("/help lists the commands.")
+        agent = service.adoptions[0]
+        await cli.effort(agent, "ultra")
+        assert cli.effort_for(agent) == "ultra"
+        assert await cli.how_to_work(agent) == ULTRA
+        at.enter("/exit")
+        assert await asyncio.wait_for(running, WAIT) == 0
+
+
 async def test_the_public_refresh_redraws_without_a_keystroke() -> None:
     text = "before"
     with desk() as at:

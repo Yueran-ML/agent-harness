@@ -116,15 +116,26 @@ _ENTRY = "workflows"
 
 
 class _Composition:
-    """The entries of one service instance in the registries of optional services."""
+    """The entries of one service instance in the registries of optional services.
+
+    The skill of writing workflows is offered only where the workflows were switched on when
+    the plugin was loaded, as the tool is.
+    """
 
     def __init__(
-        self, ctx: Context, workflows: Workflows, store: RunStore, tool: WorkflowTool
+        self,
+        ctx: Context,
+        workflows: Workflows,
+        store: RunStore,
+        tool: WorkflowTool,
+        *,
+        skill: bool,
     ) -> None:
         self.ctx = ctx
         self.workflows = workflows
         self.store = store
         self.tool = tool
+        self.skill = skill
 
     async def before_context(self, agent: Agent) -> str | None:
         """Bind what has come since, before any other source or tool of the turn runs."""
@@ -170,7 +181,7 @@ class _Composition:
             if permissions.lease_read_grants.get(_ENTRY) != self.artifact:
                 permissions.lease_read_grants.add(self.ctx, _ENTRY, self.artifact)
         skills = self.ctx.get(SKILLS)
-        if skills is not None and skills.packaged.get(_ENTRY) != SKILL_DIRECTORY:
+        if self.skill and skills is not None and skills.packaged.get(_ENTRY) != SKILL_DIRECTORY:
             skills.packaged.add(self.ctx, _ENTRY, SKILL_DIRECTORY)
 
 
@@ -204,9 +215,11 @@ def apply(ctx: Context, config: Config) -> None:
         bound, config, agents=agents, sessions=sessions, runner=runner, mode=mode, store=store
     )
     tool = WorkflowTool(bound, workflows, agents, store)
-    composition = _Composition(bound, workflows, store, tool)
+    composition = _Composition(bound, workflows, store, tool, skill=config.enabled)
     workflows.set_optional(composition.bind)
-    tools.add(bound, tool.tool, structured.tool())
+    # Switched off, the model is not offered the tool at all; the tool still refuses a call
+    # where the switch is turned off while the program runs.
+    tools.add(bound, *((tool.tool,) if config.enabled else ()), structured.tool())
     agents.context.add(bound, OPTIONAL, ContextSource(composition.before_context, 0, "note"))
     agents.context.add(bound, "ultracode", mode.source())
     agents.context.add(

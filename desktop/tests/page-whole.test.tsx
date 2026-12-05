@@ -1364,6 +1364,28 @@ describe('telling of what waits while the window is in the background', () => {
   });
 });
 
+describe('what the user said, said anew', () => {
+  it('is put into the field before what is written there, with a line that says what sending it does', () => {
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
+    const task = first();
+    const { now } = page(task);
+    write('Mind the build.');
+    fireEvent.click(one('said-edit'));
+    expect(box().value).toBe('Fix the parser.
+Mind the build.');
+    expect(document.activeElement).toBe(box());
+    expect(hint()).toBe('What you said is in the field. Sent, it is a new message, and what came after it stays in the task.');
+    // Nothing is sent or changed in the task by it.
+    expect(task.send).not.toHaveBeenCalled();
+    expect(task.prompt).not.toHaveBeenCalled();
+    write('Fix the parser again.');
+    expect(hint()).toBe(keysIdle);
+    fireEvent.click(one('said-edit'));
+    now(inTask(task, 's-2'));
+    expect(hint()).toBe(keysIdle);
+  });
+});
+
 describe('the tools of a task in the bar above it', () => {
   it('have the agent plan, and leave that again, without a line in the conversation', async () => {
     vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });

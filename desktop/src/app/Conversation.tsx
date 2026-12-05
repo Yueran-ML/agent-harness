@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ChevronRight, CornerDownRight, RotateCcw, SquareTerminal, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { ArrowDown, ChevronRight, CornerDownRight, PencilLine, RotateCcw, SquareTerminal, ThumbsDown, ThumbsUp } from 'lucide-react';
 import type { Listed } from '../key/form';
 import { classifyModelFailure, turnOutcome, type ActionKey, type TurnOutcome } from '../outcomes';
 import type { AssistantItem, ConversationItem, StreamPreview, UserItem } from '../state';
@@ -31,6 +31,9 @@ interface TurnActs {
   rewind: ((turn: number) => void) | null;
 }
 const Acts = createContext<TurnActs>({ verdicts: {}, kept: [], judge: null, rewind: null });
+
+/** Put what a person said into the field again, to be changed and sent anew. Null where there is no field to put it in. */
+const EditFrom = createContext<((text: string) => void) | null>(null);
 
 /** The thought that the model is thinking now, before it is in the log. */
 const LIVE_THOUGHT = 'live';
@@ -118,7 +121,29 @@ function Said({ item }: { item: UserItem }) {
       <pre className="block" tabIndex={0}>{item.text}</pre>
     </details>;
   }
-  return <div className="said" data-test="said">{item.text}</div>;
+  return <SaidByUser text={item.text} />;
+}
+
+/** What the user said, with a copy of it and a way to say it again in other words. */
+function SaidByUser({ text }: { text: string }) {
+  const words = useWords();
+  const editFrom = useContext(EditFrom);
+  return <div className="said-wrap" data-test="said-wrap">
+    <div className="said" data-test="said">{text}</div>
+    <div className="said-tools" data-test="said-tools">
+      <CopyButton text={text} />
+      {editFrom && <button
+        type="button"
+        className="icon-btn"
+        aria-label={words.label.talk.said.editFrom}
+        title={words.label.talk.said.editFrom}
+        onClick={() => editFrom(text)}
+        data-test="said-edit"
+      >
+        <PencilLine size={14} />
+      </button>}
+    </div>
+  </div>;
 }
 
 function Summary({ text }: { text: string }) {
@@ -376,11 +401,13 @@ function TurnView({ turn, preview, goesOn, waiting, onLink, onAction }: {
  * It follows what is written for as long as the user stays at its end. Whoever
  * scrolls up to read is left there, and is offered a way back.
  */
-export function Conversation({ workspace, onLink, onAction, onOpenRun }: {
+export function Conversation({ workspace, onLink, onAction, onOpenRun, onEditFrom }: {
   workspace: Workspace;
   onLink: (url: string) => void;
   onAction: (action: ActionKey, turn: Turn) => void;
   onOpenRun?: (id: string) => void;
+  /** Put what the user said into the field again. Without it, what the user said has only its copy. */
+  onEditFrom?: (text: string) => void;
 }) {
   const words = useWords();
   const { projection, preview, outputs, status } = workspace;
@@ -486,6 +513,7 @@ export function Conversation({ workspace, onLink, onAction, onOpenRun }: {
         <WorkflowCards.Provider value={{ workspace, calls: runCalls, onOpen: onOpenRun ?? (id => void workspace.getRun(id).catch(workspace.fail)) }}>
         <Acts.Provider value={acts}>
         <Thoughts.Provider value={thoughtsOf}>
+        <EditFrom.Provider value={onEditFrom ?? null}>
         {drawn.map(entry => entry.kind === 'beside'
           ? <div className="command-said" key={`said-${entry.said.id}`} data-test="command-said">
               <div className="caption"><SquareTerminal size={12} aria-hidden="true" /><code>{entry.said.line}</code></div>
@@ -506,6 +534,7 @@ export function Conversation({ workspace, onLink, onAction, onOpenRun }: {
           : entry.item.type === 'compaction'
             ? <Summary key={entry.item.id} text={entry.item.text} />
             : <Step key={entry.item.id} item={entry.item} onLink={onLink} />)}
+        </EditFrom.Provider>
         </Thoughts.Provider>
         </Acts.Provider>
         </WorkflowCards.Provider>

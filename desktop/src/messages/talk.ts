@@ -29,6 +29,10 @@ export const talkLabelsEn = {
     sendNow: 'Send now',
     field: 'The waiting message',
   },
+  /** What the user said, in the conversation. */
+  said: {
+    editFrom: 'Edit from here',
+  },
 };
 
 export const talkLabelsZh: typeof talkLabelsEn = {
@@ -52,6 +56,9 @@ export const talkLabelsZh: typeof talkLabelsEn = {
     edit: '编辑',
     sendNow: '立即发送',
     field: '等待中的消息',
+  },
+  said: {
+    editFrom: '从这里编辑',
   },
 };
 
@@ -77,6 +84,9 @@ export const talkLabelsJa: typeof talkLabelsEn = {
     sendNow: '今すぐ送信',
     field: '待機中のメッセージ',
   },
+  said: {
+    editFrom: 'ここから編集',
+  },
 };
 
 export const talkHintsEn = {
@@ -86,6 +96,9 @@ export const talkHintsEn = {
   },
   queue: {
     sendNow: 'Columbina reads it at once, and the step at work is cut short.',
+  },
+  said: {
+    edited: 'What you said is in the field. Sent, it is a new message, and what came after it stays in the task.',
   },
 };
 
@@ -97,6 +110,9 @@ export const talkHintsZh: typeof talkHintsEn = {
   queue: {
     sendNow: 'Columbina 会立即读到它，正在进行的这一步会被打断。',
   },
+  said: {
+    edited: '你说过的话已放进输入框。发送后它是一条新消息，之后的对话仍留在任务里。',
+  },
 };
 
 export const talkHintsJa: typeof talkHintsEn = {
@@ -106,5 +122,8 @@ export const talkHintsJa: typeof talkHintsEn = {
   },
   queue: {
     sendNow: 'Columbina がすぐに読みます。作業中のステップは中断されます。',
+  },
+  said: {
+    edited: '以前の発言を入力欄に入れました。送信すると新しいメッセージになり、その後の会話はタスクに残ります。',
   },
 };

@@ -441,3 +441,29 @@ describe('what the model thinks before it writes', () => {
     expect((marked('thought') as HTMLDetailsElement[]).map(one => one.open)).toEqual([false, false]);
   });
 });
+
+describe('what the user said, in the conversation', () => {
+  const asked = log(begin(1), user('Fix the parser.\nAnd the tests.'), reply('Both are fixed.'), end(1));
+
+  it('is copied as it was said, and handed back to be said anew', async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      const onEditFrom = vi.fn();
+      render(<Conversation workspace={workspaceWith({ events: asked })} onLink={() => {}} onAction={vi.fn()} onEditFrom={onEditFrom} />);
+      const [tools] = marked('said-tools');
+      await act(async () => { fireEvent.click(tools.querySelector('button[aria-label="Copy"]')!); });
+      expect(writeText.mock.calls).toEqual([['Fix the parser.\nAnd the tests.']]);
+      fireEvent.click(marked('said-edit')[0]);
+      expect(onEditFrom.mock.calls).toEqual([['Fix the parser.\nAnd the tests.']]);
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('has only its copy where there is no field to say it in again', () => {
+    drawn(workspaceWith({ events: asked }));
+    expect(marked('said-tools').map(tools => tools.querySelectorAll('button').length)).toEqual([1]);
+    expect(marked('said-edit')).toEqual([]);
+  });
+});

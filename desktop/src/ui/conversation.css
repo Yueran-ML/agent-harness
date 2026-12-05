@@ -57,6 +57,32 @@
   overflow-y: auto;
 }
 
+/* What the user said, with its copy and the way to say it again below it, seen where the pointer is. */
+.said-wrap {
+  align-self: flex-end;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: min(86%, 620px);
+}
+
+.said-wrap .said {
+  max-width: 100%;
+}
+
+.said-tools {
+  display: flex;
+  gap: 2px;
+  margin: 2px -6px 0 0;
+  opacity: 0;
+  transition: opacity var(--quick) var(--ease);
+}
+
+.said-wrap:hover .said-tools,
+.said-tools:focus-within {
+  opacity: 1;
+}
+
 .said-small {
   font-size: var(--text-ui);
   padding: var(--s2) var(--s3);

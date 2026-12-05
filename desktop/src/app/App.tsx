@@ -332,7 +332,15 @@ export default function App() {
   }, [place]);
   // Whether the user has just said no to what the agent asked for. The field says then what can be done.
   const [declined, setDeclined] = useState(false);
-  const write = (text: string) => { setReturned(false); setDeclined(false); setDraft(text); };
+  // Whether something said earlier has just been put into the field, to be changed and said anew.
+  const [edited, setEdited] = useState(false);
+  const write = (text: string) => { setReturned(false); setDeclined(false); setEdited(false); setDraft(text); };
+  const editFrom = (text: string) => {
+    write(joined([text, draftNow.current]));
+    setEdited(true);
+    field.current?.focus();
+  };
+  useEffect(() => setEdited(false), [place]);
   useEffect(() => { if (!running) setDeclined(false); }, [running]);
   // A question that is answered goes away, and with it the button that had the keyboard.
   useEffect(() => {
@@ -970,7 +978,7 @@ export default function App() {
                     />
                   : view === 'trace'
                     ? <TraceView workspace={workspace} locale={shownLanguage(language)} />
-                    : <Conversation workspace={workspace} onLink={setLink} onAction={onAction} onOpenRun={openRun} />}
+                    : <Conversation workspace={workspace} onLink={setLink} onAction={onAction} onOpenRun={openRun} onEditFrom={workspace.hasProject ? editFrom : undefined} />}
             <div className="dock" hidden={!workspace.hasProject || starting || gone}>
               {/* A card of its own for every question, so that nothing of one question is left for the next. */}
               {workspace.approval && <ApprovalCard
@@ -1003,6 +1011,7 @@ export default function App() {
                 onDropFiles={canAttach ? files => void dropAttachments(files) : undefined}
                 onPastePictures={canAttach ? files => void pasteAttachments(files) : undefined}
                 onRemoveAttachment={removeAttachment}
+                edited={edited}
               />
             </div>
             {view !== 'workflows' && bare && !starting && !gone && workspace.hasProject && <>

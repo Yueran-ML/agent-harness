@@ -67,10 +67,12 @@ function Marks({ marks, test }: { marks: readonly Mark[]; test: string }) {
  *   onDropFiles: Take files that were dropped on the field.
  *   onPastePictures: Take pictures that were pasted into the field, where nothing else was pasted.
  *   onRemoveAttachment: Take a file out of the message.
+ *   edited: Whether something that the user said earlier has just been put into the field to be said anew.
  */
 export function Composer({
   workspace, draft, onDraft, onSend, field, returned, declined, commandsAsked, models, onChooseModel, onSwitchService,
   onChooseEffort, onModelSettings, attachments, refused, onAttach, onDropFiles, onPastePictures, onRemoveAttachment,
+  edited = false,
 }: {
   workspace: Workspace;
   draft: string;
@@ -91,6 +93,7 @@ export function Composer({
   onDropFiles?: (files: File[]) => void;
   onPastePictures?: (files: File[]) => void;
   onRemoveAttachment: (attachment: Attachment) => void;
+  edited?: boolean;
 }) {
   const words = useWords();
   const { status, hello, projection } = workspace;
@@ -217,6 +220,7 @@ export function Composer({
     : workspace.cancelling ? words.label.stopping
       : armed ? words.hint.escAgain
         : returned ? words.hint.returned
+          : edited ? words.hint.talk.said.edited
           : declined && running ? words.hint.afterNo
             : attachments.length > 0 && isCommand(draft) ? words.hint.attachments.command
               : running && draft.trim().startsWith('/') ? words.hint.commandsWhenIdle

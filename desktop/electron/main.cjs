@@ -4874,7 +4874,7 @@ app.whenReady().then(() => {
   // Started at login, the application waits in the tray, and its window shows when it is asked for.
   const hidden = process.argv.includes(HIDDEN);
   window = new BrowserWindow({
-    width: 1380, height: 920, minWidth: 860, minHeight: 640, backgroundColor: theme.color, title: 'Columbina', show: !hidden,
+    width: 1380, height: 920, minWidth: 760, minHeight: 640, backgroundColor: theme.color, title: 'Columbina', show: !hidden,
     icon: path.join(__dirname, 'icon.ico'),
     ...windowBar(theme),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, autoplayPolicy: 'no-user-gesture-required' },

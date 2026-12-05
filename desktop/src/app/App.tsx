@@ -61,6 +61,11 @@ const tellingKey = 'columbina-tell-me';
 export const conversationKey = 'columbina-studio-conversation';
 /** A window narrower than this puts the conversation away as the studio opens: the viewer would have no room. */
 export const STUDIO_ROOMY_PX = 1280;
+/**
+ * A window narrower than this has no room for the tasks, the studio and the conversation side by side: while the
+ * conversation is beside the studio, the list of tasks is put away, and its button brings it back.
+ */
+export const STUDIO_CROWDED_PX = 1024;
 
 function storedConversationHidden(): boolean {
   try {
@@ -204,6 +209,13 @@ export default function App() {
     setConversationHidden(window.innerWidth < STUDIO_ROOMY_PX || storedConversationHidden());
     setStudioFor(folder);
   };
+  useEffect(() => {
+    if (!studioShown || conversationHidden) return undefined;
+    const crowded = () => { if (window.innerWidth < STUDIO_CROWDED_PX) setSidebarHidden(true); };
+    crowded();
+    window.addEventListener('resize', crowded);
+    return () => window.removeEventListener('resize', crowded);
+  }, [studioShown, conversationHidden]);
   const toggleConversation = () => {
     const hidden = !conversationHidden;
     setConversationHidden(hidden);

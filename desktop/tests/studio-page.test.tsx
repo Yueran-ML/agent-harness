@@ -6,7 +6,7 @@
  */
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App, { conversationKey, STUDIO_ROOMY_PX } from '../src/app/App';
+import App, { conversationKey, STUDIO_CROWDED_PX, STUDIO_ROOMY_PX } from '../src/app/App';
 import { openingStorageKey } from '../src/app/opening';
 import type { EngineAnswer, EngineEvent, MigrationReport } from '../src/studio/engine';
 import type { Updates } from '../src/useUpdates';
@@ -379,6 +379,28 @@ describe('the studio in the page', () => {
     // Ctrl+Shift+B does nothing where the studio is not shown.
     fireEvent.click(one('close-studio'));
     expect(fireEvent.keyDown(document.body, { key: 'B', ctrlKey: true, shiftKey: true })).toBe(true);
+  });
+
+  it('puts the list of tasks away where the conversation is shown beside the studio in a crowded window, and lets it come back', async () => {
+    page(task());
+    fireEvent.click(one('open-studio'));
+    await settle();
+    expect(marked('sidebar')).toHaveLength(1);
+    // Made narrower, the window has no room for all three.
+    vi.stubGlobal('innerWidth', STUDIO_CROWDED_PX - 1);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    expect(marked('sidebar')).toEqual([]);
+    expect(shell().dataset.sidebar).toBe('hidden');
+    // Its button brings it back, and it stays until the window changes again.
+    fireEvent.click(document.querySelector<HTMLElement>('.topbar [aria-label="Show the list of tasks"]')!);
+    expect(marked('sidebar')).toHaveLength(1);
+    // With the conversation put away there is room, and nothing is put away.
+    fireEvent.click(one('toggle-conversation'));
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    expect(marked('sidebar')).toHaveLength(1);
+    // Shown again in the crowded window, the conversation takes the place of the tasks.
+    fireEvent.click(one('toggle-conversation'));
+    expect(marked('sidebar')).toEqual([]);
   });
 
   it('gives the field the keyboard again as the studio is left', async () => {

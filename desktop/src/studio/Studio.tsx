@@ -129,7 +129,8 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   // The monitor that the keys go to on the Edit page, and the timeline chosen there.
   const [focus, setFocus] = useState<Monitor>('timeline');
   const [chosenTimeline, setChosenTimeline] = useState<string | null>(null);
-  // The clips chosen on the Edit page as it was left, which the Fusion page opens on: kept apart from what is drawn, as only that page reads them.
+  // The clips chosen on the Edit or the Cut page as it was left, which the Fusion page opens on: kept apart from what is drawn, as only that
+  // page reads them.
   const editChosen = useRef<readonly string[]>([]);
   const onEditChosen = useCallback((clips: readonly string[]) => { editChosen.current = clips; }, []);
   // Open in Fusion, in the Effects tab of the Edit page's inspector: the Fusion page opens on the one clip of picture chosen there.
@@ -455,6 +456,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
       onProblem={(said, failure) => fail(said)(failure)}
       onExport={onExport}
       onTape={setOnTape}
+      onChosenClips={onEditChosen}
     />}
     {page === 'edit' && <EditPage
       bridge={bridge}

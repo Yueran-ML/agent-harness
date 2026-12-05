@@ -287,6 +287,19 @@ describe('the clip of the Fusion page', () => {
     expect(clipShown().dataset.clip).toBe('c1');
   });
 
+  it('is the one clip of picture chosen on the Cut page too', async () => {
+    await mount(projectOf(), null);
+    await open('Cut');
+    // The lower timeline of the Cut page is the one that chooses clips.
+    const picture = screen.getByRole('region', { name: 'Timeline around the playhead' }).querySelector<HTMLElement>('[data-clip="c3"]')!;
+    fireEvent.pointerDown(picture, { button: 0, pointerId: 1, clientX: 400, clientY: 120 });
+    fireEvent.pointerUp(picture, { button: 0, pointerId: 1, clientX: 400, clientY: 120 });
+    await settle();
+    expect(picture.getAttribute('aria-selected')).toBe('true');
+    await open('Fusion');
+    expect(clipShown().dataset.clip).toBe('c3');
+  });
+
   it('is worked out from the clips shown, the playhead and what was pinned', () => {
     const shown = shownClips(numberedClips(timelineOf(comp(), true)), new Set());
     const id = (found: { clip: { id: string } } | null) => found?.clip.id ?? null;

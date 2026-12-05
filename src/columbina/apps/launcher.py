@@ -486,10 +486,11 @@ def _entries(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> li
             )
     if args.model is not None:
         # The tasks at set times call the model that the frontend calls.
+        itself = args.model.replace("$", "$$")
         for position, entry in enumerate(entries):
             if entry.id == _SCHEDULES and not entry.disabled:
                 config = _config_of(entry)
-                config["model"] = {**_call_of(config), "model": args.model.replace("$", "$$")}
+                config["model"] = {**_call_of(config), "model": itself}
                 entries[position] = entry.model_copy(update={"config": config})
     for position, entry in enumerate(entries):
         if entry.id == _FRONTEND:

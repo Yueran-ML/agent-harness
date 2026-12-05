@@ -2,9 +2,12 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
+import type { EngineBridge } from '../src/bridge';
 import { MediaPool } from '../src/studio/MediaPool';
-import { applyOp, type Bin, type EngineAnswer, type Media, type Op, type Project } from '../src/studio/engine';
+import { Studio } from '../src/studio/Studio';
+import { applyOp, ProjectCopy, type Bin, type EngineAnswer, type EngineEvent, type Media, type Op, type Project } from '../src/studio/engine';
 import { MEDIA_DRAG } from '../src/studio/media/drag';
+import { likeABrowser } from './mounted';
 
 const media = (id: string, bin: string | null = null): Media => ({
   id, name: `Take ${id}`, bin, mark_in: { ticks: 25, scale: 25 }, mark_out: { ticks: 75, scale: 25 }, path: `C:/media/${id}.mov`,
@@ -191,5 +194,42 @@ describe('the media pool used for editing', () => {
     await act(async () => observers[4].visible());
     expect(call).toHaveBeenCalledTimes(1);
     expect(row('m2').querySelector('img')).not.toBeNull();
+  });
+});
+
+describe('the keys of the Media page', () => {
+  it('take back a step of the project by Ctrl+Z and do it again by Ctrl+Shift+Z, but leave them to a field written in', async () => {
+    likeABrowser();
+    const listeners = new Set<(event: EngineEvent) => void>();
+    const project: Project = { schema: 6, groups: [], next_id: 10, media: [media('m1')], bins: [], timelines: [] };
+    const call = vi.fn(async (method: string, _params?: unknown, _context?: unknown): Promise<EngineAnswer> => ({
+      ok: true,
+      result: method === 'project.get' ? { project, revision: 0, next_id: 10 }
+        : method === 'history.undo' || method === 'history.redo' ? { revision: 1, done: null } : {},
+    }));
+    const bridge = {
+      open: vi.fn(async () => {
+        const opened = { session: 1, project: 'F:/film', owned: true, pid: 1, revision: 0 };
+        listeners.forEach(listener => listener({ kind: 'opened', ...opened }));
+        return opened;
+      }),
+      call,
+      onEvent: (listener: (event: EngineEvent) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      viewRect: vi.fn(async () => {}), viewShow: vi.fn(async () => {}), close: vi.fn(async () => {}),
+    } as unknown as EngineBridge;
+    const copy = new ProjectCopy(bridge);
+    render(<Studio cwd="F:/film" engine={{ bridge, copy, native: false }} language="en" onClose={() => {}} />);
+    await act(async () => { for (let at = 0; at < 10; at += 1) await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(document.querySelector('.studio')?.getAttribute('data-page')).toBe('media');
+    const history = () => call.mock.calls.filter(([method]) => method.startsWith('history.')).map(([method, , context]) => [method, context]);
+    fireEvent.keyDown(document.body, { key: 'z', code: 'KeyZ', ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: 'Z', code: 'KeyZ', ctrlKey: true, shiftKey: true });
+    expect(history()).toEqual([['history.undo', { expectedSession: 1 }], ['history.redo', { expectedSession: 1 }]]);
+    // A field written in takes back what was written in it.
+    const field = document.createElement('input');
+    document.querySelector('.studio')!.append(field);
+    fireEvent.keyDown(field, { key: 'z', code: 'KeyZ', ctrlKey: true });
+    expect(history()).toHaveLength(2);
+    copy.dispose();
   });
 });

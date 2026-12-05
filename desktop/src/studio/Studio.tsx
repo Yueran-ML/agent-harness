@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { AudioLines, Film, FolderOpen, Image as PhotoIcon, Palette, PanelRightClose, PanelRightOpen, Rocket, Scissors, Settings, WandSparkles, X } from 'lucide-react';
+import { keyOf } from '../app/keys';
 import { useWords } from '../app/locale';
 import { shortcut, studioSupported } from '../app/system';
 import { sentenceOf } from '../key/form';
 import type { StudioEngine } from './connection';
 import { callEngine, type Monitor, type PageMethod, type SourceTransportState, type TimelineTransportState } from './engine';
-import { inStudio, useStudioKeys } from './keys';
+import { editingAllowed, inStudio, useStudioKeys } from './keys';
 import { MediaPool } from './MediaPool';
 import { gapsSaid } from './media/gaps';
 import { mayBeCameraRaw, RawStatusContext, useRawStatus } from './media/rawStatus';
@@ -276,6 +277,23 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   const timelineMonitor = useMonitor(bridge, 'timeline', timelineState, timelineClock, timelineLast, fail(words.hint.studio.failed));
   // The keys of the Media page go to its source monitor; the Edit page takes its own.
   useStudioKeys(page === 'media' && source.loaded, source.context, source.run);
+  // Ctrl+Z takes back the last step of the project on the Media page too (a bin made, a clip renamed), and Ctrl+Shift+Z does it
+  // again, as on the pages that edit a timeline.
+  const mediaSession = page === 'media' ? snapshot.session ?? null : null;
+  const historyFailed = words.hint.studio.failed;
+  useEffect(() => {
+    if (mediaSession === null) return undefined;
+    const down = (event: globalThis.KeyboardEvent) => {
+      const key = keyOf(event);
+      if (event.defaultPrevented || key.alt || !(key.ctrl || key.meta) || (event.code !== 'KeyZ' && key.key.toLowerCase() !== 'z')) return;
+      if (!inStudio(event.target) || !editingAllowed(event.target, key)) return;
+      event.preventDefault();
+      void callEngine(bridge, key.shift ? 'history.redo' : 'history.undo', undefined, { expectedSession: mediaSession })
+        .catch((failure: unknown) => setProblem({ said: historyFailed, detail: sentenceOf(failureOf(failure)) }));
+    };
+    window.addEventListener('keydown', down);
+    return () => window.removeEventListener('keydown', down);
+  }, [mediaSession, bridge, historyFailed]);
 
   // What the pool is given stays the same from one moment to the next, so that it is drawn
   // again only when the project or the proxies change, not at every move of the playhead.

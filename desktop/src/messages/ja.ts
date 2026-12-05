@@ -360,6 +360,7 @@ export const ja: Messages = {
     chat: 'チャット',
     justChat: 'チャットだけ',
     settings: '設定',
+    settingsSections: '設定の項目',
     hideTasks: 'タスク一覧を隠す',
     showTasks: 'タスク一覧を表示',
     changes: '変更',

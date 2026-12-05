@@ -312,6 +312,7 @@ export const zhCN: Messages = {
     chat: '聊天',
     justChat: '只聊天',
     settings: '设置',
+    settingsSections: '设置的各个部分',
     hideTasks: '收起任务列表',
     showTasks: '展开任务列表',
     changes: '改动',

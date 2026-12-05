@@ -392,6 +392,8 @@ export const en = {
     chat: 'Chat',
     justChat: 'Just chat',
     settings: 'Settings',
+    /** The list of the parts of the settings, at their side or above them in a narrow sheet. */
+    settingsSections: 'Sections of the settings',
     hideTasks: 'Hide the list of tasks',
     showTasks: 'Show the list of tasks',
     changes: 'Changes',

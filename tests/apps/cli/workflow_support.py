@@ -130,7 +130,9 @@ class FrontendWorkflows(Workflows):
     has put its work away and is gone, as with the real service.
     """
 
-    def __init__(self, runs: Sequence[RunSummary] = ()) -> None:
+    def __init__(self, runs: Sequence[RunSummary] = (), *, enabled: bool = True) -> None:
+        # Only the switch of the settings is read of the config; no run is kept anywhere.
+        self._config = Config(home=Path.cwd().resolve() / "never-written", enabled=enabled)
         self.runs = [ShownRun(run) for run in runs]
         self.calls: list[tuple[object, ...]] = []
         self.agents: tuple[AgentRow, ...] = (row(),)

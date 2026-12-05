@@ -369,12 +369,13 @@ class Cli:
         """Tell the agent of the conversation how to work at the level of effort, and no other.
 
         A subagent, or an agent that the conversation has left, is told nothing.
-        Where the workflows are loaded, ultra is ultracode, which they tell of
-        themselves: this says nothing of it then, but still that the team of
-        an earlier ultra no longer holds.
+        Where the workflows are loaded and switched on, ultra is ultracode, which
+        they tell of themselves: this says nothing of it then, but still that the
+        team of an earlier ultra no longer holds. Switched off, ultra is the team.
         """
         level = self._chosen_effort()
-        if level == "ultra" and self._ctx.get(WORKFLOWS) is not None:
+        workflows = self._ctx.get(WORKFLOWS)
+        if level == "ultra" and workflows is not None and workflows.config.enabled:
             level = "default"
         return told_at(level, agent.session) if agent is self._agent else None
 

@@ -158,6 +158,22 @@ async def test_loading_workflows_withdraws_old_team_text_and_exposes_standing_ul
         await workflows.close()
 
 
+async def test_ultra_is_the_team_where_the_workflows_are_switched_off_in_the_settings(
+    served: Served,
+) -> None:
+    workflows, _ = await installed(served.harness, enabled=False)
+    try:
+        await served.opened()
+        await said(served, "/effort ultra")
+        request = await asked(served, "Plan the work.")
+        assert told_of_the_effort(request) == [ULTRA]
+        frontend = served.harness.ctx.use(FRONTEND)
+        assert isinstance(frontend, EffortHolder)
+        assert frontend.effort_for(served.agent()) == "ultra"
+    finally:
+        await workflows.close()
+
+
 async def test_a_service_that_reasons_like_deepseek_is_asked_for_the_level_that_is_chosen(
     harness: Harness,
 ) -> None:

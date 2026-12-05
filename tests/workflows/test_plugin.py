@@ -62,7 +62,6 @@ from columbina.workflows import (
     git_program,
 )
 from columbina.workflows.agents import WorkflowAgents
-from columbina.workflows.config import SWITCHED_OFF
 from columbina.workflows.events import WorkflowEndedEvent, WorkflowStartedEvent
 from columbina.workflows.isolation import IsolationUsage
 from columbina.workflows.mode import SKILL_DIRECTORY
@@ -868,6 +867,7 @@ async def test_switched_off_in_the_settings_no_workflow_starts_and_ultracode_is_
     harness: Harness,
 ) -> None:
     await plugins(harness, *SECURITY)
+    # The model is not offered the tool: a call of it all the same finds no tool.
     _, service = await loaded(harness, settings=settings_file(harness, "enabled: false\n"))
     parent = await thinking_parent(
         harness,
@@ -882,7 +882,7 @@ async def test_switched_off_in_the_settings_no_workflow_starts_and_ultracode_is_
     assert not service.config.enabled
     (result,) = results_of(parent)
     assert result.error is not None
-    assert (result.error.code, result.error.reason) == ("WORKFLOW_OFF", SWITCHED_OFF)
+    assert result.error.code == "UNKNOWN_TOOL"
     # The word stood in the task: no instructions of ultracode, and no more reasoning for it.
     assert said_by(parent, CONTEXT_PREFIX + "ultracode") == []
     assert [request.config.reasoning for request in harness.model.requests] == ["low", "low"]
@@ -921,11 +921,11 @@ async def test_the_settings_count_from_the_next_load_of_the_plugin(harness: Harn
     fiber, service = await loaded(harness, settings=path)
     parent = await harness.agent()
     service.adopted(parent)
-    assert await code_of(harness, parent.session, "workflow", script=SOURCE) == "WORKFLOW_OFF"
+    assert await code_of(harness, parent.session, "workflow", script=SOURCE) == "UNKNOWN_TOOL"
 
     # Changed while the program runs, the file counts from the next start on, not before.
     path.write_text("enabled: true\nkeyword: false\n", encoding="utf-8")
-    assert await code_of(harness, parent.session, "workflow", script=SOURCE) == "WORKFLOW_OFF"
+    assert await code_of(harness, parent.session, "workflow", script=SOURCE) == "UNKNOWN_TOOL"
     await fiber.dispose()
     _, again = await loaded(harness, settings=path)
     again.adopted(parent)
@@ -934,6 +934,26 @@ async def test_the_settings_count_from_the_next_load_of_the_plugin(harness: Harn
     assert not again.mode.keyword(parent.session)
     assert await code_of(harness, parent.session, "workflow", script=SOURCE) is None
     assert again.live() == ()
+
+
+async def test_switched_off_in_the_settings_the_model_is_offered_neither_the_tool_nor_the_skill(
+    harness: Harness,
+) -> None:
+    await plugins(harness, *OPTIONAL_PLUGINS)
+    _, service = await loaded(harness, settings=settings_file(harness, "enabled: false\n"))
+    parent = await harness.agent(Reply(text="Ready."))
+    service.adopted(parent)
+    parent.followup("Hello.")
+    await idle(parent)
+
+    assert "workflow" not in harness.tools.registry
+    assert "workflow" not in harness.tools.visible()
+    assert harness.tools.registry["structured_output"].hidden
+    # Every other entry is bound as when the workflows are on: only the skill is left out.
+    assert bindings(harness) == {**dict.fromkeys(bindings(harness), True), "packaged skill": False}
+    assert "workflows" not in harness.ctx.use(SKILLS).packaged
+    assert all("workflow-authoring" not in told for told in said_by(parent, "context/skills"))
+    assert service.live() == ()
 
 
 # Hooks at the moments of a workflow (§17.10 C2)

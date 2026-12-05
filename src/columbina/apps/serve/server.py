@@ -1221,11 +1221,14 @@ class Server:
         """Tell the agent of the conversation how to work at the level of effort, and no other.
 
         A subagent, or an agent that the conversation has left, is told nothing.
+        Where the workflows are switched on, ultra is ultracode, which they tell of
+        themselves; switched off, ultra is the team.
         """
         if agent is not self._agent:
             return None
         level = self._chosen_effort()
-        if level == "ultra" and self._ctx.get(WORKFLOWS) is not None:
+        workflows = self._ctx.get(WORKFLOWS)
+        if level == "ultra" and workflows is not None and workflows.config.enabled:
             level = "default"
         return told_at(level, agent.session)
 

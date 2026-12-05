@@ -107,17 +107,22 @@ METHODS = (
 )
 
 
-async def installed(harness: Harness, *, background: bool = False) -> tuple[Workflows, Runner]:
+async def installed(
+    harness: Harness, *, background: bool = False, enabled: bool = True
+) -> tuple[Workflows, Runner]:
     """Use published services directly; plugin load-order tests belong to W2-03c.
 
     By default a run tells its conversation in the foreground, as headless and ACP have it;
-    with ``background``, as the program that serves has it.
+    with ``background``, as the program that serves has it. ``enabled`` is the switch of the
+    settings.
     """
     for plugin in (columbina.fs, columbina.sandbox, columbina.approval, columbina.permissions):
         await harness.ctx.plugin(plugin)
     harness.sessions.declare(harness.ctx, *WORKFLOW_EVENTS)
     runner = Runner()
-    config = Config(home=harness.cwd.parent / "workflow-runs", background=background)
+    config = Config(
+        home=harness.cwd.parent / "workflow-runs", background=background, enabled=enabled
+    )
     workflows = Workflows(
         harness.ctx,
         config,

@@ -29486,6 +29486,76 @@ _SWITCHES = (
     ),
 )
 
+LLM_OTHERS = "src/columbina/llm/others.py"
+
+# What a name of a model names: a service only where its first part is one.
+_SERVICE_NAMES = (
+    mutant(
+        "a first part that is no service is taken for a service",
+        LLM_OTHERS,
+        "    return (service, rest) if slash and service in known else (None, model)\n",
+        "    return (service, rest) if slash else (None, model)\n",
+    ),
+    mutant(
+        "a service with an adapter is not one that a name can start with",
+        LLM_OTHERS,
+        "        (*(service.name for service in PRESETS), *(() if llm is None else llm.adapters), *allowed)\n",
+        "        (*(service.name for service in PRESETS), *allowed)\n",
+    ),
+    mutant(
+        "a service that the user allowed is not one that a name can start with",
+        LLM_OTHERS,
+        "        (*(service.name for service in PRESETS), *(() if llm is None else llm.adapters), *allowed)\n",
+        "        (*(service.name for service in PRESETS), *(() if llm is None else llm.adapters))\n",
+    ),
+    mutant(
+        "an agent takes no service that the user allowed for one that its model names",
+        WORKFLOW_AGENTS,
+        "        known = known_services(self._ctx, self._config.allowed_services)\n",
+        "        known = known_services(self._ctx)\n",
+    ),
+    mutant(
+        "a preview takes no service that the user allowed for one that a model names",
+        WORKFLOW_TOOL,
+        "        known = known_services(self._ctx, config.allowed_services)\n",
+        "        known = known_services(self._ctx)\n",
+    ),
+)
+
+# Switched off in the settings when the program starts.
+_SWITCHED_OFF = (
+    mutant(
+        "switched off, ultra at the command line still leaves the team to ultracode",
+        CLI_FRONTEND,
+        '        if level == "ultra" and workflows is not None and workflows.config.enabled:\n',
+        '        if level == "ultra" and workflows is not None:\n',
+    ),
+    mutant(
+        "switched off, ultra of the server still leaves the team to ultracode",
+        SERVE_SERVER,
+        '        if level == "ultra" and workflows is not None and workflows.config.enabled:\n',
+        '        if level == "ultra" and workflows is not None:\n',
+    ),
+    mutant(
+        "switched off, the model is still offered the workflow tool",
+        WORKFLOW_PLUGIN,
+        "    tools.add(bound, *((tool.tool,) if config.enabled else ()), structured.tool())\n",
+        "    tools.add(bound, tool.tool, structured.tool())\n",
+    ),
+    mutant(
+        "switched off, the skill of writing workflows is still offered",
+        WORKFLOW_PLUGIN,
+        "        if self.skill and skills is not None and skills.packaged.get(_ENTRY) != SKILL_DIRECTORY:\n",
+        "        if skills is not None and skills.packaged.get(_ENTRY) != SKILL_DIRECTORY:\n",
+    ),
+    mutant(
+        "the plugin does not hand the switch of the settings to the skill",
+        WORKFLOW_PLUGIN,
+        "    composition = _Composition(bound, workflows, store, tool, skill=config.enabled)\n",
+        "    composition = _Composition(bound, workflows, store, tool, skill=True)\n",
+    ),
+)
+
 
 SETS: dict[str, MutantSet] = {
     "withheld": MutantSet(
@@ -29749,6 +29819,15 @@ SETS: dict[str, MutantSet] = {
             "tests/hooks",
         ),
         _SWITCHES,
+    ),
+    "service-names": MutantSet(("tests/llm/test_others.py",), _SERVICE_NAMES),
+    "switched-off": MutantSet(
+        (
+            "tests/workflows/test_plugin.py",
+            "tests/apps/cli/test_workflows.py",
+            "tests/apps/serve/test_effort.py",
+        ),
+        _SWITCHED_OFF,
     ),
 }
 """The sets of mutants, by the name that ``mutate.py`` takes."""

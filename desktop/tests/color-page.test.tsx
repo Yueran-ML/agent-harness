@@ -18,6 +18,7 @@ import {
   type Project, type Target, type Timeline, type TransportState,
 } from '../src/studio/engine';
 import { currentClip, numberedClips, shownClips, sourceFrameAt, stepClip } from '../src/studio/color/clips';
+import { NumberControl } from '../src/studio/color/controls';
 import { isComplete, layoutGrade, linkName, shownLabel } from '../src/studio/color/graph';
 import { clip, media } from './timeline-fixture';
 import { likeABrowser } from './mounted';
@@ -976,5 +977,27 @@ describe('the grade as the node editor lays it out', () => {
     expect(shownLabel('Skin')).toBe('Skin');
     expect(shownLabel('123456789012')).toBe('123456789012');
     expect(shownLabel('1234567890123')).toBe('123456789012…');
+  });
+});
+
+describe('a number of a palette written in its box', () => {
+  it('is sent once by Enter, which gives the keyboard back to the page; leaving the box sends it too', () => {
+    const onCommit = vi.fn();
+    const onCancel = vi.fn();
+    render(<NumberControl name="Saturation" field="saturation" value={50} neutral={50} low={0} high={100} digits={2} perPx={0.1}
+      onPreview={() => {}} onCommit={onCommit} onCancel={onCancel} />);
+    const box = document.querySelector<HTMLInputElement>('.color-number-box')!;
+    fireEvent.doubleClick(box);
+    expect(document.activeElement).toBe(box);
+    fireEvent.change(box, { target: { value: '62' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onCommit.mock.calls).toEqual([[62]]);
+    expect(document.activeElement).not.toBe(box);
+    expect(box.readOnly).toBe(true);
+    fireEvent.doubleClick(box);
+    fireEvent.change(box, { target: { value: '200' } });
+    act(() => { box.blur(); });
+    expect(onCommit.mock.calls).toEqual([[62], [100]]);
+    expect(onCancel).not.toHaveBeenCalled();
   });
 });

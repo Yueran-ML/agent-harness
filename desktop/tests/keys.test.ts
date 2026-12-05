@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { composerKey, isYes, keyOf, pickerKey, settled, SETTLE_MS, type ComposerState, type Key } from '../src/app/keys';
+import { controlPasses, editingAllowed } from '../src/studio/keys';
 
 const key = (name: string, given: Partial<Key> = {}): Key => ({
   key: name, shift: false, ctrl: false, alt: false, meta: false, repeat: false, composing: false, ...given,
@@ -223,5 +225,46 @@ describe('the first moment of a question', () => {
 
   it('is not over where the clock went back', () => {
     expect(settled(1000, 900)).toBe(false);
+  });
+});
+
+describe('the keys of the studio on a control that has the keyboard', () => {
+  const input = (type: string, readOnly = false) => {
+    const element = document.createElement('input');
+    element.type = type;
+    element.readOnly = readOnly;
+    return element;
+  };
+  const undo = key('z', { ctrl: true });
+
+  it('go on to the studio with Ctrl from a slider, a check box, a radio button and a field that is read only', () => {
+    for (const control of [input('range'), input('checkbox'), input('radio'), input('text', true)]) {
+      expect(controlPasses(control, undo)).toBe(true);
+      expect(editingAllowed(control, undo)).toBe(true);
+      expect(editingAllowed(control, key('Z', { ctrl: true, shift: true }))).toBe(true);
+      expect(editingAllowed(control, key('z', { meta: true }))).toBe(true);
+    }
+  });
+
+  it('stay with the control where it works by them: Space, the arrows, and keys without Ctrl', () => {
+    for (const control of [input('range'), input('checkbox'), input('radio')]) {
+      for (const name of [' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']) {
+        expect(editingAllowed(control, key(name))).toBe(false);
+        expect(editingAllowed(control, key(name, { ctrl: true }))).toBe(false);
+      }
+      expect(editingAllowed(control, key('Delete'))).toBe(false);
+      expect(editingAllowed(control, key('z'))).toBe(false);
+    }
+  });
+
+  it('stay with a field that is read only for choosing and copying its text, and with every field written in', () => {
+    const kept = input('text', true);
+    expect(editingAllowed(kept, key('a', { ctrl: true }))).toBe(false);
+    expect(editingAllowed(kept, key('c', { ctrl: true }))).toBe(false);
+    for (const field of [input('text'), document.createElement('textarea'), document.createElement('select')]) {
+      expect(controlPasses(field, undo)).toBe(false);
+      expect(editingAllowed(field, undo)).toBe(false);
+    }
+    expect(editingAllowed(input('range'), { ...undo, composing: true })).toBe(false);
   });
 });

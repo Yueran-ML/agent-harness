@@ -322,6 +322,23 @@ describe('the Deliver page', () => {
       .toEqual([{ in: 30, out: 31 }, { in: 5, out: 6 }, { in: 10, out: 100 }]);
   });
 
+  it('zooms its timeline by Ctrl+= and Ctrl+- with the keyboard outside it, and sets no In or Out by Ctrl+I', async () => {
+    setup({ frame: 30 });
+    await settle();
+    const scale = () => Number(document.querySelector('.timeline')!.getAttribute('data-scale'));
+    const before = scale();
+    fireEvent.keyDown(document.body, { key: '=', ctrlKey: true });
+    await settle();
+    const zoomed = scale();
+    expect(zoomed).toBeGreaterThan(before);
+    fireEvent.keyDown(document.body, { key: '-', ctrlKey: true });
+    await settle();
+    expect(scale()).toBeLessThan(zoomed);
+    fireEvent.keyDown(document.body, { key: 'i', ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: 'x', altKey: true, ctrlKey: true });
+    expect(field<HTMLInputElement>('deliver-range-whole').checked).toBe(true);
+  });
+
   it('sends out the subtitle tracks checked in their headers, by the ways chosen', async () => {
     const { shell } = setup();
     await settle();

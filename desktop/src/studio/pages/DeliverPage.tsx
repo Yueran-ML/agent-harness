@@ -303,21 +303,23 @@ export function DeliverPage({ bridge, native, session, revision, language, media
     if (!shown && live.current) setProblem(bridge.revealQueueJob ? t('The file is not there') : noShell);
   };
 
-  // The keys of the page: I and O set the In and the Out point at the playhead, Alt+X renders the entire timeline again; the timeline zooms and fits by its own.
+  // The keys of the page: I and O set the In and the Out point at the playhead, Alt+X renders the entire timeline again; the timeline zooms
+  // (Ctrl+= and Ctrl+-) and fits by its own, wherever in the page the keyboard is.
   const keys = useRef({ frame, frames, held });
   keys.current = { frame, frames, held };
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !inStudio(event.target)) return;
       const key = keyOf(event);
-      if (!editingAllowed(event.target, key) || key.repeat || key.ctrl || key.meta) return;
+      if (!editingAllowed(event.target, key) || key.repeat) return;
       const { frame: at, frames: all, held: kept } = keys.current;
       const letter = event.key.toLowerCase();
-      if (all > 0 && !key.alt && !key.shift && (letter === 'i' || letter === 'o')) {
+      const plain = !key.ctrl && !key.meta;
+      if (plain && all > 0 && !key.alt && !key.shift && (letter === 'i' || letter === 'o')) {
         event.preventDefault();
         setWhole(false);
         setRange(letter === 'i' ? withIn(kept, at, all) : withOut(kept, at, all));
-      } else if (key.alt && !key.shift && letter === 'x') {
+      } else if (plain && key.alt && !key.shift && letter === 'x') {
         event.preventDefault();
         setWhole(true); setRange(null);
       } else if (!(event.target instanceof Element && event.target.closest('.timeline')) && timeline.current?.keyDown(key)) event.preventDefault();

@@ -32,6 +32,32 @@ interface TurnActs {
 }
 const Acts = createContext<TurnActs>({ verdicts: {}, kept: [], judge: null, rewind: null });
 
+/** The thought that the model is thinking now, before it is in the log. */
+const LIVE_THOUGHT = 'live';
+/**
+ * Which thoughts the user opened or closed, by the id of the reply that they belong to, and
+ * by `LIVE_THOUGHT` the one that is being written. A thought that nobody chose for is closed.
+ */
+const Thoughts = createContext<{ open: Record<string, boolean>; choose(id: string, open: boolean): void }>({
+  open: {}, choose: () => {},
+});
+
+/** What the model thought, put away under one line that the user can open. */
+function Thought({ id, text }: { id: string; text: string }) {
+  const words = useWords();
+  const { open, choose } = useContext(Thoughts);
+  const opened = open[id] ?? false;
+  return <details
+    className="aside"
+    open={opened}
+    onToggle={event => { if (event.currentTarget.open !== opened) choose(id, event.currentTarget.open); }}
+    data-test="thought"
+  >
+    <summary><ChevronRight size={13} aria-hidden="true" />{words.label.thought}</summary>
+    <p className="thought">{text}</p>
+  </details>;
+}
+
 /** The tools under a turn that has ended. They show where the turn is pointed at, as the copy of an answer does. */
 function TurnTools({ number }: { number: number }) {
   const words = useWords();
@@ -161,10 +187,7 @@ function Step({ item, live = false, last = false, onLink }: {
     }
     case 'assistant':
       return <div className="step-text">
-        {item.reasoning && <details className="aside">
-          <summary><ChevronRight size={13} aria-hidden="true" />{words.label.thought}</summary>
-          <p className="thought">{item.reasoning}</p>
-        </details>}
+        {item.reasoning && <Thought id={item.id} text={item.reasoning} />}
         {item.text && <Markdown text={item.text} onLink={onLink} />}
         {item.steered && <p className="caption" data-test="steered">{words.label.steeredAway}</p>}
       </div>;
@@ -233,14 +256,9 @@ function Live({ preview, before, onLink }: {
     : preview.tools.length > 0 ? words.label.preparing
       : preview.text ? words.label.writing : words.label.thinking;
   return <div className="live" data-test="live">
-    {before?.reasoning && <details className="aside">
-      <summary><ChevronRight size={13} aria-hidden="true" />{words.label.thought}</summary>
-      <p className="thought">{before.reasoning}</p>
-    </details>}
-    {preview?.reasoning && !preview.text && <details className="aside">
-      <summary><ChevronRight size={13} aria-hidden="true" />{words.label.thought}</summary>
-      <p className="thought">{preview.reasoning}</p>
-    </details>}
+    {before?.reasoning && <Thought id={before.id} text={before.reasoning} />}
+    {/* What the model thinks stands above what it writes for as long as the step lasts. */}
+    {preview?.reasoning && <Thought id={LIVE_THOUGHT} text={preview.reasoning} />}
     {text && <Markdown text={text} onLink={onLink} />}
     {/* While nothing is being written, the turn says below what it waits for. */}
     {busy !== null && <Waiting>{busy}</Waiting>}
@@ -330,11 +348,8 @@ function TurnView({ turn, preview, goesOn, waiting, onLink, onAction }: {
         last={item === turn.steps.at(-1)}
         onLink={onLink}
       />)}
-      {thought !== '' && <div className="step-text" data-test="last-thought">
-        <details className="aside">
-          <summary><ChevronRight size={13} aria-hidden="true" />{words.label.thought}</summary>
-          <p className="thought">{thought}</p>
-        </details>
+      {thought !== '' && turn.answer && <div className="step-text" data-test="last-thought">
+        <Thought id={turn.answer.id} text={thought} />
       </div>}
     </div>}
 
@@ -394,6 +409,30 @@ export function Conversation({ workspace, onLink, onAction, onOpenRun }: {
   const last = entries.at(-1);
   const liveTurn = last?.kind === 'turn' && last.running ? last : null;
   const lastItem = projection.items.at(-1);
+
+  // Whether the user opened what the model thinks stays so once the step is in the log: the
+  // choice for the thought that was being written goes to the reply that came of it.
+  const [thoughts, setThoughts] = useState<Record<string, boolean>>({});
+  const thoughtsOf = useMemo(() => ({
+    open: thoughts,
+    choose: (id: string, open: boolean) => setThoughts(was => ({ ...was, [id]: open })),
+  }), [thoughts]);
+  const lastReply = useMemo(() => {
+    for (let at = projection.items.length - 1; at >= 0; at -= 1) {
+      if (projection.items[at].type === 'assistant') return projection.items[at].id;
+    }
+    return null;
+  }, [projection.items]);
+  const landed = useRef(lastReply);
+  useEffect(() => {
+    if (landed.current === lastReply) return;
+    landed.current = lastReply;
+    setThoughts(was => {
+      if (!(LIVE_THOUGHT in was)) return was;
+      const { [LIVE_THOUGHT]: chosen, ...rest } = was;
+      return lastReply === null ? rest : { ...rest, [lastReply]: chosen };
+    });
+  }, [lastReply]);
   // A call that runs, or waits for a yes, says so in its own row, and so does a request
   // that is about to be tried again.
   const callOpen = lastItem?.type === 'tool' && lastItem.result === null && !lastItem.interrupted;
@@ -414,6 +453,7 @@ export function Conversation({ workspace, onLink, onAction, onOpenRun }: {
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
+    setThoughts({});
     follows.current = true;
     setAway(false);
     const node = scroller.current;
@@ -445,6 +485,7 @@ export function Conversation({ workspace, onLink, onAction, onOpenRun }: {
         <Services.Provider value={services}>
         <WorkflowCards.Provider value={{ workspace, calls: runCalls, onOpen: onOpenRun ?? (id => void workspace.getRun(id).catch(workspace.fail)) }}>
         <Acts.Provider value={acts}>
+        <Thoughts.Provider value={thoughtsOf}>
         {drawn.map(entry => entry.kind === 'beside'
           ? <div className="command-said" key={`said-${entry.said.id}`} data-test="command-said">
               <div className="caption"><SquareTerminal size={12} aria-hidden="true" /><code>{entry.said.line}</code></div>
@@ -465,6 +506,7 @@ export function Conversation({ workspace, onLink, onAction, onOpenRun }: {
           : entry.item.type === 'compaction'
             ? <Summary key={entry.item.id} text={entry.item.text} />
             : <Step key={entry.item.id} item={entry.item} onLink={onLink} />)}
+        </Thoughts.Provider>
         </Acts.Provider>
         </WorkflowCards.Provider>
         </Services.Provider>

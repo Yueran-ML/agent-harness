@@ -356,6 +356,11 @@ Work = Awaitable[str | None]
 request was answered meanwhile."""
 
 
+def _unusable(error: ValueError) -> RpcError:
+    """Refuse params that name nothing that can be, and say why in a sentence."""
+    return RpcError(INVALID_PARAMS, f"{error}.")
+
+
 def _words_of(item: InboxItem) -> str:
     return "\n".join(block.text for block in item.message.content)
 
@@ -726,7 +731,7 @@ class Server:
         try:
             title = titled(params.title)
         except ValueError as error:
-            raise RpcError(INVALID_PARAMS, f"{error}.") from None
+            raise _unusable(error) from None
         return await self._mark(params, lambda mark: mark.model_copy(update={"title": title}))
 
     async def _pin(self, params: _Pin, id: Id) -> str:
@@ -743,7 +748,7 @@ class Server:
         try:
             mark = await asyncio.to_thread(self._sessions.mark, self._config.cwd, named, change)
         except ValueError as error:
-            raise RpcError(INVALID_PARAMS, f"{error}.") from None
+            raise _unusable(error) from None
         except UnreadableSessionError:
             raise RpcError(INVALID_PARAMS, f"There is no stored session {named}.") from None
         return text({"session_id": named, **self._marked(mark)})
@@ -762,7 +767,7 @@ class Server:
         try:
             gone = await asyncio.to_thread(self._sessions.delete, self._config.cwd, named)
         except ValueError as error:
-            raise RpcError(INVALID_PARAMS, f"{error}.") from None
+            raise _unusable(error) from None
         except UnreadableSessionError:
             raise RpcError(INVALID_PARAMS, f"There is no stored session {named}.") from None
         except SessionLockedError:

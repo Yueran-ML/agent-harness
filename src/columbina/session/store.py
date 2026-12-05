@@ -211,7 +211,7 @@ def delegated_from(directory: Path, session_id: str) -> list[str]:
         session_id: The session whose subagents are looked for.
     """
     try:
-        entries = list(directory.iterdir())
+        entries = sorted(directory.iterdir())
     except FileNotFoundError:
         return []
     children: dict[str, list[str]] = {}

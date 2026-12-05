@@ -1493,6 +1493,25 @@ async def test_a_merge_performed_again_that_adds_nothing_asks_nobody_and_new_wor
     assert not (project / "three.py").exists()
 
 
+async def test_a_merge_that_cannot_tell_whether_it_adds_anything_asks_nobody_and_fails(
+    factory: Factory, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    factory.merging = merging = Merging("allowed-once")
+
+    def unreadable(*args: object, **kwargs: object) -> bool:
+        raise worktrees.WorktreeError("the history of the parent checkout cannot be read")
+
+    monkeypatch.setattr(worktrees, "already_merged", unreadable)
+    head = git(project, "rev-parse", "HEAD")
+    run = started(factory, FIX, Checkouts(commits("two.py")), ask_merge=True)
+    end = await ended(run)
+
+    assert end.status == "failed"
+    assert "the history of the parent checkout cannot be read" in (end.detail or "")
+    assert merging.asked == []
+    assert git(project, "rev-parse", "HEAD") == head
+
+
 def test_a_worktree_adds_nothing_only_when_it_is_clean_and_in_the_targets_history(
     project: Path,
 ) -> None:

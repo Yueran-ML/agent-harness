@@ -123,6 +123,15 @@ def test_quiet_hours_that_end_where_they_begin_are_refused(text: str) -> None:
         quiet_minutes(text)
 
 
+def test_quiet_hours_read_the_local_time_of_the_wall_clock_by_default() -> None:
+    quiet = QuietHours.of("23:00-08:00")
+    assert quiet is not None
+    before = datetime.now()
+    seen = quiet.now()
+    assert before <= seen <= datetime.now()
+    assert seen.tzinfo is None
+
+
 # The config
 
 

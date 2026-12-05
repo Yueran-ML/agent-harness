@@ -146,9 +146,24 @@ export function writing(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 }
 
+/** The keys that a control works by itself, with Ctrl or without: Space and the keys that move. */
+const CONTROL_KEYS = new Set([' ', 'Spacebar', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+
+/**
+ * Whether a key with Ctrl (⌘) passes a control that has the keyboard but is not written into: a
+ * slider, a check box, a radio button, or a field that is read only. Such a control keeps Space
+ * and the arrows, by which it is worked, but does nothing with Ctrl+Z and the like, which go on to
+ * the studio. A field that is read only keeps Ctrl+A and Ctrl+C too, which choose and copy its text.
+ */
+export function controlPasses(target: EventTarget | null, key: Key): boolean {
+  if (!(target instanceof HTMLInputElement) || !(key.ctrl || key.meta) || CONTROL_KEYS.has(key.key)) return false;
+  if (target.type === 'range' || target.type === 'checkbox' || target.type === 'radio') return true;
+  return target.readOnly && !['a', 'c'].includes(key.key.toLowerCase());
+}
+
 /** Shared by the focused timeline and the Edit page's source/timeline keyboard dispatcher. */
 export function editingAllowed(target: EventTarget | null, key: Key): boolean {
-  return !key.composing && !writing(target) && !overlayOpen() && !document.querySelector('dialog[open]');
+  return !key.composing && (!writing(target) || controlPasses(target, key)) && !overlayOpen() && !document.querySelector('dialog[open]');
 }
 
 /**
@@ -163,8 +178,8 @@ export function useStudioKeys(enabled: boolean, context: () => KeyContext, onCom
     // Whether K is held down, for a step with J or L.
     let held = false;
     const down = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || keyOf(event).composing || !inStudio(event.target) || writing(event.target)
-        || overlayOpen() || document.querySelector('dialog[open]')) return;
+      if (event.defaultPrevented || keyOf(event).composing || !inStudio(event.target)
+        || (writing(event.target) && !controlPasses(event.target, keyOf(event))) || overlayOpen() || document.querySelector('dialog[open]')) return;
       const command = commandOf(event, now.current.context(), held);
       if (event.key.toLowerCase() === 'k' && !event.ctrlKey && !event.metaKey && !event.altKey) held = true;
       if (command === null) return;

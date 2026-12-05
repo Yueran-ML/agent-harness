@@ -1202,11 +1202,11 @@ textarea.photo-text {
 }
 
 .photo-preset-menu {
-  position: absolute;
-  z-index: 2;
-  right: 0;
-  top: 100%;
+  /* Laid over the window (`PortalMenu`), by the "…" of its card: the list of the cards clips what overflows it. */
+  position: fixed;
+  z-index: 82;
   min-width: 140px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   padding: var(--s1);

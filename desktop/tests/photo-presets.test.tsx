@@ -425,6 +425,35 @@ describe('the Presets panel', () => {
     expect(the('preset-none-mine').textContent).toBe(en.hint.studio.photoPage.presets.noneMine);
   });
 
+  it('lays the menu of a card over the window under its "…", which the list of the cards does not clip, and a press of the "…" closes it', async () => {
+    const engine = presetEngine();
+    panel(engine, photoWith('p1', emptyGrade()));
+    await settle();
+    const item = cards().find(card => card.dataset.preset === 'builtin:film_warm')!.closest('li')!;
+    const more = the('preset-more', item);
+    vi.spyOn(more, 'getBoundingClientRect').mockReturnValue({
+      left: 300, top: 180, right: 320, bottom: 200, width: 20, height: 20, x: 300, y: 180, toJSON() {},
+    } as DOMRect);
+    fireEvent.pointerDown(more);
+    fireEvent.click(more);
+    const menu = the('preset-menu');
+    expect(menu.parentElement).toBe(document.body);
+    expect(menu.closest('[data-test="photo-presets"]')).toBeNull();
+    expect([menu.style.left, menu.style.top]).toEqual(['300px', '200px']);
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(the('preset-duplicate', menu));
+    // The "…" again puts it away, and does not open it anew.
+    fireEvent.pointerDown(more);
+    fireEvent.click(more);
+    expect(all('preset-menu')).toEqual([]);
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    // A press elsewhere puts it away too.
+    fireEvent.click(more);
+    expect(all('preset-menu')).toHaveLength(1);
+    fireEvent.pointerDown(document.body);
+    expect(all('preset-menu')).toEqual([]);
+  });
+
   it('imports presets from a file chosen in the dialog, and exports the user\'s', async () => {
     const engine = presetEngine();
     const view = panel(engine, photoWith('p1', emptyGrade()));

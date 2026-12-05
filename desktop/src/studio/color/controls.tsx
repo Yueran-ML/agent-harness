@@ -142,6 +142,8 @@ export function NumberControl(props: NumberProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const [live, setLive] = useState<number | null>(null);
   const box = useRef<HTMLInputElement>(null);
+  // Whether the box is being left by Enter, which has sent what was written already.
+  const leaving = useRef(false);
   const drag = useDrag(() => { setLive(null); props.onCancel(); });
   const value = live ?? props.value;
   const digits = props.digits;
@@ -185,7 +187,12 @@ export function NumberControl(props: NumberProps) {
       if (event.key === 'Enter') { event.preventDefault(); type(); }
       return;
     }
-    if (event.key === 'Enter') { event.preventDefault(); send(); return; }
+    if (event.key === 'Enter') {
+      // What was written is sent, and the keyboard goes back to the page.
+      event.preventDefault(); send();
+      leaving.current = true; event.currentTarget.blur(); leaving.current = false;
+      return;
+    }
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setDraft(null); setLive(null); props.onCancel(); return; }
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault(); event.stopPropagation();
@@ -214,7 +221,7 @@ export function NumberControl(props: NumberProps) {
       aria-label={props.name} value={text} readOnly={draft === null} disabled={props.disabled}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => drag.cancel()}
       onDoubleClick={(event) => { event.preventDefault(); type(); }}
-      onChange={event => setDraft(event.target.value)} onKeyDown={keys} onBlur={send} />
+      onChange={event => setDraft(event.target.value)} onKeyDown={keys} onBlur={() => { if (!leaving.current) send(); }} />
     {props.keyed && <span className="color-keyed" role="img" aria-label={props.keyedTitle} title={props.keyedTitle} data-test="keyed">◆</span>}
   </span>;
 }

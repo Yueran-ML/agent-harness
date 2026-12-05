@@ -311,6 +311,21 @@ describe('the Color Management panel', () => {
     expect(sent(bridge)).toHaveLength(1);
   });
 
+  it('holds a number of nits to 1 to 10,000, as the field says, before it is sent', async () => {
+    const { bridge } = await mount(projectOf({ color: rcm() }));
+    await open();
+    bridge.call.mockClear();
+    const white = field('graphics_white')!;
+    fireEvent.change(white, { target: { value: '25000' } });
+    fireEvent.keyDown(white, { key: 'Enter' });
+    expect(white.value).toBe('10000');
+    fireEvent.change(white, { target: { value: '-3' } });
+    fireEvent.blur(white);
+    expect(white.value).toBe('1');
+    await save();
+    expect(settingsSent(bridge)).toEqual([[{ graphics_white: 1 }]]);
+  });
+
   it('shows a space as a gamut and a gamma where they are used apart', async () => {
     const { bridge } = await mount(projectOf({ color: custom({ separate_gamma: true, input: 'Sony S-Gamut3/S-Log3' }) }));
     await open();

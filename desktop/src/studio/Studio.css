@@ -806,6 +806,7 @@ button.pool-column:focus-visible {
   grid-area: bar;
   min-height: 36px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s2);
   padding: 0 var(--s2);
@@ -1728,14 +1729,20 @@ button.pool-column:focus-visible {
   }
 }
 
-/* --- The pages, at the foot. */
+/* --- The pages, at the foot. Centred where they fit, scrolled sideways where they do not, and kept clear of the gear of the
+   Project Settings at the lower right (`.studio-settings-button`: 28px, var(--s3) from the edge) on both sides, so that they stay
+   centred. */
 .studio-pages {
   flex: none;
   height: 40px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   gap: var(--s5);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  padding-inline: calc(var(--s3) + 28px + var(--s1));
 }
 
 .studio-pages button {
@@ -1756,6 +1763,23 @@ button.pool-column:focus-visible {
 .studio-pages button[aria-selected='true'] {
   color: var(--accent);
   background: var(--accent-soft);
+}
+
+/* A narrow studio (the window of the app with the chat beside it) shows the pages by their icons; each keeps its name as its
+   label and its tooltip. */
+@container studio (max-width: 760px) {
+  .studio-pages {
+    gap: var(--s2);
+  }
+
+  .studio-pages button {
+    flex: none;
+    padding: 0 var(--s2);
+  }
+
+  .studio-pages button span {
+    display: none;
+  }
 }
 
 /* --- Its way in, among the tasks. */

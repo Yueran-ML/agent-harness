@@ -28,7 +28,8 @@ export type AiWindow = typeof AI_WINDOWS[number];
  * and the project as the page's copy has them; `onProblem`, which says what went wrong (a sentence in the page's words, or the
  * engine's message) under the studio's sentence that an edit could not be completed; `openWindow`, which opens a window or a dialog
  * of the AI tools by its name with what it is opened on (ids, as the actions give them; one of a name at a time, opened again on
- * what is given); `openSettings`, which opens the Project Settings on a panel (`ai` for the AI models, `subtitles`, `master`); and
+ * what is given); `openSettings`, which opens the Project Settings on a panel (`ai` for the AI models, `subtitles`, `master`), the AI
+ * models panel shown at a model where one is named; and
  * the video jobs of the project (`jobs`), which every window, palette and section reads its own from.
  */
 export interface AiContext {
@@ -38,7 +39,7 @@ export interface AiContext {
   project: Project;
   onProblem(problem: string): void;
   openWindow(name: AiWindow, params?: Record<string, unknown>): void;
-  openSettings(panel: string): void;
+  openSettings(panel: string, model?: string): void;
   jobs: VideoJobsHandle;
 }
 

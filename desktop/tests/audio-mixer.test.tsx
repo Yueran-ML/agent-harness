@@ -228,3 +228,30 @@ it('queues the wheel-to-drag final value behind an in-flight preview without end
   expect(calls[1][1].ops.at(-1)).toMatchObject({ track: 'a2', patch: { strip: { fader_db: 10 } }, follow_groups: true });
   expect(calls[1][1].ops.slice(0, 2).map((op: any) => op.patch.strip.fader_db)).toEqual([-20, 9]);
 });
+
+it('saves the value written in the fader\'s box as the box is left, and nothing more after Escape or Enter', () => {
+  const commit = vi.fn();
+  render(<Fader label="Gain" value={0} onStart={() => true} onChange={() => {}} onEnd={() => {}} onCancel={() => {}} onCommit={commit} />);
+  const open = () => { fireEvent.doubleClick(screen.getByRole('button', { name: 'Gain value' })); return screen.getByRole('textbox'); };
+  let box = open();
+  fireEvent.change(box, { target: { value: '-4' } });
+  fireEvent.blur(box);
+  expect(commit.mock.calls).toEqual([[-4]]);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  // Escape drops what was written; the blur as the box goes saves nothing.
+  box = open();
+  fireEvent.change(box, { target: { value: '-9' } });
+  fireEvent.keyDown(box, { key: 'Escape' });
+  fireEvent.blur(box);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  // Enter saves once, and the blur after it nothing more; what is no number is not saved as the box is left.
+  box = open();
+  fireEvent.change(box, { target: { value: '-2' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  fireEvent.blur(box);
+  box = open();
+  fireEvent.change(box, { target: { value: 'loud' } });
+  fireEvent.blur(box);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(commit.mock.calls).toEqual([[-4], [-2]]);
+});

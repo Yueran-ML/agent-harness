@@ -73,11 +73,22 @@ export interface TrackMenu { x: number; y: number; items: { id: string; label: s
 /**
  * The menu of a right-click on the timeline, as DaVinci Resolve's: on the header of a track, Add
  * Subtitle Track (Reference Manual 20, p. 1088); on a track of subtitles, Add Subtitle at the
- * playhead (p. 1089). Escape, a choice, or a press elsewhere puts it away.
+ * playhead (p. 1089). Escape, a choice, or a press elsewhere puts it away. Asked for near the
+ * right or the bottom edge of what it lies in (the timeline), it is moved in so as to be seen whole.
  */
 export function TimelineMenu({ menu, onClose, label }: { menu: TrackMenu; onClose: () => void; label?: string }) {
   const words = useWords().label.studio.timeline;
   const box = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState({ left: menu.x, top: menu.y });
+  useLayoutEffect(() => {
+    const element = box.current;
+    const within = element?.offsetParent ?? element?.parentElement;
+    if (!element || !within) return;
+    const outer = within.getBoundingClientRect(), own = element.getBoundingClientRect();
+    const left = Math.max(0, Math.min(menu.x, outer.width - own.width));
+    const top = Math.max(0, Math.min(menu.y, outer.height - own.height));
+    setPlace(old => old.left === left && old.top === top ? old : { left, top });
+  }, [menu]);
   useLayoutEffect(() => { box.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus(); }, [menu]);
   useEffect(() => {
     const away = (event: PointerEvent) => { if (!(event.target instanceof Node) || !box.current?.contains(event.target)) onClose(); };
@@ -85,7 +96,7 @@ export function TimelineMenu({ menu, onClose, label }: { menu: TrackMenu; onClos
     window.addEventListener('blur', onClose);
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('blur', onClose); };
   }, [onClose]);
-  return <div ref={box} className="timeline-menu" role="menu" aria-label={label ?? words.trackMenu} style={{ left: menu.x, top: menu.y }} data-test="timeline-menu"
+  return <div ref={box} className="timeline-menu" role="menu" aria-label={label ?? words.trackMenu} style={{ left: place.left, top: place.top }} data-test="timeline-menu"
     onPointerDown={event => event.stopPropagation()} onContextMenu={event => event.preventDefault()}
     onKeyDown={event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); return; }

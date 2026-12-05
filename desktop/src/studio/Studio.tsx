@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
-import { Film, FolderOpen, Image as PhotoIcon, Palette, PanelLeft, PanelRightClose, PanelRightOpen, Rocket, Scissors, Settings, WandSparkles, X } from 'lucide-react';
+import { AudioLines, Film, FolderOpen, Image as PhotoIcon, Palette, PanelLeft, PanelRightClose, PanelRightOpen, Rocket, Scissors, Settings, WandSparkles, X } from 'lucide-react';
+import { keyOf } from '../app/keys';
 import { useWords } from '../app/locale';
 import { shortcut, studioSupported } from '../app/system';
 import { sentenceOf } from '../key/form';
 import type { StudioEngine } from './connection';
 import { callEngine, type Monitor, type PageMethod, type SourceTransportState, type TimelineTransportState } from './engine';
-import { inStudio, useStudioKeys } from './keys';
+import { editingAllowed, inStudio, useStudioKeys } from './keys';
 import { MediaPool } from './MediaPool';
 import { gapsSaid } from './media/gaps';
 import { mayBeCameraRaw, RawStatusContext, useRawStatus } from './media/rawStatus';
@@ -45,7 +46,7 @@ import { AiWindows, useAiWindows } from './ai/windows';
 
 /** The pages of the studio, at its foot as in DaVinci Resolve. Those of the later phases come with them. */
 export type StudioPage = 'media' | 'cut' | 'edit' | 'fusion' | 'color' | 'photo' | 'fairlight' | 'deliver';
-const PAGE_ICONS = { media: FolderOpen, cut: Scissors, edit: Film, fusion: WandSparkles, color: Palette, photo: PhotoIcon, fairlight: Film, deliver: Rocket } as const;
+const PAGE_ICONS = { media: FolderOpen, cut: Scissors, edit: Film, fusion: WandSparkles, color: Palette, photo: PhotoIcon, fairlight: AudioLines, deliver: Rocket } as const;
 /**
  * The pages, in DaVinci Resolve's order, the Fusion page between Edit and Color, the Photo page
  * of Resolve 21 after Color, and the Deliver page last (plan of phase 5, T11; Ctrl+M shows it). The
@@ -130,7 +131,8 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   // The monitor that the keys go to on the Edit page, and the timeline chosen there.
   const [focus, setFocus] = useState<Monitor>('timeline');
   const [chosenTimeline, setChosenTimeline] = useState<string | null>(null);
-  // The clips chosen on the Edit page as it was left, which the Fusion page opens on: kept apart from what is drawn, as only that page reads them.
+  // The clips chosen on the Edit or the Cut page as it was left, which the Fusion page opens on: kept apart from what is drawn, as only that
+  // page reads them.
   const editChosen = useRef<readonly string[]>([]);
   const onEditChosen = useCallback((clips: readonly string[]) => { editChosen.current = clips; }, []);
   // Open in Fusion, in the Effects tab of the Edit page's inspector: the Fusion page opens on the one clip of picture chosen there.
@@ -155,10 +157,11 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   // Whether ProRes RAW is read, sent to each engine as it is opened (the author's answer: a switch that turns it off).
   rawProResOf(bridge);
   // The Project Settings, from the gear at the lower right of every page (p. 19), on the panel that a page asks for (the Photo page
-  // asks for its AI models where a job needs a model), else on the one that they open on; each asking opens them anew.
-  const [settingsOpen, setSettingsOpen] = useState<{ panel?: SettingsPanel; asked: number } | null>(null);
-  const openSettings = useCallback((panel?: SettingsPanel) => {
-    setSettingsOpen(old => ({ ...(panel === undefined ? {} : { panel }), asked: (old?.asked ?? 0) + 1 }));
+  // asks for its AI models where a job needs a model, at that model where it names one), else on the one that they open on; each
+  // asking opens them anew.
+  const [settingsOpen, setSettingsOpen] = useState<{ panel?: SettingsPanel; model?: string; asked: number } | null>(null);
+  const openSettings = useCallback((panel?: SettingsPanel, model?: string) => {
+    setSettingsOpen(old => ({ ...(panel === undefined ? {} : { panel }), ...(model === undefined ? {} : { model }), asked: (old?.asked ?? 0) + 1 }));
   }, []);
   const migrated = useSyncExternalStore(migrations.subscribe, migrations.getSnapshot, migrations.getSnapshot);
   const root = useRef<HTMLElement>(null);
@@ -243,7 +246,8 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   } });
   const aiWindows = useAiWindows(aiSession);
   const sayAiProblem = useCallback((said: string) => setProblem({ said: aiWords.current.hint.studio.failed, detail: said }), []);
-  const openAiSettings = useCallback((panel: string) => openSettings(isSettingsPanel(panel) ? panel : undefined), [openSettings]);
+  const openAiSettings = useCallback((panel: string, model?: string) => openSettings(isSettingsPanel(panel) ? panel : undefined, model),
+    [openSettings]);
   const aiContext = useMemo((): AiContext | null => (project === null || project === undefined || aiSession <= 0 ? null : {
     bridge, session: aiSession, revision: aiRevision, project, onProblem: sayAiProblem, openWindow: aiWindows.openWindow,
     openSettings: openAiSettings, jobs: videoJobs,
@@ -278,6 +282,23 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   const timelineMonitor = useMonitor(bridge, 'timeline', timelineState, timelineClock, timelineLast, fail(words.hint.studio.failed));
   // The keys of the Media page go to its source monitor; the Edit page takes its own.
   useStudioKeys(page === 'media' && source.loaded, source.context, source.run);
+  // Ctrl+Z takes back the last step of the project on the Media page too (a bin made, a clip renamed), and Ctrl+Shift+Z does it
+  // again, as on the pages that edit a timeline.
+  const mediaSession = page === 'media' ? snapshot.session ?? null : null;
+  const historyFailed = words.hint.studio.failed;
+  useEffect(() => {
+    if (mediaSession === null) return undefined;
+    const down = (event: globalThis.KeyboardEvent) => {
+      const key = keyOf(event);
+      if (event.defaultPrevented || key.alt || !(key.ctrl || key.meta) || (event.code !== 'KeyZ' && key.key.toLowerCase() !== 'z')) return;
+      if (!inStudio(event.target) || !editingAllowed(event.target, key)) return;
+      event.preventDefault();
+      void callEngine(bridge, key.shift ? 'history.redo' : 'history.undo', undefined, { expectedSession: mediaSession })
+        .catch((failure: unknown) => setProblem({ said: historyFailed, detail: sentenceOf(failureOf(failure)) }));
+    };
+    window.addEventListener('keydown', down);
+    return () => window.removeEventListener('keydown', down);
+  }, [mediaSession, bridge, historyFailed]);
 
   // What the pool is given stays the same from one moment to the next, so that it is drawn
   // again only when the project or the proxies change, not at every move of the playhead.
@@ -449,6 +470,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
       onProblem={(said, failure) => fail(said)(failure)}
       onExport={onExport}
       onTape={setOnTape}
+      onChosenClips={onEditChosen}
     />}
     {page === 'edit' && <EditPage
       bridge={bridge}
@@ -553,6 +575,8 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
           role="tab"
           aria-selected={page === each}
           tabIndex={page === each ? 0 : -1}
+          aria-label={words.label.studio.page[each]}
+          title={words.label.studio.page[each]}
           onClick={() => setPage(each)}
           data-test={`page-${each}`}
         >
@@ -564,7 +588,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
     {studioSupported() && <button type="button" className="icon-btn studio-settings-button" aria-label={words.label.studio.settings.title}
       title={words.label.studio.settings.title} onClick={() => openSettings()} data-test="project-settings-open"><Settings size={15} /></button>}
     {settingsOpen !== null && <ProjectSettings key={settingsOpen.asked} bridge={bridge} project={project} initialPanel={settingsOpen.panel}
-      session={aiSession} revision={aiRevision} onClose={() => setSettingsOpen(null)} />}
+      initialModel={settingsOpen.model} session={aiSession} revision={aiRevision} onClose={() => setSettingsOpen(null)} />}
   </section>
   </AiShellOf.Provider></AiContextOf.Provider>
   </RawStatusContext.Provider></NestedTimelines.Provider>

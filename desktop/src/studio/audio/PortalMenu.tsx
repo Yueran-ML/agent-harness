@@ -25,8 +25,10 @@ const lost = (focus: Element | null, popup: HTMLElement) =>
  * It says where it lies, so that the engine's view is hidden only where the menu reaches the
  * viewer; the keys of the page are held back while it is open wherever it lies.
  */
-export function PortalMenu({ anchor, label, onClose, children, className = 'route-menu' }: {
+export function PortalMenu({ anchor, label, onClose, children, className = 'route-menu', test }: {
   anchor: MenuAnchor; label: string; onClose: () => void; children: ReactNode; className?: string;
+  /** What the tests find it by (`data-test`). */
+  test?: string;
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: MARGIN, top: MARGIN });
@@ -78,7 +80,7 @@ export function PortalMenu({ anchor, label, onClose, children, className = 'rout
     document.addEventListener('pointerdown', away);
     return () => document.removeEventListener('pointerdown', away);
   }, []);
-  return createPortal(<div ref={menu} className={className} data-studio-portal="" role="menu" aria-label={label}
+  return createPortal(<div ref={menu} className={className} data-studio-portal="" role="menu" aria-label={label} data-test={test}
     style={{ ...position, maxHeight: 'min(250px, calc(100vh - 8px))', maxWidth: 'calc(100vw - 8px)' }}
     onPointerDown={stop} onMouseDown={stop} onClick={stop} onDoubleClick={stop}
     onContextMenu={event => { event.preventDefault(); stop(event); }}

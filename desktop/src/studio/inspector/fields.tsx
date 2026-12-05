@@ -107,6 +107,8 @@ export function NumberField(props: NumberFieldProps) {
   const scrub = useRef<{ x: number; start: number; pointer: number; moved: boolean } | null>(null);
   const sliding = useRef<'idle' | 'cancelled'>('idle');
   const previewing = useRef(false);
+  // Whether the box is being left by Enter, which has sent what was written already.
+  const leaving = useRef(false);
   const slider = useRef<HTMLInputElement>(null);
   const now = useRef(props);
   now.current = props;
@@ -174,8 +176,10 @@ export function NumberField(props: NumberFieldProps) {
   const fieldKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
     if (event.key === 'Enter') {
+      // What was written is sent, and the keyboard goes back to the page.
       event.preventDefault();
       if (draft !== null) send(parse(draft));
+      leaving.current = true; event.currentTarget.blur(); leaving.current = false;
     } else if (event.key === 'Escape' && (draft !== null || live !== null)) {
       event.preventDefault(); event.stopPropagation();
       revert();
@@ -229,7 +233,7 @@ export function NumberField(props: NumberFieldProps) {
         value={text} placeholder={shown === null ? MIXED : undefined} disabled={disabled}
         onPointerDown={boxDown} onPointerMove={labelMove} onPointerUp={boxUp} onPointerCancel={revert}
         onChange={event => setDraft(event.target.value)} onKeyDown={fieldKey}
-        onBlur={() => { if (draft !== null) send(parse(draft)); }} />
+        onBlur={() => { if (draft !== null && !leaving.current) send(parse(draft)); }} />
       {props.unit && <span className="inspector-unit" aria-hidden="true">{props.unit}</span>}
     </span>
     {props.slider && <input ref={slider} className="inspector-slider" type="range" aria-label={props.label} disabled={disabled}

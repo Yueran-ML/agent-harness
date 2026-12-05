@@ -322,6 +322,23 @@ describe('the Deliver page', () => {
       .toEqual([{ in: 30, out: 31 }, { in: 5, out: 6 }, { in: 10, out: 100 }]);
   });
 
+  it('zooms its timeline by Ctrl+= and Ctrl+- with the keyboard outside it, and sets no In or Out by Ctrl+I', async () => {
+    setup({ frame: 30 });
+    await settle();
+    const scale = () => Number(document.querySelector('.timeline')!.getAttribute('data-scale'));
+    const before = scale();
+    fireEvent.keyDown(document.body, { key: '=', ctrlKey: true });
+    await settle();
+    const zoomed = scale();
+    expect(zoomed).toBeGreaterThan(before);
+    fireEvent.keyDown(document.body, { key: '-', ctrlKey: true });
+    await settle();
+    expect(scale()).toBeLessThan(zoomed);
+    fireEvent.keyDown(document.body, { key: 'i', ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: 'x', altKey: true, ctrlKey: true });
+    expect(field<HTMLInputElement>('deliver-range-whole').checked).toBe(true);
+  });
+
   it('sends out the subtitle tracks checked in their headers, by the ways chosen', async () => {
     const { shell } = setup();
     await settle();
@@ -851,5 +868,17 @@ describe('the Render Queue', () => {
     expect(refusalWords({ code: -32602, message: 'a size cannot be', data: { reason: 'size' } }, t as never)).toBe('a size cannot be');
     expect(refusalWords(new Error("Error invoking remote method 'columbina:engine-queue-add': Error: Name 1 to 64 jobs to add to the render queue."), t as never))
       .toBe('Name 1 to 64 jobs to add to the render queue.');
+  });
+});
+
+describe('the Deliver page in a narrow studio', () => {
+  it('lays the Render Settings and the Render Queue side by side under the viewer and the timeline, and scrolls', () => {
+    const css = readFileSync('src/studio/deliver/deliver.css', 'utf8');
+    const start = css.indexOf('@container studio (max-width: 760px) {');
+    expect(start).toBeGreaterThan(-1);
+    const narrow = css.slice(start, css.indexOf('\n}', start));
+    expect(narrow).toContain('overflow-y: auto;');
+    expect(narrow).toContain('grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);');
+    expect(narrow.replace(/\s+/g, ' ')).toContain('grid-template-areas: "bar bar" "viewer viewer" "timeline timeline" "settings queue";');
   });
 });

@@ -37,7 +37,10 @@ export function Knob(props: KnobProps) {
   const scrub = useRef<{
     x: number;
     value: number;
+    moved: boolean;
   } | null>(null);
+  // What was written in the box and not sent yet: Enter or leaving the box sends it, Escape drops it.
+  const typed = useRef<string | null>(null);
   const wheel = useRef<{
     value: number;
     timer: ReturnType<typeof setTimeout>;
@@ -52,6 +55,7 @@ export function Knob(props: KnobProps) {
   const cancel = () => {
     drag.current = null;
     scrub.current = null;
+    typed.current = null;
     if (wheel.current)
       clearTimeout(wheel.current.timer);
     wheel.current = null;
@@ -213,7 +217,7 @@ export function Knob(props: KnobProps) {
         if (!continuing && !onStart())
           return;
         event.currentTarget.focus({ preventScroll: true });
-        scrub.current = { x: event.clientX, value: continuing ? burst.value : value };
+        scrub.current = { x: event.clientX, value: continuing ? burst.value : value, moved: false };
         event.currentTarget.setPointerCapture?.(event.pointerId);
       }}
       onPointerMove={event => {
@@ -223,16 +227,20 @@ export function Knob(props: KnobProps) {
         event.preventDefault();
         event.stopPropagation();
         event.currentTarget.setPointerCapture?.(event.pointerId);
+        d.moved = true;
         const delta = (event.clientX - d.x) * (event.altKey || event.shiftKey ? .1 : 1);
         const next = clamp(props.logarithmic ? d.value * Math.pow(1.02, delta) : d.value + delta * step, min, max);
         setText(String(Number(next.toFixed(3))));
         onChange(next);
       }}
       onPointerUp={event => {
-        if (scrub.current) {
+        const d = scrub.current;
+        if (d) {
           scrub.current = null;
           onEnd();
-          setEditing(false);
+          // A press that did not drag goes in to write, and stays there.
+          if (d.moved)
+            setEditing(false);
         }
         event.currentTarget.releasePointerCapture?.(event.pointerId);
       }}
@@ -245,10 +253,16 @@ export function Knob(props: KnobProps) {
       onChange={event => {
         setEditing(true);
         setText(event.target.value);
+        typed.current = event.target.value;
       }}
       onBlur={() => {
         if (scrub.current)
           cancel();
+        // Leaving the box sends a number written in it, kept to the range; what is no number is dropped.
+        const written = typed.current;
+        typed.current = null;
+        if (written !== null && written.trim() && Number.isFinite(Number(written)))
+          onCommit(clamp(Number(written), min, max));
         setEditing(false);
         setText(String(value));
       }}
@@ -258,11 +272,13 @@ export function Knob(props: KnobProps) {
           const base = text.trim() && Number.isFinite(Number(text)) ? Number(text) : value;
           const next = clamp(base + (event.key === 'ArrowUp' ? 1 : -1) * step * (event.altKey || event.shiftKey ? .1 : 1), min, max);
           setText(String(next));
+          typed.current = null;
           onCommit(next);
           return;
         }
         if (event.key === 'Enter' && !event.nativeEvent.isComposing && text.trim() && Number.isFinite(Number(text))) {
           event.preventDefault();
+          typed.current = null;
           onCommit(clamp(Number(text), min, max));
           setEditing(false);
         }

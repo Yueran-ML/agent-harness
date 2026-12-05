@@ -87,12 +87,14 @@ function draftedDefaults(project: Project | null, raw: Draft['raw']): Record<str
  * The panels of the AI features of video, Master Settings and Subtitles and Transcription (spec of the video AI round, §17.1), are
  * their own: they are given the session and the revision of the copy, send their changes themselves, and say a problem at the top.
  */
-export function ProjectSettings({ bridge, project, onClose, initialPanel, session = 0, revision = 0 }: {
+export function ProjectSettings({ bridge, project, onClose, initialPanel, initialModel, session = 0, revision = 0 }: {
   bridge: Bridge;
   project: Project | null;
   onClose: () => void;
   /** The panel that the window opens on: Color Management where none is named. */
   initialPanel?: Panel;
+  /** The model that the AI models panel is shown at, where a job that failed without it opened the window. */
+  initialModel?: string;
   /** The session of the engine and the revision of the copy, which the panels of the AI features send their changes in. */
   session?: number;
   revision?: number;
@@ -185,7 +187,7 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel, sessio
         {problem && <p className="project-settings-problem" role="alert" data-test="settings-problem">{problem}</p>}
         {elsewhere && <p className="caption" role="status" data-test="settings-elsewhere">{said.settings.changedElsewhere}</p>}
         {panel === 'cache' ? <CachePanel bridge={bridge} project={project} />
-          : panel === 'ai' ? <AiModels bridge={bridge} />
+          : panel === 'ai' ? <AiModels bridge={bridge} shown={initialModel} />
           : settings === null || project === null ? <p className="caption">{said.settings.noProject}</p>
           : panel === 'master' ? <MasterPanel bridge={bridge} session={session} revision={revision} project={project} onProblem={setProblem} />
           : panel === 'subtitles' ? <SubtitlesPanel bridge={bridge} session={session} revision={revision} project={project} onProblem={setProblem} />
@@ -200,8 +202,10 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel, sessio
             <h3 className="overline">{labels.color}</h3>
             <Check label={labels.sCurve} checked={settings.s_curve_contrast} onChange={on => edit({ s_curve_contrast: on })} test="s_curve_contrast" />
           </section>}
-        {/* The panels of the AI features act at once, as they send their changes themselves: Save is not what applies them. */}
-        {panel !== 'master' && panel !== 'subtitles' && <p className="caption">{said.settings.applied}</p>}
+        {/* The panels of the AI features, the render cache and the AI models act at once, as they send their changes themselves:
+            Save is not what applies them. */}
+        {panel !== 'master' && panel !== 'subtitles' && panel !== 'cache' && panel !== 'ai'
+          && <p className="caption" data-test="settings-applied">{said.settings.applied}</p>}
       </div>
     </div>
   </Sheet>;
@@ -237,12 +241,12 @@ function Choice<T extends string>({ id, label, value, options, onChange, test, a
   </select>;
 }
 
-/** A number of nits, sent when it is left or Enter is pressed; Escape puts it back. */
+/** A number of nits, sent when it is left or Enter is pressed, held to 1 to 10,000 as the field says; Escape puts it back. */
 function Nits({ id, label, value, onCommit, test }: { id: string; label: string; value: number; onCommit: (value: number) => void; test: string }) {
   const [typed, setTyped] = useState<string | null>(null);
   const commit = () => {
     if (typed === null) return;
-    const number = Number(typed);
+    const number = Math.min(10000, Math.max(1, Number(typed)));
     setTyped(null);
     if (typed.trim() !== '' && Number.isFinite(number) && number !== value) onCommit(number);
   };

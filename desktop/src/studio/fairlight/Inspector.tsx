@@ -2,6 +2,7 @@ import { useFairlightText } from './words';
 import { useEffect, useState } from 'react';
 import type { EngineBridge } from '../../bridge';
 import type { Media, Timeline } from '../engine';
+import { clipName } from '../timecode';
 import { ClipAudio } from '../inspector/ClipAudio';
 import { MusicEditorSection } from '../inspector/ai/MusicEditorSection';
 import { useAiContext } from '../ai/context';
@@ -87,7 +88,7 @@ export function Inspector({ bridge, session, revision, timeline, media, clips, t
       <span>{track.format === '5.1' ? '5.1' : t(track.format === 'mono' ? 'Mono' : track.format === 'adaptive' ? 'Adaptive' : 'Stereo')}</span>
       <DuckerPanel seconds={seconds} bridge={bridge} session={session} revision={revision} timeline={timeline} target={{ track: track.id }} automation={automation} />
     </>}
-    {tab === 'effects' && (mode === 'track' && track?.kind === 'audio' ? <InsertSlots seconds={seconds} bridge={bridge} session={session} revision={revision} timeline={timeline} target={{ track: track.id }} automation={automation} inline /> : chosen.map(clip => <div key={clip.id}><strong>{clip.id}</strong><InsertSlots seconds={seconds} bridge={bridge} session={session} revision={revision} timeline={timeline} target={{ clip: clip.id }} inline /></div>))}
+    {tab === 'effects' && (mode === 'track' && track?.kind === 'audio' ? <InsertSlots seconds={seconds} bridge={bridge} session={session} revision={revision} timeline={timeline} target={{ track: track.id }} automation={automation} inline /> : chosen.map(clip => <div key={clip.id}><strong>{clipName(clip, media) ?? t('Audio clip')}</strong><InsertSlots seconds={seconds} bridge={bridge} session={session} revision={revision} timeline={timeline} target={{ clip: clip.id }} inline /></div>))}
     {tab === 'file' && chosen.some(clip => clip.source.kind === 'media') && <FieldsLocked.Provider value={locked}>
       <AudioConfig key={JSON.stringify([session, timeline.id, chosen.map(clip => clip.id)])} clips={chosen.filter(clip => clip.source.kind === 'media')} timeline={timeline} media={media} commit={commit} bridge={bridge} session={session} />
     </FieldsLocked.Provider>}

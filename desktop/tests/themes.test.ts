@@ -730,3 +730,27 @@ describe('the language', () => {
     expect(() => storeLanguage('system')).not.toThrow();
   });
 });
+
+describe('the stylesheets of the Fairlight page', () => {
+  const defined = new Set([...tokens.matchAll(/^\s*(--[a-z0-9-]+):/gm)].map(([, name]) => name));
+  // The widths of the panels beside the timeline, which the page sets on itself as they are dragged.
+  const own = new Set(['--fairlight-left', '--fairlight-right']);
+
+  it('take their colours from the theme, by names that it gives', () => {
+    for (const file of ['src/studio/fairlight/fairlight.css', 'src/studio/fairlight/groups.css']) {
+      const used = [...read(file).matchAll(/var\((--[a-z0-9-]+)/g)].map(([, name]) => name);
+      expect(used.length).toBeGreaterThan(0);
+      expect(used.filter(name => !defined.has(name) && !own.has(name)), file).toEqual([]);
+    }
+    const sheet = read('src/studio/fairlight/fairlight.css');
+    expect(sheet).not.toMatch(/--surface-raised|--border\b|#69b8b5|#304b4e|#40454e/);
+    expect(read('src/studio/fairlight/groups.css')).not.toContain('--surface-2');
+  });
+
+  it('lay the page out by how wide the studio is, not the window', () => {
+    const sheet = read('src/studio/fairlight/fairlight.css');
+    expect(sheet).not.toMatch(/@media \(max-width/);
+    expect(sheet).not.toMatch(/\d+vw\b/);
+    expect(sheet).toMatch(/@container studio \(max-width: 1100px\) \{ \.fairlight-left \{ max-width: 35cqi; \} \.fairlight-inspector \{ max-width: 28cqi; \}/);
+  });
+});

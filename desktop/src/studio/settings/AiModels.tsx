@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Download, FileText, FolderInput, RotateCw, Trash2, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge, ModelDownloadEvent } from '../../bridge';
@@ -202,9 +202,10 @@ interface Actions {
  * from the dialog of the system, and its licence opened; how a download goes is heard among the events of the engine, and what is
  * installed is asked again where the engine says that it changed (`ai.changed`).
  *
- * Unlike the colour settings it does not wait for Save: every button acts at once, and what it sets is this computer's.
+ * Unlike the colour settings it does not wait for Save: every button acts at once, and what it sets is this computer's. Opened for
+ * a model (`shown`: a job failed without it), the panel is scrolled to that model once the list is there.
  */
-export function AiModels({ bridge }: { bridge: Bridge }) {
+export function AiModels({ bridge, shown }: { bridge: Bridge; shown?: string }) {
   const words = useWords();
   const labels = words.label.studio.photoAi;
   const said = words.hint.studio.photoAi;
@@ -227,6 +228,16 @@ export function AiModels({ bridge }: { bridge: Bridge }) {
     });
   }, [bridge, words]);
   useEffect(refresh, [refresh]);
+  const box = useRef<HTMLElement>(null);
+  const brought = useRef(false);
+  useEffect(() => {
+    if (shown === undefined || listed === null || brought.current) return;
+    const entry = [...(box.current?.querySelectorAll<HTMLElement>('section[data-test]') ?? [])]
+      .find(each => each.dataset.test === `ai-model-${shown}` || each.dataset.test === `ai-runtime-${shown}`);
+    if (entry === undefined) return;
+    brought.current = true;
+    entry.scrollIntoView?.({ block: 'center' });
+  }, [shown, listed]);
 
   // How a download goes, of whichever project is open, and what the engine says changed of what is installed.
   useEffect(() => bridge.onEvent((event) => {
@@ -297,7 +308,7 @@ export function AiModels({ bridge }: { bridge: Bridge }) {
     },
   };
 
-  return <section aria-label={labels['AI models']} data-test="ai-panel">
+  return <section ref={box} aria-label={labels['AI models']} data-test="ai-panel">
     {problem && <p className="project-settings-problem" role="alert" data-test="ai-problem">{problem}</p>}
     <h3 className="overline">{labels.Runtime}</h3>
     {listed === null

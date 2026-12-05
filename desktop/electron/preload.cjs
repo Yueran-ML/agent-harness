@@ -20,7 +20,7 @@ const soundOf = (audio) => {
 const PLACE = ['anchor', 'x', 'y', 'size', 'opacity'];
 const deliverOf = (options) => {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) return {};
-  const deliver = fieldsOf(options, ['profile', 'alpha', 'size', 'bitrate', 'keyframe_interval', 'b_frames', 'encoder', 'start_timecode', 'rate', 'rate_conversion',
+  const deliver = fieldsOf(options, ['profile', 'alpha', 'size', 'bitrate', 'keyframe_interval', 'b_frames', 'encoder', 'start_timecode', 'use_render_cache', 'rate', 'rate_conversion',
     'subtitle_formats', 'burn_in', 'mode', 'clips', 'hdr']);
   const inner = (field, fields) => { if (deliver[field] !== undefined) deliver[field] = fieldsOf(deliver[field], fields); };
   inner('size', ['width', 'height', 'scaling']);
@@ -223,7 +223,7 @@ contextBridge.exposeInMainWorld('columbina', {
     }),
     exportTimeline: (asked) => ipcRenderer.invoke('columbina:engine-export-timeline', {
       language: asked?.language, timeline: asked?.timeline, format: asked?.format, track: asked?.track, cdl: asked?.cdl, luts: asked?.luts,
-      name: asked?.name,
+      name: asked?.name, flatten: asked?.flatten,
     }),
     // Photos: written into a folder that the shell asks for in the dialog of the system, as `photo.export` takes them; the page names
     // no folder.

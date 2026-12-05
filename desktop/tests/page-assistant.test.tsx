@@ -729,6 +729,35 @@ describe('the model of an assistant and how hard it thinks, in the settings', ()
     expect(keep().disabled).toBe(true);
   });
 
+  it('tells the settings of a change that is not kept, with what keeps it, until it is kept', async () => {
+    const shell = shellOf();
+    const told = vi.fn((_save: (() => Promise<boolean>) | null) => {});
+    const unsaved = () => told.mock.calls.at(-1)?.[0] ?? null;
+    render(<Words.Provider value={messagesFor('en')}>
+      <AssistantPanel kind="qq" language="en" onOpen={vi.fn()} onUnsaved={told} />
+    </Words.Provider>);
+    await act(async () => {});
+    expect(unsaved()).toBeNull();
+    fireEvent.change(model(), { target: { value: 'deepseek-v4-pro' } });
+    expect(unsaved()).not.toBeNull();
+    // Changed back, nothing is left to keep.
+    fireEvent.change(model(), { target: { value: '' } });
+    expect(unsaved()).toBeNull();
+    fireEvent.change(effort(), { target: { value: 'high' } });
+    shell.qqStatus.mockResolvedValue({ ...bot, effort: 'high' });
+    let kept = false;
+    await act(async () => { kept = await unsaved()!(); });
+    expect(kept).toBe(true);
+    expect(shell.qqThinking.mock.calls).toEqual([[{ model: null, effort: 'high' }]]);
+    expect(unsaved()).toBeNull();
+    // What the program refuses is not kept.
+    fireEvent.change(effort(), { target: { value: 'low' } });
+    shell.qqThinking.mockResolvedValueOnce({ error: 'no' });
+    await act(async () => { kept = await unsaved()!(); });
+    expect(kept).toBe(false);
+    expect(unsaved()).not.toBeNull();
+  });
+
   it('says what the program refused', async () => {
     const shell = shellOf();
     shell.qqThinking.mockResolvedValueOnce({ error: 'a model is named by its id, as the service lists it', code: 'INVALID' });

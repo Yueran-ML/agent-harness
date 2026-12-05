@@ -653,6 +653,7 @@ export const en = {
     confirmLeave: 'Stop the turn that is under way?',
     stay: 'Stay here',
     stopAndLeave: 'Stop it and leave',
+    unsavedSettings: { title: 'Save the changes to the settings?', keepEditing: 'Keep editing', discard: 'Discard them', save: 'Save them' },
 
     /** How long ago a task was last worked on. */
     ago: {
@@ -1575,6 +1576,7 @@ export const en = {
     escAgain: 'Press Esc once more to stop the turn.',
     returned: 'What you had sent was not read. It is back in the field.',
     confirmLeave: 'Columbina is still at work on this task. Leaving it stops the turn.',
+    unsavedSettings: 'Some settings were changed and not saved. Closed now, they stay as they were.',
     requestFailed: 'That did not go through.',
     commandsWhenIdle: 'A command waits until Columbina is at rest.',
     starting: (folder: string) => `Starting Columbina in ${folder}.`,

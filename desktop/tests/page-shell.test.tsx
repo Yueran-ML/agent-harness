@@ -717,6 +717,50 @@ describe('the settings', () => {
     expect(document.querySelector('dialog')?.getAttribute('aria-label')).toBe('Settings');
   });
 
+  it('ask before they are closed with changes that are not saved, and save them, drop them or stay open', async () => {
+    const FILE = 'C:/Users/me/.columbina/workflows.yml';
+    let now: unknown = { state: 'none', file: FILE, settings: {} };
+    const setWorkflowSettings = vi.fn(async (settings: unknown) => { now = { state: 'kept', file: FILE, settings }; return now; });
+    vi.stubGlobal('columbina', { workflowSettings: vi.fn(async () => now), setWorkflowSettings });
+    render(sheet(workspaceWith({ hello: able })));
+    await act(async () => {});
+    // Nothing changed: Done closes them at once.
+    fireEvent.click(button('Done'));
+    expect(calls.onClose).toHaveBeenCalledTimes(1);
+    fireEvent.change(one('workflow-guideline'), { target: { value: '6' } });
+    // Done asks, beginning at the answer that changes nothing, which leaves them open.
+    fireEvent.click(button('Done'));
+    expect(one('unsaved-ask').textContent).toBe('Some settings were changed and not saved. Closed now, they stay as they were.');
+    expect(document.activeElement).toBe(one('unsaved-keep'));
+    fireEvent.click(one('unsaved-keep'));
+    expect(marked('unsaved-ask')).toEqual([]);
+    // Esc and the cross ask too.
+    act(() => { document.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+    expect(marked('unsaved-ask')).toHaveLength(1);
+    fireEvent.click(one('unsaved-keep'));
+    fireEvent.click(document.querySelector('dialog')!.querySelector('[aria-label="Close"]')!);
+    expect(marked('unsaved-ask')).toHaveLength(1);
+    expect(calls.onClose).toHaveBeenCalledTimes(1);
+    // Saved, they are closed.
+    await act(async () => { fireEvent.click(one('unsaved-save')); });
+    expect(setWorkflowSettings.mock.calls).toEqual([[{ enabled: true, keyword: true, guideline: 6 }]]);
+    expect(calls.onClose).toHaveBeenCalledTimes(2);
+    cleanup();
+    // A value that cannot be saved keeps them open, at what is said of it; dropped, the changes are not saved.
+    render(sheet(workspaceWith({ hello: able })));
+    await act(async () => {});
+    fireEvent.change(one('workflow-guideline'), { target: { value: 'many' } });
+    fireEvent.click(button('Done'));
+    await act(async () => { fireEvent.click(one('unsaved-save')); });
+    expect(marked('unsaved-ask')).toEqual([]);
+    expect(marked('workflow-wrong')).toHaveLength(1);
+    expect(calls.onClose).toHaveBeenCalledTimes(2);
+    fireEvent.click(button('Done'));
+    fireEvent.click(one('unsaved-discard'));
+    expect(calls.onClose).toHaveBeenCalledTimes(3);
+    expect(setWorkflowSettings).toHaveBeenCalledTimes(1);
+  });
+
   it('offer the themes, the languages and three sizes of type, and say which hold', () => {
     render(sheet(workspaceWith(), 'appearance'));
     const themes = ['moonveil', 'moonwhite'].map(theme => one(`theme-${theme}`));

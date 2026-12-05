@@ -596,6 +596,7 @@ export const ja: Messages = {
     confirmLeave: '進行中のターンを止めますか？',
     stay: 'ここに残る',
     stopAndLeave: '止めて離れる',
+    unsavedSettings: { title: '設定の変更を保存しますか？', keepEditing: '編集を続ける', discard: '破棄する', save: '保存する' },
 
     ago: {
       now: 'たった今',
@@ -1379,6 +1380,7 @@ export const ja: Messages = {
     escAgain: 'もう一度 Esc を押すと、ターンが止まります。',
     returned: '送った内容は読まれなかったため、入力欄に戻しました。',
     confirmLeave: 'Columbina はまだこのタスクの作業中です。離れると、ターンは止まります。',
+    unsavedSettings: '保存していない設定の変更があります。このまま閉じると、元のままになります。',
     requestFailed: 'うまくいきませんでした。',
     commandsWhenIdle: 'コマンドは、Columbina が待機中のときにだけ実行できます。',
     starting: (folder: string) => `${folder} で Columbina を起動しています。`,

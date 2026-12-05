@@ -487,4 +487,20 @@ describe('the Project Settings window', () => {
     expect(within(rowOf('birefnet_lite')).queryByTestId('ai-download')).toBeNull();
     expect(within(rowOf('birefnet_lite')).queryByTestId('ai-import')).toBeNull();
   });
+
+  it('opened for a model, scrolls the AI models to that model once they are listed, and only once', async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this); };
+    const opened = render(<ProjectSettings bridge={bridge} project={project} onClose={() => {}} initialPanel="ai" initialModel="migan" />);
+    await settle();
+    expect(scrolled).toEqual([rowOf('migan')]);
+    opened.rerender(<ProjectSettings bridge={bridge} project={project} onClose={() => {}} initialPanel="ai" initialModel="migan" />);
+    await settle();
+    expect(scrolled).toHaveLength(1);
+    opened.unmount();
+    // A model that the list does not name scrolls to nothing.
+    render(<ProjectSettings bridge={bridge} project={project} onClose={() => {}} initialPanel="ai" initialModel="no_such_model" />);
+    await settle();
+    expect(scrolled).toHaveLength(1);
+  });
 });

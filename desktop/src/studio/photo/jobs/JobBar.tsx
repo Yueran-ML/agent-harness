@@ -1,21 +1,35 @@
 import { X } from 'lucide-react';
 import { useWords } from '../../../app/locale';
+import type { EngineBridge } from '../../../bridge';
+import { useModelTitles } from '../../ai/VideoJobBar';
 import { jobKindLabel, jobStageLabel, outcomeLabel, reasonHint } from './reasons';
 import type { PhotoJob } from './useJobs';
 
 /** How far a job has come, as a share of a hundred. */
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 
+/** The model that a job that failed says is missing (reason `model`), or null. */
+export function missingPhotoModel(job: PhotoJob): string | null {
+  return job.outcome === 'failed' && job.reason === 'model' && typeof job.result?.model === 'string' ? job.result.model : null;
+}
+
 /**
  * The jobs on photos of the page, beneath the viewer (`useJobs`): each that runs with its kind, its stage, how far it has come and
- * Cancel; each that has ended with how it ended and, where it failed, why, until it is put away. Nothing where there is none.
+ * Cancel; each that has ended with how it ended and, where it failed, why, until it is put away. One that failed for a model that
+ * is not installed names the model, by its title where the engine says it, and has AI models…, which opens the AI models panel at
+ * it (`onModels`). Nothing where there is none.
  */
-export function JobBar({ jobs, onCancel, onDismiss }: {
+export function JobBar({ jobs, bridge, session, onCancel, onDismiss, onModels }: {
   jobs: readonly PhotoJob[];
+  /** The engine, asked for the titles of the models that are missing. */
+  bridge: Pick<EngineBridge, 'call'>;
+  session: number;
   onCancel: (job: string) => void;
   onDismiss: (job: string) => void;
+  onModels?: (model: string) => void;
 }) {
   const words = useWords();
+  const titles = useModelTitles(bridge, session, jobs.map(missingPhotoModel));
   const labels = words.label.studio.photoJobs;
   const hints = words.hint.studio.photoJobs;
   if (jobs.length === 0) return null;
@@ -24,6 +38,7 @@ export function JobBar({ jobs, onCancel, onDismiss }: {
       const kind = jobKindLabel(each.kind);
       const name = kind === null ? undefined : labels[kind];
       const stage = each.outcome === null ? jobStageLabel(each.stage) : null;
+      const model = missingPhotoModel(each);
       return <div key={each.job} className="photo-job" data-job={each.job} data-outcome={each.outcome ?? undefined} data-test="photo-job">
         {name !== undefined && <span className="photo-job-kind" data-test="photo-job-kind">{name}</span>}
         {each.outcome === null ? <>
@@ -37,6 +52,9 @@ export function JobBar({ jobs, onCancel, onDismiss }: {
           {each.outcome === 'failed' && <span className="caption photo-job-why" title={each.message} data-test="photo-job-why">
             {hints[reasonHint(each.reason)]}
           </span>}
+          {model !== null && <span className="caption photo-job-model" data-test="photo-job-model">{titles[model] ?? model}</span>}
+          {model !== null && onModels !== undefined && <button type="button" className="btn btn-quiet" onClick={() => onModels(model)}
+            data-model={model} data-test="photo-job-models">{words.label.studio.photoAi['AI models…']}</button>}
           <span className="photo-gap" />
           <button type="button" className="icon-btn" aria-label={words.label.close} title={words.label.close} onClick={() => onDismiss(each.job)}
             data-test="photo-job-dismiss"><X size={12} aria-hidden="true" /></button>

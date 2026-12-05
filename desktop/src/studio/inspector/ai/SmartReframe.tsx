@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useState } from 'react';
-import { Crosshair, Download } from 'lucide-react';
+import { Crosshair } from 'lucide-react';
 import { useWords } from '../../../app/locale';
 import type { EditAiSentence } from '../../../messages/editAi';
 import { REFRAME_FINDERS, reframeJob, useAskedJob, useInstalledModels, type ReframeObject } from '../../ai/actions/editTools';
@@ -42,7 +42,7 @@ export function keyedBy(result: unknown, clip: string): boolean | null {
  *   picture it was placed on (the clip's first where it was placed on none). Without a viewer that can show the box (the Cut page),
  *   only Auto is offered. Another clip chosen, or the section put away, takes the box from the viewer.
  * - Auto needs one of the models that find the subject: where `ai.models` says none of them is there, the section says so above
- *   Reframe, with Download, which opens the AI models panel.
+ *   Reframe, with AI models…, which opens the AI models panel.
  * - A clip whose picture has the shape of the timeline is not moved by reframing: the section says so, and Reframe is off. So it is
  *   for a clip on a locked track, and while the job of the section waits or runs, which the section shows with its stage, how far
  *   it has come and Cancel; one that failed says why, and one that left the clip as it was says that.
@@ -122,7 +122,7 @@ export function SmartReframe({ bridge, session, project, timeline, clip }: AiCli
       {object === 'auto' && !finders && <p className="caption smart-reframe-line" role="note" data-test="smart-reframe-models">
         {hints['None of the models that find the subject is installed.']}
         <button type="button" className="btn btn-quiet" onClick={() => ai?.openSettings('ai')} data-test="smart-reframe-download">
-          <Download size={13} aria-hidden="true" />{words.label.studio.photoAi.Download}
+          {words.label.studio.photoAi['AI models…']}
         </button>
       </p>}
       {boxSaid !== null && <p className="caption smart-reframe-line" data-view={box?.shown === true ? store.view : 'off'} data-test="smart-reframe-box">

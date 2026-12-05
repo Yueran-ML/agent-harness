@@ -155,10 +155,11 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   // Whether ProRes RAW is read, sent to each engine as it is opened (the author's answer: a switch that turns it off).
   rawProResOf(bridge);
   // The Project Settings, from the gear at the lower right of every page (p. 19), on the panel that a page asks for (the Photo page
-  // asks for its AI models where a job needs a model), else on the one that they open on; each asking opens them anew.
-  const [settingsOpen, setSettingsOpen] = useState<{ panel?: SettingsPanel; asked: number } | null>(null);
-  const openSettings = useCallback((panel?: SettingsPanel) => {
-    setSettingsOpen(old => ({ ...(panel === undefined ? {} : { panel }), asked: (old?.asked ?? 0) + 1 }));
+  // asks for its AI models where a job needs a model, at that model where it names one), else on the one that they open on; each
+  // asking opens them anew.
+  const [settingsOpen, setSettingsOpen] = useState<{ panel?: SettingsPanel; model?: string; asked: number } | null>(null);
+  const openSettings = useCallback((panel?: SettingsPanel, model?: string) => {
+    setSettingsOpen(old => ({ ...(panel === undefined ? {} : { panel }), ...(model === undefined ? {} : { model }), asked: (old?.asked ?? 0) + 1 }));
   }, []);
   const migrated = useSyncExternalStore(migrations.subscribe, migrations.getSnapshot, migrations.getSnapshot);
   const root = useRef<HTMLElement>(null);
@@ -243,7 +244,8 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   } });
   const aiWindows = useAiWindows(aiSession);
   const sayAiProblem = useCallback((said: string) => setProblem({ said: aiWords.current.hint.studio.failed, detail: said }), []);
-  const openAiSettings = useCallback((panel: string) => openSettings(isSettingsPanel(panel) ? panel : undefined), [openSettings]);
+  const openAiSettings = useCallback((panel: string, model?: string) => openSettings(isSettingsPanel(panel) ? panel : undefined, model),
+    [openSettings]);
   const aiContext = useMemo((): AiContext | null => (project === null || project === undefined || aiSession <= 0 ? null : {
     bridge, session: aiSession, revision: aiRevision, project, onProblem: sayAiProblem, openWindow: aiWindows.openWindow,
     openSettings: openAiSettings, jobs: videoJobs,
@@ -572,7 +574,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
     {studioSupported() && <button type="button" className="icon-btn studio-settings-button" aria-label={words.label.studio.settings.title}
       title={words.label.studio.settings.title} onClick={() => openSettings()} data-test="project-settings-open"><Settings size={15} /></button>}
     {settingsOpen !== null && <ProjectSettings key={settingsOpen.asked} bridge={bridge} project={project} initialPanel={settingsOpen.panel}
-      session={aiSession} revision={aiRevision} onClose={() => setSettingsOpen(null)} />}
+      initialModel={settingsOpen.model} session={aiSession} revision={aiRevision} onClose={() => setSettingsOpen(null)} />}
   </section>
   </AiShellOf.Provider></AiContextOf.Provider>
   </RawStatusContext.Provider></NestedTimelines.Provider>

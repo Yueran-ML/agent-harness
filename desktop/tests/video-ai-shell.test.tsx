@@ -337,7 +337,7 @@ describe('the job bar', () => {
     expect(second.querySelector('[data-test="video-job-left"]')).toBeNull();
   });
 
-  it('shows how a job ended and why it failed, names a model that is missing and opens the AI models panel to download it', async () => {
+  it('shows how a job ended and why it failed, names a model that is missing and opens the AI models panel at it', async () => {
     const { ctx, call } = contextOf(projectOf(), [
       job({ job: 'vj2', subject: { timeline: 't1', clip: 'c1' }, state: 'ended', outcome: 'failed', reason: 'model', result: { model: 'qwen3_asr_06b' } }),
       job({ job: 'vj3', state: 'ended', outcome: 'done', share: 1 }),
@@ -350,8 +350,9 @@ describe('the job bar', () => {
     // The title of the model, asked of the engine once.
     expect(one('video-job-model', failed).textContent).toBe('Qwen3-ASR 0.6B');
     expect(call.mock.calls.filter(([method]) => method === 'ai.models')).toHaveLength(1);
+    expect(one('video-job-download', failed).textContent).toBe('AI models…');
     fireEvent.click(one('video-job-download', failed));
-    expect(ctx.openSettings).toHaveBeenCalledWith('ai');
+    expect(ctx.openSettings).toHaveBeenCalledWith('ai', 'qwen3_asr_06b');
     fireEvent.click(one('video-job-dismiss', failed));
     expect(ctx.jobs.dismiss).toHaveBeenCalledWith('vj2');
     expect([one('video-job-outcome', done).textContent, done.querySelector('[data-test="video-job-why"]'), done.querySelector('[data-test="video-job-cancel"]')])
@@ -673,7 +674,7 @@ describe('the AI tools of the studio', () => {
     tell('video.job.finished', { job: 'vj1', kind: 'transcribe', subject: { media: 'm1' }, outcome: 'failed', reason: 'model',
       result: { model: 'qwen3_asr_06b', or: ['whisper_large_v3_turbo'] } });
     await settle();
-    // The engine could not say the title of the model: it is named by its id, and Download opens the AI models panel.
+    // The engine could not say the title of the model: it is named by its id, and AI models… opens the AI models panel.
     expect([one('video-job-outcome').textContent, one('video-job-model').textContent]).toEqual(['Failed', 'qwen3_asr_06b']);
     fireEvent.click(one('video-job-download'));
     await settle();

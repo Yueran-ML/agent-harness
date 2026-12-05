@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Download, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import type { EngineBridge } from '../../bridge';
 import { callEngine, type Clip, type Project } from '../engine';
 import { clipLocations } from '../timeline/selection';
 import type { VideoJobSubject } from '../videoAiEngine';
@@ -47,10 +48,10 @@ export function missingModel(job: VideoJob): string | null {
 }
 
 /**
- * The titles of the AI models that failed jobs say are missing, by their ids: `ai.models` asked once for each model not asked of
- * before. A model that the list does not name, or a list that could not be had, leaves the id to be said.
+ * The titles of the AI models that failed jobs say are missing (`missing`, their ids): `ai.models` asked once for each model not
+ * asked of before. A model that the list does not name, or a list that could not be had, leaves the id to be said.
  */
-function useModelTitles(ctx: AiContext, jobs: readonly VideoJob[]): Readonly<Record<string, string>> {
+export function useModelTitles(bridge: Pick<EngineBridge, 'call'>, session: number, missing: readonly (string | null)[]): Readonly<Record<string, string>> {
   const [titles, setTitles] = useState<Readonly<Record<string, string>>>({});
   const asked = useRef(new Set<string>());
   const live = useRef(true);
@@ -58,8 +59,7 @@ function useModelTitles(ctx: AiContext, jobs: readonly VideoJob[]): Readonly<Rec
     live.current = true;
     return () => { live.current = false; };
   }, []);
-  const wanted = [...new Set(jobs.map(missingModel).filter((model): model is string => model !== null && !asked.current.has(model)))].join(' ');
-  const { bridge, session } = ctx;
+  const wanted = [...new Set(missing.filter((model): model is string => model !== null && !asked.current.has(model)))].join(' ');
   useEffect(() => {
     if (wanted === '') return;
     for (const model of wanted.split(' ')) asked.current.add(model);
@@ -76,15 +76,16 @@ function useModelTitles(ctx: AiContext, jobs: readonly VideoJob[]): Readonly<Rec
  * The video jobs of the project in the status area of the studio (spec of the video AI round, §17.1 and §17.2), whoever asked them:
  * each that waits or runs with its kind, what it is of, its stage, how far it has come, the time it has left by its estimate, and
  * Cancel; each that ended, for six seconds (`ENDED_SHOWN_MS`) or until it is put away, with how it ended and, where it failed, why.
- * One that failed for a model that is not installed names the model and has Download, which opens the AI models panel of the Project
- * Settings. Nothing where there is no job. Drawn again only as the AI context changes (the jobs, the project), not with the studio.
+ * One that failed for a model that is not installed names the model and has AI models…, which opens the AI models panel of the
+ * Project Settings at that model (most models are imported there, a few downloaded). Nothing where there is no job. Drawn again
+ * only as the AI context changes (the jobs, the project), not with the studio.
  */
 export const VideoJobBar = memo(function VideoJobBar({ ctx }: { ctx: AiContext }) {
   const words = useWords();
   const labels = words.label.studio.videoAi;
   const hints = words.hint.studio.videoAi;
   const jobs = ctx.jobs.jobs;
-  const titles = useModelTitles(ctx, jobs);
+  const titles = useModelTitles(ctx.bridge, ctx.session, jobs.map(missingModel));
   if (jobs.length === 0) return null;
   return <div className="video-jobs" role="status" aria-live="polite" data-test="video-jobs">
     {jobs.map((each) => {
@@ -111,8 +112,8 @@ export const VideoJobBar = memo(function VideoJobBar({ ctx }: { ctx: AiContext }
           </span>}
           {model !== null && <>
             <span className="caption video-job-model" data-test="video-job-model">{titles[model] ?? model}</span>
-            <button type="button" className="btn btn-quiet" onClick={() => ctx.openSettings('ai')} data-model={model} data-test="video-job-download">
-              <Download size={13} aria-hidden="true" />{words.label.studio.photoAi.Download}
+            <button type="button" className="btn btn-quiet" onClick={() => ctx.openSettings('ai', model)} data-model={model} data-test="video-job-download">
+              {words.label.studio.photoAi['AI models…']}
             </button>
           </>}
           <span className="video-job-gap" />

@@ -8,6 +8,8 @@
  */
 const entries = {
   'AI models': ['AI 模型', 'AI モデル'],
+  // What opens the AI models panel where a model is missing: most models are imported there, not downloaded.
+  'AI models…': ['AI 模型…', 'AI モデル…'],
   'Device': ['设备', 'デバイス'],
   'Installed': ['已安装', 'インストール済み'],
   'Not installed': ['未安装', '未インストール'],

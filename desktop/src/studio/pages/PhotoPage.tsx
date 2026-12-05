@@ -108,7 +108,7 @@ interface Props {
    */
   onOpenInColor?: (photo: string, album: string | null, layer?: string) => void;
   /** Open the Project Settings on one of their panels: the AI models, where a job fails for a model that is not installed. */
-  onOpenSettings?: (panel: SettingsPanel) => void;
+  onOpenSettings?: (panel: SettingsPanel, model?: string) => void;
 }
 
 /**
@@ -651,7 +651,8 @@ function PhotoSession({
           cropping={croppingNow} onCrop={() => run.current({ kind: 'crop' })} cropPanel={croppingNow ? <CropPanel tool={crop} /> : rangePanel}
           comparing={{ ...comparing, before }} onCompare={setComparing}
           status={status !== null && status.photo === current ? status : null} toolBar={toolBar} toolOptions={toolOptions} />}
-      <JobBar jobs={jobs.jobs} onCancel={jobs.cancel} onDismiss={jobs.dismiss} />
+      <JobBar jobs={jobs.jobs} bridge={bridge} session={session} onCancel={jobs.cancel} onDismiss={jobs.dismiss}
+        onModels={onOpenSettings === undefined ? undefined : model => onOpenSettings('ai', model)} />
     </section>
     <PhotoInspector tab={tab} onTab={setTab} bridge={bridge} session={session} revision={revision} look={currentLook} photo={currentPhoto}
       media={currentMedia} picture={currentPicture} mediaById={mediaById} chosen={targets} reader={reader} onEdit={send} onApply={apply}

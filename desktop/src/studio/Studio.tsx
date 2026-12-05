@@ -563,6 +563,8 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
           role="tab"
           aria-selected={page === each}
           tabIndex={page === each ? 0 : -1}
+          aria-label={words.label.studio.page[each]}
+          title={words.label.studio.page[each]}
           onClick={() => setPage(each)}
           data-test={`page-${each}`}
         >

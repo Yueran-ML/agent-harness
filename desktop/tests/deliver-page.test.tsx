@@ -870,3 +870,15 @@ describe('the Render Queue', () => {
       .toBe('Name 1 to 64 jobs to add to the render queue.');
   });
 });
+
+describe('the Deliver page in a narrow studio', () => {
+  it('lays the Render Settings and the Render Queue side by side under the viewer and the timeline, and scrolls', () => {
+    const css = readFileSync('src/studio/deliver/deliver.css', 'utf8');
+    const start = css.indexOf('@container studio (max-width: 760px) {');
+    expect(start).toBeGreaterThan(-1);
+    const narrow = css.slice(start, css.indexOf('\n}', start));
+    expect(narrow).toContain('overflow-y: auto;');
+    expect(narrow).toContain('grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);');
+    expect(narrow.replace(/\s+/g, ' ')).toContain('grid-template-areas: "bar bar" "viewer viewer" "timeline timeline" "settings queue";');
+  });
+});

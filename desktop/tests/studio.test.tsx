@@ -16,6 +16,8 @@ import { en } from '../src/messages/en';
 import { ja } from '../src/messages/ja';
 import { zhCN } from '../src/messages/zh-CN';
 import { createMockEngine } from '../src/mock';
+import { readFileSync } from 'node:fs';
+import { blockOf } from './stylesheet';
 import { CoveringMenu } from '../src/studio/color/CoveringMenu';
 import {
   ProjectCopy, type EngineAnswer, type EngineEvent, type Media, type Project, type ProxyEvent, type SourceTransportState as TransportState,
@@ -914,6 +916,22 @@ describe('the timecode', () => {
 });
 
 describe('the studio as a keyboard and a reader know it', () => {
+  it('names each page by its tab, which a narrow studio shows by its icon, the tabs scrolling sideways clear of the gear', async () => {
+    await studio(engineWith(projectOf(mediaOf('m1'))));
+    const tabs = [...document.querySelectorAll<HTMLElement>('[role="tab"]')];
+    expect(tabs.map(tab => [tab.getAttribute('aria-label'), tab.title])).toEqual(
+      ['Media', 'Cut', 'Edit', 'Fusion', 'Color', 'Photo', 'Fairlight', 'Deliver'].map(name => [name, name]),
+    );
+    const css = readFileSync('src/studio/Studio.css', 'utf8');
+    const pages = blockOf(css, '.studio-pages');
+    expect(pages).toContain('justify-content: safe center;');
+    expect(pages).toContain('overflow-x: auto;');
+    // The gear: 28px, var(--s3) from the right edge.
+    expect(pages).toContain('padding-inline: calc(var(--s3) + 28px + var(--s1));');
+    expect(css).toMatch(/@container studio \(max-width: 760px\) \{\s*\.studio-pages \{[^}]*\}\s*\.studio-pages button \{[^}]*\}\s*\.studio-pages button span \{\s*display: none;\s*\}/);
+    expect(blockOf(css, '.edit-bar')).toContain('flex-wrap: wrap;');
+  });
+
   it('goes from page to page with the arrows, one tab taking the Tab key', async () => {
     const engine = engineWith(projectOf(mediaOf('m1')));
     await studio(engine);

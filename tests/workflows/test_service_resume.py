@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Literal
@@ -33,6 +33,7 @@ from columbina.workflows.records import (
 from columbina.workflows.run import Run
 from columbina.workflows.script import MAX_SOURCE, ScriptInvalid
 from columbina.workflows.service import Workflows, ceilings
+from columbina.workflows.spending import SpendScope, TaskSpendStore
 from columbina.workflows.types import Edit, EditsInvalid, RunError, RunSource
 from support.loop import Harness, user
 from support.workflows import script
@@ -844,3 +845,40 @@ async def test_a_record_that_repair_leaves_unended_is_never_resumed(
         await desk.service.resume(desk.harness.cwd, old.id, parent=desk.parent, user_requested=True)
     assert desk.store.read(desk.files(old)).resumed_by is None
     assert len(desk.store.listed(desk.harness.cwd)) == 1
+
+
+async def test_a_resume_reconciles_each_agent_under_the_place_where_its_session_was_kept(
+    desk: Desk, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = await failed(desk)
+    files = desk.files(old)
+    worktree = tmp_path / "worktree"
+    rows = (
+        AgentRecord(
+            key="a",
+            index=0,
+            label="apart",
+            state="done",
+            queued_at=1,
+            session_id="s-a",
+            cwd=str(worktree),
+        ),
+        AgentRecord(key="b", index=1, label="here", state="done", queued_at=1, session_id="s-b"),
+    )
+    desk.store.write(files, desk.store.read(files).model_copy(update={"agents": rows}))
+    asked: list[tuple[object, ...]] = []
+    original = TaskSpendStore.reconcile
+
+    async def seen(
+        store: TaskSpendStore, scope: SpendScope, sessions: Sequence[str | tuple[str, Path]]
+    ) -> None:
+        asked.append(tuple(sessions))
+        await original(store, scope, sessions)
+
+    monkeypatch.setattr(TaskSpendStore, "reconcile", seen)
+    resumed = await desk.service.resume(
+        desk.harness.cwd, old.id, parent=desk.parent, script=script("return 1")
+    )
+    await desk.done(resumed)
+
+    assert (("s-a", worktree), ("s-b", Path(desk.store.read(files).cwd))) in asked

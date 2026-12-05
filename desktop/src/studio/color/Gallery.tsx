@@ -23,6 +23,7 @@ import {
   useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode,
 } from 'react';
 import { Bookmark, Images, Search } from 'lucide-react';
+import { keyOf, redoesByY } from '../../app/keys';
 import { Sheet } from '../../app/Sheet';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
@@ -304,7 +305,7 @@ export function useColorGallery({ bridge, session, project, language, revision, 
     });
     return true;
   };
-  /** Ctrl+Shift+Z while the Gallery has the focus: the stills restored last deleted again. Whether there were any. */
+  /** Ctrl+Shift+Z (or Ctrl+Y, not on macOS) while the Gallery has the focus: the stills restored last deleted again. Whether there were any. */
   const deleteAgain = () => {
     const stills = restorations.current.at(-1);
     if (stills === undefined) return false;
@@ -316,6 +317,11 @@ export function useColorGallery({ bridge, session, project, language, revision, 
     const target = event.target as HTMLElement;
     if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
     const z = event.code === 'KeyZ' || event.key.toLowerCase() === 'z';
+    const again = redoesByY(keyOf(event), event.code === 'KeyY' || event.key.toLowerCase() === 'y' ? 'y' : '');
+    if (again) {
+      if (deleteAgain()) { event.preventDefault(); event.stopPropagation(); }
+      return;
+    }
     if (!z || !(event.ctrlKey || event.metaKey) || event.altKey) return;
     if (event.shiftKey ? deleteAgain() : restoreLast()) { event.preventDefault(); event.stopPropagation(); }
   };

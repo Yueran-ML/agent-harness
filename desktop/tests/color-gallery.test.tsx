@@ -705,6 +705,28 @@ describe('the Gallery', () => {
     expect(calls(bridge, 'history.redo')).toHaveLength(1);
   });
 
+  it('deletes again with Ctrl+Y as with Ctrl+Shift+Z, but not on macOS', async () => {
+    const { bridge } = await mountGallery();
+    const gallery = () => document.querySelector<HTMLElement>('[data-test="gallery"]')!;
+    fireEvent.click(stillTile('s1'));
+    fireEvent.contextMenu(stillTile('s1'));
+    chooseItem('Delete Selected');
+    await settle();
+    await act(() => { fireEvent.keyDown(gallery(), { key: 'z', code: 'KeyZ', ctrlKey: true }); });
+    await settle();
+    expect(stillIds()).toEqual(['s1', 's2', 's3']);
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    await act(() => { fireEvent.keyDown(gallery(), { key: 'y', code: 'KeyY', ctrlKey: true }); });
+    await settle();
+    expect(calls(bridge, 'still.delete')).toEqual([{ stills: ['s1'] }]);
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    await act(() => { fireEvent.keyDown(gallery(), { key: 'y', code: 'KeyY', ctrlKey: true }); });
+    await settle();
+    expect(calls(bridge, 'still.delete')).toEqual([{ stills: ['s1'] }, { stills: ['s1'] }]);
+    expect(stillIds()).toEqual(['s2', 's3']);
+    expect(calls(bridge, 'history.redo')).toEqual([]);
+  });
+
   it('keeps grades in memories A–H: Alt+number saves, Ctrl+number and the middle button load, the menu clears, a still dragged on keeps it', async () => {
     const { bridge } = await mountGallery();
     // Hidden at first (p. 3271).

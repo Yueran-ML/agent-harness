@@ -117,6 +117,18 @@ export function isYes(key: Key): boolean {
   return key.key === 'Enter' && (key.ctrl || key.meta) && !key.shift && !key.alt && !key.repeat && !key.composing;
 }
 
+/**
+ * Whether a key is Ctrl+Y, which redoes in the studio on Windows and Linux beside Ctrl+Shift+Z.
+ * On macOS only Cmd+Shift+Z redoes, and Ctrl+Y is left alone.
+ *
+ * Args:
+ *   letter: The letter of the key, as the caller reads it (by where it lies, or as it is typed).
+ */
+export function redoesByY(key: Key, letter: string): boolean {
+  if (letter !== 'y' || !key.ctrl || key.meta || key.alt || key.shift || key.composing) return false;
+  return !(typeof window !== 'undefined' && window.columbina?.platform === 'darwin');
+}
+
 /** For this long after a question appears, nothing answers it. */
 export const SETTLE_MS = 500;
 

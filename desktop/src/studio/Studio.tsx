@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { AudioLines, Film, FolderOpen, Image as PhotoIcon, Palette, PanelLeft, PanelRightClose, PanelRightOpen, Rocket, Scissors, Settings, WandSparkles, X } from 'lucide-react';
-import { keyOf } from '../app/keys';
+import { keyOf, redoesByY } from '../app/keys';
 import { useWords } from '../app/locale';
 import { shortcut, studioSupported } from '../app/system';
 import { sentenceOf } from '../key/form';
@@ -283,17 +283,18 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   // The keys of the Media page go to its source monitor; the Edit page takes its own.
   useStudioKeys(page === 'media' && source.loaded, source.context, source.run);
   // Ctrl+Z takes back the last step of the project on the Media page too (a bin made, a clip renamed), and Ctrl+Shift+Z does it
-  // again, as on the pages that edit a timeline.
+  // again, as on the pages that edit a timeline; so does Ctrl+Y on Windows and Linux.
   const mediaSession = page === 'media' ? snapshot.session ?? null : null;
   const historyFailed = words.hint.studio.failed;
   useEffect(() => {
     if (mediaSession === null) return undefined;
     const down = (event: globalThis.KeyboardEvent) => {
       const key = keyOf(event);
-      if (event.defaultPrevented || key.alt || !(key.ctrl || key.meta) || (event.code !== 'KeyZ' && key.key.toLowerCase() !== 'z')) return;
+      const again = redoesByY(key, event.code === 'KeyY' || key.key.toLowerCase() === 'y' ? 'y' : '');
+      if (event.defaultPrevented || key.alt || !(key.ctrl || key.meta) || (event.code !== 'KeyZ' && key.key.toLowerCase() !== 'z' && !again)) return;
       if (!inStudio(event.target) || !editingAllowed(event.target, key)) return;
       event.preventDefault();
-      void callEngine(bridge, key.shift ? 'history.redo' : 'history.undo', undefined, { expectedSession: mediaSession })
+      void callEngine(bridge, key.shift || again ? 'history.redo' : 'history.undo', undefined, { expectedSession: mediaSession })
         .catch((failure: unknown) => setProblem({ said: historyFailed, detail: sentenceOf(failureOf(failure)) }));
     };
     window.addEventListener('keydown', down);

@@ -33,6 +33,10 @@ export const talkLabelsEn = {
   said: {
     editFrom: 'Edit from here',
   },
+  /** A project of earlier days, on the first page. */
+  recent: {
+    forget: (name: string) => `Remove ${name} from recent projects`,
+  },
 };
 
 export const talkLabelsZh: typeof talkLabelsEn = {
@@ -60,6 +64,9 @@ export const talkLabelsZh: typeof talkLabelsEn = {
   said: {
     editFrom: '从这里编辑',
   },
+  recent: {
+    forget: (name: string) => `从最近的项目中移除 ${name}`,
+  },
 };
 
 export const talkLabelsJa: typeof talkLabelsEn = {
@@ -86,6 +93,9 @@ export const talkLabelsJa: typeof talkLabelsEn = {
   },
   said: {
     editFrom: 'ここから編集',
+  },
+  recent: {
+    forget: (name: string) => `${name} を最近のプロジェクトから削除`,
   },
 };
 

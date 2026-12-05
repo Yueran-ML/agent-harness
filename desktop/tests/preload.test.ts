@@ -146,6 +146,8 @@ describe('the bridge of the main window', () => {
       .toEqual(['columbina:forget-attachments', ['attachment-1', 'attachment-2']]);
     expect(handed('keepAttachments', ['attachment-1', { then: 'more' }])).toEqual(['columbina:keep-attachments', ['attachment-1']]);
     expect(handed('keepAttachments', 'attachment-1')).toEqual(['columbina:keep-attachments', []]);
+    expect(handed('forgetRecent', 'F:/work', more)).toEqual(['columbina:forget-recent', 'F:/work']);
+    expect(handed('forgetRecent', ['F:/work'])).toEqual(['columbina:forget-recent', '']);
     expect(handed('attachmentPicture', 'attachment-1', more)).toEqual(['columbina:attachment-picture', 'attachment-1']);
     expect(handed('attachmentPicture', 7)).toEqual(['columbina:attachment-picture', '']);
     expect(handed('keptPicture', '.columbina/attachments/1/x.png', more)).toEqual(['columbina:kept-picture', '.columbina/attachments/1/x.png']);

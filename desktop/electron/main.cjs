@@ -2879,6 +2879,15 @@ function installHandlers() {
     remember(cwd);
     return cwd;
   });
+  ipcMain.handle('columbina:forget-recent', (event, asked) => {
+    checkSender(event);
+    // The folder is only taken off the list: nothing of it is touched, and it can be chosen again.
+    if (typeof asked !== 'string') return;
+    const left = preferences.recent.filter((known) => directoryKey(known) !== directoryKey(asked));
+    if (left.length === preferences.recent.length) return;
+    preferences.recent = left;
+    keepPreferences();
+  });
   ipcMain.handle('columbina:start', async (event, options) => {
     checkSender(event);
     // Validate before queueing so an unapproved request cannot stop a running project.

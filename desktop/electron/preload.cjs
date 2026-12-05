@@ -105,6 +105,7 @@ contextBridge.exposeInMainWorld('columbina', {
   notify: (message) => ipcRenderer.invoke('columbina:notify', { title: message?.title, body: message?.body }),
   recentProjects: () => ipcRenderer.invoke('columbina:recent-projects'),
   openRecent: (folder) => ipcRenderer.invoke('columbina:open-recent', folder),
+  forgetRecent: (folder) => ipcRenderer.invoke('columbina:forget-recent', typeof folder === 'string' ? folder : ''),
   services: () => ipcRenderer.invoke('columbina:services'),
   listModels: (service) => ipcRenderer.invoke('columbina:models', service),
   balance: (service) => ipcRenderer.invoke('columbina:balance', service),

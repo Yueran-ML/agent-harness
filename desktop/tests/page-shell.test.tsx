@@ -580,18 +580,25 @@ describe('the page of a new task', () => {
 
   it('is the way to a project before one is open', () => {
     const recent = [{ name: 'work', path: 'F:\\work' }, { name: 'notes', path: 'D:\\notes' }];
-    const { calls, firstButton } = head(workspaceWith({ hasProject: false, hello: null, status: null, sessionId: null, recent }));
+    const workspace = workspaceWith({ hasProject: false, hello: null, status: null, sessionId: null, recent });
+    const { calls, firstButton } = head(workspace);
     expect(one('start').querySelector('h2')?.textContent).toBe('Open a project to begin');
     // The button is handed to the page, which gives it the keyboard.
     expect(firstButton.current).toBe(one('open-project-start'));
     fireEvent.click(one('open-project-start'));
     expect(counted(calls)).toEqual({ onOpenProject: 1, onOpenRecent: 0, onOpenChat: 0, onPermissions: 0, onSetUp: 0, onOpenPage: 0 });
-    const rows = [...one('recent-projects').querySelectorAll('button')];
+    const rows = [...one('recent-projects').querySelectorAll<HTMLButtonElement>('button.task')];
     expect(rows.map(row => [row.querySelector('.task-name')?.textContent, row.querySelector('.task-when')?.textContent, row.title]))
       .toEqual([['work', 'F:\\work', 'F:\\work'], ['notes', 'D:\\notes', 'D:\\notes']]);
     fireEvent.click(rows[1]);
     expect(calls.onOpenRecent.mock.calls).toEqual([['D:\\notes']]);
     expect(marked('start-may')).toEqual([]);
+    // A project is taken off the list by the button beside it, which opens nothing.
+    const forget = marked('recent-forget');
+    expect(forget.map(button => button.getAttribute('aria-label'))).toEqual(['Remove work from recent projects', 'Remove notes from recent projects']);
+    fireEvent.click(forget[0]);
+    expect(vi.mocked(workspace.forgetRecent).mock.calls).toEqual([['F:\\work']]);
+    expect(calls.onOpenRecent.mock.calls).toHaveLength(1);
   });
 
   it('offers no earlier projects where there were none', () => {

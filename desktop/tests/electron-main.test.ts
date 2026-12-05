@@ -1646,9 +1646,21 @@ describe('what the shell keeps from one start to the next', () => {
     await expect(shell.invoke('start', { cwd: folder('a') })).rejects.toThrow('native folder dialog');
   });
 
+  it('takes a folder off the list, and nothing of the folder itself', async () => {
+    const shell = await shellHarness(JSON.stringify({ recent: [folder('a'), folder('b')] }));
+    shell.invoke('forget-recent', folder('a'));
+    expect(shell.preferences().recent).toEqual([folder('b')]);
+    expect(shell.invoke('recent-projects')).toEqual([{ path: folder('b'), name: 'b' }]);
+    expect(() => shell.invoke('open-recent', folder('a'))).toThrow('That folder is not among the recent projects.');
+    // What is not on the list, or is no folder, changes nothing.
+    for (const asked of [folder('elsewhere'), '', undefined, 7]) shell.invoke('forget-recent', asked);
+    expect(shell.preferences().recent).toEqual([folder('b')]);
+    expect(shell.spawn).not.toHaveBeenCalled();
+  });
+
   it('keeps and tells for its own window only', async () => {
     const shell = await shellHarness(JSON.stringify({ recent: [folder('a')] }));
-    for (const method of ['recent-projects', 'open-recent']) {
+    for (const method of ['recent-projects', 'open-recent', 'forget-recent']) {
       expect(() => shell.handlers.get(`columbina:${method}`)!(shell.unrelated, folder('a'))).toThrow('IPC sender');
     }
     await expect(shell.invoke('start', { cwd: folder('a') })).rejects.toThrow('native folder dialog');

@@ -61,6 +61,8 @@ export interface ColumbinaBridge {
   recentProjects(): Promise<{ path: string; name: string }[]>;
   /** Choose one of the recent projects again. The answer is the folder to start in. */
   openRecent(folder: string): Promise<string>;
+  /** Take a folder off the recent projects. Nothing of the folder itself is touched. */
+  forgetRecent(folder: string): Promise<void>;
   /**
    * What `columbina setup --list` says: the services, and where the key of each comes from.
    * It holds no key. Null where the application does not run the service itself.

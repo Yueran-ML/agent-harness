@@ -151,6 +151,7 @@ export function workspaceWith(given: Partial<Workspace> = {}): Workspace {
     deleteSession: vi.fn(async () => {}),
     unqueue: vi.fn(async () => null),
     requeue: vi.fn(async () => true),
+    forgetRecent: vi.fn(async () => {}),
     openSession: vi.fn(async () => {}),
     send: vi.fn(async () => true),
     prompt: vi.fn(async () => true),

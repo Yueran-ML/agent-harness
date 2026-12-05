@@ -872,6 +872,16 @@ export function useWorkspace() {
     await connect();
   }), [connect, navigate]);
 
+  /** Take a folder off the recent projects, and list them anew. */
+  const forgetRecent = useCallback(async (folder: string) => {
+    try {
+      await window.columbina?.forgetRecent?.(folder);
+    } catch (problem) {
+      fail(problem);
+    }
+    await refreshRecent();
+  }, [fail, refreshRecent]);
+
   /** The folder to start in for one of the recent projects, or null if the shell does not let it through. */
   const pickRecent = useCallback(async (kept: string): Promise<string | null> => {
     if (!window.columbina || connecting.current) return null;
@@ -899,7 +909,7 @@ export function useWorkspace() {
     savedWorkflows, listSaved, saveRun, runSaved,
     cancelClosing, stopAndContinue,
     archivedShown, showArchived, renameSession, pinSession, archiveSession, deleteSession, unqueue, requeue,
-    reading, openSession, send, prompt, cancel, answer, command, pickFolder, pickRecent, openFolder, openChat, setUpService,
+    reading, openSession, send, prompt, cancel, answer, command, pickFolder, pickRecent, forgetRecent, openFolder, openChat, setUpService,
     refreshServices, cancelStart,
     reconnect: () => navigate(inChat.current ? 'chat' : 'project', () => connect(selectedDirectory.current ?? undefined, sessionId ?? undefined)),
     showLog: () => void window.columbina?.showLog().catch(fail),

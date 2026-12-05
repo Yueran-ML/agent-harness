@@ -90,6 +90,7 @@ class Service {
     setUpService: vi.fn(async (_asked: { service: string | null; language: string }) => ({ changed: false })),
     selectFolder: vi.fn(async (_asked: { language: string }): Promise<string | null> => null),
     openRecent: vi.fn(async (folder: string) => folder),
+    forgetRecent: vi.fn(async (folder: string) => { this.recent = this.recent.filter(one => one.path !== folder); }),
     showLog: vi.fn(async () => {}),
   };
 
@@ -1382,6 +1383,21 @@ describe('the services and the folders of the shell', () => {
     await act(async () => { folder = await now().pickRecent('D:\\notes'); });
     await settled();
     expect([folder, now().error, now().recent]).toEqual([null, 'The folder is gone.', []]);
+    expect(service.bridge.recentProjects.mock.calls.length).toBe(listings + 1);
+  });
+
+  it('takes a folder of earlier days off the list, and lists them anew whatever the shell says', async () => {
+    const service = new Service();
+    service.recent = [{ path: 'F:\\work', name: 'work' }, { path: 'D:\\notes', name: 'notes' }];
+    const { now } = mounted(service);
+    await settled();
+    await act(async () => { await now().forgetRecent('F:\\work'); });
+    expect(service.bridge.forgetRecent.mock.calls).toEqual([['F:\\work']]);
+    expect([now().recent, now().error]).toEqual([[{ path: 'D:\\notes', name: 'notes' }], null]);
+    service.bridge.forgetRecent.mockRejectedValueOnce(new Error('The list could not be written.'));
+    const listings = service.bridge.recentProjects.mock.calls.length;
+    await act(async () => { await now().forgetRecent('D:\\notes'); });
+    expect(now().error).toBe('The list could not be written.');
     expect(service.bridge.recentProjects.mock.calls.length).toBe(listings + 1);
   });
 

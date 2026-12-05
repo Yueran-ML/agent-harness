@@ -298,7 +298,7 @@ describe('leaving a task', () => {
     });
     none.pickRecent = vi.fn(async (kept: string) => kept);
     page(none);
-    await act(async () => { fireEvent.click(one('recent-projects').querySelectorAll('button')[1]); });
+    await act(async () => { fireEvent.click(one('recent-projects').querySelectorAll('button.task')[1]); });
     expect(called(none.pickRecent)).toEqual([['D:\\notes']]);
     expect(called(none.openFolder)).toEqual([['D:\\notes']]);
   });

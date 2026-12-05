@@ -168,6 +168,36 @@ fn graded_timeline(color: ColorSettings) -> Project {
     project
 }
 
+/// How long the software adapter is given to draw the frames queued before the frame shown is
+/// read back. The monitor does not wait for the frames that it draws, and the test draws some
+/// eighty of 1920 × 1080 while the new colour is made: WARP gave the last back after 8 s on a
+/// processor of 32 threads (2026-12-05), and more than a read waits for (20 s) on the runner of
+/// CI, of four (1c38fa94).
+const SOFTWARE_DRAWS_WITHIN: Duration = Duration::from_secs(180);
+
+/// The frame that `monitor` shows, read back once the card has drawn it. On the software
+/// adapter a read that is not given back in time is asked again, until
+/// [`SOFTWARE_DRAWS_WITHIN`]; on a card, and once that is past, it fails as it failed.
+fn shown_rgba(monitor: &Worker) -> Vec<u8> {
+    let target = monitor.current.as_ref().expect("a frame shown");
+    let software = monitor
+        .compositor
+        .as_ref()
+        .is_some_and(|compositor| compositor.gpu().is_software());
+    let deadline = Instant::now() + SOFTWARE_DRAWS_WITHIN;
+    loop {
+        match target.read_rgba() {
+            Ok(pixels) => return pixels,
+            Err(columbina_compose::ComposeError::Read(why))
+                if software && Instant::now() < deadline =>
+            {
+                eprintln!("the frame shown is read again: {why}");
+            }
+            Err(error) => panic!("the frame shown is not read back: {error:?}"),
+        }
+    }
+}
+
 #[test]
 #[allow(clippy::cast_precision_loss, reason = "milliseconds")]
 fn settings_changed_while_playing_are_made_ready_without_a_frame_waiting_for_them() {
@@ -192,7 +222,7 @@ fn settings_changed_while_playing_are_made_ready_without_a_frame_waiting_for_the
     monitor.draw(true, false).unwrap();
     // As measured: drawn again once the pipelines of its programs of colour are made.
     monitor.finish_compiling();
-    let before = monitor.current.as_ref().unwrap().read_rgba().unwrap();
+    let before = shown_rgba(&monitor);
     let mut times = Vec::new();
     let mut frame = 1;
     let mut draw = |monitor: &mut Worker, times: &mut Vec<f64>| {
@@ -226,7 +256,9 @@ fn settings_changed_while_playing_are_made_ready_without_a_frame_waiting_for_the
         draw(&mut monitor, &mut after);
     }
     monitor.finish_compiling();
-    let shown = monitor.current.as_ref().unwrap().read_rgba().unwrap();
+    let reading = Instant::now();
+    let shown = shown_rgba(&monitor);
+    let read = reading.elapsed().as_secs_f64() * 1e3;
     assert_ne!(before, shown, "the new colour is shown");
     let worst = during.iter().copied().fold(0.0, f64::max);
     // What a monitor that waited for the compiler would have shown: the first frame of the new
@@ -240,7 +272,7 @@ fn settings_changed_while_playing_are_made_ready_without_a_frame_waiting_for_the
     eprintln!(
         "steady {steady:.1} ms; ready after {ready:.0} ms, {} frames drawn meanwhile, the worst \
          {worst:.1} ms, the frame that took it {took:.1} ms, then {after:.1?} ms; a monitor that \
-         waited would have stalled {stalled:.0} ms",
+         waited would have stalled {stalled:.0} ms; the frame shown read back in {read:.0} ms",
         during.len()
     );
     // No frame waited for the compiler: those drawn meanwhile are as the steady ones; the frame

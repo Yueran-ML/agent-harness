@@ -1554,6 +1554,7 @@ export const en = {
           + 'Nobody is asked anything while it runs, so a call that needs a yes does not run.',
         none: 'There are no tasks yet.',
         failed: 'The tasks could not be changed.',
+        removeAsk: (name: string) => `Remove the task ${name}? It does not run again.`,
       },
       worktrees: {
         about: 'A worktree is a copy of the project on a branch of its own. A task there changes none of your files until it is merged.',

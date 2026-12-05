@@ -697,6 +697,16 @@ describe('the settings', () => {
     expect(opened('model')).toEqual(['Model']);
     expect(opened('account')).toEqual(['GitHub account']);
     expect(opened('permissions')).toEqual(['Permissions']);
+    // The keyboard begins in the part that was asked for, so that Tab goes on from there and not from the top.
+    opened('model');
+    const first = seen[0].querySelector(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
+    );
+    expect(first).not.toBeNull();
+    expect(document.activeElement).toBe(first);
+    // The appearance is at the top already.
+    opened('appearance');
+    expect(seen[0].contains(document.activeElement)).toBe(false);
   });
 
   it('are closed by the one button at their foot', () => {

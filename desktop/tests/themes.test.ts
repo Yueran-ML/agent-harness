@@ -574,6 +574,14 @@ function narrowerThan(stylesheet: string, container = ''): Map<number, string> {
   return widths;
 }
 
+describe('a form of work in the settings', () => {
+  it('gives a name over a field of the whole width the room of its words, and not that of a name beside a field', () => {
+    const shell = read('src/ui/shell.css');
+    expect(blockOf(shell, '.setting-name')).toContain('  width: 132px;');
+    expect(blockOf(shell, '.work-form > .setting-name')).toContain('  width: auto;');
+  });
+});
+
 describe('the status line where it is narrow', () => {
   const shell = read('src/ui/shell.css');
 

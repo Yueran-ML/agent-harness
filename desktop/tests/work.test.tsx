@@ -181,8 +181,17 @@ describe('the tasks that run at set times', () => {
 
     await act(async () => { fireEvent.click(one('schedule-on')); });
     expect(schedules).toHaveBeenCalledWith({ what: 'disable', id: 't1' });
-    await act(async () => { fireEvent.click(one('schedule-remove')); });
+    // A task is removed once it was asked whether to, and keeping it asks nothing of the program.
+    fireEvent.click(one('schedule-remove'));
+    expect(one('schedule-remove-ask').textContent).toContain('Remove the task News? It does not run again.');
+    expect(document.activeElement).toBe(one('schedule-keep'));
+    fireEvent.click(one('schedule-keep'));
+    expect(marked('schedule-remove-ask')).toEqual([]);
+    expect(schedules).not.toHaveBeenCalledWith({ what: 'remove', id: 't1' });
+    fireEvent.click(one('schedule-remove'));
+    await act(async () => { fireEvent.click(one('schedule-remove-sure')); });
     expect(schedules).toHaveBeenCalledWith({ what: 'remove', id: 't1' });
+    expect(marked('schedule-remove-ask')).toEqual([]);
 
     expect(one('schedule-cwd').textContent).toBe('F:\\work');
     expect((one('schedule-add') as HTMLButtonElement).disabled).toBe(true);

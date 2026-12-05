@@ -2109,6 +2109,19 @@ describe('how hard the model thinks', () => {
     expect(called(set.send)).toEqual([['/effort low', true]]);
   });
 
+  it('is closed by Esc from anywhere in its panel in the settings, and the settings stay open', async () => {
+    shell();
+    page(task());
+    chord(',');
+    await open(sheet()!);
+    const panel = sheet()!.querySelector<HTMLElement>('[data-test="effort-panel"]')!;
+    // The panel itself takes the keyboard where a click in it puts it there, and Esc from it closes the panel alone.
+    expect(panel.tabIndex).toBe(-1);
+    expect(fireEvent.keyDown(panel, { key: 'Escape' })).toBe(false);
+    expect(sheet()!.querySelectorAll('[data-test="effort-panel"]')).toHaveLength(0);
+    expect(sheet()?.getAttribute('aria-label')).toBe('Settings');
+  });
+
   it('says in the settings that a level that is chosen there is not kept, until they are closed', async () => {
     const chooseEffort = shell(vi.fn(async () => ({ error: 'what is stored cannot be read' })));
     page(task());

@@ -1041,6 +1041,11 @@ button.task:hover:not(:disabled) {
   color: var(--moon-1);
 }
 
+/* A name over a field that has the whole width, as in a form of work, is as wide as its words. */
+.work-form > .setting-name {
+  width: auto;
+}
+
 .setting-row .field {
   flex: 1;
   width: auto;

@@ -32,6 +32,9 @@ import { anotherServiceChosen, presetOf, presets, servicesToSwitchTo, servicesTo
 /** The part of the settings that a way into them leads to. */
 export type SettingsPart = 'appearance' | 'model' | 'account' | 'permissions';
 
+/** What the keyboard can be at in a part of the settings. */
+const FIRST_CONTROL = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+
 export function Settings({
   workspace, part, theme, onTheme, themeLibrary, onThemePreview, size, onSize, language, onLanguage, shownLanguage, reasoning, onReasoning,
   playOpening, onPlayOpening, onPlayNow,
@@ -139,10 +142,12 @@ export function Settings({
         : service.key === 'stored-for-another-address' ? words.label.key.from.storedElsewhere
           : words.label.key.from.none);
 
-  // The settings open at the part that was asked for.
+  // The settings open at the part that was asked for, and the keyboard begins there too: not at the
+  // top of the sheet, where the dialog put it, which Tab would go on from.
   const start = useRef<HTMLElement>(null);
   useEffect(() => {
     start.current?.scrollIntoView({ block: 'start' });
+    if (part !== 'appearance') start.current?.querySelector<HTMLElement>(FIRST_CONTROL)?.focus({ preventScroll: true });
   }, []);
   const at = (name: SettingsPart) => (part === name ? start : undefined);
 

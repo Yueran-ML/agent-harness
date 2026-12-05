@@ -1306,6 +1306,7 @@ export const zhCN: Messages = {
           + '运行时不会询问任何人，所以需要确认的操作不会执行。',
         none: '还没有定时任务。',
         failed: '定时任务没能修改。',
+        removeAsk: (name: string) => `删除定时任务「${name}」吗？它以后不会再运行。`,
       },
       worktrees: {
         about: 'Worktree 是项目在独立分支上的一份副本。在里面运行的任务不会动你的文件，合并之后才进入项目。',

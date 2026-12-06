@@ -897,7 +897,7 @@ def hosted(*arguments: str) -> "subprocess.Popen[bytes]":
 def listed(*columns: str) -> list[list[str]]:
     """Return a few columns of every process of the machine, the last of them whole."""
     shown = subprocess.run(
-        ["/bin/ps", "-A", "-o", ",".join(f"{column}=" for column in columns)],
+        ["/bin/ps", "-ww", "-A", "-o", ",".join(f"{column}=" for column in columns)],
         capture_output=True,
         text=True,
         check=True,
@@ -1209,7 +1209,7 @@ async def warned(caplog: pytest.LogCaptureFixture) -> None:
     ("code", "why"),
     [
         (None, "no reaper could be started"),
-        ("time.sleep(0.5)\n", "the reaper ended before it said that it runs"),
+        ("time.sleep(0.1)\n", "the reaper ended before it said that it runs"),
         ("print('reaping, or so', flush=True)\ntime.sleep(60)\n", "not that it runs"),
         ("time.sleep(60)\n", "the reaper did not say within 1 seconds that it runs"),
     ],

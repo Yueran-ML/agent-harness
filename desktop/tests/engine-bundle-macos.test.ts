@@ -344,7 +344,7 @@ it('tells in the notices of macOS the version, the source and the configuration 
 it('takes the license files of the libraries linked into the FFmpeg of macOS from its share/licenses, and refuses one built otherwise', async () => {
   const root = await folder();
   const options = ['--prefix=/x', '--enable-version3', ...FFMPEG_MACOS_LIBRARIES.map(one => one.option)];
-  expect(() => macCodecLicenses(root, options)).toThrow(/has no share\/licenses\/dav1d\/COPYING.*ffmpeg-lgpl-macos\.sh/s);
+  expect(() => macCodecLicenses(root, options)).toThrow(/has no share[\\/]licenses[\\/]dav1d[\\/]COPYING.*ffmpeg-lgpl-macos\.sh/s);
   for (const one of FFMPEG_MACOS_LIBRARIES) {
     await mkdir(path.join(root, 'share', 'licenses', one.name), { recursive: true });
     for (const file of one.files) await writeFile(path.join(root, 'share', 'licenses', one.name, file), `${one.name} ${file}`);
@@ -408,6 +408,10 @@ async function ortTgz(library: Buffer = machOFile({ id: `@rpath/libonnxruntime.$
   return root;
 }
 
+// The tgz of ONNX Runtime holds a symbolic link, which Windows lets only an administrator or developer mode make; the job
+// of macOS tries these.
+const linksMade = process.platform !== 'win32';
+
 it('packages macOS without ONNX Runtime only when asked to, as Windows, and else says what to name', async () => {
   expect(locateMacOrt({ args: ['--ort=none'], env: {} })).toHaveProperty('skipped');
   expect(locateMacOrt({ args: [], env: { COLUMBINA_ORT: 'NONE' } })).toHaveProperty('skipped');
@@ -416,7 +420,7 @@ it('packages macOS without ONNX Runtime only when asked to, as Windows, and else
   expect(() => locateMacOrt({ args: [`--ort=${empty}`], env: {} })).toThrow(/will not do: there is no LICENSE.*--ort=none/s);
 });
 
-it(`takes the ONNX Runtime ${ORT} of the tgz of macOS for Apple silicon, by its root or its library, and the file that the link names`, async () => {
+it.runIf(linksMade)(`takes the ONNX Runtime ${ORT} of the tgz of macOS for Apple silicon, by its root or its library, and the file that the link names`, async () => {
   const root = await ortTgz();
   const real = await realpath(path.join(root, 'lib', `libonnxruntime.${ORT}.dylib`));
   const found = locateMacOrt({ args: [`--ort=${root}`], env: {} });
@@ -448,7 +452,7 @@ it(`takes the ONNX Runtime ${ORT} of the tgz of macOS for Apple silicon, by its 
   expect(ortMacIn(nuget)).toMatchObject({ version: ORT, minos: [14, 0, 0] });
 });
 
-it('takes no ONNX Runtime of macOS that lacks a file, is of another version or processor, or loads what macOS does not bring', async () => {
+it.runIf(linksMade)('takes no ONNX Runtime of macOS that lacks a file, is of another version or processor, or loads what macOS does not bring', async () => {
   const withoutNotices = await ortTgz();
   await rm(path.join(withoutNotices, 'ThirdPartyNotices.txt'));
   expect(ortMacIn(withoutNotices)).toEqual({ folder: withoutNotices, why: 'there is no ThirdPartyNotices.txt' });
@@ -467,7 +471,7 @@ it('takes no ONNX Runtime of macOS that lacks a file, is of another version or p
   expect(ortMacIn(broken)).toMatchObject({ why: expect.stringMatching(/is not a Mach-O file that can be read/) });
 });
 
-it('says in the notices of macOS which ONNX Runtime is brought, what of it was changed, and the macOS that it needs', async () => {
+it.runIf(linksMade)('says in the notices of macOS which ONNX Runtime is brought, what of it was changed, and the macOS that it needs', async () => {
   const root = await ortTgz();
   const out = await folder();
   const ort = ortMacIn(root);

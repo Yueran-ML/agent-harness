@@ -21,12 +21,17 @@ Each thing of Apple Photos becomes this of the project:
   :data:`PEOPLE` and the name.
 - **A video**: media of the media pool, in no album.
 
-An original that is only in iCloud, and one that the library refers to on a disk of the Mac,
-are left out and told. Where the RAW of a pair is not where its name says, the file of the
-folder of the original whose name begins ``<name of the original>_4`` is taken, as osxphotos
-looks for it.
+An original that is only in iCloud is left out and told. One that the library refers to on a
+disk of the Mac, outside the library, is taken where it lies, with its live video and the RAW of
+its pair where the library says they are, if the import runs on macOS and the file is there and
+can be reached; otherwise it is left out and told too. A live video of the Mac that is not there
+or cannot be reached is left out of its photo, and told, and so is a RAW of a pair of the Mac that
+is not there or cannot be reached, where no file of the folder of its original is taken for it.
+Where the RAW of a pair is not where its name says, the file of the folder of the original whose
+name begins ``<name of the original>_4`` is taken, as osxphotos looks for it.
 """
 
+import sys
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
@@ -56,7 +61,8 @@ def plan_library(library: AppleLibrary) -> Plan:
     """Plan the import of what was read of a library.
 
     It looks for the RAW of a pair on disk where the name that the database gives is not there,
-    so it is best run off the loop.
+    and on macOS for the originals that the library refers to, for their live videos and for the
+    RAWs of their pairs, so it is best run off the loop.
     """
     photos: list[PlannedPhoto] = []
     videos: list[PlannedVideo] = []
@@ -67,16 +73,16 @@ def plan_library(library: AppleLibrary) -> Plan:
     for asset in library.assets:
         name = asset.original_name or PurePosixPath(asset.original).name
         if asset.referenced:
-            reason = (
-                f"the file is on the Mac, outside the library, at {asset.original}: find it "
-                "and import it from its folder"
-            )
-            left_out.append(Omitted(name, reason, "referenced"))
-            continue
-        if asset.cloud_only:
+            found = _referenced(asset.original)
+            if found is None:
+                left_out.append(Omitted(name, _unreached(asset.original), "referenced"))
+                continue
+            original = found
+        elif asset.cloud_only:
             left_out.append(Omitted(name, _IN_ICLOUD, "icloud"))
             continue
-        original = library.located(asset.original)
+        else:
+            original = library.located(asset.original)
         if asset.kind == "video":
             videos.append(PlannedVideo(asset.uuid, name, original))
             continue
@@ -110,8 +116,19 @@ def _photo(
         looks = (PlannedLook(APPLE_EDIT, library.located(asset.edited), live),)
     elif asset.adjusted:
         notes.append(f"{name}: Apple's render of its edit is not in the library; it is left out")
+    live_video = _live_video(library, asset)
+    if live_video is None and asset.live_video is not None:
+        notes.append(
+            f"{name}: its live video at {asset.live_video} is not there or cannot be reached; "
+            "it is left out"
+        )
     raw = _raw(library, asset, original, listings)
-    if raw is None and (asset.raw is not None or asset.raw_type is not None):
+    if raw is None and asset.raw is not None and asset.raw.startswith("/"):
+        notes.append(
+            f"{name}: the RAW of its pair at {asset.raw} is not there or cannot be reached; "
+            "it is left out"
+        )
+    elif raw is None and (asset.raw is not None or asset.raw_type is not None):
         notes.append(f"{name}: the RAW of its pair is not in the library; it is left out")
     captured = asset.captured
     location = asset.location
@@ -119,7 +136,7 @@ def _photo(
         key=asset.uuid,
         name=name,
         original=original,
-        live_video=_located(library, asset.live_video),
+        live_video=live_video,
         looks=looks,
         current=1 if looks else 0,
         raw=raw,
@@ -133,8 +150,69 @@ def _photo(
     )
 
 
+def _referenced(path: str) -> Path | None:
+    """Return the file outside the library that an asset refers to, on macOS if it can be reached.
+
+    The path is one of the Mac that the library was made on, and leads nowhere on another system.
+    """
+    if sys.platform != "darwin":
+        return None
+    found = Path(path)
+    return found if _reached(found) else None
+
+
+def _reached(path: Path) -> bool:
+    """Tell whether a file of the Mac outside the library is there, and can be reached.
+
+    A folder on the way that may not be searched, such as one of another user, keeps the file out
+    of reach as a disk that is not connected does.
+    """
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def _unreached(path: str) -> str:
+    """Say for a person why an original that the library refers to is left out.
+
+    On macOS it was looked for where the library says it is, and it is not there or cannot be
+    reached. On another system the path of the Mac leads nowhere, and it was not looked for.
+    """
+    if sys.platform == "darwin":
+        return (
+            f"the original is kept outside the library at {path}, and is not there or cannot be "
+            "reached: connect the disk that holds it, or let this user read its folder, and "
+            "import the library again, or find it and import it from its folder"
+        )
+    return (
+        f"the file is on the Mac, outside the library, at {path}: find it and import it from its "
+        "folder"
+    )
+
+
 def _located(library: AppleLibrary, path: str | None) -> Path | None:
-    return None if path is None else library.located(path)
+    return None if path is None else _placed(library, path)
+
+
+def _placed(library: AppleLibrary, path: str) -> Path:
+    """Where a file of an asset is: inside the library, or on the Mac where its path is absolute.
+
+    Only an asset whose original the library refers to names files of the Mac, and it is planned
+    on macOS alone (:func:`_referenced`).
+    """
+    return Path(path) if path.startswith("/") else library.located(path)
+
+
+def _live_video(library: AppleLibrary, asset: Asset) -> Path | None:
+    """The video of a live photo: inside the library, or on the Mac if it can be reached."""
+    if asset.live_video is None:
+        return None
+    found = _placed(library, asset.live_video)
+    # A live video of the Mac may be out of reach, as an original of the Mac may be.
+    if asset.live_video.startswith("/") and not _reached(found):
+        return None
+    return found
 
 
 def _raw(
@@ -144,8 +222,10 @@ def _raw(
     if asset.raw is None and asset.raw_type is None:
         return None
     if asset.raw is not None:
-        named = library.located(asset.raw)
-        if named.is_file():
+        named = _placed(library, asset.raw)
+        # A RAW of the Mac may be out of reach, as an original of the Mac may be.
+        there = _reached(named) if asset.raw.startswith("/") else named.is_file()
+        if there:
             return named
     folder = original.parent
     if folder not in listings:

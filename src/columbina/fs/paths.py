@@ -3,10 +3,11 @@
 A model writes a path the way it likes: relative, absolute, through ``..``,
 through a link. Before anything is decided about the path, it is brought to
 one form, so that the decision is about the file and not about a spelling of
-it. Links are followed. On Windows the names that exist are also given the
-case they have on the disk. Elsewhere a name keeps the case it was written
-in, even on a disk that does not tell upper case from lower, so whatever
-compares names there has to allow for that.
+it. Links are followed. On Windows and macOS the names that exist are also
+given the spelling they have on the disk: their case, and on macOS the way an
+accent in them is stored, see :mod:`columbina.spelling`. Elsewhere a name
+keeps the spelling it was written in, even on a disk that does not tell upper
+case from lower, so whatever compares names there has to allow for that.
 
 Whether a file is in the working directory is told by comparing the names
 letter by letter, after the system has given both paths its own spelling.
@@ -33,6 +34,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from columbina.spelling import real
 from columbina.tools import ToolFailure
 
 __all__ = ["Located", "below", "locate", "usable"]
@@ -208,10 +210,10 @@ def locate(cwd: Path, written: str) -> Located:
     if chr(0) in written:
         raise _refused(written, "it contains a character that no path can contain.")
     _check_spelling(written)
-    root = os.path.realpath(cwd)
+    root = str(real(cwd))
     joined = os.path.join(root, written)
     _check_links(root, joined, written)
-    return _placed(Path(root), Path(os.path.realpath(joined)), written)
+    return _placed(Path(root), real(joined), written)
 
 
 def _placed(root: Path, path: Path, written: str | None) -> Located:

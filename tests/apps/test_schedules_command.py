@@ -9,6 +9,7 @@ import pytest
 
 from columbina.apps.launcher import main
 from columbina.schedules.store import FILE, Schedule, Schedules, changed, read
+from support.spellings import needs_case_ignored
 
 MONDAY_9 = round(datetime.datetime(2026, 10, 26, 9, 0).astimezone().timestamp() * 1000)
 
@@ -47,6 +48,21 @@ def test_tasks_are_added_listed_and_changed_from_the_command_line(
     assert capsys.readouterr().out == f"Removed {key}.\n"
     assert main(["schedules", "list", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["schedules"] == []
+
+
+@needs_case_ignored
+def test_a_task_works_in_its_directory_as_the_disk_spells_it(
+    home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del home
+    shouted = str(tmp_path).upper()
+
+    assert main(
+        ["schedules", "add", "--name", "news", "--cwd", shouted, "--prompt", "Sum up.",
+         "--every", "day", "--at", "09:00", "--json"]
+    ) == 0  # fmt: skip
+
+    assert json.loads(capsys.readouterr().out)["cwd"] == str(tmp_path)
 
 
 def test_what_the_command_line_cannot_do_is_said(

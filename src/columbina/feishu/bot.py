@@ -78,7 +78,7 @@ from columbina.session import (
 )
 from columbina.session.lock import acquire
 from columbina.skills import SKILLS, one_line
-from columbina.skills.files import FILE, MAX_BYTES, SkillError, parsed
+from columbina.skills.files import FILE, MAX_BYTES, SkillError, left_by_the_system, parsed
 from columbina.tools import TOOLS
 
 __all__ = ["PROMPT", "Assistant", "Config", "apply", "inject", "name"]
@@ -820,9 +820,15 @@ class Assistant:
         if _NAME.fullmatch(named) is None or not (directory / FILE).is_file():
             self._say(message_id, words.no_such_skill.format(name=named or "?"))
             return
-        if [entry.name for entry in directory.iterdir()] != [FILE]:
+        listed = list(directory.iterdir())
+        if [entry.name for entry in listed if not left_by_the_system(entry)] != [FILE]:
             self._say(message_id, words.skill_not_removable.format(name=named, path=directory))
             return
+        for entry in listed:
+            if entry.name != FILE:
+                # What the system left there for itself goes with the skill, and before its file,
+                # so that a skill that cannot be deleted is left whole.
+                entry.unlink()
         (directory / FILE).unlink()
         directory.rmdir()
         self._say(message_id, words.skill_removed.format(name=named))
@@ -878,7 +884,11 @@ class Assistant:
         directory = self._skills() / named
         target = directory / FILE
         there = target.exists()
-        others = sorted(entry.name for entry in directory.iterdir()) if directory.is_dir() else []
+        others = (
+            sorted(entry.name for entry in directory.iterdir() if not left_by_the_system(entry))
+            if directory.is_dir()
+            else []
+        )
         try:
             files.replaced(target, content)
         except OSError as error:

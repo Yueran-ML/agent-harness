@@ -24,18 +24,26 @@ the second is told where the first listens.
 **Addresses.** A project may come from anywhere, and so may its ``engine.lock``. An address is
 opened only if it is one where an engine listens: on Windows a pipe of this machine named
 ``columbina-engine-`` and 16 hexadecimal digits, never a pipe of another machine, to which
-Windows would sign in; elsewhere a socket of that name in the directory of this user where the
-engine makes its sockets. The same holds for an address that an engine says it, or another
+Windows would sign in; elsewhere a socket named with 16 hexadecimal digits and ``.sock`` in a
+directory that an engine makes its sockets in, of the name that it gives one
+(``columbina-<uid>`` of this user, or ``columbina``), which is this user's and which no other
+user may open. What is at the address is a socket of this user itself, or nothing yet, and
+never a link or a file: a project may bring a directory of that name, with a link in it that
+leads to any socket at all. Where that directory is follows the environment that the engine
+was started with (``TMPDIR``, ``XDG_RUNTIME_DIR``), which need not be this one's: the
+desktop's engine has the ``TMPDIR`` of the session of macOS, which a program run by cron, or
+by ``env -i``, has not. The same holds for an address that an engine says it, or another
 engine, listens at.
 
 **The program.** The engine is looked for the way :mod:`columbina.programs` looks for a
 program, :func:`program_of`: the path that the config gives, or ``COLUMBINA_ENGINE``, or the
-search path, and never in a working directory. It is run in its own directory, where it finds
-the libraries of FFmpeg that it reads media with, and not in the directory of the project; a
-build for development is also given those of ``FFMPEG_DIR``, :func:`_environment`, while a
-packaged one has them beside it. It logs into a file of its own in ``cache/`` of the project,
-``engine-<time>-<digits>.log``, which it writes itself, also once this program has ended; the
-newest 20 are kept.
+search path, and never in a working directory. It is run in its own directory, and not in the
+directory of the project. A packaged engine has the libraries of FFmpeg that it reads media
+with beside it, where the system finds them: Windows in the directory of a program, macOS where
+the engine names them (``@loader_path``). A build for development is also given those of
+``FFMPEG_DIR``, :func:`_environment`. It logs into a file of its own in ``cache/`` of the
+project, ``engine-<time>-<digits>.log``, which it writes itself, also once this program has
+ended; the newest 20 are kept.
 """
 
 import asyncio
@@ -48,6 +56,8 @@ import os
 import random
 import re
 import secrets
+import signal
+import stat
 import struct
 import subprocess
 import sys
@@ -66,7 +76,7 @@ from columbina import programs
 __all__ = [
     "FAILED",
     "NOT_FOUND",
-    "ONLY_WINDOWS",
+    "NOT_HERE",
     "PROTOCOL",
     "STUDIO_PLATFORMS",
     "UNEXPECTED",
@@ -244,6 +254,13 @@ are dropped."""
 _LIBRARIES_MISSING = 0xC0000135
 """How a program of Windows ends when a library that it needs is not found."""
 
+_NOT_LOADED = re.compile(rb"dyld(?:\[\d+\])?: Library not loaded: (.+)")
+"""What dyld of macOS says on stderr of a library of a program that it could not load, before
+the program runs at all, and then ends the program with SIGABRT: the name of the library."""
+
+_REASON = re.compile(rb"\s+Reason: (.+)")
+"""What dyld says of why two lines after that: ``Reason: tried: '…' (no such file)``."""
+
 _PIPE = re.compile(r"\\\\\.\\pipe\\columbina-engine-[0-9a-f]{16}")
 _SOCKET = re.compile(r"[0-9a-f]{16}\.sock")
 
@@ -365,8 +382,10 @@ class Progress:
         path: The file that it wrote, once it is done.
         encoder: The encoder of FFmpeg that it wrote with (``h264_nvenc``, ``prores_ks``).
         fallback: Whether the film was not written by an encoder of the graphics card as it
-            was asked: Windows wrote it (Media Foundation, ``h264_mf`` or ``hevc_mf``), or
-            ProRes was written in the place of the codec asked for.
+            was asked: Windows wrote it (Media Foundation, ``h264_mf`` or ``hevc_mf``),
+            VideoToolbox of macOS was allowed the processor (``h264_videotoolbox`` or
+            ``hevc_videotoolbox``, as the graphics names it), or ProRes was written in the place
+            of the codec asked for.
         message: Why it failed, or what it could not do (Audio Normalization of a film
             without sound, a standard that it could not meet).
         measuring: While Audio Normalization measures the sound, before the first frame is
@@ -1782,7 +1801,8 @@ PhotoJobOutcome = Literal["done", "cancelled", "failed"]
 """How a job on a photo ended: what it made is applied only where it is ``done``."""
 
 AiDevice = Literal["cpu", "gpu"]
-"""Where inference runs: on the processor, or on the graphics card through DirectML."""
+"""Where inference runs: on the processor, or on the graphics card, through DirectML on Windows
+and through CoreML on macOS."""
 
 AiModelState = Literal["missing", "installed", "imported", "corrupt", "unpinned", "partial"]
 """How the files of a model, or of a runtime, stand on this machine: none there, all there and
@@ -2185,7 +2205,8 @@ class AiModels(TypedDict):
     Attributes:
         runtime: The runtime, and where it runs.
         runtimes: The runtimes of the registry that are downloaded when they are asked for (that
-            of DirectML, for the card), each with its ``state`` and its ``files``.
+            of DirectML, for the card, on Windows; none on macOS, where the runtime of the
+            processor runs the card too, with CoreML), each with its ``state`` and its ``files``.
         models: The models of the registry, each with how it stands here.
     """
 
@@ -3212,17 +3233,18 @@ def program_of(configured: str | None, search: str, outside: Sequence[Path]) -> 
     return None
 
 
-STUDIO_PLATFORMS = frozenset({"win32"})
-"""Where the editing studio runs, as ``sys.platform`` names it: Windows for now. The engine is
-built and tested there only; macOS comes later. The rest of the agent runs everywhere."""
+STUDIO_PLATFORMS = frozenset({"win32", "darwin"})
+"""Where the editing studio runs, as ``sys.platform`` names it: Windows and macOS, whose packages
+bring the engine (``resources/engine``, and ``Columbina.app/Contents/Resources/engine``), which
+the desktop names to the service by ``COLUMBINA_ENGINE``. The rest of the agent runs everywhere."""
 
-ONLY_WINDOWS = "video editing currently needs Windows; macOS support will come later"
+NOT_HERE = "video editing currently needs Windows or macOS"
 """What is said instead of editing on any other platform."""
 
 
 def unsupported() -> str | None:
     """Say why video cannot be edited on this machine, or return None where it can."""
-    return None if sys.platform in STUDIO_PLATFORMS else ONLY_WINDOWS
+    return None if sys.platform in STUDIO_PLATFORMS else NOT_HERE
 
 
 def not_found(configured: str | None) -> str:
@@ -3254,21 +3276,47 @@ if sys.platform == "win32":  # pragma: windows only
 else:  # pragma: posix only
 
     def _engine_at(address: str) -> bool:
-        where = Path(address)
-        return _SOCKET.fullmatch(where.name) is not None and where.parent == _sockets()
+        """Whether a socket is named as an engine names one, in a directory that it makes them in.
 
-    def _sockets() -> Path:
-        """The directory where the engine makes its sockets, as it chooses it."""
-        runtime = os.environ.get("XDG_RUNTIME_DIR")
-        if runtime and Path(runtime).is_absolute():
-            return Path(runtime) / "columbina"
-        temporary = os.environ.get("TMPDIR")
-        base = Path(temporary) if temporary and Path(temporary).is_absolute() else Path("/tmp")
-        return base / f"columbina-{os.geteuid()}"
+        That is ``columbina`` in ``XDG_RUNTIME_DIR``, or ``columbina-<uid>`` of this user in
+        ``TMPDIR`` or ``/tmp``, of the environment that the engine was started with, which need
+        not be this one's. The engine takes the directory only where it is this user's and no
+        other user may open it, and so is it judged here.
+
+        What is at the address has to be a socket of this user too. A directory of such a name
+        may come with a project, this user's once it is unpacked, and hold under the name of a
+        socket a link that leads to any socket at all, or a file. Where nothing is there, the
+        address is taken: ``engine.lock`` may name one where nobody listens yet, or any more,
+        and nothing answers there. This blocks.
+        """
+        where = Path(address)
+        if not where.is_absolute() or _SOCKET.fullmatch(where.name) is None:
+            return False
+        uid = os.geteuid()
+        if where.parent.name not in ("columbina", f"columbina-{uid}"):
+            return False
+        try:
+            made = where.parent.lstat()
+        except (OSError, ValueError):
+            return False
+        # A directory, not a link to one, of this user, that the group and others cannot open.
+        if not stat.S_ISDIR(made.st_mode) or made.st_uid != uid or made.st_mode & 0o077:
+            return False
+        try:
+            there = where.lstat()
+        except FileNotFoundError:
+            return True
+        except (OSError, ValueError):
+            return False
+        # A socket, not a link to one, of this user.
+        return stat.S_ISSOCK(there.st_mode) and there.st_uid == uid
 
 
 def _address(said: object) -> str | None:
-    """Return what was said, if it is an address where an engine listens, and none other."""
+    """Return what was said, if it is an address where an engine listens, and none other.
+
+    This blocks.
+    """
     return said if isinstance(said, str) and _engine_at(said) else None
 
 
@@ -3437,19 +3485,23 @@ def _log_of(directory: Path) -> IO[bytes]:
 
 _LIBRARIES = {"win32": ("bin", "PATH"), "darwin": ("lib", "DYLD_FALLBACK_LIBRARY_PATH")}
 """Where a build of FFmpeg keeps its shared libraries, and where a system looks for them, by
-system; elsewhere ``lib`` and ``LD_LIBRARY_PATH``."""
+system; elsewhere ``lib`` and ``LD_LIBRARY_PATH``. dyld of macOS looks there last, for a library
+that is not where the program names it."""
 
 
 def _environment() -> dict[str, str] | None:
     """The environment that an engine is started with: this one's, with the libraries of FFmpeg.
 
     A build of the engine for development reads media with the libraries of the build of FFmpeg
-    that ``FFMPEG_DIR`` names, which need not be on the search path of this program: the
-    directory that holds them is put first where the engine looks for libraries, so that no
-    other build of libav found earlier, of the GPL perhaps, is loaded in their place. The
-    environment of this program is left as it is. A packaged engine has its libraries beside
-    it, where the system finds them, and needs nothing of this; ``None`` then, as also where
-    ``FFMPEG_DIR`` is not set or holds no such directory.
+    that ``FFMPEG_DIR`` names, which need not be on the search path of this program. On Windows
+    the directory that holds them is put first on the search path of the engine, so that no
+    other build of libav found earlier, of the GPL perhaps, is loaded in their place. On macOS
+    the engine names them by the install names that the build gave them, the whole paths of its
+    ``lib``, and dyld looks for them there first: the directory is put first where dyld looks
+    last, for a build that is no longer where it was made. The environment of this program is
+    left as it is. A packaged engine has its libraries beside it, where the system finds them,
+    and needs nothing of this; ``None`` then, as also where ``FFMPEG_DIR`` is not set or holds
+    no such directory.
     """
     built = os.environ.get("FFMPEG_DIR")
     where, variable = _LIBRARIES.get(sys.platform, ("lib", "LD_LIBRARY_PATH"))
@@ -6698,9 +6750,9 @@ class Engine:
                 ) from None
             if not first:
                 code, said = await asyncio.to_thread(_ended_with, process, log)
-                return _ended(self._program, code, said)
+                return await asyncio.to_thread(_ended, self._program, code, said)
             try:
-                return "listening", _listening(first)
+                return "listening", await asyncio.to_thread(_listening, first)
             except EngineError:
                 process.kill()
                 raise
@@ -7139,7 +7191,7 @@ def _stepped(said: dict[str, Any]) -> Applied | None:
 
 
 def _listening(first: bytes) -> str:
-    """Read the address from the first line of an engine.
+    """Read the address from the first line of an engine. This blocks.
 
     Raises:
         EngineError: It is not such a line, of this protocol, at an address where an engine
@@ -7163,7 +7215,7 @@ def _listening(first: bytes) -> str:
 def _ended(
     program: str, code: int, logged: list[bytes]
 ) -> tuple[Literal["held", "contended"], str | None]:
-    """Tell what an engine that ended before it listened said.
+    """Tell what an engine that ended before it listened said. This blocks.
 
     Raises:
         EngineError: It could not start, for another reason than another engine.
@@ -7191,4 +7243,30 @@ def _ended(
             "swscale) are neither beside it, nor on the search path, nor in the bin of "
             "FFMPEG_DIR"
         )
+    if code == -signal.SIGABRT and (unloaded := _not_loaded(logged)):  # pragma: posix only
+        why += (
+            f": dyld could not load {unloaded}; the libraries of FFmpeg that it reads media "
+            "with (avcodec, avformat, avutil, swscale) are looked for beside it, where the "
+            "build of FFmpeg that it was linked with put them, and in the lib of FFMPEG_DIR"
+        )
     raise EngineError(why, code=UNSTARTED, data={"exit_code": code})
+
+
+def _not_loaded(logged: list[bytes]) -> str | None:  # pragma: posix only
+    """Say which library dyld could not load for an engine, and why, as the log of it has it.
+
+    Any other abort, as a panic, logs no such thing.
+    """
+    for at, line in enumerate(logged):
+        library = _NOT_LOADED.match(line)
+        if library is None:
+            continue
+        said = library[1].strip()
+        # Between the two, what it is a library of: "  Referenced from: <uuid> <path>".
+        for after in logged[at + 1 : at + 3]:
+            reason = _REASON.match(after)
+            if reason is not None:
+                said += b" (" + reason[1].strip() + b")"
+                break
+        return said.decode(errors="replace")[:500]
+    return None

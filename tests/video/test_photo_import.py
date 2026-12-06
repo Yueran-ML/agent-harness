@@ -1,11 +1,18 @@
 """Photos taken into the project in batches: a library of Apple Photos, and plans of files."""
 
 import asyncio
+import os
+import sys
+import threading
+from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from columbina import spelling
+from columbina.video import photo_import
 from columbina.video.apple_photos import read_library
 from columbina.video.apple_photos.mapping import plan_library
 from columbina.video.photo_import import (
@@ -22,6 +29,7 @@ from columbina.video.photo_import import (
 )
 from support.apple_library import CATALINA, SEQUOIA, Layout, made
 from support.photo_studio import PhotoStudio
+from support.spellings import needs_case_ignored
 
 LAYOUTS = pytest.mark.parametrize("layout", [CATALINA, SEQUOIA], ids=["photos-5", "photos-10"])
 UNIX_OF_2001 = 978307200
@@ -124,6 +132,175 @@ async def test_a_library_becomes_photos_versions_and_albums_as_the_plan_says(
     assert all(one["media"] != movie["id"] for one in studio.photos())
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a path of the Mac begins with a slash")
+async def test_on_macos_an_original_that_the_library_refers_to_is_imported_where_it_lies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "Mine.photoslibrary"
+    photo, movie = pictures(tmp_path / "Pictures", "IMG_1.JPG", "IMG_2.MOV")
+    folder = photo.parent.as_posix()
+    with made(root, CATALINA) as library:
+        live = library.asset(folder=folder, file=photo.name, subtype=2, original_name=photo.name)
+        library.resource(live, 18, volume="Photos", path="IMG_1.MOV")
+        library.resource(
+            live, 17, filetype="com.canon.cr2-raw-image", volume="Photos", path="IMG_1.CR2"
+        )
+        library.asset(kind=1, folder=folder, file=movie.name, original_name=movie.name)
+        library.asset(folder=folder, file="IMG_3.JPG", original_name="IMG_3.JPG")
+    read = read_library(root)
+    with monkeypatch.context() as on_macos:
+        on_macos.setattr(sys, "platform", "darwin")
+        plan = plan_library(read)
+    with monkeypatch.context() as elsewhere:
+        elsewhere.setattr(sys, "platform", "linux")
+        nowhere = plan_library(read)
+    studio = PhotoStudio()
+
+    first = await import_plan(studio, plan)
+    again = await import_plan(studio, plan)
+
+    assert (first.photos, first.videos, first.steps) == (1, 1, 2)
+    assert sorted(studio.media_paths()) == [photo, movie]
+    assert [(one.name, one.kind) for one in first.left_out] == [("IMG_3.JPG", "referenced")]
+    assert any(
+        "IMG_1.JPG: its live video at /Volumes/Photos/IMG_1.MOV is not there" in note
+        for note in first.notes
+    )
+    assert (
+        "IMG_1.JPG: the RAW of its pair at /Volumes/Photos/IMG_1.CR2 is not there or cannot be "
+        "reached; it is left out"
+    ) in first.notes
+    assert (again.already, again.photos, again.videos, again.steps) == (1, 0, 0, 0)
+    assert (nowhere.photos, nowhere.videos) == ((), ())
+    assert {(one.name, one.kind) for one in nowhere.left_out} == {
+        ("IMG_1.JPG", "referenced"),
+        ("IMG_2.MOV", "referenced"),
+        ("IMG_3.JPG", "referenced"),
+    }
+
+
+ON_THE_MAC = (
+    "the file is on the Mac, outside the library, at /Users/me/Pictures/IMG_8.JPG: find it and "
+    "import it from its folder"
+)
+
+
+@pytest.mark.parametrize(
+    ("platform", "reason"),
+    [
+        (
+            "darwin",
+            "the original is kept outside the library at /Users/me/Pictures/IMG_8.JPG, and is "
+            "not there or cannot be reached: connect the disk that holds it, or let this user "
+            "read its folder, and import the library again, or find it and import it from its "
+            "folder",
+        ),
+        ("linux", ON_THE_MAC),
+        ("win32", ON_THE_MAC),
+    ],
+    ids=["macos", "linux", "windows"],
+)
+def test_an_original_outside_the_library_is_told_as_not_there_on_macos_and_out_of_reach_elsewhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, reason: str
+) -> None:
+    root = tmp_path / "Mine.photoslibrary"
+    with made(root, CATALINA) as library:
+        library.asset(folder="/Users/me/Pictures", file="IMG_8.JPG", original_name="IMG_8.JPG")
+    read = read_library(root)
+    with monkeypatch.context() as running:
+        running.setattr(sys, "platform", platform)
+        plan = plan_library(read)
+
+    assert [(one.name, one.reason, one.kind) for one in plan.left_out] == [
+        ("IMG_8.JPG", reason, "referenced")
+    ]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a path of the Mac begins with a slash")
+@pytest.mark.skipif(
+    sys.platform != "win32" and os.geteuid() == 0, reason="root reads every directory"
+)
+def test_on_macos_a_file_in_a_folder_that_cannot_be_searched_is_left_out_and_the_rest_is_planned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "Mine.photoslibrary"
+    shut = tmp_path / "Shut"
+    kept, raw = pictures(shut, "IMG_1.JPG", "IMG_2.CR2")
+    (photo,) = pictures(tmp_path / "Pictures", "IMG_2.JPG")
+    with made(root, CATALINA) as library:
+        library.asset(folder=shut.as_posix(), file=kept.name, original_name=kept.name)
+        paired = library.asset(
+            folder=photo.parent.as_posix(), file=photo.name, original_name=photo.name
+        )
+        library.resource(
+            paired, 17, filetype="com.canon.cr2-raw-image", volume="Photos", path=raw.name
+        )
+        inside = library.asset()
+        library.put(original(inside))
+    read = read_library(root)
+    # A bookmark leads to a volume of the Mac, where no test may make a folder, so the RAW of
+    # this pair is put in the folder that cannot be searched instead.
+    assets = tuple(
+        replace(one, raw=raw.as_posix()) if one.uuid == paired else one for one in read.assets
+    )
+    shut.chmod(0)
+    try:
+        with monkeypatch.context() as on_macos:
+            on_macos.setattr(sys, "platform", "darwin")
+            plan = plan_library(replace(read, assets=assets))
+    finally:
+        shut.chmod(0o755)
+
+    assert [(one.name, one.kind) for one in plan.left_out] == [("IMG_1.JPG", "referenced")]
+    assert {one.original: one.raw for one in plan.photos} == {
+        photo: None,
+        root / original(inside): None,
+    }
+    assert plan.notes == (
+        f"IMG_2.JPG: the RAW of its pair at {raw.as_posix()} is not there or cannot be reached; "
+        "it is left out",
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a path of the Mac begins with a slash")
+@pytest.mark.skipif(
+    sys.platform != "win32" and os.geteuid() == 0, reason="root reads every directory"
+)
+async def test_on_macos_a_live_video_in_a_folder_that_cannot_be_searched_is_left_out_and_told(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "Mine.photoslibrary"
+    shut = tmp_path / "Shut"
+    (movie,) = pictures(shut, "IMG_1.MOV")
+    (photo,) = pictures(tmp_path / "Pictures", "IMG_1.JPG")
+    with made(root, CATALINA) as library:
+        live = library.asset(
+            folder=photo.parent.as_posix(), file=photo.name, subtype=2, original_name=photo.name
+        )
+        library.resource(live, 18, volume="Photos", path=movie.name)
+    read = read_library(root)
+    # A bookmark leads to a volume of the Mac, where no test may make a folder, so the live
+    # video of this photo is put in the folder that cannot be searched instead.
+    assets = tuple(replace(one, live_video=movie.as_posix()) for one in read.assets)
+    studio = PhotoStudio()
+    shut.chmod(0)
+    try:
+        with monkeypatch.context() as on_macos:
+            on_macos.setattr(sys, "platform", "darwin")
+            plan = plan_library(replace(read, assets=assets))
+        report = await import_plan(studio, plan)
+    finally:
+        shut.chmod(0o755)
+
+    assert (report.photos, report.left_out) == (1, [])
+    assert studio.media_paths() == [photo]
+    assert "live_video" not in studio.photo_of(photo)
+    assert any(
+        f"IMG_1.JPG: its live video at {movie} is not there or cannot be reached" in note
+        for note in report.notes
+    )
+
+
 async def test_the_raw_of_a_pair_is_a_version_or_the_original_or_is_told(tmp_path: Path) -> None:
     root = tmp_path / "Mine.photoslibrary"
     with made(root, CATALINA) as library:
@@ -158,7 +335,7 @@ async def test_the_raw_of_a_pair_is_a_version_or_the_original_or_is_told(tmp_pat
     assert any("IMG_3.JPG" in note and "_4.cr2" in note for note in report.notes)
     found = studio.photo_of(root / original(renamed))
     assert studio.path_of(found["versions"][1]["media"]).name == f"{renamed}_4.dng"
-    assert any("IMG_5.JPG" in note and "not in the library" in note for note in report.notes)
+    assert "IMG_5.JPG: the RAW of its pair is not in the library; it is left out" in report.notes
     assert report.left_out == []
 
 
@@ -232,6 +409,72 @@ async def test_an_import_that_was_stopped_goes_on_and_one_run_again_adds_nothing
     again = await import_plan(studio, plan, batch=3)
     assert (again.photos, again.already, again.albums, again.steps) == (0, 7, 0, 0)
     assert len(studio.media_paths()) == 7
+
+
+@needs_case_ignored
+async def test_files_written_in_another_case_are_the_photos_that_were_taken_in(
+    tmp_path: Path,
+) -> None:
+    files = pictures(tmp_path / "in", "a.jpg", "b.jpg")
+    studio = PhotoStudio()
+    await import_plan(
+        studio, Plan(photos=tuple(PlannedPhoto(str(path), path.name, path) for path in files))
+    )
+    shouted = [tmp_path / "IN" / path.name.upper() for path in files]
+
+    again = await import_plan(
+        studio, Plan(photos=tuple(PlannedPhoto(str(path), path.name, path) for path in shouted))
+    )
+
+    assert (again.already, again.photos) == (2, 0)
+    assert sorted(studio.media_paths()) == files
+
+
+async def test_an_import_looks_up_the_spelling_of_each_file_once_and_off_the_loop_of_events(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    photo, look, live, raw, clip, unreadable = pictures(
+        tmp_path, "a.jpg", "a-edit.jpg", "a.mov", "a.dng", "clip.mp4", "b.txt"
+    )
+    gone = tmp_path / "gone.jpg"
+    plan = Plan(
+        photos=(
+            PlannedPhoto(
+                str(photo),
+                photo.name,
+                photo,
+                live_video=live,
+                looks=(PlannedLook(APPLE_EDIT, look),),
+                raw=raw,
+            ),
+            PlannedPhoto(str(unreadable), unreadable.name, unreadable),
+            PlannedPhoto(str(gone), gone.name, gone),
+        ),
+        videos=(PlannedVideo(str(clip), clip.name, clip),),
+    )
+    asked: list[Path] = []
+    on_the_loop: list[Path] = []
+    loop = threading.get_ident()
+
+    def spelled(path: Path) -> Path:
+        asked.append(path)
+        if threading.get_ident() == loop:
+            on_the_loop.append(path)
+        return spelling.spelled(path)
+
+    monkeypatch.setattr(photo_import, "spelled", spelled)
+    studio = PhotoStudio()
+
+    first = await import_plan(studio, plan, batch=1)
+    asked_first = Counter(asked)
+    asked.clear()
+    again = await import_plan(studio, plan, batch=1)
+
+    files = Counter([photo, look, live, raw, clip, unreadable, gone])
+    assert (first.photos, first.videos, again.already) == (1, 1, 1)
+    assert asked_first == files
+    assert Counter(asked) == files
+    assert on_the_loop == []
 
 
 async def test_files_that_cannot_be_imported_are_told_and_the_others_are_imported(

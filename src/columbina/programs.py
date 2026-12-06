@@ -9,9 +9,14 @@ name many times, and a name may be a link, so the whole way from the name to
 the file is walked, :func:`trusted`: a link or a directory on that way that
 lies in a working directory could be changed by a command that runs there,
 which would then choose what this machine runs next.
+
+Every Mac has a file ``/usr/bin/git``, but without the Command Line Tools or
+Xcode it only stands in for git: run, it shows a dialog of the system that
+offers to install them, and fails. Such a git counts as no git here.
 """
 
 import os
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -20,6 +25,15 @@ __all__ = ["found", "trusted"]
 
 _HOPS = 40
 """How many links are followed on the way from the name of a program to its file."""
+
+_GIT_OF_THE_SYSTEM = Path("/usr/bin/git")
+"""The git that every Mac has, which runs the git of the developer directory, if there is one."""
+
+_SELECT = "/usr/bin/xcode-select"
+"""The program that names the developer directory of a Mac. It never shows a dialog."""
+
+_SELECT_SECONDS = 5.0
+"""How long the developer directory of a Mac may take to be named."""
 
 _STEPS_BACK_FIRST = sys.platform == "win32"
 """Whether the system takes the steps back out of a path before it looks at anything.
@@ -138,6 +152,9 @@ def found(
         windows: The endings that the name of the program may have on
             Windows, the one to look for first first. A program that npm
             installs there is a ``.cmd``.
+
+    On macOS the git of the system is passed over where there is no git
+    behind it, and the search goes on.
     """
     files = [f"{name}{ending}" for ending in windows] if sys.platform == "win32" else [name]
     apart = [Path(os.path.realpath(directory)) for directory in outside]
@@ -149,5 +166,43 @@ def found(
         for file in files:
             program = entry / file
             if program.is_file() and os.access(program, os.X_OK) and trusted(program, apart):
+                if name == "git" and _stands_in(program):
+                    continue
                 return str(program)
+    return None
+
+
+def _stands_in(program: Path) -> bool:
+    """Tell whether a git is the one of a Mac that has no git behind it.
+
+    The git of the system runs the one of the developer directory: the one
+    that ``DEVELOPER_DIR`` names, or else the one that ``xcode-select``
+    names. Both the Command Line Tools and Xcode have a git there. Where
+    there is none, running the git of the system shows a dialog that offers
+    to install them, and fails.
+    """
+    if sys.platform == "darwin":  # pragma: macos only
+        if Path(os.path.realpath(program)) != _GIT_OF_THE_SYSTEM:
+            return False
+        developer = os.environ.get("DEVELOPER_DIR") or _selected()
+        return developer is None or not (Path(developer) / "usr" / "bin" / "git").is_file()
+    return False
+
+
+def _selected() -> str | None:
+    """Return the developer directory that ``xcode-select`` names, or ``None`` for none."""
+    if sys.platform == "darwin":  # pragma: macos only
+        try:
+            done = subprocess.run(
+                [_SELECT, "-p"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=_SELECT_SECONDS,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        named = done.stdout.strip()
+        return named if done.returncode == 0 and named else None
     return None

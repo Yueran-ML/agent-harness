@@ -19,6 +19,7 @@ from columbina.lsp import Config, Language, LspArgs, Servers, lsp_tool, told
 from columbina.lsp.client import Diagnostic, LspError, Server, path_of, uri_of
 from columbina.session import Session
 from columbina.tools import TOOLS, Tool, ToolFailure, ToolRun, Tools
+from support.spellings import needs_case_ignored
 
 FAKE = str(Path(__file__).parents[1] / "support" / "fake_lsp.py")
 
@@ -72,6 +73,23 @@ async def test_a_file_that_is_shown_again_is_said_anew(servers: Servers, tmp_pat
     file.write_text("fine\n", encoding="utf-8")
 
     assert await servers.diagnostics(tmp_path, file) == ()
+
+
+@needs_case_ignored
+@pytest.mark.skipif(sys.platform not in ("win32", "darwin"), reason="the system tells cases apart")
+async def test_what_a_server_says_of_a_file_named_in_another_case_is_said_of_that_file(
+    tmp_path: Path,
+) -> None:
+    servers = Servers(Config(languages=(language("lower"),), seconds=5, settle_seconds=0.2))
+    work = tmp_path / "Work"
+    work.mkdir()
+    (work / "Mixed.py").write_text("y = ERROR\n", encoding="utf-8")
+    try:
+        found = await servers.diagnostics(work, work / "Mixed.py")
+    finally:
+        await servers.stop()
+
+    assert found == (Diagnostic(1, 5, "error", "error here\nmore", "fake"),)
 
 
 async def test_many_things_are_told_up_to_a_number() -> None:

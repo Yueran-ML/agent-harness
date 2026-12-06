@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator
 
+from columbina.files import synced
 from columbina.llm import CallConfig, Usage
 from columbina.permissions import RuleSet
 from columbina.permissions.rules import Rule, parse_rule
@@ -512,7 +513,7 @@ class RunStore:
                     record.model_copy(update={"script": str(files.script)}).model_dump_json()
                 )
                 output.flush()
-                os.fsync(output.fileno())
+                synced(output.fileno())
             temporary.replace(files.record)
         except OSError as error:
             raise RunStoreError(f"cannot write run {record.id}: {error}") from error
@@ -697,7 +698,7 @@ class RunStore:
                 output.write(f"{datetime.now(UTC):%H:%M:%S} {line}\n".encode())
                 output.truncate()
                 output.flush()
-                os.fsync(output.fileno())
+                synced(output.fileno())
             return position
         except (OSError, ValueError) as error:
             raise RunStoreError(f"cannot replace the log tail: {error}") from error
@@ -709,7 +710,7 @@ class RunStore:
             with files.result.open("x", encoding="utf-8", newline="\n") as output:
                 output.write(text)
                 output.flush()
-                os.fsync(output.fileno())
+                synced(output.fileno())
         except (OSError, ValueError) as error:
             raise RunStoreError(
                 f"cannot save the result of {files.directory.name}: {error}"

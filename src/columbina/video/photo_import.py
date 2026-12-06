@@ -30,11 +30,12 @@ looks, live videos, keywords, titles, captions, times and places, in which album
 import asyncio
 import math
 import os
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
+from columbina.spelling import spelled
 from columbina.video import edits
 from columbina.video.engine import Applied, EngineError
 
@@ -185,10 +186,11 @@ class Omitted:
         name: What the user knows it by: a file, or a photo of Apple Photos.
         reason: Why, for a person.
         kind: Why, for a page to say in its language: ``icloud`` (the original is in iCloud
-            only), ``referenced`` (the file is on the Mac, outside the library), ``missing``
-            (there is no such file), ``unreadable`` (the engine cannot read it), ``not_still``
-            (it is no still picture), ``refused`` (the engine refused to add it) or ``apple``
-            (Apple Photos' library holds it oddly).
+            only), ``referenced`` (the file is on the Mac, outside the library, and is not there
+            or cannot be reached from this system), ``missing`` (there is no such file),
+            ``unreadable`` (the engine cannot read it), ``not_still`` (it is no still picture),
+            ``refused`` (the engine refused to add it) or ``apple`` (Apple Photos' library holds
+            it oddly).
     """
 
     name: str
@@ -327,8 +329,10 @@ async def import_plan(
     if batch < 1:
         raise ValueError("a batch holds one photo at least")
     report = Report(left_out=list(plan.left_out), notes=list(plan.notes))
+    keys = _Keys()
     _, project = await studio.project()
-    media = _media_of(project)
+    media = await asyncio.to_thread(_media_of, project, keys)
+    await keys.learn(_paths_of(plan))
     shown = {
         str(photo.get("media")): str(photo.get("id"))
         for photo in cast("list[dict[str, Any]]", project.get("photos") or [])
@@ -340,7 +344,7 @@ async def import_plan(
         if photo.key in planned:
             continue
         planned.add(photo.key)
-        found = _already(photo, media, shown)
+        found = _already(photo, media, shown, keys)
         if found is not None:
             placed[photo.key] = found
             report.already += 1
@@ -350,34 +354,90 @@ async def import_plan(
     total = len(todo)
     told(Progress("photos", 0, total))
     for start in range(0, total, batch):
-        await _photos(studio, todo[start : start + batch], media, placed, report)
+        await _photos(studio, todo[start : start + batch], media, placed, report, keys)
         told(Progress("photos", min(start + batch, total), total))
-    await _videos(studio, plan.videos, media, batch, report, told)
+    await _videos(studio, plan.videos, media, batch, report, told, keys)
     await _order(studio, albums, placed, report, told)
     return report
 
 
 def _key(path: Path | str) -> str:
-    """A path as it is compared: whole, and in the case that the system compares it in."""
-    return os.path.normcase(str(Path(path).absolute()))
+    """A path as it is compared: whole, and in the case that the system compares it in.
+
+    On macOS that is the spelling that the disk gives the names that it holds, see
+    :mod:`columbina.spelling`: its disk takes a name in another case, or with an accent stored
+    another way, for the same name.
+    """
+    return os.path.normcase(spelled(Path(path).absolute()))
 
 
-def _media_of(project: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """The media of a project, by the paths of their files."""
+class _Keys:
+    """The keys of the paths of one import (:func:`_key`), each found once.
+
+    On macOS the disk is asked for every name on the way to find a key, and an import compares
+    the path of a file again and again: with the media of the project, with the files of its
+    batch, with what the engine says it cannot read. So an import finds the key of each path
+    once, by the path as it is written, whether the plan or the project or the engine gives it,
+    and finds the keys of many paths together, off the loop of events.
+    """
+
+    def __init__(self) -> None:
+        self._found: dict[str, str] = {}
+
+    def __call__(self, path: Path | str) -> str:
+        """Return the key of a path, found now where it was not found before."""
+        written = os.fspath(path)
+        key = self._found.get(written)
+        if key is None:
+            key = self._found[written] = _key(written)
+        return key
+
+    async def learn(self, paths: Iterable[Path | str]) -> None:
+        """Find the keys of paths whose keys were not found before, together, off the loop."""
+        new = [
+            written
+            for written in dict.fromkeys(os.fspath(path) for path in paths)
+            if written not in self._found
+        ]
+        if new:
+            found = await asyncio.to_thread(lambda: [_key(written) for written in new])
+            self._found.update(zip(new, found, strict=True))
+
+
+def _paths_of(plan: Plan) -> Iterator[Path]:
+    """Every file of a plan: of its photos, their looks and live videos, and of its videos."""
+    for photo in plan.photos:
+        yield photo.original
+        for path in (photo.raw, photo.live_video):
+            if path is not None:
+                yield path
+        for look in photo.looks:
+            yield look.still
+            if look.live_video is not None:
+                yield look.live_video
+    for video in plan.videos:
+        yield video.path
+
+
+def _media_of(project: Mapping[str, Any], keys: _Keys) -> dict[str, dict[str, Any]]:
+    """The media of a project, by the keys of the paths of their files."""
     found: dict[str, dict[str, Any]] = {}
     for item in cast("list[dict[str, Any]]", project.get("media") or []):
         path = item.get("path")
         if isinstance(path, str) and path:
-            found.setdefault(_key(path), item)
+            found.setdefault(keys(path), item)
     return found
 
 
 def _already(
-    photo: PlannedPhoto, media: Mapping[str, dict[str, Any]], shown: Mapping[str, str]
+    photo: PlannedPhoto,
+    media: Mapping[str, dict[str, Any]],
+    shown: Mapping[str, str],
+    keys: _Keys,
 ) -> str | None:
     """The photo of the project that a planned photo is already, by the file of its media."""
     for path in (photo.original, photo.raw):
-        item = media.get(_key(path)) if path is not None else None
+        item = media.get(keys(path)) if path is not None else None
         if item is not None and str(item.get("id")) in shown:
             return shown[str(item.get("id"))]
     return None
@@ -409,7 +469,11 @@ class _Read:
 
 
 async def _read(
-    studio: Studio, paths: Iterable[Path], media: Mapping[str, dict[str, Any]], read: _Read
+    studio: Studio,
+    paths: Iterable[Path],
+    media: Mapping[str, dict[str, Any]],
+    read: _Read,
+    keys: _Keys,
 ) -> None:
     """Read the files that the project has no media of, each once, into ``read``.
 
@@ -418,38 +482,39 @@ async def _read(
     """
     wanted: dict[str, Path] = {}
     for path in paths:
-        key = _key(path)
+        key = keys(path)
         if key not in media and key not in read.items and key not in read.failed:
             wanted.setdefault(key, path)
     there = await asyncio.to_thread(lambda: {key for key, path in wanted.items() if path.is_file()})
     read.missing.update(key for key in wanted if key not in there)
-    remaining = [path for key, path in wanted.items() if key in there]
+    remaining = {key: path for key, path in wanted.items() if key in there}
     while remaining:
         try:
-            items = await studio.inspected(remaining, stills=True)
+            items = await studio.inspected(list(remaining.values()), stills=True)
         except EngineError as error:
             data = error.data or {}
             named = data.get("path")
             if error.code != _UNREADABLE or not isinstance(named, str):
                 raise
-            key = _key(named)
-            if all(_key(path) != key for path in remaining):
+            await keys.learn([named])
+            key = keys(named)
+            if key not in remaining:
                 raise
             said = data.get("message") or data.get("reason") or str(error)
             read.failed[key] = str(said)
-            remaining = [path for path in remaining if _key(path) != key]
+            del remaining[key]
             continue
-        for path, item in zip(remaining, items, strict=True):
-            read.items[_key(path)] = item
+        read.items.update(zip(remaining, items, strict=True))
         break
 
 
 class _Ops:
     """The operations of a transaction that adds photos, and the names that they give."""
 
-    def __init__(self, media: Mapping[str, dict[str, Any]], read: _Read) -> None:
+    def __init__(self, media: Mapping[str, dict[str, Any]], read: _Read, keys: _Keys) -> None:
         self.media = media
         self.read = read
+        self.keys = keys
         self.ops: list[dict[str, Any]] = []
         self.photos: list[dict[str, Any]] = []
         self.named_media: dict[str, str] = {}
@@ -459,12 +524,12 @@ class _Ops:
         """The media of a file, of the project or as it was read; ``None`` where there is none."""
         if path is None:
             return None
-        key = _key(path)
+        key = self.keys(path)
         return self.media.get(key) or self.read.items.get(key)
 
     def why(self, path: Path) -> tuple[str, OmissionKind]:
         """Why a file has no media."""
-        key = _key(path)
+        key = self.keys(path)
         if key in self.read.missing:
             return f"there is no file {path}", "missing"
         said = self.read.failed.get(key, "it was not read")
@@ -472,7 +537,7 @@ class _Ops:
 
     def id(self, path: Path) -> str:
         """The id of the media of a file: of the project, or a ``$name`` that this adds."""
-        key = _key(path)
+        key = self.keys(path)
         known = self.media.get(key)
         if known is not None:
             return str(known["id"])
@@ -495,9 +560,10 @@ def _photo_ops(
     media: Mapping[str, dict[str, Any]],
     read: _Read,
     report: Report,
+    keys: _Keys,
 ) -> _Ops:
     """The operations that add photos, telling what of them is left out."""
-    built = _Ops(media, read)
+    built = _Ops(media, read, keys)
     for photo in photos:
         made = _photo(photo, built, report)
         if made is not None:
@@ -604,6 +670,7 @@ async def _photos(
     media: dict[str, dict[str, Any]],
     placed: dict[str, str],
     report: Report,
+    keys: _Keys,
 ) -> None:
     """Add a batch of photos as one transaction, or one by one where the engine refuses it."""
     read = _Read()
@@ -622,15 +689,16 @@ async def _photos(
         ],
         media,
         read,
+        keys,
     )
     # A RAW that the engine cannot read yet is read alone, so that it holds up nothing else.
     for photo in photos:
         if photo.raw is not None:
-            await _read(studio, [photo.raw], media, read)
+            await _read(studio, [photo.raw], media, read, keys)
     # What is told of the batch is kept apart until it is taken: a batch that the engine
     # refuses is added again a photo at a time, which tells it again.
     found = Report()
-    built = _photo_ops(photos, media, read, found)
+    built = _photo_ops(photos, media, read, found, keys)
     if built.photos:
         try:
             applied = await studio.apply(built.transaction())
@@ -639,7 +707,7 @@ async def _photos(
                 raise
             if len(photos) > 1:
                 for photo in photos:
-                    await _photos(studio, [photo], media, placed, report)
+                    await _photos(studio, [photo], media, placed, report, keys)
                 return
             report.left_out.append(
                 Omitted(photos[0].name, f"the engine refused it: {error}", "refused")
@@ -679,21 +747,22 @@ async def _videos(
     batch: int,
     report: Report,
     told: Callable[[Progress], None],
+    keys: _Keys,
 ) -> None:
     """Add the videos that the project has not as media, a batch to a transaction."""
-    todo = [video for video in videos if _key(video.path) not in media]
+    todo = [video for video in videos if keys(video.path) not in media]
     total = len(todo)
     for start in range(0, total, batch):
         chunk = todo[start : start + batch]
         read = _Read()
-        await _read(studio, [video.path for video in chunk], media, read)
-        built = _Ops(media, read)
+        await _read(studio, [video.path for video in chunk], media, read, keys)
+        built = _Ops(media, read, keys)
         for video in chunk:
             item = built.item(video.path)
             if item is None:
                 reason, kind = built.why(video.path)
                 report.left_out.append(Omitted(video.name, reason, kind))
-            elif _key(video.path) not in built.named_media:
+            elif keys(video.path) not in built.named_media:
                 built.id(video.path)
         if built.ops:
             applied = await studio.apply(built.ops)

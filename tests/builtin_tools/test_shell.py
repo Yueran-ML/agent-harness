@@ -778,7 +778,33 @@ def test_the_shell_is_the_one_of_this_machine_unless_commands_run_elsewhere() ->
     assert shell.flavour(None) is shell.HERE
     assert shell.flavour("bash") is shell.BASH_ELSEWHERE
     assert shell.HERE.name == shell.NAME == ("powershell" if WINDOWS else "bash")
-    assert WINDOWS or shell.HERE is shell.BASH
+    bash_here = shell.BASH_ON_MACOS if sys.platform == "darwin" else shell.BASH
+    assert WINDOWS or shell.HERE is bash_here
+    longest = {"win32": 1_000_000, "darwin": 900_000}.get(sys.platform, 120_000)
+    assert shell.HERE.max_command_bytes == longest
+
+
+def test_bash_on_a_mac_is_run_as_bash_is_and_told_of_as_the_bash_of_macos() -> None:
+    mac = shell.BASH_ON_MACOS
+
+    assert (
+        replace(mac, about=shell.BASH.about, fact=shell.BASH.fact, max_command_bytes=120_000)
+        == shell.BASH
+    )
+    # macOS bounds all the arguments and the environment together, and not one argument.
+    assert mac.max_command_bytes == 900_000
+    assert mac.about == (
+        "Run a command in bash on macOS. The bash that macOS comes with is 3.2, without "
+        "declare -A, mapfile or ${name,,}. The tools are those of BSD and not of GNU: write "
+        "sed -i '' 's/a/b/' file, give date and stat the options of BSD (date -v, stat -f), "
+        "and do without timeout, which macOS does not have."
+    )
+    assert mac.fact == (
+        "the tool bash, which runs on macOS with the tools of BSD and not those of GNU"
+    )
+    # Linux, and bash in another place, are told of as they always were.
+    for told in (shell.BASH, shell.BASH_ELSEWHERE):
+        assert (told.about, told.fact) == ("Run a command in bash.", "the tool bash")
 
 
 # Commands that run somewhere else
@@ -1095,6 +1121,7 @@ def test_the_model_is_told_which_shell_it_writes_for(bench: Bench) -> None:
 
     assert ("Windows PowerShell 5.1" in schema.description) is WINDOWS
     assert ("bash" in schema.description) or WINDOWS
+    assert ("macOS comes with is 3.2" in schema.description) is (sys.platform == "darwin")
     assert "a process of its own" in schema.description
     assert schema.parameters["required"] == ["command"]
 

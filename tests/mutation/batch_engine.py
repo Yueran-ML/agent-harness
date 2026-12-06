@@ -4,7 +4,7 @@ They live apart from ``mutants.py`` for the reason that ``batch_seventeen.py`` g
 added to its sets the same way.
 """
 
-from mutation.mutants import MutantSet, mutant, on_windows
+from mutation.mutants import MutantSet, mutant, on_posix, on_windows
 
 ENGINE = "src/columbina/video/engine.py"
 VIDEO_COMMAND = "src/columbina/apps/video_command.py"
@@ -24,6 +24,63 @@ _ADDRESSES = (
             ENGINE,
             "        return _PIPE.fullmatch(address) is not None",
             "        return _PIPE.match(address) is not None",
+        )
+    ),
+    on_posix(
+        mutant(
+            "an address relative to the working directory is connected to",
+            ENGINE,
+            "        if not where.is_absolute() or _SOCKET.fullmatch(where.name) is None:\n",
+            "        if _SOCKET.fullmatch(where.name) is None:\n",
+        )
+    ),
+    on_posix(
+        mutant(
+            "a link of the directory of the sockets is followed",
+            ENGINE,
+            "            made = where.parent.lstat()\n",
+            "            made = where.parent.stat()\n",
+        )
+    ),
+    on_posix(
+        mutant(
+            "a directory of the sockets that the group or others may open is taken",
+            ENGINE,
+            "        if not stat.S_ISDIR(made.st_mode) or made.st_uid != uid"
+            " or made.st_mode & 0o077:\n",
+            "        if not stat.S_ISDIR(made.st_mode) or made.st_uid != uid:\n",
+        )
+    ),
+    on_posix(
+        mutant(
+            "a link at the address is followed to what it leads to",
+            ENGINE,
+            "            there = where.lstat()\n",
+            "            there = where.stat()\n",
+        )
+    ),
+    on_posix(
+        mutant(
+            "an address where nobody listens yet is not opened",
+            ENGINE,
+            "        except FileNotFoundError:\n            return True\n",
+            "        except FileNotFoundError:\n            return False\n",
+        )
+    ),
+    on_posix(
+        mutant(
+            "a file at the address is taken for a socket",
+            ENGINE,
+            "        return stat.S_ISSOCK(there.st_mode) and there.st_uid == uid\n",
+            "        return there.st_uid == uid\n",
+        )
+    ),
+    on_posix(
+        mutant(
+            "a socket of another user at the address is connected to",
+            ENGINE,
+            "        return stat.S_ISSOCK(there.st_mode) and there.st_uid == uid\n",
+            "        return stat.S_ISSOCK(there.st_mode)\n",
         )
     ),
     mutant(

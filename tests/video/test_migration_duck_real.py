@@ -15,6 +15,9 @@ from columbina.video.engine import Engine
 from columbina.video.migration_duck import pending
 from support.media import real_engine
 
+# `columbina video migrate` runs where the studio does: here too, as on Windows and macOS.
+pytestmark = pytest.mark.usefixtures("studio_here")
+
 
 async def test_real_cli_duck_consent_keeps_receipts_and_one_undo(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

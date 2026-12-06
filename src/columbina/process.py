@@ -12,6 +12,13 @@ leads a session and a process group of its own. A process that leaves on
 purpose, by starting a session of its own or by having a system service start
 it, is not reached.
 
+The job also ends what is in it once this process has ended, however it ended,
+killed included. On macOS a process of its own does the same for the groups,
+the reaper of :mod:`columbina.reaper`: it is told of each program as the
+program starts, and it kills what is left of the group once the program or this
+process has ended. Linux has nothing of the kind, so there a program and what
+it started go on if this process is killed before it has stopped them.
+
 Starting a program takes a moment, and the caller may be cancelled in it. The
 start then goes on by itself, and what it brings into being is ended as soon
 as it is there. Where a program runs from the moment it is made, it may have
@@ -54,6 +61,8 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
+
+from columbina import reaper
 
 __all__ = ["Completed", "HeadTail", "Writable", "cleaned", "run"]
 
@@ -545,12 +554,18 @@ else:  # pragma: posix only
     """The program leads a session and a process group of its own."""
 
     class _Tree:
-        """A program and all that it starts, held in a process group."""
+        """A program and all that it starts, held in a process group.
+
+        On macOS the reaper is told of the group as well, so that nothing of
+        it outlives this process either. Linux has no reaper.
+        """
 
         __slots__ = ("_group",)
 
         def __init__(self, pid: int) -> None:
             self._group = pid
+            if sys.platform == "darwin":  # pragma: macos only
+                reaper.watch(pid)
 
         def stop(self) -> None:
             """End every process of the group."""

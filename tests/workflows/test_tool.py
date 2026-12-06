@@ -25,6 +25,7 @@ from columbina.llm import ToolCallBlock
 from columbina.permissions import PERMISSIONS, PROJECT_FILE, Permissions
 from columbina.prices import SPENDING, Price, Prices, Spending
 from columbina.session import ToolCallEvent, UserMessageEvent
+from columbina.spelling import real
 from columbina.tools import (
     PRE_EXECUTE,
     RESULT,
@@ -55,6 +56,7 @@ from columbina.workflows.types import (
 )
 from columbina.workflows.views import summary_of
 from support.loop import Harness, user
+from support.spellings import needs_case_ignored
 from workflows.test_records import sample
 
 if TYPE_CHECKING:
@@ -247,13 +249,15 @@ async def bench(
     background: bool = True,
     consent: bool = True,
     permission_config: Mapping[str, Any] | None = None,
+    home: Path | None = None,
 ) -> Bench:
     await harness.ctx.plugin(columbina.fs)
     await harness.ctx.plugin(columbina.sandbox)
     await harness.ctx.plugin(columbina.approval)
     await harness.ctx.plugin(columbina.permissions, permission_config)
     parent = await harness.agent()
-    config = Config(home=harness.cwd.parent / "runs", background=background, consent=consent)
+    home = harness.cwd.parent / "runs" if home is None else home
+    config = Config(home=home, background=background, consent=consent)
     store = RunStore(config.home)
     service = FakeService(harness, config, store)
     entry = WorkflowTool(harness.ctx, cast("Workflows", service), harness.agents, store)
@@ -272,7 +276,7 @@ async def bench(
     def artifacts(access: Access) -> bool:
         # The composition grant uses this same shared ownership seam; the real
         # Fs still applies every restriction before consulting it.
-        workspace = store.workspace(harness.cwd).resolve()
+        workspace = real(store.workspace(harness.cwd))
         if access.kind != "read" or not access.where.path.is_relative_to(workspace):
             return False
         parts = access.where.path.relative_to(workspace).parts
@@ -646,6 +650,26 @@ async def test_model_cannot_restart_a_stopped_run_from_its_saved_script(
     assert result.error.code == "WORKFLOW_RUN_STATE"
     assert "explicit frontend request" in result.text
     assert at.questions == at.service.requests == at.service.resumes == []
+
+
+@needs_case_ignored
+async def test_a_saved_script_of_a_stopped_run_is_known_whatever_case_the_home_is_written_in(
+    harness: Harness,
+) -> None:
+    (harness.cwd.parent / "Runs").mkdir()
+    at = await bench(harness, consent=False, home=harness.cwd.parent / "RUNS")
+    record = at.previous(
+        status="stopped",
+        stop_cause="user",
+        source=SourceRecord(kind="inline", may_choose_model=True),
+    )
+    path = at.service.store.files(harness.cwd, record.id).script
+
+    result = await at.call(script_path=str(path))
+
+    assert result.error is not None
+    assert result.error.code == "WORKFLOW_RUN_STATE"
+    assert at.questions == at.service.requests == []
 
 
 @pytest.mark.parametrize("name", ["script.py", "log.txt"])

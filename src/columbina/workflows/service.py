@@ -45,6 +45,7 @@ from columbina.session import (
     UserMessageEvent,
 )
 from columbina.session.lock import FileLock
+from columbina.spelling import real
 from columbina.subagents import SUBAGENTS
 from columbina.subagents.types import SubagentType
 from columbina.tools import TOOLS, ToolFailure
@@ -986,7 +987,10 @@ class Workflows:
         source = RunSource("file", str(where.path), None, False)
         try:
             files = self._store.files(run.parent.cwd, where.path.parent.name)
-            owned = self._store.read(files) if where.path == files.script else None
+            # The script is found as the home of the runs is written; the path was located as
+            # the disk spells it, every link on the way followed.
+            script = await asyncio.to_thread(real, files.script)
+            owned = self._store.read(files) if where.path == script else None
         except RunStoreError:
             owned = None
         if owned is not None and owned.parent_session == run.parent_session_id:

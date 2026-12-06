@@ -10,6 +10,7 @@ from columbina.apps import FRONTEND
 from columbina.apps.launcher import main
 from columbina.llm import UserMessage
 from columbina.llm.adapters.scripted import Reply
+from support.launch import profile
 from support.loop import MODEL, Harness
 
 SCHEMA = {
@@ -221,3 +222,29 @@ def test_the_command_line_names_the_schema(
 
     assert code == 2
     assert "none.json cannot be read" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["S$$1", "S${1", "S${COLUMBINA_HOME}"])
+def test_a_schema_in_a_directory_whose_name_holds_a_dollar_sign_is_read(
+    home: Path, work: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    # Each dollar sign in these names is a dollar sign, and no variable of the environment.
+    folder = tmp_path / name
+    folder.mkdir()
+    chosen = profile(tmp_path, {"text": '{"files": ["notes.txt"], "count": 1}'})
+
+    code = main(
+        [
+            "run",
+            "List the files.",
+            "--profile",
+            chosen,
+            "--output-schema",
+            str(schema_file(folder)),
+            "--cwd",
+            str(work),
+        ]
+    )
+
+    assert code == 0
+    assert capsys.readouterr().out == '{"files": ["notes.txt"], "count": 1}\n'

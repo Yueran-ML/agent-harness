@@ -24,10 +24,11 @@ team of ultra is over where the last word of that source that the model sees say
 A summary takes the oldest part of a conversation, so that word is the last one given, and the
 same text is not written twice.
 
-A mutant of code that only one platform runs says which. On another platform
+A mutant of code that only some platforms run says which. On another platform
 no test can notice it, and ``mutate.py`` passes it over.
 """
 
+import sys
 from dataclasses import dataclass, replace
 
 LOOP = "src/columbina/agent_loop/loop.py"
@@ -50,6 +51,7 @@ PIPELINE = "src/columbina/tools/pipeline.py"
 SEAM = "src/columbina/fs/__init__.py"
 PATHS = "src/columbina/fs/paths.py"
 BOUND = "src/columbina/fs/bound.py"
+SPELLING = "src/columbina/spelling.py"
 SANDBOX = "src/columbina/sandbox/__init__.py"
 SANDBOX_BASE = "src/columbina/sandbox/base.py"
 DOCKER = "src/columbina/sandbox/docker.py"
@@ -215,13 +217,18 @@ class Mutant:
         name: What goes wrong, in a few words.
         path: The file, from the root of the repository.
         changes: Pairs of the text to replace and the text to put there.
-        only_on: The ``sys.platform`` that runs the code, or ``None`` if every one does.
+        only_on: The values of ``sys.platform`` that run the code, or ``None`` if every
+            one does.
     """
 
     name: str
     path: str
     changes: tuple[tuple[str, str], ...]
-    only_on: str | None = None
+    only_on: tuple[str, ...] | None = None
+
+    def runs_here(self) -> bool:
+        """Tell whether the platform that this runs on runs the code that the mutant changes."""
+        return self.only_on is None or sys.platform in self.only_on
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,11 +249,25 @@ def mutant(name: str, path: str, old: str, new: str, *more: tuple[str, str]) -> 
 
 
 def on_windows(fault: Mutant) -> Mutant:
-    return replace(fault, only_on="win32")
+    return replace(fault, only_on=("win32",))
 
 
 def on_linux(fault: Mutant) -> Mutant:
-    return replace(fault, only_on="linux")
+    return replace(fault, only_on=("linux",))
+
+
+def on_macos(fault: Mutant) -> Mutant:
+    return replace(fault, only_on=("darwin",))
+
+
+def on_posix(fault: Mutant) -> Mutant:
+    """For code that Linux and macOS run alike."""
+    return replace(fault, only_on=("linux", "darwin"))
+
+
+def on_windows_and_macos(fault: Mutant) -> Mutant:
+    """For code that is there for the disks of both, which take two cases of a name for one."""
+    return replace(fault, only_on=("win32", "darwin"))
 
 
 _LOOP = (
@@ -1110,6 +1131,7 @@ _PROCESS = (
         "    return not creating.cancelled() and creating.exception() is None\n",
         "    return not creating.cancelled()\n",
     ),
+    # macOS runs this code too, but there no test can tell the two orders apart.
     on_linux(
         mutant(
             "a program that nobody holds is ended before it is closed, so the loop is not told",
@@ -1118,7 +1140,7 @@ _PROCESS = (
             "        _Tree(group).stop()\n        transport.close()\n",
         )
     ),
-    on_linux(
+    on_posix(
         mutant(
             "what a program that nobody holds has started is left running",
             PROCESS,
@@ -2277,6 +2299,14 @@ _FS = (
             "        return _plain(one) == _plain(other)",
         )
     ),
+    on_macos(
+        mutant(
+            "on macOS another spelling of a name is another file",
+            BOUND,
+            '        return sys.platform != "linux" and _same_entries(one, other)\n',
+            "        return False\n",
+        )
+    ),
     mutant(
         "a link counts as the place that it leads to",
         BOUND,
@@ -2763,9 +2793,9 @@ _PROGRAMS = (
             "_STEPS_BACK_FIRST = False\n",
         )
     ),
-    on_linux(
+    on_posix(
         mutant(
-            "Linux is taken for a system that takes a step back before the links",
+            "a system other than Windows is taken for one that takes a step back before the links",
             PROGRAMS,
             '_STEPS_BACK_FIRST = sys.platform == "win32"\n',
             "_STEPS_BACK_FIRST = True\n",
@@ -2828,7 +2858,7 @@ _PROGRAMS = (
         "        if program.is_file() and os.access(program, os.X_OK) and trusted(program, apart):\n",
         "        if program.exists() and os.access(program, os.X_OK) and trusted(program, apart):\n",
     ),
-    on_linux(
+    on_posix(
         mutant(
             "a file that cannot be run passes for the program",
             PROGRAMS,
@@ -3553,7 +3583,7 @@ _BENCH_RUN = (
         "        await self.__aexit__(None, None, None)\n        raise RuntimeError(\n",
         "        raise RuntimeError(\n",
     ),
-    on_linux(
+    on_posix(
         mutant(
             "the server is started in the group of this program",
             BENCH_OLLAMA,
@@ -3561,7 +3591,7 @@ _BENCH_RUN = (
             "            else {}  # pragma: posix only\n",
         )
     ),
-    on_linux(
+    on_posix(
         mutant(
             "a server that ended by itself is stopped again",
             BENCH_OLLAMA,
@@ -6296,12 +6326,28 @@ _SEARCH = (
         "        if root.relative != run.target:",
         "        if False:",
     ),
-    on_windows(
+    on_windows_and_macos(
         mutant(
             "upper and lower case count on a disk that takes them for one",
             GLOB,
             "    flags = re.IGNORECASE if IGNORES_CASE else 0",
             "    flags = 0",
+        )
+    ),
+    on_macos(
+        mutant(
+            "macOS is taken for a system whose disks tell upper case from lower in a search",
+            GLOB,
+            'IGNORES_CASE = sys.platform in ("win32", "darwin")',
+            'IGNORES_CASE = sys.platform == "win32"',
+        )
+    ),
+    on_macos(
+        mutant(
+            "an accent stored another way makes another name in a search",
+            GLOB,
+            '    return unicodedata.normalize("NFC", name) if sys.platform == "darwin" else name\n',
+            "    return name\n",
         )
     ),
     mutant(
@@ -6907,12 +6953,28 @@ _PERMISSIONS = (
         "        relative = Path(os.path.relpath(where.path, where.root)).as_posix()",
         "        relative = None",
     ),
-    on_windows(
+    on_windows_and_macos(
         mutant(
             "upper and lower case count in a pattern for files",
             RULES,
-            "_folded = str.lower if IGNORES_CASE else str",
-            "_folded = str",
+            "    return name.lower() if IGNORES_CASE else name\n",
+            "    return name\n",
+        )
+    ),
+    on_macos(
+        mutant(
+            "macOS is taken for a system whose disks tell upper case from lower in a rule",
+            RULES,
+            'IGNORES_CASE = sys.platform in ("win32", "darwin")',
+            'IGNORES_CASE = sys.platform == "win32"',
+        )
+    ),
+    on_macos(
+        mutant(
+            "an accent stored another way makes another name in a pattern for files",
+            RULES,
+            '        name = unicodedata.normalize("NFC", name)\n',
+            "        pass\n",
         )
     ),
     mutant(
@@ -11440,8 +11502,8 @@ _SPILL = (
     mutant(
         "what was saved for any working directory may be read",
         SPILL_LOCAL,
-        "        directory = Path(os.path.realpath(self.directory(access.cwd)))\n",
-        "        directory = Path(os.path.realpath(self.root))\n",
+        "        directory = real(self.directory(access.cwd))\n",
+        "        directory = real(self.root)\n",
     ),
     mutant(
         "the newer files are removed and the older ones are kept",
@@ -11960,14 +12022,14 @@ _STORED_SESSIONS = (
     mutant(
         "the sessions of the current directory are looked at, whichever was named",
         LAUNCHER,
-        "    cwd = Path() if args.cwd is None else Path(args.cwd)\n\n    async def look(",
-        "    cwd = Path()\n\n    async def look(",
+        "    cwd = _resolved(Path() if args.cwd is None else Path(args.cwd))\n\n    async def look(",
+        "    cwd = _resolved(Path())\n\n    async def look(",
     ),
     mutant(
         "the directory whose sessions are meant has to be named",
         LAUNCHER,
-        "    cwd = Path() if args.cwd is None else Path(args.cwd)\n\n    async def look(",
-        "    cwd = Path(args.cwd)\n\n    async def look(",
+        "    cwd = _resolved(Path() if args.cwd is None else Path(args.cwd))\n\n    async def look(",
+        "    cwd = _resolved(Path(args.cwd))\n\n    async def look(",
     ),
     mutant(
         "all of a profile is loaded to look at its sessions",
@@ -12010,6 +12072,33 @@ _STORED_SESSIONS = (
         APPS_SESSIONS,
         '        what = "delegated by" if header.delegation_depth else "a copy of"\n',
         '        what = "delegated by"\n',
+    ),
+    mutant(
+        "a dollar sign in the name of the working directory that is named is read as a variable",
+        LAUNCHER,
+        '                config["cwd"] = str(_resolved(Path(args.cwd))).replace("$", "$$")\n',
+        '                config["cwd"] = str(_resolved(Path(args.cwd)))\n',
+    ),
+    mutant(
+        "a dollar sign in the name of the directory that the program was started in is read as a variable",
+        LAUNCHER,
+        '            config.setdefault("cwd", str(_resolved(Path())).replace("$", "$$"))\n',
+        '            config.setdefault("cwd", str(_resolved(Path())))\n',
+    ),
+    mutant(
+        "a dollar sign in a task is read as a variable",
+        LAUNCHER,
+        '                config["task"] = args.task.replace("$", "$$")\n',
+        '                config["task"] = args.task\n',
+    ),
+    # Elsewhere the directory of a profile keeps the spelling that it is written in.
+    on_macos(
+        mutant(
+            "a dollar sign in the name of the directory of a profile is read as a variable once it is spelled as on the disk",
+            LAUNCHER,
+            '            changed = {**config, "cwd": where.replace("$", "$$")}\n',
+            '            changed = {**config, "cwd": where}\n',
+        )
     ),
 )
 
@@ -13706,8 +13795,8 @@ _SKILLS = (
     mutant(
         "a link that leads nowhere is followed all the same",
         PLACES,
-        "    return Path(os.path.realpath(path, strict=True))\n",
-        "    return Path(os.path.realpath(path, strict=False))\n",
+        "    return real(path, strict=True)\n",
+        "    return real(path, strict=False)\n",
     ),
     mutant(
         "a mark at the beginning of a file makes it no skill file",
@@ -25454,15 +25543,23 @@ _FEISHU = (
         mutant(
             "cases are told apart where the system does not",
             FEISHU_STORE,
-            "    one = os.path.normcase(os.path.abspath(path))  # noqa: PTH100\n",
-            "    one = os.path.abspath(path)  # noqa: PTH100\n",
+            "    one = os.path.normcase(spelled(Path(os.path.abspath(path))))  # noqa: PTH100\n",
+            "    one = str(spelled(Path(os.path.abspath(path))))  # noqa: PTH100\n",
+        )
+    ),
+    on_macos(
+        mutant(
+            "on macOS a path is compared as it is written and not as the disk spells it",
+            FEISHU_STORE,
+            "    one = os.path.normcase(spelled(Path(os.path.abspath(path))))  # noqa: PTH100\n",
+            "    one = os.path.normcase(Path(os.path.abspath(path)))  # noqa: PTH100\n",
         )
     ),
     mutant(
         "a path is taken as it is written, with its steps back",
         FEISHU_STORE,
-        "    one = os.path.normcase(os.path.abspath(path))  # noqa: PTH100\n",
-        "    one = os.path.normcase(path)  # noqa: PTH100\n",
+        "    one = os.path.normcase(spelled(Path(os.path.abspath(path))))  # noqa: PTH100\n",
+        "    one = os.path.normcase(spelled(Path(path)))  # noqa: PTH100\n",
     ),
     mutant(
         "the assistant is not told that it may change files",
@@ -26033,8 +26130,49 @@ _FEISHU = (
     mutant(
         "a skill with files of the user's is deleted",
         FEISHU_BOT,
-        "        if [entry.name for entry in directory.iterdir()] != [FILE]:\n",
+        "        if [entry.name for entry in listed if not left_by_the_system(entry)] != [FILE]:\n",
         "        if False:\n",
+    ),
+    mutant(
+        "what the system left beside a skill keeps it from being deleted",
+        FEISHU_BOT,
+        "        if [entry.name for entry in listed if not left_by_the_system(entry)] != [FILE]:\n",
+        "        if [entry.name for entry in listed] != [FILE]:\n",
+    ),
+    mutant(
+        "a skill is deleted before what the system left beside it",
+        FEISHU_BOT,
+        "            if entry.name != FILE:\n"
+        "                # What the system left there for itself goes with the skill, and before its"
+        " file,\n"
+        "                # so that a skill that cannot be deleted is left whole.\n"
+        "                entry.unlink()\n"
+        "        (directory / FILE).unlink()\n",
+        "            entry.unlink()\n",
+    ),
+    mutant(
+        "what the system left beside a skill is told of as files of the user's",
+        FEISHU_BOT,
+        "            sorted(entry.name for entry in directory.iterdir() if not left_by_the_system(entry))\n",
+        "            sorted(entry.name for entry in directory.iterdir())\n",
+    ),
+    mutant(
+        "a .DS_Store is taken for a file of the user's",
+        SKILL_FILES,
+        '    return (path.name == ".DS_Store" or path.name.startswith("._")) and path.is_file()\n',
+        '    return path.name.startswith("._") and path.is_file()\n',
+    ),
+    mutant(
+        "a file whose name begins with ._ is taken for one of the user's",
+        SKILL_FILES,
+        '    return (path.name == ".DS_Store" or path.name.startswith("._")) and path.is_file()\n',
+        '    return path.name == ".DS_Store" and path.is_file()\n',
+    ),
+    mutant(
+        "a directory of such a name is taken for what the system left",
+        SKILL_FILES,
+        '    return (path.name == ".DS_Store" or path.name.startswith("._")) and path.is_file()\n',
+        '    return path.name == ".DS_Store" or path.name.startswith("._")\n',
     ),
     mutant(
         "a file of any kind is kept",
@@ -27981,6 +28119,35 @@ _WECOM = (
         "",
     ),
     mutant(
+        "a skill with files of the user's is deleted",
+        WECOM_BOT,
+        "        if [entry.name for entry in listed if not left_by_the_system(entry)] != [FILE]:\n",
+        "        if False:\n",
+    ),
+    mutant(
+        "what the system left beside a skill keeps it from being deleted",
+        WECOM_BOT,
+        "        if [entry.name for entry in listed if not left_by_the_system(entry)] != [FILE]:\n",
+        "        if [entry.name for entry in listed] != [FILE]:\n",
+    ),
+    mutant(
+        "a skill is deleted before what the system left beside it",
+        WECOM_BOT,
+        "            if entry.name != FILE:\n"
+        "                # What the system left there for itself goes with the skill, and before its"
+        " file,\n"
+        "                # so that a skill that cannot be deleted is left whole.\n"
+        "                entry.unlink()\n"
+        "        (directory / FILE).unlink()\n",
+        "            entry.unlink()\n",
+    ),
+    mutant(
+        "what the system left beside a skill is told of as files of the user's",
+        WECOM_BOT,
+        "            sorted(entry.name for entry in directory.iterdir() if not left_by_the_system(entry))\n",
+        "            sorted(entry.name for entry in directory.iterdir())\n",
+    ),
+    mutant(
         "a decrypted file of any size is taken",
         WECOM_BOT,
         "        if len(content) > MAX_BYTES:\n",
@@ -29557,6 +29724,50 @@ _SWITCHED_OFF = (
 )
 
 
+_SPELLING = (
+    on_macos(
+        mutant(
+            "on macOS a path keeps the spelling that it was written in",
+            SPELLING,
+            '    if sys.platform == "darwin":  # pragma: macos only\n        if not path.is_absolute():\n',
+            "    if False:\n        if not path.is_absolute():\n",
+        )
+    ),
+    on_macos(
+        mutant(
+            "a link on the way is followed to spell the names behind it",
+            SPELLING,
+            "            if stat.S_ISLNK(status.st_mode):\n                break\n",
+            "            if False:\n                break\n",
+        )
+    ),
+    on_macos(
+        mutant(
+            "a way that the disk spells with more names or fewer is taken as the disk spells it",
+            SPELLING,
+            "        if answer is None or len(answer.parts) != held:\n",
+            "        if answer is None:\n",
+        )
+    ),
+    on_macos(
+        mutant(
+            "the names after the first one that is not there are left out",
+            SPELLING,
+            "        return answer.joinpath(*names[held:])\n",
+            "        return answer\n",
+        )
+    ),
+    on_macos(
+        mutant(
+            "on macOS a path whose links are followed keeps the spelling that it was written in",
+            SPELLING,
+            "    return spelled(Path(os.path.realpath(path, strict=strict)))\n",
+            "    return Path(os.path.realpath(path, strict=strict))\n",
+        )
+    ),
+)
+
+
 SETS: dict[str, MutantSet] = {
     "withheld": MutantSet(
         ("tests/test_withheld.py", "tests/mcp_client/test_server_plugin.py"), _WITHHELD
@@ -29636,6 +29847,7 @@ SETS: dict[str, MutantSet] = {
     "process": MutantSet(("tests/test_process.py", "tests/test_process_overflow.py"), _PROCESS),
     "descent": MutantSet(("tests/test_descent.py",), _DESCENT),
     "fs": MutantSet(("tests/fs", "tests/builtin_tools"), _FS),
+    "spelling": MutantSet(("tests/test_spelling.py", "tests/fs/test_locate.py"), _SPELLING),
     "sandbox": MutantSet(("tests/sandbox/test_sandbox.py",), _SANDBOX),
     "transcript": MutantSet(
         ("tests/apps/cli/test_lines.py", "tests/apps/cli/test_transcript.py"), _TRANSCRIPT
@@ -29833,9 +30045,11 @@ SETS: dict[str, MutantSet] = {
 """The sets of mutants, by the name that ``mutate.py`` takes."""
 
 from mutation.batch_engine import ENGINE_SETS  # noqa: E402 - the sets there import this file
+from mutation.batch_reaper import REAPER_SETS  # noqa: E402 - so do these
 from mutation.batch_seventeen import LATER  # noqa: E402 - so do these
 from mutation.batch_video import VIDEO_SETS  # noqa: E402 - and these
 
 SETS.update(LATER)
 SETS.update(VIDEO_SETS)
 SETS.update(ENGINE_SETS)
+SETS.update(REAPER_SETS)

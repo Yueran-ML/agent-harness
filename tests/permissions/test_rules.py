@@ -1,7 +1,9 @@
 """Rules about calls of tools: how they are read, and what they speak about."""
 
 import os
+import sys
 import time
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -19,6 +21,7 @@ from columbina.permissions.rules import (
     place_of,
     wild,
 )
+from support.spellings import needs_accents_ignored, needs_case_ignored
 
 # How a rule is written
 
@@ -296,6 +299,51 @@ def test_upper_and_lower_case_count_where_the_disk_tells_them_apart() -> None:
 
     assert covers_file(rule, "read", "read", inside("secrets/a.pem")) is rules.IGNORES_CASE
     assert covers_file(rule, "read", "read", inside("Secrets/a.PEM"))
+
+
+@pytest.mark.skipif(not rules.IGNORES_CASE, reason="the system tells upper case from lower")
+def test_a_pattern_speaks_of_a_file_in_another_case_where_the_system_takes_both_for_one() -> None:
+    assert covers_file(Rule("read", "Secrets/*.PEM"), "read", "read", inside("SECRETS/A.PEM"))
+    assert covers_file(Rule("read", "SECRETS/A.PEM"), "read", "read", inside("secrets/a.pem"))
+
+
+def test_windows_and_macos_are_the_systems_that_take_both_cases_for_one_in_a_rule() -> None:
+    assert rules.IGNORES_CASE is (sys.platform in ("win32", "darwin"))
+
+
+@needs_case_ignored
+@pytest.mark.skipif(not rules.IGNORES_CASE, reason="the system tells upper case from lower")
+def test_a_path_in_another_case_is_the_file_that_the_disk_holds_for_a_pattern(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "secrets").mkdir()
+    (tmp_path / "secrets" / "a.pem").write_text("a key", encoding="utf-8")
+
+    where = place_of(locate(tmp_path, "SECRETS/A.PEM"))
+
+    assert where == place_of(locate(tmp_path, "secrets/a.pem"))
+    assert where.relative == "secrets/a.pem"
+    assert covers_file(Rule("read", "secrets/*.pem"), "read", "read", where)
+
+
+@needs_accents_ignored
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="only macOS takes an accent for the same however it is stored"
+)
+def test_on_macos_a_pattern_speaks_of_a_name_however_the_disk_stores_its_accent(
+    tmp_path: Path,
+) -> None:
+    # Elsewhere a pattern fits a name only where both store an accent the same way, even on a
+    # disk that takes the two ways for one.
+    composed = "caf" + chr(0xE9)
+    decomposed = unicodedata.normalize("NFD", composed)
+    (tmp_path / decomposed).mkdir()
+    (tmp_path / decomposed / "a.pem").write_text("a key", encoding="utf-8")
+
+    where = locate(tmp_path, f"{composed}/a.pem")
+
+    assert covers_file(Rule("read", f"{composed}/*.pem"), "read", "read", place_of(where))
+    assert covers_file(Rule("read", f"{decomposed}/*.pem"), "read", "read", place_of(where))
 
 
 def test_a_rule_with_a_pattern_does_not_speak_about_a_call_that_names_no_file() -> None:

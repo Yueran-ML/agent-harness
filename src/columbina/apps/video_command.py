@@ -5,7 +5,7 @@ Import does not create clips. Create a timeline and place media with ``edit --fi
 Legacy projects are read only by ``migrate``. No Python path renders films independently.
 ``import-photos`` takes a library of Apple Photos, or a folder read with Apple's rules for its
 files, into the photos of the project of a folder, telling how far it has come as it goes.
-The engine runs on Windows only, for now; elsewhere every command says so.
+The engine runs on Windows and macOS; elsewhere every command says so.
 """
 
 import argparse

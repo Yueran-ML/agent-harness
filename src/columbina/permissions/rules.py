@@ -43,7 +43,9 @@ number of directories, also none. Beyond that:
   is.
 
 Where the disk takes upper and lower case for the same, on Windows and macOS,
-so does a pattern for files.
+so does a pattern for files. On macOS the disk also takes an accent for the
+same however it is stored, as a letter of its own or as a letter with a mark
+after it, and so does a pattern there.
 
 Patterns are matched by hand, one character at a time, and not with regular
 expressions: a pattern with many stars takes time in proportion to its length
@@ -53,6 +55,7 @@ times the length of the text, and no more.
 import itertools
 import os
 import sys
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
@@ -80,8 +83,13 @@ IGNORES_CASE = sys.platform in ("win32", "darwin")
 _CLASSES = ("read", "write", "run")
 """The names that speak about every tool with that effect."""
 
-_folded = str.lower if IGNORES_CASE else str
-"""Brings a name to the form in which it is compared with another."""
+
+def _folded(name: str) -> str:
+    """Bring a name to the form in which it is compared with another."""
+    if sys.platform == "darwin":  # pragma: macos only
+        # Paths come spelled as the disk stores them, and it stores an accent either way.
+        name = unicodedata.normalize("NFC", name)
+    return name.lower() if IGNORES_CASE else name
 
 
 @dataclass(frozen=True, slots=True)

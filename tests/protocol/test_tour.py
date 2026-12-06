@@ -22,7 +22,8 @@ What happens, turn by turn:
    which the model is told again what it had written down. Then the user has
    it summed up once more. The summary of before is in the part that goes this
    time, and it stands first there although it was written last.
-5. The model runs a workflow, and waits for it. Its one agent gives its answer
+5. The user gives the task that waits other words before the turn takes it.
+   The model runs a workflow, and waits for it. Its one agent gives its answer
    in the form that the script asks for. The run, what it cost and what it gave
    back are written into the conversation; the agent's own session is the
    second sample, which holds what only a workflow agent's log holds.
@@ -60,6 +61,7 @@ import columbina.workflows
 import columbina.workflows.service
 from columbina import plan, shells, verdicts
 from columbina.agent import Agent, AgentSpec, ContextSource
+from columbina.agent.inbox import reword
 from columbina.approval import APPROVAL_ASK, ApprovalRequest, Outcome
 from columbina.apps.common import DEFAULT_PROMPT
 from columbina.builtin_tools import edit, read, subagent
@@ -501,7 +503,11 @@ async def toured(
         ),
         Reply(text="The workflow confirms the calculator fix.", usage=spent(130, 12, 256)),
     )
-    agent.followup("Use a workflow to confirm the calculator fix.")
+    # The task is given other words while it waits: it keeps its place, and what it is known
+    # by, the event that added it.
+    agent.followup("Use a workflow to check the calculator.")
+    given = (agent.session.events[-1].seq, 0)
+    assert reword(agent.session, given, "Use a workflow to confirm the calculator fix.") is not None
     await idle(agent)
     # The tool waited for the run. Nothing of the service is left over to write later.
     await workflows.close()

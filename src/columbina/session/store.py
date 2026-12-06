@@ -19,6 +19,7 @@ from typing import BinaryIO, cast
 
 from pydantic import ValidationError
 
+from columbina.files import synced
 from columbina.session import lock
 from columbina.session.codec import (
     FORMAT_VERSION,
@@ -75,6 +76,10 @@ def workspace_key(cwd: str | Path) -> str:
     The name ends with a digest of the whole path, so two working directories
     never share a name. Before the digest stands the end of the path, in a form
     that people can read.
+
+    On Windows two cases of a path have one key. The disk of macOS takes them for
+    one place too, but only the disk knows that, so there the path is to be given
+    the spelling of the disk where it comes in, see :mod:`columbina.spelling`.
     """
     # Not Path.resolve(): the key must not depend on what the file system holds.
     absolute = os.path.normcase(os.path.abspath(cwd))  # noqa: PTH100
@@ -403,7 +408,7 @@ class SessionFile:
         if self._file is None:
             return
         try:
-            await asyncio.to_thread(os.fsync, self._file.fileno())
+            await asyncio.to_thread(synced, self._file.fileno())
         except OSError as error:
             self._fail(error)
             raise SessionStoreError(

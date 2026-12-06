@@ -4,7 +4,7 @@ import asyncio
 import importlib.util
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -1099,6 +1099,85 @@ async def test_a_skill_with_other_files_is_left_for_the_user_to_delete(rig: Rig)
     await rig.stop()
 
 
+def left_by_the_system(skill: Path) -> None:
+    """Leave in the directory of a skill what Finder and macOS leave there for themselves."""
+    (skill / ".DS_Store").write_bytes(bytes(6148))
+    (skill / "._SKILL.md").write_bytes(b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        ")
+
+
+async def test_what_the_system_left_beside_a_skill_is_deleted_with_it(rig: Rig) -> None:
+    skill = rig.cwd / "skills" / "greet"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_bytes(SKILL)
+    left_by_the_system(skill)
+    await paired(rig)
+
+    rig.say("/skills rm greet", "om_1")
+    await until(lambda: bool(rig.replies()))
+
+    assert rig.replies() == [("om_1", "已删掉技能 greet。")]
+    assert not skill.exists()
+    await rig.stop()
+
+
+async def test_a_skill_beside_which_the_system_left_what_cannot_be_deleted_is_kept(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.ERROR)
+    skill = rig.cwd / "skills" / "greet"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_bytes(SKILL)
+    left_by_the_system(skill)
+    really_list, really_unlink = Path.iterdir, Path.unlink
+
+    def iterdir(path: Path) -> Iterator[Path]:
+        # A disk may list the file of the skill before the ones that the system left beside it.
+        return iter(sorted(really_list(path), key=lambda entry: entry.name != "SKILL.md"))
+
+    def unlink(path: Path, missing_ok: bool = False) -> None:
+        if path.name == ".DS_Store":
+            raise PermissionError(13, "Permission denied", str(path))
+        really_unlink(path, missing_ok)
+
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    await paired(rig)
+
+    rig.say("/skills rm greet", "om_1")
+    await until(lambda: "a message from Feishu could not be taken" in caplog.text)
+
+    assert (skill / "SKILL.md").read_bytes() == SKILL
+    await rig.stop()
+
+
+@pytest.mark.parametrize("other", ["notes.txt", "._parts"], ids=["a file", "a directory"])
+async def test_a_skill_with_more_than_the_system_left_beside_it_is_left_whole(
+    rig: Rig, other: str
+) -> None:
+    skill = rig.cwd / "skills" / "greet"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_bytes(SKILL)
+    left_by_the_system(skill)
+    # A directory is the user's whatever its name, as only the system leaves files of its own.
+    if other == "._parts":
+        (skill / other).mkdir()
+    else:
+        (skill / other).write_text("kept", encoding="utf-8")
+    await paired(rig)
+
+    rig.say("/skills rm greet", "om_1")
+    await until(lambda: bool(rig.replies()))
+
+    assert rig.replies()[0][1].startswith("技能 greet 的目录里还有别的文件")
+    assert {entry.name for entry in skill.iterdir()} == {
+        ".DS_Store",
+        "._SKILL.md",
+        "SKILL.md",
+        other,
+    }
+    await rig.stop()
+
+
 # A directory of its own
 
 
@@ -1475,6 +1554,24 @@ async def test_a_skill_that_is_sent_again_replaces_its_file_and_leaves_the_rest(
     assert said.startswith("已更新技能 greet，换掉了原来的 SKILL.md。")
     assert "它们保持原样" in said
     assert (skill / "notes.txt").exists()
+    await rig.stop()
+
+
+async def test_a_skill_that_is_sent_again_says_nothing_of_what_the_system_left_beside_it(
+    rig: Rig,
+) -> None:
+    skill = rig.cwd / "skills" / "greet"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_bytes(b"old")
+    left_by_the_system(skill)
+    await paired(rig)
+    rig.files["file_1"] = httpx.Response(200, content=SKILL)
+
+    rig.link.heard(file_event("greet.md", "om_1"))
+    await until(lambda: bool(rig.replies()))
+
+    assert rig.replies() == [("om_1", "已更新技能 greet，换掉了原来的 SKILL.md。")]
+    assert (skill / "SKILL.md").read_bytes() == SKILL
     await rig.stop()
 
 

@@ -671,17 +671,144 @@ def copy_size(git: str, cwd: Path) -> int:
     return sum(size or 0 for size in _copy_plan(top, _included(git, top)).values())
 
 
-def _copy_free(output: BinaryIO, directory: Path) -> int:
-    """Ask the destination filesystem even if its old POSIX pathname was replaced."""
+if sys.platform == "darwin":  # pragma: macos only
+    import ctypes
+    import fcntl
+
+    _foundation = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    _foundation.CFURLCreateFromFileSystemRepresentation.argtypes = (
+        ctypes.c_void_p,  # CFAllocatorRef: none, for the default one
+        ctypes.c_char_p,  # const UInt8 *: the path, as the file system spells it
+        ctypes.c_long,  # CFIndex: its length in bytes
+        ctypes.c_ubyte,  # Boolean: whether it names a directory
+    )
+    _foundation.CFURLCreateFromFileSystemRepresentation.restype = ctypes.c_void_p  # CFURLRef
+    _foundation.CFURLCopyResourcePropertyForKey.argtypes = (
+        ctypes.c_void_p,  # CFURLRef
+        ctypes.c_void_p,  # CFStringRef: the key
+        ctypes.POINTER(ctypes.c_void_p),  # void *: where the value is put
+        ctypes.c_void_p,  # CFErrorRef *: none, as no error is asked for
+    )
+    _foundation.CFURLCopyResourcePropertyForKey.restype = ctypes.c_ubyte  # Boolean
+    _foundation.CFGetTypeID.argtypes = (ctypes.c_void_p,)  # CFTypeRef
+    _foundation.CFGetTypeID.restype = ctypes.c_ulong  # CFTypeID
+    _foundation.CFNumberGetTypeID.argtypes = ()
+    _foundation.CFNumberGetTypeID.restype = ctypes.c_ulong  # CFTypeID
+    _foundation.CFNumberGetValue.argtypes = (
+        ctypes.c_void_p,  # CFNumberRef
+        ctypes.c_long,  # CFNumberType
+        ctypes.c_void_p,  # void *: where the number is put
+    )
+    _foundation.CFNumberGetValue.restype = ctypes.c_ubyte  # Boolean
+    _foundation.CFRelease.argtypes = (ctypes.c_void_p,)  # CFTypeRef
+    _foundation.CFRelease.restype = None
+
+    _FOR_IMPORTANT_USAGE = ctypes.c_void_p.in_dll(
+        _foundation, "kCFURLVolumeAvailableCapacityForImportantUsageKey"
+    )
+    """The key of the space that a volume has for files that the user wants."""
+
+    _SINT64 = 4
+    """``kCFNumberSInt64Type``: a number is read as a signed integer of 64 bits."""
+
+    def _important(directory: Path) -> int | None:
+        """Ask macOS how many bytes the volume of a directory has for files that the user wants.
+
+        That counts the space that the system purges to make room for such files, of caches
+        and of what iCloud keeps elsewhere too. ``None`` where macOS does not say.
+        """
+        encoded = os.fsencode(directory)
+        url = _foundation.CFURLCreateFromFileSystemRepresentation(None, encoded, len(encoded), 1)
+        if not url:
+            return None
+        value = ctypes.c_void_p()
+        try:
+            found = _foundation.CFURLCopyResourcePropertyForKey(
+                url, _FOR_IMPORTANT_USAGE, ctypes.byref(value), None
+            )
+        finally:
+            _foundation.CFRelease(url)
+        if not found or not value.value:
+            return None
+        try:
+            number = ctypes.c_int64()
+            if _foundation.CFGetTypeID(value) != _foundation.CFNumberGetTypeID():
+                return None
+            if not _foundation.CFNumberGetValue(value, _SINT64, ctypes.byref(number)):
+                return None
+            return number.value
+        finally:
+            _foundation.CFRelease(value)
+
+
+def _room(directory: Path, free: int, needed: int) -> int:
+    """Return how many bytes the volume of a directory has free for copies.
+
+    ``free`` is what ``statvfs`` counts. That leaves out the space that macOS purges when files
+    that the user wants need it, which Finder shows as free. So on macOS, where ``free`` falls
+    short of ``needed``, the system is asked how much it has for such files, and the larger of
+    the two is taken. Asking takes some milliseconds, so it is not done where ``free`` is
+    enough, and where the system does not say, ``free`` is all.
+    """
+    if sys.platform == "darwin":  # pragma: macos only
+        if free < needed:
+            important = _important(directory)
+            if important is not None:
+                return max(free, important)
+    return free
+
+
+@dataclass(slots=True)
+class _Budget:
+    """The room that macOS last said a volume has for copies, less what was copied since.
+
+    Asking takes tens of milliseconds, and the room is checked before every piece of a copy,
+    of a mebibyte each. So the answer is kept for all the files of a copy, and asked for again
+    only where what is left of it falls short of a piece, or where the file is on another
+    volume. Elsewhere nothing is asked, and what is kept is never read.
+
+    Attributes:
+        device: The volume that the room is of, or ``None`` before anything was asked.
+        left: The room that is left of the answer.
+    """
+
+    device: int | None = None
+    left: int = 0
+
+    def spent(self, size: int) -> None:
+        """Take what was copied off the room that is left."""
+        self.left -= size
+
+
+def _copy_free(output: BinaryIO, directory: Path, needed: int, budget: _Budget) -> int:
+    """Ask the destination filesystem even if its old POSIX pathname was replaced.
+
+    On macOS, where less than ``needed`` is free, the space that the system would purge counts
+    too (:func:`_room`), and it is asked of the volume where the open file is now. What is left
+    of an earlier answer for that volume is taken instead where it is ``needed`` or more.
+    """
     if sys.platform == "win32":  # pragma: windows only
         return shutil.disk_usage(directory).free
     else:  # pragma: posix only
         available = os.fstatvfs(output.fileno())
-        return available.f_bavail * available.f_frsize
+        free = available.f_bavail * available.f_frsize
+        if sys.platform == "darwin":  # pragma: macos only
+            if free < needed:
+                device = os.fstat(output.fileno()).st_dev
+                if budget.device == device and budget.left >= needed:
+                    return max(free, budget.left)
+                where = fcntl.fcntl(output.fileno(), fcntl.F_GETPATH, bytes(1024))
+                found = _room(Path(os.fsdecode(where.split(bytes(1), 1)[0])).parent, free, needed)
+                budget.device, budget.left = device, found
+                return found
+        return free
 
 
-def _copy_file(source: Path, target: Path, remaining: int | None, minimum: int) -> int:
+def _copy_file(
+    source: Path, target: Path, remaining: int | None, minimum: int, budget: _Budget | None = None
+) -> int:
     copied = 0
+    kept = _Budget() if budget is None else budget
 
     def write(output: BinaryIO) -> None:
         nonlocal copied
@@ -693,10 +820,12 @@ def _copy_file(source: Path, target: Path, remaining: int | None, minimum: int) 
                 break
             if remaining is not None and copied + len(chunk) > remaining:
                 raise WorktreeError(f"Copying {source} exceeds the remaining {remaining} bytes")
-            if _copy_free(output, target.parent) - len(chunk) < minimum:
+            needed = len(chunk) + minimum
+            if _copy_free(output, target.parent, needed, kept) - len(chunk) < minimum:
                 raise WorktreeError(f"Copying {source} would leave fewer than {minimum} free bytes")
             output.write(chunk)
             copied += len(chunk)
+            kept.spent(len(chunk))
 
     file, status = bound.open_for_reading(source)
     with file:
@@ -760,6 +889,7 @@ def _copied(
             f"Copies of {', '.join(paths)} need {estimated} bytes; only {limit} remain"
         )
     copied = 0
+    budget = _Budget()
     for relative, size in plan.items():
         source, target = top / relative, into / relative
         try:
@@ -770,7 +900,7 @@ def _copied(
                     pass
             else:
                 copied += _copy_file(
-                    source, target, None if limit is None else limit - copied, minimum
+                    source, target, None if limit is None else limit - copied, minimum, budget
                 )
         except (OSError, bound.NotShownError, bound.ChangedError) as error:
             raise WorktreeError(
@@ -796,7 +926,8 @@ def made(
         task: What the user calls the task. The worktree is named for it.
         base: The commit of the actual parent checkout to start at.
         max_copied_bytes: The remaining run allowance for ignored-file copies.
-        min_free_bytes: The bytes that copying must leave free on the destination disk.
+        min_free_bytes: The bytes that copying must leave free on the destination disk. On
+            macOS the space that the system would purge for the files of the user is free too.
 
     Raises:
         WorktreeError: It cannot be made. If cleanup fails too, retained names what remains.
@@ -819,7 +950,7 @@ def made(
         raise WorktreeError(
             f"Copies of {', '.join(copying)} need {estimate} bytes; only {max_copied_bytes} remain"
         )
-    free = shutil.disk_usage(top).free
+    free = _room(top, shutil.disk_usage(top).free, estimate + min_free_bytes)
     if free - estimate < min_free_bytes:
         raise WorktreeError(
             f"{path} has {free} free bytes; copies need {estimate} and must leave {min_free_bytes}"
@@ -846,7 +977,8 @@ def made(
         # Inspect that context before checkout can invoke any configured smudge filter.
         _git(git, path, "checkout", "--quiet", "--force", branch)
         _record_parent(path, parent, parent_branch, parent_head)
-        if shutil.disk_usage(path).free - estimate < min_free_bytes:
+        free = _room(path, shutil.disk_usage(path).free, estimate + min_free_bytes)
+        if free - estimate < min_free_bytes:
             raise WorktreeError(f"Checkout at {path} leaves too little space for its copies")
         copied = _copied(parent, path, copying, limit=max_copied_bytes, minimum=min_free_bytes)
     except (OSError, WorktreeError) as error:

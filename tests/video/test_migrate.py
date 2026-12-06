@@ -16,7 +16,10 @@ from columbina.video.media import Tools, located
 from columbina.video.migrate import discover, migrate
 from columbina.video.project import ProjectError, written
 from support.legacy import installed
-from support.media import made, real, real_engine
+from support.media import encodes, made, real, real_engine
+
+# `columbina video migrate` runs where the studio does: here too, as on Windows and macOS.
+pytestmark = pytest.mark.usefixtures("studio_here")
 
 
 @pytest.fixture
@@ -579,6 +582,9 @@ async def test_still_images_hold_their_picture_throughout_an_export(
     tmp_path: Path,
     extension: str,
 ) -> None:
+    if extension == "webp":
+        # Written by libwebp, which not every ffmpeg has.
+        encodes("webp")
     path = made(
         tmp_path,
         f"yellow.{extension}",

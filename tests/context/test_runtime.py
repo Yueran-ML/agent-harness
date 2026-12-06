@@ -72,11 +72,8 @@ async def test_every_plugin_that_knows_a_fact_adds_it(harness: Harness) -> None:
 
     await turn(agent, "Say hello.")
 
-    kinds = {
-        "powershell": "the tool powershell, which is Windows PowerShell 5.1 and not bash",
-        "bash": "the tool bash",
-    }
-    by = f"commands are run by: {kinds[shell.NAME]}"
+    # On a Mac the model is also told that the tools are those of BSD.
+    by = f"commands are run by: {shell.HERE.fact}"
     assert facts(agent) == [[ASK, HELD, by, WRITE, f"working directory: {harness.cwd}"]]
 
 

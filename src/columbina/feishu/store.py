@@ -30,6 +30,7 @@ from columbina.apps.thinking import Effort
 from columbina.feishu.app import Domain, FeishuError, Host
 from columbina.llm import credentials
 from columbina.llm.credentials import CredentialsError, Kept, origin_of
+from columbina.spelling import spelled
 
 __all__ = [
     "ASSISTANT_HOME",
@@ -112,10 +113,12 @@ def directory(home: Path, env: Mapping[str, str]) -> Path:
 def within(path: Path, folder: Path) -> bool:
     """Tell whether a path is a folder or lies in it, as the paths are written.
 
-    Where the system does not tell cases apart, neither does this.
+    Where the system does not tell cases apart, neither does this. On macOS that is asked of the
+    disk, which also takes an accent for the same however it is stored: the names that are there
+    are compared as the disk spells them, see :mod:`columbina.spelling`.
     """
-    one = os.path.normcase(os.path.abspath(path))  # noqa: PTH100
-    other = os.path.normcase(os.path.abspath(folder))  # noqa: PTH100
+    one = os.path.normcase(spelled(Path(os.path.abspath(path))))  # noqa: PTH100
+    other = os.path.normcase(spelled(Path(os.path.abspath(folder))))  # noqa: PTH100
     return one == other or one.startswith(other.rstrip(os.sep) + os.sep)
 
 

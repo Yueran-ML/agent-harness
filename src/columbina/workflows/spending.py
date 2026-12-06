@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Self, TypeVar, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from columbina.files import synced
 from columbina.llm import Usage
 from columbina.prices import Money, SpentElsewhereEvent
 from columbina.session import (
@@ -272,7 +273,7 @@ class TaskSpendStore:
             with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as file:
                 file.write(state.model_dump_json())
                 file.flush()
-                os.fsync(file.fileno())
+                synced(file.fileno())
             temporary.replace(self._directory / "state.json")
         finally:
             temporary.unlink(missing_ok=True)

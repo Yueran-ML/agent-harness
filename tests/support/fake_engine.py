@@ -105,9 +105,17 @@ the engine is run, ``python fake_engine.py --project DIR --headless [--idle-seco
 - ``error``: the project cannot be read (exit code 2).
 - ``exit``: it ends with exit code 5, logging lines that say nothing of why.
 - ``libraries``: it ends as a program of Windows ends whose libraries are not found.
+- ``unloaded``: it ends as dyld of macOS ends a program a library of which it cannot load: it
+  says so on stderr, which library and why, and aborts (exit code -6 elsewhere than on Windows).
+- ``abort``: it aborts, having logged only a panic.
 - ``babble``: its first line is not where it listens, and it waits.
 - ``elsewhere``: it says that it listens at a pipe or a socket that is not an engine's, and waits.
 - ``silent``: it says nothing, and waits.
+
+``unloaded`` and ``abort`` end with SIGABRT, as the engine does. On macOS a program that aborts
+leaves a report of a crash in ``~/Library/Logs/DiagnosticReports`` of whoever runs the tests, two
+more each time that they run, so there the two ask the system to write none as they abort
+(:func:`_abort`). The tests that start them run on macOS as they do on Linux.
 
 As the engine, it refuses an idle time that is not a whole number of seconds.
 
@@ -119,6 +127,7 @@ import asyncio
 import base64
 import contextlib
 import copy
+import ctypes
 import hashlib
 import json
 import os
@@ -132,7 +141,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 
 __all__ = ["LIMIT", "Fake", "served"]
 
@@ -6914,6 +6923,38 @@ async def _engine(directory: Path, idle_seconds: int) -> None:
     (directory / "engine.lock").unlink()
 
 
+_OS_REASON_TEST = 5
+"""The kind of reasons for which macOS ends a program that is kept for tests (``sys/reason.h``
+of XNU)."""
+
+_OS_REASON_FLAG_NO_CRASH_REPORT = 0x1
+"""What asks macOS to write no report of a crash for a program that it ends for a reason."""
+
+
+def _abort() -> NoReturn:
+    """End with SIGABRT, as a program that aborts ends, and on macOS leave no report of a crash.
+
+    ``abort_with_reason`` of the C library of macOS ends the program with the same SIGABRT as
+    ``abort``, which its parent sees the same, and the system writes no report of it when asked
+    not to. Where it is not there, and elsewhere than on macOS, the program aborts as any does.
+    """
+    if sys.platform == "darwin":
+        try:
+            quietly = ctypes.CDLL(None).abort_with_reason
+        except AttributeError:
+            pass
+        else:
+            quietly.argtypes = (ctypes.c_uint32, ctypes.c_uint64, ctypes.c_char_p, ctypes.c_uint64)
+            quietly.restype = None
+            quietly(
+                _OS_REASON_TEST,
+                0,
+                b"a fake engine of the tests aborts",
+                _OS_REASON_FLAG_NO_CRASH_REPORT,
+            )
+    os.abort()
+
+
 def main(argv: list[str]) -> int:
     """Run as the engine is run, or end as one that cannot start ends."""
     parser = argparse.ArgumentParser()
@@ -6950,6 +6991,20 @@ def main(argv: list[str]) -> int:
     if mode == "libraries":
         sys.stderr.flush()
         os._exit(-1073741515)
+    if mode == "unloaded":
+        # As dyld says it of the engine, before its main runs, for a library beside it.
+        library = Path(__file__).parent / "libavutil.61.dylib"
+        sys.stderr.write(
+            f"dyld[{os.getpid()}]: Library not loaded: @loader_path/{library.name}\n"
+            f"  Referenced from: <D1C4AFD6-368C-3E41-A47D-0B0156F53709> {__file__}\n"
+            f"  Reason: tried: '{library}' (no such file)\n"
+        )
+        sys.stderr.flush()
+        _abort()
+    if mode == "abort":
+        sys.stderr.write("thread 'main' panicked at src/main.rs:1:1:\nno engine today\n")
+        sys.stderr.flush()
+        _abort()
     if mode in ("babble", "elsewhere"):
         elsewhere = r"\\.\pipe\elsewhere" if sys.platform == "win32" else "/tmp/elsewhere.sock"
         said = {"listening": elsewhere, "pid": os.getpid(), "protocol": 2}

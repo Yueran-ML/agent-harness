@@ -3,6 +3,7 @@
 import os
 import shutil
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import pytest
 from columbina.fs import bound
 from columbina.fs.bound import MovedError, NotAFileError, open_for_reading
 from support.links import link_directory
+from support.spellings import needs_accents_ignored, needs_case_ignored
 
 
 def real(path: Path) -> Path:
@@ -276,6 +278,44 @@ def test_a_link_and_what_it_leads_to_are_not_the_same_entry(work: Path) -> None:
     assert not same(str(work / "door"), str(work / "room"))
 
 
+@needs_case_ignored
+def test_another_case_of_a_name_is_the_same_entry(work: Path) -> None:
+    (work / "Notes.txt").write_text("n")
+    same: Any = vars(bound)["_same_entries"]
+
+    assert same(str(work / "Notes.txt"), str(work / "NOTES.TXT"))
+
+
+@needs_case_ignored
+def test_two_spellings_that_differ_from_the_top_down_can_be_one_place(work: Path) -> None:
+    (work / "Notes.txt").write_text("n")
+    same: Any = vars(bound)["_same_entries"]
+    spelled = str(work / "Notes.txt")
+
+    assert same(spelled, spelled.swapcase())
+
+
+@needs_case_ignored
+def test_the_case_of_a_name_does_not_make_a_file_another_file(work: Path) -> None:
+    (work / "Notes.txt").write_text("n")
+
+    file, _ = open_for_reading(work / "NOTES.TXT")
+
+    with file:
+        assert file.read() == b"n"
+
+
+@needs_accents_ignored
+def test_the_way_an_accent_is_stored_does_not_make_a_file_another_file(work: Path) -> None:
+    composed = "caf" + chr(0xE9) + ".txt"
+    (work / composed).write_text("c")
+
+    file, _ = open_for_reading(work / unicodedata.normalize("NFD", composed))
+
+    with file:
+        assert file.read() == b"c"
+
+
 if sys.platform == "win32":
     BACK = chr(92)
 
@@ -295,27 +335,6 @@ if sys.platform == "win32":
             assert not is_at(descriptor, small / "a.txt")
         finally:
             os.close(descriptor)
-
-    def test_another_case_of_a_name_is_the_same_entry(work: Path) -> None:
-        (work / "Notes.txt").write_text("n")
-        same: Any = vars(bound)["_same_entries"]
-
-        assert same(str(work / "Notes.txt"), str(work / "NOTES.TXT"))
-
-    def test_two_spellings_that_differ_from_the_drive_down_can_be_one_place(work: Path) -> None:
-        (work / "Notes.txt").write_text("n")
-        same: Any = vars(bound)["_same_entries"]
-        spelled = str(work / "Notes.txt")
-
-        assert same(spelled, spelled.swapcase())
-
-    def test_the_case_of_a_name_does_not_make_a_file_another_file(work: Path) -> None:
-        (work / "Notes.txt").write_text("n")
-
-        file, _ = open_for_reading(work / "NOTES.TXT")
-
-        with file:
-            assert file.read() == b"n"
 
     def test_a_device_is_no_file() -> None:
         with pytest.raises(NotAFileError, match="not a regular file"):

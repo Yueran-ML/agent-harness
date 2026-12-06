@@ -3,6 +3,7 @@
 import copy
 import json
 import os
+import sys
 from collections.abc import AsyncIterator
 from itertools import pairwise
 from pathlib import Path
@@ -14,8 +15,10 @@ from columbina.kernel import Context
 from columbina.llm import ToolCallBlock
 from columbina.tools import ToolOutcome, ToolRun
 from columbina.video import grading
+from columbina.video.engine import LutRoot
 from support.desk import Desk
 from support.fake_engine import Fake, served
+from support.spellings import ignores_case, needs_case_ignored
 from support.studio import clip_of, timeline_of, track_of
 from support.studio_tools import desk_of, result
 
@@ -605,6 +608,62 @@ async def test_a_lut_is_set_by_its_name_in_the_library_and_a_missing_one_is_told
     assert clips[1]["grade"]["nodes"][0]["lut_missing"] == message
 
 
+async def test_a_lut_in_another_case_is_missing_only_where_the_disk_tells_the_cases_apart(
+    studio: tuple[Desk, Fake],
+) -> None:
+    desk, fake = studio
+    (fake.directory / "LUTs").mkdir(parents=True, exist_ok=True)
+    (fake.directory / "LUTs" / "film.cube").write_text("LUT_3D_SIZE 2\n", encoding="utf-8")
+
+    settings = {"lut": "luts/FILM.cube"}
+    result(await desk.call("video_grade_set", grade="c2", node=1, settings=settings))
+    info = result(await desk.call("video_grade_info", grade="c2"))
+
+    if ignores_case(fake.directory):
+        assert "missing_luts" not in info
+    else:
+        assert [one["name"] for one in info["missing_luts"]] == ["luts/FILM.cube"]
+
+
+LUTS_AS_GIVEN = ["luts/FILM.cube", "LUTs/film.cube", "other.CUBE", "gone.cube"]
+
+
+@pytest.mark.parametrize(
+    ("platform", "found"),
+    [
+        pytest.param(
+            "darwin",
+            ["LUTs/Film.cube", "LUTs/Film.cube", "Other.cube", "gone.cube"],
+            marks=[
+                pytest.mark.skipif(sys.platform != "darwin", reason="only macOS asks the disk"),
+                needs_case_ignored,
+            ],
+            id="macos",
+        ),
+        pytest.param("linux", LUTS_AS_GIVEN, id="linux"),
+        pytest.param("win32", LUTS_AS_GIVEN, id="windows"),
+    ],
+)
+def test_a_lut_is_named_as_the_disk_of_macos_spells_it_in_the_first_root_and_as_given_elsewhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, found: list[str]
+) -> None:
+    project, library = tmp_path / "Project", tmp_path / "Library"
+    for path in (project / "LUTs" / "Film.cube", library / "LUTs" / "film.cube"):
+        path.parent.mkdir(parents=True)
+        path.write_text("LUT_3D_SIZE 2\n", encoding="utf-8")
+    (library / "Other.cube").write_text("LUT_3D_SIZE 2\n", encoding="utf-8")
+    roots = [
+        LutRoot(place="project", path=str(project), exists=True),
+        LutRoot(place="library", path=str(library), exists=True),
+    ]
+    named = grading._as_on_the_disk  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(sys, "platform", platform)
+
+    names = ["luts\\FILM.cube", "LUTs/film.cube", "other.CUBE", "gone.cube"]
+
+    assert [named(roots, name) for name in names] == found
+
+
 async def test_a_lut_that_does_not_parse_is_listed_with_why_and_not_set(
     studio: tuple[Desk, Fake],
 ) -> None:
@@ -629,11 +688,13 @@ async def test_a_lut_that_does_not_parse_is_listed_with_why_and_not_set(
     refused = await desk.call("video_grade_lut", grade="c1", lut="Broken.cube")
     assert refused.error is not None
     assert "the LUT Broken.cube cannot be used: line 3" in refused.text
-    # A name is compared as the system compares names of files: without case on Windows, where
-    # it is the same LUT, and with it elsewhere, where there is none of that name.
+    # A name is compared as the disk compares names of files: without case where the disk takes
+    # another case for the same name, as on Windows and macOS, so that it is the same LUT there,
+    # and with it elsewhere, where there is none of that name.
+    (desk.work / "Broken.cube").write_text("LUT_3D_SIZE 2\n", encoding="utf-8")
     refused = await desk.call("video_grade_lut", grade="c1", lut="broken.cube")
     assert refused.error is not None
-    if os.name == "nt":
+    if ignores_case(desk.work):
         assert "the LUT Broken.cube cannot be used: line 3" in refused.text
     else:
         assert "there is no LUT broken.cube" in refused.text

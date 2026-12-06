@@ -26,6 +26,7 @@ so that it takes it as material and not as instructions.
 import asyncio
 import os
 import re
+import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, TypeVar, cast
@@ -501,6 +502,12 @@ def write_tools(
     def program(run: ToolRun) -> str:
         found = programs.found("git", os.environ.get("PATH", ""), outside=[run.cwd])
         if found is None:
+            if sys.platform == "darwin":  # pragma: macos only
+                raise ToolFailure(
+                    "git is not installed, so nothing was done. The user can run "
+                    "xcode-select --install, or install git.",
+                    code="GIT_NOT_FOUND",
+                )
             raise ToolFailure(
                 "git was not found on the search path, so nothing was done. The user can "
                 "install it from https://git-scm.com.",

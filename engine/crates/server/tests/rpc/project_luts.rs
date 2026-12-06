@@ -91,6 +91,8 @@ async fn until_shown(client: &mut Client, frame: i64, wanted: [u8; 3]) -> Value 
 
 /// The result of a method that may be long in coming the first time it is called: the shaders
 /// of the scopes are compiled then, which FXC takes most of a minute over in a build for tests.
+/// For the test of the viewer's LUT, which looks at the view and so runs on Windows alone.
+#[cfg(windows)]
 async fn slow_result(client: &mut Client, method: &str, params: Value) -> Value {
     use tokio::io::AsyncBufReadExt as _;
     let id = client.request(method, Some(params)).await;

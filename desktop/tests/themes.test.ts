@@ -426,10 +426,12 @@ describe('the size of type', () => {
     for (const page of ['src/main.tsx', 'src/key/main.tsx']) {
       expect(read(page), page).toContain('document.documentElement.dataset.size = initialSize();');
     }
-    // And so is the theme of the main window, as it looked when it was chosen last.
-    const main = read('src/main.tsx');
-    expect(main).toContain('applyTheme(initialLook());');
-    expect(main.indexOf('applyTheme(initialLook());')).toBeLessThan(main.indexOf('ReactDOM.createRoot'));
+    // And so is the theme of the main window, as it looked when it was chosen last, in the windows that it opens too.
+    for (const page of ['src/main.tsx', 'src/key/main.tsx', 'src/feishu/main.tsx', 'src/wecom/main.tsx', 'src/qq/main.tsx']) {
+      const main = read(page);
+      expect(main, page).toContain('applyTheme(initialLook());');
+      expect(main.indexOf('applyTheme(initialLook());'), page).toBeLessThan(main.indexOf('ReactDOM.createRoot'));
+    }
   });
 });
 
@@ -572,6 +574,27 @@ function narrowerThan(stylesheet: string, container = ''): Map<number, string> {
   return widths;
 }
 
+describe('the panel beside the conversation', () => {
+  it('is styled where it stands in the shell, and not wherever an inspector of the studio has its name', () => {
+    const shell = read('src/ui/shell.css');
+    // A bare name would make the inspectors of the studio panels that lie over the page.
+    expect(shell).not.toMatch(/^\s*\.inspector \{/m);
+    expect(blockOf(shell, '.shell > .inspector')).toContain('  border-left: 1px solid var(--line);');
+    const narrow = /\n@media \(max-width: 1120px\) \{\n[\s\S]*?\n\}\n/.exec(shell)?.[0] ?? '';
+    expect(narrow).toContain('\n  .shell > .inspector {\n    position: absolute;');
+    // The panel of the shell is a child of the shell, where the rules reach it.
+    expect(read('src/studio/Studio.css')).toContain('\n.shell[data-studio] > .inspector {\n');
+  });
+});
+
+describe('a form of work in the settings', () => {
+  it('gives a name over a field of the whole width the room of its words, and not that of a name beside a field', () => {
+    const shell = read('src/ui/shell.css');
+    expect(blockOf(shell, '.setting-name')).toContain('  width: 132px;');
+    expect(blockOf(shell, '.work-form > .setting-name')).toContain('  width: auto;');
+  });
+});
+
 describe('the status line where it is narrow', () => {
   const shell = read('src/ui/shell.css');
 
@@ -705,5 +728,33 @@ describe('the language', () => {
     expect(storedLanguage()).toBe('system');
     expect(() => storeLanguage('en')).not.toThrow();
     expect(() => storeLanguage('system')).not.toThrow();
+  });
+});
+
+describe('the stylesheets of the Fairlight page', () => {
+  const defined = new Set([...tokens.matchAll(/^\s*(--[a-z0-9-]+):/gm)].map(([, name]) => name));
+  // The widths of the panels beside the timeline, which the page sets on itself as they are dragged.
+  const own = new Set(['--fairlight-left', '--fairlight-right']);
+
+  it('take their colours from the theme, by names that it gives', () => {
+    for (const file of ['src/studio/fairlight/fairlight.css', 'src/studio/fairlight/groups.css']) {
+      const used = [...read(file).matchAll(/var\((--[a-z0-9-]+)/g)].map(([, name]) => name);
+      expect(used.length).toBeGreaterThan(0);
+      expect(used.filter(name => !defined.has(name) && !own.has(name)), file).toEqual([]);
+    }
+    const sheet = read('src/studio/fairlight/fairlight.css');
+    expect(sheet).not.toMatch(/--surface-raised|--border\b|#69b8b5|#304b4e|#40454e/);
+    expect(read('src/studio/fairlight/groups.css')).not.toContain('--surface-2');
+    // The page is the body of the studio too, whose stylesheet is loaded after this one and gives it the colour of its lines:
+    // the background of the page names both classes.
+    expect(sheet).toContain('.studio-body.fairlight-page { background: var(--surface); }');
+    expect(sheet).not.toMatch(/^\.fairlight-page \{[^}]*background:/m);
+  });
+
+  it('lay the page out by how wide the studio is, not the window', () => {
+    const sheet = read('src/studio/fairlight/fairlight.css');
+    expect(sheet).not.toMatch(/@media \(max-width/);
+    expect(sheet).not.toMatch(/\d+vw\b/);
+    expect(sheet).toMatch(/@container studio \(max-width: 1100px\) \{ \.fairlight-left \{ max-width: 35cqi; \} \.fairlight-inspector \{ max-width: 28cqi; \}/);
   });
 });

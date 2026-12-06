@@ -76,9 +76,10 @@ fn relative_names_are_looked_for_in_the_project_then_the_library() {
         roots.resolve("LUTs/film.cube").unwrap(),
         project.join("LUTs/film.cube")
     );
+    // A name written on Windows is found on every system.
     assert_eq!(
         roots.resolve("Sony\\slog3.cube").unwrap(),
-        shared.join("Sony\\slog3.cube")
+        shared.join("Sony").join("slog3.cube")
     );
     let absolute = dir.path().join("elsewhere.cube");
     assert_eq!(roots.resolve(absolute.to_str().unwrap()).unwrap(), absolute);

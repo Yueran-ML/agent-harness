@@ -21,6 +21,7 @@ import { useModels } from '../useModels';
 import { useUpdates } from '../useUpdates';
 import { useWorkspace, type Workspace } from '../useWorkspace';
 import { studioEngine } from '../studio/connection';
+import { typing as typingInto } from '../studio/keys';
 import { Studio } from '../studio/Studio';
 import { ApprovalCard } from './ApprovalCard';
 import { useLeftKeys } from './leftKeys';
@@ -49,15 +50,23 @@ import { reasoningLanguage, rememberTold, shellSkipped, storedReasoning, storeRe
 import { storedOpening, storeOpening } from './opening';
 import { onMac, shortcut, studioSupported } from './system';
 import {
-  anotherServiceChosen, folderName, goneWords, joined, retryText, skillLine, STILL_STARTING_MS, taskTitle, waitingWords,
+  anotherServiceChosen, folderName, goneWords, joined, retryText, sessionTitle, skillLine, STILL_STARTING_MS, taskTitle, waitingWords,
 } from './tell';
 import { storeChecking, storedChecking, storedSkipped, storeSkipped, toldOf } from './updates';
+import { Clapperboard } from 'lucide-react';
+import { useVideoTools, videoToolsWaiting } from './videoTools';
+import { sameFolder } from './work';
 
 const tellingKey = 'columbina-tell-me';
 /** Whether the conversation beside the studio was put away, as the user left it. */
 export const conversationKey = 'columbina-studio-conversation';
 /** A window narrower than this puts the conversation away as the studio opens: the viewer would have no room. */
 export const STUDIO_ROOMY_PX = 1280;
+/**
+ * A window narrower than this has no room for the tasks, the studio and the conversation side by side: while the
+ * conversation is beside the studio, the list of tasks is put away, and its button brings it back.
+ */
+export const STUDIO_CROWDED_PX = 1024;
 
 function storedConversationHidden(): boolean {
   try {
@@ -195,12 +204,19 @@ export default function App() {
   // Whether the conversation beside the studio is put away.
   const [conversationHidden, setConversationHidden] = useState(false);
   const openStudio = (folder: string) => {
-    // The studio runs only on Windows for now: elsewhere its way in says so, and nothing opens.
+    // The studio runs only on Windows and macOS: elsewhere its way in says so, and nothing opens.
     if (!studioSupported()) return;
     engineFor.current = folder;
     setConversationHidden(window.innerWidth < STUDIO_ROOMY_PX || storedConversationHidden());
     setStudioFor(folder);
   };
+  useEffect(() => {
+    if (!studioShown || conversationHidden) return undefined;
+    const crowded = () => { if (window.innerWidth < STUDIO_CROWDED_PX) setSidebarHidden(true); };
+    crowded();
+    window.addEventListener('resize', crowded);
+    return () => window.removeEventListener('resize', crowded);
+  }, [studioShown, conversationHidden]);
   const toggleConversation = () => {
     const hidden = !conversationHidden;
     setConversationHidden(hidden);
@@ -253,7 +269,7 @@ export default function App() {
   useEffect(() => {
     // The language that is shown, which is English where the system has one that there are no words for.
     document.documentElement.lang = shownLanguage(language);
-    // The menu of the tray speaks it too. What goes wrong there is nothing to the page.
+    // The menu of the tray speaks it too, and on macOS the menu of the application. What goes wrong there is nothing to the page.
     void Promise.resolve().then(() => window.columbina?.setLanguage(shownLanguage(language))).catch(() => {});
     storeLanguage(language);
   }, [language]);
@@ -332,7 +348,15 @@ export default function App() {
   }, [place]);
   // Whether the user has just said no to what the agent asked for. The field says then what can be done.
   const [declined, setDeclined] = useState(false);
-  const write = (text: string) => { setReturned(false); setDeclined(false); setDraft(text); };
+  // Whether something said earlier has just been put into the field, to be changed and said anew.
+  const [edited, setEdited] = useState(false);
+  const write = (text: string) => { setReturned(false); setDeclined(false); setEdited(false); setDraft(text); };
+  const editFrom = (text: string) => {
+    write(joined([text, draftNow.current]));
+    setEdited(true);
+    field.current?.focus();
+  };
+  useEffect(() => setEdited(false), [place]);
   useEffect(() => { if (!running) setDeclined(false); }, [running]);
   // A question that is answered goes away, and with it the button that had the keyboard.
   useEffect(() => {
@@ -521,6 +545,16 @@ export default function App() {
     workspace.fail(notice);
     setNotKept(notice);
   };
+  // --- Whether the agent of a project may use the tools of video and photo. The service reads it as it starts: where nothing
+  // is under way, the service of the project starts again at once, at the task that is open. A turn is not cut off, and the
+  // settings offer the new start for when it has ended.
+  const videoTools = useVideoTools(workspace.hello);
+  const chooseVideoTools = async (on: boolean) => {
+    const atRest = workspace.hasProject && !workspace.chat && !running && !workspace.loading && !workspace.sending
+      && workspace.approval === null;
+    const told = await videoTools.choose(on).catch((problem: unknown) => { workspace.fail(problem); return null; });
+    if (atRest && videoToolsWaiting(told)) void workspace.reconnect();
+  };
   const confirmPermission = async () => {
     const change = pendingPermission;
     setPendingPermission(null);
@@ -543,6 +577,22 @@ export default function App() {
   // not tell of either: the conversation is with another task by then. What waited is kept
   // above, with the draft of the task.
   const openTask = (id: string) => leave(() => void workspace.openSession(id));
+  // The conversation of a run of a task at set times, from the settings: in the project that is open where the task runs in its
+  // folder, and otherwise in the folder of the task, opened as a project at that conversation. On macOS only the disk knows
+  // whether two names that differ in the case of their letters are one folder, and the shell is asked; where it cannot say,
+  // the folder of the task is opened, where the run is either way.
+  const openScheduled = (session: string, cwd: string) => {
+    setSettings(null);
+    setNotKept(null);
+    const open = (here: boolean) => {
+      if (here) openTask(session);
+      else leave(() => void workspace.openFolder(cwd, session));
+    };
+    const project = workspace.hasProject && !workspace.chat ? workspace.folder : null;
+    if (project === null) open(false);
+    else if (onMac()) void Promise.resolve().then(() => window.columbina!.sameFolder(project, cwd)).catch(() => false).then(open);
+    else open(sameFolder(project, cwd));
+  };
   const leaveProject = async (chosen: Promise<string | null>) => {
     const folder = await chosen;
     if (folder !== null) await workspace.openFolder(folder);
@@ -578,7 +628,9 @@ export default function App() {
   };
 
   // --- Telling the user of what waits for them while the window is in the background.
-  const title = taskTitle(words, projection.items.find(
+  // A name that the user gave the task stands for it, and what it began with otherwise.
+  const named = workspace.sessions.find(session => session.id === workspace.sessionId)?.title?.trim();
+  const title = named || taskTitle(words, projection.items.find(
     (item): item is UserItem => item.type === 'user' && item.source === 'user')?.text ?? null);
   const asked = workspace.approval;
   useEffect(() => {
@@ -632,7 +684,11 @@ export default function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (showOpening || document.querySelector('dialog[open]')) return;
-      if (workspace.hasProject && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && !event.repeat
+      // On macOS the Control key edits text: Control+B goes back a character, Control+N down a line, Control+K deletes to
+      // the end of the paragraph. Where the keyboard types text, the window leaves a key pressed with Control alone to it.
+      // Elsewhere, as in a list, a check box or a field that is read only, Control does what ⌘ does, as Ctrl does on Windows.
+      if (onMac() && event.ctrlKey && !event.metaKey && typingInto(event.target)) return;
+      if (workspace.hasProject && workflowsOffered && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && !event.repeat
         && event.key.toLowerCase() === 'j') {
         event.preventDefault();
         showView(view === 'workflows' ? 'conversation' : 'workflows');
@@ -705,8 +761,21 @@ export default function App() {
   const traced = workspace.hasProject && !bare && !starting && !gone && workspace.sessionId !== null;
   const viewId = workspace.sessionId ?? `project:${workspace.folder ?? ''}`;
   const wantedView = views[viewId] ?? 'conversation';
-  const view: TaskView = workspace.hasProject && wantedView === 'workflows' ? 'workflows'
+  // A service that offers no workflows has no view of them, and no way into one.
+  const workflowsOffered = workspace.hello?.features?.includes('workflows') ?? false;
+  const view: TaskView = workspace.hasProject && workflowsOffered && wantedView === 'workflows' ? 'workflows'
     : traced ? wantedView : 'conversation';
+  const planToggle = <button
+    type="button"
+    className="btn btn-quiet"
+    aria-pressed={status?.plan === true}
+    disabled={unavailable || running}
+    title={words.hint.work.plan}
+    onClick={() => void act(() => workspace.send(status?.plan ? '/plan off' : '/plan on', true))}
+    data-test="plan"
+  >
+    <NotebookPen size={15} aria-hidden="true" />{words.label.work.plan}
+  </button>;
   const showView = (next: TaskView) => {
     setViews(current => ({ ...current, [viewId]: next }));
   };
@@ -723,7 +792,7 @@ export default function App() {
     if (view === 'workflows') void workspace.listSaved().catch(workspace.fail);
   }, [view, workspace.hello, workspace.listSaved, workspace.fail]);
   const workflowTasks = useMemo(() => new Set(Object.values(workspace.runs.runs).filter(isLive).map(run => run.session_id)), [workspace.runs]);
-  const runTasks = useMemo(() => Object.fromEntries(workspace.sessions.map(task => [task.id, taskTitle(words, task.first_input)])), [workspace.sessions, words]);
+  const runTasks = useMemo(() => Object.fromEntries(workspace.sessions.map(task => [task.id, sessionTitle(words, task)])), [workspace.sessions, words]);
   // Without a project there are no tasks to list.
   const noSidebar = sidebarHidden || !workspace.hasProject;
   const showInspector = (tab: InspectorTab) => setInspector(current => (current === tab ? null : tab));
@@ -732,7 +801,7 @@ export default function App() {
     document.title = folder ? `${folder} · Columbina` : 'Columbina';
   }, [folder]);
 
-  return <Words.Provider value={words}><WorkflowsAvailable.Provider value={workspace.hello?.features?.includes('workflows') ?? false}>
+  return <Words.Provider value={words}><WorkflowsAvailable.Provider value={workflowsOffered}>
     <div
       className="window"
       data-native={window.columbina ? window.columbina.platform ?? '' : undefined}
@@ -743,7 +812,7 @@ export default function App() {
         {folder && <span className="titlebar-project" title={workspace.hello?.cwd}>{folder}</span>}
         <MusicTitlebar music={music} />
         {/* How the task that is open is shown: as its conversation, or as its trace. Not over the opening. */}
-        {workspace.hasProject && !showOpening && <div className="titlebar-views" role="group" aria-label={words.label.trace.views} data-test="views">
+        {workspace.hasProject && !showOpening && (traced || workflowsOffered) && <div className="titlebar-views" role="group" aria-label={words.label.trace.views} data-test="views">
           {traced && (['conversation', 'trace'] as const).map(each => <button
             key={each}
             type="button"
@@ -755,10 +824,16 @@ export default function App() {
             {each === 'conversation' ? <MessageSquare size={13} aria-hidden="true" /> : <ListTree size={13} aria-hidden="true" />}
             <span>{words.label.trace.view[each]}</span>
           </button>)}
-          <button type="button" aria-pressed={view === 'workflows'} title={`${words.label.workflows.Workflows} (${onMac() ? '⌘⇧J' : 'Ctrl+Shift+J'})`}
+          {workflowsOffered && <button type="button" aria-pressed={view === 'workflows'} title={`${words.label.workflows.Workflows} (${shortcut('Shift+J')})`}
             onClick={() => showView(view === 'workflows' ? 'conversation' : 'workflows')} data-test="view-workflows">
             <Network size={13} aria-hidden="true" /><span>{words.label.workflows.Workflows}</span>
-          </button>
+            {/* What the agents of the runs wait for the user to allow. */}
+            {workspace.runQuestions.length > 0 && <span
+              className="count"
+              title={`${words.label.workflows['Waiting for you']} ${workspace.runQuestions.length}`}
+              data-test="workflows-waiting"
+            >{workspace.runQuestions.length}</span>}
+          </button>}
         </div>}
         {/* A newer version, at the end of the bar: a click opens the page of its release. Not over the opening. */}
         {told && !showOpening && <button
@@ -812,6 +887,8 @@ export default function App() {
           engine={studioEngine()}
           conversationHidden={conversationHidden}
           onToggleConversation={toggleConversation}
+          // With the conversation put away, its button for the list of tasks is gone, and the studio has one.
+          onShowTasks={sidebarHidden && workspace.hasProject && conversationHidden ? () => setSidebarHidden(false) : undefined}
           language={shownLanguage(language)}
           onClose={() => setStudioFor(null)}
         />}
@@ -829,6 +906,19 @@ export default function App() {
             </button>}
             {/* An empty page says what it is in its middle, and the panel has these two ways into it itself. */}
             <h1 className="topbar-title" title={title} data-test="title">{bare ? '' : title}</h1>
+            {/* Beside the studio, the conversation of a project says whether its agent may use the tools of video. */}
+            {studioShown && !workspace.chat && videoTools.tools && <button
+              type="button"
+              className="icon-btn"
+              aria-pressed={videoTools.tools.on}
+              aria-label={words.label.work.videoTools.allow}
+              title={videoToolsWaiting(videoTools.tools)
+                ? `${words.label.work.videoTools.allow}\n${words.hint.work.videoTools.restart}` : words.label.work.videoTools.allow}
+              onClick={() => void chooseVideoTools(!videoTools.tools!.on)}
+              data-test="video-tools"
+            >
+              <Clapperboard size={16} />
+            </button>}
             {!workspace.hasProject && <button
               type="button"
               className="icon-btn"
@@ -839,19 +929,12 @@ export default function App() {
             >
               <Settings2 size={16} />
             </button>}
+            {/* A plan can be asked for before the first message, so the page with nothing on it has the toggle too. */}
+            {bare && workspace.hasProject && !workspace.chat && !inspector && !starting && !gone && view !== 'workflows'
+              && <div className="topbar-tools">{planToggle}</div>}
             {!bare && !inspector && <div className="topbar-tools">
               {/* A conversation in no project changes nothing anyway, and has nothing to plan. */}
-              {!workspace.chat && <button
-                type="button"
-                className="btn btn-quiet"
-                aria-pressed={status?.plan === true}
-                disabled={unavailable || running}
-                title={words.hint.work.plan}
-                onClick={() => void act(() => workspace.send(status?.plan ? '/plan off' : '/plan on', true))}
-                data-test="plan"
-              >
-                <NotebookPen size={15} aria-hidden="true" />{words.label.work.plan}
-              </button>}
+              {!workspace.chat && planToggle}
               <button
                 type="button"
                 className="icon-btn"
@@ -962,7 +1045,7 @@ export default function App() {
                     />
                   : view === 'trace'
                     ? <TraceView workspace={workspace} locale={shownLanguage(language)} />
-                    : <Conversation workspace={workspace} onLink={setLink} onAction={onAction} onOpenRun={openRun} />}
+                    : <Conversation workspace={workspace} onLink={setLink} onAction={onAction} onOpenRun={openRun} onEditFrom={workspace.hasProject ? editFrom : undefined} />}
             <div className="dock" hidden={!workspace.hasProject || starting || gone}>
               {/* A card of its own for every question, so that nothing of one question is left for the next. */}
               {workspace.approval && <ApprovalCard
@@ -995,6 +1078,7 @@ export default function App() {
                 onDropFiles={canAttach ? files => void dropAttachments(files) : undefined}
                 onPastePictures={canAttach ? files => void pasteAttachments(files) : undefined}
                 onRemoveAttachment={removeAttachment}
+                edited={edited}
               />
             </div>
             {view !== 'workflows' && bare && !starting && !gone && workspace.hasProject && <>
@@ -1062,6 +1146,8 @@ export default function App() {
         // What is changed here shows here: the answer of the command is not written into the conversation.
         onCommand={line => void send(line, true)}
         notKept={notKept}
+        videoTools={videoTools.tools === null ? undefined : { ...videoTools.tools, onChoose: on => void chooseVideoTools(on) }}
+        onOpenScheduled={openScheduled}
         onClose={() => { setSettings(null); setNotKept(null); }}
       />}
 

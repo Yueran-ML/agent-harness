@@ -2,6 +2,7 @@ import { useId, useState, useSyncExternalStore } from 'react';
 import { FolderOpen, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
+import { onMac } from '../../app/system';
 import type { Media, Photo } from '../engine';
 import {
   choicesProblem, exportAsked, failuresByReason, FORMAT_NAMES, keepChoices, keptChoices, LONGEST_SUFFIX, MOST_SIDE, NAME_TOKENS, PHOTO_FORMATS,
@@ -228,7 +229,7 @@ function ExportStatus({ job, details, unrevealed, names, onDetails, onCancel, on
       {notWritten > 0 && <span className="caption photo-export-failed" data-test="export-not-written">{labels.notWritten} {notWritten}</span>}
       {job.files.length > 0 && <button type="button" className="btn btn-quiet" onClick={() => onDetails(true)} data-test="export-details">{labels.details}</button>}
       {written > 0 && <button type="button" className="btn btn-quiet" onClick={onReveal} data-test="export-reveal">
-        <FolderOpen size={14} aria-hidden="true" />{labels.reveal}</button>}
+        <FolderOpen size={14} aria-hidden="true" />{onMac() ? labels.revealMac : labels.reveal}</button>}
       {unrevealed && job.folder !== null && <span className="caption" lang="en">{job.folder}</span>}
       <button type="button" className="icon-btn" onClick={onDismiss} aria-label={close} title={close} data-test="export-dismiss"><X size={14} /></button>
     </>}

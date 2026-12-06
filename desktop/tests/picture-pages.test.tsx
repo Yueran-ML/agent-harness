@@ -40,6 +40,7 @@ import { AiBands } from '../src/studio/timeline/ai/AiBands';
 import { DEFAULT_SMOOTH_CUT, type SpatialNr } from '../src/studio/videoAiModel';
 import type { VideoJobAsk } from '../src/studio/videoAiEngine';
 import { clip, media as interview, timeline } from './timeline-fixture';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 
 // The studio marks what its tests find with `data-test`, as the other tests read it.
@@ -465,6 +466,20 @@ describe('the Master Settings', () => {
       { ops: [{ op: 'set_project_ai', output_super_scale: null }] },
     ]);
   });
+
+  it('leave Enter and Escape in a share to an input method that is putting a number together', async () => {
+    const { sent } = mount(project({ ai: { output_super_scale: { mode: 'x2', enhanced: true, sharpness: 1, noise: 0 } } }));
+    const share = byTest('master-output-sharpness') as HTMLInputElement;
+    fireEvent.change(share, { target: { value: '0.25' } });
+    fireEvent.keyDown(share, composing('Enter'));
+    await settle();
+    expect(sent()).toEqual([]);
+    fireEvent.keyDown(share, composing('Escape'));
+    expect(share.value).toBe('0.25');
+    fireEvent.keyDown(share, { key: 'Enter' });
+    await settle();
+    expect(sent()).toEqual([{ ops: [{ op: 'set_project_ai', output_super_scale: { mode: 'x2', enhanced: true, sharpness: 0.25, noise: 0 } }] }]);
+  });
 });
 
 describe('the bands of what models made of a clip', () => {
@@ -630,6 +645,22 @@ describe('the cache of AI and the stage of an export', () => {
     expect(calls('video.cache.clear')).toEqual([{}]);
     expect(byTest('ai-cache-deleted').textContent).toBe('Deleted 2.00 GB.');
     expect(byTest('ai-cache-used').textContent).toContain('0.00 GB / 64.0 GB');
+  });
+
+  it('leave Enter and Escape in the room of the cache to an input method that is putting a number together', async () => {
+    const { bridge, calls } = bridgeOf({ 'cache.status': null, 'cache.budget': null, 'video.cache': { bytes: 0, room: 64 * GIB, kinds: [] } });
+    render(<CachePanel bridge={bridge} project={null} />);
+    await settle();
+    const room = byTest('cache-room') as HTMLInputElement;
+    fireEvent.change(room, { target: { value: '300' } });
+    fireEvent.keyDown(room, composing('Enter'));
+    await settle();
+    expect(calls('cache.budget')).toEqual([]);
+    fireEvent.keyDown(room, composing('Escape'));
+    expect(room.value).toBe('300');
+    fireEvent.keyDown(room, { key: 'Enter' });
+    await settle();
+    expect(calls('cache.budget').map(params => params?.project_bytes)).toEqual([300 * GIB]);
   });
 
   it('say what an export waits for before its first frame, and nothing once it writes frames', () => {

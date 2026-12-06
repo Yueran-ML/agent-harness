@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TraceView } from '../src/app/TraceView';
 import type { SessionEvent } from '../src/protocol';
+import { composing } from './composing';
 import { begin, call, end, likeABrowser, log, user, workspaceWith, type Written } from './mounted';
 
 beforeEach(likeABrowser);
@@ -150,6 +151,19 @@ describe('the trace of a task', () => {
     fireEvent.keyDown(search, { key: 'Escape' });
     expect(search.value).toBe('');
     expect(marked('trace-count')).toEqual([]);
+  });
+
+  it('keeps what is written in its search while an input method takes Escape and Enter, and empties it on Escape otherwise', () => {
+    drawn();
+    const search = one('trace-search') as HTMLInputElement;
+    search.focus();
+    fireEvent.change(search, { target: { value: '読む' } });
+    fireEvent.keyDown(search, composing('Escape'));
+    expect(search.value).toBe('読む');
+    fireEvent.keyDown(search, composing('Enter'));
+    expect(marked('trace-count')).toEqual([]);
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(search.value).toBe('');
   });
 
   it('leads from a step in the overview to its first row, and unfolds its turn for it', () => {

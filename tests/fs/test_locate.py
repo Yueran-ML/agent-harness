@@ -3,6 +3,7 @@
 import os
 import sys
 import time
+import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from columbina.fs import Located, locate, paths
 from columbina.tools import ToolFailure
 from support.links import link_directory
 from support.names import short_name
+from support.spellings import needs_accents_ignored, needs_case_ignored
 
 
 @pytest.fixture
@@ -155,6 +157,44 @@ def test_a_path_with_a_character_that_no_path_holds_is_refused(work: Path) -> No
     assert refused.value.code == "INVALID_PATH"
 
 
+@needs_case_ignored
+def test_a_name_is_given_the_case_it_has_on_the_disk(work: Path) -> None:
+    (work / "Notes.txt").write_text("n")
+
+    where = locate(work, "NOTES.TXT")
+
+    assert (where.inside, where.relative) == (True, "Notes.txt")
+    assert where.path == real(work) / "Notes.txt"
+
+
+@needs_case_ignored
+def test_the_case_of_the_working_directory_does_not_count(work: Path) -> None:
+    (work / "a.txt").write_text("a")
+    shouted = Path(str(work).upper())
+
+    assert locate(shouted, "a.txt").inside
+    assert locate(work, str(shouted / "a.txt")).relative == "a.txt"
+
+
+@needs_case_ignored
+def test_a_directory_in_another_case_is_spelled_as_on_the_disk_up_to_what_is_not_there(
+    work: Path,
+) -> None:
+    (work / "Docs").mkdir()
+
+    assert locate(work, "DOCS/New/a.txt").relative == "Docs/New/a.txt"
+
+
+@needs_accents_ignored
+def test_a_name_is_given_the_accent_it_has_on_the_disk(work: Path) -> None:
+    composed = "caf" + chr(0xE9) + ".txt"
+    (work / composed).write_text("c")
+
+    where = locate(work, unicodedata.normalize("NFD", composed))
+
+    assert (where.inside, where.relative) == (True, composed)
+
+
 if sys.platform == "win32":
     BACK = chr(92)
     VERBATIM = BACK * 2 + "?" + BACK
@@ -167,13 +207,6 @@ if sys.platform == "win32":
             return table.get(os.path.normcase(path))
 
         monkeypatch.setattr(paths, "_link_target", target_of)
-
-    def test_a_name_is_given_the_case_it_has_on_the_disk(work: Path) -> None:
-        (work / "Notes.txt").write_text("n")
-
-        where = locate(work, "NOTES.TXT")
-
-        assert (where.inside, where.relative) == (True, "Notes.txt")
 
     def test_the_short_name_that_the_disk_keeps_for_a_name_is_spelled_out(work: Path) -> None:
         (work / ".git").mkdir()
@@ -200,13 +233,6 @@ if sys.platform == "win32":
 
         assert not where.inside
         assert where.path == real(capital / "secret.txt")
-
-    def test_the_case_of_the_working_directory_does_not_count(work: Path) -> None:
-        (work / "a.txt").write_text("a")
-        shouted = Path(str(work).upper())
-
-        assert locate(shouted, "a.txt").inside
-        assert locate(work, str(shouted / "a.txt")).relative == "a.txt"
 
     @pytest.mark.parametrize(
         "written", ["notes.txt.", "notes.txt ", "sub./a.txt", "sub /a.txt", "..."]

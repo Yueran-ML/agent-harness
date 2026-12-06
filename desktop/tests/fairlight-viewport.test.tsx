@@ -68,6 +68,29 @@ it('isolates timeline, session and bridge views and resets the current timeline 
   expect(bridge.call.mock.calls.some(([method]) => method === 'transaction.apply')).toBe(false);
 });
 
+it('makes the waveforms taller with ⌥⌘ and the wheel on a Mac, as with Ctrl+Alt, and shorter with Ctrl+Alt, without a project edit', () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  const bridge = engine(); render(<Page bridge={bridge} />);
+  const waveform = () => (screen.getByRole('slider', { name: 'Waveform height' }) as HTMLInputElement).value;
+  expect(waveform()).toBe('1');
+  // A detent of the wheel of a Mac is 40 pixels, and a step (`wheelSteps`).
+  fireEvent.wheel(document.querySelector('.fairlight-timeline')!, { deltaY: -40, metaKey: true, altKey: true });
+  expect(waveform()).toBe('1.25');
+  fireEvent.wheel(document.querySelector('.fairlight-timeline')!, { deltaY: 40, ctrlKey: true, altKey: true });
+  expect(waveform()).toBe('1');
+  expect(bridge.call.mock.calls.some(([method]) => method === 'transaction.apply')).toBe(false);
+});
+
+it('leaves the waveforms as they are with Alt, the Windows key and the wheel on Windows, and makes them taller with Ctrl+Alt', () => {
+  vi.stubGlobal('columbina', { platform: 'win32' });
+  const bridge = engine(); render(<Page bridge={bridge} />);
+  const waveform = () => (screen.getByRole('slider', { name: 'Waveform height' }) as HTMLInputElement).value;
+  fireEvent.wheel(document.querySelector('.fairlight-timeline')!, { deltaY: -100, metaKey: true, altKey: true });
+  expect(waveform()).toBe('1');
+  fireEvent.wheel(document.querySelector('.fairlight-timeline')!, { deltaY: -100, ctrlKey: true, altKey: true, metaKey: true });
+  expect(waveform()).toBe('1.25');
+});
+
 it('pages at the visible edge in both playback directions, fixes the playhead, or leaves scrolling alone', () => {
   const bridge = engine(); const mounted = render(<Page bridge={bridge} frame={0} playing />);
   expect((screen.getByLabelText('Timeline Scrolling') as HTMLSelectElement).value).toBe('page');

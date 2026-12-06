@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Download, FileText, FolderInput, RotateCw, Trash2, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { onMac } from '../../app/system';
 import type { EngineBridge, ModelDownloadEvent } from '../../bridge';
 import type { Messages } from '../../messages/en';
 import type { PhotoAiLabel, PhotoAiSentence } from '../../messages/photoAi';
@@ -142,15 +143,18 @@ export function modelDownloadOf(event: unknown): ModelDownload | null {
   };
 }
 
-const KIB = 1024;
-const MIB = 1024 * KIB;
-const GIB = 1024 * MIB;
-
-/** A count of bytes as the panel says it: in KB, MB or GB of 1024. */
+/**
+ * A count of bytes as the panel says it: in KB, MB or GB of 1024 on Windows, as File Explorer counts them, and of 1000 on a Mac,
+ * as the Finder counts them, so that a file is as large here as the system says it is. A file of 224 × 1024 × 1024 bytes is
+ * 224.0 MB on Windows and 234.9 MB on a Mac.
+ */
 export function sizeText(bytes: number): string {
-  if (bytes >= GIB) return `${(bytes / GIB).toFixed(2)} GB`;
-  if (bytes >= MIB) return `${(bytes / MIB).toFixed(1)} MB`;
-  return `${Math.round(bytes / KIB)} KB`;
+  const kilobyte = onMac() ? 1000 : 1024;
+  const megabyte = kilobyte * kilobyte;
+  const gigabyte = megabyte * kilobyte;
+  if (bytes >= gigabyte) return `${(bytes / gigabyte).toFixed(2)} GB`;
+  if (bytes >= megabyte) return `${(bytes / megabyte).toFixed(1)} MB`;
+  return `${Math.round(bytes / kilobyte)} KB`;
 }
 
 /** The bytes of all the files of an entry, where the registry pins the size of each; null where it does not. */
@@ -196,15 +200,17 @@ interface Actions {
 /**
  * The AI models panel of the Project Settings (spec of the photo tiers, §17.6, §12; spec of video AI, §8.5, §17.3): where the
  * models run (the runtime of the processor that the application brings, or that of DirectML for the graphics card, which is
- * downloaded), the device wanted, the memory that the models loaded take, and each model of photos and of video with its licence,
+ * downloaded on Windows; on macOS the runtime of the processor runs the graphics card too, with CoreML, and none is listed to
+ * download), the device wanted, the memory that the models loaded take, and each model of photos and of video with its licence,
  * its notice, its size, its source and how it stands for the device in force. A model, or the runtime of the graphics card, is
  * downloaded with its licence files (the files of the device in force alone), its download cancelled, removed, its files imported
  * from the dialog of the system, and its licence opened; how a download goes is heard among the events of the engine, and what is
  * installed is asked again where the engine says that it changed (`ai.changed`).
  *
- * Unlike the colour settings it does not wait for Save: every button acts at once, and what it sets is this computer's.
+ * Unlike the colour settings it does not wait for Save: every button acts at once, and what it sets is this computer's. Opened for
+ * a model (`shown`: a job failed without it), the panel is scrolled to that model once the list is there.
  */
-export function AiModels({ bridge }: { bridge: Bridge }) {
+export function AiModels({ bridge, shown }: { bridge: Bridge; shown?: string }) {
   const words = useWords();
   const labels = words.label.studio.photoAi;
   const said = words.hint.studio.photoAi;
@@ -227,6 +233,16 @@ export function AiModels({ bridge }: { bridge: Bridge }) {
     });
   }, [bridge, words]);
   useEffect(refresh, [refresh]);
+  const box = useRef<HTMLElement>(null);
+  const brought = useRef(false);
+  useEffect(() => {
+    if (shown === undefined || listed === null || brought.current) return;
+    const entry = [...(box.current?.querySelectorAll<HTMLElement>('section[data-test]') ?? [])]
+      .find(each => each.dataset.test === `ai-model-${shown}` || each.dataset.test === `ai-runtime-${shown}`);
+    if (entry === undefined) return;
+    brought.current = true;
+    entry.scrollIntoView?.({ block: 'center' });
+  }, [shown, listed]);
 
   // How a download goes, of whichever project is open, and what the engine says changed of what is installed.
   useEffect(() => bridge.onEvent((event) => {
@@ -297,12 +313,12 @@ export function AiModels({ bridge }: { bridge: Bridge }) {
     },
   };
 
-  return <section aria-label={labels['AI models']} data-test="ai-panel">
+  return <section ref={box} aria-label={labels['AI models']} data-test="ai-panel">
     {problem && <p className="project-settings-problem" role="alert" data-test="ai-problem">{problem}</p>}
     <h3 className="overline">{labels.Runtime}</h3>
     {listed === null
       ? <p className="caption" data-test="ai-unknown" data-asking={asking ? '' : undefined}>{labels['Not known']}</p>
-      : <RuntimeState runtime={listed.runtime} restart={restart} onDevice={setDevice} />}
+      : <RuntimeState runtime={listed.runtime} restart={restart} onDevice={setDevice} downloadable={listed.runtimes.length > 0} />}
     {listed !== null && listed.runtimes.length > 0 && <>
       <h3 className="overline">{labels['Runtime for the graphics card']}</h3>
       {listed.runtimes.map(entry => <EntryRow key={entry.id} entry={entry} kind="runtime" device={deviceInForce(listed.runtime)}
@@ -330,10 +346,14 @@ function Fact({ label, test, children }: { label: string; test: string; children
 /**
  * Where the models run: the device that they run on now and the version of its runtime, or why they cannot run, and under it the
  * graphics adapter that the card's models use; what is loaded; the memory that the models loaded take, of it what those on the
- * graphics card take, and of the card what this process uses of it; and the device wanted, which takes the next start of the
- * engine where another runtime is loaded already.
+ * graphics card take, and of the card what this process uses of it (on macOS of the unified memory, which the card shares with
+ * the processor); and the device wanted, which takes the next start of the
+ * engine where another runtime is loaded already. That the runtime of the graphics card is to be downloaded is said only where
+ * the engine lists one (`downloadable`): on macOS the runtime of the processor runs the card, and its lack is the problem told.
  */
-function RuntimeState({ runtime, restart, onDevice }: { runtime: AiRuntimeState; restart: boolean; onDevice: (device: AiDevice) => void }) {
+function RuntimeState({ runtime, restart, onDevice, downloadable }: {
+  runtime: AiRuntimeState; restart: boolean; onDevice: (device: AiDevice) => void; downloadable: boolean;
+}) {
   const words = useWords();
   const labels = words.label.studio.photoAi;
   const said = words.hint.studio.photoAi;
@@ -362,7 +382,8 @@ function RuntimeState({ runtime, restart, onDevice }: { runtime: AiRuntimeState;
       </Fact>
       <Fact label={labels['Models in memory']} test="ai-memory">{sizeText(runtime.memory.models)}</Fact>
       {onCard > 0 && <Fact label={labels['Models on the graphics card']} test="ai-gpu-models">{sizeText(onCard)}</Fact>}
-      {card !== undefined && <Fact label={labels['Memory of the graphics card']} test="ai-card">{`${sizeText(card.used)} / ${sizeText(card.budget)}`}</Fact>}
+      {card !== undefined && <Fact label={labels[onMac() ? 'Unified memory' : 'Memory of the graphics card']} test="ai-card">
+        {`${sizeText(card.used)} / ${sizeText(card.budget)}`}</Fact>}
     </dl>
     {!runtime.available && <p className="caption" data-test="ai-cannot-run">{said['The engine cannot run models now.']}</p>}
     {runtime.available && runtime.loaded === null && <p className="caption" data-test="ai-not-loaded">
@@ -381,7 +402,7 @@ function RuntimeState({ runtime, restart, onDevice }: { runtime: AiRuntimeState;
       </div>
     </div>
     {restart && <p className="caption" role="status" data-test="ai-restart">{said['The device takes effect the next time the engine starts.']}</p>}
-    {runtime.wanted === 'gpu' && !runtime.gpu.installed && <p className="caption" data-test="ai-gpu-missing">
+    {runtime.wanted === 'gpu' && !runtime.gpu.installed && downloadable && <p className="caption" data-test="ai-gpu-missing">
       {said['The runtime for the graphics card is not installed: download it to run models on the graphics card.']}</p>}
   </>;
 }

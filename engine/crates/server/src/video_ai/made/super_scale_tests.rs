@@ -910,6 +910,39 @@ fn a_temporary_file_held_by_another_program_stays_without_stopping_the_sweep() {
     assert_eq!(names_in(&generated), [] as [String; 0]);
 }
 
+/// On macOS a file that is open can be deleted, but not one that is locked, as the Finder locks it
+/// (the flag `uchg`): it stays as a file held by another program does on Windows.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_temporary_file_locked_in_the_finder_stays_without_stopping_the_sweep() {
+    let dir = tempfile::tempdir().unwrap();
+    let generated = dir.path().join(FOLDER);
+    std::fs::create_dir(&generated).unwrap();
+    let names = [
+        "m1-ss2-0123456789ab.mov.part",
+        "m2-ss2-0123456789ab.mov.part",
+    ];
+    for name in names {
+        std::fs::write(generated.join(name), b"unfinished").unwrap();
+    }
+    let lock = |flag: &str| {
+        let done = std::process::Command::new("/usr/bin/chflags")
+            .arg(flag)
+            .arg(generated.join(names[0]))
+            .status()
+            .unwrap();
+        assert!(done.success(), "chflags {flag}");
+    };
+    lock("uchg");
+    sweep(dir.path(), &Project::sample());
+    let left = names_in(&generated);
+    // Unlocked before anything is asserted, so that the folder can be deleted in any case.
+    lock("nouchg");
+    assert_eq!(left, [names[0]]);
+    sweep(dir.path(), &Project::sample());
+    assert_eq!(names_in(&generated), [] as [String; 0]);
+}
+
 #[test]
 fn nothing_is_deleted_where_generated_is_a_link_to_another_folder() {
     let dir = tempfile::tempdir().unwrap();

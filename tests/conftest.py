@@ -77,7 +77,7 @@ def unregistered(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def studio_here(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Let the editing studio run on this platform, as it does on Windows.
+    """Let the editing studio run on this platform, as it does on Windows and macOS.
 
     What the video tools and ``columbina video`` do with an engine, a fake one or a real one,
     is the same on every platform; tests/video/test_platform.py tests what is said elsewhere.

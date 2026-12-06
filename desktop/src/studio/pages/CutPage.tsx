@@ -64,7 +64,7 @@ export type ViewerMode = 'source' | 'tape' | 'timeline' | 'multicam';
  */
 export function CutPage({
   bridge, native, session, revision, pool, media, bins = NO_BINS, bin, timelines, selected, onSelect, source, sourceMedia, timelineMonitor,
-  focus, onFocus, noticeOf, onRetry, onProblem, onExport, onTape,
+  focus, onFocus, noticeOf, onRetry, onProblem, onExport, onTape, onChosenClips,
 }: {
   bridge: Pick<EngineBridge, 'call' | 'onEvent' | 'viewRect' | 'viewShow'>;
   native: boolean;
@@ -92,6 +92,8 @@ export function CutPage({
   onExport?: (marks: Marks | null) => void;
   /** Told whether the viewer shows the source tape: the medium under its playhead is then chosen in the pool (Reference Manual 20, p. 546). */
   onTape?: (shown: boolean) => void;
+  /** Told the clips chosen on the timeline whenever they change: the Fusion page opens on the one clip of picture among them. */
+  onChosenClips?: (clips: readonly string[]) => void;
 }) {
   const words = useWords();
   const labels = words.label.studio.cutPage;
@@ -117,8 +119,9 @@ export function CutPage({
   const [multicamOn, setMulticamOn] = useState(false);
   // The Multicam Viewer stays while the timeline beneath is worked on, which takes the focus.
   const mode: ViewerMode = multicamOn ? 'multicam' : focus === 'timeline' ? 'timeline' : tape ? 'tape' : 'source';
-  const now = useRef({ onProblem, words, onExport, selected });
-  now.current = { onProblem, words, onExport, selected };
+  const now = useRef({ onProblem, words, onExport, selected, onChosenClips });
+  now.current = { onProblem, words, onExport, selected, onChosenClips };
+  useEffect(() => { now.current.onChosenClips?.(chosenClips); }, [chosenClips]);
   // The marks are those of the lower timeline, which takes the keys.
   const exportNow = useCallback(() => {
     const { onExport: open, selected: shown } = now.current;

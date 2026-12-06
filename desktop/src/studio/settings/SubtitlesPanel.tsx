@@ -36,6 +36,7 @@ function NumberSetting({ id, label, value, bounds, step, scale = 1, unit, onComm
       <input id={id} className="field project-nits" type="number" min={bounds[0] / scale} max={bounds[1] / scale} step={step}
         value={typed ?? String(value / scale)} onChange={event => setTyped(event.target.value)} onBlur={commit}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === 'Enter') { event.preventDefault(); commit(); }
           else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setTyped(null); }
         }} data-test={test} />

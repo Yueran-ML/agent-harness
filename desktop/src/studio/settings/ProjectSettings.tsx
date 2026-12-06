@@ -8,6 +8,7 @@ import { refusalText } from '../inspector/refusal';
 import { lutBroken, lutDimension, namedLuts } from '../color/luts';
 import { useLutLibrary } from '../color/useLuts';
 import { hdrOffEverywhere, useViewerHdr } from '../viewerDisplay';
+import { onMac, shortcutOf } from '../../app/system';
 import { useRawSidecars } from '../rawSidecars';
 import { useRawProRes } from '../rawProRes';
 import { CameraRawSettings } from './CameraRawSettings';
@@ -87,12 +88,14 @@ function draftedDefaults(project: Project | null, raw: Draft['raw']): Record<str
  * The panels of the AI features of video, Master Settings and Subtitles and Transcription (spec of the video AI round, §17.1), are
  * their own: they are given the session and the revision of the copy, send their changes themselves, and say a problem at the top.
  */
-export function ProjectSettings({ bridge, project, onClose, initialPanel, session = 0, revision = 0 }: {
+export function ProjectSettings({ bridge, project, onClose, initialPanel, initialModel, session = 0, revision = 0 }: {
   bridge: Bridge;
   project: Project | null;
   onClose: () => void;
   /** The panel that the window opens on: Color Management where none is named. */
   initialPanel?: Panel;
+  /** The model that the AI models panel is shown at, where a job that failed without it opened the window. */
+  initialModel?: string;
   /** The session of the engine and the revision of the copy, which the panels of the AI features send their changes in. */
   session?: number;
   revision?: number;
@@ -167,9 +170,11 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel, sessio
     if (!opened) setProblem(said.settings.folderFailed);
   };
 
+  // What Save does, with the key that keeps the window open as the system writes it: Alt, or ⌥ on a Mac, whose Option key is Alt.
+  const applied = said.settings.applied(shortcutOf('Alt'));
   return <Sheet title={labels.title} wide onClose={onClose} foot={<>
     <button type="button" className="btn" onClick={onClose} data-first data-test="settings-cancel">{words.label.cancel}</button>
-    <button type="button" className="btn btn-main" disabled={settings === null} title={said.settings.applied}
+    <button type="button" className="btn btn-main" disabled={settings === null} title={applied}
       onClick={(event: ReactMouseEvent) => void save(event.altKey)} data-test="settings-save">{labels.save}</button>
   </>}>
     <div className="project-settings" data-test="project-settings">
@@ -185,7 +190,7 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel, sessio
         {problem && <p className="project-settings-problem" role="alert" data-test="settings-problem">{problem}</p>}
         {elsewhere && <p className="caption" role="status" data-test="settings-elsewhere">{said.settings.changedElsewhere}</p>}
         {panel === 'cache' ? <CachePanel bridge={bridge} project={project} />
-          : panel === 'ai' ? <AiModels bridge={bridge} />
+          : panel === 'ai' ? <AiModels bridge={bridge} shown={initialModel} />
           : settings === null || project === null ? <p className="caption">{said.settings.noProject}</p>
           : panel === 'master' ? <MasterPanel bridge={bridge} session={session} revision={revision} project={project} onProblem={setProblem} />
           : panel === 'subtitles' ? <SubtitlesPanel bridge={bridge} session={session} revision={revision} project={project} onProblem={setProblem} />
@@ -200,8 +205,10 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel, sessio
             <h3 className="overline">{labels.color}</h3>
             <Check label={labels.sCurve} checked={settings.s_curve_contrast} onChange={on => edit({ s_curve_contrast: on })} test="s_curve_contrast" />
           </section>}
-        {/* The panels of the AI features act at once, as they send their changes themselves: Save is not what applies them. */}
-        {panel !== 'master' && panel !== 'subtitles' && <p className="caption">{said.settings.applied}</p>}
+        {/* The panels of the AI features, the render cache and the AI models act at once, as they send their changes themselves:
+            Save is not what applies them. */}
+        {panel !== 'master' && panel !== 'subtitles' && panel !== 'cache' && panel !== 'ai'
+          && <p className="caption" data-test="settings-applied">{applied}</p>}
       </div>
     </div>
   </Sheet>;
@@ -237,18 +244,19 @@ function Choice<T extends string>({ id, label, value, options, onChange, test, a
   </select>;
 }
 
-/** A number of nits, sent when it is left or Enter is pressed; Escape puts it back. */
+/** A number of nits, sent when it is left or Enter is pressed, held to 1 to 10,000 as the field says; Escape puts it back. */
 function Nits({ id, label, value, onCommit, test }: { id: string; label: string; value: number; onCommit: (value: number) => void; test: string }) {
   const [typed, setTyped] = useState<string | null>(null);
   const commit = () => {
     if (typed === null) return;
-    const number = Number(typed);
+    const number = Math.min(10000, Math.max(1, Number(typed)));
     setTyped(null);
     if (typed.trim() !== '' && Number.isFinite(number) && number !== value) onCommit(number);
   };
   return <input id={id} className="field project-nits" type="number" aria-label={label} value={typed ?? String(value)} min={1} max={10000}
     onChange={event => setTyped(event.target.value)} onBlur={commit}
     onKeyDown={(event) => {
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
       if (event.key === 'Enter') { event.preventDefault(); commit(); }
       else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setTyped(null); }
     }} data-test={`color-${test}`} />;
@@ -430,7 +438,7 @@ function ColorManagement({ bridge, settings, send, hdr, setHdr, openFolder }: {
         <span className="caption project-not-yet" data-test="not-yet-node_luts_in">{said.notYet}</span>
       </Row>}
       <Check label={labels.displayHdr} checked={hdr} onChange={setHdr} test="display_hdr" />
-      <p className="caption project-setting-hint">{said.displayHdr}{hdr && hdrOffEverywhere(viewer.shows) ? ` ${said.hdrOff}` : ''}</p>
+      <p className="caption project-setting-hint">{onMac() ? said.displayHdrMac : said.displayHdr}{hdr && hdrOffEverywhere(viewer.shows) ? ` ${onMac() ? said.hdrOffMac : said.hdrOff}` : ''}</p>
     </section>
     <section aria-label={labels.lookupTables}>
       <h3 className="overline">{labels.lookupTables}</h3>

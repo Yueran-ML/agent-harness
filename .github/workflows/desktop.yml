@@ -5,10 +5,13 @@ name: Desktop
 # publishes them as a release of that tag. Started by hand, it packages and tries them and keeps
 # the packages with the run for a week, without a release. The package on PyPI is not touched.
 #
-# The package of Windows brings the engine of the studio, built here, with the LGPL shared build of
-# FFmpeg 9.0 of BtbN that it is built with (see desktop/electron/engine-bundle.mjs). The package
-# of macOS brings none for now: the engine of macOS is built against the ffmpeg of Homebrew, a GPL
-# build, which is not to be shipped, and the view of the studio is not supported there yet.
+# Each package brings the engine of the studio, built here for release, with the LGPL shared build
+# of FFmpeg 9.0 that it is built with (see desktop/electron/engine-bundle.mjs): on Windows that of
+# BtbN, on macOS one built here from the source of its release by
+# .github/scripts/ffmpeg-lgpl-macos.sh, which links nothing but macOS and the libraries of others
+# that the build of Windows has too (dav1d, SVT-AV1, Opus, LAME), built by it from pinned
+# tarballs. On macOS the package also brings the host of the studio's view (desktop/build/view-host, built by electron/package.mjs),
+# which the package check loads.
 on:
   push:
     tags: ["desktop-v*"]
@@ -21,8 +24,9 @@ jobs:
   package:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    # The engine is built for release on Windows, which takes a while without a cache.
-    timeout-minutes: 90
+    # The engine is built for release, and on macOS FFmpeg and OpenColorIO too, which takes a while
+    # without a cache.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -39,6 +43,9 @@ jobs:
       # The OpenColorIO that the engine links statically, as engine/crates/ocio/ci/build-ocio.ps1 and
       # the notices of the package (desktop/scripts/engine-notices.mjs) know it.
       OCIO_VERSION: "2.6.0"
+      # What is built here for macOS (FFmpeg, OpenColorIO, the engine) runs on the oldest macOS
+      # that the application runs on, that of its Electron: the packaging checks that it does.
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
       - uses: actions/checkout@v7
 
@@ -68,9 +75,9 @@ jobs:
       - name: Test
         run: npm test
 
-      # The LGPL shared build that the engine is built with and that goes into the package
-      # (FFMPEG_DIR), checked against the checksums of its release as for the engine of CI; and a
-      # GPL build, which only makes the film that the engine of the package is tried with
+      # On Windows, the LGPL shared build of BtbN that the engine is built with and that goes into
+      # the package (FFMPEG_DIR), checked against the checksums of its release as for the engine of
+      # CI; and a GPL build, which only makes the film that the engine of the package is tried with
       # (COLUMBINA_TEST_FFMPEG) and is not packaged. Neither is put on PATH.
       - name: FFmpeg 9.0
         if: runner.os == 'Windows'
@@ -78,15 +85,54 @@ jobs:
         env:
           FFMPEG_SH_PATH: none
 
+      # On macOS the LGPL shared build is made here from the tarball of its release, checked against
+      # its SHA-256, linking nothing but macOS and the four libraries of others that the script builds
+      # statically from the pinned tarballs of their releases (.github/scripts/ffmpeg-lgpl-macos.sh,
+      # with meson, ninja and cmake), and kept in the cache: FFMPEG_DIR names it to the build of the engine and to the packaging. It is built again
+      # only when the script, the image of the runner, the version of Xcode or the oldest macOS
+      # built for changes. The film that the engine of the package is tried with is made by the
+      # ffmpeg of Homebrew, below.
+      - name: FFmpeg 9.0 for macOS, its key in the cache
+        if: runner.os == 'macOS'
+        id: ffmpeg-macos
+        env:
+          RECIPE: ${{ hashFiles('.github/scripts/ffmpeg-lgpl-macos.sh') }}
+        run: |
+          version="$(awk -F= '$1 == "version" { print $2; exit }' ../.github/scripts/ffmpeg-lgpl-macos.sh)"
+          xcode="$(xcodebuild -version | awk 'NR == 1 { print $2 }')"
+          echo "key=ffmpeg-$version-lgpl-$ImageOS-xcode$xcode-macos$MACOSX_DEPLOYMENT_TARGET-$RECIPE" >> "$GITHUB_OUTPUT"
+          echo "FFMPEG_DIR=$RUNNER_TEMP/ffmpeg-lgpl-$version" >> "$GITHUB_ENV"
+
+      - name: FFmpeg 9.0 for macOS from the cache
+        if: runner.os == 'macOS'
+        id: ffmpeg-macos-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.FFMPEG_DIR }}
+          key: ${{ steps.ffmpeg-macos.outputs.key }}
+
+      - name: FFmpeg 9.0 for macOS, built when the cache has none
+        if: runner.os == 'macOS' && steps.ffmpeg-macos-cache.outputs.cache-hit != 'true'
+        run: |
+          brew install meson ninja cmake
+          bash ../.github/scripts/ffmpeg-lgpl-macos.sh --prefix "$FFMPEG_DIR" --work-dir "$RUNNER_TEMP/ffmpeg-build"
+          rm -rf "$RUNNER_TEMP/ffmpeg-build"
+
+      - name: FFmpeg 9.0 for macOS into the cache
+        if: runner.os == 'macOS' && steps.ffmpeg-macos-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.FFMPEG_DIR }}
+          key: ${{ steps.ffmpeg-macos.outputs.key }}
+
       # The source of LibRaw, which the engine compiles in from LIBRAW_DIR, checked against its
       # SHA-256 as for the engine of CI; LIBRAW_DIR also names it to the packaging, which copies its
       # licence (LICENSE.CDDL) and COPYRIGHT into the notices.
       - name: LibRaw 0.22.3
-        if: runner.os == 'Windows'
         run: bash ../.github/scripts/libraw.sh
 
       # bindgen, for the bindings of libav, needs libclang: LLVM is on the images of Windows, and
-      # installed if it is not.
+      # installed if it is not. On macOS it takes the libclang of Xcode.
       - name: libclang
         if: runner.os == 'Windows'
         run: |
@@ -98,20 +144,19 @@ jobs:
       # The toolchain of engine/rust-toolchain.toml. A rustup older than 1.28 installs it with
       # `rustup show`.
       - name: Rust
-        if: runner.os == 'Windows'
         working-directory: engine
         run: |
           rustup toolchain install || rustup show
           rustc --version
 
       - uses: Swatinem/rust-cache@v2
-        if: runner.os == 'Windows'
         with:
           workspaces: engine -> target
 
       # OpenColorIO, which the engine links statically from OCIO_DIR, as the engine of CI has it
-      # (ci.yml): built by engine/crates/ocio/ci/build-ocio.ps1 and kept in the cache. OCIO_DIR also
-      # names it to the packaging, which checks that it is of the version of the notices.
+      # (ci.yml): built by engine/crates/ocio/ci/build-ocio.ps1 on Windows and build-ocio.sh beside it
+      # on macOS, and kept in the cache, under the key of ci.yml. OCIO_DIR also names it to the
+      # packaging, which checks that it is of the version of the notices.
       - name: OpenColorIO, its key in the cache
         if: runner.os == 'Windows'
         id: ocio
@@ -124,13 +169,22 @@ jobs:
           Add-Content $env:GITHUB_OUTPUT "key=ocio-$env:OCIO_VERSION-$env:ImageOS-msvc$msvc-$env:RECIPE"
           Add-Content $env:GITHUB_ENV "OCIO_DIR=$env:RUNNER_TEMP\ocio-$env:OCIO_VERSION"
 
+      - name: OpenColorIO for macOS, its key in the cache
+        if: runner.os == 'macOS'
+        id: ocio-macos
+        env:
+          RECIPE: ${{ hashFiles('engine/crates/ocio/ci/build-ocio.sh') }}
+        run: |
+          xcode="$(xcodebuild -version | awk 'NR == 1 { print $2 }')"
+          echo "key=ocio-$OCIO_VERSION-$ImageOS-xcode$xcode-$RECIPE" >> "$GITHUB_OUTPUT"
+          echo "OCIO_DIR=$RUNNER_TEMP/ocio-$OCIO_VERSION" >> "$GITHUB_ENV"
+
       - name: OpenColorIO from the cache
-        if: runner.os == 'Windows'
         id: ocio-cache
         uses: actions/cache/restore@v6
         with:
           path: ${{ env.OCIO_DIR }}
-          key: ${{ steps.ocio.outputs.key }}
+          key: ${{ steps.ocio.outputs.key || steps.ocio-macos.outputs.key }}
 
       - name: OpenColorIO, built when the cache has none
         if: runner.os == 'Windows' && steps.ocio-cache.outputs.cache-hit != 'true'
@@ -138,24 +192,32 @@ jobs:
         working-directory: engine
         run: ./crates/ocio/ci/build-ocio.ps1 -Version $env:OCIO_VERSION -Prefix $env:OCIO_DIR -WorkDir "$env:RUNNER_TEMP\ocio-build" -Jobs $env:NUMBER_OF_PROCESSORS
 
+      - name: OpenColorIO for macOS, built when the cache has none
+        if: runner.os == 'macOS' && steps.ocio-cache.outputs.cache-hit != 'true'
+        working-directory: engine
+        run: |
+          bash ./crates/ocio/ci/build-ocio.sh --version "$OCIO_VERSION" --prefix "$OCIO_DIR" --work-dir "$RUNNER_TEMP/ocio-build"
+          rm -rf "$RUNNER_TEMP/ocio-build"
+
       - name: OpenColorIO into the cache
-        if: runner.os == 'Windows' && steps.ocio-cache.outputs.cache-hit != 'true'
+        if: steps.ocio-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ env.OCIO_DIR }}
-          key: ${{ steps.ocio.outputs.key }}
+          key: ${{ steps.ocio.outputs.key || steps.ocio-macos.outputs.key }}
 
       - name: Build the engine
-        if: runner.os == 'Windows'
         working-directory: engine
         run: cargo build --release --locked --package columbina-server --bin columbina-engine
 
       # The page, the Python with Columbina built from this commit, the icon of the system, the
-      # application around them, and a zip of it. On Windows also the engine, the libraries of
-      # FFmpeg and its ffmpeg (checked to be of the LGPL), Microsoft's DXC, and their notices, with
-      # those of the OpenColorIO of OCIO_DIR linked into the engine (checked to be of their version) and
-      # of the LibRaw of LIBRAW_DIR compiled into it (its CDDL licence and COPYRIGHT), in
-      # resources/engine: the engine of engine/target/release, the FFmpeg of FFMPEG_DIR, and
+      # application around them, and a zip of it. Also the engine, the libraries of FFmpeg and its
+      # ffmpeg (checked to be of the LGPL), and their notices, with those of the OpenColorIO of
+      # OCIO_DIR linked into the engine (checked to be of their version) and of the LibRaw of
+      # LIBRAW_DIR compiled into it (its CDDL licence and COPYRIGHT), in resources/engine
+      # (Columbina.app/Contents/Resources/engine on macOS): the engine of engine/target/release and
+      # the FFmpeg of FFMPEG_DIR. On macOS the files load one another by @loader_path, and nothing
+      # but macOS besides (otool -L), and are signed with the application. On Windows also
       # dxcompiler.dll and dxil.dll of the Windows SDK of the image (Redist/D3D/x64, which the
       # Windows 11 SDK 10.0.26100 of Visual Studio 2022 puts there), of 1.8.2502 or later, the
       # newest found. Without one the packaging ends and says so, so that no package loses DXC
@@ -172,11 +234,22 @@ jobs:
       - name: Try the package
         run: npm run package:try
 
-      # With nothing but Windows on PATH: the engine starts with the libraries beside it, and makes
-      # the proxy of a film of 4K HEVC of 10 bits (made by COLUMBINA_TEST_FFMPEG) with the ffmpeg
-      # beside it.
+      # An ffmpeg with libx265, which makes the film that the engine of the package is tried with,
+      # and is not packaged: on macOS that of Homebrew, installed only now, once everything of the
+      # package is built (on Windows the GPL build of ffmpeg.sh above).
+      - name: An ffmpeg for the film of the try
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          command -v ffmpeg > /dev/null || brew install --quiet ffmpeg
+          echo "COLUMBINA_TEST_FFMPEG=$(command -v ffmpeg)" >> "$GITHUB_ENV"
+
+      # With nothing but the system on PATH: the engine starts with the libraries beside it, and
+      # makes the proxy of a film of 4K HEVC of 10 bits (made by COLUMBINA_TEST_FFMPEG) with the
+      # ffmpeg beside it.
       - name: Try the engine of the package
-        if: runner.os == 'Windows'
         run: node scripts/try-engine.mjs
 
       - uses: actions/upload-artifact@v7
@@ -223,10 +296,12 @@ jobs:
             not signed with a certificate of Apple:
             `xattr -dr com.apple.quarantine /Applications/Columbina.app`
 
-          The engine of the studio in the package of Windows (`resources/engine`) brings the
-          libraries of FFmpeg, under the LGPL, the DirectX Shader Compiler of Microsoft, under the
-          terms of the Windows SDK, and Rust crates under their own licenses: see
-          `resources/engine/THIRD_PARTY_ENGINE.md` there. The package of macOS has no engine yet.
+          The engine of the studio in each package (`resources/engine` on Windows,
+          `Columbina.app/Contents/Resources/engine` on macOS) brings the libraries of FFmpeg, under
+          the LGPL, and Rust crates under their own licenses, and on Windows the DirectX Shader
+          Compiler of Microsoft, under the terms of the Windows SDK: see `THIRD_PARTY_ENGINE.md`
+          there. The editing studio opens on both systems, and the agent edits video with the same
+          engine.
 
           The first start asks for the service of a model and its key. How to set up, and what
           the application can do: [README](https://github.com/Yueran-ML/agent-harness#the-desktop-application).

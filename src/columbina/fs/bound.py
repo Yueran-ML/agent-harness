@@ -58,6 +58,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Literal
 
+from columbina.files import synced
+
 __all__ = [
     "ChangedError",
     "Directory",
@@ -510,7 +512,7 @@ else:  # pragma: posix only
                 os.unlink(name, dir_fd=self._descriptor)
 
         def sync(self) -> None:
-            os.fsync(self._descriptor)
+            synced(self._descriptor)
 
         def close(self) -> None:
             os.close(self._descriptor)
@@ -760,7 +762,7 @@ def replace_stream(
                 file.flush()
                 if metadata is not None:
                     directory.metadata(beside, descriptor, metadata)
-                os.fsync(descriptor)
+                synced(descriptor)
             written = directory.status(beside)
             # Asked again: making the content ready took time, and the file may have
             # changed, gone or come into being meanwhile.

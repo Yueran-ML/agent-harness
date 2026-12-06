@@ -90,9 +90,10 @@ windows = { workspace = true, features = [
 ] }
 
 [target.'cfg(unix)'.dependencies]
-# The id of the user, for the directory of its sockets; and the free space of a volume, which the
-# render cache leaves (`volume`).
-rustix = { version = "1", features = ["fs", "process"] }
+# The id of the user, for the directory of its sockets; the free space of a volume, which the
+# render cache leaves (`volume`); and the kqueue of the reaper on macOS, which ends the processes
+# of the engine with it (`reaper`).
+rustix = { version = "1", features = ["event", "fs", "process"] }
 
 [dev-dependencies]
 # Project::sample, for the tests of the names of a transaction; and the large projects of the
@@ -106,3 +107,7 @@ image.workspace = true
 [target.'cfg(windows)'.dev-dependencies]
 # A window of the test's own, for view.attach, and PrintWindow, to read what the view shows.
 windows = { workspace = true, features = ["Win32_Storage_Xps"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# The footprint of the engine and the most that it has been, for the benchmark (`proc_pid_rusage`).
+libc.workspace = true

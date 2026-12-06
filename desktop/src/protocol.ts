@@ -77,6 +77,11 @@ export interface InboxEntry {
   source: string;
 }
 
+/** The service refuses to change a stored task that is open, here or in another window. */
+export const SESSION_BUSY = 1009;
+/** What was to be taken back or reworded waits no longer: it was taken, or taken back. */
+export const NOT_QUEUED = 1010;
+
 export interface Hello {
   features?: string[];
   protocol: number;
@@ -100,6 +105,20 @@ export interface SessionSummary {
   id: string;
   modified_ms: number;
   first_input: string | null;
+  /** The name that the user gave the task, or null where it has none. An older program says nothing of it. */
+  title?: string | null;
+  /** Whether the task stands first in the list. An older program says nothing of it. */
+  pinned?: boolean;
+  /** Whether the task is put away, and listed only where all are asked for. An older program says nothing of it. */
+  archived?: boolean;
+}
+
+/** What `session/rename`, `session/pin` and `session/archive` answer: how the task stands now. */
+export interface SessionMarks {
+  session_id: string;
+  title: string | null;
+  pinned: boolean;
+  archived: boolean;
 }
 
 export interface SessionStatus {
@@ -120,6 +139,12 @@ export interface SessionStatus {
    * knows; empty where none is known. An older program says nothing of it.
    */
   spent?: Record<string, number> | null;
+  /**
+   * The models of the session's requests whose price the program does not know, as
+   * `provider/model`; empty where it knows every one, and null where it knows no prices at all.
+   * An older program says nothing of it.
+   */
+  unpriced?: string[] | null;
   /** Whether the session is in plan mode. An older program says nothing of it. */
   plan?: boolean;
 }

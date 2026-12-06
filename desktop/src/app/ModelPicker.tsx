@@ -28,7 +28,9 @@ export interface Switching {
 
 /**
  * Say why a service listed no models. A service on this computer that does not answer has not
- * been started, and the user is told how to start it.
+ * been started, and the user is told how to start it. On macOS one on the local network that
+ * does not answer (`local_network`) runs on another computer, and the user is told what may keep
+ * it from answering.
  */
 export function sayListFailed(words: Messages, failure: Failure, said: string, service: ListedService | null): string {
   if (service !== null && service.key_env === null && failure === 'network') {

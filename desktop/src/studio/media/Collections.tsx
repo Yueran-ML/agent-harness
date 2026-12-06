@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from 'react';
 import { AudioLines, Filter, Plus, Tags, UserRound, type LucideIcon } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { deletingKey } from '../../app/system';
 import { PEOPLE_SOUND_CATEGORIES } from '../../messages/people';
 import { applyWith, type AiBridge } from '../ai/context';
 import type { Menu } from '../color/ColorMenu';
@@ -136,7 +137,7 @@ export function Collections({ bridge, session, revision, project, chosen, onChoo
     event.preventDefault();
     setMenu({ x: event.clientX, y: event.clientY, label: bin.name, items: [
       { id: 'smart-bin-edit', label: labels['Edit Smart Bin'], keys: 'F2', run: () => setEditing({ kind: 'edit', bin }) },
-      { id: 'smart-bin-delete', label: labels['Delete Smart Bin'], keys: 'Delete', run: () => remove(bin) },
+      { id: 'smart-bin-delete', label: labels['Delete Smart Bin'], keys: deletingKey(), run: () => remove(bin) },
     ] });
   };
   /** The keys of an option: Enter and Space choose it, the arrows go from one to the next, F2 and Delete edit and delete a smart bin. */

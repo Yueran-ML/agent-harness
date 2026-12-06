@@ -1,15 +1,19 @@
 """``columbina balance``: how much money the account of a service has left, as DeepSeek says."""
 
+import errno
 import json
 import os
 import socket
+import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from columbina.apps import setup
 from columbina.apps.launcher import main
+from columbina.llm import LlmError, LlmFailure
 from support.model_service import Service, serving
 
 KEY = "sk-balance-0123456789"
@@ -134,6 +138,58 @@ async def test_a_service_that_cannot_be_reached_is_said_to_be_so_with_a_word_of_
     assert str(answer["error"]).endswith(
         "If the service is reached through a proxy, see that the proxy is on"
     )
+
+
+@pytest.mark.parametrize(
+    ("platform", "kind", "hint"),
+    [
+        (
+            "darwin",
+            "local_network",
+            "The service or its proxy is on the local network: the computer that it runs on may "
+            "be off, or macOS may not let the app that runs Columbina use the local network. "
+            "Turn that app on in System Settings, under Privacy & Security, Local Network",
+        ),
+        ("linux", "network", "If the service is reached through a proxy, see that the proxy is on"),
+        ("win32", "network", "If the service is reached through a proxy, see that the proxy is on"),
+    ],
+)
+async def test_on_macos_a_service_on_the_local_network_without_a_way_to_it_is_said_to_be_so(
+    home: Path, monkeypatch: pytest.MonkeyPatch, platform: str, kind: str, hint: str
+) -> None:
+    class Unreached:
+        """Stands in for the adapter, which found no way to the service."""
+
+        def __init__(self, config: Any, *, secret: str | None = None) -> None:
+            pass
+
+        async def balance(self) -> object:
+            failure = LlmFailure(
+                message="ConnectError: All connection attempts failed",
+                code="TRANSPORT",
+                errno=errno.EHOSTUNREACH,
+            )
+            raise LlmError(failure)
+
+        async def aclose(self) -> None:
+            pass
+
+    def straight(url: str, env: object) -> str | None:
+        return None
+
+    monkeypatch.setattr(setup, "OpenAIChat", Unreached)
+    monkeypatch.setattr(setup, "proxy_for", straight)
+    for scheme in ("HTTPS", "HTTP", "ALL"):
+        monkeypatch.delenv(f"{scheme}_PROXY", raising=False)
+        monkeypatch.delenv(f"{scheme.lower()}_proxy", raising=False)
+    monkeypatch.setenv("DEEPSEEK_BASE_URL", "http://192.168.1.5:8000")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", KEY)
+    monkeypatch.setattr(sys, "platform", platform)
+
+    answer = await balance(home)
+
+    assert answer["kind"] == kind
+    assert answer["error"] == f"ConnectError: All connection attempts failed. {hint}"
 
 
 # At the command line

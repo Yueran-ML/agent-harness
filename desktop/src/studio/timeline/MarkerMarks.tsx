@@ -1,4 +1,5 @@
 import { memo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { contextClick } from '../clicks';
 import type { Timeline } from '../engine';
 import { timecode, type Clock } from '../timecode';
 import { HEADER_WIDTH } from './geometry';
@@ -51,7 +52,8 @@ export const MarkerMarks = memo(function MarkerMarks({ where, markers, timeline,
   // Where the marker dragged would be, until it is let go.
   const [preview, setPreview] = useState<{ key: string; from: number; span: number } | null>(null);
   const down = (event: PointerEvent<HTMLElement>, shown: ShownMarker, part: 'move' | 'length') => {
-    if (event.button !== 0 || disabled) return;
+    // On a Mac the left button pressed with Control is the right one, which opens the menu of the marker: it does not drag it.
+    if (event.button !== 0 || contextClick(event) || disabled) return;
     // A press on a marker is the marker's: the timeline neither moves its playhead nor chooses a clip.
     // It begins a drag anew: one whose pointer was lost on the way is given up.
     event.stopPropagation();

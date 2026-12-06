@@ -3,17 +3,22 @@
  * The model on a button, and the models of its service in the panel that the button opens: on
  * its own, and at the foot of the field.
  */
+import { readFileSync } from 'node:fs';
 import { useState, type ComponentProps } from 'react';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Composer } from '../src/app/Composer';
-import { ModelPicker } from '../src/app/ModelPicker';
+import { ModelPicker, sayListFailed } from '../src/app/ModelPicker';
 import { LEAST_ROOM } from '../src/app/room';
 import type { Failure, Listed } from '../src/key/form';
+import { en } from '../src/messages/en';
+import { ja } from '../src/messages/ja';
+import { zhCN } from '../src/messages/zh-CN';
 import type { Switching } from '../src/app/ModelPicker';
 import type { Models, ServiceModels } from '../src/useModels';
 import type { Workspace } from '../src/useWorkspace';
 import { likeABrowser, modelsWith, service, standing, statusOf, workspaceWith } from './mounted';
+import { blockOf } from './stylesheet';
 
 beforeEach(likeABrowser);
 afterEach(() => {
@@ -71,6 +76,9 @@ const press = (key: string, held: KeyboardEventInit = {}, at: Element = filter()
 const asking = 'Asking DeepSeek for its models.';
 const whenIdle = 'The model can be changed when Columbina is at rest.';
 const noMatch = 'No model matches.';
+/** What is said on macOS of a service or a proxy on the local network that does not answer. */
+const localNetwork = 'The service or the proxy on the local network did not answer. The computer that it runs on may be off, or '
+  + 'macOS may not let Columbina use the local network: turn Columbina on in System Settings, under Privacy & Security, Local Network.';
 
 describe('the button of the model', () => {
   it('shows the model in use, names it for whoever cannot see it, and says its service when pointed at', () => {
@@ -411,6 +419,7 @@ describe('the panel of the models', () => {
     open();
     const told: [Failure, string][] = [
       ['network', 'The service could not be reached. See whether this computer is online, and that the proxy is on if there is one.'],
+      ['local_network', localNetwork],
       ['timeout', 'The service did not answer in time. Try again in a moment.'],
       ['key', 'The service does not take the key that is set up for it.'],
       ['forbidden', 'The service takes the key and does not let it list the models: the account may have no money left, '
@@ -441,6 +450,21 @@ describe('the panel of the models', () => {
     expect(notes()[0]).toMatch(/^The service could not be reached\./);
     again({ provider: 'ollama', models: failedWith('timeout') });
     expect(notes()).toEqual(['The service did not answer in time. Try again in a moment.']);
+    // One on the local network runs on another computer, which is not started from here.
+    for (const provider of ['ollama', 'lmstudio', 'my-box']) {
+      again({ provider, models: failedWith('local_network', 'no route to host') });
+      expect(notes(), provider).toEqual([localNetwork]);
+    }
+  });
+
+  it('says in every language what macOS asks of a service or a proxy on the local network', () => {
+    const ollama = services.services[1];
+    expect(sayListFailed(en, 'local_network', 'no route to host', ollama)).toBe(localNetwork);
+    expect(sayListFailed(zhCN, 'local_network', 'no route to host', ollama)).toBe('局域网里的服务或代理没有回答。它所在的电脑可能没有开机，'
+      + '也可能是 macOS 不允许 Columbina 使用本地网络：请在“系统设置”中点“隐私与安全”，再点“本地网络”，允许 Columbina。');
+    expect(sayListFailed(ja, 'local_network', 'no route to host', null)).toBe('ローカルネットワーク上のサービスまたはプロキシが応答しません。'
+      + 'それが動いているコンピューターの電源が入っていないか、macOS が Columbina にローカルネットワークの使用を許可していない可能性があります。'
+      + '「システム設定」の「プライバシーとセキュリティ」にある「ローカルネットワーク」で Columbina を許可してください。');
   });
 
   it('asks again from where it says what went wrong, gives the keyboard to the filter, and offers what is written', () => {
@@ -766,5 +790,28 @@ describe('the model at the foot of the field', () => {
     again({ mode: 'mock' });
     open();
     expect(notes()).toEqual(['The models of a service are listed where the application runs the service itself, not in a replay.']);
+  });
+});
+
+describe('the foot of the field where it is narrow, as beside the studio', () => {
+  const css = readFileSync('src/ui/composer.css', 'utf8');
+
+  it('cuts the name of the model short before the row is broken, and then breaks it with Send at the end of a line', () => {
+    const row = blockOf(css, '.composer-row');
+    expect(row).toContain('  flex-wrap: wrap;');
+    // A picker takes the room that its name needs before the hint takes any, and gives way where there is less.
+    const picker = blockOf(css, '.composer-row > .model-picker');
+    expect(picker).toContain('  flex: 1000 1 4.5em;');
+    expect(picker).toContain('  min-width: 0;');
+    expect(picker).toContain('  max-width: max-content;');
+    expect(blockOf(css, '.composer-row .model-button')).toContain('  max-width: 100%;');
+    expect(blockOf(css, '.model-button-name')).toContain('  text-overflow: ellipsis;');
+    // Stop and Send stand at the end of the line that they are on.
+    expect(blockOf(css, '.composer-row > .stop,\n.composer-row > .send')).toContain('  margin-left: auto;');
+    expect(blockOf(css, '.send')).toContain('  flex: none;');
+  });
+
+  it('opens the panel of the models no wider than the field', () => {
+    expect(blockOf(css, '.composer .model-panel')).toContain('  width: min(320px, calc(100% + 2px));');
   });
 });

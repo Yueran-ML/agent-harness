@@ -72,8 +72,16 @@ export async function startPet(
   // A press is a click until the pointer has gone far enough to be a drag.
   let pressed: { x: number; y: number; dragging: boolean } | null = null;
   pet.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
+    // On a Mac the left button pressed with Control is the right click: it opens the menu, and is no click or drag.
+    if (event.button !== 0 || (bridge.platform === 'darwin' && event.ctrlKey)) return;
     pressed = { x: event.screenX, y: event.screenY, dragging: false };
+    // The pet holds the pointer until it is let go, so that a drag that is quicker than the window
+    // still ends where the button is let go, outside the window as well.
+    try {
+      pet.setPointerCapture(event.pointerId);
+    } catch {
+      // A pointer that is no longer pressed is not held.
+    }
     void bridge.drag('start');
   });
   pet.addEventListener('pointermove', (event) => {
@@ -87,6 +95,14 @@ export async function startPet(
     const dragged = pressed.dragging;
     pressed = null;
     void (dragged ? bridge.drag('end') : bridge.click());
+  });
+  // The pointer was taken from the pet without being let go over it, as when the window lost the
+  // focus: a drag ends where it is, and a press is no click.
+  pet.addEventListener('lostpointercapture', () => {
+    if (!pressed) return;
+    const dragged = pressed.dragging;
+    pressed = null;
+    if (dragged) void bridge.drag('end');
   });
   pet.addEventListener('contextmenu', (event) => {
     event.preventDefault();

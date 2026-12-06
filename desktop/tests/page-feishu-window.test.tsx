@@ -6,6 +6,7 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FeishuApp } from '../src/feishu/FeishuApp';
+import { themeStorageKey } from '../src/themes';
 import { likeABrowser } from './mounted';
 
 beforeEach(likeABrowser);
@@ -285,5 +286,21 @@ describe('the window for the app of Feishu', () => {
     expect(document.documentElement.lang).toBe('zh-CN');
     expect(one('feishu-store').textContent).toBe('验证并保存');
     expect([...(one('feishu-platform') as HTMLSelectElement).options].map(option => option.textContent)).toEqual(['飞书', 'Lark']);
+  });
+});
+
+describe('the page of the window', () => {
+  afterEach(() => { vi.doUnmock('react-dom/client'); vi.resetModules(); localStorage.clear(); delete document.documentElement.dataset.size; });
+
+  it('wears the theme that was chosen in the main window before anything is drawn', async () => {
+    localStorage.setItem(themeStorageKey, 'moonwhite');
+    // What the theme is when the page is drawn.
+    const drawnIn: (string | undefined)[] = [];
+    vi.resetModules();
+    vi.doMock('react-dom/client', () => ({
+      default: { createRoot: () => ({ render: () => { drawnIn.push(document.documentElement.dataset.theme); } }) },
+    }));
+    await import('../src/feishu/main');
+    expect(drawnIn).toEqual(['moonwhite']);
   });
 });

@@ -18,6 +18,7 @@ import {
   type Project, type Target, type Timeline, type TransportState,
 } from '../src/studio/engine';
 import { currentClip, numberedClips, shownClips, sourceFrameAt, stepClip } from '../src/studio/color/clips';
+import { NumberControl } from '../src/studio/color/controls';
 import { isComplete, layoutGrade, linkName, shownLabel } from '../src/studio/color/graph';
 import { clip, media } from './timeline-fixture';
 import { likeABrowser } from './mounted';
@@ -590,19 +591,25 @@ describe('the Color page', () => {
     expect(sentNow.slice(0, -1).every(each => each.gesture.end === undefined)).toBe(true);
   });
 
-  it('is a page of the studio on Windows only', () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
-    expect(studioPages()).toEqual(['media', 'cut', 'edit', 'fusion', 'color', 'photo', 'fairlight', 'deliver']);
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
-    expect(studioPages()).toEqual(['media', 'cut', 'edit']);
+  it('is a page of the studio on Windows and macOS', () => {
+    for (const platform of ['win32', 'darwin']) {
+      (window as { columbina?: unknown }).columbina = { platform };
+      expect(studioPages()).toEqual(['media', 'cut', 'edit', 'fusion', 'color', 'photo', 'fairlight', 'deliver']);
+    }
     (window as { columbina?: unknown }).columbina = { platform: 'linux' };
     expect(studioPages()).toEqual(['media', 'cut', 'edit']);
   });
 
-  it('has no tab of its own where the studio is shown on macOS', async () => {
+  it('has a tab of its own where the studio is shown on macOS, and none elsewhere', async () => {
     (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
     const engine = fakeEngine();
-    render(<Studio cwd="F:/film" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
+    const { unmount } = render(<Studio cwd="F:/film" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
+    await settle();
+    expect([...document.querySelectorAll('.studio-pages [role="tab"]')].map(tab => tab.textContent))
+      .toEqual(['Media', 'Cut', 'Edit', 'Fusion', 'Color', 'Photo', 'Fairlight', 'Deliver']);
+    unmount();
+    (window as { columbina?: unknown }).columbina = { platform: 'linux' };
+    render(<Studio cwd="F:/film" engine={{ ...fakeEngine(), native: true }} language="en" onClose={() => {}} />);
     await settle();
     expect([...document.querySelectorAll('.studio-pages [role="tab"]')].map(tab => tab.textContent)).toEqual(['Media', 'Cut', 'Edit']);
     expect(document.querySelector('[data-test="color-page"]')).toBeNull();
@@ -631,6 +638,15 @@ describe('the viewer modes, the pickers and the thumbnail menu of the Color page
     expect(bypass.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(bypass); await settle();
     expect(calls(bridge, 'viewer.bypass').at(-1)).toEqual({ on: false });
+  });
+
+  it('names the keys of Highlight, Bypass Color and the enhanced viewer as a Mac writes them', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    await mount();
+    key('H', { code: 'KeyH', shiftKey: true }); await settle();
+    const title = (id: string) => document.querySelector<HTMLElement>(`[data-test="${id}"]`)!.title;
+    expect(['highlight', 'highlight-bw', 'bypass-color', 'enhanced-viewer'].map(title))
+      .toEqual(['Highlight (⇧H)', 'Highlight B/W (⌥⇧H)', 'Bypass Color Grades (⇧D)', 'Enhanced viewer (⌥F)']);
   });
 
   it('shows the Highlight mode that the monitor tells, and turns it off as the page is left, the Color page alone showing a key', async () => {
@@ -976,5 +992,27 @@ describe('the grade as the node editor lays it out', () => {
     expect(shownLabel('Skin')).toBe('Skin');
     expect(shownLabel('123456789012')).toBe('123456789012');
     expect(shownLabel('1234567890123')).toBe('123456789012…');
+  });
+});
+
+describe('a number of a palette written in its box', () => {
+  it('is sent once by Enter, which gives the keyboard back to the page; leaving the box sends it too', () => {
+    const onCommit = vi.fn();
+    const onCancel = vi.fn();
+    render(<NumberControl name="Saturation" field="saturation" value={50} neutral={50} low={0} high={100} digits={2} perPx={0.1}
+      onPreview={() => {}} onCommit={onCommit} onCancel={onCancel} />);
+    const box = document.querySelector<HTMLInputElement>('.color-number-box')!;
+    fireEvent.doubleClick(box);
+    expect(document.activeElement).toBe(box);
+    fireEvent.change(box, { target: { value: '62' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onCommit.mock.calls).toEqual([[62]]);
+    expect(document.activeElement).not.toBe(box);
+    expect(box.readOnly).toBe(true);
+    fireEvent.doubleClick(box);
+    fireEvent.change(box, { target: { value: '200' } });
+    act(() => { box.blur(); });
+    expect(onCommit.mock.calls).toEqual([[62], [100]]);
+    expect(onCancel).not.toHaveBeenCalled();
   });
 });

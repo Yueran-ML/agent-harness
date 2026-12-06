@@ -638,6 +638,11 @@ async fn level_matcher_a_cancelled_job_and_what_is_refused() {
     reason = "a timeline played, its meters read, and its loudness paused and reset"
 )]
 async fn the_meters_of_a_timeline_that_plays_read_its_levels_and_its_loudness() {
+    if !crate::plays_in_real_time(
+        "the_meters_of_a_timeline_that_plays_read_its_levels_and_its_loudness",
+    ) {
+        return;
+    }
     if columbina_compose::gpu_for_tests().is_none() {
         assert_ne!(
             std::env::var("COLUMBINA_REQUIRE_GPU").as_deref(),

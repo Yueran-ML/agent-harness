@@ -2,7 +2,9 @@
 //!
 //! Every picture is checked against the first frame as the `ffmpeg` of the command line decodes
 //! it, code for code: decoding H.264, HEVC, `ProRes` and `DNxHR` is exact, so a picture that
-//! lost or moved any of its chroma would differ. Those decoded on the graphics card where it
+//! lost or moved any of its chroma would differ. That `ffmpeg` is of the version of the libav
+//! linked, since a decoder may change from one to the next (that of `DNxHR` did, from 8.1 to
+//! 9.0); and `ProRes` that `VideoToolbox` decodes, by Apple's decoder, is within a code of it. Those decoded on the graphics card where it
 //! can (`Hardware::Auto`) take the GPU: run them one at a time (`--test-threads=1`).
 
 mod support;
@@ -10,8 +12,8 @@ mod support;
 use std::path::Path;
 
 use columbina_media::{
-    input_space, probe, Basis, ColorRange, Converter, Decoded, Hardware, InputSpace, NativePicture,
-    PictureFormat, VideoDecoder, VideoFacts, YuvMatrix,
+    input_space, probe, Basis, ColorRange, Converter, Decoded, Hardware, HardwarePath, InputSpace,
+    NativePicture, PictureFormat, VideoDecoder, VideoFacts, YuvMatrix,
 };
 use columbina_model::{DisplayPrimaries, LightLevel, Luminance};
 use support::{media, Sample};
@@ -51,6 +53,17 @@ fn words(bytes: &[u8]) -> Vec<u16> {
 /// from the one below it (and, for 4:4:4, from the one beside it), which 4:2:0 (or 4:2:2)
 /// would have made alike.
 fn assert_holds(picture: &NativePicture, raw: &[u8], bits: u8, shift: (u32, u32)) {
+    assert_holds_within(picture, raw, bits, shift, 0);
+}
+
+/// As [`assert_holds`], each code within `within` of the frame's.
+fn assert_holds_within(
+    picture: &NativePicture,
+    raw: &[u8],
+    bits: u8,
+    shift: (u32, u32),
+    within: u16,
+) {
     let (width, height) = (picture.width as usize, picture.height as usize);
     let (chroma_width, chroma_height) = (width >> shift.0, height >> shift.1);
     assert_eq!(
@@ -78,7 +91,17 @@ fn assert_holds(picture: &NativePicture, raw: &[u8], bits: u8, shift: (u32, u32)
             let at = (y >> shift.1) * chroma_width + (x >> shift.0);
             let expected = [luma[y * width + x], blue[at], red[at]];
             let (px, py) = (u32::try_from(x).unwrap(), u32::try_from(y).unwrap());
-            assert_eq!(picture.ycc(px, py), expected, "at ({x}, {y})");
+            let got = picture.ycc(px, py);
+            if within == 0 {
+                assert_eq!(got, expected, "at ({x}, {y})");
+            } else {
+                assert!(
+                    got.iter()
+                        .zip(expected)
+                        .all(|(a, b)| a.abs_diff(b) <= within),
+                    "at ({x}, {y}): {got:?} is not within {within} of {expected:?}"
+                );
+            }
         }
     }
     for y in 0..chroma_height - 1 {
@@ -245,9 +268,14 @@ fn prores_422_keeps_every_sample_of_its_chroma() {
     assert_eq!(video.bits, 10);
     let raw = support::first_frame_raw(&path, "yuv422p10le").unwrap();
     for hardware in [Hardware::Off, Hardware::Auto] {
-        let picture = native(&path, hardware);
+        let mut decoder = VideoDecoder::open(&path, hardware).unwrap();
+        let frame = decoder.next_decoded().unwrap().expect("a first frame");
+        let picture = Converter::new().native(&frame).unwrap();
         assert_eq!(picture.format, PictureFormat::P216);
-        assert_holds(&picture, &raw, 10, (1, 0));
+        // VideoToolbox of macOS decodes ProRes by Apple's decoder, not by libav's: the same
+        // picture, of chroma at its own resolution, each code within one of libav's.
+        let within = u16::from(decoder.path_used() == HardwarePath::VideoToolbox);
+        assert_holds_within(&picture, &raw, 10, (1, 0), within);
     }
 }
 

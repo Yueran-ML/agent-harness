@@ -5,12 +5,22 @@ the lists from going stale: when the code under a mutant changes, the mutant
 has to be changed with it.
 """
 
+import sys
 import warnings
 from pathlib import Path
 
 import pytest
 
-from mutation.mutants import SETS, Mutant
+from mutation.mutants import (
+    SETS,
+    Mutant,
+    mutant,
+    on_linux,
+    on_macos,
+    on_posix,
+    on_windows,
+    on_windows_and_macos,
+)
 from mutation.mutate import NothingTestedError, verdict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,6 +70,31 @@ def test_the_tests_that_a_set_names_exist() -> None:
         assert chosen.tests
         for path in chosen.tests:
             assert (ROOT / path).exists()
+
+
+@pytest.mark.parametrize(
+    ("platform", "running"),
+    [
+        ("darwin", ["every", "posix", "macos", "windows and macos"]),
+        ("linux", ["every", "posix", "linux"]),
+        ("win32", ["every", "windows", "windows and macos"]),
+    ],
+)
+def test_a_mutant_runs_on_the_platforms_that_it_names_or_on_every_one(
+    monkeypatch: pytest.MonkeyPatch, platform: str, running: list[str]
+) -> None:
+    fault = mutant("a fault", "src/columbina/places.py", "a", "b")
+    faults = {
+        "every": fault,
+        "posix": on_posix(fault),
+        "macos": on_macos(fault),
+        "linux": on_linux(fault),
+        "windows": on_windows(fault),
+        "windows and macos": on_windows_and_macos(fault),
+    }
+    monkeypatch.setattr(sys, "platform", platform)
+
+    assert [name for name, one in faults.items() if one.runs_here()] == running
 
 
 # The runner

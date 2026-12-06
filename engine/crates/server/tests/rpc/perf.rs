@@ -324,9 +324,34 @@ fn memory_of(pid: u32) -> Option<(u64, u64)> {
     Some((kilobytes("VmRSS:")? * 1024, kilobytes("VmHWM:")? * 1024))
 }
 
+/// The memory of a process and the most that it has been, in bytes, where the system says them:
+/// on macOS its footprint, the memory that the system counts as the process's (as Activity
+/// Monitor shows it), since the system keeps no peak of what is resident.
+#[cfg(target_os = "macos")]
+fn memory_of(pid: u32) -> Option<(u64, u64)> {
+    let pid = i32::try_from(pid).ok()?;
+    let mut usage = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
+    // SAFETY: the flavour V4 has the system write a `rusage_info_v4` where it is pointed to, which
+    // `usage` has room for and outlives the call; it is read only once the call says it was written.
+    #[allow(
+        unsafe_code,
+        reason = "the usage of another process, which only the system tells"
+    )]
+    let usage = unsafe {
+        if libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, usage.as_mut_ptr().cast()) != 0 {
+            return None;
+        }
+        usage.assume_init()
+    };
+    Some((
+        usage.ri_phys_footprint,
+        usage.ri_lifetime_max_phys_footprint,
+    ))
+}
+
 /// The resident memory of a process, in bytes, where the system says it: the most that it has
 /// been is not said here, and is given as the same.
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn memory_of(pid: u32) -> Option<(u64, u64)> {
     let said = std::process::Command::new("ps")
         .args(["-o", "rss=", "-p", &pid.to_string()])

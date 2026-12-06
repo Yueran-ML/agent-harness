@@ -45,6 +45,7 @@ from columbina.session import (
     UserMessageEvent,
 )
 from columbina.session.lock import FileLock
+from columbina.spelling import real
 from columbina.subagents import SUBAGENTS
 from columbina.subagents.types import SubagentType
 from columbina.tools import TOOLS, ToolFailure
@@ -986,7 +987,10 @@ class Workflows:
         source = RunSource("file", str(where.path), None, False)
         try:
             files = self._store.files(run.parent.cwd, where.path.parent.name)
-            owned = self._store.read(files) if where.path == files.script else None
+            # The script is found as the home of the runs is written; the path was located as
+            # the disk spells it, every link on the way followed.
+            script = await asyncio.to_thread(real, files.script)
+            owned = self._store.read(files) if where.path == script else None
         except RunStoreError:
             owned = None
         if owned is not None and owned.parent_session == run.parent_session_id:
@@ -1424,10 +1428,14 @@ class Workflows:
             raise
 
     async def _reconcile(self, record: RunRecord) -> None:
-        await self._spending(Path(record.cwd)).reconcile(
+        cwd = Path(record.cwd)
+        # An agent that worked elsewhere, as in a worktree, kept its session under that place.
+        await self._spending(cwd).reconcile(
             SpendScope(record.parent_session, record.task_seq, record.chain_id),
             tuple(
-                dict.fromkeys(row.session_id for row in record.agents if row.session_id is not None)
+                (row.session_id, cwd if row.cwd is None else Path(row.cwd))
+                for row in record.agents
+                if row.session_id is not None
             ),
         )
 

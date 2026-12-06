@@ -1421,14 +1421,19 @@ impl Worker {
         let used = writer.encoder();
         let name = used.encoder_name(video.codec).unwrap_or(used.name());
         self.encoder = Some(name.into());
-        // Media Foundation wrote it, where it was not asked for by name: no encoder of the
-        // graphics card opened for this picture.
+        // Media Foundation wrote it on Windows, or VideoToolbox allowed the processor on macOS,
+        // where it was not asked for by name: no encoder of the graphics card opened for this
+        // picture.
         if used.is_fallback() && self.plan.encoder.is_none() {
             self.fallback = true;
+            let by = if used == EncoderPath::MediaFoundation {
+                format!("Windows Media Foundation ({name}), without what was asked of the profile")
+            } else {
+                format!("VideoToolbox of macOS, allowed to encode on the processor ({name})")
+            };
             self.tell_too(&format!(
                 "no hardware encoder of {} opens for this picture on this machine; it is \
-                 encoded by Windows Media Foundation ({name}), without what was asked of the \
-                 profile",
+                 encoded by {by}",
                 video.codec.name()
             ));
         }
@@ -4605,12 +4610,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut codecs = vec![("prores", "mov")];
         // H.264 and HEVC where an encoder of the card writes them. Media Foundation, which writes
-        // them without one, is not known to write the same bytes each time.
+        // them without one, is not known to write the same bytes each time; nor is VideoToolbox,
+        // whose first frame carries an SEI of Apple's own with a number that changes from one
+        // encoding to the next, though its pictures do not.
         for (codec, name) in [(Codec::H264, "h264"), (Codec::Hevc, "hevc")] {
-            if columbina_media::encoders_for(codec)
-                .iter()
-                .any(|encoder| !encoder.is_fallback())
-            {
+            if columbina_media::encoders_for(codec).iter().any(|encoder| {
+                !encoder.is_fallback() && *encoder != columbina_media::EncoderPath::VideoToolbox
+            }) {
                 codecs.push((name, "mp4"));
             }
         }
@@ -5582,13 +5588,30 @@ mod tests {
         }
     }
 
-    /// A film that Media Foundation writes, because no encoder of the card opened and none was
-    /// asked for by name, says which encoder made it and that it was a fallback; one that an
-    /// encoder of the card wrote says its name as libav has it, and no fallback.
+    /// A film that the fallback of the system writes (Media Foundation on Windows, VideoToolbox
+    /// allowed the processor on macOS), because no encoder of the card opened and none was asked
+    /// for by name, says which encoder made it and that it was a fallback; one that an encoder of
+    /// the card wrote says its name as libav has it, and no fallback.
     #[test]
     fn a_film_says_which_encoder_made_it_and_whether_it_was_a_fallback() {
         let dir = tempfile::tempdir().unwrap();
-        let mf = columbina_media::EncoderPath::MediaFoundation;
+        let Some(fallback) = EncoderPath::of(Codec::H264)
+            .iter()
+            .copied()
+            .find(|encoder| encoder.is_fallback())
+        else {
+            return;
+        };
+        let name = fallback.encoder_name(Codec::H264).unwrap();
+        let (by, what) = if cfg!(windows) {
+            ("h264_mf", "Media Foundation (h264_mf)")
+        } else {
+            (
+                "h264_videotoolbox",
+                "VideoToolbox of macOS, allowed to encode on the processor (h264_videotoolbox)",
+            )
+        };
+        assert_eq!(name, by);
         let picture = VideoSettings {
             codec: Codec::H264,
             width: 1280,
@@ -5597,7 +5620,7 @@ mod tests {
             bits: 8,
             quality: Quality::Medium,
         };
-        if !columbina_media::opens(mf, &picture, &VideoOptions::default()) {
+        if !columbina_media::opens(fallback, &picture, &VideoOptions::default()) {
             return;
         }
         let told = Arc::new(Mutex::new(Vec::new()));
@@ -5605,19 +5628,19 @@ mod tests {
         let mut worker = worker(dir.path());
         worker.notify = Arc::new(move |note| seen.lock().unwrap().push(note.clone()));
         worker.plan.video = Some(picture);
-        let by_the_foundation = |path: &Path, video: VideoSettings, tracks: &Tracks| {
+        let by_the_fallback = |path: &Path, video: VideoSettings, tracks: &Tracks| {
             let (tags, plain) = (ColorTags::default(), VideoOptions::default());
-            Writer::create_on_with_tracks(path, mf, video, tracks, &tags, &plain)
+            Writer::create_on_with_tracks(path, fallback, video, tracks, &tags, &plain)
         };
         let mut outputs = output::Files::new(false);
         let writer = worker
-            .writer_with(&mut outputs, &Tracks::default(), by_the_foundation)
+            .writer_with(&mut outputs, &Tracks::default(), by_the_fallback)
             .unwrap();
-        assert_eq!(worker.encoder.as_deref(), Some("h264_mf"));
+        assert_eq!(worker.encoder.as_deref(), Some(name));
         assert!(worker.fallback);
         let message = worker.message.clone().unwrap();
         assert!(
-            message.contains("Media Foundation (h264_mf)") && message.contains("h264"),
+            message.contains(what) && message.contains("h264"),
             "{message}"
         );
         // The file is the one asked for, not a .mov in its place.
@@ -5625,19 +5648,19 @@ mod tests {
         drop(writer);
         worker.tell("done");
         let last = told.lock().unwrap().last().cloned().unwrap();
-        assert_eq!(last["encoder"], "h264_mf");
+        assert_eq!(last["encoder"], name);
         assert_eq!(last["fallback"], true);
         // Asked for by its name, it is no fallback: it is what was asked for.
         drop(outputs);
         let mut worker = self::worker(dir.path());
         worker.plan.video = Some(picture);
-        worker.plan.encoder = Some(mf);
+        worker.plan.encoder = EncoderPath::named(name, Codec::H264);
         worker.plan.path = dir.path().join("named.mp4");
         let mut outputs = output::Files::new(false);
         let writer = worker
-            .writer_with(&mut outputs, &Tracks::default(), by_the_foundation)
+            .writer_with(&mut outputs, &Tracks::default(), by_the_fallback)
             .unwrap();
-        assert_eq!(worker.encoder.as_deref(), Some("h264_mf"));
+        assert_eq!(worker.encoder.as_deref(), Some(name));
         assert!(!worker.fallback && worker.message.is_none());
         drop(writer);
     }

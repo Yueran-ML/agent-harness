@@ -259,6 +259,23 @@ async def test_reconcile_requires_a_bound_readable_actual_session_route(
     assert (await store.snapshot(SCOPE))[0].money == {"USD": 2}
 
 
+async def test_a_session_kept_under_another_working_directory_is_read_there(
+    ctx: Context, tmp_path: Path
+) -> None:
+    service = routes(ctx, tmp_path / "sessions")
+    cwd, worktree = tmp_path / "project", tmp_path / "worktree"
+    store = TaskSpendStore(tmp_path)
+    store.bind_sessions(service, cwd, prices())
+    write_log(service, worktree, "apart", [header(), reply(1_000_000)])
+    write_log(service, cwd, "child", [header(), reply(1_000_000)])
+
+    await store.reconcile(SCOPE, [("apart", worktree), "child"])
+
+    chain, task = await store.snapshot(SCOPE)
+    assert not chain.unknown
+    assert chain.money == task.money == {"USD": 4}
+
+
 async def test_reconstruction_preserves_old_owner_but_adopts_new_future_events(
     ctx: Context, tmp_path: Path
 ) -> None:

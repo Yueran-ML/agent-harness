@@ -29,6 +29,25 @@ const REPORT_REMAKING: Duration = Duration::from_secs(30);
 /// The name of the adapter and of its API, or why there is none.
 pub(crate) type Ready = Result<(String, String), String>;
 
+/// Whether what the monitor says of itself is told to the view ([`crate::View::tell_screen`]),
+/// not read by the drawer: on macOS, where only the desktop's main thread can read the screen
+/// of its window.
+const MONITOR_TOLD: bool = cfg!(target_os = "macos");
+
+/// What the monitor of the window says of itself: as DXGI says it, read by wgpu, or, on macOS,
+/// as the desktop last told it of the screen.
+fn read_monitor(
+    surface: &wgpu::Surface<'_>,
+    adapter: &wgpu::Adapter,
+    shared: &Shared,
+) -> Option<Monitor> {
+    if MONITOR_TOLD {
+        shared.lock().screen.map(Monitor::of_edr)
+    } else {
+        Monitor::of(&surface.display_hdr_info(adapter))
+    }
+}
+
 /// The surface and what draws in it, on the card that the view was given; made again on the
 /// next card that it is given, once that one is lost.
 struct Card {
@@ -155,7 +174,7 @@ pub(crate) fn run(
     let mut retries = 0;
     let mut again_at: Option<Instant> = None;
     loop {
-        let check_at = card.screen.as_ref().map(Screen::check_at);
+        let check_at = card.screen.as_ref().and_then(Screen::check_at);
         let Some(job) = next(shared, &mut again_at, check_at) else {
             return;
         };
@@ -373,9 +392,12 @@ impl Screen {
             ));
         }
         let capabilities = surface.get_capabilities(adapter);
-        let monitor = Monitor::of(&surface.display_hdr_info(adapter));
-        let hdr_allowed = shared.lock().hdr_allowed;
-        let choice = choose_surface(&capabilities, monitor.as_ref(), hdr_allowed)
+        let monitor = read_monitor(&surface, adapter, shared);
+        let (hdr_allowed, content) = {
+            let state = shared.lock();
+            (state.hdr_allowed, state.content)
+        };
+        let choice = choose_surface(&capabilities, monitor.as_ref(), hdr_allowed, content)
             .ok_or("the window takes no format that the view draws")?;
         let alpha_mode = if capabilities
             .alpha_modes
@@ -433,20 +455,22 @@ impl Screen {
         self.gpu.is_lost()
     }
 
-    /// When the monitor is next read, while HDR is allowed.
-    fn check_at(&self) -> Instant {
-        self.checked_at + display::CHECK
+    /// When the monitor is next read, while HDR is allowed; never on macOS, where it is told
+    /// ([`MONITOR_TOLD`]), and each change is drawn at once.
+    fn check_at(&self) -> Option<Instant> {
+        (!MONITOR_TOLD).then(|| self.checked_at + display::CHECK)
     }
 
-    /// Whether the monitor is to be read again before the next frame.
+    /// Whether the monitor is to be read again before the next frame: on macOS always, as what
+    /// the desktop told is only looked at.
     fn display_due(&self, hdr_allowed: bool) -> bool {
-        hdr_allowed && Instant::now() >= self.check_at()
+        MONITOR_TOLD || (hdr_allowed && self.check_at().is_some_and(|at| Instant::now() >= at))
     }
 
     /// Read the monitor that the window is on again; whether what it says changed.
     fn check_display(&mut self) -> bool {
         self.checked_at = Instant::now();
-        let monitor = Monitor::of(&self.surface.display_hdr_info(self.gpu.adapter()));
+        let monitor = read_monitor(&self.surface, self.gpu.adapter(), &self.shared);
         if monitor == self.monitor {
             return false;
         }
@@ -457,8 +481,13 @@ impl Screen {
     /// Make the surface and the painter show the pictures as `wish` and the monitor say: the
     /// surface configured again, and the painter made again for its format, where it changes.
     fn apply(&mut self, wish: Wish) -> Result<(), String> {
-        let choice = choose_surface(&self.capabilities, self.monitor.as_ref(), wish.hdr_allowed)
-            .ok_or("the window takes no format that the view draws")?;
+        let choice = choose_surface(
+            &self.capabilities,
+            self.monitor.as_ref(),
+            wish.hdr_allowed,
+            wish.content,
+        )
+        .ok_or("the window takes no format that the view draws")?;
         if (choice.format, choice.color_space) != (self.config.format, self.config.color_space) {
             if choice.format != self.config.format {
                 self.painter = Painter::new(self.gpu.device(), self.gpu.queue(), choice.format);
@@ -499,13 +528,23 @@ impl Screen {
         Ok(())
     }
 
-    /// Configure the surface as `config` says, catching what the card refuses.
+    /// Configure the surface as `config` says, catching what the card refuses; on macOS the
+    /// layer of a surface in sRGB is then declared in sRGB, which wgpu leaves undeclared.
     fn configure(&mut self) -> Result<(), String> {
         let scope = self
             .gpu
             .device()
             .push_error_scope(wgpu::ErrorFilter::Validation);
         self.surface.configure(self.gpu.device(), &self.config);
+        native::match_colours(
+            self.handle,
+            display::configured_color_space(
+                &self.capabilities,
+                self.config.format,
+                self.config.color_space,
+            ),
+        );
+        native::settle();
         let error = pollster::block_on(scope.pop());
         self.configured = error.is_none();
         if let Some(error) = error {

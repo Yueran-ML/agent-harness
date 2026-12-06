@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { composerKey, isYes, keyOf, pickerKey, settled, SETTLE_MS, type ComposerState, type Key } from '../src/app/keys';
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { composerKey, isYes, keyOf, pickerKey, redoesByY, settled, SETTLE_MS, type ComposerState, type Key } from '../src/app/keys';
+import { controlPasses, editingAllowed, typing, writing } from '../src/studio/keys';
+import { ariaShortcutOf, deletingKey, modifier, shortcut, shortcutOf } from '../src/app/system';
 
 const key = (name: string, given: Partial<Key> = {}): Key => ({
   key: name, shift: false, ctrl: false, alt: false, meta: false, repeat: false, composing: false, ...given,
@@ -223,5 +226,234 @@ describe('the first moment of a question', () => {
 
   it('is not over where the clock went back', () => {
     expect(settled(1000, 900)).toBe(false);
+  });
+});
+
+describe('the keys of the studio on a control that has the keyboard', () => {
+  const input = (type: string, readOnly = false) => {
+    const element = document.createElement('input');
+    element.type = type;
+    element.readOnly = readOnly;
+    return element;
+  };
+  const undo = key('z', { ctrl: true });
+
+  it('go on to the studio with Ctrl from a slider, a check box, a radio button and a field that is read only', () => {
+    for (const control of [input('range'), input('checkbox'), input('radio'), input('text', true)]) {
+      expect(controlPasses(control, undo)).toBe(true);
+      expect(editingAllowed(control, undo)).toBe(true);
+      expect(editingAllowed(control, key('Z', { ctrl: true, shift: true }))).toBe(true);
+      expect(editingAllowed(control, key('z', { meta: true }))).toBe(true);
+    }
+  });
+
+  it('stay with the control where it works by them: Space, the arrows, and keys without Ctrl', () => {
+    for (const control of [input('range'), input('checkbox'), input('radio')]) {
+      for (const name of [' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']) {
+        expect(editingAllowed(control, key(name))).toBe(false);
+        expect(editingAllowed(control, key(name, { ctrl: true }))).toBe(false);
+      }
+      expect(editingAllowed(control, key('Delete'))).toBe(false);
+      expect(editingAllowed(control, key('z'))).toBe(false);
+    }
+  });
+
+  it('stay with a field that is read only for choosing and copying its text, and with every field written in', () => {
+    const kept = input('text', true);
+    expect(editingAllowed(kept, key('a', { ctrl: true }))).toBe(false);
+    expect(editingAllowed(kept, key('c', { ctrl: true }))).toBe(false);
+    for (const field of [input('text'), document.createElement('textarea'), document.createElement('select')]) {
+      expect(controlPasses(field, undo)).toBe(false);
+      expect(editingAllowed(field, undo)).toBe(false);
+    }
+    expect(editingAllowed(input('range'), { ...undo, composing: true })).toBe(false);
+  });
+});
+
+describe('where the keyboard types text, which the keys of macOS edit', () => {
+  /** A field of a type as the page writes it, or with no type written where it is null. */
+  const field = (type: string | null, readOnly = false) => {
+    const element = document.createElement('input');
+    if (type !== null) element.setAttribute('type', type);
+    element.readOnly = readOnly;
+    return element;
+  };
+  const area = (readOnly: boolean) => Object.assign(document.createElement('textarea'), { readOnly });
+  /** Text that can be edited, with a word and a check box within it. */
+  const editable = (value: string) => {
+    const text = document.createElement('div');
+    text.setAttribute('contenteditable', value);
+    return { text, word: text.appendChild(document.createElement('b')), box: text.appendChild(field('checkbox')) };
+  };
+  const textTypes = ['text', 'search', 'url', 'tel', 'email', 'password', 'number'];
+  const otherTypes = ['color', 'date', 'datetime-local', 'month', 'week', 'time', 'file', 'button', 'submit', 'reset', 'image', 'hidden', 'checkbox',
+    'radio', 'range'];
+
+  it('is a field of each type that types text, and one with no type or a type that a browser does not know, which it takes for text', () => {
+    for (const type of [...textTypes, 'SEARCH', null, '', 'unknown', 'datetime']) expect(typing(field(type)), String(type)).toBe(true);
+  });
+
+  it('is a text area, and text that can be edited with all that lies within it', () => {
+    expect(typing(area(false))).toBe(true);
+    for (const value of ['true', '']) {
+      const { text, word, box } = editable(value);
+      expect([typing(text), typing(word), typing(box)], value).toEqual([true, true, true]);
+    }
+  });
+
+  it('is not a field of any other type, a list to choose from, a button, or a field or a text area that is read only', () => {
+    for (const type of otherTypes) expect(typing(field(type)), type).toBe(false);
+    for (const type of textTypes) expect(typing(field(type, true)), `${type} read only`).toBe(false);
+    expect(typing(area(true))).toBe(false);
+    for (const name of ['select', 'button', 'div']) expect(typing(document.createElement(name)), name).toBe(false);
+    const { text, word, box } = editable('false');
+    expect([typing(text), typing(word), typing(box)]).toEqual([false, false, false]);
+    expect(typing(null)).toBe(false);
+    expect(typing(document)).toBe(false);
+  });
+
+  it('is among what the studio writes into, which is every field, text area, list and text that can be edited, read only or not', () => {
+    for (const type of [...textTypes, ...otherTypes]) {
+      for (const readOnly of [false, true]) expect(writing(field(type, readOnly)), `${type} ${readOnly}`).toBe(true);
+    }
+    for (const element of [area(false), area(true), document.createElement('select'), editable('true').word]) expect(writing(element)).toBe(true);
+    for (const element of [document.createElement('button'), editable('false').word, null, document]) expect(writing(element)).toBe(false);
+  });
+});
+
+describe('Ctrl+Y in the studio', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('redoes on Windows and Linux, alone and by its letter only', () => {
+    for (const platform of ['win32', 'linux']) {
+      vi.stubGlobal('columbina', { platform });
+      expect(redoesByY(key('y', { ctrl: true }), 'y')).toBe(true);
+      expect(redoesByY(key('z', { ctrl: true }), 'z')).toBe(false);
+      for (const fields of [{ shift: true }, { alt: true }, { meta: true }, { composing: true }]) {
+        expect(redoesByY(key('y', { ctrl: true, ...fields }), 'y')).toBe(false);
+      }
+      expect(redoesByY(key('y'), 'y')).toBe(false);
+    }
+  });
+
+  it('does nothing on macOS, where only Cmd+Shift+Z redoes', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    expect(redoesByY(key('y', { ctrl: true }), 'y')).toBe(false);
+  });
+});
+
+describe('a shortcut as the system writes it', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('is written as Windows writes it on Windows and Linux, with the Control key itself written Ctrl', () => {
+    for (const platform of ['win32', 'linux']) {
+      vi.stubGlobal('columbina', { platform });
+      expect(modifier()).toBe('Ctrl');
+      expect(shortcut('B')).toBe('Ctrl+B');
+      expect(shortcut('Shift+B')).toBe('Ctrl+Shift+B');
+      expect(shortcutOf('Ctrl+Alt+G')).toBe('Ctrl+Alt+G');
+      expect(shortcutOf('Control+W')).toBe('Ctrl+W');
+      expect(shortcutOf('Ctrl++')).toBe('Ctrl++');
+      expect(shortcutOf('Ctrl+Shift')).toBe('Ctrl+Shift');
+      expect(shortcutOf('F2')).toBe('F2');
+    }
+  });
+
+  it('is written with the signs of a Mac on macOS, ⌘ for Ctrl and ⌃ for the Control key, in the order of the Mac and with no plus', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    expect(modifier()).toBe('⌘');
+    expect(shortcut('B')).toBe('⌘B');
+    expect(shortcut('Shift+B')).toBe('⇧⌘B');
+    expect(shortcutOf('Ctrl+Alt+G')).toBe('⌥⌘G');
+    expect(shortcutOf('Ctrl+Shift+Alt+L')).toBe('⌥⇧⌘L');
+    expect(shortcutOf('Control+W')).toBe('⌃W');
+    expect(shortcutOf('Ctrl++')).toBe('⌘+');
+    expect(shortcutOf('Ctrl+−')).toBe('⌘−');
+    expect(shortcutOf('Ctrl+Shift')).toBe('⇧⌘');
+    expect(shortcutOf('Alt')).toBe('⌥');
+    expect(shortcutOf('F2')).toBe('F2');
+  });
+
+  it('is written with ⌦ for Delete and ⌫ for Backspace on macOS, where the key marked delete is Backspace', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    expect(shortcutOf('Delete')).toBe('⌦');
+    expect(shortcutOf('Backspace')).toBe('⌫');
+    expect(shortcutOf('Shift+Delete')).toBe('⇧⌦');
+    expect(shortcutOf('Ctrl+Backspace')).toBe('⌘⌫');
+    expect(shortcutOf('Alt+Backspace')).toBe('⌥⌫');
+    expect(shortcutOf('Control+Delete')).toBe('⌃⌦');
+    expect(shortcut('Shift+Delete')).toBe('⇧⌘⌦');
+  });
+
+  it('is written with Delete and Backspace by their names on Windows and Linux, and without the application', () => {
+    for (const platform of ['win32', 'linux', undefined]) {
+      vi.stubGlobal('columbina', platform === undefined ? undefined : { platform });
+      expect(shortcutOf('Delete'), platform).toBe('Delete');
+      expect(shortcutOf('Backspace'), platform).toBe('Backspace');
+      expect(shortcutOf('Shift+Delete'), platform).toBe('Shift+Delete');
+      expect(shortcutOf('Ctrl+Backspace'), platform).toBe('Ctrl+Backspace');
+      expect(shortcutOf('Alt+Backspace'), platform).toBe('Alt+Backspace');
+      expect(shortcutOf('Control+Delete'), platform).toBe('Ctrl+Delete');
+      expect(shortcut('Shift+Delete'), platform).toBe('Ctrl+Shift+Delete');
+    }
+  });
+
+  it('is written ⌫ and named Backspace on macOS where Delete and Backspace both delete, and is Delete elsewhere', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    expect([deletingKey(), shortcutOf(deletingKey()), ariaShortcutOf(deletingKey())]).toEqual(['Backspace', '⌫', 'Backspace']);
+    for (const platform of ['win32', 'linux', undefined]) {
+      vi.stubGlobal('columbina', platform === undefined ? undefined : { platform });
+      expect([deletingKey(), shortcutOf(deletingKey()), ariaShortcutOf(deletingKey())], platform).toEqual(['Delete', 'Delete', 'Delete']);
+    }
+  });
+
+  it('is written as the system writes it in the floating window of the video scopes, whose own bridge names the system', () => {
+    vi.stubGlobal('columbinaScopes', { platform: 'darwin' });
+    expect(shortcutOf('Ctrl+Shift+W')).toBe('⇧⌘W');
+    vi.stubGlobal('columbinaScopes', { platform: 'win32' });
+    expect(shortcutOf('Ctrl+Shift+W')).toBe('Ctrl+Shift+W');
+  });
+});
+
+describe('a shortcut as a reader is told it', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('names Ctrl Control on Windows and Linux, joins the keys by a plus, and names the keys written by a sign', () => {
+    for (const platform of ['win32', 'linux']) {
+      vi.stubGlobal('columbina', { platform });
+      expect(ariaShortcutOf('Ctrl+Alt+G')).toBe('Control+Alt+G');
+      expect(ariaShortcutOf('Control+W')).toBe('Control+W');
+      expect(ariaShortcutOf('Ctrl+Shift+I')).toBe('Control+Shift+I');
+      expect(ariaShortcutOf('Ctrl+[')).toBe('Control+[');
+      expect(ariaShortcutOf('Ctrl++')).toBe('Control+Plus');
+      expect(ariaShortcutOf('Ctrl+−')).toBe('Control+-');
+      expect(ariaShortcutOf('Alt+←')).toBe('Alt+ArrowLeft');
+      expect(ariaShortcutOf('Shift+Home')).toBe('Shift+Home');
+      expect(ariaShortcutOf('Delete')).toBe('Delete');
+    }
+  });
+
+  it('names Ctrl Meta on macOS, where ⌘ is held in its place, and the Control key itself Control', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    expect(ariaShortcutOf('Ctrl+Alt+G')).toBe('Meta+Alt+G');
+    expect(ariaShortcutOf('Control+W')).toBe('Control+W');
+    expect(ariaShortcutOf('Ctrl+Shift+I')).toBe('Meta+Shift+I');
+    expect(ariaShortcutOf('Ctrl++')).toBe('Meta+Plus');
+    expect(ariaShortcutOf('Alt+Shift+H')).toBe('Alt+Shift+H');
+    expect(ariaShortcutOf('Alt+↑')).toBe('Alt+ArrowUp');
+    expect(ariaShortcutOf('Shift+Space')).toBe('Shift+Space');
+  });
+
+  it('names Delete and Backspace as the events of the keyboard name them on every system, though a Mac writes them by signs', () => {
+    for (const platform of ['darwin', 'win32', 'linux']) {
+      vi.stubGlobal('columbina', { platform });
+      expect(ariaShortcutOf('Delete'), platform).toBe('Delete');
+      expect(ariaShortcutOf('Backspace'), platform).toBe('Backspace');
+      expect(ariaShortcutOf('Shift+Delete'), platform).toBe('Shift+Delete');
+    }
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    expect(ariaShortcutOf('Ctrl+Backspace')).toBe('Meta+Backspace');
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    expect(ariaShortcutOf('Ctrl+Backspace')).toBe('Control+Backspace');
   });
 });

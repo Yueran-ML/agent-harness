@@ -5,9 +5,16 @@ import { useAssistant, type AssistantHandle } from '../useAssistant';
 import { doingOf, EFFORTS, type App, type Effort, type Ended, type Kind } from './assistant';
 import { Details } from './GitHubSignIn';
 import { useWords } from './locale';
+import { onMac } from './system';
 
 /** Open a page of the web in the browser of the system. */
 type Open = (url: string) => void;
+
+/**
+ * Tell the settings that a form has changes that are not saved, with what saves them and says whether
+ * that went through, or that it has none any more (null).
+ */
+export type OnUnsaved = (save: (() => Promise<boolean>) | null) => void;
 
 /** The code of pairing, large enough to be read off the screen and typed into a phone. */
 function PairCard({ kind, code, platform }: { kind: Kind; code: string; platform: string }) {
@@ -83,7 +90,7 @@ function Doing({ kind, app }: { kind: Kind; app: App }) {
  * The model that the assistant asks and how hard it thinks, which follow what holds for all where
  * they are left empty. One that runs elsewhere goes on with what it read, and is changed there.
  */
-function ThinkingPart({ kind, app, assistant }: { kind: Kind; app: App; assistant: AssistantHandle }) {
+function ThinkingPart({ kind, app, assistant, onUnsaved }: { kind: Kind; app: App; assistant: AssistantHandle; onUnsaved?: OnUnsaved }) {
   const words = useWords();
   const [model, setModel] = useState(app.model ?? '');
   const [effort, setEffort] = useState<Effort | ''>(app.effort ?? '');
@@ -94,6 +101,13 @@ function ThinkingPart({ kind, app, assistant }: { kind: Kind; app: App; assistan
   }, [app.model, app.effort]);
   const off = assistant.busy !== null || (app.running && !app.own);
   const changed = (model.trim() || null) !== app.model || (effort || null) !== app.effort;
+  const keep = () => assistant.setThinking({ model: model.trim() || null, effort: effort || null });
+  // The settings ask about a change that is not kept before they are closed.
+  useEffect(() => {
+    if (!onUnsaved || !changed) return undefined;
+    onUnsaved(keep);
+    return () => onUnsaved(null);
+  });
   const labels = words.label.assistantThinking;
   return <div className="assistant-thinking" data-test={`${kind}-thinking`}>
     <div className="setting-row">
@@ -126,7 +140,7 @@ function ThinkingPart({ kind, app, assistant }: { kind: Kind; app: App; assistan
         type="button"
         className="btn"
         disabled={off || !changed}
-        onClick={() => void assistant.setThinking({ model: model.trim() || null, effort: effort || null })}
+        onClick={() => void keep()}
         data-test={`${kind}-thinking-keep`}
       >
         {labels.keep}
@@ -137,7 +151,9 @@ function ThinkingPart({ kind, app, assistant }: { kind: Kind; app: App; assistan
 }
 
 /** The app or the bot that is set up, its assistant, and what can be done with them. */
-function AppPart({ kind, app, assistant, onOpen }: { kind: Kind; app: App; assistant: AssistantHandle; onOpen: Open }) {
+function AppPart({ kind, app, assistant, onOpen, onUnsaved }: {
+  kind: Kind; app: App; assistant: AssistantHandle; onOpen: Open; onUnsaved?: OnUnsaved;
+}) {
   const words = useWords();
   const { busy } = assistant;
   const [asking, setAsking] = useState(false);
@@ -229,7 +245,7 @@ function AppPart({ kind, app, assistant, onOpen }: { kind: Kind; app: App; assis
       </div>
       <p className="caption">{words.hint[kind].writable}</p>
     </>}
-    <ThinkingPart kind={kind} app={app} assistant={assistant} />
+    <ThinkingPart kind={kind} app={app} assistant={assistant} onUnsaved={onUnsaved} />
     <div className="setting-row assistant-links">
       <button type="button" className="btn btn-quiet" onClick={() => onOpen(app.console)} data-test={`${kind}-console`}>
         <ExternalLink size={14} aria-hidden="true" />{labels.console}
@@ -247,7 +263,8 @@ function AppPart({ kind, app, assistant, onOpen }: { kind: Kind; app: App; assis
         <FileText size={14} aria-hidden="true" />{labels.log}
       </button>
     </div>
-    {(!app.running || app.own) && <p className="caption">{hints.withColumbina}</p>}
+    {/* On a Mac what stays is the icon in the menu bar and the one in the Dock, and ⌘Q quits. */}
+    {(!app.running || app.own) && <p className="caption">{onMac() ? hints.withColumbinaMac : hints.withColumbina}</p>}
     {/* It reads the service when it starts, and does not follow another that is chosen while it runs. */}
     {app.running && <p className="caption" data-test={`${kind}-service`}>{hints.service}</p>}
   </>;
@@ -258,7 +275,11 @@ function AppPart({ kind, app, assistant, onOpen }: { kind: Kind; app: App; assis
  * assistant is doing and the code to pair with it, and the ways to start it, stop it, change what
  * is set up or delete it. The secret is given in a window of its own, and never comes here.
  */
-export function AssistantPanel({ kind, language, onOpen }: { kind: Kind; language: string; onOpen: Open }) {
+export function AssistantPanel({ kind, language, onOpen, onUnsaved }: {
+  kind: Kind; language: string; onOpen: Open;
+  /** Told whether the model and the thinking of the assistant were changed and not kept. */
+  onUnsaved?: OnUnsaved;
+}) {
   const words = useWords();
   const handle = useAssistant(kind, language);
   const { assistant, busy, failure } = handle;
@@ -306,7 +327,7 @@ export function AssistantPanel({ kind, language, onOpen }: { kind: Kind; languag
     </>;
   }
   return <>
-    <AppPart kind={kind} app={assistant} assistant={handle} onOpen={onOpen} />
+    <AppPart kind={kind} app={assistant} assistant={handle} onOpen={onOpen} onUnsaved={onUnsaved} />
     {failed}
   </>;
 }

@@ -2,6 +2,7 @@ import { memo, useRef, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, Lock, Unlock, Volume2, VolumeX, Crosshair } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { Op, Track } from '../engine';
+import { contextClick } from '../clicks';
 import { NameField } from '../media/NameField';
 
 /**
@@ -67,7 +68,8 @@ export const TrackHeader = memo(function TrackHeader({ timeline, track, height, 
     <div className="timeline-track-resize" role="separator" tabIndex={0} aria-label={`${words.height}: ${track.name}`}
       aria-orientation="horizontal" aria-valuemin={40} aria-valuemax={240} aria-valuenow={height} aria-disabled={heightLocked || undefined}
       onPointerDown={event => {
-        if (event.button !== 0 || heightLocked) return;
+        // On a Mac the left button pressed with Control is the right one, which opens the menu of the track: it does not change the height.
+        if (event.button !== 0 || contextClick(event) || heightLocked) return;
         event.preventDefault(); event.stopPropagation(); event.currentTarget.setPointerCapture?.(event.pointerId);
         resizing.current = { y: event.clientY, height, scope: scopeOf(event) };
       }}

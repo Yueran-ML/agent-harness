@@ -51,6 +51,26 @@ it('routes Alt selection in one transaction, excludes locked owners, and keeps C
   expect(screen.getByRole('menu')).toBeTruthy();
   expect(ops[0].patch.strip.outputs).toEqual([{ bus: 'B1', on: true }, { bus: 'B2', on: true }]);
 });
+it('keeps the menu open for another bus with ⌘ held on a Mac, as with Ctrl', async () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  const { context, song, call } = setup();
+  const strip = mixerStrips(song)[0];
+  render(<RouteButtons context={{ ...context, target: targetOf(strip), selected: ['track:A1'] }} strip={strip} field="outputs" onOpen={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add output A1' }));
+  fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Bus 2' }), { metaKey: true }); await settle();
+  expect((call.mock.calls[0] as any)[1].ops[0].patch.strip.outputs).toEqual([{ bus: 'B1', on: true }, { bus: 'B2', on: true }]);
+  expect(screen.getByRole('menu')).toBeTruthy();
+});
+it('puts the menu away after a bus chosen with the Windows key held on Windows, as without it', async () => {
+  vi.stubGlobal('columbina', { platform: 'win32' });
+  const { context, song, call } = setup();
+  const strip = mixerStrips(song)[0];
+  render(<RouteButtons context={{ ...context, target: targetOf(strip), selected: ['track:A1'] }} strip={strip} field="outputs" onOpen={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add output A1' }));
+  fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Bus 2' }), { metaKey: true }); await settle();
+  expect((call.mock.calls[0] as any)[1].ops[0].patch.strip.outputs).toEqual([{ bus: 'B1', on: true }, { bus: 'B2', on: true }]);
+  expect(screen.queryByRole('menu')).toBeNull();
+});
 it('Bus Assign drag paints one transaction and keeps self-routing unavailable', async () => {
   const { context, call, close } = setup(); render(<BusAssign {...context} onClose={close} />);
   fireEvent.click(screen.getByRole('button', { name: 'Out Bus 2' }));

@@ -1786,15 +1786,35 @@ mod tests {
         .unwrap();
     }
 
-    /// Hold `path` open as another program may, so that it cannot be moved or deleted.
+    /// Keep the file `from` from being moved to `to` until what is answered is dropped: on
+    /// Windows it is held open as another program may, with nothing shared; elsewhere, where an
+    /// open file is moved all the same, a folder that is not empty lies at `to`, which a file
+    /// cannot take the place of.
     #[cfg(windows)]
-    fn held(path: &Path) -> fs::File {
+    fn stuck(from: &Path, _to: &Path) -> fs::File {
         use std::os::windows::fs::OpenOptionsExt;
         fs::OpenOptions::new()
             .read(true)
             .share_mode(0)
-            .open(path)
+            .open(from)
             .unwrap()
+    }
+
+    #[cfg(not(windows))]
+    fn stuck(_from: &Path, to: &Path) -> InTheWay {
+        fs::create_dir_all(to.join("in the way")).unwrap();
+        InTheWay(to.to_owned())
+    }
+
+    /// A folder where a file is to be moved, taken away when it is dropped.
+    #[cfg(not(windows))]
+    struct InTheWay(PathBuf);
+
+    #[cfg(not(windows))]
+    impl Drop for InTheWay {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
     }
 
     /// The gallery's index as it is on disk, changed by `change`, written back.
@@ -1808,17 +1828,16 @@ mod tests {
         .unwrap();
     }
 
-    #[cfg(windows)]
     #[test]
     fn a_deletion_that_cannot_move_a_file_leaves_the_still_where_it_was() {
         let dir = tempfile::tempdir().unwrap();
         let places = places(dir.path());
         let id = with(&places, Kind::Stills, |opened| Ok(grabbed(opened, "a1"))).unwrap();
-        let thumbnail = places
-            .project
-            .join("stills")
-            .join(format!("{id}.thumb.png"));
-        let holding = held(&thumbnail);
+        let thumbnail = format!("{id}.thumb.png");
+        let holding = stuck(
+            &places.project.join("stills").join(&thumbnail),
+            &places.project.join("recycle").join(&thumbnail),
+        );
         let fault = with(&places, Kind::Stills, |opened| {
             opened.recycle_stills(std::slice::from_ref(&id))
         })
@@ -1845,7 +1864,6 @@ mod tests {
             .is_file());
     }
 
-    #[cfg(windows)]
     #[test]
     fn a_restoring_that_cannot_move_a_file_leaves_the_still_deleted() {
         let dir = tempfile::tempdir().unwrap();
@@ -1856,11 +1874,10 @@ mod tests {
             Ok(id)
         })
         .unwrap();
-        let holding = held(
-            &places
-                .project
-                .join("recycle")
-                .join(format!("{id}.thumb.png")),
+        let thumbnail = format!("{id}.thumb.png");
+        let holding = stuck(
+            &places.project.join("recycle").join(&thumbnail),
+            &places.project.join("stills").join(&thumbnail),
         );
         with(&places, Kind::Stills, |opened| {
             opened.restore_stills(std::slice::from_ref(&id))

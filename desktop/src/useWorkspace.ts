@@ -4,8 +4,9 @@ import type {
   ApprovalRequest, ApprovalWithdrawn, Hello, RpcId, RpcMessage, SavedWorkflow, ScheduleDone, SessionEvent, SessionStatus, SessionSummary,
   SkillSummary, StreamNotification, WorkflowAgentEvents, WorkflowDetail, WorkflowDone, WorkflowRun, WorkflowUpdate,
 } from './protocol';
+import { NOT_QUEUED } from './protocol';
 import { emptyPreview, projectEvents, reduceChunk } from './state';
-import { createElectronTransport, RpcClient } from './transport';
+import { createElectronTransport, RpcClient, RpcError } from './transport';
 import { HISTORY_PAGE } from './app/tell';
 import { listedOf, type Listed } from './key/form';
 import { createMockTransport } from './mock';
@@ -279,11 +280,42 @@ export function useWorkspace() {
     setEvents([...eventStore.current.values()].sort((a, b) => a.seq - b.seq));
   }, []);
 
+  // Whether the tasks that were put away are listed too, as the user chose at the foot of the list.
+  const [archivedShown, setArchivedShown] = useState(false);
+  const listAll = useRef(false);
   const refreshSessions = useCallback(async () => {
     if (!client.current) return;
-    const result = await client.current.request<{ sessions: SessionSummary[] }>('session/list');
+    const result = await client.current.request<{ sessions: SessionSummary[] }>('session/list', listAll.current ? { all: true } : undefined);
     setSessions(result.sessions);
   }, []);
+  /** List the tasks that were put away as well, or no longer. */
+  const showArchived = useCallback(async (shown: boolean) => {
+    listAll.current = shown;
+    setArchivedShown(shown);
+    await refreshSessions();
+  }, [refreshSessions]);
+  /**
+   * Change a stored task. The list is read again afterwards, also where the service refused: it
+   * says how the tasks stand. What the service refused with is thrown, in its own words.
+   */
+  const changeSession = useCallback(async (method: string, params: Record<string, unknown>) => {
+    const rpc = client.current;
+    if (!rpc) return;
+    try {
+      await rpc.request(method, params);
+    } finally {
+      if (client.current === rpc) await refreshSessions().catch(() => {});
+    }
+  }, [refreshSessions]);
+  /** Give a task a name. An empty one takes the name away: the task is called by what it began with again. */
+  const renameSession = useCallback((id: string, title: string) =>
+    changeSession('session/rename', { session_id: id, title: title.trim() === '' ? null : title.trim() }), [changeSession]);
+  const pinSession = useCallback((id: string, pinned: boolean) =>
+    changeSession('session/pin', { session_id: id, pinned }), [changeSession]);
+  const archiveSession = useCallback((id: string, archived: boolean) =>
+    changeSession('session/archive', { session_id: id, archived }), [changeSession]);
+  /** Delete a stored task and the tasks of its agents, for good. The service refuses one that is open. */
+  const deleteSession = useCallback((id: string) => changeSession('session/delete', { session_id: id }), [changeSession]);
 
   const refreshSkills = useCallback(async () => {
     const rpc = client.current;
@@ -714,6 +746,33 @@ export function useWorkspace() {
     return sent(() => command(text.trim(), quiet));
   }, [command, prompt, sent]);
 
+  /**
+   * Take back something that the user said and that waits to be read, by the id that the service
+   * knows it by. Resolves to its text, or to null where it waits no longer: it was taken meanwhile.
+   */
+  const unqueue = useCallback(async (seq: number, index: number): Promise<string | null> => {
+    const rpc = client.current;
+    if (!rpc) return null;
+    try {
+      return (await rpc.request<{ text: string }>('session/unqueue', { seq, index })).text;
+    } catch (problem) {
+      if (problem instanceof RpcError && problem.code === NOT_QUEUED) return null;
+      throw problem;
+    }
+  }, []);
+  /** Reword something that waits to be read. Resolves to whether it still waited. */
+  const requeue = useCallback(async (seq: number, index: number, text: string): Promise<boolean> => {
+    const rpc = client.current;
+    if (!rpc) return false;
+    try {
+      await rpc.request('session/requeue', { seq, index, text });
+      return true;
+    } catch (problem) {
+      if (problem instanceof RpcError && problem.code === NOT_QUEUED) return false;
+      throw problem;
+    }
+  }, []);
+
   /** Ask for the saved workflows anew: the ones of the project, the user's and the built-in ones. */
   const listSaved = useCallback(async () => {
     const rpc = client.current;
@@ -733,6 +792,17 @@ export function useWorkspace() {
     await rpc.request('workflow/save', { run_id: id, name, home, replace });
     if (client.current === rpc) await listSaved();
   }, [listSaved]);
+  /**
+   * Run a task that runs at set times once now, in a conversation of its own, whatever its times say. The answer is the
+   * conversation, once the run has begun, or null where it could not begin (schedule.done says why). It fails where no
+   * service of a project runs: a chat runs no such task.
+   */
+  const runSchedule = useCallback(async (id: string): Promise<string | null> => {
+    const rpc = client.current;
+    if (!rpc) throw new Error('No service runs to start the task in.');
+    const begun = await rpc.request<{ session_id?: unknown }>('schedule/run', { id });
+    return typeof begun?.session_id === 'string' ? begun.session_id : null;
+  }, []);
   /** Have the conversation run a saved workflow: the model gives the args that it asks for. */
   const runSaved = useCallback((name: string) => prompt(`Run the saved workflow ${name}`), [prompt]);
 
@@ -793,13 +863,13 @@ export function useWorkspace() {
     }
   }, [fail]);
 
-  /** Start the service in a folder that the shell has let through, and open a task there. */
-  const openFolder = useCallback(async (chosen: string) => navigate('project', async () => {
+  /** Start the service in a folder that the shell has let through, and open a task there: the one named, or a new one. */
+  const openFolder = useCallback(async (chosen: string, resumeId?: string) => navigate('project', async () => {
     inChat.current = false;
     setChat(false);
     selectedDirectory.current = chosen;
     setHasProject(true);
-    await connect(chosen);
+    await connect(chosen, resumeId);
   }), [connect, navigate]);
 
   /** Start a conversation that belongs to no project, and open a task in it. */
@@ -812,6 +882,16 @@ export function useWorkspace() {
     setHasProject(true);
     await connect();
   }), [connect, navigate]);
+
+  /** Take a folder off the recent projects, and list them anew. */
+  const forgetRecent = useCallback(async (folder: string) => {
+    try {
+      await window.columbina?.forgetRecent?.(folder);
+    } catch (problem) {
+      fail(problem);
+    }
+    await refreshRecent();
+  }, [fail, refreshRecent]);
 
   /** The folder to start in for one of the recent projects, or null if the shell does not let it through. */
   const pickRecent = useCallback(async (kept: string): Promise<string | null> => {
@@ -838,8 +918,10 @@ export function useWorkspace() {
     listRuns, getRun, watchRuns, stopRun, pauseRun, continueRun, resumeRun, skipAgent, steerAgent, repromptAgent, agentEvents,
     answerRunQuestion,
     savedWorkflows, listSaved, saveRun, runSaved,
+    runSchedule,
     cancelClosing, stopAndContinue,
-    reading, openSession, send, prompt, cancel, answer, command, pickFolder, pickRecent, openFolder, openChat, setUpService,
+    archivedShown, showArchived, renameSession, pinSession, archiveSession, deleteSession, unqueue, requeue,
+    reading, openSession, send, prompt, cancel, answer, command, pickFolder, pickRecent, forgetRecent, openFolder, openChat, setUpService,
     refreshServices, cancelStart,
     reconnect: () => navigate(inChat.current ? 'chat' : 'project', () => connect(selectedDirectory.current ?? undefined, sessionId ?? undefined)),
     showLog: () => void window.columbina?.showLog().catch(fail),

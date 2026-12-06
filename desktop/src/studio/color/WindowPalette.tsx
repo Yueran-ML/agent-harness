@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWords } from '../../app/locale';
+import { onMac } from '../../app/system';
 import type { GradeNode, Param, PowerWindow, Target, ViewerTool, WindowDeleted, WindowKeys, WindowPointsDeleted, WindowSelection,
   WindowState, WindowTopology } from '../engine';
 import type { Messages } from '../../messages/en';
@@ -232,7 +233,8 @@ export function WindowPalette({ controls, capturing, busy, status, edit, notice 
       {photo === null && <p>{hints(words, keys).join(' · ')}</p>}
       {photo === null && <p>{words.clock[keys.clock]} · {words.frame} {keys.frame}</p>}
       {points > 0 && selected.shape.kind === 'curve' && <p data-test="window-points">
-        {fill(words.selectedPoints, { count: points })} · {messages.hint.studio.colorPage.windowControls.selectedPoints}</p>}
+        {fill(words.selectedPoints, { count: points })} · {onMac() ? messages.hint.studio.colorPage.windowControls.selectedPointsMac
+          : messages.hint.studio.colorPage.windowControls.selectedPoints}</p>}
     </div>}
     {selected && <div className="color-settings" data-test="window-numbers">
       {fields.map(({ field, name, neutral, low, high, perPx }) => <WindowNumber key={`${selected.id}:${field}`} edit={edit} id={selected.id} field={field}
@@ -299,6 +301,7 @@ function WindowLayerName({ edit, window, disabled }: { edit: NodeEdit; window: P
     aria-label={`${words.layerName} ${window.label || window.id}`} title={words.layerName} disabled={disabled}
     onChange={event => write(event.target.value)} onBlur={send}
     onKeyDown={event => {
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
       if (event.key === 'Enter') { event.preventDefault(); send(); }
       else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); write(null); }
     }} />;

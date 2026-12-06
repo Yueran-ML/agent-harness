@@ -28,7 +28,8 @@
 //!   view takes no time at all, and a playing one is drawn as often as pictures come, at the rate
 //!   of the media (pictures that come faster than it draws are skipped: the newest wins). It
 //!   draws with v-sync (`Fifo`), one frame queued at most. While HDR is allowed, it wakes once a
-//!   second to read the monitor of the window again, and draws only if that changed.
+//!   second to read the monitor of the window again, and draws only if that changed (on macOS,
+//!   where the monitor is told to it, it draws again as it is told).
 //! - **the watchdog's**, which sleeps until a frame is begun. If a frame (uploading the picture,
 //!   taking an image of the window, drawing, presenting it) takes more than [`STALL`] (1 s), as
 //!   when the card hangs or a driver resets, the window is hidden, so that the page beneath it
@@ -67,8 +68,10 @@
 //! SDR with its white on the white of SDR that Windows has, so that it looks as it does with
 //! HDR off; HDR content ([`View::set_content`]) in nits, rolled off to the peak of the monitor.
 //! The monitor is followed as the window moves, and as HDR or the brightness of SDR is changed,
-//! within a second ([`display`] has how). Where HDR is off or not allowed, and the content is
-//! SDR (as it is unless told otherwise), the picture is drawn as it always was, bit for bit.
+//! within a second ([`display`] has how). On macOS the same is done in extended dynamic range
+//! (EDR) on a screen that shows it, as the desktop tells of the screen ([`View::tell_screen`]),
+//! while the content is HDR. Where HDR is off or not allowed, and the content is SDR (as it is
+//! unless told otherwise), the picture is drawn as it always was, bit for bit.
 //!
 //! # Platforms
 //!
@@ -84,10 +87,17 @@
 //! a touch does (`WM_POINTER*`, handled so that no message of the mouse is made of them; the mouse
 //! itself stays `WM_MOUSE*`), with the pen's pressure and tilt.
 //!
-//! On **macOS** the view is not available yet: [`View::attach`] fails at once with
-//! [`ViewError::Unsupported`], touching nothing of `AppKit` (why, and what it would take, is in
-//! `native_none.rs`). The pictures are still drawn offscreen there, with Metal. Elsewhere too,
-//! [`View::attach`] fails with [`ViewError::Unsupported`].
+//! On **macOS** the window of the desktop is of another process, and the engine touches nothing
+//! of `AppKit`: the view is a `CAMetalLayer`, drawn with Metal, in a context of Core Animation of
+//! the engine's own, whose number ([`View::ca_context`]) the desktop shows in its window with a
+//! `CALayerHost`, scaled so that the rectangles stay in device pixels (`native_macos.rs` has
+//! how). It is moved and hidden by the engine, as on Windows. No event of the system reaches it:
+//! while it takes the pointer, the page that it lies over tells it what the mouse, a pen or a
+//! touch does there ([`View::input`]), and it reports that as on Windows. It shows HDR content in
+//! EDR where the screen shows it, as the desktop says ([`View::tell_screen`]); its layer declares
+//! the colour space of what it draws, sRGB in SDR, so that Core Animation matches its colours to
+//! those of the screen.
+//! Elsewhere, [`View::attach`] fails with [`ViewError::Unsupported`].
 //!
 //! Untested on Windows: the border of the parent dragged by the user (the modal loop of sizing),
 //! a change of DPI as the parent moves to another monitor, fullscreen, the loss of the device in
@@ -111,16 +121,22 @@ mod native_windows;
 #[cfg(windows)]
 use native_windows as native;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+mod native_macos;
+#[cfg(target_os = "macos")]
+use native_macos as native;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod native_none;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 use native_none as native;
 
 pub use columbina_compose::Gpu;
 use columbina_compose::Watch;
 pub use columbina_media::{NativePicture, Picture};
-pub use display::{Content, Display, HdrTransfer, Monitor, Output};
-pub use pointer::{Button, Pen, Pointer, PointerKind};
+pub use display::{Content, Display, Edr, HdrTransfer, Monitor, Output};
+pub use pointer::{Button, Input, Pen, Pointer, PointerKind};
 pub use render::{letterbox, quarter_turns, Placement};
 pub use viewport::{Navigation, Presentation, Viewport, ViewportMap};
 
@@ -164,7 +180,8 @@ impl Rect {
 pub enum RawParent {
     /// An `HWND`.
     Windows(isize),
-    /// An `NSView *`, of this process.
+    /// An `NSView *` of the desktop's window, in the desktop's own process: never touched by the
+    /// engine, which is shown there by the number of its context ([`View::ca_context`]).
     MacOS(usize),
 }
 
@@ -295,6 +312,21 @@ pub enum Cursor {
     None,
 }
 
+impl Cursor {
+    /// Its name, as it is written.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Arrow => "arrow",
+            Self::Crosshair => "crosshair",
+            Self::Move => "move",
+            Self::ResizeEw => "resize_ew",
+            Self::ResizeNs => "resize_ns",
+            Self::None => "none",
+        }
+    }
+}
+
 /// What reports the [`Event`]s of a view. It is called on the view's threads, and must not
 /// block.
 pub type Report = Arc<dyn Fn(Event) + Send + Sync>;
@@ -418,6 +450,9 @@ pub(crate) struct State {
     gpu_watch: Option<Watch>,
     /// Whether the view may show HDR, where the monitor has it on.
     hdr_allowed: bool,
+    /// What the desktop last told of the EDR of the screen that the window is on: what the
+    /// drawer takes the monitor to be on macOS ([`View::tell_screen`]).
+    screen: Option<display::Edr>,
     /// What the pictures given hold.
     content: Content,
     /// What the view shows, as its drawer last found.
@@ -428,6 +463,9 @@ pub(crate) struct State {
     presentation: Option<Presentation>,
     /// Whether it takes the pointer, and the cursor that it shows then.
     pointer: Option<Cursor>,
+    /// What it follows of the pointer that the page tells it, where the page does
+    /// ([`pointer::FROM_PAGE`]).
+    followed: pointer::Followed,
     /// What a page has the view draw over its picture, captured by the drawer with each job.
     marks: Option<Arc<marks::Marks>>,
 }
@@ -438,7 +476,10 @@ impl State {
         self.shown && !self.stalled
     }
 
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(
+        not(any(windows, target_os = "macos")),
+        allow(dead_code, reason = "only a view of Windows or macOS is laid")
+    )]
     pub(crate) fn rect(&self) -> Rect {
         self.rect
     }
@@ -450,14 +491,28 @@ impl State {
     }
 
     /// Where a point of the window is on the frame drawn, and whether it is on it.
-    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn on_picture(&self, point: (i32, i32)) -> Option<((f64, f64), bool)> {
         let map = self.presentation?.map?;
         (self.size == map.surface).then(|| map.on_picture(point))
     }
 
+    /// `pointer` laid on the frame drawn: where it is on it, whether it is on it, and the
+    /// presentation that it was laid on.
+    fn laid(&self, pointer: Pointer) -> Pointer {
+        let on = self.on_picture(pointer.window);
+        Pointer {
+            picture: on.map(|(at, _)| at),
+            inside: on.is_some_and(|(_, inside)| inside),
+            presentation: self.presentation,
+            ..pointer
+        }
+    }
+
     /// The window has been given the size of its rectangle by its thread.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(
+        not(any(windows, target_os = "macos")),
+        allow(dead_code, reason = "only a view of Windows or macOS is sized")
+    )]
     pub(crate) fn sized(&mut self, size: (u32, u32)) {
         self.size = size;
         self.dirty = true;
@@ -485,11 +540,13 @@ impl Shared {
                 gpu,
                 gpu_watch: None,
                 hdr_allowed: true,
+                screen: None,
                 content: Content::Sdr,
                 display: None,
                 viewport: Viewport::Fit,
                 presentation: None,
                 pointer: None,
+                followed: pointer::Followed::default(),
                 marks: None,
             }),
             wake: Condvar::new(),
@@ -638,10 +695,30 @@ impl View {
         report: Report,
         hdr_allowed: bool,
     ) -> Result<View, ViewError> {
+        Self::attach_on_screen(parent, rect, gpu, report, hdr_allowed, None)
+    }
+
+    /// As [`View::attach_with_hdr`], on a screen of which the desktop told `screen`
+    /// ([`View::tell_screen`]) from its first frame.
+    ///
+    /// # Errors
+    /// As [`View::attach`].
+    pub fn attach_on_screen(
+        parent: RawParent,
+        rect: Rect,
+        gpu: Arc<Gpu>,
+        report: Report,
+        hdr_allowed: bool,
+        screen: Option<Edr>,
+    ) -> Result<View, ViewError> {
         let rect = rect.checked()?;
         prepare_process();
         let shared = Arc::new(Shared::new(rect, Arc::clone(&gpu), report));
-        shared.lock().hdr_allowed = hdr_allowed;
+        {
+            let mut state = shared.lock();
+            state.hdr_allowed = hdr_allowed;
+            state.screen = screen;
+        }
         let watch = watch_gpu(&shared, &gpu);
         shared.lock().gpu_watch = Some(watch);
         drop(gpu);
@@ -945,13 +1022,67 @@ impl View {
     /// # Errors
     /// The window was destroyed with its parent.
     pub fn take_pointer(&self, cursor: Option<Cursor>) -> Result<(), ViewError> {
-        self.alive(|state| state.pointer = cursor)
+        self.alive(|state| {
+            match (state.pointer.is_some(), cursor.is_some()) {
+                (true, false) => state.followed.retire(),
+                (false, true) => state.followed.retake(),
+                _ => {}
+            }
+            state.pointer = cursor;
+        })
     }
 
     /// Whether the view takes the pointer, and the cursor that it shows then.
     #[must_use]
     pub fn pointer(&self) -> Option<Cursor> {
         self.shared.lock().pointer
+    }
+
+    /// Tell the view what the pointer did over it, as the page that it lies over saw it, where
+    /// the page tells it ([`pointer::FROM_PAGE`]). While the view takes the pointer, it reports it
+    /// ([`Event::Pointer`]) as the window of a view reports what the pointer does over it on
+    /// Windows, laid on the frame drawn; else it is passed over. Whether anything was reported.
+    ///
+    /// # Errors
+    /// The view reads the pointer itself on this system ([`ViewError::Unsupported`]), or it was
+    /// closed.
+    pub fn input(&self, input: &Input) -> Result<bool, ViewError> {
+        if !pointer::FROM_PAGE {
+            return Err(ViewError::Unsupported(
+                "the view reads the pointer from its own window on this system".into(),
+            ));
+        }
+        let reported: Vec<Pointer> = {
+            let mut state = self.shared.lock();
+            if state.gone {
+                return Err(ViewError::Gone);
+            }
+            if state.pointer.is_none() {
+                return Ok(false);
+            }
+            let told = state.followed.told(input);
+            told.into_iter()
+                .map(|pointer| state.laid(pointer))
+                .collect()
+        };
+        let any = !reported.is_empty();
+        for pointer in reported {
+            self.shared.report(Event::Pointer(pointer));
+        }
+        Ok(any)
+    }
+
+    /// The buttons of the mouse held now, a bit each as [`Pointer::buttons`] has them: as the
+    /// system has them on Windows; where the page tells the pointer, as it last told them while
+    /// the view took it, and none while it does not. None where nothing says.
+    #[must_use]
+    pub fn held_buttons(&self) -> Option<u8> {
+        if pointer::FROM_PAGE {
+            let state = self.shared.lock();
+            state.pointer.is_some().then(|| state.followed.buttons())
+        } else {
+            pointer::held_buttons()
+        }
     }
 
     /// Draw `marks` over the composed picture that the view shows, where it is of their size,
@@ -990,6 +1121,19 @@ impl View {
         });
     }
 
+    /// Tell the view what the screen that its window is on says of its extended dynamic range, as
+    /// the desktop reads it on macOS (none: a window on no screen), where the drawer cannot read
+    /// it itself ([`display`] has how it is taken). It returns at once; the picture is drawn again
+    /// as it is to be shown. Elsewhere it is kept, and the drawer reads the monitor itself.
+    pub fn tell_screen(&self, screen: Option<Edr>) {
+        self.shared.change(|state| {
+            if state.screen != screen {
+                state.screen = screen;
+                state.dirty = true;
+            }
+        });
+    }
+
     /// Say what the pictures given to the view hold: SDR (as unless told otherwise), or HDR of a
     /// transfer and peak, so that they are mapped onto the monitor as they are to be. It returns
     /// at once; the picture is drawn again.
@@ -1021,11 +1165,73 @@ impl View {
         &self.backend
     }
 
-    /// The native handle of the view's own window (an `HWND`, an `NSView *`): for checks of the
-    /// window itself, as the tests and Task 19 make.
+    /// The native handle of the view's own window (an `HWND`; on macOS its `CAMetalLayer *`): for
+    /// checks of the window itself, as the tests and Task 19 make.
     #[must_use]
     pub fn raw_handle(&self) -> usize {
         self.native.handle()
+    }
+
+    /// The number of the context of Core Animation that holds the view's layer, which the
+    /// desktop shows in its window with a `CALayerHost` of it: on macOS; none elsewhere, where
+    /// the view is a window in the desktop's.
+    #[must_use]
+    pub fn ca_context(&self) -> Option<u32> {
+        #[cfg(target_os = "macos")]
+        {
+            Some(self.native.context())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            None
+        }
+    }
+
+    /// Where the view's layer lies, in device pixels from the corner of the host, and whether it
+    /// is seen, as Core Animation has it: for the tests, on macOS; none elsewhere.
+    #[cfg(feature = "test-hooks")]
+    #[must_use]
+    pub fn laid(&self) -> Option<(Rect, bool)> {
+        #[cfg(target_os = "macos")]
+        {
+            Some(self.native.laid())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            None
+        }
+    }
+
+    /// Whether the view's layer asks Core Animation for extended dynamic range, as it does while
+    /// it shows HDR: for the tests, on macOS; none elsewhere.
+    #[cfg(feature = "test-hooks")]
+    #[must_use]
+    pub fn wants_edr(&self) -> Option<bool> {
+        #[cfg(target_os = "macos")]
+        {
+            Some(self.native.wants_edr())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            None
+        }
+    }
+
+    /// The name of the colour space that the view's layer declares, from which Core Animation
+    /// matches its colours to those of the screen (`kCGColorSpaceSRGB` in SDR): for the tests, on
+    /// macOS; none where the layer declares none, its values sent to the screen unmatched, and
+    /// none elsewhere.
+    #[cfg(feature = "test-hooks")]
+    #[must_use]
+    pub fn colour_space(&self) -> Option<String> {
+        #[cfg(target_os = "macos")]
+        {
+            self.native.colour_space()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            None
+        }
     }
 
     /// How many frames were presented so far.

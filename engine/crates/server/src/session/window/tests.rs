@@ -758,6 +758,744 @@ mod ownership {
     }
 }
 
+/// The ownership of the view on macOS, where the view has no window: its layer is in a context of
+/// Core Animation of its own, which the desktop hosts, and the page over it tells the view what
+/// the pointer did there (`view.input`), as `tests/rpc/window.rs` tells it. What the tests of
+/// Windows above ask of the window of the view is asked here of that. A session without a
+/// connection to the window server (no one logged in at the screen) cannot make the context of a
+/// view, and skips these tests, unless `COLUMBINA_REQUIRE_WINDOW_SERVER` is 1, where it must; a
+/// computer with no graphics card skips them too, unless `COLUMBINA_REQUIRE_GPU` is 1.
+#[cfg(target_os = "macos")]
+mod ownership {
+    use super::*;
+    use std::future::Future;
+    use std::pin::Pin as FuturePin;
+    use std::task::Poll;
+
+    /// The handle that the desktop sends as the parent, as the tests of `tests/rpc.rs` send it: an
+    /// `NSView *` of its own process, which the engine never touches.
+    const MAC_PARENT: &str = "105553116270592";
+
+    /// Attach the view of the timeline to the parent, at 128 × 72, as the tests of Windows attach
+    /// it to their window. False where the test is to be skipped, as no context of Core Animation
+    /// can be made, or there is no graphics card.
+    async fn attach(viewer: &crate::view::Viewer) -> bool {
+        let attach = serde_json::value::to_raw_value(
+            &json!({"monitor":"timeline","parent":MAC_PARENT,"x":0,"y":0,"width":128,"height":72}),
+        )
+        .unwrap();
+        let Err(fault) = viewer
+            .call(Kind::Desktop, "view.attach", Some(&attach))
+            .await
+        else {
+            return true;
+        };
+        let reason = fault.data.as_ref().map(|data| data["reason"].clone());
+        let required = |name: &str| std::env::var(name).as_deref() == Ok("1");
+        if reason == Some(json!("window")) && !required("COLUMBINA_REQUIRE_WINDOW_SERVER") {
+            eprintln!("skipped: no context of Core Animation: {}", fault.message);
+            return false;
+        }
+        if reason == Some(json!("gpu")) && !required("COLUMBINA_REQUIRE_GPU") {
+            eprintln!("skipped: no graphics card: {}", fault.message);
+            return false;
+        }
+        panic!("the view could not be attached: {fault:?}");
+    }
+
+    /// Tell the view of the timeline what the pointer did over it, as the page tells it: that it
+    /// went down with the left button at `x`, 36 (`down`), or moved there with the button held
+    /// (`move`), as the messages that the tests of Windows post to the window of the view say.
+    async fn told(viewer: &crate::view::Viewer, kind: &str, x: i32) {
+        let mut event = json!({"kind": kind, "buttons": ["left"], "x": x, "y": 36, "shift": false});
+        if kind == "down" {
+            event["button"] = json!("left");
+            event["clicks"] = json!(1);
+        }
+        let params =
+            serde_json::value::to_raw_value(&json!({"monitor":"timeline","events":[event]}))
+                .unwrap();
+        viewer
+            .call(Kind::Desktop, "view.input", Some(&params))
+            .await
+            .unwrap();
+    }
+
+    fn connection(id: u64) -> (Connection, crate::queue::Receiver) {
+        let (sender, receiver) = crate::queue::queue(crate::queue::Limits {
+            messages: 100,
+            bytes: 1 << 20,
+        });
+        (
+            Connection::new(id, sender, tokio::sync::watch::channel(false).0),
+            receiver,
+        )
+    }
+
+    async fn pending<T>(mut future: FuturePin<&mut impl Future<Output = T>>) {
+        assert!(
+            std::future::poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx)))
+                .await
+                .is_pending()
+        );
+    }
+
+    async fn attached() -> Option<(crate::view::Viewer, Mutex<State>, Selection)> {
+        let viewer = crate::view::Viewer::new(false, crate::gpu::Graphics::new());
+        if !attach(&viewer).await {
+            return None;
+        }
+        let (mut state, _, _, _) = fixture();
+        let selection = state.window.selection.as_ref().unwrap().as_ref().clone();
+        state.window_unbind("fixture");
+        Some((viewer, Mutex::new(state), selection))
+    }
+
+    async fn native_engine() -> Option<(tempfile::TempDir, Engine, Selection)> {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _, _, _) = fixture();
+        let selection = state.window.selection.as_ref().unwrap().as_ref().clone();
+        let mut project = state.history.project().clone();
+        project.timelines[0].tracks.truncate(1);
+        project.timelines[0].tracks[0].clips[0].source = columbina_model::Source::Color {
+            color: columbina_model::Rgba([80, 40, 20, 255]),
+        };
+        project.media.clear();
+        let (store, _) = columbina_store::Store::open(dir.path()).unwrap();
+        let saver = columbina_store::Saver::new(store, |_| {}).unwrap();
+        let engine = Engine::new(
+            History::new(project),
+            saver,
+            dir.path().to_string_lossy().into_owned(),
+            crate::queue::Limits {
+                messages: 100,
+                bytes: 1 << 20,
+            },
+            None,
+            false,
+            crate::transport::Setup {
+                sound: crate::audio::Kind::Null,
+                fail_card_at: None,
+                test_hooks: true,
+            },
+            &crate::proxy::Setup {
+                make: false,
+                ..crate::proxy::Setup::default()
+            },
+        );
+        if !attach(&engine.viewer).await {
+            engine.stop_background();
+            return None;
+        }
+        let load = serde_json::value::to_raw_value(&json!({"monitor":"timeline","timeline":"t1"}))
+            .unwrap();
+        let loading = {
+            let state = engine.state.lock().await;
+            engine
+                .transport
+                .begin_load(state.history.project(), 0, Some(&load))
+                .unwrap()
+        };
+        loading.done().await.unwrap();
+        Some((dir, engine, selection))
+    }
+
+    async fn note(receiver: &mut crate::queue::Receiver, method: &str) -> Value {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let line = receiver.recv().await.unwrap();
+                receiver.wrote(1);
+                let value: Value = serde_json::from_slice(line.as_ref()).unwrap();
+                if value["method"] == method {
+                    return value["params"].clone();
+                }
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    /// The next message on a connection, whatever its method, as `note` reads them.
+    async fn received(receiver: &mut crate::queue::Receiver) -> Value {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let line = receiver.recv().await.unwrap();
+            receiver.wrote(1);
+            serde_json::from_slice(line.as_ref()).unwrap()
+        })
+        .await
+        .unwrap()
+    }
+
+    async fn input(engine: &Engine, connection: &Connection, value: Value) {
+        let id = RawValue::from_string("1".into()).unwrap();
+        let params = serde_json::value::to_raw_value(&value).unwrap();
+        assert!(call(
+            engine,
+            connection,
+            Kind::Desktop,
+            &id,
+            "window.input",
+            Some(&params)
+        )
+        .await
+        .is_ok());
+    }
+
+    async fn wait_selection(engine: &Engine, binding: u64) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let current = engine
+                .viewer
+                .presentation_snapshot(Monitor::Timeline)
+                .and_then(|(instance, shown)| {
+                    engine
+                        .viewer
+                        .frames
+                        .observe(Monitor::Timeline, instance, shown)
+                });
+            if current.is_some_and(|frame| {
+                frame.ready
+                    && frame
+                        .selection
+                        .as_ref()
+                        .is_some_and(|s| s.binding == binding)
+            }) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "selected frame not presented");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    fn native_pointer(viewer: &crate::view::Viewer) -> Option<columbina_view::Cursor> {
+        viewer
+            .slot(Monitor::Timeline)
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .pointer()
+    }
+
+    async fn ordinary_pointer(engine: &Engine, connection: &Connection, value: Value) -> bool {
+        let id = RawValue::from_string("1".into()).unwrap();
+        let params = serde_json::value::to_raw_value(&value).unwrap();
+        crate::session::view_pointer(engine, connection, Kind::Desktop, &id, Some(&params))
+            .await
+            .is_ok()
+    }
+
+    #[tokio::test]
+    async fn disconnect_retires_native_capture_before_waiting_for_view_cleanup() {
+        let Some((_dir, engine, selection)) = native_engine().await else {
+            return;
+        };
+        let id = engine.arrive(tokio::sync::watch::channel(false).0).unwrap();
+        let (a, mut a_notes) = connection(id);
+        let (b, _b_notes) = connection(8);
+        engine.state.lock().await.peers.insert(
+            id,
+            crate::session::Peer {
+                kind: Kind::Desktop,
+                queue: a.sender().clone(),
+                stop: a.stop.clone(),
+            },
+        );
+        let bound = bind(&engine.state, &engine.viewer, &a, Kind::Desktop, selection)
+            .await
+            .unwrap();
+        wait_selection(&engine, bound["binding"].as_u64().unwrap()).await;
+        told(&engine.viewer, "down", 64).await;
+        let down = note(&mut a_notes, "view.pointer").await;
+        input(
+            &engine,
+            &a,
+            json!({"binding":bound["binding"],"kind":"down","event":down["event"]}),
+        )
+        .await;
+        loop {
+            if note(&mut a_notes, "window.state").await["phase"] == "armed" {
+                break;
+            }
+        }
+        let (capture, pin) = {
+            let state = engine.state.lock().await;
+            let capture = state.window.active.as_ref().unwrap();
+            (capture.id, capture.pin.clone())
+        };
+        told(&engine.viewer, "move", 72).await;
+        let moved = note(&mut a_notes, "view.pointer").await;
+        input(&engine, &a, json!({"binding":bound["binding"],"capture":capture,"kind":"move","event":moved["event"]})).await;
+        let (revision, selection) = {
+            let state = engine.state.lock().await;
+            assert_eq!(state.history.revision(), 1);
+            assert!(state.history.gesture().is_some());
+            (
+                state.history.revision(),
+                state.window.selection.as_ref().unwrap().as_ref().clone(),
+            )
+        };
+        let busy = engine.viewer.test_busy().await;
+        let mut next = Box::pin(bind(
+            &engine.state,
+            &engine.viewer,
+            &b,
+            Kind::Desktop,
+            selection,
+        ));
+        pending(next.as_mut()).await;
+        let mut leaving = Box::pin(engine.leave(id));
+        pending(leaving.as_mut()).await;
+        {
+            let state = engine.state.lock().await;
+            assert!(
+                state.window.active.is_none(),
+                "disconnected capture must end before waiting for view busy"
+            );
+            assert!(!pin.live.load(Ordering::Acquire));
+            assert!(state.history.gesture().is_none());
+            assert!(!state.peers.contains_key(&id));
+        }
+        told(&engine.viewer, "move", 88).await;
+        note(&mut a_notes, "view.pointer").await;
+        assert_eq!(
+            engine.state.lock().await.history.revision(),
+            revision,
+            "native moves during delayed cleanup cannot write for the disconnected owner"
+        );
+        drop(busy);
+        let (next, ()) = tokio::join!(next, leaving);
+        next.unwrap();
+        assert_eq!(engine.state.lock().await.window.owner, Some(b.id));
+        assert_eq!(
+            engine.viewer.test_pointer_owner(Monitor::Timeline),
+            Some(b.id)
+        );
+        engine.stop_background();
+    }
+
+    #[tokio::test]
+    async fn retired_binding_cleanup_releases_its_native_pointer_and_sink() {
+        let Some((viewer, state, selection)) = attached().await else {
+            return;
+        };
+        let (a, _a_notes) = connection(7);
+        let bound = bind(&state, &viewer, &a, Kind::Desktop, selection)
+            .await
+            .unwrap();
+        disconnect_window_grade(&mut *state.lock().await);
+        assert!(state.lock().await.window.owner.is_none());
+        assert_eq!(viewer.test_pointer_owner(Monitor::Timeline), Some(a.id));
+        assert_eq!(native_pointer(&viewer), Some(columbina_view::Cursor::Move));
+        unbind(
+            &state,
+            &viewer,
+            &a,
+            Kind::Desktop,
+            bound["binding"].as_u64().unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(native_pointer(&viewer), None);
+        assert_eq!(viewer.test_pointer_owner(Monitor::Timeline), None);
+        assert!(state.lock().await.window.pointer_binding.is_none());
+    }
+
+    #[tokio::test]
+    async fn retired_cleanup_cannot_disable_a_new_window_binding_even_for_the_same_connection() {
+        for successor in [7, 8] {
+            let Some((viewer, state, mut selection)) = attached().await else {
+                return;
+            };
+            let (a, _a_notes) = connection(7);
+            let (b, _b_notes) = connection(successor);
+            let old = bind(&state, &viewer, &a, Kind::Desktop, selection.clone())
+                .await
+                .unwrap();
+            {
+                let mut state = state.lock().await;
+                disconnect_window_grade(&mut state);
+                state.apply_worked_out_locked(Kind::Agent, None, None, Instant::now(), |_| {
+                    Ok(vec![json!({"op":"connect","grade":{"level":"clip","timeline":"t1","clip":"c1"},"link":{"from":"source","to":"n1","kind":"rgb","input":0}})])
+                }).unwrap();
+                selection.revision = state.history.revision();
+            }
+            let new = bind(&state, &viewer, &b, Kind::Desktop, selection)
+                .await
+                .unwrap();
+            assert!(unbind(
+                &state,
+                &viewer,
+                &a,
+                Kind::Desktop,
+                old["binding"].as_u64().unwrap()
+            )
+            .await
+            .is_err());
+            assert_eq!(native_pointer(&viewer), Some(columbina_view::Cursor::Move));
+            assert_eq!(
+                viewer.test_pointer_owner(Monitor::Timeline),
+                Some(successor)
+            );
+            let state = state.lock().await;
+            assert_eq!(
+                state.window.selection.as_ref().unwrap().binding,
+                new["binding"].as_u64().unwrap()
+            );
+            assert_eq!(
+                state.window.pointer_binding,
+                Some((successor, new["binding"].as_u64().unwrap()))
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn ordinary_pointer_takeover_before_or_after_retirement_revokes_old_cleanup() {
+        for before_retirement in [true, false] {
+            for successor in [7, 8] {
+                let Some((_dir, engine, selection)) = native_engine().await else {
+                    return;
+                };
+                let (a, _a_notes) = connection(7);
+                let (b, _b_notes) = connection(successor);
+                let old = bind(&engine.state, &engine.viewer, &a, Kind::Desktop, selection)
+                    .await
+                    .unwrap();
+                let pointer = json!({"monitor":"timeline","on":true,"cursor":"crosshair"});
+                if before_retirement {
+                    assert!(ordinary_pointer(&engine, &b, pointer.clone()).await);
+                }
+                disconnect_window_grade(&mut *engine.state.lock().await);
+                if !before_retirement {
+                    assert!(ordinary_pointer(&engine, &b, pointer).await);
+                }
+                assert!(engine.state.lock().await.window.pointer_binding.is_none());
+                assert!(unbind(
+                    &engine.state,
+                    &engine.viewer,
+                    &a,
+                    Kind::Desktop,
+                    old["binding"].as_u64().unwrap()
+                )
+                .await
+                .is_err());
+                assert_eq!(
+                    native_pointer(&engine.viewer),
+                    Some(columbina_view::Cursor::Crosshair)
+                );
+                assert_eq!(
+                    engine.viewer.test_pointer_owner(Monitor::Timeline),
+                    Some(successor)
+                );
+                engine.stop_background();
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_timeline_and_successful_source_pointer_calls_preserve_cleanup_authority() {
+        let Some((_dir, engine, selection)) = native_engine().await else {
+            return;
+        };
+        let (a, _a_notes) = connection(7);
+        let bound = bind(&engine.state, &engine.viewer, &a, Kind::Desktop, selection)
+            .await
+            .unwrap();
+        let binding = bound["binding"].as_u64().unwrap();
+        assert!(
+            !ordinary_pointer(
+                &engine,
+                &a,
+                json!({"monitor":"timeline","on":true,"cursor":"invalid"})
+            )
+            .await
+        );
+        assert!(ordinary_pointer(&engine, &a, json!({"monitor":"source","on":false})).await);
+        assert_eq!(
+            engine.state.lock().await.window.pointer_binding,
+            Some((a.id, binding))
+        );
+        disconnect_window_grade(&mut *engine.state.lock().await);
+        unbind(&engine.state, &engine.viewer, &a, Kind::Desktop, binding)
+            .await
+            .unwrap();
+        assert_eq!(native_pointer(&engine.viewer), None);
+        assert_eq!(engine.viewer.test_pointer_owner(Monitor::Timeline), None);
+        engine.stop_background();
+    }
+
+    #[tokio::test]
+    async fn binding_retiring_during_native_unbind_preparation_stays_released() {
+        let Some((viewer, state, selection)) = attached().await else {
+            return;
+        };
+        let (a, _a_notes) = connection(7);
+        let bound = bind(&state, &viewer, &a, Kind::Desktop, selection)
+            .await
+            .unwrap();
+        let binding = bound["binding"].as_u64().unwrap();
+        let params =
+            serde_json::value::to_raw_value(&json!({"monitor":"timeline","on":false})).unwrap();
+        let change = viewer
+            .prepare_pointer(Kind::Desktop, a.id, a.sender(), Some(&params))
+            .await
+            .unwrap();
+        state
+            .lock()
+            .await
+            .window_check_binding(a.id, binding)
+            .unwrap();
+        assert!(change.owned_by(a.id));
+        change.apply().await.unwrap();
+        assert_eq!(native_pointer(&viewer), None);
+        disconnect_window_grade(&mut *state.lock().await);
+        finish_unbind(&state, &change, a.id, binding, true)
+            .await
+            .unwrap();
+        assert_eq!(
+            native_pointer(&viewer),
+            None,
+            "logical retirement must not roll back native release"
+        );
+        assert_eq!(viewer.test_pointer_owner(Monitor::Timeline), None);
+        assert!(state.lock().await.window.pointer_binding.is_none());
+    }
+
+    #[tokio::test]
+    async fn queued_old_unbind_cannot_disable_the_next_binding_owner() {
+        let Some((viewer, state, selection)) = attached().await else {
+            return;
+        };
+        let (a, _a_notes) = connection(7);
+        let (b, _b_notes) = connection(8);
+        let first = bind(&state, &viewer, &a, Kind::Desktop, selection.clone())
+            .await
+            .unwrap();
+        let busy = viewer.test_busy().await;
+        let mut next = Box::pin(bind(&state, &viewer, &b, Kind::Desktop, selection));
+        pending(next.as_mut()).await;
+        let mut old_clear = Box::pin(unbind(
+            &state,
+            &viewer,
+            &a,
+            Kind::Desktop,
+            first["binding"].as_u64().unwrap(),
+        ));
+        pending(old_clear.as_mut()).await;
+        drop(busy);
+        let (next, _old_clear) = tokio::join!(next, old_clear);
+        next.unwrap();
+        assert_eq!(state.lock().await.window.owner, Some(8));
+        assert_eq!(viewer.test_pointer_owner(Monitor::Timeline), Some(8));
+    }
+
+    #[tokio::test]
+    async fn queued_bind_and_clear_operations_commit_in_view_order() {
+        let Some((viewer, state, selection)) = attached().await else {
+            return;
+        };
+        let (a, _a_notes) = connection(7);
+        let (b, _b_notes) = connection(8);
+        let (c, _c_notes) = connection(9);
+        for visible in [true, false] {
+            bind(&state, &viewer, &a, Kind::Desktop, selection.clone())
+                .await
+                .unwrap();
+            let busy = viewer.test_busy().await;
+            let mut middle = selection.clone();
+            middle.visible = visible;
+            let mut first = Box::pin(bind(&state, &viewer, &b, Kind::Desktop, middle));
+            let mut second = Box::pin(bind(&state, &viewer, &c, Kind::Desktop, selection.clone()));
+            pending(first.as_mut()).await;
+            pending(second.as_mut()).await;
+            let locked = state.lock().await;
+            drop(busy);
+            pending(first.as_mut()).await;
+            pending(second.as_mut()).await;
+            assert_eq!(locked.window.owner, Some(7));
+            assert_eq!(
+                viewer.test_pointer_owner(Monitor::Timeline),
+                Some(7),
+                "a later bind cannot change the pointer while the earlier turn is waiting for State"
+            );
+            drop(locked);
+            let (first, second) = tokio::join!(first, second);
+            assert!(first.unwrap()["binding"].as_u64() < second.unwrap()["binding"].as_u64());
+            assert_eq!(state.lock().await.window.owner, Some(9));
+            assert_eq!(viewer.test_pointer_owner(Monitor::Timeline), Some(9));
+        }
+        // A clear that queues before the new bind must also finish its native work first.
+        let binding = state
+            .lock()
+            .await
+            .window
+            .selection
+            .as_ref()
+            .unwrap()
+            .binding;
+        let busy = viewer.test_busy().await;
+        let mut clear = Box::pin(unbind(&state, &viewer, &c, Kind::Desktop, binding));
+        pending(clear.as_mut()).await;
+        let mut next = Box::pin(bind(&state, &viewer, &b, Kind::Desktop, selection.clone()));
+        pending(next.as_mut()).await;
+        drop(busy);
+        let (clear, next) = tokio::join!(clear, next);
+        clear.unwrap();
+        next.unwrap();
+        assert_eq!(state.lock().await.window.owner, Some(8));
+        assert_eq!(viewer.test_pointer_owner(Monitor::Timeline), Some(8));
+
+        let busy = viewer.test_busy().await;
+        let mut forget = Box::pin(viewer.forget(8));
+        pending(forget.as_mut()).await;
+        let mut next = Box::pin(bind(&state, &viewer, &c, Kind::Desktop, selection));
+        pending(next.as_mut()).await;
+        drop(busy);
+        let ((), next) = tokio::join!(forget, next);
+        next.unwrap();
+        assert_eq!(state.lock().await.window.owner, Some(9));
+        assert_eq!(viewer.test_pointer_owner(Monitor::Timeline), Some(9));
+    }
+
+    #[tokio::test]
+    async fn revision_change_while_bind_waits_keeps_the_original_owner_and_native_down() {
+        let Some((viewer, state, selection)) = attached().await else {
+            return;
+        };
+        let (a, mut a_notes) = connection(7);
+        let (b, mut b_notes) = connection(8);
+        let original = bind(&state, &viewer, &a, Kind::Desktop, selection.clone())
+            .await
+            .unwrap();
+        let busy = viewer.test_busy().await;
+        let mut next = Box::pin(bind(&state, &viewer, &b, Kind::Desktop, selection));
+        pending(next.as_mut()).await;
+        state.lock().await.apply_worked_out_locked(Kind::Desktop, None, None, Instant::now(), |_| {
+            Ok(vec![json!({"op":"set_track","timeline":"t1","id":"V1","name":"changed while binding waited"})])
+        }).unwrap();
+        drop(busy);
+        assert!(next.await.is_err());
+        let locked = state.lock().await;
+        assert_eq!(locked.window.owner, Some(7));
+        assert_eq!(
+            locked.window.selection.as_ref().unwrap().binding,
+            original["binding"].as_u64().unwrap()
+        );
+        assert_eq!(
+            locked.window.pointer_binding,
+            Some((7, original["binding"].as_u64().unwrap()))
+        );
+        drop(locked);
+        assert_eq!(viewer.test_pointer_owner(Monitor::Timeline), Some(7));
+        told(&viewer, "down", 64).await;
+        // The first binding was told that the view took the pointer for it
+        // (`view.pointer_taken`) before it was told of the press; the second was told nothing.
+        let taken = received(&mut a_notes).await;
+        assert_eq!(taken["method"], "view.pointer_taken");
+        assert_eq!(
+            taken["params"],
+            json!({"monitor":"timeline","on":true,"cursor":"move"})
+        );
+        let down = received(&mut a_notes).await;
+        assert_eq!(down["method"], "view.pointer");
+        assert_eq!(down["params"]["kind"], "down");
+        assert!(b_notes.try_recv().is_none());
+    }
+
+    #[tokio::test]
+    async fn revision_change_after_native_preparation_restores_cursor_and_original_owner() {
+        let Some((viewer, state, selection)) = attached().await else {
+            return;
+        };
+        let (a, _a_notes) = connection(7);
+        let (b, _b_notes) = connection(8);
+        bind(&state, &viewer, &a, Kind::Desktop, selection.clone())
+            .await
+            .unwrap();
+        let params =
+            serde_json::value::to_raw_value(&json!({"monitor":"timeline","on":false})).unwrap();
+        let change = viewer
+            .prepare_pointer(Kind::Desktop, b.id, b.sender(), Some(&params))
+            .await
+            .unwrap();
+        change.apply().await.unwrap();
+        assert_eq!(native_pointer(&viewer), None);
+        assert_eq!(viewer.test_pointer_owner(Monitor::Timeline), Some(7));
+        state.lock().await.apply_worked_out_locked(Kind::Desktop, None, None, Instant::now(), |_| {
+            Ok(vec![json!({"op":"set_track","timeline":"t1","id":"V1","name":"changed after native preparation"})])
+        }).unwrap();
+        let mut hidden = selection;
+        hidden.visible = false;
+        assert!(finish_bind(&state, &change, b.id, hidden).await.is_err());
+        assert_eq!(native_pointer(&viewer), Some(columbina_view::Cursor::Move));
+        assert_eq!(state.lock().await.window.owner, Some(7));
+        assert_eq!(viewer.test_pointer_owner(Monitor::Timeline), Some(7));
+        assert_eq!(
+            state
+                .lock()
+                .await
+                .window
+                .pointer_binding
+                .map(|(owner, _)| owner),
+            Some(7)
+        );
+    }
+
+    #[tokio::test]
+    async fn binding_the_windows_of_a_photo_lets_a_tool_that_had_the_pointer_go() {
+        let Some((viewer, state, _)) = attached().await else {
+            return;
+        };
+        let selection = {
+            let mut state = state.lock().await;
+            state.history = History::new(photo_project());
+            state.window.shown_photo = Some("p1".into());
+            photo_selection(photo_target())
+        };
+        let (a, _a_notes) = connection(7);
+        // A tool of the Photo page bound on the photo took the pointer, a tap on its sink.
+        let params = serde_json::value::to_raw_value(
+            &json!({"monitor":"timeline","on":true,"cursor":"crosshair"}),
+        )
+        .unwrap();
+        let change = viewer
+            .prepare_pointer(Kind::Desktop, a.id, a.sender(), Some(&params))
+            .await
+            .unwrap();
+        change.apply().await.unwrap();
+        change.commit();
+        drop(change);
+        let lost = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let tap = crate::view::Tap {
+            pointer: Arc::new(|_: u64, _: &columbina_view::Pointer| {}),
+            lost: {
+                let lost = Arc::clone(&lost);
+                Arc::new(move || {
+                    lost.fetch_add(1, Ordering::SeqCst);
+                })
+            },
+        };
+        assert!(viewer.tap(Monitor::Timeline, a.id, Some(tap)));
+        let bound = bind(&state, &viewer, &a, Kind::Desktop, selection)
+            .await
+            .unwrap();
+        // Window takes the pointer: the tool's sink is replaced, and the tool told once.
+        assert_eq!(lost.load(Ordering::SeqCst), 1);
+        assert_eq!(native_pointer(&viewer), Some(columbina_view::Cursor::Move));
+        assert_eq!(
+            state
+                .lock()
+                .await
+                .window
+                .selection
+                .as_ref()
+                .unwrap()
+                .binding,
+            bound["binding"].as_u64().unwrap()
+        );
+    }
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one coherent project, native down and selected frame fixture"

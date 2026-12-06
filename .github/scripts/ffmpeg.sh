@@ -15,8 +15,9 @@
 #   - The static GPL build, whose ffmpeg has libx264 and libx265 and makes the media of the
 #     tests. It comes first on PATH, so that `ffmpeg` and `ffprobe` are its own; it has no
 #     libraries that could be loaded in place of those of the LGPL build.
-# macOS: ffmpeg of Homebrew (9.1; there is no ffmpeg@9), which pkg-config finds for the build and
-# whose ffmpeg makes both the media of the tests and the proxies.
+# macOS: none here. BtbN makes no build of macOS, so the jobs of macOS build FFmpeg 9.0.3 from the
+# source of its release, checked against its SHA-256: .github/scripts/build-ffmpeg.sh for the
+# engine of ci.yml, and .github/scripts/ffmpeg-lgpl-macos.sh for the package of desktop.yml.
 #
 # With FFMPEG_SH_PATH=none (the packaging of the desktop, Linux and Windows), neither build is put on
 # PATH or LD_LIBRARY_PATH: FFMPEG_DIR names the LGPL build, and COLUMBINA_TEST_FFMPEG the ffmpeg of
@@ -108,24 +109,8 @@ case "$RUNNER_OS" in
     fi
     ;;
   macOS)
-    # pkgconf is there already on the images of GitHub; asked for so that it is sure to be.
-    HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 \
-      brew install --quiet ffmpeg pkgconf
-    prefix="$(brew --prefix ffmpeg)"
-    include="$prefix/include"
-    making="$prefix/bin/ffmpeg"
-    # Its pkgconfig and bin go first, so that it is found before any other FFmpeg that may be there.
-    search="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-    found="$(PKG_CONFIG_PATH="$search" pkg-config --modversion libavcodec)"
-    if [ "${found%%.*}" != 63 ]; then
-      echo "::error::pkg-config finds libavcodec $found, and ffmpeg-next 9.1 is for 63 (FFmpeg 9)"
-      exit 1
-    fi
-    echo "PKG_CONFIG_PATH=$search" >> "$GITHUB_ENV"
-    echo "$prefix/bin" >> "$GITHUB_PATH"
-    # The engine never takes the ffmpeg of its proxies from PATH, and FFMPEG_DIR, where it looks
-    # otherwise, is not set on macOS, since ffmpeg-sys-next is to use pkg-config there.
-    echo "COLUMBINA_PROXY_FFMPEG=$prefix/bin/ffmpeg" >> "$GITHUB_ENV"
+    echo "::error::FFmpeg is built from its source on macOS: by .github/scripts/build-ffmpeg.sh for the engine of CI, and by .github/scripts/ffmpeg-lgpl-macos.sh for the package"
+    exit 1
     ;;
   *)
     echo "::error::no FFmpeg for $RUNNER_OS"

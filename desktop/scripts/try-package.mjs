@@ -139,5 +139,14 @@ if (changed.length > 0) fail(`its Python wrote into it: ${changed.slice(0, 10).j
 if (process.platform === 'darwin') {
   const sealed = spawnSync('codesign', ['--verify', '--deep', '--strict', application], { encoding: 'utf8' });
   if (sealed.status !== 0) fail(`its seal is broken:\n${sealed.stderr}`);
+  // The host of the studio's view: there, signed, for this processor, and a module that Node loads.
+  const host = path.join(resources, 'app', 'build', 'view-host', 'view_host.node');
+  await stat(host).catch(() => fail('it has no host of the view (build/view-host/view_host.node)'));
+  const signed = spawnSync('codesign', ['--verify', '--strict', host], { encoding: 'utf8' });
+  if (signed.status !== 0) fail(`its host of the view is not signed:\n${signed.stderr}`);
+  const archs = spawnSync('lipo', ['-archs', host], { encoding: 'utf8' });
+  if (archs.status !== 0 || !archs.stdout.split(/\s+/).includes(process.arch)) fail(`its host of the view is not built for ${process.arch}: ${archs.stdout}${archs.stderr}`);
+  const loaded = spawnSync(process.execPath, ['-e', `const host = require(${JSON.stringify(host)}); if (['host', 'unhost', 'screen'].some(name => typeof host[name] !== 'function')) process.exit(3);`], { encoding: 'utf8' });
+  if (loaded.status !== 0) fail(`its host of the view does not load:\n${loaded.stderr}`);
 }
 console.log(`The package works: ${version}, ${before.size} files of Python, none written to.`);

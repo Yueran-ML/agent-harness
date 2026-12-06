@@ -45,7 +45,7 @@ export interface ColumbinaBridge {
   setTheme(theme: ThemeChoice): Promise<void>;
   /** The themes of the user's own, in a folder of their own. */
   themes: ThemesBridge;
-  /** Tell the shell the language of the page, in which the menu of the tray speaks. */
+  /** Tell the shell the language of the page, in which the menu of the tray speaks, and on macOS the menu of the application. */
   setLanguage(language: string): Promise<void>;
   /** Whether the application can start with the system, in the tray, and whether it does. */
   loginItem(): Promise<unknown>;
@@ -61,6 +61,16 @@ export interface ColumbinaBridge {
   recentProjects(): Promise<{ path: string; name: string }[]>;
   /** Choose one of the recent projects again. The answer is the folder to start in. */
   openRecent(folder: string): Promise<string>;
+  /** Take a folder off the recent projects. Nothing of the folder itself is touched. */
+  forgetRecent(folder: string): Promise<void>;
+  /**
+   * Whether two paths name the same folder, as the shell takes them. On macOS the shell asks the disk how it spells each, which
+   * the page cannot do: two names that differ in the case of their letters, or in the form of their accents, are one folder
+   * only where their volume takes them for one. Elsewhere the shell compares the paths as they are written, whatever the case
+   * of their letters on Windows, and takes no separator off their end and turns no slash: the page asks `sameFolder` of
+   * `work.ts` there, and not the shell. It fails where either is not a string.
+   */
+  sameFolder(one: string, other: string): Promise<boolean>;
   /**
    * What `columbina setup --list` says: the services, and where the key of each comes from.
    * It holds no key. Null where the application does not run the service itself.
@@ -110,11 +120,12 @@ export interface ColumbinaBridge {
   attachPasted(pictures: { type: string; bytes: ArrayBuffer }[]): Promise<unknown>;
   /**
    * What `columbina schedules` answers with `--json`: the tasks that run at set times with
-   * `list`, the task that was added with `add`, and what was done with the others. A task runs in
-   * a folder that was chosen in the dialog of the system.
+   * `list`, the task that was added with `add` or changed with `edit` (by its id, with every value
+   * of the form again), and what was done with the others. A task runs in a folder that was chosen
+   * in the dialog of the system; the folders of the tasks that are listed may be opened as projects.
    */
   schedules(asked: {
-    what: 'list' | 'add' | 'remove' | 'enable' | 'disable';
+    what: 'list' | 'add' | 'edit' | 'remove' | 'enable' | 'disable';
     id?: string;
     task?: {
       name: string; cwd: string; prompt: string; every: 'minutes' | 'hour' | 'day' | 'week';
@@ -140,6 +151,17 @@ export interface ColumbinaBridge {
    * The answer names where each is now, from the folder of the project.
    */
   keepAttachments(ids: string[]): Promise<unknown>;
+  /**
+   * A picture that is held for a message, by its id, as an address of its own data (a `data:`
+   * address), to be shown small. Null where it is of no kind that is shown, too large, or gone.
+   */
+  attachmentPicture(id: string): Promise<string | null>;
+  /**
+   * A picture that went with a message, where the message names it from the folder of the project
+   * of the service (`.columbina/attachments/<when>/<name>`), as `attachmentPicture` gives one. Null
+   * for any other path, and where it cannot be shown.
+   */
+  keptPicture(where: string): Promise<string | null>;
   /**
    * Open the window in which a service is chosen and its key is given, and wait until it is
    * closed. This window is told whether something was stored or deleted there, and nothing of what.
@@ -280,6 +302,13 @@ export interface ColumbinaBridge {
   openPetsFolder(): Promise<void>;
   /** Hear that the pet was hidden from its own menu. */
   onPet(listener: (said: { on: boolean }) => void): () => void;
+  /**
+   * Whether the agent of a project may use the tools of video and photo (`on`), and whether the service of the project that
+   * runs now was started with them (`now`; null where none runs, or a chat does). A change counts from the next start.
+   */
+  videoTools(): Promise<VideoTools>;
+  /** Let the agent of a project use the tools of video and photo from the next start of the service, or not. It answers as `videoTools`. */
+  setVideoTools(on: boolean): Promise<VideoTools>;
   /** The settings of workflows, as their file holds them. The service reads the file when it starts. */
   workflowSettings(): Promise<WorkflowSettingsRead>;
   /**
@@ -546,6 +575,12 @@ export interface PetChoices {
   pets: PetChoice[];
   folder: string;
   stateFile: string;
+}
+
+/** Whether the agent of a project may use the tools of video and photo, and whether the service that runs now was started so. */
+export interface VideoTools {
+  on: boolean;
+  now: boolean | null;
 }
 
 /**

@@ -5,7 +5,7 @@ import importlib.util
 import json
 import logging
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -1135,6 +1135,85 @@ async def test_a_skill_whose_directory_holds_other_files_is_left_to_the_owner(ri
     await rig.stop()
 
 
+def left_by_the_system(skill: Path) -> None:
+    """Leave in the directory of a skill what Finder and macOS leave there for themselves."""
+    (skill / ".DS_Store").write_bytes(bytes(6148))
+    (skill / "._SKILL.md").write_bytes(b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        ")
+
+
+async def test_what_the_system_left_beside_a_skill_is_deleted_with_it(rig: Rig) -> None:
+    skills = await skilled(rig)
+    (skills / "greet").mkdir(parents=True)
+    (skills / "greet" / "SKILL.md").write_bytes(SKILL)
+    left_by_the_system(skills / "greet")
+    await paired(rig)
+
+    rig.say("/skills rm greet", "m1")
+    await until(lambda: bool(rig.replies()))
+
+    assert rig.replies() == [("req-m1", "已删掉技能 greet。")]
+    assert not (skills / "greet").exists()
+    await rig.stop()
+
+
+async def test_a_skill_beside_which_the_system_left_what_cannot_be_deleted_is_kept(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.ERROR)
+    skills = await skilled(rig)
+    (skills / "greet").mkdir(parents=True)
+    (skills / "greet" / "SKILL.md").write_bytes(SKILL)
+    left_by_the_system(skills / "greet")
+    really_list, really_unlink = Path.iterdir, Path.unlink
+
+    def iterdir(path: Path) -> Iterator[Path]:
+        # A disk may list the file of the skill before the ones that the system left beside it.
+        return iter(sorted(really_list(path), key=lambda entry: entry.name != "SKILL.md"))
+
+    def unlink(path: Path, missing_ok: bool = False) -> None:
+        if path.name == ".DS_Store":
+            raise PermissionError(13, "Permission denied", str(path))
+        really_unlink(path, missing_ok)
+
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    await paired(rig)
+
+    rig.say("/skills rm greet", "m1")
+    await until(lambda: "a message from WeCom could not be taken" in caplog.text)
+
+    assert (skills / "greet" / "SKILL.md").read_bytes() == SKILL
+    await rig.stop()
+
+
+@pytest.mark.parametrize("other", ["notes.md", "._parts"], ids=["a file", "a directory"])
+async def test_a_skill_with_more_than_the_system_left_beside_it_is_left_whole(
+    rig: Rig, other: str
+) -> None:
+    skills = await skilled(rig)
+    (skills / "greet").mkdir(parents=True)
+    (skills / "greet" / "SKILL.md").write_bytes(SKILL)
+    left_by_the_system(skills / "greet")
+    # A directory is the user's whatever its name, as only the system leaves files of its own.
+    if other == "._parts":
+        (skills / "greet" / other).mkdir()
+    else:
+        (skills / "greet" / other).write_text("mine", encoding="utf-8")
+    await paired(rig)
+
+    rig.say("/skills rm greet", "m1")
+    await until(lambda: bool(rig.replies()))
+
+    assert rig.replies()[0][1].startswith("技能 greet 的目录里还有别的文件")
+    assert {entry.name for entry in (skills / "greet").iterdir()} == {
+        ".DS_Store",
+        "._SKILL.md",
+        "SKILL.md",
+        other,
+    }
+    await rig.stop()
+
+
 async def test_without_the_plugin_of_skills_there_are_none(rig: Rig) -> None:
     await paired(rig)
 
@@ -1236,6 +1315,24 @@ async def test_a_skill_that_is_there_is_replaced_and_its_other_files_are_left(ri
     assert said.startswith("已更新技能 greet，换掉了原来的 SKILL.md。")
     assert "它们保持原样" in said
     assert (directory / "notes.md").read_text(encoding="utf-8") == "mine"
+    await rig.stop()
+
+
+async def test_a_skill_that_is_sent_again_says_nothing_of_what_the_system_left_beside_it(
+    rig: Rig,
+) -> None:
+    await paired(rig)
+    directory = rig.cwd / "skills" / "greet"
+    directory.mkdir(parents=True)
+    (directory / "SKILL.md").write_text("old", encoding="utf-8")
+    left_by_the_system(directory)
+    sent_file(rig, SKILL, "SKILL.md")
+
+    file_message(rig, "m1")
+    await until(lambda: bool(rig.replies()))
+
+    assert rig.replies() == [("req-m1", "已更新技能 greet，换掉了原来的 SKILL.md。")]
+    assert (directory / "SKILL.md").read_bytes() == SKILL
     await rig.stop()
 
 

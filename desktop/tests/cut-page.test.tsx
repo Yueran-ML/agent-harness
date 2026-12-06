@@ -731,6 +731,20 @@ describe('the Cut page', () => {
     fireEvent.click(smart);
     expect(action).toHaveBeenCalledWith({ kind: 'place', edit: 'smart_insert' });
   });
+  it('names the keys of its buttons as a Mac writes them', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    render(<EditButtons onAction={() => {}} timeline source />);
+    const title = (name: string) => screen.getByRole('button', { name }).title;
+    expect(['Smart insert', 'Append', 'Ripple overwrite', 'Dissolve'].map(name => / \([^()]+\)$/.exec(title(name))?.[0]))
+      .toEqual([' (F9)', ' (⇧F12)', ' (⇧F10)', ' (⌘T)']);
+  });
+  it('names the keys of its buttons as Windows writes them, on Windows', () => {
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    render(<EditButtons onAction={() => {}} timeline source />);
+    const title = (name: string) => screen.getByRole('button', { name }).title;
+    expect(['Smart insert', 'Append', 'Ripple overwrite', 'Dissolve'].map(name => / \([^()]+\)$/.exec(title(name))?.[0]))
+      .toEqual([' (F9)', ' (Shift+F12)', ' (Shift+F10)', ' (Ctrl+T)']);
+  });
   it('shows why the engine refused Source Overwrite and goes to the end of what it put on where it did not', async () => {
     const { bridge, notify } = await mount();
     fireEvent.click(screen.getByRole('button', { name: 'Source tape' })); await settle();

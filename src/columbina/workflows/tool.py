@@ -22,6 +22,7 @@ from columbina.permissions import PERMISSIONS, PolicyLease, RuleSet
 from columbina.prices import SPENDING
 from columbina.project_policy import ProjectOrigins
 from columbina.session import ToolCallEvent
+from columbina.spelling import real
 from columbina.tools import Invocation, Tool, ToolFailure, ToolRun
 
 from .config import SWITCHED_OFF
@@ -299,7 +300,8 @@ class WorkflowTool:
         try:
             permit = self._permit(path, run)
             where = permit.access.where
-            workspace = await asyncio.to_thread(self._store.workspace(run.cwd).resolve)
+            # Spelled as the disk spells it, as the located path is.
+            workspace = await asyncio.to_thread(real, self._store.workspace(run.cwd))
             candidate = where.path
             saved: RunRecord | None = None
             if candidate.is_relative_to(workspace):

@@ -1,7 +1,12 @@
 """The adapter for services that speak the OpenAI Chat Completions protocol."""
 
 import asyncio
+import errno
 import json
+import socket
+import ssl
+import sys
+import time
 import traceback
 from collections.abc import AsyncIterator, Iterable
 from datetime import UTC, datetime, timedelta
@@ -9,6 +14,7 @@ from email.utils import format_datetime
 from pathlib import Path
 from typing import Any
 
+import httpcore
 import httpx
 import pytest
 from pydantic import JsonValue, ValidationError
@@ -40,6 +46,7 @@ from columbina.llm import (
     Usage,
     UsageChunk,
     UserMessage,
+    runtime,
 )
 from columbina.llm.adapters import openai_chat
 from columbina.llm.adapters.openai_chat import Config, OpenAIChat
@@ -1268,6 +1275,79 @@ async def test_a_service_that_cannot_be_reached_is_a_transport_failure(
     assert call.failure == LlmFailure(
         message="ConnectError: All connection attempts failed", code="TRANSPORT"
     )
+
+
+def unreached(*tried: OSError) -> httpx.ConnectError:
+    """A failure to connect as httpx raises it, over the errors of the addresses that were tried.
+
+    httpx raises its error from that of httpcore, which was raised while the error of anyio was
+    handled. anyio raises that from the error of the one address, or from a group of them.
+    """
+    failed = OSError("All connection attempts failed")
+    failed.__cause__ = (
+        tried[0]
+        if len(tried) == 1
+        else ExceptionGroup("multiple connection attempts failed", list(tried))
+    )
+    core = httpcore.ConnectError(str(failed))
+    core.__context__ = failed
+    core.__suppress_context__ = True
+    error = httpx.ConnectError(str(core))
+    error.__cause__ = core
+    return error
+
+
+def no_route() -> OSError:
+    return OSError(errno.EHOSTUNREACH, "No route to host")
+
+
+@pytest.mark.parametrize(
+    ("platform", "tried", "number"),
+    [
+        pytest.param("darwin", [no_route()], errno.EHOSTUNREACH, id="macos"),
+        pytest.param(
+            "darwin", [no_route(), no_route()], errno.EHOSTUNREACH, id="macos-every-address"
+        ),
+        pytest.param(
+            "darwin",
+            [no_route(), ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")],
+            None,
+            id="macos-addresses-that-differ",
+        ),
+        pytest.param(
+            "darwin",
+            [socket.gaierror(socket.EAI_NONAME, "nodename nor servname provided")],
+            None,
+            id="macos-a-name-not-found",
+        ),
+        pytest.param("darwin", [ssl.SSLError(1, "record layer failure")], None, id="macos-tls"),
+        pytest.param("linux", [no_route()], None, id="linux"),
+        pytest.param("win32", [no_route()], None, id="windows"),
+    ],
+)
+async def test_on_macos_a_transport_failure_keeps_the_number_of_the_error_of_the_system(
+    ctx: Context,
+    llm: Llm,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    tried: list[OSError],
+    number: int | None,
+) -> None:
+    connect(ctx, llm, Service(unreached(*tried)))
+    monkeypatch.setattr(sys, "platform", platform)
+    # On macOS the waits of the stream are watched with a clock that only macOS has. The clock
+    # of the loop stands in for it where macOS is played.
+    monkeypatch.setattr(runtime, "_time_with_sleep", time.monotonic, raising=False)
+
+    call = await ask(llm)
+
+    failure = call.failure
+    assert failure is not None
+    assert failure == LlmFailure(
+        message="ConnectError: All connection attempts failed", code="TRANSPORT", errno=number
+    )
+    # The number is not written down with the rest of the failure.
+    assert "errno" not in failure.model_dump()
 
 
 async def test_a_service_that_is_too_slow_to_connect_is_a_timeout(ctx: Context, llm: Llm) -> None:

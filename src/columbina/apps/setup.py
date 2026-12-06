@@ -62,9 +62,15 @@ read from a file. Whoever shows the text makes it fit for a terminal first.
 """
 
 import contextlib
+import errno
+import ipaddress
 import json
+import os
 import re
 import secrets
+import socket
+import sys
+import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -92,6 +98,7 @@ from columbina.llm.services import (
     protocol_at,
 )
 from columbina.llm.types import LlmFailure
+from columbina.net import proxy_for
 from columbina.plain_yaml import PlainYamlError
 
 __all__ = [
@@ -147,6 +154,25 @@ _NOT_A_KEY = (
     "no key has, such as a blank or a line break in the middle. Nothing of it was kept"
 )
 _UNREACHABLE = "If the service is reached through a proxy, see that the proxy is on"
+_LOCALLY_UNREACHABLE = (
+    "The service or its proxy is on the local network: the computer that it runs on may be off, "
+    "or macOS may not let the app that runs Columbina use the local network. Turn that app on "
+    "in System Settings, under Privacy & Security, Local Network"
+)
+_LOCAL_NETWORKS = tuple(
+    ipaddress.ip_network(network)
+    for network in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",
+        "fc00::/7",
+        "fe80::/10",
+    )
+)
+"""The addresses of the machines of a local network: the private ones, and those of a link."""
+_LOCAL_NAMES = (".local", ".lan", ".home.arpa", ".internal")
+"""The endings of the names of machines that only a local network knows."""
 _BY_DEFAULT = PRESETS[0].name
 """The service that a profile talks to where nothing was chosen: the first that is known by name."""
 _ONCE_FREE = frozenset({"google"})
@@ -922,10 +948,10 @@ def effort_stored(home: Path, document: bytes) -> dict[str, object] | None:
     return {"effort": {"name": name, "effort": effort}}
 
 
-def _why(failure: LlmFailure) -> str:
-    """Say in a word why a service listed no models, for a program to choose its words by."""
+def _why(failure: LlmFailure, address: str) -> str:
+    """Say in a word why a service at an address listed no models, for a program to choose by."""
     if failure.code == "TRANSPORT":
-        return "network"
+        return "local_network" if _unreached_nearby(failure, address) else "network"
     if failure.code == "TIMEOUT":
         return "timeout"
     if failure.code == "QUOTA" or failure.status == 403:
@@ -937,6 +963,66 @@ def _why(failure: LlmFailure) -> str:
     if failure.code in ("RATE_LIMIT", "SERVER"):
         return "busy"
     return "unknown"
+
+
+def _unreached_nearby(failure: LlmFailure, address: str) -> bool:
+    """Tell whether a request to an address failed on macOS for want of a way to a nearby machine.
+
+    macOS says that there is no way to the host, ``EHOSTUNREACH``, both where a machine of the
+    local network does not answer and where it does not let the app use the local network. The
+    machine is the service, or the proxy that the request goes through: the one of the system
+    that a request of an adapter takes, or the one that a variable of the environment names.
+    """
+    if sys.platform == "darwin":  # pragma: macos only
+        if failure.errno != errno.EHOSTUNREACH:
+            return False
+        named = urllib.request.getproxies_environment()
+        scheme = urlsplit(address).scheme
+        ways = (address, proxy_for(address, os.environ), named.get(scheme), named.get("all"))
+        return any(_nearby(way) for way in ways if way)
+    return False
+
+
+def _nearby(address: str) -> bool:
+    """Tell whether an address, or that of a proxy without its scheme, is on the local network.
+
+    A host is on it where its address is private or of a link, and where its name is one that
+    only a local network knows: a name of one label, or one that ends in a name of
+    :data:`_LOCAL_NAMES`. Another name is looked up, as the request looked it up, and is on it
+    where one of its addresses is. This machine itself is never on it.
+    """
+    whole = address if "://" in address else f"http://{address}"
+    host = (urlsplit(whole).hostname or "").rstrip(".")
+    name = host.casefold()
+    if not name or name == "localhost" or name.endswith(".localhost"):
+        return False
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        return _local(literal)
+    if "." not in name or name.endswith(_LOCAL_NAMES):
+        return True
+    try:
+        found = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+    except Exception:
+        # A name that cannot be looked up now says nothing of where its machine is.
+        return False
+    for *_, where in found:
+        try:
+            if _local(ipaddress.ip_address(str(where[0]).split("%", 1)[0])):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _local(found: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Tell whether an address is one of a machine of the local network other than this one."""
+    if isinstance(found, ipaddress.IPv6Address) and found.ipv4_mapped is not None:
+        found = found.ipv4_mapped
+    return any(found in network for network in _LOCAL_NETWORKS)
 
 
 async def checked(
@@ -963,9 +1049,12 @@ async def checked(
     Returns:
         ``{"models": [...]}``, the ids that the service lists in its order, or
         ``{"error": "...", "kind": "..."}`` where it listed none. The kind is
-        ``network``, ``timeout``, ``key``, ``forbidden`` (a key without the
-        right, or an account without the money), ``address``, ``busy`` or
-        ``unknown``. Neither holds the key.
+        ``network``, ``local_network`` (on macOS, a service or a proxy on the
+        local network that cannot be reached: the computer may be off, or
+        macOS may not let the app use the local network), ``timeout``,
+        ``key``, ``forbidden`` (a key without the right, or an account
+        without the money), ``address``, ``busy`` or ``unknown``. Neither
+        holds the key.
 
     Raises:
         SetupError: The document is not right, or what is stored cannot be
@@ -990,8 +1079,10 @@ async def checked(
     try:
         models = await adapter.models()
     except LlmError as error:
-        kind = _why(error.failure)
+        kind = _why(error.failure, str(config["base_url"]))
         said_why = error.failure.message
+        if kind == "local_network":
+            said_why = f"{said_why.rstrip('.')}. {_LOCALLY_UNREACHABLE}"
         return {
             "error": f"{said_why.rstrip('.')}. {_UNREACHABLE}" if kind == "network" else said_why,
             "kind": kind,
@@ -1028,14 +1119,15 @@ async def balance(home: Path, env: Mapping[str, str], name: str | None) -> dict[
     said: dict[str, object] = {"service": service.name, "title": service.title}
     if service.balance is None:
         return {**said, "supported": False}
-    adapter = OpenAIChat(
-        AdapterConfig.model_validate(adapter_config(service, str(home / KEYS), env))
-    )
+    config = adapter_config(service, str(home / KEYS), env)
+    adapter = OpenAIChat(AdapterConfig.model_validate(config))
     try:
         kept = await adapter.balance()
     except LlmError as error:
-        kind = _why(error.failure)
+        kind = _why(error.failure, str(config["base_url"]))
         told = error.failure.message
+        if kind == "local_network":
+            told = f"{told.rstrip('.')}. {_LOCALLY_UNREACHABLE}"
         return {
             **said,
             "supported": True,

@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { Op, Timeline, Track } from '../engine';
 import { NameField } from '../media/NameField';
 import { MIXER_DIVIDER, mixerOrder, moveMixerItems, type MixerLayout } from '../audio/mixerLayout';
-import { mixerStrips, switchChanges } from '../audio/mixerModel';
+import { ctrlHeld, mixerStrips, switchChanges } from '../audio/mixerModel';
 import type { Change } from '../timeline/commands';
 import { useAutomationTouch } from './AutomationTouch';
+import { contextClick } from '../clicks';
 
 export const TRACK_COLORS = ['#7f7f7fff', '#c65c5cff', '#dc8a54ff', '#d5b758ff', '#a4bd5bff', '#66ad74ff', '#56a69aff', '#57b7c7ff',
   '#5aa0e0ff', '#687cceff', '#8f70c4ff', '#b275c0ff', '#c36d9bff', '#a98268ff', '#b8b8b8ff', '#e5e5e5ff'];
@@ -105,13 +106,13 @@ export function IndexTracks({ timeline, hidden, onHidden, onSelect, onEdit, sele
       onChange={event => onEdit((selected.includes(track.id) ? selected : [track.id]).map(id => ({ op: 'set_track', timeline: timeline.id, id, color: event.target.value })))}>
       {TRACK_COLORS.map((color, at) => <option key={color} value={color}>{at + 1}</option>)}</select></td>
     <td><input type="checkbox" aria-label={`${t('Visible')} ${track.name}`} checked={!hidden.includes(track.id)} onChange={event => toggle(track, 'visible', event.target.checked)} /></td>
-    <td><button type="button" onClick={event => { onSelect(track.id); setSelected(event.ctrlKey ? selected.includes(track.id) ? selected.filter(id => id !== track.id) : [...selected, track.id] : [track.id]); }}>{track.id}</button></td>
+    <td><button type="button" onClick={event => { onSelect(track.id); setSelected(ctrlHeld(event) ? selected.includes(track.id) ? selected.filter(id => id !== track.id) : [...selected, track.id] : [track.id]); }}>{track.id}</button></td>
     <td>{renaming === track.id ? <NameField name={track.name} onCommit={async name => { onEdit([{ op: 'set_track', timeline: timeline.id, id: track.id, name }]); setRenaming(null); return true; }} onCancel={() => setRenaming(null)} />
       : <button type="button" onClick={() => { onSelect(track.id); setSelected([track.id]); setRenaming(track.id); }}>{track.name}</button>}</td>
     <td>{(['locked', ...(track.kind === 'audio' ? ['solo', 'mute'] : [])] as const).map(field => {
       const checked = field === 'locked' ? track.locked : track.kind === 'audio' && Boolean(track[field as 'solo' | 'mute']);
       return <button type="button" key={field} aria-label={`${t(field as 'locked' | 'solo' | 'mute')} ${track.name}`} aria-pressed={checked}
-        onPointerDown={event => { if (event.button !== 0) return; event.preventDefault(); sweep.current = { field: field as 'locked' | 'solo' | 'mute', value: !checked, ids: new Set([track.id]) }; }}
+        onPointerDown={event => { if (event.button !== 0 || contextClick(event)) return; event.preventDefault(); sweep.current = { field: field as 'locked' | 'solo' | 'mute', value: !checked, ids: new Set([track.id]) }; }}
         onPointerEnter={event => { const active = sweep.current; if (event.buttons === 1 && active?.field === field) active.ids.add(track.id); }}
         onClick={event => { if (event.detail === 0) toggle(track, field as 'locked' | 'solo' | 'mute', !checked); }}>{field === 'locked' ? 'L' : field === 'solo' ? 'S' : 'M'}</button>;
     })}</td>

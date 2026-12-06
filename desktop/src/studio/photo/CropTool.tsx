@@ -3,6 +3,7 @@ import {
   Check, FlipHorizontal2, FlipVertical2, Keyboard, RectangleHorizontal, RotateCcw, RotateCcwSquare, RotateCwSquare, Ruler, TriangleAlert,
 } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { modifier } from '../../app/system';
 import type { EngineBridge } from '../../bridge';
 import {
   callEngine, frameCanvas, MOST_PHOTO_ANGLE, viewPointerOf, wholeFrame, type Media, type Op, type Photo, type PhotoFrame, type PhotoRect,
@@ -399,17 +400,23 @@ export function CropPanel({ tool }: { tool: CropTool }) {
     {tool.aspect === 'custom' && <span className="photo-crop-ratio">
       <input type="number" className="field" min={0} step="any" aria-label={labels.ratioWidth} value={width} disabled={disabled}
         onChange={event => setWidth(event.target.value)} onBlur={commitCustom}
-        onKeyDown={(event) => { if (event.key === 'Enter') commitCustom(); }} data-test="crop-ratio-width" />
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === 'Enter') commitCustom();
+        }} data-test="crop-ratio-width" />
       <span aria-hidden="true">:</span>
       <input type="number" className="field" min={0} step="any" aria-label={labels.ratioHeight} value={height} disabled={disabled}
         onChange={event => setHeight(event.target.value)} onBlur={commitCustom}
-        onKeyDown={(event) => { if (event.key === 'Enter') commitCustom(); }} data-test="crop-ratio-height" />
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === 'Enter') commitCustom();
+        }} data-test="crop-ratio-height" />
     </span>}
     <button type="button" className="icon-btn" aria-label={labels.swap} title={labels.swap} aria-pressed={tool.swapped}
       disabled={disabled || tool.aspect === 'free'} onClick={tool.swap} data-test="crop-swap">
       <RectangleHorizontal size={14} aria-hidden="true" style={tool.swapped ? { transform: 'rotate(90deg)' } : undefined} />
     </button>
-    <button type="button" className="photo-tool" aria-pressed={tool.straightening} title={`${labels.straighten} (Ctrl)`} disabled={disabled}
+    <button type="button" className="photo-tool" aria-pressed={tool.straightening} title={`${labels.straighten} (${modifier()})`} disabled={disabled}
       onClick={() => tool.setStraightening(!tool.straightening)} data-test="crop-straighten">
       <Ruler size={14} aria-hidden="true" /><span>{labels.straighten}</span>
     </button>
@@ -434,8 +441,8 @@ export function CropPanel({ tool }: { tool: CropTool }) {
     <button type="button" className="icon-btn" aria-label={labels.reset} title={labels.reset} disabled={disabled} onClick={tool.reset}
       data-test="crop-reset"><RotateCcw size={14} aria-hidden="true" /></button>
     <span className="photo-gap" />
-    <span className="photo-keys" title={said.crop} aria-hidden="true"><Keyboard size={14} /></span>
-    <p className="sr-only">{said.crop}</p>
+    <span className="photo-keys" title={said.crop(modifier())} aria-hidden="true"><Keyboard size={14} /></span>
+    <p className="sr-only">{said.crop(modifier())}</p>
     <button type="button" className="btn btn-quiet" onClick={tool.cancel} data-test="crop-cancel">{words.label.cancel}</button>
     <button type="button" className="btn btn-main" onClick={tool.apply} data-test="crop-done"><Check size={13} aria-hidden="true" />{labels.done}</button>
   </div>;

@@ -7,12 +7,14 @@ import { Scrub } from '../timeline/scrub';
 import { clockOf, timecode } from '../timecode';
 import { videoTracks } from './clips';
 import { numberText } from './graph';
+import { contextClick } from '../clicks';
+import { pinchZoom, stepFactor, wheelSteps, wheelTurn } from '../wheel';
 
 /** How many video tracks the mini-timeline shows at once; more are scrolled to (p. 2974). */
 export const MINI_TRACKS = 6;
 /** How wide the column of track numbers is, at the left. */
 const NUMBERS_PX = 30;
-/** How far one notch of the wheel zooms. */
+/** How far one notch of the wheel zooms: on macOS one detent that a swipe adds up to (`wheelSteps`). */
 const WHEEL_ZOOM = 1.25;
 
 /** How a track number stands: white for enabled, grey for disabled, red for enabled but passed over by Up and Down (p. 3025). */
@@ -57,6 +59,8 @@ export function MiniTimeline({ timeline, numbers, frame, current, skipped, onCli
   now.current = { scale, onSeek };
   const scrub = useMemo(() => new Scrub((to, scrubbing) => now.current.onSeek(to, scrubbing)), []);
   const dragging = useRef(false);
+  // What the wheel has turned that is no notch of the zoom yet, on macOS.
+  const wheelRest = useRef(0);
   useEffect(() => () => scrub.cancel(), [scrub]);
 
   useLayoutEffect(() => {
@@ -73,15 +77,20 @@ export function MiniTimeline({ timeline, numbers, frame, current, skipped, onCli
     const element = lanes.current;
     if (!element) return undefined;
     const wheel = (event: WheelEvent) => {
-      if (event.deltaY === 0) return;
+      const by = wheelTurn(event);
+      if (by === 0) return;
       event.preventDefault();
+      // A pinch of a trackpad on macOS zooms in as the fingers spread, as far as they spread, and is no notch (`pinchZoom`).
+      const pinch = pinchZoom(event);
+      const notches = pinch === null ? wheelSteps(by, event.deltaMode, wheelRest) : 0;
+      if (pinch === null && notches === 0) return;
       const box = element.getBoundingClientRect();
       const pointer = event.clientX - box.left;
       const { scale: was } = now.current;
       const at = (element.scrollLeft + pointer) / was;
       // Up zooms out, down in (p. 2974), about the frame under the pointer; never out past the whole timeline.
       setZoom((old) => {
-        const next = Math.max(1, Math.min(64 / Math.max(fitted, 1e-6), old * (event.deltaY < 0 ? 1 / WHEEL_ZOOM : WHEEL_ZOOM)));
+        const next = Math.max(1, Math.min(64 / Math.max(fitted, 1e-6), old * (pinch ?? stepFactor(notches, 1 / WHEEL_ZOOM, WHEEL_ZOOM))));
         requestAnimationFrame(() => { element.scrollLeft = Math.max(0, at * fitted * next - pointer); });
         return next;
       });
@@ -115,7 +124,7 @@ export function MiniTimeline({ timeline, numbers, frame, current, skipped, onCli
         <div className="color-mini-ruler" role="slider" tabIndex={0} aria-label={position} aria-valuemin={0} aria-valuemax={Math.max(0, end - 1)}
           aria-valuenow={frame} aria-valuetext={timecode(frame, clockOf(timeline))} data-test="mini-ruler"
           onPointerDown={(event: PointerEvent) => {
-            if (event.button !== 0) return;
+            if (event.button !== 0 || contextClick(event)) return;
             event.preventDefault();
             dragging.current = true;
             event.currentTarget.setPointerCapture?.(event.pointerId);

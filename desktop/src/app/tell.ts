@@ -32,6 +32,11 @@ export function taskTitle(words: Messages, firstInput: string | null): string {
   return firstInput?.trim().split('\n')[0].trim() || words.label.newTask;
 }
 
+/** What a stored task is called: the name that the user gave it, or else the first line of what it began with. */
+export function sessionTitle(words: Messages, session: { title?: string | null; first_input: string | null }): string {
+  return session.title?.trim() || taskTitle(words, session.first_input);
+}
+
 /** Several texts as one, each on lines of its own. A text with nothing in it is left out. */
 export function joined(texts: string[]): string {
   return texts.filter(text => text.trim() !== '').join('\n');

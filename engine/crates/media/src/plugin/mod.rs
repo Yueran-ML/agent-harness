@@ -23,5 +23,7 @@ mod process;
 mod source;
 pub mod wire;
 
-pub use process::{Backoff, Contain, Launch, Log, Plugin, State, Status, Timeouts, SAID_MOST};
+pub use process::{
+    Backoff, Contain, Launch, Log, Plugin, Prepare, State, Status, Timeouts, SAID_MOST,
+};
 pub use source::PluginSource;

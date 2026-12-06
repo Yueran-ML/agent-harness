@@ -30,6 +30,7 @@ from columbina.skills import (
 from columbina.skills.files import FILE, Root, Skill
 from support.links import link_directory
 from support.loop import SYSTEM, Harness, context, idle, user
+from support.spellings import needs_case_ignored
 
 INTRO = (
     "A skill is a set of instructions for one kind of task, written by the people you work "
@@ -854,6 +855,17 @@ async def test_a_directory_that_differs_from_that_of_a_skill_by_its_case_is_anot
     assert skills.grants(at(home / "NOTES" / "secret.txt")) is False
     assert skills.grants(at(home / "Notes")) is False
     assert skills.grants(at(Path(str(home).swapcase()) / "notes" / "codenames.txt")) is False
+
+
+@needs_case_ignored
+async def test_the_files_of_a_skill_may_be_read_whatever_case_its_home_is_written_in(
+    harness: Harness, tmp_path: Path
+) -> None:
+    directory = put((tmp_path / "home").resolve(), "notes")
+    skills, agent = await asked(harness, tmp_path / "HOME")
+    await skills.found(agent.session, agent.cwd)
+
+    assert skills.grants(access(agent, directory / FILE)) is True
 
 
 async def test_the_files_of_a_skill_may_be_read_once_its_session_was_told_of_it(

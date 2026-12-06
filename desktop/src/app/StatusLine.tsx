@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Activity, Coins, NotebookPen, ShieldAlert, ShieldCheck, TriangleAlert, Wallet } from 'lucide-react';
+import { Activity, CircleHelp, Coins, NotebookPen, ShieldAlert, ShieldCheck, TriangleAlert, Wallet } from 'lucide-react';
 import type { Workspace } from '../useWorkspace';
 import { sayConfinement, sayPermissions } from '../words';
 import { useWords } from './locale';
@@ -95,6 +95,11 @@ export function StatusLine({ workspace, locale, onPermissions, onDetails, onPlan
   const loose = !chat && (status?.sandbox?.strength === 'none' || status?.sandbox?.strength === 'partial');
   const percent = contextPercent(workspace.projection.lastInputTokens, status?.model.context_window);
   const spent = workspace.hasProject ? spentOf(status?.spent, locale) : null;
+  // The models whose requests are not counted in what is spent, for no price of theirs is known.
+  const listed = status?.unpriced;
+  const unpriced = workspace.hasProject && Array.isArray(listed)
+    ? listed.filter(model => typeof model === 'string' && model !== '') : [];
+  const unpricedSaid = unpriced.length > 0 ? words.hint.talk.price.unpriced(unpriced.join(', ')) : null;
 
   const { words: stands, tone } = standingOf(words, {
     status: status?.status, cancelling: workspace.cancelling, loading: workspace.loading,
@@ -128,8 +133,23 @@ export function StatusLine({ workspace, locale, onPermissions, onDetails, onPlan
       <NotebookPen size={13} aria-hidden="true" />{words.label.work.planning}
     </button>}
     {workspace.hasProject && <Stats workspace={workspace} locale={locale} onDetails={onDetails} />}
-    {spent !== null && <span className="status-money" title={words.hint.work.spent} data-test="status-money">
+    {spent !== null && <span
+      className="status-money"
+      title={unpricedSaid === null ? words.hint.work.spent : `${words.hint.work.spent} ${unpricedSaid}`}
+      data-test="status-money"
+    >
       <Wallet size={13} aria-hidden="true" />{words.label.work.spent(spent)}
+      {unpricedSaid !== null && <CircleHelp
+        size={11}
+        className="status-unpriced-mark"
+        role="img"
+        aria-label={words.label.talk.price.partly}
+        data-test="status-unpriced-mark"
+      />}
+    </span>}
+    {/* Nothing counted, and models that no price is known for: that is said, and not that nothing was spent. */}
+    {spent === null && unpricedSaid !== null && <span className="status-money" data-tone="quiet" title={unpricedSaid} data-test="status-unpriced">
+      <Wallet size={13} aria-hidden="true" />{words.label.workflows['Not priced']}
     </span>}
     {percent !== null && <button
       type="button"

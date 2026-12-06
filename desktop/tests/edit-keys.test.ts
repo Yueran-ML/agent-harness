@@ -23,6 +23,10 @@ describe('DaVinci editing keys', () => {
     expect(command('z', { ctrl: true })).toEqual({ kind: 'history', method: 'history.undo' });
     expect(command('z', { meta: true, shift: true })).toEqual({ kind: 'history', method: 'history.redo' });
     expect(editKey(key('z', { shift: true }))).toEqual({ kind: 'fit' });
+    // Ctrl+Y redoes too where there is no macOS; Cmd+Y and Ctrl+Shift+Y do nothing.
+    expect(command('y', { ctrl: true })).toEqual({ kind: 'history', method: 'history.redo' });
+    expect(editKey(key('y', { meta: true }))).toBeNull();
+    expect(editKey(key('y', { ctrl: true, shift: true }))).toBeNull();
   });
   it('sends distinct insert/overwrite/replace/top/append commands with explicit track targets', () => {
     for (const [value, edit] of [['F9', 'insert'], ['F10', 'overwrite'], ['F11', 'replace'], ['F12', 'place_on_top']]) {

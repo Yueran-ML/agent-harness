@@ -98,6 +98,7 @@ function NameField({ value, placeholder, label, onCommit, test }: {
     else onCommit(typed);
   };
   const keys = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       event.currentTarget.blur();

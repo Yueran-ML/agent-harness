@@ -1088,6 +1088,7 @@ mod tests {
             Output::Hdr {
                 peak_nits: 400.0,
                 sdr_white_nits: 160.0,
+                unit_nits: crate::display::SCRGB_WHITE_NITS,
             },
         ));
         hdr.use_texture(&texture).unwrap();
@@ -2303,6 +2304,7 @@ mod tests {
         let output = Output::Hdr {
             peak_nits: 400.0,
             sdr_white_nits: 240.0,
+            unit_nits: crate::display::SCRGB_WHITE_NITS,
         };
         let sdr = mapping(Content::Sdr, output).unwrap();
         assert!(!painter.set_mapping(Some(sdr)));
@@ -2385,6 +2387,7 @@ mod tests {
         let scrgb = Output::Hdr {
             peak_nits: 400.0,
             sdr_white_nits: 240.0,
+            unit_nits: crate::display::SCRGB_WHITE_NITS,
         };
         let mut painter = Painter::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba16Float);
         for (content, values) in [(pq, &values), (hlg_content, &hlg)] {

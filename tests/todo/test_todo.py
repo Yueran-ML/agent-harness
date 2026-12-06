@@ -432,6 +432,16 @@ async def test_a_list_that_was_emptied_is_not_told_again(harness: Harness) -> No
     assert recalled(agent) == []
 
 
+async def test_a_list_written_before_any_reply_is_not_told_again(harness: Harness) -> None:
+    agent = await working(harness, Reply(text="On it."))
+    agent.session.append(TodoWriteEvent(call_id="c-1", items=ITEMS))
+
+    await turn(agent)
+
+    assert recalled(agent) == []
+    assert harness.model.requests[-1].messages[-1] == user("Go on.")
+
+
 # The plugin
 
 

@@ -16,6 +16,7 @@ import { commandOf } from '../src/studio/keys';
 import { enteredFrame } from '../src/studio/timecode';
 import type { MonitorControls } from '../src/studio/useMonitor';
 import { clip, media, timeline } from './timeline-fixture';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 
 const rate = { num: 25, den: 1 };
@@ -49,6 +50,22 @@ it('plays fast at once for Shift+L and Shift+J', () => {
   expect(commandOf({ key: 'L', shiftKey: true }, context)).toEqual({ method: 'transport.play', params: { speed: 8 } });
   expect(commandOf({ key: 'J', shiftKey: true }, context)).toEqual({ method: 'transport.play', params: { speed: -8 } });
   expect(commandOf({ key: 'l' }, context)).toEqual({ method: 'transport.play', params: { speed: 1 } });
+});
+
+it('names the keys of its buttons as a Mac writes them, the speed of Shift+J and Shift+L after the key', () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  render(<FairlightTransport bridge={engine()} session={1} monitor={controls()} marks={{ in: 10, out: 20 }} onMark={() => {}} onFailure={() => {}} />);
+  const title = (name: string) => screen.getByRole('button', { name }).title;
+  expect(['Fast Reverse', 'Fast Forward', 'Loop', 'Play In to Out'].map(title))
+    .toEqual(['Fast Reverse (⇧J: −8×)', 'Fast Forward (⇧L: 8×)', 'Loop (⌘/)', 'Play In to Out (⌥/)']);
+});
+
+it('names the keys of its buttons as Windows writes them, on Windows', () => {
+  vi.stubGlobal('columbina', { platform: 'win32' });
+  render(<FairlightTransport bridge={engine()} session={1} monitor={controls()} marks={{ in: 10, out: 20 }} onMark={() => {}} onFailure={() => {}} />);
+  const title = (name: string) => screen.getByRole('button', { name }).title;
+  expect(['Fast Reverse', 'Fast Forward', 'Loop', 'Play In to Out'].map(title))
+    .toEqual(['Fast Reverse (Shift+J: −8×)', 'Fast Forward (Shift+L: 8×)', 'Loop (Ctrl+/)', 'Play In to Out (Alt+/)']);
 });
 
 it('marks Range In and Out at the playhead and shows them with the duration', () => {
@@ -146,6 +163,20 @@ it('goes to a timecode typed after = or a keypad digit, and not for one that is 
   fireEvent.change(screen.getByRole('textbox', { name: 'Go To Timecode' }), { target: { value: 'x' } });
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'Go To Timecode' }), { key: 'Enter' });
   expect(monitor.seek).toHaveBeenCalledTimes(1);
+});
+
+it('leaves Enter and Escape in Go To Timecode to an input method that is putting the digits together', () => {
+  const monitor = controls();
+  render(<FairlightTransport bridge={engine()} session={1} monitor={monitor} marks={{ in: null, out: null }} onMark={() => {}} onFailure={() => {}} />);
+  fireEvent.keyDown(document.body, { key: '=' });
+  const field = () => screen.queryByRole('textbox', { name: 'Go To Timecode' }) as HTMLInputElement | null;
+  fireEvent.change(field()!, { target: { value: '+1.' } });
+  fireEvent.keyDown(field()!, composing('Enter'));
+  expect(monitor.seek).not.toHaveBeenCalled();
+  fireEvent.keyDown(field()!, composing('Escape'));
+  expect(field()?.value).toBe('+1.');
+  fireEvent.keyDown(field()!, { key: 'Enter' });
+  expect(monitor.seek).toHaveBeenLastCalledWith(125, false);
 });
 
 it('cuts with Razor every unlocked track that a clip crosses at the playhead, in one transaction', async () => {

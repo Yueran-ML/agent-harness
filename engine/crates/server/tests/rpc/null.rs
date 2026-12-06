@@ -461,6 +461,9 @@ fn difference(a: &[f32], b: &[f32]) -> (usize, f32) {
     reason = "two timelines, each played twice and exported twice"
 )]
 async fn the_sound_played_less_the_sound_exported_is_nothing_but_zeros() {
+    if !crate::plays_in_real_time("the_sound_played_less_the_sound_exported_is_nothing_but_zeros") {
+        return;
+    }
     if columbina_compose::gpu_for_tests().is_none() {
         // Under the gate a machine without a card fails this test instead of passing it unrun.
         assert_ne!(

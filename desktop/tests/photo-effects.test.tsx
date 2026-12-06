@@ -16,6 +16,7 @@ import {
   EFFECT_GROUPS, EFFECT_SLIDERS, GRAIN_DEFAULT, groupIsSet, keptShown, keyedShown, neutralOf, NOISE_DEFAULT, readShown,
   SHARPEN_DEFAULT, shownOf, shownText, styleOf, VIGNETTE_DEFAULT, withShown, withStyle,
 } from '../src/studio/photo/effects/effects';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 
 const all = (name: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(`[data-test="${name}"]`)];
@@ -189,6 +190,23 @@ describe('the Effects tab', () => {
     fireEvent.doubleClick(the('effect-grain-roughness').querySelector('label')!);
     await settle();
     expect(given.calls('transaction.apply')).toHaveLength(before);
+  });
+
+  it('leaves Enter and Escape in a value to an input method that is putting a number together', async () => {
+    const given = engine();
+    const effects: PhotoEffects = { noise: { ...NOISE_DEFAULT, luminance: 0.4 } };
+    mount(given, photoWith('p1', effects));
+    await settle();
+    fireEvent.focus(field('sharpen-radius'));
+    fireEvent.change(field('sharpen-radius'), { target: { value: '2' } });
+    fireEvent.keyDown(field('sharpen-radius'), composing('Enter'));
+    await settle();
+    expect(given.calls('transaction.apply')).toEqual([]);
+    fireEvent.keyDown(field('sharpen-radius'), composing('Escape'));
+    expect(field('sharpen-radius').value).toBe('2');
+    fireEvent.keyDown(field('sharpen-radius'), { key: 'Enter' });
+    await settle();
+    expect(last(given)).toEqual([{ op: 'set_photo_effects', photo: 'p1', effects: { ...effects, sharpen: { ...SHARPEN_DEFAULT, radius: 2 } } }]);
   });
 
   it('sets the style of the vignette with the rest as it was, and takes the effects away on Reset', async () => {

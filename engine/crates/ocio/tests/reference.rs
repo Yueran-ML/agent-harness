@@ -14,6 +14,15 @@ use columbina_ocio::{Config, Direction};
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/reference");
 
+/// How near ours are to the numbers of `PyOpenColorIO`: within 1e-5 on x86-64, as CI holds
+/// them. On ARM, where OCIO's SIMD is that of x86 translated (SSE2NEON), one colour of the ACES
+/// 2.0 view of 2448 comes 1.6e-5 from them: within 2e-5, about a fiftieth of a code of 10 bits.
+const NEAR_PYOPENCOLORIO: f64 = if cfg!(target_arch = "aarch64") {
+    2e-5
+} else {
+    1e-5
+};
+
 fn close(a: [f32; 3], b: [f64; 3], tolerance: f64) -> bool {
     (0..3).all(|c| {
         let (a, b) = (f64::from(a[c]), b[c]);
@@ -108,7 +117,7 @@ fn every_space_is_what_pyopencolorio_makes_of_it() {
             processor.apply(&mut ours).unwrap();
             for (i, expected) in entry[what].as_array().unwrap().iter().enumerate() {
                 compared += 1;
-                if !close(ours[i], triple(expected), 1e-5) {
+                if !close(ours[i], triple(expected), NEAR_PYOPENCOLORIO) {
                     failed.push(format!(
                         "{name} {what} {:?}: ours {:?}, PyOpenColorIO {:?}",
                         inputs[i],

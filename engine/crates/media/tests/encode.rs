@@ -2,7 +2,8 @@
 //! back: every frame, with the number that it carries, and the sound at its pitch.
 //!
 //! An encoder of the graphics card that this machine lacks is skipped, unless
-//! `COLUMBINA_REQUIRE_GPU` is `1`: then NVENC must open, for H.264 and for HEVC.
+//! `COLUMBINA_REQUIRE_GPU` is `1`: then NVENC must open, for H.264 and for HEVC (VideoToolbox on
+//! macOS).
 
 mod support;
 
@@ -21,6 +22,14 @@ use support::number_in;
 fn gpu_required() -> bool {
     std::env::var("COLUMBINA_REQUIRE_GPU").as_deref() == Ok("1")
 }
+
+/// The encoder of the graphics that must open for H.264 and HEVC where the graphics card is
+/// required: VideoToolbox on macOS, NVENC elsewhere.
+const REQUIRED: EncoderPath = if cfg!(target_os = "macos") {
+    EncoderPath::VideoToolbox
+} else {
+    EncoderPath::Nvenc
+};
 
 /// Cb and Cr of the pictures written, in 8 bits: far from grey, and from each other, so that
 /// they cannot be read back swapped.
@@ -93,17 +102,18 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
     ONE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The encoders of `codec` to be tried here; NVENC must be among them where the graphics card
-/// is required.
+/// The encoders of `codec` to be tried here; NVENC (VideoToolbox on macOS) must be among them
+/// where the graphics card is required.
 fn encoders(codec: Codec) -> Vec<EncoderPath> {
     let mut found = encoders_for(codec);
-    // Media Foundation, which writes where no card does, has tests of its own.
+    // Media Foundation, and VideoToolbox allowed the processor, which write where no card does,
+    // have tests of their own.
     found.retain(|encoder| !encoder.is_fallback());
     eprintln!("{codec:?} opens with {found:?}");
     if gpu_required() && codec != Codec::ProRes {
         assert!(
-            found.contains(&EncoderPath::Nvenc),
-            "COLUMBINA_REQUIRE_GPU is 1, and NVENC does not open for {codec:?}"
+            found.contains(&REQUIRED),
+            "COLUMBINA_REQUIRE_GPU is 1, and {REQUIRED} does not open for {codec:?}"
         );
     }
     found
@@ -1314,6 +1324,69 @@ fn has_media_foundation() -> bool {
         .is_file()
 }
 
+/// VideoToolbox allowed the processor, on macOS, after the graphics: every frame is there with
+/// its number, in H.264 of 8 bits and HEVC of 10, as the graphics writes them. H.264 wider than
+/// the graphics of a Mac encodes opens with it alone, and the writer, which chooses as an export
+/// chooses, writes every frame of it with Apple's encoder on the processor and with no encoder
+/// before it. So every Mac writes H.264 and HEVC of its own, with the graphics or without, as
+/// Windows writes H.264.
+#[cfg(target_os = "macos")]
+#[test]
+fn videotoolbox_allowed_the_processor_writes_what_the_graphics_of_a_mac_does_not() {
+    let _one = one_at_a_time();
+    let software = EncoderPath::VideoToolboxSoftware;
+    let directory = tempfile::tempdir().unwrap();
+    let rate = Rate { num: 25, den: 1 };
+    for (codec, bits) in [(Codec::H264, 8), (Codec::Hevc, 10)] {
+        // Tried last, after the graphics; and it opens on every Mac.
+        let found = encoders_for(codec);
+        assert_eq!(found.last(), Some(&software), "{codec:?}: {found:?}");
+        let file = directory.path().join(format!("sw-{}.mp4", codec.name()));
+        written_and_read(&file, software, codec, bits, bits, rate);
+    }
+    // 4352 wide: more than the 4096 that the encoder of H.264 of the graphics takes. So the
+    // graphics, which is not allowed the processor, does not open for it, and the encoder on
+    // the processor is the only one that does.
+    let wide = VideoSettings {
+        codec: Codec::H264,
+        width: 4352,
+        height: 256,
+        rate,
+        bits: 8,
+        quality: Quality::Medium,
+    };
+    let plain = VideoOptions::default();
+    let found = columbina_media::encoders_for_picture(&wide, &plain);
+    assert_eq!(
+        found,
+        [software],
+        "H.264 of 4352 × 256 opens with {found:?}"
+    );
+    let file = directory.path().join("wide.mp4");
+    let tags = ColorTags::default();
+    let mut writer = Writer::create_with(&file, wide, None, &tags, &plain).unwrap();
+    assert_eq!(writer.encoder(), software);
+    assert!(writer.fallbacks().is_empty(), "{:?}", writer.fallbacks());
+    let mut picture = coloured(4352, 256, 8);
+    for frame in 0..30 {
+        stamp(&mut picture, frame);
+        writer.video(&picture).unwrap();
+    }
+    writer.finish().unwrap();
+    let video = probe(&file).unwrap().video.unwrap();
+    assert_eq!(
+        (video.codec.as_str(), video.width, video.height),
+        ("h264", 4352, 256)
+    );
+    let mut decoder = VideoDecoder::open(&file, Hardware::Off).unwrap();
+    for frame in 0..30 {
+        let picture = decoder.next().unwrap().unwrap();
+        let number = number_in(&picture.luma, picture.luma_stride, picture.bits);
+        assert_eq!(number, Some(frame), "frame {frame} of {}", file.display());
+    }
+    assert!(decoder.next().unwrap().is_none());
+}
+
 #[test]
 fn the_first_encoder_that_opens_writes_the_file() {
     let _one = one_at_a_time();
@@ -1636,14 +1709,14 @@ fn ratio(said: &str, key: &str) -> f64 {
     above.parse::<f64>().unwrap() / below.parse::<f64>().unwrap()
 }
 
-/// The encoders of HEVC that open here; NVENC must be among them where the graphics card is
-/// required.
+/// The encoders of HEVC that open here; NVENC (VideoToolbox on macOS) must be among them where
+/// the graphics card is required.
 fn hevc_encoders() -> Vec<EncoderPath> {
     let mut found = encoders_for(Codec::Hevc);
     found.retain(|encoder| !encoder.is_fallback());
     assert!(
-        found.contains(&EncoderPath::Nvenc) || !gpu_required(),
-        "NVENC is required"
+        found.contains(&REQUIRED) || !gpu_required(),
+        "{REQUIRED} is required"
     );
     found
 }

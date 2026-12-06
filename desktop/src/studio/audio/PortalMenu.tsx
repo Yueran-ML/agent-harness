@@ -3,6 +3,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { overlayMoved, useOverlay } from '../../app/overlay';
+import { onMac } from '../../app/system';
 import '../fairlight/routing.css';
 
 /** Where a menu opens: under an element (a button), or at a point of the window (a right-click). */
@@ -25,8 +26,10 @@ const lost = (focus: Element | null, popup: HTMLElement) =>
  * It says where it lies, so that the engine's view is hidden only where the menu reaches the
  * viewer; the keys of the page are held back while it is open wherever it lies.
  */
-export function PortalMenu({ anchor, label, onClose, children, className = 'route-menu' }: {
+export function PortalMenu({ anchor, label, onClose, children, className = 'route-menu', test }: {
   anchor: MenuAnchor; label: string; onClose: () => void; children: ReactNode; className?: string;
+  /** What the tests find it by (`data-test`). */
+  test?: string;
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: MARGIN, top: MARGIN });
@@ -78,7 +81,7 @@ export function PortalMenu({ anchor, label, onClose, children, className = 'rout
     document.addEventListener('pointerdown', away);
     return () => document.removeEventListener('pointerdown', away);
   }, []);
-  return createPortal(<div ref={menu} className={className} data-studio-portal="" role="menu" aria-label={label}
+  return createPortal(<div ref={menu} className={className} data-studio-portal="" role="menu" aria-label={label} data-test={test}
     style={{ ...position, maxHeight: 'min(250px, calc(100vh - 8px))', maxWidth: 'calc(100vw - 8px)' }}
     onPointerDown={stop} onMouseDown={stop} onClick={stop} onDoubleClick={stop}
     onContextMenu={event => { event.preventDefault(); stop(event); }}
@@ -91,8 +94,9 @@ export function PortalMenu({ anchor, label, onClose, children, className = 'rout
         buttons[next]?.focus();
       } else if (event.key === 'Escape') now.current.onClose();
       else if (['Enter', ' '].includes(event.key) && at >= 0) {
+        // The click is given the keys held, and on a Mac ⌘ besides, which is held in the place of Ctrl there.
         buttons[at].dispatchEvent(new MouseEvent('click', {
-          bubbles: true, ctrlKey: event.ctrlKey, altKey: event.altKey, shiftKey: event.shiftKey,
+          bubbles: true, ctrlKey: event.ctrlKey, altKey: event.altKey, shiftKey: event.shiftKey, metaKey: event.metaKey && onMac(),
         }));
       } else {
         // Tab leaves the menu, which is put away; any other key is not the menu's.

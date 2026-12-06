@@ -4,10 +4,12 @@ import {
   Trash2, X, type LucideIcon,
 } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { shortcutOf } from '../../app/system';
 import type { AiWindowProps } from '../ai/context';
 import type { Menu, MenuItem } from '../color/ColorMenu';
 import { CoveringMenu } from '../color/CoveringMenu';
 import type { Media, Monitor, Rate, Timeline } from '../engine';
+import { useFloating } from '../floating';
 import { refusalOf } from '../inspector/refusal';
 import { writing } from '../keys';
 import { Thumbnails } from '../media/Thumbnails';
@@ -165,6 +167,9 @@ function FootButton({ id, label, title, Icon, disabled = false, onClick }: {
  * (Insert, Append, Place on Top), as the source monitor's edits do. Jobs are asked through `ctx.jobs`; every change is one step of
  * the project, sent one after another at the revision that the one before made, or at the revision that a timeline's words were read
  * at, so that words that moved are refused rather than changed.
+ *
+ * In the studio it floats over the left of the page, as Resolve's window does, so that the viewer and the timeline stay in sight
+ * beside it and keep their keys; Escape within it closes it.
  */
 export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProps) {
   const all = useWords();
@@ -212,6 +217,8 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
   // after a copy runs once the copy has read them.
   const [copied, setCopied] = useState<Piece[] | null>(null);
   const copiedNow = useRef<Piece[] | null>(null);
+  const own = useRef<HTMLElement>(null);
+  useFloating(own);
 
   // Search (p. 850): across every clip of the Clips panel, or the timeline's words.
   const [search, setSearch] = useState<{ open: boolean; find: string; mode: SearchMode; replacement: string; at: number }>(
@@ -656,8 +663,16 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
   };
   const subjectName = view.mode === 'timeline' ? view.timeline?.name ?? '' : view.media?.name ?? '';
 
-  return <section className="transcript" aria-label={labels.Transcription} data-mode={view.mode} data-test="transcript-window"
-    data-media={ofMedia ? chosenIds.join(' ') : undefined} data-timeline={subjectTimeline ?? undefined}>
+  // Escape closes the window, unless something of it took the key first (a menu, a dialog, the search, a field written in).
+  const leave = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || writing(event.target) || menu !== null || dialog !== null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onClose();
+  };
+
+  return <section ref={own} className="transcript" aria-label={labels.Transcription} data-mode={view.mode} data-test="transcript-window"
+    data-media={ofMedia ? chosenIds.join(' ') : undefined} data-timeline={subjectTimeline ?? undefined} onKeyDown={leave}>
     <header className="transcript-head">
       <h2 className="transcript-title">{view.mode === 'timeline' ? labels['Timeline Transcription'] : labels.Transcription}</h2>
       <span className="transcript-subject" title={subjectName} data-test="transcript-subject">{subjectName}</span>
@@ -718,9 +733,9 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
         <FootButton id="marker" label={labels.Marker} Icon={Bookmark} disabled={view.timeline === null} onClick={marker} />
         <FootButton id="remove-silences" label={labels['Remove Silent Portions']} Icon={RemoveFormatting} disabled={silences.length === 0} onClick={removeSilences} />
         <span className="transcript-gap" />
-        <FootButton id="cut" label={labels.Cut} title={`${labels.Cut} (Ctrl+X)`} Icon={Scissors} disabled={chosen === null} onClick={() => cut()} />
-        <FootButton id="copy" label={labels.Copy} title={`${labels.Copy} (Ctrl+C)`} Icon={Copy} disabled={chosen === null} onClick={() => copy()} />
-        <FootButton id="paste" label={labels.Paste} title={`${labels.Paste} (Ctrl+V)`} Icon={ClipboardPaste} disabled={copied === null || copied.length === 0}
+        <FootButton id="cut" label={labels.Cut} title={`${labels.Cut} (${shortcutOf('Ctrl+X')})`} Icon={Scissors} disabled={chosen === null} onClick={() => cut()} />
+        <FootButton id="copy" label={labels.Copy} title={`${labels.Copy} (${shortcutOf('Ctrl+C')})`} Icon={Copy} disabled={chosen === null} onClick={() => copy()} />
+        <FootButton id="paste" label={labels.Paste} title={`${labels.Paste} (${shortcutOf('Ctrl+V')})`} Icon={ClipboardPaste} disabled={copied === null || copied.length === 0}
           onClick={() => paste()} />
         <FootButton id="delete" label={labels.Delete} Icon={Trash2} disabled={chosen === null} onClick={() => remove()} />
       </>}

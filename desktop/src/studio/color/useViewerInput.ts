@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { onMac } from '../../app/system';
 import type { EngineBridge } from '../../bridge';
 import { callEngine, EngineError, viewPointerOf, type ViewerTool, type WindowState, type WindowUnbound,
   type Viewport, type PreparedViewport, type ViewNavigation, type WindowDeleted, type WindowTopology,
@@ -409,14 +410,17 @@ export function useViewerInput({ bridge, session, native, loaded, timeline, phot
     }
   }), [bridge, accept, terminal, unbound, viewer, navigate, enqueue, prepared, movePan, remove]);
 
+  // Ctrl+= and Ctrl+- zoom the viewer, Shift+Z fits it and Alt+Shift+Z shows it at 100%. On a Mac ⌘ is held in the place of Ctrl,
+  // and ⇧⌘Z is left to redo there, as Ctrl+Shift+Z is; elsewhere a key with Meta held is not the viewer's.
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       const target = event.target;
-      if (event.defaultPrevented || event.metaKey || !(target instanceof Element) || !viewer.current?.contains(target)
+      if (event.defaultPrevented || (event.metaKey && !onMac()) || !(target instanceof Element) || !viewer.current?.contains(target)
         || target.closest('input,textarea,select,[contenteditable="true"]')) return;
+      const ctrl = event.ctrlKey || event.metaKey;
       let intention: Parameters<typeof navigate>[0] | null = null;
-      if (event.ctrlKey && !event.altKey && ['=', '+', '-'].includes(event.key)) intention = { operation: 'zoom', factor: event.key === '-' ? 1 / VIEWER_ZOOM_STEP : VIEWER_ZOOM_STEP };
-      else if (!event.ctrlKey && event.shiftKey && (event.code === 'KeyZ' || event.key.toLowerCase() === 'z')) intention = event.altKey ? { operation: 'scale', scale: 1 } : { operation: 'fit' };
+      if (ctrl && !event.altKey && ['=', '+', '-'].includes(event.key)) intention = { operation: 'zoom', factor: event.key === '-' ? 1 / VIEWER_ZOOM_STEP : VIEWER_ZOOM_STEP };
+      else if (!ctrl && event.shiftKey && (event.code === 'KeyZ' || event.key.toLowerCase() === 'z')) intention = event.altKey ? { operation: 'scale', scale: 1 } : { operation: 'fit' };
       if (intention) { event.preventDefault(); navigate(intention); }
     };
     window.addEventListener('keydown', down);

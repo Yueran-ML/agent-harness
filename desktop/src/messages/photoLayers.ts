@@ -73,6 +73,11 @@ const entries = {
     '拖动图层可以移动它，也可以按住 Alt 再按上下方向键。双击名称可以重命名。',
     'レイヤーはドラッグするか、Alt キーを押しながら上下の矢印キーを押すと移動します。名前をダブルクリックすると変更できます。',
   ],
+  // On a Mac, where the key is the Option key, written ⌥.
+  'Drag a layer to move it, or hold ⌥ and press the up or down arrow. Double-click a name to rename it.': [
+    '拖动图层可以移动它，也可以按住 ⌥ 再按上下方向键。双击名称可以重命名。',
+    'レイヤーはドラッグするか、⌥ キーを押しながら上下の矢印キーを押すと移動します。名前をダブルクリックすると変更できます。',
+  ],
   'These sliders change the adjustment layer “{name}”.': ['这些滑块调整的是调整图层“{name}”。', 'これらのスライダーは調整レイヤー「{name}」を調整します。'],
   'An adjustment layer has a grade of its own, done to the layers below it.': [
     '调整图层有自己的调色，作用于它下面的图层。', '調整レイヤーには独自のグレードがあり、その下のレイヤーに適用されます。',

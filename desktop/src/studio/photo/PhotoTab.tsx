@@ -173,6 +173,7 @@ function BasicSlider({ name, label, value, disabled, mark, onStart, onPreview, o
       aria-label={`${label} ${words.label.studio.photoPage.basic.value}`} value={shown} disabled={disabled}
       onFocus={event => event.currentTarget.select()} onChange={event => setDraft(event.target.value)} onBlur={send}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === 'Enter') { event.preventDefault(); send(); }
         else if (event.key === 'Escape' && draft !== null) { event.preventDefault(); event.stopPropagation(); setDraft(null); }
       }} data-test={`basic-value-${name}`} />

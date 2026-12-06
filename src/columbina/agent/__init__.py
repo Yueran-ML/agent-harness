@@ -48,7 +48,9 @@ from columbina.agent.events import (
 from columbina.agent.inbox import (
     INBOX,
     Arrivals,
+    Given,
     Inbox,
+    InboxEditedEvent,
     InboxItem,
     InboxSplicedEvent,
     Queue,
@@ -57,6 +59,9 @@ from columbina.agent.inbox import (
     claim_task,
     clear_inbox,
     enqueue,
+    reword,
+    take_back,
+    waiting,
 )
 from columbina.agent.replies import CUT_OFF, replies
 from columbina.kernel import Context
@@ -89,7 +94,9 @@ __all__ = [
     "ErrorDecision",
     "Facts",
     "GiveUp",
+    "Given",
     "Inbox",
+    "InboxEditedEvent",
     "InboxItem",
     "InboxSplicedEvent",
     "Queue",
@@ -110,6 +117,9 @@ __all__ = [
     "inject",
     "name",
     "replies",
+    "reword",
+    "take_back",
+    "waiting",
 ]
 
 name = "agent"
@@ -119,7 +129,7 @@ inject = (SESSIONS,)
 def apply(ctx: Context, config: object) -> None:
     """Provide the agent service and register the events of the inbox."""
     sessions = ctx.use(SESSIONS)
-    sessions.declare(ctx, InboxSplicedEvent)
+    sessions.declare(ctx, InboxSplicedEvent, InboxEditedEvent)
     agents = Agents(sessions)
     agents.context.add(ctx, "interruption", INTERRUPTION)
     ctx.provide(AGENTS, agents)

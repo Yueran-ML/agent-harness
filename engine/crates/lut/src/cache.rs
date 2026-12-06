@@ -45,6 +45,9 @@ pub struct Roots {
 impl Roots {
     /// The file that `name` is.
     ///
+    /// A relative name parts its folders with `/` or `\`, as the names of LUTs are checked, so a
+    /// name written on Windows is found on macOS too, where `\` would be a letter of a file's name.
+    ///
     /// # Errors
     /// A relative name is no file in the project's folder or the library.
     pub fn resolve(&self, name: &str) -> Result<PathBuf, LoadError> {
@@ -52,10 +55,15 @@ impl Roots {
         if path.is_absolute() {
             return Ok(path.to_path_buf());
         }
+        let parted = if cfg!(windows) {
+            path.to_path_buf()
+        } else {
+            PathBuf::from(name.replace('\\', "/"))
+        };
         self.project
             .iter()
             .chain(&self.library)
-            .map(|root| root.join(path))
+            .map(|root| root.join(&parted))
             .find(|candidate| candidate.is_file())
             .ok_or_else(|| LoadError::NotFound {
                 name: name.to_owned(),

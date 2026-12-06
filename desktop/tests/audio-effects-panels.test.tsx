@@ -9,6 +9,7 @@ import { EffectPanel } from '../src/studio/audio/EffectPanel';
 import { InsertSlots } from '../src/studio/fairlight/InsertSlots';
 import { defaultEffect } from '../src/studio/audio/effectModel';
 import type { AudioAutomationAdapter } from '../src/studio/audio/automationAdapter';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 import { timeline } from './timeline-fixture';
 beforeEach(() => { likeABrowser(); vi.stubGlobal('PointerEvent', MouseEvent); });
@@ -54,6 +55,19 @@ it('keeps full slots replaceable and exposes an actual parameter window', async 
   fireEvent.change(screen.getByRole('combobox', { name: 'Replace effect 1' }), { target: { value: 'limiter' } }); await settle();
   expect(s.insert()).toMatchObject({ id: 'fresh', effect: { kind: 'limiter', ceiling_db: -1 } });
   fireEvent.click(screen.getByRole('button', { name: 'Limiter' })); expect(within(screen.getByRole('dialog', { name: 'Limiter' })).getByRole('spinbutton', { name: 'Ceiling value' })).toBeTruthy();
+});
+it('keeps the window of an effect open, and the name of a preset being written in it, while an input method takes Escape', () => {
+  setup('gain', { slots: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Gain' }));
+  const window = () => screen.queryByRole('dialog', { name: 'Gain' });
+  fireEvent.click(within(window()!).getByRole('button', { name: 'Save preset' }));
+  const name = within(window()!).getByRole('textbox', { name: 'Preset name' }) as HTMLInputElement;
+  fireEvent.change(name, { target: { value: '声' } });
+  fireEvent.keyDown(name, composing('Escape'));
+  expect(window()).not.toBeNull();
+  expect(name.value).toBe('声');
+  fireEvent.keyDown(name, { key: 'Escape' });
+  expect(window()).toBeNull();
 });
 it('records exact insert path and never falls back to static writes when touch is refused', async () => {
   const automation: AudioAutomationAdapter = { enabled: true, recording: true, trim: false, preview: false, active: () => false, start: vi.fn(() => false), change: vi.fn(), end: vi.fn(), instant: vi.fn(() => false), show: vi.fn(), live: null };

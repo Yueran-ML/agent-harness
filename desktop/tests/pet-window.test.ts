@@ -10,9 +10,10 @@ const sheet = (given: Partial<Sheet> = {}): Sheet => ({ sheet: 'data:image/png;b
 const idle: Shown = { state: 'idle', label: '', bubble: '' };
 
 /** A shell that answers the window, and hands it what a test tells it. */
-function shell(first: { pet: Sheet | null; shown: Shown }) {
+function shell(first: { pet: Sheet | null; shown: Shown }, platform = 'win32') {
   const heard: { shown: ((shown: Shown) => void)[]; sheet: ((pet: Sheet | null) => void)[] } = { shown: [], sheet: [] };
   const bridge = {
+    platform,
     ready: vi.fn(async () => first),
     onShown: vi.fn((callback: (shown: Shown) => void) => { heard.shown.push(callback); return () => { heard.shown = heard.shown.filter(one => one !== callback); }; }),
     onSheet: vi.fn((callback: (pet: Sheet | null) => void) => { heard.sheet.push(callback); return () => { heard.sheet = heard.sheet.filter(one => one !== callback); }; }),
@@ -28,8 +29,8 @@ const clock = () => now;
 const pet = () => document.getElementById('pet')!;
 const bubble = () => document.getElementById('bubble')!;
 const at = (column: number, row: number) => `${-column * 192 * SCALE}px ${-row * 208 * SCALE}px`;
-const point = (type: string, x: number, y: number, button = 0) =>
-  pet().dispatchEvent(new MouseEvent(type, { button, screenX: x, screenY: y, bubbles: true, cancelable: true }));
+const point = (type: string, x: number, y: number, button = 0, ctrlKey = false) =>
+  pet().dispatchEvent(new MouseEvent(type, { button, ctrlKey, screenX: x, screenY: y, bubbles: true, cancelable: true }));
 
 beforeEach(() => {
   now = 1000;
@@ -152,6 +153,59 @@ describe('the pet in its window', () => {
     expect(bridge.click).toHaveBeenCalledTimes(1);
     expect(pet().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))).toBe(false);
     expect(bridge.menu).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens its menu at a click with Control on a Mac, and neither drags nor shows the main window', async () => {
+    const { bridge } = shell({ pet: sheet(), shown: idle }, 'darwin');
+    await startPet(document, bridge, vi.fn(), clock, false);
+    // Chromium tells of the press of the left button with Control, of the menu at once, and of the release, and of no click.
+    point('pointerdown', 100, 100, 0, true);
+    expect(pet().dispatchEvent(new MouseEvent('contextmenu', { button: 0, ctrlKey: true, bubbles: true, cancelable: true }))).toBe(false);
+    point('pointerup', 100, 100, 0, true);
+    expect(bridge.drag).not.toHaveBeenCalled();
+    expect(bridge.click).not.toHaveBeenCalled();
+    expect(bridge.menu).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a press with Ctrl elsewhere than on a Mac for a click', async () => {
+    const { bridge } = shell({ pet: sheet(), shown: idle }, 'win32');
+    await startPet(document, bridge, vi.fn(), clock, false);
+    point('pointerdown', 100, 100, 0, true);
+    point('pointerup', 100, 100, 0, true);
+    expect(bridge.drag.mock.calls).toEqual([['start']]);
+    expect(bridge.click).toHaveBeenCalledTimes(1);
+    expect(bridge.menu).not.toHaveBeenCalled();
+  });
+
+  it('holds the pointer while it is pressed, and ends a drag where the pointer is taken from it', async () => {
+    const held = vi.fn();
+    const asTheTestsHaveIt = Object.getOwnPropertyDescriptor(Element.prototype, 'setPointerCapture');
+    Object.defineProperty(Element.prototype, 'setPointerCapture', { value: held, configurable: true, writable: true });
+    try {
+      const { bridge } = shell({ pet: sheet(), shown: idle });
+      await startPet(document, bridge, vi.fn(), clock, false);
+      const down = new MouseEvent('pointerdown', { button: 0, screenX: 100, screenY: 100, bubbles: true, cancelable: true });
+      Object.defineProperty(down, 'pointerId', { value: 7 });
+      pet().dispatchEvent(down);
+      expect(held).toHaveBeenCalledExactlyOnceWith(7);
+      point('pointermove', 140, 100);
+      pet().dispatchEvent(new MouseEvent('lostpointercapture', { bubbles: true }));
+      expect(bridge.drag.mock.calls).toEqual([['start'], ['move'], ['end']]);
+      // The press is over: a pointer that is let go afterwards is no click, and moves nothing.
+      point('pointermove', 160, 100);
+      point('pointerup', 160, 100);
+      expect(bridge.drag).toHaveBeenCalledTimes(3);
+      expect(bridge.click).not.toHaveBeenCalled();
+      // A press that did not become a drag is no click where the pointer is taken from it.
+      point('pointerdown', 100, 100);
+      pet().dispatchEvent(new MouseEvent('lostpointercapture', { bubbles: true }));
+      point('pointerup', 100, 100);
+      expect(bridge.drag.mock.calls).toEqual([['start'], ['move'], ['end'], ['start']]);
+      expect(bridge.click).not.toHaveBeenCalled();
+    } finally {
+      if (asTheTestsHaveIt) Object.defineProperty(Element.prototype, 'setPointerCapture', asTheTestsHaveIt);
+      else delete (Element.prototype as { setPointerCapture?: unknown }).setPointerCapture;
+    }
   });
 
   it('hears nothing more once it is stopped', async () => {

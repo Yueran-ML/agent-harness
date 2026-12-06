@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { EngineBridge } from '../../bridge';
+import { onMac } from '../../app/system';
 import type { AudioStream, ChannelMap, Clip, Media, Timeline } from '../engine';
 import { automaticChannels, channelChoice, channelKey, channelSources as sources } from '../media/audioLayout';
 import { useFairlightText } from '../fairlight/words';
@@ -83,7 +84,7 @@ export function AudioConfig({ clips, timeline, media, commit, bridge, session }:
         : old.includes(index) ? old.filter(item => item !== index) : [...old, index])} />}
     <fieldset disabled={disabled || selectedChannels.length === 0}>
       <legend>{t('Channel Level')}</legend>
-      <p className="caption">{t('Ctrl or Shift-click channels to set their level together.')}</p>
+      <p className="caption">{t(onMac() ? '⌘ or Shift-click channels to set their level together.' : 'Ctrl or Shift-click channels to set their level together.')}</p>
       <label>{t('Level')}<input type="range" aria-label={t('Selected channel level')} min={-100} max={24} step={.1}
         value={selectedLevel !== null && Number.isFinite(selectedLevel) ? selectedLevel : 0}
         aria-valuetext={selectedLevel === null ? t('Mixed values') : Number.isFinite(selectedLevel) ? `${selectedLevel} dB` : '—'}

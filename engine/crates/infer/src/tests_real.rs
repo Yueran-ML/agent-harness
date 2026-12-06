@@ -72,10 +72,11 @@ struct Report {
 }
 
 #[test]
-#[ignore = "needs COLUMBINA_ORT, the folder of onnxruntime.dll (ONNX Runtime 1.24 or later, for \
-            the processor), and COLUMBINA_REAL_MODELS, a folder of the models' files, each named \
-            as the mirror names it (<id>-<version>-<name>, as the release ai-models-1 holds them) \
-            or put in a folder of its model's id; run alone, with --nocapture"]
+#[ignore = "needs COLUMBINA_ORT, the folder of onnxruntime.dll (libonnxruntime.dylib on macOS; \
+            ONNX Runtime 1.24 or later, for the processor), and COLUMBINA_REAL_MODELS, a folder \
+            of the models' files, each named as the mirror names it (<id>-<version>-<name>, as \
+            the release ai-models-1 holds them) or put in a folder of its model's id; run alone, \
+            with --nocapture"]
 fn every_model_whose_real_files_are_given_is_pinned_to_them_loads_and_runs_as_its_contract_says() {
     let Some(folder) = std::env::var_os(MODELS_VARIABLE).filter(|value| !value.is_empty()) else {
         panic!("{MODELS_VARIABLE} names no folder of the models' files");

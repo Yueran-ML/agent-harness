@@ -428,6 +428,20 @@ describe('the Scene Detect window', () => {
     expect(button('scene-add').disabled).toBe(true);
   });
 
+  it('tells a reader the key of Delete as the system has it: Backspace on macOS, which deletes the cut as Delete does, and Delete elsewhere', async () => {
+    for (const [platform, named] of [['darwin', 'Backspace'], ['win32', 'Delete'], ['linux', 'Delete']]) {
+      cleanup();
+      vi.stubGlobal('columbina', { platform });
+      const shell = shellOf();
+      shell.mount(ctx => <SceneDetectWindow ctx={ctx} onClose={() => {}} media="m1" />);
+      await settle();
+      expect(button('scene-delete').getAttribute('aria-keyshortcuts'), platform).toBe(named);
+      fireEvent.click(screen.getAllByTestId('scene-cut')[1]);
+      key(named);
+      expect(listed(), platform).toEqual([50, 199, 200]);
+    }
+  });
+
   it('prunes the cuts between In and Out to the most likely of each group, and all of them without marks', async () => {
     const shell = shellOf();
     shell.mount(ctx => <SceneDetectWindow ctx={ctx} onClose={() => {}} media="m1" />);

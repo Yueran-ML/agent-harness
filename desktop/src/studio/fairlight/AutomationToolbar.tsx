@@ -185,6 +185,7 @@ export function AutomationToolbar({ bridge, session, timeline, view, update, rec
           onChange={e => setGlideDraft(e.target.value)}
           onBlur={commitGlide}
           onKeyDown={e => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === 'Enter') { e.preventDefault(); commitGlide(); }
             else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setGlideDraft(null); }
           }}

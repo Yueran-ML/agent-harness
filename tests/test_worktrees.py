@@ -11,7 +11,7 @@ import threading
 from collections.abc import Callable, Generator, Iterator, Sequence
 from pathlib import Path
 from types import SimpleNamespace
-from typing import BinaryIO, Protocol, cast
+from typing import Any, BinaryIO, Protocol, cast
 
 import pytest
 
@@ -44,8 +44,13 @@ class CopyIgnored(Protocol):
 git_command = cast("GitCommand", vars(worktrees)["_git"])
 unsafe_config = cast("Callable[[str], str | None]", vars(worktrees)["_unsafe_config"])
 copy_ignored = cast("CopyIgnored", vars(worktrees)["_copied"])
-copy_file = cast("Callable[[Path, Path, int | None, int], int]", vars(worktrees)["_copy_file"])
-copy_free = cast("Callable[[BinaryIO, Path], int]", vars(worktrees)["_copy_free"])
+copy_file = cast("Callable[..., int]", vars(worktrees)["_copy_file"])
+copy_free = cast("Callable[[BinaryIO, Path, int, Any], int]", vars(worktrees)["_copy_free"])
+Budget = cast("Callable[[], Any]", vars(worktrees)["_Budget"])
+room = cast("Callable[[Path, int, int], int]", vars(worktrees)["_room"])
+copy_plan = cast(
+    "Callable[[Path, Sequence[str]], dict[str, int | None]]", vars(worktrees)["_copy_plan"]
+)
 
 
 def rewrite_pointer(path: Path, data: bytes) -> None:
@@ -907,9 +912,9 @@ def test_copy_holds_its_target_directory_until_metadata_and_publication_finish(
     injected = False
     blocked = False
 
-    def space(output: BinaryIO, path: Path) -> int:
+    def space(output: BinaryIO, path: Path, needed: int, budget: object) -> int:
         nonlocal injected, blocked
-        found = original(output, path)
+        found = original(output, path, needed, budget)
         if path == target and not injected:
             injected = True
             try:
@@ -1013,6 +1018,51 @@ def test_copy_patterns_cannot_escape_or_name_ambiguous_paths(project: Path, patt
         made(git_of(), project, "task")
 
 
+GIB = 1024**3
+
+ON_MACOS = pytest.mark.skipif(sys.platform != "darwin", reason="only macOS purges space for files")
+
+
+def purgeable(monkeypatch: pytest.MonkeyPatch, important: int | None) -> list[Path]:
+    """Have macOS say how many bytes a volume has for files of the user, and list where it is asked.
+
+    ``None`` stands for a volume of which macOS says nothing. Elsewhere nobody asks.
+    """
+    asked: list[Path] = []
+
+    def reading(directory: Path) -> int | None:
+        asked.append(directory)
+        return important
+
+    monkeypatch.setattr(worktrees, "_important", reading, raising=False)
+    return asked
+
+
+def counted_free(monkeypatch: pytest.MonkeyPatch, free: int) -> None:
+    """Have ``statvfs`` count ``free`` bytes on every volume, before a copy and while it goes on."""
+
+    def usage(path: Path) -> SimpleNamespace:
+        return SimpleNamespace(free=free)
+
+    def status(descriptor: int) -> SimpleNamespace:
+        return SimpleNamespace(f_bavail=free, f_frsize=1)
+
+    monkeypatch.setattr(shutil, "disk_usage", usage)
+    monkeypatch.setattr(os, "fstatvfs", status, raising=False)
+
+
+def planned_as(monkeypatch: pytest.MonkeyPatch, size: int) -> None:
+    """Have each file that is to be copied planned as ``size`` bytes, which no test has to write."""
+
+    def plan(top: Path, paths: Sequence[str]) -> dict[str, int | None]:
+        return {
+            relative: None if found is None else size
+            for relative, found in copy_plan(top, paths).items()
+        }
+
+    monkeypatch.setattr(worktrees, "_copy_plan", plan)
+
+
 def test_copy_limits_and_free_space_are_checked_before_creation(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1024,6 +1074,7 @@ def test_copy_limits_and_free_space_are_checked_before_creation(
         return SimpleNamespace(free=9)
 
     monkeypatch.setattr(shutil, "disk_usage", space)
+    purgeable(monkeypatch, None)
     with pytest.raises(WorktreeError, match="must leave 4"):
         made(git_of(), project, "full", min_free_bytes=4)
     assert listed(git_of(), project) == []
@@ -1036,6 +1087,7 @@ def test_checkout_growth_is_checked_before_copying_and_is_cleaned_up(
         return SimpleNamespace(free=100 if path == project else 3)
 
     monkeypatch.setattr(shutil, "disk_usage", space)
+    purgeable(monkeypatch, None)
     with pytest.raises(WorktreeError, match="too little space"):
         made(git_of(), project, "task", min_free_bytes=4)
     assert listed(git_of(), project) == []
@@ -1047,9 +1099,11 @@ def test_file_growth_during_copy_never_spends_more_than_reserved(
     (project / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
     original = copy_file
 
-    def growing(source: Path, target: Path, remaining: int | None, minimum: int) -> int:
+    def growing(
+        source: Path, target: Path, remaining: int | None, minimum: int, budget: object
+    ) -> int:
         source.write_bytes(b"more than six bytes")
-        return original(source, target, remaining, minimum)
+        return original(source, target, remaining, minimum, budget)
 
     monkeypatch.setattr(worktrees, "_copy_file", growing)
     with pytest.raises(WorktreeError, match="exceeds the remaining 6 bytes"):
@@ -1065,7 +1119,7 @@ def test_free_space_is_checked_for_each_copy_chunk(
     def space(path: Path) -> SimpleNamespace:
         return SimpleNamespace(free=100)
 
-    def while_copying(output: BinaryIO, directory: Path) -> int:
+    def while_copying(output: BinaryIO, directory: Path, needed: int, budget: object) -> int:
         return 9
 
     monkeypatch.setattr(shutil, "disk_usage", space)
@@ -1073,6 +1127,271 @@ def test_free_space_is_checked_for_each_copy_chunk(
     with pytest.raises(WorktreeError, match="fewer than 4 free bytes"):
         made(git_of(), project, "task", min_free_bytes=4)
     assert listed(git_of(), project) == []
+
+
+@ON_MACOS
+def test_on_macos_the_space_that_the_system_would_purge_is_free_for_copies(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (project / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
+    planned_as(monkeypatch, 10 * GIB)
+    counted_free(monkeypatch, GIB)
+    asked = purgeable(monkeypatch, 30 * GIB)
+
+    tree = made(git_of(), project, "task", min_free_bytes=2 * GIB)
+
+    assert (tree.path / ".env").read_bytes() == b"KEY=1\n"
+    # Before the checkout, after it, and before the one piece of the copy, where it is written.
+    assert len(asked) == 3
+    assert asked[0].samefile(project)
+    assert asked[1].samefile(tree.path)
+    assert asked[2].samefile(tree.path)
+
+
+@ON_MACOS
+@pytest.mark.parametrize(
+    ("before", "after", "refused"),
+    [
+        pytest.param(GIB, GIB, "has 1073741824 free bytes; copies need", id="before"),
+        pytest.param(100 * GIB, GIB, "too little space", id="after the checkout"),
+        pytest.param(100 * GIB, 100 * GIB, "would leave fewer than", id="while copying"),
+    ],
+)
+def test_on_macos_copies_are_refused_as_before_where_the_system_does_not_say_what_it_purges(
+    project: Path, monkeypatch: pytest.MonkeyPatch, before: int, after: int, refused: str
+) -> None:
+    (project / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
+    planned_as(monkeypatch, 10 * GIB)
+    counted_free(monkeypatch, GIB)
+    told = iter((before, after))
+
+    def usage(path: Path) -> SimpleNamespace:
+        return SimpleNamespace(free=next(told))
+
+    monkeypatch.setattr(shutil, "disk_usage", usage)
+    asked = purgeable(monkeypatch, None)
+
+    with pytest.raises(WorktreeError, match=refused):
+        made(git_of(), project, "task", min_free_bytes=2 * GIB)
+
+    assert len(asked) == 1
+    assert listed(git_of(), project) == []
+
+
+@ON_MACOS
+def test_on_macos_the_system_is_asked_where_statvfs_has_the_copies_but_not_what_they_leave(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (project / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
+    planned_as(monkeypatch, 10 * GIB)
+    # Enough for the copies, one byte short of what they must leave free besides.
+    counted_free(monkeypatch, 12 * GIB - 1)
+    asked = purgeable(monkeypatch, 30 * GIB)
+
+    tree = made(git_of(), project, "task", min_free_bytes=2 * GIB)
+
+    assert (tree.path / ".env").read_bytes() == b"KEY=1\n"
+    # Before the checkout and after it. The piece of the copy is 6 bytes, and statvfs has room.
+    assert len(asked) == 2
+
+
+@ON_MACOS
+def test_on_macos_the_system_is_asked_where_statvfs_has_the_minimum_but_not_the_piece_too(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (project / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
+
+    def usage(path: Path) -> SimpleNamespace:
+        return SimpleNamespace(free=100 * GIB)
+
+    def status(descriptor: int) -> SimpleNamespace:
+        # The piece of 6 bytes would leave one byte less than the minimum.
+        return SimpleNamespace(f_bavail=2 * GIB + 5, f_frsize=1)
+
+    monkeypatch.setattr(shutil, "disk_usage", usage)
+    monkeypatch.setattr(os, "fstatvfs", status)
+    asked = purgeable(monkeypatch, 30 * GIB)
+
+    tree = made(git_of(), project, "task", min_free_bytes=2 * GIB)
+
+    assert (tree.path / ".env").read_bytes() == b"KEY=1\n"
+    assert len(asked) == 1
+    assert asked[0].samefile(tree.path)
+
+
+MIB = 1024 * 1024
+
+
+@ON_MACOS
+@pytest.mark.parametrize(
+    ("important", "times"),
+    [
+        pytest.param(10 * MIB, 1, id="once for all"),
+        pytest.param(5 * MIB // 2, 2, id="again once spent"),
+    ],
+)
+def test_on_macos_the_room_that_the_system_said_is_asked_again_only_once_it_is_spent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, important: int, times: int
+) -> None:
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    # Four pieces in all: two of a mebibyte in each file, and one of a byte in the second.
+    (source / "a").write_bytes(b"a" * 2 * MIB)
+    (source / "b").write_bytes(b"b" * (MIB + 1))
+    counted_free(monkeypatch, 0)
+    asked = purgeable(monkeypatch, important)
+
+    assert copy_ignored(source, target, ["a", "b"]) == 3 * MIB + 1
+
+    assert len(asked) == times
+    assert (target / "b").read_bytes() == b"b" * (MIB + 1)
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS counts the space that it would purge")
+def test_elsewhere_copies_go_by_what_the_disk_counts_and_nothing_else_is_asked(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (project / ".worktreeinclude").write_text(".env\n", encoding="utf-8")
+    planned_as(monkeypatch, 10 * GIB)
+    counted_free(monkeypatch, GIB)
+    asked = purgeable(monkeypatch, 30 * GIB)
+
+    with pytest.raises(WorktreeError, match="must leave 2147483648"):
+        made(git_of(), project, "task", min_free_bytes=2 * GIB)
+
+    assert asked == []
+
+
+@pytest.mark.parametrize(
+    ("platform", "free", "important", "found", "asked"),
+    [
+        pytest.param("darwin", GIB, 30 * GIB, 30 * GIB, 1, id="macos, short"),
+        pytest.param("darwin", GIB, None, GIB, 1, id="macos, unsaid"),
+        pytest.param("darwin", GIB, GIB // 2, GIB, 1, id="macos, less"),
+        pytest.param("darwin", 20 * GIB, 30 * GIB, 20 * GIB, 0, id="macos, enough"),
+        pytest.param("linux", GIB, 30 * GIB, GIB, 0, id="linux"),
+        pytest.param("win32", GIB, 30 * GIB, GIB, 0, id="windows"),
+    ],
+)
+def test_the_room_for_copies_counts_what_macos_purges_only_where_statvfs_falls_short(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    free: int,
+    important: int | None,
+    found: int,
+    asked: int,
+) -> None:
+    reading = purgeable(monkeypatch, important)
+    monkeypatch.setattr(sys, "platform", platform)
+
+    assert room(tmp_path, free, 12 * GIB) == found
+    assert reading == [tmp_path] * asked
+
+
+@ON_MACOS
+def test_on_macos_a_piece_of_a_copy_asks_the_volume_where_its_file_is_now(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    counted_free(monkeypatch, GIB)
+    asked = purgeable(monkeypatch, 30 * GIB)
+    directory, moved = tmp_path / "copies", tmp_path / "moved"
+    directory.mkdir()
+
+    with (directory / "piece").open("wb") as output:
+        kept = Budget()
+        enough = copy_free(output, directory, GIB, kept)
+        directory.rename(moved)
+        short = copy_free(output, directory, 2 * GIB, kept)
+
+    assert (enough, short) == (GIB, 30 * GIB)
+    assert len(asked) == 1
+    assert asked[0].samefile(moved)
+
+
+@ON_MACOS
+def test_on_this_mac_the_system_says_how_much_room_a_volume_has_for_files_of_the_user(
+    tmp_path: Path,
+) -> None:
+    important = cast("Callable[[Path], int | None]", vars(worktrees)["_important"])
+
+    found = important(tmp_path)
+
+    assert found is not None
+    assert 0 <= found <= shutil.disk_usage(tmp_path).total
+    assert important(tmp_path / "missing") is None
+
+
+class Answering:
+    """CoreFoundation of this Mac, of which one function answers as it is told.
+
+    What is released is listed, by its address.
+    """
+
+    def __init__(self, real: Any, function: str | None, answer: object) -> None:
+        self._real = real
+        self._function = function
+        self._answer = answer
+        self.released: list[int] = []
+
+    def __getattr__(self, name: str) -> Any:
+        return self._answering if name == self._function else getattr(self._real, name)
+
+    def _answering(self, *arguments: object) -> object:
+        return self._answer
+
+    def CFRelease(self, reference: Any) -> None:  # noqa: N802
+        self.released.append(getattr(reference, "value", reference))
+        self._real.CFRelease(reference)
+
+
+@ON_MACOS
+@pytest.mark.parametrize(
+    ("function", "answer", "where", "read", "released"),
+    [
+        pytest.param(None, None, "", True, 2, id="read"),
+        pytest.param(None, None, "missing", False, 1, id="no volume"),
+        pytest.param(
+            "CFURLCreateFromFileSystemRepresentation", None, "", False, 0, id="no address"
+        ),
+        pytest.param("CFNumberGetTypeID", 0, "", False, 2, id="no number"),
+        pytest.param("CFNumberGetValue", 0, "", False, 2, id="no value"),
+    ],
+)
+def test_on_this_mac_what_the_system_hands_out_for_the_room_of_a_volume_is_released_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    function: str | None,
+    answer: object,
+    where: str,
+    read: bool,
+    released: int,
+) -> None:
+    important = cast("Callable[[Path], int | None]", vars(worktrees)["_important"])
+    foundation = Answering(vars(worktrees)["_foundation"], function, answer)
+    monkeypatch.setattr(worktrees, "_foundation", foundation)
+
+    found = important(tmp_path / where)
+
+    assert (found is not None) == read
+    # The address of the volume and the number are released, each once, and nothing that is none.
+    assert len(set(foundation.released)) == len(foundation.released) == released
+    assert all(foundation.released)
+
+
+def test_elsewhere_a_piece_of_a_copy_goes_by_what_statvfs_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    counted_free(monkeypatch, GIB)
+    asked = purgeable(monkeypatch, 30 * GIB)
+    monkeypatch.setattr(sys, "platform", "linux")
+
+    with (tmp_path / "piece").open("wb") as output:
+        found = copy_free(output, tmp_path, 2 * GIB, Budget())
+
+    assert found == GIB
+    assert asked == []
 
 
 def test_ignored_directory_links_are_not_copied_or_traversed(project: Path, tmp_path: Path) -> None:

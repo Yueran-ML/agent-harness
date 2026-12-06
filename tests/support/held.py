@@ -1,11 +1,11 @@
 """Holding a write up in the middle, so that a test can do something meanwhile."""
 
-import os
 import threading
 from typing import Any
 
 import pytest
 
+from columbina.files import synced
 from columbina.fs import bound
 
 __all__ = ["HeldWrite"]
@@ -24,7 +24,7 @@ class HeldWrite:
         self.reached = threading.Event()
         self.go_on = threading.Event()
         self.ended = threading.Event()
-        really_sync = os.fsync
+        really_sync = synced
         really_replace: Any = bound.replace
 
         def syncing(descriptor: int) -> None:
@@ -42,5 +42,5 @@ class HeldWrite:
                 if first:
                     self.ended.set()
 
-        monkeypatch.setattr(os, "fsync", syncing)
+        monkeypatch.setattr(bound, "synced", syncing)
         monkeypatch.setattr(bound, "replace", replacing)

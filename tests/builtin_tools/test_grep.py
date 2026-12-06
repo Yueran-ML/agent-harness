@@ -5,6 +5,7 @@ import os
 import sys
 import threading
 import time
+import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -91,6 +92,23 @@ async def test_only_files_whose_paths_fit_are_searched_if_the_call_says_so(desk:
     assert await lines(desk, "needle", glob="*.py") == ["a.py:1:needle", "src/b.py:1:needle"]
     assert await lines(desk, "needle", glob="src/*.md") == ["src/b.md:1:needle"]
     assert await lines(desk, "needle", glob="*.md", path="src") == ["src/b.md:1:needle"]
+
+
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="only macOS takes an accent for the same however it is stored"
+)
+async def test_on_macos_a_file_whose_accent_is_stored_apart_fits_a_pattern_that_composes_it(
+    desk: Desk,
+) -> None:
+    composed = "caf" + chr(0xE9)
+    put(desk, f"{unicodedata.normalize('NFD', composed)}/notes.txt", "needle\n")
+    put(desk, "plain.txt", "needle\n")
+
+    found = await lines(desk, "needle", glob=f"{composed}/*.txt")
+
+    assert [unicodedata.normalize("NFC", line) for line in found] == [
+        f"{composed}/notes.txt:1:needle"
+    ]
 
 
 async def test_a_file_that_the_call_names_is_searched_whatever_the_paths_are_to_fit(

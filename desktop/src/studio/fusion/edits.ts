@@ -10,6 +10,7 @@
  * clip on the page changes nothing and one undo takes the change and the composition back.
  */
 import type { Key } from '../../app/keys';
+import { onMac } from '../../app/system';
 import {
   firstComposition, sortFusionLinks, type Clip, type Composition, type FusionBackground, type FusionBlur, type FusionDeltaKeyer, type FusionEllipse, type FusionFollow,
   type FusionKind, type FusionLink, type FusionMaskCommon, type FusionMerge, type FusionMosaic, type FusionNode, type FusionPlanarTracker, type FusionPoint,
@@ -612,7 +613,9 @@ export type FusionCommand = { kind: 'delete'; key: 'Delete' | 'Backspace' }
  * chosen (Backspace only a link, as in the Color page's editor), Ctrl+P passes the nodes chosen
  * through, F2 renames the node chosen, Ctrl+A chooses every node, and Escape takes a drag back.
  * Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+D copy, cut, paste and duplicate nodes, with Cmd in the place of
- * Ctrl too, as a Mac has them. Shift+Space opens Select Tool: Space alone is the transport's, which
+ * Ctrl too, as a Mac has them. Ctrl+P and Ctrl+A are taken with Cmd on a Mac as well, where ⌘A
+ * would otherwise go on to the menu and choose the text of the window; elsewhere they stay with
+ * Ctrl alone. Shift+Space opens Select Tool: Space alone is the transport's, which
  * would take it with Shift as well, so the editor takes this one key before the transport does. A
  * letter is known by where it lies on the keyboard. The key `1` shows the node chosen in the viewer,
  * as it does in Fusion (the left viewer), and `0` what comes out of the composition again; a digit
@@ -627,7 +630,7 @@ export function fusionKey(key: Key): FusionCommand | null {
     if (letter === 'x') return { kind: 'cut' };
     if (letter === 'v') return { kind: 'paste' };
     if (letter === 'd') return { kind: 'duplicate' };
-    if (key.meta) return null;
+    if (key.meta && !onMac()) return null;
     if (letter === 'p') return { kind: 'passThrough' };
     if (letter === 'a') return { kind: 'selectAll' };
     return null;

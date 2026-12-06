@@ -33,6 +33,8 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(956);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     if (this.classList.contains('edit-page')) return rect(0, 0, 1500, 900);
+    // The menu of a right-click, by the size that the style sheet gives it.
+    if (this.classList.contains('timeline-menu')) return rect(0, 0, 180, 40);
     // The style sheet places a subtitle by its frames and the pixels of a frame of the timeline.
     if (this.dataset.cue || this.dataset.clip) {
       return rect(HEADER_WIDTH + Number(this.style.getPropertyValue('--start')) * SCALE, 34, Number(this.style.getPropertyValue('--length')) * SCALE, 64);
@@ -219,6 +221,18 @@ describe('a track of subtitles', () => {
     fireEvent.contextMenu(lane('v1'), { clientX: x(400), clientY: 60 });
     expect(screen.getByRole('menu', { name: 'Edit' })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: /subtitle/i })).toBeNull();
+  });
+
+  it('has its menu moved in from the right and the bottom edges of the timeline, so as to be seen whole', async () => {
+    await mount([subtitles('S1', [])]);
+    // The timeline is 956 by 400 and the menu 180 by 40.
+    fireEvent.contextMenu(lane('S1'), { clientX: 940, clientY: 390 });
+    const near = screen.getByRole('menu', { name: 'Track menu' });
+    expect([near.style.left, near.style.top]).toEqual(['776px', '360px']);
+    fireEvent.keyDown(near, { key: 'Escape' });
+    fireEvent.contextMenu(lane('S1'), { clientX: 120, clientY: 60 });
+    const far = screen.getByRole('menu', { name: 'Track menu' });
+    expect([far.style.left, far.style.top]).toEqual(['120px', '60px']);
   });
 
   it('is shown one at a time from its header, as DaVinci Resolve shows subtitle tracks', async () => {

@@ -3,15 +3,19 @@ import { AutomationTouchProvider } from '../fairlight/AutomationTouch';
 import { ownerKey, type AutomationTarget } from '../fairlight/automation';
 import { useFailureText, useFairlightText } from '../fairlight/words';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { EngineBridge } from '../../bridge';
 import { keyOf } from '../../app/keys';
 import { Sheet } from '../../app/Sheet';
+import { onMac } from '../../app/system';
 import { Separator } from '../fairlight/Separator';
 import { CoveringMenu } from '../color/CoveringMenu';
 import { callEngine, type Media, type Op, type Timeline as TimelineModel } from '../engine';
 import { TrackGroups, TrackGroupsProvider } from '../fairlight/TrackGroups';
 import { editingAllowed, inStudio, useStudioKeys } from '../keys';
 import { MonitorPane } from '../MonitorPane';
+import { clipName } from '../timecode';
+import { clipOf } from '../timeline/markers';
 import type { MonitorControls } from '../useMonitor';
 import type { ViewerNotice } from '../Viewer';
 import { useTimelineLoad } from './useTimelineLoad';
@@ -103,7 +107,8 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
         update({lanePaths:{...view.lanePaths,...Object.fromEntries(targets.map(key=>[key,view.lanePaths[key]?'':view.lastLanePaths[key]??'fader_db']))}});
       }
       else if (event.key === 'Escape') { setCinema(false); setContext(null); }
-      else if ((!key.ctrl && !key.alt && !key.shift && !key.meta && event.key.toLowerCase() === 'p') || (key.ctrl && !key.alt && !key.shift && !key.meta && event.key.toLowerCase() === 'f')) { event.preventDefault(); setCinema(old => !old); }
+      // P or Ctrl+F; on a Mac ⌘F, or the Control key with F, but not ⌃⌘F, which is the window's own full screen there.
+      else if ((!key.ctrl && !key.alt && !key.shift && !key.meta && event.key.toLowerCase() === 'p') || ((onMac() ? key.ctrl !== key.meta : key.ctrl && !key.meta) && !key.alt && !key.shift && event.key.toLowerCase() === 'f')) { event.preventDefault(); setCinema(old => !old); }
       else if (!(event.target instanceof Element && event.target.closest('.timeline')) && timeline.current?.keyDown(key)) event.preventDefault();
     };
     window.addEventListener('keydown', down); return () => window.removeEventListener('keydown', down);
@@ -163,6 +168,11 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
   const viewer = <MonitorPane bridge={bridge} native={native} active={cinema || (view.viewer && view.meters)} controls={timelineMonitor} notice={noticeOf('timeline')} onRetry={onRetry}
     footer={viewerTools} />;
   const showLeft = view.pool || view.index || view.effects || view.groups;
+  // A clip of the analysis is named as the timeline shows it, not by its id.
+  const nameOfClip = (id: string) => {
+    const found = selected ? clipOf(selected, id) : null;
+    return (found && clipName(found.clip, media)) ?? t('Audio clip');
+  };
   const content = <div className="studio-body fairlight-page" data-test="fairlight-page" style={{ '--fairlight-left': `${showLeft ? view.leftWidth : 0}px`, '--fairlight-right': `${view.inspector ? view.rightWidth : 0}px` } as CSSProperties}>
     <Toolbar view={view} update={update} reset={reset} timelines={timelines} selected={selected?.id ?? null} onSelect={onSelect} />
     {selected && <AutomationToolbar bridge={bridge} session={session} timeline={selected} view={view} update={update} recording={state?.recording??false} selected={stripSelection} frame={state?timelineMonitor.frame??0:0} onEdit={ops=>void edit(ops as Record<string,unknown>[])} onFailure={e=>setProblem(failure(e))} onToggle={()=>update({automation:!view.automation})} marks={()=>timeline.current?.marks()??{in:null,out:null}}/>}
@@ -206,7 +216,7 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
         <Inspector bridge={bridge} session={session} revision={revision} timeline={selected} media={media} clips={clips} track={track} transition={transition} onEdit={ops => void edit(ops as Record<string, unknown>[])}
           frame={state ? timelineMonitor.frame ?? 0 : 0} onSeek={timelineMonitor.seek} onSpeed={setSpeed} /></>}
     </main>
-    <footer className="fairlight-footer"><button type="button" aria-pressed={view.viewer} onClick={() => update({ viewer: !view.viewer })}>{t('Viewer')}</button>
+    <footer className="fairlight-footer"><button type="button" aria-pressed={view.viewer} disabled={!view.meters} onClick={() => update({ viewer: !view.viewer })}>{t('Viewer')}</button>
       {normalize.menu}
       <button type="button" onClick={() => setCinema(old => !old)}>{t('Cinema viewer')}</button>
       {ai !== null && selected && <button type="button" className="ai-menu-button" aria-haspopup="menu" aria-expanded={aiMenu !== null} onClick={(event) => {
@@ -244,11 +254,11 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
       {audio.analysis?.state === 'failed' && <p role="alert">{audio.analysis.message}</p>}
       {audio.analysis?.state === 'cancelled' && <p role="status">{t('Cancelled')}</p>}
       {audio.analysis?.state === 'done' && audio.analysis.method === 'audio.analyze' && <table><caption>{t('Target')}: {reading(audio.analysis.level, 'LUFS')}</caption><tbody>{audio.analysis.results.map((result, index) => <tr key={index} data-verdict={result.verdict ?? undefined}>
-        <th>{'clip' in result.target ? result.target.clip : ''}</th><td>I {reading(result.integrated, 'LUFS')}</td><td>LRA {reading(result.range, 'LU')}</td><td>TP {reading(result.true_peak, 'dBTP')}</td>
+        <th>{'clip' in result.target ? nameOfClip(result.target.clip) : ''}</th><td>I {reading(result.integrated, 'LUFS')}</td><td>LRA {reading(result.range, 'LU')}</td><td>TP {reading(result.true_peak, 'dBTP')}</td>
       </tr>)}</tbody></table>}
       </div>
     </Sheet>}
-    {cinema && <div className="fairlight-cinema">{viewer}<button type="button" onClick={() => setCinema(false)}>{t('Exit cinema')}</button></div>}
+    {cinema && createPortal(<div className="fairlight-cinema" data-studio-portal="">{viewer}<button type="button" onClick={() => setCinema(false)}>{t('Exit cinema')}</button></div>, document.body)}
     {speed && selected && <SpeedDialog bridge={bridge} session={session} revision={revision} timeline={selected} clips={speed} onClose={() => setSpeed(null)} />}
   </div>;
   return selected ? <TrackGroupsProvider bridge={bridge} session={session} revision={revision} timeline={selected} selected={stripSelection.filter(key=>key.startsWith('track:')).map(key=>key.slice(6))} select={ids=>chooseStrips(ids.map(id=>`track:${id}`))}><AutomationTouchProvider bridge={bridge} session={session} revision={revision} timeline={selected} enabled={view.automation} recording={state?.recording??false} playing={state?.playing??false} read={state?.all_read??false} show={showAutomation} onFailure={e=>setProblem(failure(e))}>{content}</AutomationTouchProvider></TrackGroupsProvider> : content;

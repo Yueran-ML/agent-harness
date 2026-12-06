@@ -31,6 +31,7 @@ import { PhotoTab } from '../src/studio/photo/PhotoTab';
 import type { PhotoJobs } from '../src/studio/photo/jobs/useJobs';
 import type { PhotoTool } from '../src/studio/photo/tools/usePhotoTool';
 import { calls, corrector, fakeEngine, projectOf, sent, settle } from './colorEngine';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 import { media } from './timeline-fixture';
 
@@ -253,6 +254,30 @@ describe('the Layers panel', () => {
     expect(panel.onApply).toHaveBeenLastCalledWith([{ op: 'move_layer', photo: 'p1', layer: 'y4', index: 1 }]);
   });
 
+  it('tells a screen reader how to move a layer by the keys, as the system names them: ⌥ on macOS, Alt elsewhere', async () => {
+    for (const [platform, held] of [['darwin', '⌥'], ['win32', 'Alt']]) {
+      cleanup();
+      vi.stubGlobal('columbina', { platform });
+      mountPanel(P1);
+      await settle();
+      const hint = document.getElementById(one('layers-list').getAttribute('aria-describedby')!);
+      expect(hint?.textContent, platform).toBe(`Drag a layer to move it, or hold ${held} and press the up or down arrow. Double-click a name to rename it.`);
+    }
+  });
+
+  it('writes the key that deletes the layer chosen as the system does: ⌫ on macOS, where Backspace deletes it too, and Delete elsewhere', async () => {
+    for (const [platform, written, pressed] of [['darwin', '⌫', 'Backspace'], ['win32', 'Delete', 'Delete'], ['linux', 'Delete', 'Delete']]) {
+      cleanup();
+      vi.stubGlobal('columbina', { platform });
+      const panel = mountPanel(P1, { selected: 'y6' });
+      await settle();
+      expect(one('layers-delete').title, platform).toBe(`Delete layer (${written})`);
+      fireEvent.keyDown(one('layers-list'), { key: pressed });
+      await settle();
+      expect(panel.onApply, platform).toHaveBeenLastCalledWith([{ op: 'remove_layer', photo: 'p1', layer: 'y6' }]);
+    }
+  });
+
   it('sends a drag of the opacity of the layer chosen as one gesture of set_layer, one step', async () => {
     const panel = mountPanel(P1, { selected: 'y6' });
     const slider = one('layer-opacity') as HTMLInputElement;
@@ -323,6 +348,22 @@ describe('the Layers panel', () => {
     fireEvent.click(one('layers-duplicate'));
     await settle();
     expect(panel.onApply).toHaveBeenLastCalledWith([{ op: 'add_layer', photo: 'p1', layer: { ...WARM, id: '', name: 'Warm copy' }, index: 2 }]);
+  });
+
+  it('leaves Enter and Escape in the name of a layer to an input method that is putting it together', async () => {
+    const panel = mountPanel(P1, { selected: 'y5' });
+    fireEvent.doubleClick(row('y5'));
+    const field = () => document.querySelector<HTMLInputElement>('[data-test="layer-name-field"]');
+    fireEvent.change(field()!, { target: { value: '暖色' } });
+    fireEvent.keyDown(field()!, composing('Enter'));
+    await settle();
+    expect(panel.onApply).not.toHaveBeenCalled();
+    fireEvent.keyDown(field()!, composing('Escape'));
+    await settle();
+    expect(field()?.value).toBe('暖色');
+    fireEvent.keyDown(field()!, { key: 'Enter' });
+    await settle();
+    expect(panel.onApply).toHaveBeenLastCalledWith([{ op: 'set_layer', photo: 'p1', layer: 'y5', name: '暖色' }]);
   });
 
   it('merges the layer chosen down and flattens the layers below the grade layer with the jobs of the page', async () => {

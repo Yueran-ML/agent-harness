@@ -16,6 +16,7 @@ from columbina.project_policy import ProjectOrigins
 from columbina.session import TurnEndEvent, UserMessageEvent
 from support.links import link_directory, link_file
 from support.loop import SYSTEM, Harness, context, idle, user
+from support.spellings import needs_case_ignored
 
 OPENING = (
     "These files hold instructions for work in this directory. They come from the widest to "
@@ -253,13 +254,15 @@ if sys.platform == "win32":
         with pytest.raises(ValidationError, match="is not the name of a file in a directory"):
             instructions.Config(names=(written,))
 
-    async def test_a_file_whose_name_is_in_another_case_is_read(harness: Harness) -> None:
-        put(harness.cwd / "agents.md", "In lower case.")
-        agent = await agent_with(harness)
 
-        await turn(agent, "Say hello.")
+@needs_case_ignored
+async def test_a_file_whose_name_is_in_another_case_is_read(harness: Harness) -> None:
+    put(harness.cwd / "agents.md", "In lower case.")
+    agent = await agent_with(harness)
 
-        assert given(agent) == [told("==> AGENTS.md <==\nIn lower case.")]
+    await turn(agent, "Say hello.")
+
+    assert given(agent) == [told("==> AGENTS.md <==\nIn lower case.")]
 
 
 async def test_a_file_with_the_content_of_one_that_was_given_is_not_given_twice(

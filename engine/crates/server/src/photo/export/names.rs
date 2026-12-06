@@ -305,7 +305,7 @@ impl Names {
             let put = if self.overwrite && there {
                 written.persist(&path)
             } else {
-                written.persist_noclobber(&path)
+                crate::persist::persist_new(written, &path)
             };
             match put {
                 Ok(()) => {

@@ -2,8 +2,7 @@ import type { ReactNode } from 'react';
 import { useWords } from '../app/locale';
 import type { Monitor } from './engine';
 import { Transport } from './Transport';
-import { Viewer, type ViewerNotice } from './Viewer';
-import type { ViewBridge } from './useViewerRect';
+import { Viewer, type ViewerBridge, type ViewerNotice } from './Viewer';
 import type { MonitorControls } from './useMonitor';
 
 /**
@@ -13,7 +12,7 @@ import type { MonitorControls } from './useMonitor';
  * its view is hidden.
  */
 export function MonitorPane({ controls, bridge, native, active, notice, onRetry, hidden = false, focused = false, onFocus, name, hint, switcher, tools, footer }: {
-  controls: MonitorControls; bridge: ViewBridge; native: boolean; active: boolean; notice: ViewerNotice | null; onRetry: () => void;
+  controls: MonitorControls; bridge: ViewerBridge; native: boolean; active: boolean; notice: ViewerNotice | null; onRetry: () => void;
   hidden?: boolean; focused?: boolean; onFocus?: (monitor: Monitor) => void;
   /** The name of what is loaded. */
   name?: string;

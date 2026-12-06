@@ -46,7 +46,10 @@
 //! - `--linger`: it does not end when it is told to, nor when its stdin closes;
 //! - `--say TEXT`: it writes `TEXT` on stderr as it starts;
 //! - `--heartbeat FILE`: it adds a byte to `FILE` every 20 ms for as long as it runs, by which
-//!   a test sees that it has ended.
+//!   a test sees that it has ended;
+//! - `--helper FILE`: it starts a process of its own as it starts, the fake plugin again with
+//!   nothing on its stdin, which beats into `FILE` as `--heartbeat` says and lingers: what a
+//!   plugin starts in turn, by which a test sees that it ends with the plugin.
 //!
 //! This file is a module of the tests too, which make the pictures that they expect with it.
 
@@ -92,6 +95,7 @@ struct Options {
     linger: bool,
     say: Option<String>,
     heartbeat: Option<PathBuf>,
+    helper: Option<PathBuf>,
 }
 
 impl Options {
@@ -111,6 +115,7 @@ impl Options {
             linger: false,
             say: None,
             heartbeat: None,
+            helper: None,
         };
         while let Some(arg) = args.next() {
             let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -146,6 +151,7 @@ impl Options {
                 "--linger" => options.linger = true,
                 "--say" => options.say = Some(value()?),
                 "--heartbeat" => options.heartbeat = Some(PathBuf::from(value()?)),
+                "--helper" => options.helper = Some(PathBuf::from(value()?)),
                 other => return Err(format!("{other} is no argument of the fake plugin")),
             }
         }
@@ -774,6 +780,30 @@ fn beat(file: PathBuf) {
     });
 }
 
+/// Start the helper: this program again, that beats into `file` and lingers, with nothing on its
+/// stdin, and none of the pipes of the plugin.
+fn help(file: &Path) {
+    let started = std::env::current_exe().and_then(|program| {
+        std::process::Command::new(program)
+            .args(["--linger", "--heartbeat"])
+            .arg(file)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+    });
+    match started {
+        // Waited for, so that it is no zombie of the plugin once it ends.
+        Ok(mut helper) => {
+            std::thread::spawn(move || helper.wait());
+        }
+        Err(error) => {
+            eprintln!("its helper cannot be started: {error}");
+            std::process::exit(2);
+        }
+    }
+}
+
 /// Run the plugin: answer the requests of its stdin until it is told to end, or its stdin
 /// closes.
 pub fn run() {
@@ -789,6 +819,9 @@ pub fn run() {
     }
     if let Some(file) = options.heartbeat.clone() {
         beat(file);
+    }
+    if let Some(file) = &options.helper {
+        help(file);
     }
     let linger = options.linger;
     let plugin = Arc::new(Plugin {

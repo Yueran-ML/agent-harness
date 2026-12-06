@@ -50,6 +50,27 @@
   white-space: nowrap;
 }
 
+/* What can be done with what waits: read it at once, reword it, take it back. */
+.queue-tools {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin-right: calc(-1 * var(--s2));
+}
+
+.queue-tools .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.queue-edit {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  height: 24px;
+  padding: 0 var(--s2);
+}
+
 /* --- The field. */
 .composer {
   position: relative;
@@ -99,9 +120,17 @@
 
 .composer-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s2);
   margin-left: -6px;
+}
+
+/* Where the row is too narrow even with the model cut short, as beside the studio, Stop and Send go
+   to a line of their own, at its end. Where they are on the line of the rest, the hint takes the room. */
+.composer-row > .stop,
+.composer-row > .send {
+  margin-left: auto;
 }
 
 .composer-hint {
@@ -215,6 +244,15 @@
 .attachment svg {
   flex: none;
   color: var(--moon-2);
+}
+
+.attachment-thumb {
+  flex: none;
+  width: 32px;
+  height: 20px;
+  border-radius: 3px;
+  object-fit: cover;
+  background: var(--ink-3);
 }
 
 .attachment-name {
@@ -403,8 +441,28 @@
   position: static;
 }
 
+/* At the foot of the field a picker takes the room that its name needs before the hint takes any,
+   and gives way where there is less, its name cut short: it is counted small where the row is
+   broken into lines, so that the row is broken only where even that does not fit. */
+.composer-row > .model-picker {
+  flex: 1000 1 4.5em;
+  min-width: 0;
+  max-width: max-content;
+}
+
+.composer-row .model-button {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+/* The longest name that the button shows, as the button had at most 220px. */
+.composer-row .model-button-name {
+  max-width: 160px;
+}
+
 .composer .model-panel {
   left: -1px;
+  width: min(320px, calc(100% + 2px));
 }
 
 .model-panel[data-placement='down'] {

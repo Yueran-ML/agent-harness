@@ -686,8 +686,9 @@ pub fn ffmpeg_program() -> Option<&'static str> {
 }
 
 /// The first frame of the picture of a file, decoded by the ffmpeg of the command line into
-/// raw planes of `pixel_format` (as `yuv422p10le`): what a decoder of libav should give. None
-/// where there is no ffmpeg.
+/// raw planes of `pixel_format` (as `yuv422p10le`): what a decoder of libav should give, where
+/// that ffmpeg is of the version of the libav linked (a decoder may change between versions:
+/// that of `DNxHR` gives other codes in 8.1 than in 9.0). None where there is no ffmpeg.
 ///
 /// # Panics
 /// If ffmpeg cannot decode it.

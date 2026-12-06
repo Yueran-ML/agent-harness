@@ -156,6 +156,14 @@ export function emptyReshape(): ReshapeContent {
   return { kind: 'reshape', eyes: 0, face: 0, chin: 0, body: 0, legs: 0 };
 }
 
+/** What a double click on a slider's name puts it back to: none of the item (all the fine texture kept), or the full strength. */
+export function sliderDefault(slider: SliderId): number {
+  if (slider === 'strength') return 1;
+  const row = rowOf(slider);
+  if (row === undefined) return 0;
+  return row.layer === 'beauty' ? emptyBeauty()[row.value] : emptyReshape()[row.value];
+}
+
 /** The beauty layer of a version and its content, where it has one (a version has one at most). */
 export function beautyOf(look: PhotoLook | undefined): Found<BeautyContent> | null {
   for (const layer of look?.layers ?? []) if (layer.content.kind === 'beauty') return { layer, content: layer.content };

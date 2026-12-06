@@ -275,6 +275,29 @@ describe('the themes in the settings', () => {
     expect(marked('theme-row-sakura')).toHaveLength(1);
   });
 
+  it('name the trash as the system does: the 废纸篓 of a Mac and the 回收站 of Windows in Chinese, the ゴミ箱 and the ごみ箱 in Japanese, and as Windows does on Linux', async () => {
+    for (const [words, platform, ask, yes] of [
+      [zhCN, 'darwin', zhCN.hint.themeEditor.removeAskMac('Sakura'), '移到废纸篓'],
+      [zhCN, 'win32', zhCN.hint.themeEditor.removeAsk('Sakura'), '移到回收站'],
+      [ja, 'darwin', '「Sakura」をゴミ箱に移動します。あとでゴミ箱から元に戻せます。', 'ゴミ箱に移動'],
+      [ja, 'win32', '「Sakura」をごみ箱に移動します。あとでごみ箱から元に戻せます。', 'ごみ箱に移動'],
+      // Linux, for which no package is made, says it as Windows does.
+      [ja, 'linux', '「Sakura」をごみ箱に移動します。あとでごみ箱から元に戻せます。', 'ごみ箱に移動'],
+    ] as const) {
+      const { shelf } = shelfWith([sakura]);
+      vi.stubGlobal('columbina', { platform, setTheme: vi.fn(async () => {}), themes: shelf });
+      render(<Words.Provider value={words}><Themes previews={[]} /></Words.Provider>);
+      await settle();
+      await press('theme-delete-sakura');
+      expect(one('theme-delete-ask').textContent, platform).toContain(ask);
+      expect(one('theme-delete-yes').textContent, platform).toBe(yes);
+      cleanup();
+    }
+    expect(zhCN.hint.themeEditor.removeAskMac('Sakura')).toBe('“Sakura”会被移到废纸篓，之后可以从那里恢复。');
+    // English names it alike on both.
+    expect(en.label.themeEditor.moveToTrashMac).toBe(en.label.themeEditor.moveToTrash);
+  });
+
   it('import a file that the user chooses, and say what came of it', async () => {
     const { shelf } = shelfWith([]);
     await drawn(shelf);

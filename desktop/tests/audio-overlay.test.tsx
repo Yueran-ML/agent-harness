@@ -367,6 +367,64 @@ it('Ctrl toggles key selection; Ctrl+Alt deletes one point; brackets seek in tim
   expect(updates(call)[0][1].ops[0]).toMatchObject({ action: 'remove', at: { ticks: 48000, scale: 48000 } });
 });
 
+it('takes ⌘ for Ctrl with a click on a key on a Mac, which holds it in its place: the key is added to those chosen, and a drag moves them together', async () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  const { call } = mount(gainKeys());
+  const line = screen.getByTestId('volume-line-a1c');
+  const first = line.querySelector('[data-audio-key="0"]')!, second = line.querySelector('[data-audio-key="1"]')!;
+  fireEvent.pointerDown(first, pointer(0, 40)); fireEvent.pointerUp(first, pointer(0, 40));
+  fireEvent.pointerDown(second, pointer(100, 40, { metaKey: true })); fireEvent.pointerUp(second, pointer(100, 40));
+  expect(line.querySelectorAll('[data-selected="true"]')).toHaveLength(2);
+  fireEvent.pointerDown(first, pointer(0, 40)); fireEvent.pointerMove(first, pointer(0, 30)); await settle();
+  fireEvent.pointerUp(first, pointer(0, 30)); await settle();
+  const changed = updates(call)[0][1].ops[0].gain_db.keys;
+  expect(changed[0].value).toBeGreaterThan(-12); expect(changed[1].value).toBeGreaterThan(-6); expect(changed[2].value).toBe(0);
+});
+
+it('deletes one point by ⌥⌘ with a click, and copies and pastes keys by ⌘C and ⌘V on a Mac, as with Ctrl', async () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  const { call, props, rerender } = mount(gainKeys());
+  const line = screen.getByTestId('volume-line-a1c');
+  fireEvent.pointerDown(line.querySelector('[data-audio-key="1"]')!, pointer(100, 40, { metaKey: true, altKey: true })); await settle();
+  expect(updates(call)[0][1].ops).toEqual([{ edit: 'clip_gain_keys', timeline: 't1', clip: 'a1c', action: 'remove', at: { ticks: 48000, scale: 48000 } }]);
+  rerender(<Timeline {...props} revision={18} />);
+  const first = line.querySelector('[data-audio-key="0"]')!, last = line.querySelector('[data-audio-key="2"]')!;
+  fireEvent.pointerDown(first, pointer(0, 40)); fireEvent.pointerUp(first, pointer(0, 40));
+  fireEvent.pointerDown(last, pointer(200, 40, { shiftKey: true })); fireEvent.pointerUp(last, pointer(200, 40));
+  fireEvent.keyDown(line, { key: 'c', metaKey: true });
+  rerender(<Timeline {...props} revision={18} frame={20} />);
+  fireEvent.keyDown(line, { key: 'v', metaKey: true }); await settle();
+  expect(updates(call)[1][1].ops).toHaveLength(3);
+  expect(updates(call)[1][1].ops[0]).toMatchObject({ action: 'add', at: { ticks: 19200, scale: 48000 } });
+});
+
+it('takes the Windows key for no Ctrl with a click on a key on Windows: the key clicked with it is chosen alone', () => {
+  vi.stubGlobal('columbina', { platform: 'win32' });
+  mount(gainKeys());
+  const line = screen.getByTestId('volume-line-a1c');
+  const first = line.querySelector('[data-audio-key="0"]')!, second = line.querySelector('[data-audio-key="1"]')!;
+  fireEvent.pointerDown(first, pointer(0, 40)); fireEvent.pointerUp(first, pointer(0, 40));
+  fireEvent.pointerDown(second, pointer(100, 40, { metaKey: true })); fireEvent.pointerUp(second, pointer(100, 40));
+  expect([...line.querySelectorAll('[data-selected="true"]')]).toEqual([second]);
+});
+
+it('adds a point by Alt with the Windows key and a click on Windows, as by Alt alone, and copies and pastes no keys by the Windows key with C and V', async () => {
+  vi.stubGlobal('columbina', { platform: 'win32' });
+  const { call, props, rerender } = mount(gainKeys());
+  const line = screen.getByTestId('volume-line-a1c');
+  fireEvent.pointerDown(line.querySelector('[data-audio-key="1"]')!, pointer(100, 40, { metaKey: true, altKey: true })); await settle();
+  expect(updates(call)[0][1].ops).toHaveLength(1);
+  expect(updates(call)[0][1].ops[0]).toMatchObject({ edit: 'clip_gain_keys', clip: 'a1c', action: 'add' });
+  rerender(<Timeline {...props} revision={18} />);
+  const first = line.querySelector('[data-audio-key="0"]')!, last = line.querySelector('[data-audio-key="2"]')!;
+  fireEvent.pointerDown(first, pointer(0, 40)); fireEvent.pointerUp(first, pointer(0, 40));
+  fireEvent.pointerDown(last, pointer(200, 40, { shiftKey: true })); fireEvent.pointerUp(last, pointer(200, 40));
+  fireEvent.keyDown(line, { key: 'c', metaKey: true });
+  rerender(<Timeline {...props} revision={18} frame={20} />);
+  fireEvent.keyDown(line, { key: 'v', metaKey: true }); await settle();
+  expect(updates(call)).toHaveLength(1);
+});
+
 it('clamps fade lengths to the other fade, varies curve/skew and resets to linear', async () => {
   const fields = { audio_fade_in: { length: { ticks: 48000, scale: 48000 }, curve: .2, skew: -.1 }, audio_fade_out: { length: { ticks: 48000, scale: 48000 } } };
   const { call, props, rerender } = mount(0, false, fields);

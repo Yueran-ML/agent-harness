@@ -5,8 +5,10 @@ where those of the devices go. macOS takes them only from a program that the
 person at the machine allowed under Accessibility, and shows the windows of
 others only to one that was allowed under Screen Recording. Both are asked
 of the program that started this one, a terminal or the application of
-Columbina, and are given in the settings of the system. Where one is missing
-the tool says which.
+Columbina, and are given in the settings of the system. The first time in a
+process that one is missing, macOS is asked for it, which shows its own dialog
+and lists the program there, so that the person need not look for it; each
+time, the tool says where in the settings of this version of macOS it is.
 
 The picture of the screen is taken by ``screencapture`` and brought to its
 size by ``sips``.
@@ -23,6 +25,7 @@ as itself.
 
 import ctypes
 import ctypes.util
+import platform
 import subprocess
 import tempfile
 import time
@@ -90,9 +93,12 @@ _WHERE_DEVICES_SPEAK = 0
 _UNITS_AT_ONCE = 20
 """How many units of a text one event of the keyboard carries."""
 _ALLOW = (
-    "Allow it in System Settings, Privacy & Security, {}, for the program that started "
-    "Columbina (the terminal, or the application), and start that program again."
+    "Allow it in {}, for the program that started Columbina (the terminal, or the "
+    "application), and start that program again."
 )
+_ASKED: set[str] = set()
+"""What this process has asked macOS to allow. It is asked once: each asking puts up the
+dialog of the system again, which after the first would only be in the way."""
 
 
 class _Point(ctypes.Structure):
@@ -112,6 +118,46 @@ def _ran(*command: str) -> None:
     if done.returncode != 0:
         said = done.stderr.decode(errors="replace").strip()
         raise DesktopError(f"{command[0]} failed: {said or done.returncode}")
+
+
+def _first_asking(what: str) -> bool:
+    """Say whether this process has not asked macOS for something before, and note that it has."""
+    if what in _ASKED:
+        return False
+    _ASKED.add(what)
+    return True
+
+
+def _settings(leaf: str) -> str:
+    """Say where in the settings of this version of macOS a program is allowed something.
+
+    ``leaf`` is ``"Accessibility"`` or ``"Screen Recording"``. macOS 13 renamed the
+    settings and moved the leaves out of Privacy, and macOS 15 renamed the second.
+    """
+    try:
+        major = int(platform.mac_ver()[0].split(".")[0])
+    except ValueError:
+        major = 15  # A version that is not said is taken for one of the newest.
+    if major < 13:
+        return f"System Preferences, Security & Privacy, Privacy, {leaf}"
+    if major >= 15 and leaf == "Screen Recording":
+        leaf = "Screen & System Audio Recording"
+    return f"System Settings, Privacy & Security, {leaf}"
+
+
+def _prompting(library: Any) -> Any:
+    """Make the options of a check of trust that has macOS ask the person.
+
+    They are a dictionary of Core Foundation with one entry, the option to prompt,
+    which is true; the caller releases it.
+    """
+    callbacks = [
+        ctypes.addressof(ctypes.c_char.in_dll(library, name))
+        for name in ("kCFTypeDictionaryKeyCallBacks", "kCFTypeDictionaryValueCallBacks")
+    ]
+    key = (ctypes.c_void_p * 1)(ctypes.c_void_p.in_dll(library, "kAXTrustedCheckOptionPrompt"))
+    value = (ctypes.c_void_p * 1)(ctypes.c_void_p.in_dll(library, "kCFBooleanTrue"))
+    return library.CFDictionaryCreate(None, key, value, 1, *callbacks)
 
 
 class MacOS:
@@ -169,7 +215,19 @@ class MacOS:
         g.CGEventPost.argtypes = (ctypes.c_uint32, event)
         g.CFRelease.argtypes = (ctypes.c_void_p,)
         g.AXIsProcessTrusted.restype = ctypes.c_bool
+        g.AXIsProcessTrustedWithOptions.argtypes = (ctypes.c_void_p,)
+        g.AXIsProcessTrustedWithOptions.restype = ctypes.c_bool
         g.CGPreflightScreenCaptureAccess.restype = ctypes.c_bool
+        g.CGRequestScreenCaptureAccess.restype = ctypes.c_bool
+        g.CFDictionaryCreate.argtypes = (
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.c_long,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+        )
+        g.CFDictionaryCreate.restype = ctypes.c_void_p
 
     def _posted(self, event: Any) -> None:
         """Send an event where those of the devices go, with the keys that are held said in it."""
@@ -183,11 +241,26 @@ class MacOS:
         self._graphics.CFRelease(event)
 
     def _allowed_to_act(self) -> None:
-        if not self._graphics.AXIsProcessTrusted():
-            raise DesktopError(
-                "macOS does not let this program use the pointer or the keyboard. "
-                + _ALLOW.format("Accessibility")
-            )
+        """Go on only where macOS lets this program use the pointer and the keyboard.
+
+        Raises:
+            DesktopError: It does not, which the first time macOS is asked.
+        """
+        if self._graphics.AXIsProcessTrusted() or (_first_asking("act") and self._asked_to_act()):
+            return
+        raise DesktopError(
+            "macOS does not let this program use the pointer or the keyboard. "
+            + _ALLOW.format(_settings("Accessibility"))
+        )
+
+    def _asked_to_act(self) -> bool:
+        """Ask macOS to let this program act, and say whether it does already."""
+        options = _prompting(self._graphics)
+        if not options:
+            return False
+        trusted = self._graphics.AXIsProcessTrustedWithOptions(options)
+        self._graphics.CFRelease(options)
+        return bool(trusted)
 
     def size(self) -> tuple[int, int]:
         """Return the width and the height of the main display, in its points."""
@@ -204,10 +277,12 @@ class MacOS:
             DesktopError: macOS does not let the screen be seen, or one of
                 the two programs failed.
         """
-        if not self._graphics.CGPreflightScreenCaptureAccess():
+        if not self._graphics.CGPreflightScreenCaptureAccess() and not (
+            _first_asking("see") and self._graphics.CGRequestScreenCaptureAccess()
+        ):
             raise DesktopError(
                 "macOS does not let this program see the screen. "
-                + _ALLOW.format("Screen & System Audio Recording")
+                + _ALLOW.format(_settings("Screen Recording"))
             )
         left, top, right, bottom = region
         with tempfile.TemporaryDirectory(prefix="columbina-screen-") as kept:

@@ -6,13 +6,19 @@ import columbina.agent
 import columbina.session
 from columbina.agent import (
     INBOX,
+    Arrivals,
     Inbox,
+    InboxEditedEvent,
     InboxItem,
     InboxSplicedEvent,
+    arrivals,
     claim_for_step,
     claim_task,
     clear_inbox,
     enqueue,
+    reword,
+    take_back,
+    waiting,
 )
 from columbina.kernel import Context
 from columbina.llm import TextBlock, UserMessage
@@ -245,3 +251,89 @@ async def test_input_that_waited_is_still_there_after_a_resume(
     assert INBOX.of(resumed) == Inbox(
         next_turn=(item("a task"),), next_step=(item("a hint", "steer"),)
     )
+
+
+# Taking back what waits, or giving it other words
+
+
+async def test_what_waits_is_known_by_the_event_that_added_it_and_is_taken_back_by_that(
+    ctx: Context,
+) -> None:
+    session = await open_session(ctx)
+    enqueue(session, "next-turn", item("first task"))
+    enqueue(session, "next-step", item("a hint", "steer"))
+    enqueue(session, "next-turn", item("second task"))
+    enqueue(session, "next-turn", item("third task"))
+
+    assert waiting(session, (2, 0)) == ("next-turn", 1, item("second task"))
+    assert take_back(session, (2, 0)) == item("second task")
+
+    assert INBOX.of(session) == Inbox(
+        next_turn=(item("first task"), item("third task")), next_step=(item("a hint", "steer"),)
+    )
+    assert arrivals(session) == Arrivals(next_turn=(0, 3), next_step=(1,))
+    assert session.events[4].data == InboxEditedEvent(queue="next-turn", at=1)
+    # What is known by those words waits no more, and what was after it is known as it was.
+    assert waiting(session, (2, 0)) is None
+    assert take_back(session, (2, 0)) is None
+    assert len(session) == 5
+    assert waiting(session, (3, 0)) == ("next-turn", 1, item("third task"))
+
+
+async def test_other_words_keep_the_place_the_source_and_the_name_of_what_waits(
+    ctx: Context,
+) -> None:
+    session = await open_session(ctx)
+    enqueue(session, "next-step", item("a hint", "steer"))
+    enqueue(session, "next-step", item("another", "steer"))
+
+    before = reword(session, (0, 0), "a better hint")
+
+    assert before == item("a hint", "steer")
+    assert INBOX.of(session).next_step == (item("a better hint", "steer"), item("another", "steer"))
+    assert arrivals(session).next_step == (0, 1)
+    assert waiting(session, (0, 0)) == ("next-step", 0, item("a better hint", "steer"))
+    assert session.events[2].data == InboxEditedEvent(
+        queue="next-step", at=0, item=item("a better hint", "steer")
+    )
+
+
+async def test_what_was_taken_by_a_turn_cannot_be_taken_back(ctx: Context) -> None:
+    session = await open_session(ctx)
+    enqueue(session, "next-turn", item("first task"))
+    enqueue(session, "next-turn", item("second task"))
+
+    claim_for_turn(session)
+
+    assert take_back(session, (0, 0)) is None
+    assert reword(session, (0, 0), "other words") is None
+    assert waiting(session, (1, 0)) == ("next-turn", 0, item("second task"))
+
+
+async def test_what_one_event_added_is_known_by_its_place_among_what_it_added(
+    ctx: Context,
+) -> None:
+    session = await open_session(ctx)
+    session.append(
+        InboxSplicedEvent(queue="next-turn", added=(item("one"), item("two"), item("three")))
+    )
+    claim_task(session)
+
+    assert waiting(session, (0, 0)) is None
+    assert take_back(session, (0, 2)) == item("three")
+    assert INBOX.of(session).next_turn == (item("two"),)
+    assert waiting(session, (0, 1)) == ("next-turn", 0, item("two"))
+
+
+async def test_what_was_taken_back_stays_so_after_a_resume(ctx: Context, tmp_path: Path) -> None:
+    session = await open_session(ctx, tmp_path)
+    enqueue(session, "next-turn", item("a task"))
+    enqueue(session, "next-turn", item("another task"))
+    take_back(session, (0, 0))
+    reword(session, (1, 0), "a better task")
+    session.close()
+
+    resumed = ctx.use(SESSIONS).resume(ctx, Path.cwd(), "s-1")
+
+    assert INBOX.of(resumed) == Inbox(next_turn=(item("a better task"),))
+    assert waiting(resumed, (1, 0)) == ("next-turn", 0, item("a better task"))

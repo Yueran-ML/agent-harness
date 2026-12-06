@@ -1,12 +1,15 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react';
 import { ClipboardPaste, Copy, Maximize2 } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { shortcutOf } from '../../app/system';
+import { contextClick } from '../clicks';
 import type { Keyframe, Param } from '../engine';
 import {
   KEY_EASES, copyKeys, curvePath, deleteKeys, dragHandle, fitView, frameAt, handlePoints, hitCurve, hitHandle, hitKey, insertKey, interpIs, keyPoint,
   keysIn, moveKeys, pasteKeys, selectedIn, setInterp, spliceOf, ticksOf, valueAtY, xOf, yOf, zoomed,
   type CopiedKey, type KeyEase, type Point, type Range, type Rect, type Side, type View,
 } from './curveGeometry';
+import { pinchZoom, stepFactor, wheelSteps } from '../wheel';
 
 /** How a value is written beside the graph: times `factor`, with `digits` places and a unit. */
 export interface CurveDisplay { factor: number; unit: string; digits: number }
@@ -207,6 +210,8 @@ export function CurveEditor({ curves, playhead, selection, onSelect, range = nul
   const [tip, setTip] = useState<string | null>(null);
   const [, redraw] = useState(0);
   const drag = useRef<Drag | null>(null);
+  /** What the wheel has turned that is no step yet, on macOS (`wheelSteps`). */
+  const wheelRest = useRef(0);
   /** The key clicked last without Shift: where a Shift-click chooses from. */
   const anchor = useRef<number | null>(null);
   const cancelled = useRef(onCancel);
@@ -299,7 +304,7 @@ export function CurveEditor({ curves, playhead, selection, onSelect, range = nul
   };
 
   const down = (event: PointerEvent<SVGSVGElement>) => {
-    if (event.button !== 0 || drag.current) return;
+    if (event.button !== 0 || contextClick(event) || drag.current) return;
     event.preventDefault();
     root.current?.focus({ preventScroll: true });
     const at = pointOf(event);
@@ -449,21 +454,32 @@ export function CurveEditor({ curves, playhead, selection, onSelect, range = nul
     }
   };
 
+  // A step of the wheel for each event, and on macOS for each detent that a swipe adds up to (`wheelSteps`): with Shift a tenth
+  // of the frames shown, with Alt a zoom of the values, and alone a zoom of the frames.
   const wheel = (event: WheelEvent<SVGSVGElement>) => {
     if (drag.current) return;
     const by = event.deltaY || event.deltaX;
     if (by === 0) return;
+    // A pinch of a trackpad on macOS zooms the frames in as the fingers spread, as far as they spread, and is no step (`pinchZoom`).
+    const pinch = pinchZoom(event);
+    if (pinch !== null) {
+      const next = zoomed(ruler, pinch, { frame: frameAt(ruler, rect, pointOf(event).x) });
+      setSpan(clockId, { from: next.from, to: next.to });
+      return;
+    }
+    const steps = wheelSteps(by, event.deltaMode, wheelRest);
+    if (steps === 0) return;
     const at = pointOf(event);
     if (event.shiftKey) {
-      const step = (by > 0 ? 0.1 : -0.1) * (frames.to - frames.from);
+      const step = -steps * 0.1 * (frames.to - frames.from);
       setSpan(clockId, { from: frames.from + step, to: frames.to + step });
     } else if (event.altKey) {
       if (!active) return;
       const view = viewOf(active);
-      const next = zoomed(view, by < 0 ? 1.25 : 0.8, { value: valueAtY(view, rect, at.y) });
+      const next = zoomed(view, stepFactor(steps, 1.25, 0.8), { value: valueAtY(view, rect, at.y) });
       setScales(old => ({ ...old, [active.id]: { low: next.low, high: next.high } }));
     } else {
-      const next = zoomed(ruler, by < 0 ? 1.25 : 0.8, { frame: frameAt(ruler, rect, at.x) });
+      const next = zoomed(ruler, stepFactor(steps, 1.25, 0.8), { frame: frameAt(ruler, rect, at.x) });
       setSpan(clockId, { from: next.from, to: next.to });
     }
   };
@@ -550,8 +566,8 @@ export function CurveEditor({ curves, playhead, selection, onSelect, range = nul
         </button>)}
       </div>
       <button type="button" className="icon-btn" aria-label={words.fit} title={words.fit} data-test="curve-fit" onClick={() => { setSpans({}); setScales({}); }}><Maximize2 size={14} /></button>
-      <button type="button" className="icon-btn" aria-label={words.copy} title={`${words.copy} (Ctrl+C)`} data-test="curve-copy" disabled={lined || picked.length === 0} onClick={() => { copy(); }}><Copy size={14} /></button>
-      <button type="button" className="icon-btn" aria-label={words.paste} title={`${words.paste} (Ctrl+V)`} data-test="curve-paste"
+      <button type="button" className="icon-btn" aria-label={words.copy} title={`${words.copy} (${shortcutOf('Ctrl+C')})`} data-test="curve-copy" disabled={lined || picked.length === 0} onClick={() => { copy(); }}><Copy size={14} /></button>
+      <button type="button" className="icon-btn" aria-label={words.paste} title={`${words.paste} (${shortcutOf('Ctrl+V')})`} data-test="curve-paste"
         disabled={disabled || active === null || lined || playhead === null || clipboard.keys.length === 0} onClick={paste}><ClipboardPaste size={14} /></button>
       <span className="curve-editor-gap" />
       {tools}

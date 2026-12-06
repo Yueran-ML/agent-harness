@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { keyOf } from '../app/keys';
+import { shortcutOf } from '../app/system';
 import type { EngineBridge } from '../bridge';
 import { callEngine, type TimelineTransportState } from './engine';
 import { editingAllowed, inStudio } from './keys';
@@ -60,6 +61,6 @@ export function useBypassColor({ bridge, session, loaded, state, onFailure }: {
 export function BypassButton({ bypass, disabled, label, className, onToggle }: {
   bypass: boolean; disabled: boolean; label: string; className: string; onToggle: () => void;
 }) {
-  return <button type="button" className={className} aria-pressed={bypass} disabled={disabled} title={`${label} (Shift+D)`}
+  return <button type="button" className={className} aria-pressed={bypass} disabled={disabled} title={`${label} (${shortcutOf('Shift+D')})`}
     onClick={onToggle} data-test="bypass-color">{label}</button>;
 }

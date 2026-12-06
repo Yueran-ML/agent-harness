@@ -24,6 +24,7 @@ from columbina.session.store import workspace_key
 from columbina.spill import SPILL, Saved, SpillStore
 from columbina.spill.local import FOLD_AT, Fold, Local, sweep
 from columbina.tools import TOOLS, ToolRun
+from support.spellings import needs_case_ignored
 
 DAY = 24 * 60 * 60
 
@@ -501,6 +502,19 @@ async def test_the_model_may_read_what_was_saved_for_its_working_directory(
     # The directory of the working directory itself can be listed and searched.
     assert judged(str(Path(saved.locator).parent.parent)) is None
     assert judged(saved.locator, "write") == "OUTSIDE_WORKING_DIRECTORY"
+
+
+@needs_case_ignored
+async def test_what_was_saved_may_be_read_where_the_home_is_written_in_another_case(
+    ctx: Context, session: Session, work: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "Home").mkdir()
+    store = await seam_with(ctx, tmp_path / "HOME" / "spill")
+    saved = store.save_text(session, work, "out.txt", "text")
+
+    access = Access(session, work, locate(work, saved.locator), "read", "read")
+
+    assert ctx.use(FS).judge(access) is None
 
 
 async def test_the_read_tool_shows_every_character_of_what_was_saved(

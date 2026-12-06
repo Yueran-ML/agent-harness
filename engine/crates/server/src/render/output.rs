@@ -18,7 +18,8 @@ pub(super) fn part_of(path: &Path) -> PathBuf {
 
 /// A path as the file system names it, to tell whether two paths are one file: the canonical
 /// path of the file, or of its directory with its name where it is not there yet; and on
-/// Windows, whose file systems ignore case, in lower case.
+/// Windows, whose file systems ignore case, in lower case. (On macOS the canonical path of a
+/// file has its name as the file system keeps it, of whatever case it is asked by.)
 pub(crate) fn identity(path: &Path) -> PathBuf {
     let whole = fs::canonicalize(path).ok().or_else(|| {
         let parent = fs::canonicalize(path.parent()?).ok()?;
@@ -182,10 +183,7 @@ impl Files {
                 fs::rename(&file.path, &backup)?;
                 file.previous = Some(backup);
             }
-            file.partial
-                .take()
-                .expect("not published")
-                .persist_noclobber(&file.path)
+            crate::persist::persist_new(file.partial.take().expect("not published"), &file.path)
                 .map_err(|error| error.error)?;
             file.published = true;
         }
@@ -335,10 +333,12 @@ mod tests {
             error.data,
             Some(json!({"reason":"source", "path":dir.path().join("Source.MP4"), "media":"m1"}))
         );
-        // By another spelling of the same directory, and of the name where case is ignored.
+        // By another spelling of the same directory, and of the name where its file system
+        // ignores case: that of Windows, and of macOS as it comes.
         let dotted = dir.path().join(".").join("Source.MP4");
         assert!(not_a_source(&dotted, &project).is_err());
-        assert_eq!(same("source.mp4").is_err(), cfg!(windows));
+        let ignores_case = dir.path().join("source.mp4").exists();
+        assert_eq!(same("source.mp4").is_err(), ignores_case);
         assert!(same("proxy.mov").is_err());
         same("other.mp4").unwrap();
     }

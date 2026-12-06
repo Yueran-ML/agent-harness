@@ -242,6 +242,34 @@ describe('the Beauty tab', () => {
     expect(sent.at(-1)!.gesture.end).toBe(true);
   });
 
+  it('puts a slider back to its default by a double click on its name, one step, and leaves one that is at it already', async () => {
+    const tab = mountTab(photoWith([BEAUTY, RESHAPE, GRADE]));
+    await settle();
+    const name = (slider: string) => one(`beauty-${slider}`).querySelector('label')!;
+    fireEvent.doubleClick(name('reshape-face'));
+    expect(tab.onApply).toHaveBeenLastCalledWith([{ op: 'set_layer', photo: 'p1', layer: 'y3', content: { ...RESHAPE_SENT, face: 0, edited: ['face'] } }]);
+    // The texture is all kept and the strength full: both are at their defaults.
+    fireEvent.doubleClick(name('beauty-texture'));
+    fireEvent.doubleClick(name('strength'));
+    expect(tab.onApply).toHaveBeenCalledTimes(1);
+    fireEvent.doubleClick(name('beauty-smoothing'));
+    expect(tab.onApply).toHaveBeenCalledTimes(2);
+    expect(tab.onApply.mock.calls[1][0]).toMatchObject([{ op: 'set_layer', photo: 'p1', layer: 'y2', content: { smoothing: 0 } }]);
+    expect(tab.calledWith('transaction.apply')).toEqual([]);
+  });
+
+  it('holds the items of the faces still where no face is found, and not the body', async () => {
+    mountTab(photoWith([BEAUTY, RESHAPE, GRADE]), { analysis: { ...ANALYSIS, faces: [] } });
+    await settle();
+    for (const slider of ['beauty-smoothing', 'beauty-texture', 'beauty-brighten', 'beauty-eyes', 'beauty-teeth', 'reshape-eyes', 'reshape-face', 'reshape-chin']) {
+      expect((one(`beauty-slider-${slider}`) as HTMLInputElement).disabled, slider).toBe(true);
+    }
+    expect((one('beauty-slider-reshape-body') as HTMLInputElement).disabled).toBe(false);
+    // A name double-clicked of one held still puts nothing back.
+    fireEvent.doubleClick(one('beauty-reshape-face').querySelector('label')!);
+    expect(one('beauty-value-reshape-face').textContent).toBe('20');
+  });
+
   it('writes the band and the person of the largest person with the legs, and the band of the person chosen with that person', async () => {
     const tab = mountTab(photoWith([BEAUTY, RESHAPE, GRADE]));
     await settle();
@@ -404,7 +432,9 @@ describe('the Beauty tab', () => {
     await settle();
     expect(one('beauty-locked').textContent).toBe(en.hint.studio.photoBeauty['The beauty layer is locked.']);
     expect((one('beauty-slider-beauty-smoothing') as HTMLInputElement).disabled).toBe(true);
-    expect((one('beauty-slider-reshape-eyes') as HTMLInputElement).disabled).toBe(false);
+    // The faces are not detected yet: the items of the faces are held still too, the body is not.
+    expect((one('beauty-slider-reshape-eyes') as HTMLInputElement).disabled).toBe(true);
+    expect((one('beauty-slider-reshape-body') as HTMLInputElement).disabled).toBe(false);
     expect((one('beauty-style-natural') as HTMLButtonElement).disabled).toBe(true);
     expect(one('beauty-not-analysed').textContent).toBe(en.hint.studio.photoBeauty['The faces of this photo are not detected yet.']);
     expect(one('beauty-detect').textContent).toBe('Detect faces');

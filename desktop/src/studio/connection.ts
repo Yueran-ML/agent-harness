@@ -7,6 +7,7 @@
 import type { EngineBridge } from '../bridge';
 import { createMockEngine } from '../mock';
 import { ProjectCopy } from './engine';
+import { followViewerPointer } from './useViewerPointer';
 
 export interface StudioEngine {
   bridge: EngineBridge;
@@ -25,6 +26,9 @@ export function studioEngine(): StudioEngine {
   let engine = made.get(bridge);
   if (!engine) {
     engine = { bridge, copy: new ProjectCopy(bridge), native: shell !== undefined };
+    // Followed from before the studio is opened: a page that is loaded again is told at once
+    // whether a view takes the pointer.
+    if (shell !== undefined) followViewerPointer(bridge);
     made.set(bridge, engine);
   }
   return engine;

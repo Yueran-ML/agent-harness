@@ -1081,6 +1081,13 @@ unsafe extern "system" fn window_procedure(
     }
 }
 
+/// Nothing to declare after the surface is configured: wgpu gives the swap chain its colour
+/// space itself (`SetColorSpace1`), `DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709` for sRGB.
+pub(crate) fn match_colours(_handle: usize, _color_space: Option<wgpu::SurfaceColorSpace>) {}
+
+/// Nothing to send after the surface is configured: Direct3D needs no transaction.
+pub(crate) fn settle() {}
+
 /// The surface of the window of `handle`, for the card to draw in.
 pub(crate) fn create_surface(
     instance: &wgpu::Instance,

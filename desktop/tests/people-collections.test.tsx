@@ -35,6 +35,7 @@ import { addBinOp, draftOf, draftProblem, newBinName, newRule, RULE_FIELDS, setB
 import { classByHand, clearOps, soundByHand, SOUND_CATEGORIES } from '../src/studio/people/sound';
 import type { SmartBinsMembers, VideoJobAsk, VideoJobFinished } from '../src/studio/videoAiEngine';
 import type { ProjectAi, SmartBin } from '../src/studio/videoAiModel';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 import { media as interview } from './timeline-fixture';
 
@@ -468,6 +469,24 @@ describe('People Management', () => {
     ]);
   });
 
+  it('leaves Enter and Escape in a name to an input method that is putting it together', async () => {
+    const { calls } = windowOf();
+    await settle();
+    const field = fieldOf(cellOf(NOBODY), 'person-name');
+    act(() => { field.focus(); });
+    fireEvent.change(field, { target: { value: 'ベア' } });
+    fireEvent.keyDown(field, composing('Enter'));
+    await settle();
+    expect(calls('transaction.apply')).toEqual([]);
+    fireEvent.keyDown(field, composing('Escape'));
+    expect([field.value, document.activeElement === field]).toEqual(['ベア', true]);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await settle();
+    expect(calls('transaction.apply')).toEqual([{ revision: 5, ops: [
+      { op: 'set_person', id: NOBODY, name: 'ベア' }, { op: 'set_media_ai', id: 'm2', people: [ADA, NOBODY, CY] },
+    ] }]);
+  });
+
   it('shows the faces of a person, which are picked and untagged, one call a media, each at the revision of the one before', async () => {
     const { calls } = windowOf();
     await settle();
@@ -691,6 +710,23 @@ describe('the Collections of the pool', () => {
       { revision: 5, ops: [{ op: 'set_smart_bin', id: 'f1', name: 'Talks' }] },
       { revision: 5, ops: [{ op: 'remove_smart_bin', id: 'f1' }] },
     ]);
+  });
+
+  it('write the key that deletes a smart bin in its menu as the system does, ⌫ on macOS, where Backspace deletes it too, and Delete elsewhere', async () => {
+    for (const [platform, written, named] of [['darwin', '⌫', 'Backspace'], ['win32', 'Delete', 'Delete'], ['linux', 'Delete', 'Delete']]) {
+      cleanup();
+      vi.stubGlobal('columbina', { platform });
+      const { calls } = collectionsOf();
+      await settle();
+      fireEvent.contextMenu(collection('f1'));
+      const item = screen.getByTestId('menu-smart-bin-delete');
+      // A reader is told the key by its name, as the events of the keyboard name it.
+      expect([item.querySelector('.color-menu-keys')?.textContent, item.getAttribute('aria-keyshortcuts')], platform).toEqual([written, named]);
+      fireEvent.keyDown(item, { key: 'Escape' });
+      fireEvent.keyDown(collection('f1'), { key: named });
+      await settle();
+      expect(calls('transaction.apply'), platform).toEqual([{ revision: 5, ops: [{ op: 'remove_smart_bin', id: 'f1' }] }]);
+    }
   });
 
   it('say what a rule of the codec and of the size reads, and of whom a test of not holding holds', async () => {

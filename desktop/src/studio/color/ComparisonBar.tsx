@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Columns2, Grid2x2 } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { shortcutOf } from '../../app/system';
 import type { WipeStyle } from '../engine';
 import type { MenuItem } from './ColorMenu';
 import { SPLIT_MODES, WIPE_STYLES, type ReferenceMode, type SplitMode } from './comparison';
@@ -19,9 +20,9 @@ export function ComparisonBar({ comparison, children }: {
 }) {
   const labels = useWords().label.studio.colorPage.compare;
   return <div className="color-viewer-modes" role="toolbar" aria-label={labels.modes} data-test="viewer-modes">
-    <button type="button" className="icon-btn" aria-pressed={comparison.wiping} aria-label={labels.imageWipe} title={`${labels.imageWipe} (Ctrl+W)`}
+    <button type="button" className="icon-btn" aria-pressed={comparison.wiping} aria-label={labels.imageWipe} title={`${labels.imageWipe} (${shortcutOf('Control+W')})`}
       onClick={comparison.toggleWipe} data-test="image-wipe"><Columns2 size={14} /></button>
-    <button type="button" className="icon-btn" aria-pressed={comparison.splitting} aria-label={labels.splitScreen} title={`${labels.splitScreen} (Ctrl+Alt+W)`}
+    <button type="button" className="icon-btn" aria-pressed={comparison.splitting} aria-label={labels.splitScreen} title={`${labels.splitScreen} (${shortcutOf('Ctrl+Alt+W')})`}
       onClick={comparison.toggleSplit} data-test="split-screen"><Grid2x2 size={14} /></button>
     {children}
     <span className="color-gap" />
@@ -34,7 +35,7 @@ export function ComparisonBar({ comparison, children }: {
         onChange={(event) => { comparison.setStyle(event.target.value as WipeStyle); event.currentTarget.blur(); }} data-test="wipe-style">
         {WIPE_STYLES.map(each => <option key={each} value={each}>{labels.styles[each]}</option>)}
       </select>
-      <button type="button" className="color-tool" aria-pressed={comparison.wipe.invert} title={`${labels.invert} (Alt+W)`} onClick={comparison.invert}
+      <button type="button" className="color-tool" aria-pressed={comparison.wipe.invert} title={`${labels.invert} (${shortcutOf('Alt+W')})`} onClick={comparison.invert}
         data-test="invert-wipe">{labels.invert}</button>
     </>}
     {comparison.splitting && <select className="field color-head-kind" aria-label={labels.splitMode} value={comparison.splitMode}
@@ -63,7 +64,8 @@ export function splitMenu(comparison: Comparison, labels: ReturnType<typeof useW
 export function comparisonMenuItems(comparison: Comparison, labels: ReturnType<typeof useWords>['label']['studio']['colorPage']['compare']): MenuItem[] {
   return [
     splitMenu(comparison, labels),
-    { id: 'wipe-on-off', label: labels.wipeOnOff, keys: 'Ctrl+W', checked: comparison.wiping, run: comparison.toggleWipe },
+    // The Control key itself on a Mac, where ⌘W closes the window.
+    { id: 'wipe-on-off', label: labels.wipeOnOff, keys: 'Control+W', checked: comparison.wiping, run: comparison.toggleWipe },
     { id: 'reference-mode', label: labels.referenceMode, items: (['gallery', 'timeline'] as const).map(mode => ({
       id: `reference-${mode}`, label: labels.referenceModes[mode], checked: comparison.referenceMode === mode, run: () => comparison.setReferenceMode(mode),
     })) },

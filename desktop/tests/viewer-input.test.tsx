@@ -6,7 +6,7 @@ import type { Comparison } from '../src/studio/color/useComparison';
 import type { EngineEvent, ViewPointer, WindowState } from '../src/studio/engine';
 import { settle } from './colorEngine';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const state = (extra: Partial<WindowState> = {}): WindowState => ({ binding: 10, capture: 1, sequence: 12, phase: 'arming', reason: null,
   selected: 'w1', event: 20, revision: 1, keys: { pan: 0, tilt: 3, clock: 'source', frame: 10 }, selected_points: [], ...extra });
 const point = (kind: ViewPointer['kind'], event = 20, extra: Partial<ViewPointer> = {}): ViewPointer => ({ monitor: 'timeline', instance: 1, event,
@@ -331,6 +331,29 @@ describe('the sole viewer input owner', () => {
       { monitor: 'timeline', instance: 1, operation: 'zoom', factor: 1.1 }, { monitor: 'timeline', instance: 1, operation: 'zoom', factor: 1 / 1.1 },
       { monitor: 'timeline', instance: 1, operation: 'scale', scale: 1 }, { monitor: 'timeline', instance: 1, operation: 'fit' },
       { monitor: 'timeline', instance: 1, operation: 'scale', scale: 1.5 },
+    ]);
+  });
+
+  it('zooms with ⌘ for Ctrl on a Mac, which holds it in its place, and leaves ⇧⌘Z to redo', async () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    const h = mount(); await settle();
+    for (const keys of [{ key: '=', metaKey: true }, { key: '-', metaKey: true }, { key: 'z', code: 'KeyZ', shiftKey: true, metaKey: true }]) {
+      fireEvent.keyDown(h.element, keys); await settle();
+    }
+    expect(h.call.mock.calls.filter(([method, p]) => method === 'view.viewport' && p.operation !== 'prepare' && p.operation).map(([, p]) => p)).toEqual([
+      { monitor: 'timeline', instance: 1, operation: 'zoom', factor: 1.1 }, { monitor: 'timeline', instance: 1, operation: 'zoom', factor: 1 / 1.1 },
+    ]);
+  });
+
+  it('takes no key with the Windows key held on Windows: neither a zoom, with Ctrl or without, nor a fit', async () => {
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    const h = mount(); await settle();
+    for (const keys of [{ key: '=', metaKey: true }, { key: '-', ctrlKey: true, metaKey: true }, { key: 'Z', code: 'KeyZ', shiftKey: true, metaKey: true },
+      { key: 'Z', code: 'KeyZ', shiftKey: true, altKey: true, metaKey: true }, { key: '=', ctrlKey: true }]) {
+      fireEvent.keyDown(h.element, keys); await settle();
+    }
+    expect(h.call.mock.calls.filter(([method, p]) => method === 'view.viewport' && p.operation !== 'prepare' && p.operation).map(([, p]) => p)).toEqual([
+      { monitor: 'timeline', instance: 1, operation: 'zoom', factor: 1.1 },
     ]);
   });
 

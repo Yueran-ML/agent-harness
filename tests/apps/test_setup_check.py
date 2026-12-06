@@ -1,8 +1,10 @@
 """``columbina setup --check``: a service is asked for its models with a key. Nothing is kept."""
 
+import errno
 import json
 import os
 import socket
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -11,6 +13,7 @@ import pytest
 
 from columbina.apps import setup
 from columbina.apps.launcher import main
+from columbina.llm import LlmError, LlmFailure
 from columbina.llm.adapters import openai_chat
 from columbina.llm.credentials import keep, origin_of, spellings, stored
 from support.documents import one_document, said, written_by_a_program
@@ -190,6 +193,178 @@ async def test_a_service_that_cannot_be_reached_is_said_to_be_so_with_a_word_on_
         ". If the service is reached through a proxy, see that the proxy is on"
     )
     assert ".." not in str(answer["error"])
+
+
+HINTS = {
+    "local_network": (
+        "The service or its proxy is on the local network: the computer that it runs on may be "
+        "off, or macOS may not let the app that runs Columbina use the local network. Turn that "
+        "app on in System Settings, under Privacy & Security, Local Network"
+    ),
+    "network": "If the service is reached through a proxy, see that the proxy is on",
+}
+PROXIES = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy")
+
+
+PUBLIC = "203.0.113.7"
+"""An address that is on no local network, which every name is looked up as unless a test says."""
+
+
+def looked_up(monkeypatch: pytest.MonkeyPatch, *answers: str | Exception) -> list[str]:
+    """Have every name be looked up as ``answers`` say, and list the names that were looked up.
+
+    An exception is raised as the lookup. Without answers a name is :data:`PUBLIC`.
+    """
+    names: list[str] = []
+
+    def lookup(host: str, port: object, *more: object, **named: object) -> list[tuple[Any, ...]]:
+        names.append(host)
+        found: list[tuple[Any, ...]] = []
+        for answer in answers or (PUBLIC,):
+            if isinstance(answer, Exception):
+                raise answer
+            family = socket.AF_INET6 if ":" in answer else socket.AF_INET
+            where = (answer, 0, 0, 0) if family == socket.AF_INET6 else (answer, 0)
+            found.append((family, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", where))
+        return found
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    return names
+
+
+def unreached(monkeypatch: pytest.MonkeyPatch, number: int, *, proxy: str | None = None) -> None:
+    """Have the service fail to be reached with an error of the system, and no proxy but one.
+
+    Every name is looked up as :data:`PUBLIC`.
+    """
+
+    class Unreached:
+        """Stands in for the adapter, which found no way to the service."""
+
+        def __init__(self, config: Any, *, secret: str | None = None) -> None:
+            pass
+
+        async def models(self) -> list[str]:
+            failure = LlmFailure(
+                message="ConnectError: All connection attempts failed",
+                code="TRANSPORT",
+                errno=number,
+            )
+            raise LlmError(failure)
+
+        async def aclose(self) -> None:
+            pass
+
+    def proxy_for(url: str, env: object) -> str | None:
+        return proxy
+
+    monkeypatch.setattr(setup, "OpenAIChat", Unreached)
+    monkeypatch.setattr(setup, "proxy_for", proxy_for)
+    for name in PROXIES:
+        monkeypatch.delenv(name, raising=False)
+    looked_up(monkeypatch)
+
+
+@pytest.mark.parametrize(
+    ("platform", "address", "number", "kind"),
+    [
+        ("darwin", "http://192.168.1.5:8000/v1", errno.EHOSTUNREACH, "local_network"),
+        ("darwin", "http://studio.local:1234/v1", errno.EHOSTUNREACH, "local_network"),
+        ("darwin", "http://[fd12::5]:8000/v1", errno.EHOSTUNREACH, "local_network"),
+        ("darwin", "http://169.254.7.1:8000/v1", errno.EHOSTUNREACH, "local_network"),
+        ("darwin", "https://models.example.com/v1", errno.EHOSTUNREACH, "network"),
+        ("darwin", "http://127.0.0.1:8000/v1", errno.EHOSTUNREACH, "network"),
+        ("darwin", "http://[::1]:8000/v1", errno.EHOSTUNREACH, "network"),
+        ("darwin", "http://192.168.1.5:8000/v1", errno.ECONNREFUSED, "network"),
+        ("linux", "http://192.168.1.5:8000/v1", errno.EHOSTUNREACH, "network"),
+        ("win32", "http://192.168.1.5:8000/v1", errno.EHOSTUNREACH, "network"),
+    ],
+)
+async def test_on_macos_a_service_on_the_local_network_without_a_way_to_it_is_said_to_be_so(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    address: str,
+    number: int,
+    kind: str,
+) -> None:
+    unreached(monkeypatch, number)
+    monkeypatch.setattr(sys, "platform", platform)
+
+    answer = await check(home, service="mine", base_url=address)
+
+    assert answer["kind"] == kind
+    assert answer["error"] == f"ConnectError: All connection attempts failed. {HINTS[kind]}"
+
+
+@pytest.mark.parametrize(
+    ("host", "answers", "kind", "looked"),
+    [
+        pytest.param("studio", (), "local_network", False, id="one label"),
+        pytest.param("nas.lan", (), "local_network", False, id="lan"),
+        pytest.param("box.home.arpa", (), "local_network", False, id="home.arpa"),
+        pytest.param("db.internal", (), "local_network", False, id="internal"),
+        pytest.param("localhost", ("192.168.1.5",), "network", False, id="localhost"),
+        pytest.param("models.example.com", ("192.168.1.5",), "local_network", True, id="private"),
+        pytest.param(
+            "models.example.com", (PUBLIC, "fe80::1%en0"), "local_network", True, id="of a link"
+        ),
+        pytest.param("models.example.com", ("::ffff:10.0.0.2",), "local_network", True, id="v4"),
+        pytest.param("models.example.com", ("127.0.0.1", "::1"), "network", True, id="loopback"),
+        pytest.param("models.example.com", (PUBLIC,), "network", True, id="public"),
+        pytest.param(
+            "models.example.com", (socket.gaierror(8, "unknown"),), "network", True, id="unknown"
+        ),
+        pytest.param("models.example.com", (UnicodeError("label"),), "network", True, id="fault"),
+    ],
+)
+async def test_on_macos_a_name_is_on_the_local_network_by_its_ending_or_by_its_addresses(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    host: str,
+    answers: tuple[str | Exception, ...],
+    kind: str,
+    looked: bool,
+) -> None:
+    unreached(monkeypatch, errno.EHOSTUNREACH)
+    names = looked_up(monkeypatch, *answers)
+    monkeypatch.setattr(sys, "platform", "darwin")
+
+    answer = await check(home, service="mine", base_url=f"http://{host}:8000/v1")
+
+    assert answer["kind"] == kind
+    assert names == ([host] if looked else [])
+
+
+async def test_elsewhere_than_on_macos_no_name_is_looked_up(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unreached(monkeypatch, errno.EHOSTUNREACH)
+    names = looked_up(monkeypatch, "192.168.1.5")
+    monkeypatch.setattr(sys, "platform", "linux")
+
+    answer = await check(home, service="mine", base_url="http://models.example.com/v1")
+
+    assert answer["kind"] == "network"
+    assert names == []
+
+
+@pytest.mark.parametrize(
+    ("system", "named"),
+    [("http://10.0.0.2:3128", None), (None, "192.168.1.2:7890"), (None, "http://box.local:3128")],
+    ids=["of-the-system", "named-without-a-scheme", "named"],
+)
+async def test_on_macos_a_proxy_on_the_local_network_without_a_way_to_it_is_said_to_be_so(
+    home: Path, monkeypatch: pytest.MonkeyPatch, system: str | None, named: str | None
+) -> None:
+    unreached(monkeypatch, errno.EHOSTUNREACH, proxy=system)
+    if named is not None:
+        monkeypatch.setenv("HTTPS_PROXY", named)
+    monkeypatch.setattr(sys, "platform", "darwin")
+
+    answer = await check(home, service="mine", base_url="https://models.example.com/v1")
+
+    assert answer["kind"] == "local_network"
 
 
 async def test_a_service_that_does_not_answer_in_time_is_said_to_be_so(

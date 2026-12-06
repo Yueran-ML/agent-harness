@@ -16,6 +16,8 @@ import { en } from '../src/messages/en';
 import { ja } from '../src/messages/ja';
 import { zhCN } from '../src/messages/zh-CN';
 import { createMockEngine } from '../src/mock';
+import { readFileSync } from 'node:fs';
+import { blockOf } from './stylesheet';
 import { CoveringMenu } from '../src/studio/color/CoveringMenu';
 import {
   ProjectCopy, type EngineAnswer, type EngineEvent, type Media, type Project, type ProxyEvent, type SourceTransportState as TransportState,
@@ -734,6 +736,28 @@ describe('where the viewer lies', () => {
     expect(bridge.viewRect).toHaveBeenCalledTimes(2);
   });
 
+  it('is hidden while what clips it around cuts part of it off, as a page scrolled, and shown again once it is whole', async () => {
+    vi.stubGlobal('devicePixelRatio', 1);
+    const bridge = shell();
+    let box = at(0, 0, 100, 100);
+    render(<div style={{ overflowX: 'hidden', overflowY: 'auto' }} ref={(node) => { if (node) node.getBoundingClientRect = () => at(0, 0, 200, 200); }}>
+      <Viewer bridge={bridge} active box={() => box} />
+    </div>);
+    drawFrame();
+    expect(bridge.viewShow.mock.calls.at(-1)).toEqual([true, 'source']);
+    // The page around it is scrolled: half of the viewer is out of sight.
+    box = at(0, 150, 100, 250);
+    act(() => { window.dispatchEvent(new Event('scroll')); });
+    drawFrame();
+    expect(bridge.viewRect.mock.calls.at(-1)).toEqual([{ x: 0, y: 150, width: 100, height: 100 }, 'source']);
+    expect(bridge.viewShow.mock.calls.at(-1)).toEqual([false, 'source']);
+    // Scrolled back so that all of it is seen.
+    box = at(0, 100, 100, 200);
+    act(() => { window.dispatchEvent(new Event('scroll')); });
+    drawFrame();
+    expect(bridge.viewShow.mock.calls.at(-1)).toEqual([true, 'source']);
+  });
+
   it('is told again when the shell asks, and when the ratio of pixels changes', async () => {
     vi.stubGlobal('devicePixelRatio', 1);
     const queries: { media: string; listener: (() => void) | null }[] = [];
@@ -914,6 +938,38 @@ describe('the timecode', () => {
 });
 
 describe('the studio as a keyboard and a reader know it', () => {
+  it('offers the list of tasks in its head where the shell gives a way to show it, and not otherwise', async () => {
+    const engine = engineWith(projectOf());
+    const copy = new ProjectCopy(engine.bridge);
+    const onShowTasks = vi.fn();
+    const { rerender } = render(<Studio cwd={'F:\\film'} engine={{ bridge: engine.bridge, copy, native: true }} language="en"
+      onShowTasks={onShowTasks} onClose={() => {}} />);
+    await settle();
+    const shown = one('studio-show-tasks');
+    expect(shown.closest('.studio-head')).not.toBeNull();
+    expect(shown.getAttribute('aria-label')).toBe('Show the list of tasks');
+    fireEvent.click(shown);
+    expect(onShowTasks).toHaveBeenCalledOnce();
+    rerender(<Studio cwd={'F:\\film'} engine={{ bridge: engine.bridge, copy, native: true }} language="en" onClose={() => {}} />);
+    expect(marked('studio-show-tasks')).toEqual([]);
+  });
+
+  it('names each page by its tab, which a narrow studio shows by its icon, the tabs scrolling sideways clear of the gear', async () => {
+    await studio(engineWith(projectOf(mediaOf('m1'))));
+    const tabs = [...document.querySelectorAll<HTMLElement>('[role="tab"]')];
+    expect(tabs.map(tab => [tab.getAttribute('aria-label'), tab.title])).toEqual(
+      ['Media', 'Cut', 'Edit', 'Fusion', 'Color', 'Photo', 'Fairlight', 'Deliver'].map(name => [name, name]),
+    );
+    const css = readFileSync('src/studio/Studio.css', 'utf8');
+    const pages = blockOf(css, '.studio-pages');
+    expect(pages).toContain('justify-content: safe center;');
+    expect(pages).toContain('overflow-x: auto;');
+    // The gear: 28px, var(--s3) from the right edge.
+    expect(pages).toContain('padding-inline: calc(var(--s3) + 28px + var(--s1));');
+    expect(css).toMatch(/@container studio \(max-width: 760px\) \{\s*\.studio-pages \{[^}]*\}\s*\.studio-pages button \{[^}]*\}\s*\.studio-pages button span \{\s*display: none;\s*\}/);
+    expect(blockOf(css, '.edit-bar')).toContain('flex-wrap: wrap;');
+  });
+
   it('goes from page to page with the arrows, one tab taking the Tab key', async () => {
     const engine = engineWith(projectOf(mediaOf('m1')));
     await studio(engine);
@@ -971,6 +1027,32 @@ describe('the studio as a keyboard and a reader know it', () => {
     fireEvent.click(one('page-edit'));
     expect(marked('deliver-page')).toHaveLength(0);
     fireEvent.keyDown(document.body, { key: 'M', metaKey: true });
+    expect(marked('deliver-page')).toHaveLength(1);
+    await settle();
+  });
+
+  it('shows the Deliver page at Control+M on a Mac, and leaves ⌘M to the system, whose menu minimizes the window with it', async () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    const engine = engineWith(projectOf(mediaOf('m1')));
+    await studio(engine);
+    for (const held of [{ metaKey: true }, { ctrlKey: true, metaKey: true }]) {
+      expect(fireEvent.keyDown(document.body, { key: 'm', ...held })).toBe(true);
+    }
+    expect(marked('deliver-page')).toHaveLength(0);
+    expect(fireEvent.keyDown(document.body, { key: 'M', ctrlKey: true })).toBe(false);
+    expect(marked('deliver-page')).toHaveLength(1);
+    await settle();
+  });
+
+  it('shows the Deliver page on Windows at Ctrl+M, and at M with the Windows key too', async () => {
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    const engine = engineWith(projectOf(mediaOf('m1')));
+    await studio(engine);
+    expect(fireEvent.keyDown(document.body, { key: 'm', metaKey: true })).toBe(false);
+    expect(marked('deliver-page')).toHaveLength(1);
+    fireEvent.click(one('page-edit'));
+    expect(marked('deliver-page')).toHaveLength(0);
+    expect(fireEvent.keyDown(document.body, { key: 'M', ctrlKey: true })).toBe(false);
     expect(marked('deliver-page')).toHaveLength(1);
     await settle();
   });

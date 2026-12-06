@@ -12,7 +12,7 @@ import type { EngineEvent, MulticamGrid, Timeline, TimelineTransportState } from
 import { angleEdit, angleOfCell, cellAt, gridSides, multicamKey, readKept, stepAngle, turnPage } from '../src/studio/multicam/grid';
 import { useMulticamViewer } from '../src/studio/multicam/useMulticamViewer';
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); document.body.innerHTML = ''; localStorage.clear(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ''; localStorage.clear(); });
 
 const settle = () => act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); });
 
@@ -185,6 +185,30 @@ describe('the Multicam Viewer of a page', () => {
     key({ key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true, shiftKey: true });
     await settle();
     expect(applied(bridge).at(-1)).toEqual({ ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c1'], angle: 2, which: 'both', linked: true }] });
+  });
+
+  it('switches to the angle before by ⇧⌘← on a Mac, which holds ⌘ in the place of Ctrl, but not with Ctrl besides', async () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    const { bridge, hook } = mount(state(true, grid()));
+    act(() => hook.result.current.setOn(true));
+    await settle();
+    expect(key({ key: 'ArrowLeft', code: 'ArrowLeft', ctrlKey: true, metaKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+    await settle();
+    expect(applied(bridge)).toEqual([]);
+    expect(key({ key: 'ArrowLeft', code: 'ArrowLeft', metaKey: true, shiftKey: true }).defaultPrevented).toBe(true);
+    await settle();
+    expect(applied(bridge).at(-1)).toEqual({ ops: [{ edit: 'switch_angle', timeline: 't1', clips: ['c1'], angle: 0, which: 'both', linked: true }] });
+  });
+
+  it('switches no angle by Shift and an arrow with the Windows key held on Windows, with Ctrl or without', async () => {
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    const { bridge, hook } = mount(state(true, grid()));
+    act(() => hook.result.current.setOn(true));
+    await settle();
+    expect(key({ key: 'ArrowLeft', code: 'ArrowLeft', metaKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+    expect(key({ key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true, metaKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+    await settle();
+    expect(applied(bridge)).toEqual([]);
   });
 
   it('sends nothing where no multicam clip is under the playhead', async () => {

@@ -1,7 +1,9 @@
-import { expect, it } from 'vitest';
-import { mixerStrips, faderReading, faderPlan, faderChanges, analysisStandardId } from '../src/studio/audio/mixerModel';
+import { afterEach, expect, it, vi } from 'vitest';
+import { mixerStrips, faderReading, faderPlan, faderChanges, analysisStandardId, operationTargets, ctrlHeld } from '../src/studio/audio/mixerModel';
 import { timeline } from './timeline-fixture';
 import type { Timeline } from '../src/studio/engine';
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 export function song(): Timeline {
   return { ...timeline([]), tracks: [-20, 9, -99, -4].map((db, i) => ({ id: `a${i + 1}`, name: `Audio ${i + 1}`, kind: 'audio', enabled: true, locked: false,
@@ -38,6 +40,30 @@ it('keeps direct group semantics, clutch and locked members, and Ctrl Alt includ
   expect(faderPlan(t, 'track:a1', [], { ctrlKey: true, shiftKey: true }).members.map(s => s.key)).toEqual(['track:a1']);
   t.tracks[1].locked = true;
   expect(faderPlan(t, 'track:a1', [], { altKey: true, ctrlKey: true }).members.map(s => s.key)).toEqual(['track:a1', 'track:a3', 'track:a4', 'bus:B1']);
+});
+it('takes ⌘ for Ctrl on a Mac, which holds it in its place: ⇧⌘ is the clutch, and ⌥⌘ takes the buses too', () => {
+  vi.stubGlobal('window', { columbina: { platform: 'darwin' } });
+  const t = song(); t.track_groups = [{ id: 'g', name: 'G', members: ['a1', 'a2'] }];
+  expect(faderPlan(t, 'track:a1', [], { metaKey: true, shiftKey: true }).members.map(s => s.key)).toEqual(['track:a1']);
+  expect(faderPlan(t, 'track:a1', [], { altKey: true, metaKey: true }).members.map(s => s.key)).toEqual(['track:a1', 'track:a2', 'track:a3', 'track:a4', 'bus:B1']);
+  expect(operationTargets(mixerStrips(t), 'track:a1', [], { altKey: true, metaKey: true }).map(s => s.key)).toEqual(['track:a1', 'track:a2', 'track:a3', 'track:a4', 'bus:B1']);
+  expect(operationTargets(mixerStrips(t), 'track:a1', [], { altKey: true }).map(s => s.key)).toEqual(['track:a1']);
+});
+it('takes the Windows key for no Ctrl on Windows: with Shift it is no clutch, and with Alt it takes no buses', () => {
+  vi.stubGlobal('window', { columbina: { platform: 'win32' } });
+  const t = song(); t.track_groups = [{ id: 'g', name: 'G', members: ['a1', 'a2'] }];
+  expect(faderPlan(t, 'track:a1', [], { metaKey: true, shiftKey: true }).members.map(s => s.key)).toEqual(['track:a1', 'track:a2']);
+  expect(faderPlan(t, 'track:a1', [], { altKey: true, metaKey: true }).members.map(s => s.key)).toEqual(['track:a1', 'track:a2']);
+  expect(operationTargets(mixerStrips(t), 'track:a1', [], { altKey: true, metaKey: true }).map(s => s.key)).toEqual(['track:a1']);
+  expect([ctrlHeld({ metaKey: true }), ctrlHeld({ ctrlKey: true, metaKey: true }), ctrlHeld({ ctrlKey: true })]).toEqual([false, true, true]);
+});
+it('takes ⌘ for Ctrl in the floating window of the video scopes on a Mac, whose own bridge names the system, and for no Ctrl where there is no page', () => {
+  expect(typeof window).toBe('undefined');
+  expect([ctrlHeld({ metaKey: true }), ctrlHeld({ ctrlKey: true })]).toEqual([false, true]);
+  vi.stubGlobal('window', { columbinaScopes: { platform: 'darwin' } });
+  expect(ctrlHeld({ metaKey: true })).toBe(true);
+  vi.stubGlobal('window', { columbinaScopes: { platform: 'win32' } });
+  expect(ctrlHeld({ metaKey: true })).toBe(false);
 });
 it('maps model standard names to the actual analysis RPC table, including special spellings', () => {
   expect(['ebu_r128', 'bs1770_1', 'bs1770_4', 'agcom_219', 'disney_2_0', 'disney_5_1', 'apple_podcasts', 'aes_streaming', 'web_video'].map(analysisStandardId))

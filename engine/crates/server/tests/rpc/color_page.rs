@@ -463,7 +463,9 @@ async fn a_thumbnail_is_of_the_frame_as_it_is_graded_or_of_a_clip_by_its_own_gra
     }
 }
 
-/// The green of each pixel of the still `id`'s PNG of 16 bits, of 0..1.
+/// The green of each pixel of the still `id`'s PNG of 16 bits, of 0..1. For the test of the words
+/// of a missing LUT, which looks at the view and so runs on Windows alone.
+#[cfg(windows)]
 fn still_greens(dir: &std::path::Path, id: &str) -> Vec<f64> {
     let path = dir.join("gallery").join("stills").join(format!("{id}.png"));
     let bytes = std::fs::read(&path).unwrap();

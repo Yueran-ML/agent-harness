@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { keyOf } from '../../app/keys';
 import { callEngine, type PointerCursor, type ViewPointer, type ViewerTool } from '../engine';
 import type { EditedNode } from './useNodeEdit';
 
@@ -99,7 +100,7 @@ export function useArmedPicker(onPress: (pointer: ViewPointer) => void) {
   useEffect(() => {
     if (!armed || !clear) return undefined;
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || keyOf(event).composing) return;
       event.preventDefault(); event.stopPropagation();
       clear('armed', picker);
     };

@@ -8,7 +8,7 @@
  * of keys through the clock of a clip, the marks of the tracks, and what a pointer is on.
  */
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Key } from '../src/app/keys';
 import {
   applyOp, emptyGrade, mergePatch, type Corrector, type Grade, type GradeNode, type Interp, type Keyframe, type Op, type Param, type Project, type Target,
@@ -32,6 +32,9 @@ import { clip, media, timeline } from './timeline-fixture';
 
 interface Entry { path: string }
 const catalog: { corrector: Entry[]; key_mixer: Entry[] } = JSON.parse(readFileSync(new URL('../../engine/crates/model/tests/data/catalog.json', import.meta.url), 'utf8'));
+
+// A test that stands on a system tells it (`window.columbina`); the others run with no page, as on no Mac.
+afterEach(() => { vi.unstubAllGlobals(); });
 
 const TARGET: Target = { level: 'clip', timeline: 't1', clip: 'c1' };
 const RATE = { num: 25, den: 1 };
@@ -303,6 +306,25 @@ describe('the commands of the Keyframe Editor', () => {
     expect(keyframeKey(pressed({ key: ']', code: 'BracketRight', shift: true }))).toBeNull();
     expect(keyframeKey(pressed({ key: '[', composing: true }))).toBeNull();
     expect(keyframeKey(pressed({ key: 'k', code: 'KeyK', ctrl: true }))).toBeNull();
+  });
+
+  it('are asked for with ⌘ for Ctrl on a Mac, which holds it in its place: ⌘[ and ⌘] add, and ⌥⌘] deletes nothing', () => {
+    vi.stubGlobal('window', { columbina: { platform: 'darwin' } });
+    const pressed = (given: Partial<Key>): Key => ({ key: '', shift: false, ctrl: false, alt: false, meta: false, repeat: false, composing: false, ...given });
+    expect(keyframeKey(pressed({ key: '[', code: 'BracketLeft', meta: true }))).toEqual({ kind: 'add', key: 'dynamic' });
+    expect(keyframeKey(pressed({ key: ']', code: 'BracketRight', meta: true }))).toEqual({ kind: 'add', key: 'static' });
+    expect(keyframeKey(pressed({ key: ']', code: 'BracketRight', meta: true, alt: true }))).toBeNull();
+    expect(keyframeKey(pressed({ key: '[', code: 'BracketLeft', meta: true, repeat: true }))).toBeNull();
+    expect(keyframeKey(pressed({ key: '[', code: 'BracketLeft', meta: true, shift: true }))).toBeNull();
+  });
+
+  it('are not asked for with the Windows key held on Windows, with Ctrl, with Alt or alone', () => {
+    vi.stubGlobal('window', { columbina: { platform: 'win32' } });
+    const pressed = (given: Partial<Key>): Key => ({ key: '', shift: false, ctrl: false, alt: false, meta: false, repeat: false, composing: false, ...given });
+    expect(keyframeKey(pressed({ key: '[', code: 'BracketLeft', meta: true }))).toBeNull();
+    expect(keyframeKey(pressed({ key: ']', code: 'BracketRight', ctrl: true, meta: true }))).toBeNull();
+    expect(keyframeKey(pressed({ key: ']', code: 'BracketRight', alt: true, meta: true }))).toBeNull();
+    expect(keyframeKey(pressed({ key: '[', code: 'BracketLeft', ctrl: true }))).toEqual({ kind: 'add', key: 'dynamic' });
   });
 });
 

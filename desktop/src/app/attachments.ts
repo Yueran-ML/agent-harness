@@ -4,6 +4,7 @@
  * task keeps the files of its message, as it keeps its draft. Nothing here draws.
  */
 import { nameOf, type Place } from './drafts';
+import { onMac } from './system';
 
 /** A file that the shell holds for a message, as the page knows it: by an id, and never where it lies. */
 export interface Attachment {
@@ -63,11 +64,16 @@ export function added(files: readonly Attachment[], coming: readonly Attachment[
   return { files: [...files, ...coming.slice(0, room)], over: coming.slice(room) };
 }
 
-/** The size of a file, as a person reads it: 900 B, 12 KB, 3.4 MB, 25 MB. */
+/**
+ * The size of a file, as a person reads it: 900 B, 12 KB, 3.4 MB, 25 MB. A KB is 1000 bytes on a Mac, as the Finder counts
+ * them, and 1024 elsewhere, as Windows counts them, so that a file is as large here as the system says it is. The shell counts
+ * the 25 MB that a file of a message may have in the same way.
+ */
 export function sizeOf(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  const megabytes = bytes / (1024 * 1024);
+  const step = onMac() ? 1000 : 1024;
+  if (bytes < step) return `${bytes} B`;
+  if (bytes < step * step) return `${Math.round(bytes / step)} KB`;
+  const megabytes = bytes / (step * step);
   return megabytes < 10 ? `${megabytes.toFixed(1)} MB` : `${Math.round(megabytes)} MB`;
 }
 
@@ -88,6 +94,27 @@ export function withAttachments(written: string, heading: string, kept: readonly
   const list = [heading, ...kept.map(where => `- ${where}`)].join('\n');
   const said = written.trim();
   return said === '' ? list : `${said}\n\n${list}`;
+}
+
+/**
+ * The pictures that went with a message, where the list at its end names them, as
+ * `withAttachments` wrote it under one of `headings`. Only what lies where files are kept for
+ * messages is taken. A message without such a list has none.
+ */
+export function keptPicturesOf(said: string, headings: readonly string[]): string[] {
+  const lines = said.split('\n');
+  let at = -1;
+  for (let line = lines.length - 1; line >= 0; line -= 1) {
+    if (headings.includes(lines[line].trim())) {
+      at = line;
+      break;
+    }
+  }
+  if (at < 0) return [];
+  const listed = lines.slice(at + 1);
+  if (listed.length === 0 || !listed.every(line => line.startsWith('- '))) return [];
+  return listed.map(line => line.slice(2).trim())
+    .filter(where => where.startsWith('.columbina/attachments/') && isPicture(where));
 }
 
 /** The files of the messages that are being written. Every task keeps its own, as it keeps its draft. */

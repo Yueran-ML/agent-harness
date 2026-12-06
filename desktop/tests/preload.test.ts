@@ -146,6 +146,15 @@ describe('the bridge of the main window', () => {
       .toEqual(['columbina:forget-attachments', ['attachment-1', 'attachment-2']]);
     expect(handed('keepAttachments', ['attachment-1', { then: 'more' }])).toEqual(['columbina:keep-attachments', ['attachment-1']]);
     expect(handed('keepAttachments', 'attachment-1')).toEqual(['columbina:keep-attachments', []]);
+    expect(handed('forgetRecent', 'F:/work', more)).toEqual(['columbina:forget-recent', 'F:/work']);
+    expect(handed('forgetRecent', ['F:/work'])).toEqual(['columbina:forget-recent', '']);
+    // Two paths that are compared go as they are, and what is no string goes for the shell to refuse.
+    expect(handed('sameFolder', '/Vol/Proj', '/Vol/proj', more)).toEqual(['columbina:same-folder', '/Vol/Proj', '/Vol/proj']);
+    expect(handed('sameFolder', ['/Vol/Proj'])).toEqual(['columbina:same-folder', ['/Vol/Proj'], undefined]);
+    expect(handed('attachmentPicture', 'attachment-1', more)).toEqual(['columbina:attachment-picture', 'attachment-1']);
+    expect(handed('attachmentPicture', 7)).toEqual(['columbina:attachment-picture', '']);
+    expect(handed('keptPicture', '.columbina/attachments/1/x.png', more)).toEqual(['columbina:kept-picture', '.columbina/attachments/1/x.png']);
+    expect(handed('keptPicture', { where: 'x' })).toEqual(['columbina:kept-picture', '']);
     const bytes = new ArrayBuffer(4);
     expect(handed('attachPasted', [{ type: 'image/png', bytes, name: 'more' }], more))
       .toEqual(['columbina:attach-pasted', [{ type: 'image/png', bytes }]]);
@@ -171,6 +180,7 @@ describe('the bridge of the main window', () => {
     expect(handed('setPet', { on: true, chosen: 'builtin/cat', share: false, more: 1 }))
       .toEqual(['columbina:set-pet', { on: true, chosen: 'builtin/cat' }]);
     expect(handed('setPet')).toEqual(['columbina:set-pet', { on: undefined, chosen: undefined }]);
+    expect(handed('setVideoTools', true, more)).toEqual(['columbina:set-video-tools', true]);
     // The settings of workflows go as the page gave them, with any key too much: the shell refuses those.
     expect(handed('setWorkflowSettings', { enabled: false, more: 1 }))
       .toEqual(['columbina:set-workflow-settings', { enabled: false, more: 1 }]);
@@ -178,6 +188,7 @@ describe('the bridge of the main window', () => {
       expect(handed('feishuWritable', asked)).toEqual(['columbina:feishu-writable', false]);
       expect(handed('wecomWritable', asked)).toEqual(['columbina:wecom-writable', false]);
       expect(handed('setLoginItem', asked)).toEqual(['columbina:set-login-item', false]);
+      expect(handed('setVideoTools', asked)).toEqual(['columbina:set-video-tools', false]);
     }
     // A call that is made with nothing asks all the same, and the shell says what is missing.
     for (const call of [
@@ -193,6 +204,7 @@ describe('the bridge of the main window', () => {
       'feishuStatus', 'feishuStop', 'feishuForget', 'feishuLog', 'openFeishuFolder',
       'wecomStatus', 'wecomStop', 'wecomForget', 'wecomLog', 'openWecomFolder',
       'qqStatus', 'qqStop', 'qqForget', 'qqLog', 'openQqFolder', 'pets', 'openPetsFolder', 'workflowSettings',
+      'videoTools',
     ]) {
       expect(handed(call, more), call).toHaveLength(1);
     }
@@ -325,6 +337,9 @@ describe('the bridge of the main window', () => {
       .toEqual(['columbina:engine-import-timeline', { file: 'timeline-file-1', name: undefined, rate: undefined, start: undefined, cdl: undefined }]);
     expect(handed('exportTimeline', { language: 'zh-CN', timeline: 't1', format: 'edl', track: 'V1', cdl: 'comments', luts: true, name: 'Cut', path: 'C:/secret.edl', folder: 'C:/secret', replace: true }))
       .toEqual(['columbina:engine-export-timeline', { language: 'zh-CN', timeline: 't1', format: 'edl', track: 'V1', cdl: 'comments', luts: true, name: 'Cut' }]);
+    // Whether multicam clips are laid flat goes over too, for the main process to check.
+    expect(handed('exportTimeline', { timeline: 't1', format: 'fcpxml', flatten: true, path: 'C:/secret.fcpxml' })![1])
+      .toEqual({ language: undefined, timeline: 't1', format: 'fcpxml', track: undefined, cdl: undefined, luts: undefined, name: undefined, flatten: true });
     expect(handed('viewRect', { x: 1, y: 2, width: 3, height: 4, ...more }, 'timeline'))
       .toEqual(['columbina:engine-view-rect', { monitor: 'timeline', x: 1, y: 2, width: 3, height: 4 }]);
     // Shown only where the page says so in so many words.
@@ -370,6 +385,9 @@ describe('the bridge of the main window', () => {
       burn_in: { watermark: { image: 'watermark-1', anchor: 'top', x: 0, y: 0.1, size: 0.2, opacity: 0.5 },
         data: { timecode: true, source_timecode: true, clip_name: true, frame: true, text: 'Reel', background: false, anchor: 'bottom' } },
       mode: 'clips', clips: { tracks: ['V1'], handles: 12, name: '{clip}' } });
+    // Whether the export reads the render cache goes over as the page said it.
+    expect(handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], use_render_cache: true })![1]).toMatchObject({ use_render_cache: true });
+    expect(handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [] })![1]).not.toHaveProperty('use_render_cache');
     expect(deliver.subtitle_formats).not.toBe(formats);
     expect(deliver.clips.tracks).not.toBe(clipTracks);
     // None of it asked: none of it goes over, not even as undefined.
@@ -592,7 +610,7 @@ describe('the bridge of the window of the scopes', () => {
   it('asks for its own scopes, what it measures and to be closed, and hears its pictures and what it measures', () => {
     const { exposed, invoked, listening } = bridgeOf('electron/scopes-preload.cjs');
     const scopes = exposed.columbinaScopes;
-    expect(Object.keys(scopes).sort()).toEqual(['call', 'close', 'context', 'onContext', 'onEvent']);
+    expect(Object.keys(scopes).sort()).toEqual(['call', 'close', 'context', 'onContext', 'onEvent', 'platform']);
     void scopes.call('scopes.subscribe', { view: 'timeline' }, { expectedSession: 3 });
     expect(invoked.at(-1)).toEqual(['columbina-scopes:call', { method: 'scopes.subscribe', params: { view: 'timeline' } }]);
     void scopes.context('more');
@@ -607,6 +625,14 @@ describe('the bridge of the window of the scopes', () => {
     expect(heard).toEqual([{ kind: 'notification' }]);
     stop();
     expect(listening.get('columbina-scopes:event')!.size).toBe(0);
+  });
+
+  it('tells its page which system it runs on, as the main window is told, and asks the shell nothing for that', () => {
+    for (const platform of ['win32', 'darwin', 'linux']) {
+      const { exposed, invoked, sent } = bridgeOf('electron/scopes-preload.cjs', platform);
+      expect(exposed.columbinaScopes.platform as unknown).toBe(platform);
+      expect([...invoked, ...sent]).toEqual([]);
+    }
   });
 
   it('is opened by the page with what it measures, its place where the page kept one, and nothing else', () => {

@@ -23,6 +23,15 @@ patch:
     disabled: true
   - id: command-workflows
     disabled: true
+  # The tasks at set times run where the tools of the work are: here they would run without them.
+  - id: schedules
+    disabled: true
+  # Where the user turns on the tools of video and of the screen for every program, their schemas
+  # would crowd a chat.
+  - id: video
+    disabled: true
+  - id: computer
+    disabled: true
   - id: permissions
     config:
       preset: read-only

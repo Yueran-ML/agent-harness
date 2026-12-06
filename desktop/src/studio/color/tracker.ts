@@ -1,4 +1,5 @@
 import type { Key } from '../../app/keys';
+import { onMac } from '../../app/system';
 import type { TrackComponent, TrackComponents, TrackData, TrackDirection, WindowTracking } from '../engine';
 
 /**
@@ -141,13 +142,14 @@ export function selected(lines: readonly GraphLine[], box: Selection): { from: n
  * Option on a Mac are Ctrl and Alt here).
  */
 export function trackerKey(key: Key): TrackDirection | 'stop' | null {
-  if (key.shift || key.meta || key.repeat) return null;
+  if (key.shift || (key.meta && !onMac()) || key.repeat) return null;
   const t = key.code === 'KeyT' || key.key.toLowerCase() === 't';
-  if (t && key.ctrl && key.alt) return 'stop';
-  if (t && key.ctrl) return 'forward';
+  const ctrl = key.ctrl || key.meta;
+  if (t && ctrl && key.alt) return 'stop';
+  if (t && ctrl) return 'forward';
   if (t && key.alt) return 'reverse';
-  if (key.alt && !key.ctrl && key.key === 'ArrowRight') return 'one_forward';
-  if (key.alt && !key.ctrl && key.key === 'ArrowLeft') return 'one_reverse';
+  if (key.alt && !ctrl && key.key === 'ArrowRight') return 'one_forward';
+  if (key.alt && !ctrl && key.key === 'ArrowLeft') return 'one_reverse';
   return null;
 }
 

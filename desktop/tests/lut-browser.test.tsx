@@ -16,6 +16,7 @@ import type { MenuItem } from '../src/studio/color/ColorMenu';
 import { forgetFavorites } from '../src/studio/color/useLuts';
 import { calls, corrector, library, lutGrade, mixedLibrary, mount, projectOf, sent, settle } from './colorEngine';
 import { clip, timeline } from './timeline-fixture';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 
 const rect = (left: number, top: number, w: number, h: number) => ({ left, top, width: w, height: h, right: left + w, bottom: top + h, x: left, y: top, toJSON() {} });
@@ -138,6 +139,20 @@ describe('the LUT browser', () => {
     expect(tile('shaper.cube').dataset.shadowed).toBe('true');
     expect(tile('shaper.cube').draggable).toBe(false);
     expect(calls(bridge, 'luts.list')).toHaveLength(1);
+  });
+
+  it('keeps its search, and what is written in it, while an input method takes Escape, and puts it away on Escape otherwise', async () => {
+    await mount(projectOf(), { page: 'Color' });
+    await openBrowser();
+    fireEvent.click(folder('library:Film'));
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    const search = () => screen.queryByRole('searchbox', { name: 'Search' }) as HTMLInputElement | null;
+    fireEvent.change(search()!, { target: { value: 'ふじ' } });
+    fireEvent.keyDown(search()!, composing('Escape'));
+    expect(search()?.value).toBe('ふじ');
+    fireEvent.keyDown(search()!, { key: 'Escape' });
+    expect(search()).toBeNull();
+    expect(tiles()).toEqual(['Film/Fuji 3513.cube', 'Film/Kodak 2383.cube']);
   });
 
   it('keeps favorites on this computer, by the star or the menu', async () => {

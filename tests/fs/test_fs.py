@@ -3,7 +3,7 @@
 import gc
 import logging
 import shutil
-import sys
+import unicodedata
 import weakref
 from pathlib import Path
 from typing import Any, cast
@@ -16,6 +16,7 @@ from columbina.kernel import Context, Plugin, RegistryConflictError
 from columbina.session import CORE_EVENTS, Session, StepEndEvent, StepStartEvent
 from columbina.tools import ToolFailure
 from support.links import link_directory, unlink_directory
+from support.spellings import needs_accents_ignored, needs_case_ignored
 
 
 @pytest.fixture
@@ -435,17 +436,29 @@ def test_the_seam_does_not_keep_a_session_alive(fs: Fs, ctx: Context, work: Path
     assert watch() is None
 
 
-if sys.platform == "win32":
+@needs_case_ignored
+def test_the_case_of_a_path_does_not_make_it_another_file(
+    fs: Fs, access: Asking, session: Session
+) -> None:
+    permit = fs.permit(access("read", "a.txt"))
+    fs.shown(permit, Fingerprint(6, 1000))
 
-    def test_the_case_of_a_path_does_not_make_it_another_file(
-        fs: Fs, access: Asking, session: Session
-    ) -> None:
-        permit = fs.permit(access("read", "a.txt"))
-        fs.shown(permit, Fingerprint(6, 1000))
+    # However the path is written, it is found under the name that is on the disk.
+    assert fs.seen(session, access("read", "A.TXT").where.path) == Fingerprint(6, 1000)
+    assert fs.seen(session, access("read", "./sub/../a.TXT").where.path) == Fingerprint(6, 1000)
 
-        # However the path is written, it is found under the name that is on the disk.
-        assert fs.seen(session, access("read", "A.TXT").where.path) == Fingerprint(6, 1000)
-        assert fs.seen(session, access("read", "./sub/../a.TXT").where.path) == Fingerprint(6, 1000)
+
+@needs_accents_ignored
+def test_the_way_an_accent_is_stored_does_not_make_a_path_another_file(
+    fs: Fs, access: Asking, session: Session, work: Path
+) -> None:
+    composed = "caf" + chr(0xE9) + ".txt"
+    (work / composed).write_text("c")
+    permit = fs.permit(access("read", composed))
+    fs.shown(permit, Fingerprint(1, 1000))
+
+    decomposed = unicodedata.normalize("NFD", composed)
+    assert fs.seen(session, access("read", decomposed).where.path) == Fingerprint(1, 1000)
 
 
 # What the model no longer has before it

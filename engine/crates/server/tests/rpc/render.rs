@@ -661,8 +661,8 @@ async fn render_h264_matches_preview_original_frames_dissolve_titles_and_stereo_
     let Some(gpu) = columbina_compose::gpu_for_tests() else {
         return;
     };
-    // An encoder of the graphics card: what Media Foundation writes where there is none has a
-    // loss of its own, which this film is not held to.
+    // An encoder of the graphics card: what Media Foundation, or VideoToolbox allowed the
+    // processor, writes where there is none has a loss of its own, which this film is not held to.
     if columbina_media::encoders_for(Codec::H264)
         .iter()
         .all(|encoder| encoder.is_fallback())

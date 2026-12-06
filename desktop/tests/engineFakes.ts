@@ -118,7 +118,7 @@ export type EngineStart =
   | { held: unknown }
   | { contended: true }
   | { error: string }
-  | { exit: number; stderr?: string }
+  | { exit: number | null; signal?: string; stderr?: string }
   | { first: string }
   | 'silent';
 
@@ -219,7 +219,7 @@ export class EngineWorld {
         child.end(2);
       } else {
         if (start.stderr) errors(start.stderr);
-        child.end(start.exit);
+        child.end(start.exit, start.signal ?? null);
       }
     });
     return child;

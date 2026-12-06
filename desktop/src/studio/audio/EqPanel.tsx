@@ -7,6 +7,8 @@ import { ProcessorToolbar } from './ProcessorToolbar';
 import { useProcessor, type ProcessorProps } from './useProcessor';
 import { useProcessorCurve } from './useProcessorCurve';
 import { clamp } from './taper';
+import { contextClick } from '../clicks';
+import { stepFactor, wheelSteps, wheelTurn } from '../wheel';
 import './processors.css';
 import { EffectPresets } from './EffectPresets';
 import { useAutomationTouch } from '../fairlight/AutomationTouch';
@@ -75,15 +77,23 @@ function EqHandle(props: {
   const t = useFairlightText(), { band, index, disabled } = props, ref = useRef<SVGCircleElement>(null), now = useRef(props); now.current = props;
   const drag = useRef<{ x: number; y: number; scale: number; base: Equalizer } | null>(null);
   const burst = useRef<{ q: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  // What the wheel has turned that is no step yet, on macOS (`wheelSteps`).
+  const wheelRest = useRef(0);
   const cancel = () => { drag.current = null; if (burst.current) clearTimeout(burst.current.timer); burst.current = null; now.current.cancel(); };
   useEffect(() => {
     const node = ref.current; if (!node) return;
-    const wheel = (event: WheelEvent) => { const p = now.current; if (p.disabled || drag.current || !eqHasQ(p.band.kind) || !event.deltaY) return;
+    const wheel = (event: WheelEvent) => { const p = now.current, by = wheelTurn(event); if (p.disabled || drag.current || !eqHasQ(p.band.kind) || !by) return;
       event.preventDefault(); event.stopPropagation();
       if (burst.current && !p.active()) { clearTimeout(burst.current.timer); burst.current = null; }
+      const steps = wheelSteps(by, event.deltaMode, wheelRest);
+      // A turn that makes no step yet, on macOS, keeps the burst going as the events of one swipe come.
+      if (steps === 0) {
+        if (burst.current) { clearTimeout(burst.current.timer); burst.current.timer = setTimeout(() => { burst.current = null; now.current.end(); }, 500); }
+        return;
+      }
       if (!burst.current && !p.start([`eq.${p.index}.q`])) return;
       node.focus({ preventScroll: true });
-      const q = clamp((burst.current?.q ?? p.band.q) * (event.deltaY < 0 ? 1.1 : 1 / 1.1), .3, 10.3);
+      const q = clamp((burst.current?.q ?? p.band.q) * stepFactor(steps, 1.1, 1 / 1.1), .3, 10.3);
       if (burst.current) clearTimeout(burst.current.timer);
       p.change(p.update({ q }, p.snapshot()));
       burst.current = { q, timer: setTimeout(() => { burst.current = null; now.current.end(); }, 500) };
@@ -97,7 +107,7 @@ function EqHandle(props: {
     <circle ref={ref} role="slider" aria-label={`${t('EQ band')} ${index + 1}`} aria-valuemin={20} aria-valuemax={20000} aria-valuenow={band.freq}
       aria-disabled={disabled || undefined} tabIndex={disabled ? -1 : 0} cx={x} cy={y} r="8" className="eq-handle"
       onPointerDown={event => {
-        if (disabled || event.button !== 0) return;
+        if (disabled || event.button !== 0 || contextClick(event)) return;
         const wheel = burst.current, continuing = wheel !== null && props.active() && !props.recording;
         if (wheel) clearTimeout(wheel.timer); burst.current = null;
         if(wheel&&props.recording)props.end();

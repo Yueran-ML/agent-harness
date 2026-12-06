@@ -1,3 +1,7 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { messagesFor } from '../src/i18n';
 import { splitDuration } from '../src/messages/duration';
@@ -44,7 +48,14 @@ const samples: Record<string, unknown[][]> = {
   'label.context': [[0], [87]],
   'label.verb.other': [['fetch']],
   'hint.starting': [['F:\\work\\project']],
-  'hint.keysRunning': [['Ctrl'], ['⌘']],
+  'hint.keysIdle': [['Shift+Enter'], ['⇧Enter']],
+  'hint.keysRunning': [['Ctrl+Enter'], ['⌘Enter']],
+  'hint.studio.settings.applied': [['Alt'], ['⌥']],
+  'hint.studio.fusionPage.planarRegion': [['Alt'], ['⌥']],
+  'hint.studio.colorPage.gallery.empty': [['Ctrl+Alt+G'], ['⌥⌘G']],
+  'hint.studio.colorPage.gallery.deleted': [['Ctrl+Z'], ['⌘Z']],
+  'hint.studio.photoPage.keys': [['Alt', 'Ctrl+Shift+C', 'Ctrl+Shift+V', 'Ctrl+Shift+S', 'Ctrl+Shift+E'], ['⌥', '⇧⌘C', '⇧⌘V', '⇧⌘S', '⇧⌘E']],
+  'hint.studio.photoPage.crop': [['Ctrl'], ['⌘']],
   'hint.pet.stateFile': [['C:\\Users\\me\\AppData\\Roaming\\Columbina\\pet-state.json']],
   'hint.reading': [[0, 4200], [1500, 4200]],
   'hint.consentOther': [['fetch']],
@@ -93,6 +104,8 @@ const samples: Record<string, unknown[][]> = {
   'hint.models.asking': [['DeepSeek'], ['my-own']],
   'hint.models.none': [['LM Studio']],
   'label.attachments.remove': [['notes.md']],
+  'label.talk.recent.forget': [['agent-harness']],
+  'hint.talk.price.unpriced': [['my-model'], ['gpt-x, llama-3']],
   'hint.attachments.refused.gone': [['notes.md']],
   'hint.attachments.refused.notAFile': [['photos']],
   'hint.attachments.refused.tooBig': [['film.mp4']],
@@ -135,6 +148,8 @@ const samples: Record<string, unknown[][]> = {
   'label.work.schedules.when.day': [['09:00']],
   'label.work.schedules.when.week': [['mon', '09:00'], ['sun', '18:30']],
   'label.work.schedules.last': [['10/26/26, 9:00 AM', 'completed'], ['2026/10/26 09:00', 'passed over: its time was missed']],
+  'hint.work.schedules.removeAsk': [['Morning report'], ['每日汇总']],
+  'hint.work.schedules.editing': [['Morning report'], ['每日汇总']],
   'hint.work.worktrees.mergeAsk': [['fix-the-bug']],
   'hint.work.worktrees.removeAsk': [['fix-the-bug']],
   'label.work.groups.memory': [[0, 4000], [120, 4000]],
@@ -164,6 +179,7 @@ const samples: Record<string, unknown[][]> = {
   'hint.studio.framesMissing': [['clip_[000001-000240].dng', 1, '120'], ['clip_[000010-000400].dng', 4, '12-14, 20, …']],
   'label.themeEditor.copyOf': [['Moonveil'], ['樱花']],
   'hint.themeEditor.removeAsk': [['Sakura'], ['樱花']],
+  'hint.themeEditor.removeAskMac': [['Sakura'], ['樱花']],
   'hint.themeEditor.imported': [['Sakura'], ['樱花']],
   'hint.themeEditor.unknownKeys': [['glow'], ['glow, Accent']],
   'hint.themeEditor.badValues': [['accent'], ['accent, ok']],
@@ -184,6 +200,37 @@ const KEPT_IN_ENGLISH = new Set([
   'label.context', 'label.contextWindow', 'label.key.contextWindow', 'label.skills', 'label.skillGiven',
   'label.work.worktrees.title', 'label.studio.source.proxy',
 ]);
+// The words of Windows in the tables that are keyed by their English, each with the words that a Mac says in their place.
+// Elsewhere the words of a Mac are at a key that ends in Mac, beside the key of the words of Windows.
+const MAC_SENTENCES: readonly (readonly [windows: string, mac: string])[] = [
+  ['label.workflows.Keep running in the tray', 'label.workflows.Keep running in the menu bar'],
+  [
+    'label.studio.fairlightPage.Ctrl or Shift-click channels to set their level together.',
+    'label.studio.fairlightPage.⌘ or Shift-click channels to set their level together.',
+  ],
+  [
+    'hint.studio.photoLayers.Drag a layer to move it, or hold Alt and press the up or down arrow. Double-click a name to rename it.',
+    'hint.studio.photoLayers.Drag a layer to move it, or hold ⌥ and press the up or down arrow. Double-click a name to rename it.',
+  ],
+  [
+    'hint.studio.fusionAi.Draw strokes over what to pick on the picture below. Blue strokes add to the mask and red ones take from it, as do strokes drawn with Alt held.',
+    'hint.studio.fusionAi.Draw strokes over what to pick on the picture below. Blue strokes add to the mask and red ones take from it, as do strokes drawn with ⌥ held.',
+  ],
+];
+// What names a key, a place or a part of Windows alone: its keys as it writes them, among them Backspace and the Delete key (Del),
+// which a Mac writes ⌫ and ⌦, and the names of those two in Chinese and Japanese; its tray, its Recycle Bin, its File Explorer,
+// its Control Panel and Task Manager, its programs, its encoder, and Windows itself. Delete is the name of a key where it is
+// pressed or called a key, and elsewhere a word for what a button does.
+const WINDOWS_ONLY = new RegExp([
+  'Windows', 'Recycle Bin', 'Explorer', '\\btray\\b', 'Media Foundation', 'Alt\\b', 'Ctrl\\b', '\\bWin\\b', 'Shift\\+', 'Backspace', 'Control Panel',
+  'Task Manager', '\\.exe\\b', '回收站', '资源管理器', '托盘', '控制面板', '任务管理器', 'ごみ箱', 'エクスプローラー', 'トレイ', 'コントロールパネル',
+  'タスクマネージャー', '\\bDel\\b', '\\bDelete key\\b', 'Delete ?(?:キー|键)', '(?:\\b[Pp]ress|按) ?Delete\\b', '\\+Delete\\b', '退格键', '删除键',
+  '削除キー', 'バックスペース',
+].join('|'));
+// The keys of a Mac, by the signs that it writes them with, and such a key joined to the next one by a plus, as Windows joins its
+// keys: a Mac writes ⌘Enter and ⌥-click, and not ⌘+Enter or ⌥+click.
+const MAC_KEYS = /[⌘⌥⇧⌃]/;
+const JOINED_BY_PLUS = /[⌘⌥⇧⌃]\+/;
 
 // Every string that a catalogue can say, with the place where it stands.
 function everythingSaid(value: unknown, path = ''): Said[] {
@@ -199,6 +246,21 @@ function everythingSaid(value: unknown, path = ''): Said[] {
   throw new Error(`${path} is neither words nor a place for words.`);
 }
 
+// Every string that a catalogue says on a Mac, where a sentence that is given the name of a key is given it as a Mac writes it:
+// of the numbers that such a sentence is tried with, those that name a key by its sign.
+function everythingSaidOnMac(value: unknown, path = ''): Said[] {
+  if (typeof value === 'function') {
+    const tried = samples[path] ?? [];
+    const onMac = tried.filter(given => given.some(each => typeof each === 'string' && MAC_KEYS.test(each)));
+    return (onMac.length > 0 ? onMac : tried)
+      .flatMap(given => everythingSaidOnMac((value as (...given: unknown[]) => unknown)(...given), path));
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.entries(value).flatMap(([key, inner]) => everythingSaidOnMac(inner, path ? `${path}.${key}` : key));
+  }
+  return everythingSaid(value, path);
+}
+
 // What a catalogue is made of: its keys, and at each key words, a place for words, or a function.
 function shapeOf(value: unknown, path = ''): unknown {
   if (typeof value === 'string') return 'words';
@@ -210,6 +272,131 @@ function shapeOf(value: unknown, path = ''): unknown {
   return Object.fromEntries(
     Object.entries(value as object).map(([key, inner]) => [key, shapeOf(inner, path ? `${path}.${key}` : key)]),
   );
+}
+
+// The modules of the page, each with the name of its file and as it is written: every one in src but the catalogues, which hold
+// the words and read none.
+function modulesOfThePage(): { file: string; text: string }[] {
+  const source = fileURLToPath(new URL('../src', import.meta.url));
+  return readdirSync(source, { recursive: true, encoding: 'utf8' })
+    .filter(file => /\.tsx?$/.test(file) && !file.startsWith(`messages${sep}`))
+    .map(file => ({ file, text: readFileSync(join(source, file), 'utf8') }));
+}
+
+// A place in a catalogue where words of a Mac stand: the keys that hold it, its own key, which ends in Mac, and the keys within
+// it where it holds more than one sentence.
+type MacPlace = { holders: string[]; key: string; within: string[] };
+function macPlaces(value: unknown, holders: string[] = []): MacPlace[] {
+  if (value === null || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, inner]) => (/^[a-z]\w*Mac$/.test(key)
+    ? [{ holders, key, within: inner !== null && typeof inner === 'object' ? Object.keys(inner) : [] }]
+    : macPlaces(inner, [...holders, key])));
+}
+
+// The keys that lead from the catalogue to the words that an expression of a module stands for, or null where they cannot be
+// told. A key that the module works out as it runs is null among them, as words.hint[kind] are the words of Feishu, WeCom or QQ.
+// What a call gives, as useWords() does, is taken for the catalogue.
+type Keys = (string | null)[];
+function keysTo(node: ts.Expression): Keys | null {
+  if (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node) || ts.isAsExpression(node)) return keysTo(node.expression);
+  if (ts.isIdentifier(node)) return keysNamed(node);
+  if (ts.isCallExpression(node)) return [];
+  if (!ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)) return null;
+  const above = keysTo(node.expression);
+  if (above === null) return null;
+  if (ts.isPropertyAccessExpression(node)) return [...above, node.name.text];
+  return [...above, ts.isStringLiteralLike(node.argumentExpression) ? node.argumentExpression.text : null];
+}
+
+// The names that a declaration or a parameter gives: its own, or those that it takes out of a value, as `{ hint, label }`.
+const namesIn = (binding: ts.BindingName): string[] => (ts.isIdentifier(binding) ? [binding.text]
+  : binding.elements.flatMap(each => (ts.isOmittedExpression(each) ? [] : namesIn(each.name))));
+
+// The keys to the words that a name stands for where a module reads it. A name that the module declares above that place, in its
+// scope or in one around it, stands for what it is given there, as `const said = words.hint.studio.photoPage` or
+// `const { hint } = words`. A name that the module is given, as a parameter or an import, stands for the catalogue, or for the
+// words within it that the type of the parameter names, as `said: Messages['hint']['studio']`.
+function keysNamed(name: ts.Identifier): Keys | null {
+  for (let scope: ts.Node | undefined = name.parent; scope !== undefined; scope = scope.parent) {
+    const parameter = ts.isFunctionLike(scope) ? scope.parameters.find(each => namesIn(each.name).includes(name.text)) : undefined;
+    if (parameter !== undefined) return parameter.type !== undefined && ts.isIdentifier(parameter.name) ? keysOfType(parameter.type) : [];
+    if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) continue;
+    for (const statement of scope.statements) {
+      if (!ts.isVariableStatement(statement) || statement.end > name.pos) continue;
+      for (const { name: declared, initializer } of statement.declarationList.declarations) {
+        if (!namesIn(declared).includes(name.text)) continue;
+        const given = initializer === undefined ? null : keysTo(initializer);
+        if (ts.isIdentifier(declared) || given === null) return given;
+        const taken = ts.isObjectBindingPattern(declared)
+          ? declared.elements.find(each => ts.isIdentifier(each.name) && each.name.text === name.text) : undefined;
+        const key = taken?.propertyName ?? taken?.name;
+        return key !== undefined && ts.isIdentifier(key) ? [...given, key.text] : null;
+      }
+    }
+  }
+  return [];
+}
+
+// The keys to the words that a type names, as Messages['hint']['studio'] names those at hint.studio, or null for a type that names
+// none of the catalogue.
+function keysOfType(type: ts.TypeNode): Keys | null {
+  if (ts.isTypeReferenceNode(type)) return ts.isIdentifier(type.typeName) && type.typeName.text === 'Messages' ? [] : null;
+  if (!ts.isIndexedAccessTypeNode(type)) return null;
+  const above = keysOfType(type.objectType);
+  const index = type.indexType;
+  return above && [...above, ts.isLiteralTypeNode(index) && ts.isStringLiteral(index.literal) ? index.literal.text : null];
+}
+
+// Where a module reads words of a Mac: their key, which it writes after a dot or as an index, the keys to the words that hold
+// them, and the keys within them that it names there.
+type MacRead = { key: string; holders: Keys | null; within: string[] | 'every' };
+function macReads(module: ts.SourceFile, keys: ReadonlySet<string>): MacRead[] {
+  const found: MacRead[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+      const key = ts.isPropertyAccessExpression(node) ? node.name.text
+        : ts.isStringLiteralLike(node.argumentExpression) ? node.argumentExpression.text : '';
+      if (keys.has(key)) found.push({ key, holders: keysTo(node.expression), within: namedWithin(node) });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(module);
+  return found;
+}
+
+// The keys within words of a Mac that a module names where it reads them: one that it reads after a dot or at an index that it
+// writes, and, where it works the index out, those that the conditions under which it reads the words find the index equal to,
+// as in `kind === 'referenced' ? said.leftOutMac[kind] : …`. Where no such condition finds the index equal to any, or where the
+// module hands the words on whole, it names every one.
+function namedWithin(read: ts.Expression): string[] | 'every' {
+  const around = read.parent;
+  if (ts.isPropertyAccessExpression(around) && around.expression === read) return [around.name.text];
+  if (!ts.isElementAccessExpression(around) || around.expression !== read) return 'every';
+  const index = around.argumentExpression;
+  if (ts.isStringLiteralLike(index)) return [index.text];
+  const compared: string[] = [];
+  for (let inner: ts.Node = around; !ts.isFunctionLike(inner) && inner.parent !== undefined; inner = inner.parent) {
+    const outer = inner.parent;
+    const condition = ts.isConditionalExpression(outer) && outer.whenTrue === inner ? outer.condition
+      : ts.isIfStatement(outer) && outer.thenStatement === inner ? outer.expression
+      : ts.isBinaryExpression(outer) && outer.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && outer.right === inner
+        ? outer.left : undefined;
+    if (condition !== undefined) compared.push(...comparedWith(condition, index.getText()));
+  }
+  return compared.length > 0 ? compared : 'every';
+}
+
+// The words that a condition finds an index equal to, as 'icloud' and 'referenced' in `kind === 'icloud' || kind === 'referenced'`.
+function comparedWith(condition: ts.Node, index: string): string[] {
+  const equal: ts.SyntaxKind[] = [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken];
+  if (ts.isBinaryExpression(condition) && equal.includes(condition.operatorToken.kind)) {
+    const { left, right } = condition;
+    if (left.getText() === index && ts.isStringLiteralLike(right)) return [right.text];
+    if (right.getText() === index && ts.isStringLiteralLike(left)) return [left.text];
+  }
+  const found: string[] = [];
+  ts.forEachChild(condition, inner => { found.push(...comparedWith(inner, index)); });
+  return found;
 }
 
 const call = (given: Partial<ToolItem> = {}): ToolItem => ({
@@ -277,6 +464,64 @@ describe('the catalogues', () => {
     it('have no blanks at their ends and none doubled', () => {
       expect(said.filter(({ text }) => text !== text.trim() || /\s{2,}/.test(text))).toEqual([]);
     });
+  });
+
+  it('name nothing of Windows in what they say on a Mac alone', () => {
+    // The words of a Mac are at keys that end in Mac, or within them, as the other words of the same thing are without it. In the
+    // tables that are keyed by their English, they are the sentences that stand in the list beside those of Windows.
+    const macSentences = MAC_SENTENCES.map(([, mac]) => mac);
+    for (const [, messages] of catalogues) {
+      const onMac = everythingSaid(messages).filter(({ path }) => /Mac(\.|$)/.test(path) || macSentences.includes(path));
+      expect(onMac.map(({ path }) => path)).toEqual(expect.arrayContaining([
+        'label.themeEditor.moveToTrashMac', 'hint.themeEditor.removeAskMac', 'hint.studio.render.fallbackSystemMac',
+        'hint.studio.photoPage.leftOutMac.referenced', 'label.studio.render.revealMac', 'label.studio.photoPage.export.revealMac',
+        'hint.studio.colorPage.windowControls.selectedPointsMac', ...macSentences,
+      ]));
+      expect(onMac.filter(({ text }) => WINDOWS_ONLY.test(text) || JOINED_BY_PLUS.test(text))).toEqual([]);
+    }
+  });
+
+  it('name nothing of Windows in what they say on both systems', () => {
+    // What has words of a Mac beside it is said on Windows alone. Of the rest, one names both systems, and one names the windows
+    // of a grade, which are shapes and not the system. A sentence that is given the name of a key is tried with the keys of a Mac.
+    const kept = new Set(['hint.studio.notHere', 'label.studio.colorPage.windowControls.list']);
+    for (const [, messages] of catalogues) {
+      const paths = new Set(everythingSaid(messages).map(({ path }) => path));
+      const hasMacWords = (path: string) => path.split('.').some((_part, at, parts) =>
+        paths.has(parts.map((part, each) => each === at ? `${part}Mac` : part).join('.')));
+      const onBoth = everythingSaidOnMac(messages).filter(({ path }) => !/Mac(\.|$)/.test(path)
+        && !MAC_SENTENCES.some(pair => pair.includes(path)) && !hasMacWords(path) && !kept.has(path));
+      expect(onBoth.length).toBeGreaterThan(1000);
+      expect(onBoth.filter(({ text }) => WINDOWS_ONLY.test(text) || JOINED_BY_PLUS.test(text))).toEqual([]);
+    }
+  });
+
+  it('have the words of a Mac read by the page', () => {
+    // Words of a Mac that no module of the page reads are never said, and the words of Windows are said on a Mac in their place.
+    // A module reads words of a Mac where it reads their key in the words that hold them, and those words are followed from the
+    // catalogue through the names that the module gives to words. So hint.loginItemMac is not read where label.loginItemMac alone
+    // is, and the button that shows photos does not read the revealMac of the one that shows a film. Where the words of a Mac hold
+    // more than one sentence, the page names each of them: after a dot, or as a value that it finds an index equal to before it
+    // reads the words at that index. A sentence of a Mac in the tables that are keyed by their English is read by its English.
+    // What a module does with the words once it has read them is not seen here. Nor is a condition that is written apart from
+    // where the words are read, as in a function of its own or in a case of a switch, nor one that finds the index only unequal
+    // to a value: the page is then taken to name every sentence within them. The tests of the pages try what is shown on a Mac,
+    // as page-shell.test.tsx does for the start at login and photo-page.test.tsx does for what an import of photos leaves out.
+    const modules = modulesOfThePage();
+    const places = macPlaces(en);
+    expect(places.length).toBeGreaterThan(10);
+    const keys = new Set(places.map(({ key }) => key));
+    const reads = modules.filter(({ text }) => [...keys].some(key => text.includes(key)))
+      .flatMap(({ file, text }) => macReads(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true), keys));
+    const unread = places.flatMap(({ holders, key, within }) => {
+      const place = [...holders, key].join('.');
+      const found = reads.filter(read => read.key === key && read.holders?.length === holders.length
+        && read.holders.every((each, at) => each === null || each === holders[at]));
+      const named = new Set(found.flatMap(read => (read.within === 'every' ? within : read.within)));
+      return found.length === 0 ? [place] : within.filter(inner => !named.has(inner)).map(inner => `${place}.${inner}`);
+    });
+    const sentences = MAC_SENTENCES.map(([, mac]) => mac.replace(/^(?:[A-Za-z]\w*\.)+/, ''));
+    expect([...unread, ...sentences.filter(sentence => !modules.some(({ text }) => text.includes(sentence)))]).toEqual([]);
   });
 
   it('end a sentence with a full stop, and a line that is no sentence without one', () => {
@@ -368,6 +613,80 @@ describe('the catalogues', () => {
     // A word from English that ends in a long vowel keeps its long mark.
     const clipped = /(フォルダ|ブラウザ|コンピュータ|フィルタ|サーバ|ユーザ|プロバイダ|メモリ)(?!ー)/;
     expect(said.filter(({ text }) => clipped.test(text))).toEqual([]);
+  });
+});
+
+describe('a sentence that names a key', () => {
+  // The keys are given as the system writes them. On Windows the sentences read as they did when they named the keys themselves.
+  const sentences = (messages: Messages, newLine: string, sendNow: string, held: string) => [
+    messages.hint.keysIdle(newLine), messages.hint.keysRunning(sendNow),
+    messages.hint.studio.settings.applied(held), messages.hint.studio.fusionPage.planarRegion(held),
+  ];
+
+  it('names the keys of Windows as it did before', () => {
+    expect(sentences(en, 'Shift+Enter', 'Ctrl+Enter', 'Alt')).toEqual([
+      'Enter sends. Shift+Enter starts a new line. A slash opens the commands.',
+      'What you send with Ctrl+Enter is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.',
+      'Changes are made when you click Save, as one step that can be undone. Alt+click Save to keep this window open.',
+      'Drag the points of the region in the viewer. Click a side of it to add a point there, and Alt+click a point to remove it.',
+    ]);
+    expect(sentences(zhCN, 'Shift+Enter', 'Ctrl+Enter', 'Alt')).toEqual([
+      '回车发送，Shift+回车换行，输入斜杠打开命令。',
+      'Ctrl+回车发送的话马上被读到，回车发送的等下一步。连按两次 Esc 停下回合。',
+      '点击「保存」后改动才会生效，并作为一步撤销。按住 Alt 点击「保存」可以不关闭此窗口。',
+      '在检视器里拖动区域的点。点击区域的一条边，会在那里添加一个点；按住 Alt 点击一个点，会把它移除。',
+    ]);
+    expect(sentences(ja, 'Shift+Enter', 'Ctrl+Enter', 'Alt')).toEqual([
+      'Enter で送信、Shift+Enter で改行、スラッシュでコマンドを開きます。',
+      'Ctrl+Enter で送った内容はすぐに、Enter で送った内容は次のステップで読まれます。Esc を 2 回押すと、ターンが止まります。',
+      '変更は「保存」をクリックしたときに反映され、1 ステップで取り消せます。Alt キーを押しながら「保存」をクリックすると、このウィンドウは開いたままになります。',
+      'ビューアで領域のポイントをドラッグします。辺をクリックするとそこにポイントが加わり、Alt キーを押しながらポイントをクリックすると削除されます。',
+    ]);
+  });
+
+  it('names the keys of a Mac by their signs, with no plus between them and a hyphen before a click', () => {
+    expect(sentences(en, '⇧Enter', '⌘Enter', '⌥')).toEqual([
+      'Enter sends. ⇧Enter starts a new line. A slash opens the commands.',
+      'What you send with ⌘Enter is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.',
+      'Changes are made when you click Save, as one step that can be undone. ⌥-click Save to keep this window open.',
+      'Drag the points of the region in the viewer. Click a side of it to add a point there, and ⌥-click a point to remove it.',
+    ]);
+    expect(sentences(zhCN, '⇧Enter', '⌘Enter', '⌥')).toEqual([
+      '回车发送，⇧回车换行，输入斜杠打开命令。',
+      '⌘回车发送的话马上被读到，回车发送的等下一步。连按两次 Esc 停下回合。',
+      '点击「保存」后改动才会生效，并作为一步撤销。按住 ⌥ 点击「保存」可以不关闭此窗口。',
+      '在检视器里拖动区域的点。点击区域的一条边，会在那里添加一个点；按住 ⌥ 点击一个点，会把它移除。',
+    ]);
+    expect(sentences(ja, '⇧Enter', '⌘Enter', '⌥')).toEqual([
+      'Enter で送信、⇧Enter で改行、スラッシュでコマンドを開きます。',
+      '⌘Enter で送った内容はすぐに、Enter で送った内容は次のステップで読まれます。Esc を 2 回押すと、ターンが止まります。',
+      '変更は「保存」をクリックしたときに反映され、1 ステップで取り消せます。⌥ キーを押しながら「保存」をクリックすると、このウィンドウは開いたままになります。',
+      'ビューアで領域のポイントをドラッグします。辺をクリックするとそこにポイントが加わり、⌥ キーを押しながらポイントをクリックすると削除されます。',
+    ]);
+  });
+});
+
+describe('the bin of the system, in Japanese', () => {
+  it('is the ごみ箱 of Windows and the ゴミ箱 of a Mac', () => {
+    expect(ja.label.themeEditor.moveToTrash).toBe('ごみ箱に移動');
+    expect(ja.hint.themeEditor.removeAsk('Dusk')).toBe('「Dusk」をごみ箱に移動します。あとでごみ箱から元に戻せます。');
+    expect(ja.label.themeEditor.moveToTrashMac).toBe('ゴミ箱に移動');
+    expect(ja.hint.themeEditor.removeAskMac('Dusk')).toBe('「Dusk」をゴミ箱に移動します。あとでゴミ箱から元に戻せます。');
+  });
+});
+
+describe('the files that a library keeps outside itself, left out of an import on a Mac', () => {
+  it('are said to be not where the library says or in a folder that cannot be read, with what to do of each', () => {
+    // Such a file is imported where it lies. It is left out where it is not there, as on a disk that is not connected, and where
+    // a folder on the way to it cannot be read, as one of another user.
+    expect(en.hint.studio.photoPage.leftOutMac.referenced).toBe('These files are kept outside the library, and are not where it says '
+      + 'they are or are in a folder that cannot be read. Connect the disk that holds them or get permission to read that folder, '
+      + 'then import the library again, or locate them and import their folder.');
+    expect(zhCN.hint.studio.photoPage.leftOutMac.referenced).toBe('这些文件放在图库之外，不在图库记下的位置，或者在无法读取的文件夹里。'
+      + '先接上存放它们的磁盘，或者取得读取那个文件夹的权限，再重新导入图库；也可以找到它们，再导入它们所在的文件夹。');
+    expect(ja.hint.studio.photoPage.leftOutMac.referenced).toBe('これらのファイルはライブラリの外に置かれていて、ライブラリに記録された場所に'
+      + 'ないか、アクセス権のないフォルダーにあります。先にファイルのあるディスクを接続するか、そのフォルダーのアクセス権を得て、ライブラリを'
+      + 'もう一度読み込んでください。または、ファイルを探して、そのフォルダーを読み込んでください。');
   });
 });
 

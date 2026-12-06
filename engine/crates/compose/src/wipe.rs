@@ -339,6 +339,18 @@ impl Shape {
         (if self.invert { 1.0 - w } else { w }, d)
     }
 
+    /// How far `(x, y)` is from the nearest line between two strips of a venetian blind, or
+    /// between two checks of a checkerboard, in pixels; none for another style. These lines are
+    /// as hard as the border of a line or a box without softness.
+    fn distance_to_lines(&self, x: f32, y: f32) -> Option<f32> {
+        let to_line = |at: f32, cell: f32| (at - (at / cell).round() * cell).abs();
+        match self.code {
+            4 => Some(to_line(y, self.cell[1])),
+            5 => Some(to_line(x, self.cell[0]).min(to_line(y, self.cell[1]))),
+            _ => None,
+        }
+    }
+
     /// A pixel of the wipe of `current` (A) against `reference` (B), at the centre `at`.
     fn pixel(&self, at: (f32, f32), current: [f32; 4], reference: [f32; 4]) -> [f32; 4] {
         if self.code == 3 {
@@ -408,13 +420,17 @@ pub fn reference(
 }
 
 /// How far the centre of pixel `(x, y)` is from the border of `wipe` on a canvas of `width` ×
-/// `height`, in pixels; none for a style without one. For the tests, which leave out the pixels
-/// that the card and the processor may put on either side of a hard border.
+/// `height`, in pixels: of a line or a box, or the nearest line between the strips of a venetian
+/// blind or the checks of a checkerboard; none for a style without one. For the tests, which
+/// leave out the pixels that the card and the processor may put on either side of a hard border:
+/// a centre on the line between two checks falls in one or the other as the card divides.
 #[must_use]
 #[allow(clippy::cast_precision_loss, reason = "places in a canvas")]
 pub fn distance(wipe: &Wipe, width: u32, height: u32, x: u32, y: u32) -> Option<f32> {
     let shape = Shape::of(wipe, width, height);
-    shape.weight(x as f32 + 0.5, y as f32 + 0.5).1
+    let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+    let (_, border) = shape.weight(x, y);
+    border.or_else(|| shape.distance_to_lines(x, y))
 }
 
 /// A cell of a split screen and where its picture is drawn in it.

@@ -69,6 +69,11 @@ it looks where the system is, and that directory is often a repository.
 **bash.** Everywhere else the command is handed to ``bash -c``, with no
 input. A command can be as long as the system lets an argument be, which is
 about 128 KiB on Linux, so longer ones are refused here with a plain word.
+macOS has no such bound for one argument, only one of 1 MiB for all the
+arguments and the environment together, so there a command may be 900000
+bytes long and leave room for the environment. On macOS the model is told
+more as well: the bash that macOS comes with is 3.2, and the tools are those
+of BSD, where a model knows those of GNU best.
 
 **bash in another place.** A command for another place is first an argument
 of the program on this machine that takes it there, and on Windows all the
@@ -102,6 +107,7 @@ from columbina.tools import TOOLS, Tool, ToolFailure, ToolRun
 __all__ = [
     "BASH",
     "BASH_ELSEWHERE",
+    "BASH_ON_MACOS",
     "DEFAULT_SECONDS",
     "GRACE_SECONDS",
     "HERE",
@@ -195,6 +201,22 @@ BASH = Flavour(
 BASH_ELSEWHERE = replace(BASH, invocation=_on_the_input)
 """bash in another place: the command comes on the input of a fixed line."""
 
+BASH_ON_MACOS = replace(
+    BASH,
+    about=(
+        "Run a command in bash on macOS. The bash that macOS comes with is 3.2, without "
+        "declare -A, mapfile or ${name,,}. The tools are those of BSD and not of GNU: write "
+        "sed -i '' 's/a/b/' file, give date and stat the options of BSD (date -v, stat -f), "
+        "and do without timeout, which macOS does not have."
+    ),
+    fact="the tool bash, which runs on macOS with the tools of BSD and not those of GNU",
+    max_command_bytes=900_000,
+)
+"""bash on this machine where it is a Mac: the command is an argument, as it is elsewhere.
+
+macOS bounds the arguments and the environment together, at 1 MiB, and not one argument.
+"""
+
 if sys.platform == "win32":  # pragma: windows only
     _READ_AND_RUN = f"{shells.PREAMBLE}; . ([ScriptBlock]::Create([Console]::In.ReadToEnd()))"
 
@@ -220,7 +242,7 @@ if sys.platform == "win32":  # pragma: windows only
     HERE = POWERSHELL
 
 else:  # pragma: posix only
-    HERE = BASH
+    HERE = BASH_ON_MACOS if sys.platform == "darwin" else BASH
 
 NAME = HERE.name
 """The name of the tool where commands run on this machine."""

@@ -1,6 +1,7 @@
 import { memo, useCallback, useContext, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { Film, Link2 } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { contextClick } from '../clicks';
 import type { Media, Rate } from '../engine';
 import { StripSpace, useStrip, type StripSize } from '../strip';
 import { NestedTimelines, nestedName } from '../timeline/nested';
@@ -124,7 +125,8 @@ ${labels.compare.reference}` : name}>
     </div>
     <div className="color-thumb-frame"
       onPointerDown={(event) => {
-        if (event.button !== 0) return;
+        // A click with Control on macOS is the right click: it opens the menu of the thumbnail, and chooses and scrubs nothing.
+        if (event.button !== 0 || contextClick(event)) return;
         press.current = { x: event.clientX, scrubbing: false };
         event.currentTarget.setPointerCapture?.(event.pointerId);
       }}

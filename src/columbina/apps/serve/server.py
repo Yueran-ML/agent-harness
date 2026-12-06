@@ -61,7 +61,11 @@ from columbina.agent import (
     AgentError,
     Agents,
     AgentSpec,
+    InboxItem,
     StreamFrame,
+    reword,
+    take_back,
+    waiting,
 )
 from columbina.approval import APPROVAL, APPROVAL_ASK, ApprovalRequest, Outcome
 from columbina.apps.common import DEFAULT_PROMPT, model_named, open_agent
@@ -87,8 +91,10 @@ from columbina.apps.serve.rpc import (
     NO_SESSION,
     NOT_IDLE,
     NOT_INITIALIZED,
+    NOT_QUEUED,
     RUN_ELSEWHERE,
     RUN_STATE,
+    SESSION_BUSY,
     STOPPED,
     Id,
     MalformedLineError,
@@ -111,7 +117,8 @@ from columbina.permissions import PERMISSIONS
 from columbina.plan import planning
 from columbina.prices import SPENDING
 from columbina.sandbox import SANDBOX
-from columbina.schedules import SCHEDULE_DONE, Done
+from columbina.schedules import RUNNER, SCHEDULE_DONE, Done, TaskRunningError
+from columbina.schedules.store import SchedulesError
 from columbina.session import (
     SESSION_EVENT,
     TURN,
@@ -120,9 +127,12 @@ from columbina.session import (
     Session,
     SessionError,
     SessionEvent,
+    SessionLockedError,
     Sessions,
+    UnreadableSessionError,
     encode_event,
 )
+from columbina.session.marks import Mark, titled
 from columbina.session.store import SESSION_FILE
 from columbina.skills import SKILLS, one_line
 from columbina.workflows.events import (
@@ -179,6 +189,9 @@ _NO_SESSION = "No session is open. session/open opens one."
 _INSIDE = "Something went wrong inside the service process. Its log says what."
 _LEAVING = "The program is leaving, and this was broken off."
 _NO_WORKFLOWS = "Workflows are not available in this program."
+_NO_SCHEDULES = "Tasks that run at set times are not available in this program."
+_YOURS = frozenset({"user", "steer"})
+"""Where what waits came from where it may be taken back or reworded: what the person said."""
 _RUN_CODES: dict[RunErrorCode, int] = {
     "NO_RUN": NO_RUN,
     "RUN_STATE": RUN_STATE,
@@ -223,6 +236,26 @@ class _Open(_Params):
     session_id: str | None = None
 
 
+class _Listing(_Params):
+    all: bool = False
+
+
+class _Stored(_Params):
+    session_id: str
+
+
+class _Rename(_Stored):
+    title: str | None
+
+
+class _Pin(_Stored):
+    pinned: bool
+
+
+class _Archive(_Stored):
+    archived: bool
+
+
 class _Events(_Params):
     start: int = Field(alias="from", ge=0)
     limit: int = Field(default=PAGE_EVENTS, ge=1)
@@ -240,8 +273,21 @@ class _Line(_Params):
     line: str
 
 
+class _Queued(_Params):
+    seq: int = Field(ge=0)
+    index: int = Field(default=0, ge=0)
+
+
+class _Requeued(_Queued):
+    text: str
+
+
 class _Nothing(_Params):
     pass
+
+
+class _Task(_Params):
+    id: str
 
 
 def _run_id(value: str) -> str:
@@ -314,6 +360,15 @@ class _Save(_Run):
 Work = Awaitable[str | None]
 """What is left to do for a request. It gives the result as JSON, or ``None`` if the
 request was answered meanwhile."""
+
+
+def _unusable(error: ValueError) -> RpcError:
+    """Refuse params that name nothing that can be, and say why in a sentence."""
+    return RpcError(INVALID_PARAMS, f"{error}.")
+
+
+def _words_of(item: InboxItem) -> str:
+    return "\n".join(block.text for block in item.message.content)
 
 
 def _what_is_wrong(error: ValidationError) -> str:
@@ -416,14 +471,21 @@ class Server:
         self._watched_runs: set[str] = set()
         self._methods: dict[str, tuple[type[_Params], Callable[[Any, Id], Work]]] = {
             "initialize": (_Initialize, self._initialize),
-            "session/list": (_Nothing, self._list),
+            "session/list": (_Listing, self._list),
+            "session/rename": (_Rename, self._rename),
+            "session/pin": (_Pin, self._pin),
+            "session/archive": (_Archive, self._archive),
+            "session/delete": (_Stored, self._delete),
             "session/open": (_Open, self._open),
             "session/events": (_Events, self._events),
             "session/prompt": (_Said, self._prompt),
             "session/steer": (_Steered, self._steer),
             "session/cancel": (_Nothing, self._cancel),
+            "session/unqueue": (_Queued, self._unqueue),
+            "session/requeue": (_Requeued, self._requeue),
             "session/command": (_Line, self._command),
             "session/skills": (_Nothing, self._skills),
+            "schedule/run": (_Task, self._schedule_run),
             "workflow/list": (_Runs, self._workflow_list),
             "workflow/get": (_Run, self._workflow_get),
             "workflow/watch": (_Watch, self._workflow_watch),
@@ -646,13 +708,78 @@ class Server:
             }
         )
 
-    async def _list(self, params: _Nothing, id: Id) -> str:
-        stored = await asyncio.to_thread(self._sessions.stored, self._config.cwd)
+    async def _list(self, params: _Listing, id: Id) -> str:
+        """List the stored conversations of the workspace: the pinned first, then the last used.
+
+        An archived one is listed only where all are asked for.
+        """
+        cwd = self._config.cwd
+        stored = await asyncio.to_thread(self._sessions.stored, cwd)
+        marks = await asyncio.to_thread(self._sessions.marks, cwd)
         listed = [
-            {"id": one.id, "modified_ms": one.modified_ms, "first_input": one.first_input}
+            {
+                "id": one.id,
+                "modified_ms": one.modified_ms,
+                "first_input": one.first_input,
+                **self._marked(marks.get(one.id, Mark())),
+            }
             for one in stored
+            if params.all or not marks.get(one.id, Mark()).archived
         ]
+        listed.sort(key=lambda row: not row["pinned"])
         return text({"sessions": listed})
+
+    @staticmethod
+    def _marked(mark: Mark) -> dict[str, object]:
+        return {"title": mark.title, "pinned": mark.pinned, "archived": mark.archived}
+
+    async def _rename(self, params: _Rename, id: Id) -> str:
+        """Give a stored session a title, or take its title away with nothing in it."""
+        try:
+            title = titled(params.title)
+        except ValueError as error:
+            raise _unusable(error) from None
+        return await self._mark(params, lambda mark: mark.model_copy(update={"title": title}))
+
+    async def _pin(self, params: _Pin, id: Id) -> str:
+        pinned = params.pinned
+        return await self._mark(params, lambda mark: mark.model_copy(update={"pinned": pinned}))
+
+    async def _archive(self, params: _Archive, id: Id) -> str:
+        archived = params.archived
+        return await self._mark(params, lambda mark: mark.model_copy(update={"archived": archived}))
+
+    async def _mark(self, params: _Stored, change: Callable[[Mark], Mark]) -> str:
+        """Change what is said of a stored session, and answer with what is said of it now."""
+        named = params.session_id
+        try:
+            mark = await asyncio.to_thread(self._sessions.mark, self._config.cwd, named, change)
+        except ValueError as error:
+            raise _unusable(error) from None
+        except UnreadableSessionError:
+            raise RpcError(INVALID_PARAMS, f"There is no stored session {named}.") from None
+        return text({"session_id": named, **self._marked(mark)})
+
+    async def _delete(self, params: _Stored, id: Id) -> str:
+        """Take a stored session off the disk, with the sessions of its subagents.
+
+        A session that is open in a conversation is not taken: the one of the conversation, one
+        whose agent is kept for its workflows or is being ended, or one that another process has
+        open.
+        """
+        named = params.session_id
+        live = self._agent is not None and self._agent.id == named
+        if live or named in self._kept or named in self._ending.values():
+            raise RpcError(SESSION_BUSY, "The session is open in a conversation.")
+        try:
+            gone = await asyncio.to_thread(self._sessions.delete, self._config.cwd, named)
+        except ValueError as error:
+            raise _unusable(error) from None
+        except UnreadableSessionError:
+            raise RpcError(INVALID_PARAMS, f"There is no stored session {named}.") from None
+        except SessionLockedError:
+            raise RpcError(SESSION_BUSY, "The session is open in another window.") from None
+        return text({"deleted": list(gone)})
 
     def _workflows(self) -> Workflows:
         """The service of the workflows, or the refusal of a program that has none."""
@@ -1082,6 +1209,38 @@ class Server:
             self._held = []
         self._look()
 
+    async def _unqueue(self, params: _Queued, id: Id) -> str:
+        """Take back what the person said and what waits still, and answer with its words."""
+        session, item = self._queued(params)
+        take_back(session, (params.seq, params.index))
+        self._look()
+        return text({"text": _words_of(item)})
+
+    async def _requeue(self, params: _Requeued, id: Id) -> str:
+        """Give what the person said and what waits still other words, in the same place.
+
+        The answer holds the words that it had before.
+        """
+        said = self._words(params)
+        session, item = self._queued(params)
+        reword(session, (params.seq, params.index), said)
+        return text({"text": _words_of(item)})
+
+    def _queued(self, params: _Queued) -> tuple[Session, InboxItem]:
+        """Find what was named in the inbox of the open session, if it waits and the person said it.
+
+        Nothing reads the inbox between this and the change that follows it: both are done
+        before anything else is.
+        """
+        session = self._open_agent().session
+        found = waiting(session, (params.seq, params.index))
+        if found is None:
+            raise RpcError(NOT_QUEUED, "That does not wait: it was taken, or taken back.")
+        item = found[2]
+        if item.source not in _YOURS:
+            raise RpcError(INVALID_PARAMS, "Only what the person said is taken back or reworded.")
+        return session, item
+
     async def _cancel(self, params: _Nothing, id: Id) -> str:
         agent = self._open_agent()
         # What waits is dropped: here, and by the agent what it holds itself.
@@ -1153,7 +1312,7 @@ class Server:
             raise RpcError(STOPPED, f"The agent has stopped: {self._stopped}.")
         return agent
 
-    def _words(self, params: _Said) -> str:
+    def _words(self, params: _Said | _Requeued) -> str:
         said = params.text.strip()
         if not said:
             raise RpcError(INVALID_PARAMS, "There is nothing in the text to give to the agent.")
@@ -1299,6 +1458,7 @@ class Server:
                 "sandbox": held,
                 "approval": None if approval is None else policy or approval.policy(session),
                 "spent": self._spent(session),
+                "unpriced": self._unpriced(session),
                 "plan": planning(session),
             }
         )
@@ -1311,6 +1471,42 @@ class Server:
         return {
             currency: round(amount, 6) for currency, amount in spending.of(session).money.items()
         }
+
+    def _unpriced(self, session: Session) -> list[str] | None:
+        """Name the models that have no known price, as ``provider/model``, if prices are known.
+
+        Those are the models of the requests of a session that cost nothing that is known, and
+        the model in use, if it has none: so a session whose requests are not priced is said to
+        be so before it makes one.
+        """
+        spending = self._ctx.get(SPENDING)
+        if spending is None:
+            return None
+        named = list(spending.of(session).unpriced)
+        model = self._model
+        in_use = f"{model.provider}/{model.model}"
+        if spending.prices.of(model.provider, model.model) is None and in_use not in named:
+            named.append(in_use)
+        return named
+
+    async def _schedule_run(self, params: _Task, id: Id) -> str:
+        """Run a task that runs at set times once now, as the person asked for in the interface.
+
+        The answer comes once the run has begun, and names its session: none where it could not
+        begin. How it ends is told by schedule.done, as for a run at its time.
+        """
+        runner = self._ctx.get(RUNNER)
+        if runner is None:
+            raise RpcError(METHOD_NOT_FOUND, _NO_SCHEDULES)
+        try:
+            session_id = await runner.run_now(params.id)
+        except LookupError:
+            raise RpcError(INVALID_PARAMS, f"There is no task {params.id}.") from None
+        except TaskRunningError:
+            raise RpcError(NOT_IDLE, "The task is running already.") from None
+        except SchedulesError as error:
+            raise RpcError(INTERNAL_ERROR, f"The tasks cannot be read: {error}.") from None
+        return text({"session_id": session_id})
 
     def _scheduled(self, done: Done) -> None:
         """Tell the interface that a task that runs at set times has run."""

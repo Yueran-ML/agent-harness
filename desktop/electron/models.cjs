@@ -22,15 +22,17 @@
  * which is hashed from its start again first, and an answer of the whole file (200) writes the part
  * anew. Before anything is fetched, the room left on the volume of the folder of AI is asked of the
  * system: a download whose files left to fetch, and 1 GiB to spare, do not fit is refused
- * (`disk_space`).
+ * (`disk_space`). On macOS that room counts what APFS can purge to make room, as Finder does.
  *
  * Nothing is fetched of an entry that holds a file whose SHA-256 is not pinned (such an entry is
  * imported by hand, never downloaded), that names an address of another host than those of the
  * mirror and of Hugging Face, or that would write outside the folder of AI on this computer
- * (`%LOCALAPPDATA%\Columbina`, or what `COLUMBINA_AI_HOME` names, as the engine finds it). A
+ * (`%LOCALAPPDATA%\Columbina` on Windows, `~/.columbina/ai` elsewhere, or what `COLUMBINA_AI_HOME` names, as the engine
+ * finds it: `aiRoot`). A
  * redirect goes only to those hosts too. Each download runs until it ends or is cancelled.
  */
 const { session } = require('electron');
+const { execFile } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { createReadStream, createWriteStream } = require('node:fs');
 const { mkdir, rename, rm, stat, statfs } = require('node:fs/promises');
@@ -53,12 +55,35 @@ const SHA256 = /^[0-9a-f]{64}$/i;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 /** The states of a file that is in place and checked: nothing of it is fetched again. */
 const PRESENT = new Set(['installed', 'imported']);
-/** The endings of the files that the dialog of an import offers first: the models, and the libraries of a runtime. */
+/**
+ * The endings of the files that the dialog of an import offers first, by system: the models, and on Windows the libraries of the
+ * runtime of the graphics card. Elsewhere none is downloaded or imported: the runtime that the engine brings runs the card too.
+ */
 const IMPORTED_ENDINGS = ['onnx', 'dll'];
+function importedEndings(platform) {
+  return platform === 'win32' ? IMPORTED_ENDINGS : ['onnx'];
+}
 /** The devices that a file of an entry may be for (its `device`), and that a download may be asked for. */
 const DEVICES = new Set(['cpu', 'gpu']);
 /** The room on the disk that a download leaves free beside the files it fetches: 1 GiB. */
 const SPARE = 1024 * 1024 * 1024;
+/** The program that runs the script below on macOS. */
+const OSASCRIPT = '/usr/bin/osascript';
+/**
+ * The script, in JavaScript, that asks macOS how many bytes the volume of a folder has for what the user sets out to keep
+ * (`NSURLVolumeAvailableCapacityForImportantUsageKey`): of the folder that it is given as its argument, which is never written
+ * into the script. It writes them as a whole number, or nothing where the system does not say them.
+ */
+const IMPORTANT_ROOM_SCRIPT = `ObjC.import('Foundation');
+function run(argv) {
+  const key = 'NSURLVolumeAvailableCapacityForImportantUsageKey';
+  const values = $.NSURL.fileURLWithPath(argv[0]).resourceValuesForKeysError($([key]), null);
+  if (values.isNil()) return '';
+  const room = values.objectForKey(key);
+  return room.isNil() ? '' : String(room.js);
+}`;
+/** How long the script is given to say that room, in milliseconds: after it, what statfs says counts alone. */
+const IMPORTANT_ROOM_MS = 5000;
 /** How much of a part is read at a time while it is hashed from its start. */
 const READ_AT_A_TIME = 1024 * 1024;
 /**
@@ -86,12 +111,19 @@ const running = new Map();
 let downloads = null;
 let refusedRequests = 0;
 
-/** The folder of AI on this computer, as the engine finds it: what `COLUMBINA_AI_HOME` names, else Columbina in the local application data; null where neither is a whole path. */
-function aiRoot(env) {
-  const named = env?.COLUMBINA_AI_HOME;
-  if (typeof named === 'string' && named !== '' && path.isAbsolute(named)) return path.resolve(named);
-  const local = env?.LOCALAPPDATA;
-  return typeof local === 'string' && local !== '' && path.isAbsolute(local) ? path.join(local, 'Columbina') : null;
+/**
+ * The folder of AI on this computer of `platform`, as the engine finds it (engine/crates/infer/src/paths.rs): what
+ * `COLUMBINA_AI_HOME` names; else, on Windows, Columbina in the local application data; else `ai` in the user's folder of
+ * Columbina, which `COLUMBINA_HOME` names, else `.columbina` in the home folder (`USERPROFILE` on Windows, `HOME` elsewhere).
+ * Each is taken only where it is a whole path; null where none is.
+ */
+function aiRoot(env, platform) {
+  const whole = (value) => typeof value === 'string' && value !== '' && path.isAbsolute(value);
+  if (whole(env?.COLUMBINA_AI_HOME)) return path.resolve(env.COLUMBINA_AI_HOME);
+  if (platform === 'win32' && whole(env?.LOCALAPPDATA)) return path.join(env.LOCALAPPDATA, 'Columbina');
+  if (whole(env?.COLUMBINA_HOME)) return path.join(env.COLUMBINA_HOME, 'ai');
+  const home = platform === 'win32' ? env?.USERPROFILE : env?.HOME;
+  return whole(home) ? path.join(home, '.columbina', 'ai') : null;
 }
 
 /** Whether an address may be fetched: of HTTPS, on a host of the mirror or of Hugging Face, with no port and no name or password of its own. */
@@ -487,35 +519,66 @@ async function leftOf(file) {
 }
 
 /**
- * The bytes free for this user on the volume of a folder, as the system says them (`statfs`) of the folder, or of the nearest
- * folder above it where it is not there yet; null where the system says nothing.
+ * The room on the volume of a folder, as the system says it (`statfs`) of the folder, or of the nearest folder above it where it
+ * is not there yet: the folder that it was said of, and the bytes free there for this user, null where the system says none.
+ * Null where no folder above it is there either.
  */
 async function roomOn(folder) {
   let at = path.resolve(folder);
   for (;;) {
+    let found;
     try {
-      const found = await statfs(at);
-      const free = Number(found.bavail) * Number(found.bsize);
-      return Number.isFinite(free) && free >= 0 ? free : null;
+      found = await statfs(at);
     } catch {
       const above = path.dirname(at);
       if (above === at) return null;
       at = above;
+      continue;
     }
+    const free = Number(found.bavail) * Number(found.bsize);
+    return { at, free: Number.isFinite(free) && free >= 0 ? free : null };
   }
+}
+
+/**
+ * The bytes that macOS has on the volume of a folder that is there for what the user sets out to keep, as a download is: those
+ * that statfs counts, and those that APFS can purge to make room besides, such as the copies of files kept in iCloud and the
+ * local snapshots, which Finder counts as free too. Asked of osascript, which is given a few seconds; null where it says no whole
+ * number of bytes in that time.
+ */
+function importantRoomOn(folder) {
+  return new Promise((resolve) => {
+    const said = (error, out) => {
+      const text = typeof out === 'string' ? out.trim() : '';
+      const room = /^\d+$/.test(text) ? Number(text) : null;
+      resolve(!error && Number.isSafeInteger(room) ? room : null);
+    };
+    try {
+      execFile(OSASCRIPT, ['-l', 'JavaScript', '-e', IMPORTANT_ROOM_SCRIPT, folder], { timeout: IMPORTANT_ROOM_MS }, said);
+    } catch {
+      resolve(null);
+    }
+  });
 }
 
 /**
  * Refuse a download (`disk_space`) whose files left to fetch, and 1 GiB to spare, do not fit in the room left on the volume of
  * the folder of AI. Where the system does not say how much room is left, nothing is refused: a disk that fills fails the file
- * that it fills on (`disk`).
+ * that it fills on (`disk`). On macOS, where they do not fit in what statfs counts, the room for what the user sets out to keep
+ * is asked of the same folder (`importantRoomOn`), and the larger of the two counts, in the refusal too. Elsewhere no program
+ * is started.
  */
 async function checkRoom(entry, root) {
   let left = 0;
   for (const file of entry.files) {
     if (!PRESENT.has(file.state)) left += await leftOf(file);
   }
-  const free = await roomOn(root);
+  const room = await roomOn(root);
+  let free = room === null ? null : room.free;
+  if (free !== null && left + SPARE > free && process.platform === 'darwin') {
+    const important = await importantRoomOn(room.at);
+    if (important !== null && important > free) free = important;
+  }
   if (free !== null && left + SPARE > free) {
     throw new Refusal('disk_space', `${entry.id} needs ${left} bytes on the disk and 1 GiB to spare, and ${free} bytes are free.`);
   }
@@ -598,6 +661,6 @@ function licenceOf(listed, model, root) {
 }
 
 module.exports = {
-  PARTITION, IMPORTED_ENDINGS, Refusal, aiRoot, hostAllowed, insideOf, modelOf, entryOf, filesFor, checkedEntry, download, downloadEntry,
+  PARTITION, IMPORTED_ENDINGS, importedEndings, Refusal, aiRoot, hostAllowed, insideOf, modelOf, entryOf, filesFor, checkedEntry, download, downloadEntry,
   downloadModel, cancelDownload, downloading, licenceOf,
 };

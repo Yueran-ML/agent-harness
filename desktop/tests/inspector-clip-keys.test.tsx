@@ -205,3 +205,22 @@ describe('the cropping and the composite mode of the Video tab', () => {
     expect(document.querySelector<HTMLSelectElement>('[data-field="composite"] select')!.value).toBe('multiply');
   });
 });
+
+describe('a number written in the Inspector', () => {
+  it('is sent once by Enter, which gives the keyboard back to the page, and by leaving the box', async () => {
+    const { call } = mount(clip('c1', 10, 60), 30);
+    box('crop-left').focus();
+    fireEvent.change(box('crop-left'), { target: { value: '25' } });
+    fireEvent.keyDown(box('crop-left'), { key: 'Enter' });
+    await settle();
+    expect(document.activeElement).not.toBe(box('crop-left'));
+    expect(applied(call)).toHaveLength(1);
+    // Leaving the box sends what was written too, and only once.
+    box('crop-right').focus();
+    fireEvent.change(box('crop-right'), { target: { value: '10' } });
+    act(() => { box('crop-right').blur(); });
+    await settle();
+    expect(applied(call)).toHaveLength(2);
+    expect(applied(call)[1].ops[0].crop.right).toBe(0.1);
+  });
+});

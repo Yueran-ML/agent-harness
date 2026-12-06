@@ -90,6 +90,7 @@ class Service {
     setUpService: vi.fn(async (_asked: { service: string | null; language: string }) => ({ changed: false })),
     selectFolder: vi.fn(async (_asked: { language: string }): Promise<string | null> => null),
     openRecent: vi.fn(async (folder: string) => folder),
+    forgetRecent: vi.fn(async (folder: string) => { this.recent = this.recent.filter(one => one.path !== folder); }),
     showLog: vi.fn(async () => {}),
   };
 
@@ -782,6 +783,40 @@ describe('what the user sends', () => {
   });
 });
 
+describe('what waits to be read', () => {
+  it('is taken back and reworded by the id that the service knows it by', async () => {
+    const service = new Service();
+    service.on('session/unqueue', () => ({ text: 'Then run the tests.' }));
+    service.on('session/requeue', () => ({ text: 'Then run the tests.' }));
+    const { now } = await started(service);
+    let text: string | null = null;
+    let kept = false;
+    await act(async () => { text = await now().unqueue(4, 0); });
+    await act(async () => { kept = await now().requeue(6, 1, 'Mind the whole build.'); });
+    expect([text, kept]).toEqual(['Then run the tests.', true]);
+    expect(service.asked.slice(-2).map(one => [one.method, one.params])).toEqual([
+      ['session/unqueue', { seq: 4, index: 0 }],
+      ['session/requeue', { seq: 6, index: 1, text: 'Mind the whole build.' }],
+    ]);
+  });
+
+  it('is nothing more to say where it was taken meanwhile, and what else the service refused is thrown', async () => {
+    const service = new Service();
+    service.on('session/unqueue', () => { throw new Refused(1010, 'That does not wait: it was taken, or taken back.'); });
+    service.on('session/requeue', () => { throw new Refused(1010, 'That does not wait: it was taken, or taken back.'); });
+    const { now } = await started(service);
+    let text: string | null = 'not asked';
+    let kept = true;
+    await act(async () => { text = await now().unqueue(4, 0); });
+    await act(async () => { kept = await now().requeue(4, 0, 'Other words.'); });
+    expect([text, kept, now().error]).toEqual([null, false, null]);
+    service.on('session/requeue', () => { throw new Refused(-32602, 'There is nothing in the text to give to the agent.'); });
+    let refused: unknown = null;
+    await act(async () => { await now().requeue(4, 0, ' ').catch((problem: unknown) => { refused = problem; }); });
+    expect((refused as Error).message).toBe('There is nothing in the text to give to the agent.');
+  });
+});
+
 describe('another task that is opened', () => {
   const two = () => {
     const service = new Service();
@@ -1069,6 +1104,64 @@ describe('another task that is opened', () => {
   });
 });
 
+describe('the stored tasks', () => {
+  const marks = (params: Record<string, unknown>) => ({ session_id: params.session_id, title: null, pinned: false, archived: false });
+  const changing = () => {
+    const service = new Service();
+    for (const method of ['session/rename', 'session/pin', 'session/archive']) service.on(method, marks);
+    service.on('session/delete', params => ({ deleted: [params.session_id] }));
+    return service;
+  };
+
+  it('are renamed, pinned, put away and deleted by the service, and listed again after each', async () => {
+    const service = changing();
+    const { now } = await started(service);
+    service.sessions = [{ id: 's-1', modified_ms: 9, first_input: 'Fix the parser.', title: 'Parser', pinned: true, archived: false }];
+    await act(async () => { await now().renameSession('s-1', '  Parser  '); });
+    // An empty name takes the name away.
+    await act(async () => { await now().renameSession('s-1', '   '); });
+    await act(async () => { await now().pinSession('s-1', true); });
+    await act(async () => { await now().archiveSession('s-2', true); });
+    await act(async () => { await now().deleteSession('s-2'); });
+    expect(service.asked.filter(one => one.method !== 'session/list').slice(-5).map(one => [one.method, one.params])).toEqual([
+      ['session/rename', { session_id: 's-1', title: 'Parser' }],
+      ['session/rename', { session_id: 's-1', title: null }],
+      ['session/pin', { session_id: 's-1', pinned: true }],
+      ['session/archive', { session_id: 's-2', archived: true }],
+      ['session/delete', { session_id: 's-2' }],
+    ]);
+    expect(service.of('session/list')).toHaveLength(6);
+    expect(now().sessions).toEqual(service.sessions);
+  });
+
+  it('say what the service refused with, and are listed again all the same', async () => {
+    const service = changing();
+    service.on('session/delete', () => { throw new Refused(1009, 'The session is open in a conversation.'); });
+    const { now } = await started(service);
+    let refused: unknown = null;
+    await act(async () => { await now().deleteSession('s-1').catch((problem: unknown) => { refused = problem; }); });
+    expect(refused).toBeInstanceOf(Error);
+    expect((refused as Error).message).toBe('The session is open in a conversation.');
+    expect(service.of('session/list')).toHaveLength(2);
+  });
+
+  it('are listed with those that were put away where that is asked for, until it is not', async () => {
+    const service = new Service();
+    const { now } = await started(service);
+    expect(now().archivedShown).toBe(false);
+    await act(async () => { await now().showArchived(true); });
+    expect(now().archivedShown).toBe(true);
+    expect(service.of('session/list').at(-1)).toEqual({ all: true });
+    // A turn that ends lists them as they are shown.
+    act(() => { service.tell('session.event', telling('s-1', event(0, end(1)))); });
+    await settled();
+    expect(service.of('session/list').at(-1)).toEqual({ all: true });
+    await act(async () => { await now().showArchived(false); });
+    expect(now().archivedShown).toBe(false);
+    expect(service.of('session/list').at(-1)).toEqual({});
+  });
+});
+
 describe('a service process that ends', () => {
   it('is said to have ended, with why and with what it wrote last', async () => {
     const service = new Service();
@@ -1290,6 +1383,21 @@ describe('the services and the folders of the shell', () => {
     await act(async () => { folder = await now().pickRecent('D:\\notes'); });
     await settled();
     expect([folder, now().error, now().recent]).toEqual([null, 'The folder is gone.', []]);
+    expect(service.bridge.recentProjects.mock.calls.length).toBe(listings + 1);
+  });
+
+  it('takes a folder of earlier days off the list, and lists them anew whatever the shell says', async () => {
+    const service = new Service();
+    service.recent = [{ path: 'F:\\work', name: 'work' }, { path: 'D:\\notes', name: 'notes' }];
+    const { now } = mounted(service);
+    await settled();
+    await act(async () => { await now().forgetRecent('F:\\work'); });
+    expect(service.bridge.forgetRecent.mock.calls).toEqual([['F:\\work']]);
+    expect([now().recent, now().error]).toEqual([[{ path: 'D:\\notes', name: 'notes' }], null]);
+    service.bridge.forgetRecent.mockRejectedValueOnce(new Error('The list could not be written.'));
+    const listings = service.bridge.recentProjects.mock.calls.length;
+    await act(async () => { await now().forgetRecent('D:\\notes'); });
+    expect(now().error).toBe('The list could not be written.');
     expect(service.bridge.recentProjects.mock.calls.length).toBe(listings + 1);
   });
 

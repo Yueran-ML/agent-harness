@@ -6,7 +6,8 @@ A pattern is made of names with ``/`` between them. In a name, ``*`` stands
 for any run of characters, ``?`` for one, and ``[...]`` for one of a set. A
 name that is ``**`` stands for any number of directories, also none. A
 pattern of one name alone is looked for at every depth, since that is what
-somebody who writes ``*.py`` means.
+somebody who writes ``*.py`` means. On macOS an accent fits however it is
+stored, in the pattern and in the name, as the disk of macOS takes it.
 
 The tree is walked through the seam of the file system, which is asked about
 every entry. What the tool may not see, it does not list, and it says how
@@ -16,6 +17,7 @@ much that was.
 import fnmatch
 import re
 import sys
+import unicodedata
 from collections.abc import Callable
 
 from pydantic import BaseModel, Field
@@ -89,12 +91,27 @@ def matcher(pattern: str) -> Callable[[tuple[str, ...]], bool]:
     if len(names) == 1:
         names = ["**", *names]
     flags = re.IGNORECASE if IGNORES_CASE else 0
-    fits = [None if part == "**" else re.compile(fnmatch.translate(part), flags) for part in names]
+    fits = [
+        None if part == "**" else re.compile(fnmatch.translate(_composed(part)), flags)
+        for part in names
+    ]
 
     def matches(path: tuple[str, ...]) -> bool:
-        return sequence_fits(fits, path, lambda fit, name: fit.match(name) is not None)
+        composed = tuple(_composed(name) for name in path)
+        return sequence_fits(fits, composed, lambda fit, name: fit.match(name) is not None)
 
     return matches
+
+
+def _composed(name: str) -> str:
+    """Bring a name to the form in which it is compared, as the disk of macOS compares it.
+
+    That disk takes an accent for the same whichever way it is stored, as a letter of its own or
+    as a letter with a mark after it, and gives a name back in the way that it was stored. So
+    there a pattern and a name are compared with their accents composed. Elsewhere a name is left
+    as it is.
+    """
+    return unicodedata.normalize("NFC", name) if sys.platform == "darwin" else name
 
 
 def _said(matched: list[Found], tally: Tally, args: GlobArgs) -> str:

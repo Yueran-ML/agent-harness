@@ -339,6 +339,7 @@ function MusicEditor({ bridge, session, revision, project, timeline, clip, onPro
     return frames;
   };
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Enter') typed();
     else if (event.key === 'Escape') setDraft(null);
   };

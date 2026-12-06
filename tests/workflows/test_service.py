@@ -79,7 +79,9 @@ from columbina.workflows.types import (
     RunSource,
 )
 from support.git_repos import GIT, apart, git, needs_git
+from support.links import link_directory
 from support.loop import Harness, user
+from support.spellings import needs_case_ignored
 from support.workflows import FakeRunner, result, script
 
 # Guessed scheduling guard, not a product latency limit. All ordering uses rendezvous.
@@ -766,6 +768,53 @@ async def test_nested_saved_source_is_owned_and_external_source_uses_the_lease(d
     outside.write_text(script("return 1").source, encoding="utf-8")
     with pytest.raises(OSError, match="outside the parent's working directory"):
         await run.resolve(None, str(outside))
+
+
+@needs_case_ignored
+async def test_a_nested_saved_source_is_owned_whatever_case_the_home_is_written_in(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (harness.cwd.parent / "Runs").mkdir()
+    desk = await made(harness, monkeypatch, home=harness.cwd.parent / "RUNS")
+    try:
+        sandbox = harness.ctx.get(columbina.sandbox.SANDBOX)
+        assert sandbox is not None
+        sandbox.set_mode(desk.parent.session, "read-only")
+        first = await desk.start("return 3")
+        await desk.done(first)
+        run = await desk.start("return await agent('wait')")
+        await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+
+        loaded, source = await run.resolve(None, str(desk.files(first).script))
+
+        assert loaded.source == desk.files(first).script.read_text()
+        assert source.may_choose_model
+    finally:
+        await desk.service.close()
+
+
+async def test_a_nested_saved_source_is_owned_when_the_home_is_reached_through_a_link(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = harness.cwd.parent / "runs"
+    runs.mkdir()
+    link_directory(harness.cwd.parent / "linked", runs)
+    desk = await made(harness, monkeypatch, home=harness.cwd.parent / "linked")
+    try:
+        sandbox = harness.ctx.get(columbina.sandbox.SANDBOX)
+        assert sandbox is not None
+        sandbox.set_mode(desk.parent.session, "read-only")
+        first = await desk.start("return 3")
+        await desk.done(first)
+        run = await desk.start("return await agent('wait')")
+        await asyncio.wait_for(desk.runner.delegate.entered.get(), GUARD_SECONDS)
+
+        loaded, source = await run.resolve(None, str(desk.files(first).script))
+
+        assert loaded.source == desk.files(first).script.read_text()
+        assert source.may_choose_model
+    finally:
+        await desk.service.close()
 
 
 def kept_workflow(directory: Path, name: str, body: str = "return 1") -> Path:

@@ -211,3 +211,28 @@ async def test_a_folder_is_imported_as_it_was_planned(tmp_path: Path) -> None:
     assert trip["parent"] == studio.album("From iPhone")["id"]
     assert studio.album("Day 2")["parent"] == trip["id"]
     assert all(not path.name.startswith("IMG_0010") for path in studio.media_paths())
+
+
+APPLE_DOUBLE = b"\x00\x05\x16\x07\x00\x02\x00\x00" + b"Mac OS X        " + bytes(4096 - 24)
+"""What macOS writes beside a file on a disk that cannot keep its attributes: their header."""
+
+
+def test_what_macos_writes_beside_the_files_of_a_card_is_passed_over(tmp_path: Path) -> None:
+    root = tmp_path / "DCIM"
+    written(root / "IMG_0001.HEIC", heif_with(LIVE))
+    written(root / "IMG_0001.MOV", movie_with(LIVE))
+    written(root / "IMG_0002.JPG", jpeg_with(None))
+    for name in ("._IMG_0001.HEIC", "._IMG_0001.MOV", "._IMG_0002.JPG", "._IMG_0002.xmp"):
+        written(root / name, APPLE_DOUBLE)
+    # Another name that begins with a dot is the user's own, as it always was.
+    written(root / ".cover.jpg", jpeg_with(None))
+
+    plan = plan_folder(root)
+
+    assert [(photo.name, photo.live_video) for photo in plan.photos] == [
+        (".cover.jpg", None),
+        ("IMG_0001.HEIC", root / "IMG_0001.MOV"),
+        ("IMG_0002.JPG", None),
+    ]
+    assert plan.videos == ()
+    assert plan.notes == ()

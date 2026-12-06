@@ -1,8 +1,13 @@
 import { useRef } from 'react';
 import { RotateCw } from 'lucide-react';
 import { useWords } from '../app/locale';
+import { onMac } from '../app/system';
 import { useViewerRect, type ViewBridge } from './useViewerRect';
+import { useViewerPointer, type PointerBridge } from './useViewerPointer';
 import type { Monitor } from './engine';
+
+/** What of the engine a viewer needs: where it lies, and, on macOS, what the pointer does over it. */
+export type ViewerBridge = ViewBridge & PointerBridge;
 
 /** What the viewer says in its place, where no picture can be shown there. */
 export type ViewerNotice =
@@ -17,10 +22,11 @@ export type ViewerNotice =
 /**
  * The place of the picture. The page draws nothing in it: the engine lays its view over it, in
  * the desktop app. In a browser it is a grey box that says where the preview appears, and where
- * no view can be had it says why.
+ * no view can be had it says why. On macOS, where the view is a layer that no event of the
+ * system reaches, the page tells it what the pointer does over it (`useViewerPointer`).
  */
 export function Viewer({ bridge, native, active, notice, onRetry, monitor = 'source' }: {
-  bridge: ViewBridge;
+  bridge: ViewerBridge;
   /** Whether the shell lays the engine's view over the viewer. */
   native: boolean;
   /** Whether the viewer is shown: the view is hidden once it is not. */
@@ -33,6 +39,8 @@ export function Viewer({ bridge, native, active, notice, onRetry, monitor = 'sou
   const words = useWords();
   const box = useRef<HTMLDivElement>(null);
   useViewerRect(box, native ? bridge : null, active && native, monitor);
+  // Where the viewer says something in place of the picture (its button to try again among it), it is the page's.
+  useViewerPointer(box, native && onMac() ? bridge : null, active && native && notice === null, monitor);
   const said = words.hint.studio;
   const sentence = notice === null ? null
     : notice.kind === 'failed' ? (notice.missing ? said.missing : said.notOpened)

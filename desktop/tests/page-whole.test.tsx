@@ -6,7 +6,7 @@
  * The film of the opening and the music are parts of their own and are not drawn here.
  */
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import App from '../src/app/App';
 import { openingStorageKey } from '../src/app/opening';
 import { LEAST_ROOM } from '../src/app/room';
@@ -222,6 +222,32 @@ describe('what is written and not sent', () => {
 });
 
 describe('leaving a task', () => {
+  it('goes from the settings to the conversation of a run of a task at set times, in its project or in the folder of the task', async () => {
+    const listed = {
+      schedules: [
+        { id: 't1', name: 'Here', cwd: 'F:\\work', every: 'day', at: '09:00', last: 5, last_end: 'completed', last_session: 's-run' },
+        { id: 't2', name: 'There', cwd: 'G:\\other', every: 'day', at: '09:00', last: 5, last_end: 'completed', last_session: 's-far' },
+      ],
+    };
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), schedules: vi.fn(async () => listed) });
+    const task = first();
+    page(task);
+    const openRun = async (at: number) => {
+      fireEvent.click(one('status-may'));
+      await act(async () => {});
+      fireEvent.click(marked('schedule-open-run')[at]);
+    };
+    // The task runs in the folder of the project that is open: its conversation is opened there, and the settings are closed.
+    await openRun(0);
+    expect(sheet()).toBeNull();
+    expect(called(task.openSession)).toEqual([['s-run']]);
+    expect(task.openFolder).not.toHaveBeenCalled();
+    // Another folder is opened as a project, at the conversation of the run.
+    await openRun(1);
+    expect(called(task.openFolder)).toEqual([['G:\\other', 's-far']]);
+    expect(task.openSession).toHaveBeenCalledTimes(1);
+  });
+
   it('asks first where a turn is under way, and keeps with the task what was sent and never read', () => {
     const waiting = {
       ...projectEvents(working, false),
@@ -298,7 +324,7 @@ describe('leaving a task', () => {
     });
     none.pickRecent = vi.fn(async (kept: string) => kept);
     page(none);
-    await act(async () => { fireEvent.click(one('recent-projects').querySelectorAll('button')[1]); });
+    await act(async () => { fireEvent.click(one('recent-projects').querySelectorAll('button.task')[1]); });
     expect(called(none.pickRecent)).toEqual([['D:\\notes']]);
     expect(called(none.openFolder)).toEqual([['D:\\notes']]);
   });
@@ -946,6 +972,29 @@ describe('files that go with a message', () => {
     expect(called(task.fail).at(-1)).toEqual([new Error('Those are no files that were dropped.')]);
     expect(files()).toEqual(['notes.md1 KB']);
   });
+
+  it('show a picture small, in its card and in the message that it went with, as the shell reads it', async () => {
+    const bridge = {
+      ...shell(),
+      attachmentPicture: vi.fn(async (id: string) => (id === shot.id ? 'data:image/png;base64,AQID' : null)),
+      keptPicture: vi.fn(async (where: string) => (where.endsWith('shot.png') ? 'data:image/png;base64,BAUG' : 'file:///C:/x.png')),
+    };
+    vi.stubGlobal('columbina', bridge);
+    const sent = log(begin(1), user(`Sum these up.\n\nAttached files:\n${kept('notes.md', 'shot.png', 'other.png').map(where => `- ${where}`).join('\n')}`), reply('Done.'), end(1));
+    page(first({ events: sent }));
+    await act(async () => {});
+    // What the model was given stays as it was; only the pictures are shown beside it.
+    expect(one('said').textContent).toContain('- .columbina/attachments/20261016-153012/shot.png');
+    expect(bridge.keptPicture.mock.calls.map(([where]) => where)).toEqual(kept('shot.png', 'other.png'));
+    // An address of anything but a picture's own data is not shown.
+    expect([...one('said-pictures').querySelectorAll('img')].map(picture => [picture.getAttribute('src'), picture.alt]))
+      .toEqual([['data:image/png;base64,BAUG', 'shot.png']]);
+    await attach();
+    await act(async () => {});
+    expect(bridge.attachmentPicture.mock.calls).toEqual([[shot.id]]);
+    expect(marked('attachment').map(card => card.querySelector('img')?.getAttribute('src') ?? null)).toEqual([null, 'data:image/png;base64,AQID']);
+    expect(files()).toEqual(['notes.md1 KB', 'shot.png3.3 MB']);
+  });
 });
 
 describe('a link in the conversation', () => {
@@ -1047,6 +1096,156 @@ describe('the keys of the page', () => {
     expect(chord('x')).toBe(false);
     expect(marked('sidebar')).toHaveLength(1);
     expect(sheet()).toBeNull();
+  });
+
+  it('leave a key pressed with Control alone to the field on macOS, where Control edits the text, and are taken with ⌘ there', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} });
+    const task = first({ hello: { ...able, features: ['workflows'] } });
+    page(task);
+    expect(document.activeElement).toBe(box());
+    /** Press a key in the field. Whether the page left the key to the field, which does what it does with it. */
+    const left = (key: string, held: KeyboardEventInit) => fireEvent.keyDown(box(), { key, ...held });
+    // Control+B goes back a character there, Control+N goes down a line and Control+K deletes to the end of the paragraph.
+    for (const key of ['b', 'n', 'k', 'j', ',']) expect(left(key, { ctrlKey: true }), key).toBe(true);
+    expect(left('J', { ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(marked('sidebar')).toHaveLength(1);
+    expect(task.openSession).not.toHaveBeenCalled();
+    expect(marked('commands')).toHaveLength(0);
+    expect(box().value).toBe('');
+    expect(sheet()).toBeNull();
+    expect(one('view-conversation').getAttribute('aria-pressed')).toBe('true');
+    // With ⌘ the keys are the window's in the field too, with Control held as well or not.
+    expect(left('b', { metaKey: true })).toBe(false);
+    expect(marked('sidebar')).toHaveLength(0);
+    expect(left('b', { ctrlKey: true, metaKey: true })).toBe(false);
+    expect(marked('sidebar')).toHaveLength(1);
+    expect(left('n', { metaKey: true })).toBe(false);
+    expect(called(task.openSession)).toEqual([[]]);
+    expect(left('k', { metaKey: true })).toBe(false);
+    expect(marked('commands')).toHaveLength(1);
+    // Where nothing is written into, Control alone is the window's.
+    expect(chord('b')).toBe(true);
+    expect(marked('sidebar')).toHaveLength(0);
+  });
+
+  it('are taken with Ctrl in the field too on Windows and Linux, and without the application', () => {
+    for (const platform of ['win32', 'linux', undefined]) {
+      cleanup();
+      vi.stubGlobal('columbina', platform ? { platform, setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} } : undefined);
+      const task = first();
+      page(task);
+      expect(document.activeElement, platform).toBe(box());
+      expect(fireEvent.keyDown(box(), { key: 'b', ctrlKey: true }), platform).toBe(false);
+      expect(marked('sidebar'), platform).toHaveLength(0);
+      expect(fireEvent.keyDown(box(), { key: 'n', ctrlKey: true }), platform).toBe(false);
+      expect(called(task.openSession), platform).toEqual([[]]);
+      expect(fireEvent.keyDown(box(), { key: 'k', ctrlKey: true }), platform).toBe(false);
+      expect(marked('commands'), platform).toHaveLength(1);
+    }
+  });
+
+  /** The search of the list of tasks. */
+  const search = () => document.querySelector<HTMLInputElement>('input[type="search"]')!;
+  /**
+   * Controls of every kind that the keyboard can be in, beside the page, by their names: those that type text, which are fields
+   * of text of four types, a text area and a text that can be edited, and those that type none, which are a list to choose from,
+   * fields of a colour and of a date, a check box, a slider, a radio button, and a field and a text area that are read only. They
+   * are taken away as soon as the test is over, however it ends.
+   */
+  const controls = () => {
+    const place = document.body.appendChild(document.createElement('div'));
+    onTestFinished(() => { place.remove(); });
+    const field = (type: string, readOnly = false) => Object.assign(place.appendChild(document.createElement('input')), { type, readOnly });
+    const area = (readOnly: boolean) => Object.assign(place.appendChild(document.createElement('textarea')), { readOnly });
+    const text = place.appendChild(document.createElement('div'));
+    text.setAttribute('contenteditable', 'true');
+    return {
+      typing: { text: field('text'), search: field('search'), number: field('number'), password: field('password'), area: area(false), editable: text },
+      notTyping: {
+        list: place.appendChild(document.createElement('select')), colour: field('color'), date: field('date'), box: field('checkbox'),
+        slider: field('range'), radio: field('radio'), readOnly: field('text', true), readOnlyArea: area(true),
+      },
+    };
+  };
+  /**
+   * Press B with the keys held in each of the controls, one after another. What came of it in each, by its name: `taken` where the
+   * page took the key and showed the list of tasks or hid it again, and `left` where the page left the key to the control and the
+   * list as it was.
+   */
+  const pressB = (each: Record<string, HTMLElement>, held: KeyboardEventInit) => Object.fromEntries(Object.entries(each).map(([name, where]) => {
+    const before = marked('sidebar').length;
+    const left = fireEvent.keyDown(where, { key: 'b', ...held });
+    const moved = marked('sidebar').length !== before;
+    if (left && !moved) return [name, 'left'];
+    if (!left && moved) return [name, 'taken'];
+    return [name, `${left ? 'left' : 'taken'}, and the list ${moved ? 'moved' : 'stayed'}`];
+  }));
+  /** The same outcome for each of the controls. */
+  const all = (each: object, outcome: string) => Object.fromEntries(Object.keys(each).map(name => [name, outcome]));
+
+  it('leave a key pressed with Control alone on macOS where the keyboard types text, in the search of the tasks too, and are taken with ⌘ there', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} });
+    const task = first({ hello: { ...able, features: ['workflows'] } });
+    page(task);
+    const { typing } = controls();
+    // Control+B goes back a character in each, Control+N goes down a line and Control+K deletes to the end of the paragraph.
+    expect(pressB(typing, { ctrlKey: true })).toEqual(all(typing, 'left'));
+    for (const [name, where] of Object.entries({ ...typing, tasks: search() })) {
+      for (const key of ['b', 'n', 'k', 'j', ',']) expect(fireEvent.keyDown(where, { key, ctrlKey: true }), `${name} ${key}`).toBe(true);
+      expect(fireEvent.keyDown(where, { key: 'J', ctrlKey: true, shiftKey: true }), name).toBe(true);
+    }
+    expect(marked('sidebar')).toHaveLength(1);
+    expect(task.openSession).not.toHaveBeenCalled();
+    expect(marked('commands')).toHaveLength(0);
+    expect(sheet()).toBeNull();
+    expect(one('view-conversation').getAttribute('aria-pressed')).toBe('true');
+    // With ⌘ the key is the window's there too, with Control held as well or not.
+    expect(pressB(typing, { metaKey: true })).toEqual(all(typing, 'taken'));
+    expect(pressB(typing, { ctrlKey: true, metaKey: true })).toEqual(all(typing, 'taken'));
+    // So it is in the search of the tasks: the list of tasks is put away, and its search with it.
+    expect(fireEvent.keyDown(search(), { key: 'b', metaKey: true })).toBe(false);
+    expect(marked('sidebar')).toHaveLength(0);
+  });
+
+  it('are taken with Control on macOS where the keyboard types no text, as in a list or a field that is read only, as they are with Ctrl on Windows', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} });
+    const task = first({ hello: { ...able, features: ['workflows'] } });
+    page(task);
+    const { notTyping } = controls();
+    // There each Control+B hides the list of tasks or shows it again, and so does each ⌘B.
+    expect(pressB(notTyping, { ctrlKey: true })).toEqual(all(notTyping, 'taken'));
+    expect(pressB(notTyping, { metaKey: true })).toEqual(all(notTyping, 'taken'));
+    expect(fireEvent.keyDown(notTyping.list, { key: 'n', ctrlKey: true })).toBe(false);
+    expect(called(task.openSession)).toEqual([[]]);
+    expect(fireEvent.keyDown(notTyping.colour, { key: 'k', ctrlKey: true })).toBe(false);
+    expect(marked('commands')).toHaveLength(1);
+    expect(fireEvent.keyDown(notTyping.box, { key: 'j', ctrlKey: true })).toBe(false);
+    expect(one('view-trace').getAttribute('aria-pressed')).toBe('true');
+    expect(fireEvent.keyDown(notTyping.readOnlyArea, { key: 'J', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(one('view-workflows').getAttribute('aria-pressed')).toBe('true');
+    expect(fireEvent.keyDown(notTyping.date, { key: ',', ctrlKey: true })).toBe(false);
+    expect(sheet()?.getAttribute('aria-label')).toBe('Settings');
+  });
+
+  it('are taken with Ctrl in the search and in a control of any kind too on Windows and Linux, and without the application', () => {
+    const { typing, notTyping } = controls();
+    const every = { ...typing, ...notTyping };
+    for (const platform of ['win32', 'linux', undefined]) {
+      cleanup();
+      vi.stubGlobal('columbina', platform ? { platform, setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} } : undefined);
+      const task = first();
+      page(task);
+      expect(fireEvent.keyDown(search(), { key: 'n', ctrlKey: true }), platform).toBe(false);
+      expect(called(task.openSession), platform).toEqual([[]]);
+      expect(fireEvent.keyDown(search(), { key: 'k', ctrlKey: true }), platform).toBe(false);
+      expect(marked('commands'), platform).toHaveLength(1);
+      expect(fireEvent.keyDown(search(), { key: 'b', ctrlKey: true }), platform).toBe(false);
+      expect(marked('sidebar'), platform).toHaveLength(0);
+      // Each Ctrl+B shows the list of tasks or hides it again, whatever the control that the keyboard is in, and so does B with
+      // the key of the system held.
+      expect(pressB(every, { ctrlKey: true }), platform).toEqual(all(every, 'taken'));
+      expect(pressB(every, { metaKey: true }), platform).toEqual(all(every, 'taken'));
+    }
   });
 
   it('begin no task and open no commands where that cannot be done', () => {
@@ -1364,6 +1563,27 @@ describe('telling of what waits while the window is in the background', () => {
   });
 });
 
+describe('what the user said, said anew', () => {
+  it('is put into the field before what is written there, with a line that says what sending it does', () => {
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
+    const task = first();
+    const { now } = page(task);
+    write('Mind the build.');
+    fireEvent.click(one('said-edit'));
+    expect(box().value).toBe('Fix the parser.\nMind the build.');
+    expect(document.activeElement).toBe(box());
+    expect(hint()).toBe('What you said is in the field. Sent, it is a new message, and what came after it stays in the task.');
+    // Nothing is sent or changed in the task by it.
+    expect(task.send).not.toHaveBeenCalled();
+    expect(task.prompt).not.toHaveBeenCalled();
+    write('Fix the parser again.');
+    expect(hint()).toBe(keysIdle);
+    fireEvent.click(one('said-edit'));
+    now(inTask(task, 's-2'));
+    expect(hint()).toBe(keysIdle);
+  });
+});
+
 describe('the tools of a task in the bar above it', () => {
   it('have the agent plan, and leave that again, without a line in the conversation', async () => {
     vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
@@ -1396,6 +1616,19 @@ describe('the tools of a task in the bar above it', () => {
     page(first({ chat: true }));
     expect(marked('plan')).toEqual([]);
     expect(marked('export')).toHaveLength(1);
+  });
+
+  it('ask for a plan before the first message, though not in a conversation of no project', async () => {
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}) });
+    const task = inTask(first(), 's-3');
+    const { now } = page(task);
+    expect(one('plan').getAttribute('aria-pressed')).toBe('false');
+    await act(async () => { fireEvent.click(one('plan')); });
+    expect(called(task.send)).toEqual([['/plan on', true]]);
+    now({ ...task, status: statusOf({ session_id: 's-3', plan: true }) });
+    expect(one('plan').getAttribute('aria-pressed')).toBe('true');
+    now({ ...task, chat: true });
+    expect(marked('plan')).toEqual([]);
   });
 });
 
@@ -1433,21 +1666,40 @@ describe('what the page is called and what stands at its top', () => {
       begin(1), user('Fix the parser.'),
       ['tool/call', { call_id: 'c-1', name: 'edit', arguments: JSON.stringify({ path: 'parser.py', old: 'teh', new: 'the' }) }],
       ['tool/result', { message: { role: 'tool', call_id: 'c-1', content: [{ type: 'text', text: 'Edited parser.py.' }] }, error: null }],
+      // A call that failed changed nothing, and is not counted.
+      ['tool/call', { call_id: 'c-2', name: 'write', arguments: JSON.stringify({ path: 'notes.md', text: 'x' }) }],
+      ['tool/result', { message: { role: 'tool', call_id: 'c-2', content: [{ type: 'text', text: 'Denied.' }] }, error: { code: 'DENIED', reason: 'Denied.' } }],
       reply('It is fixed.'), end(1),
     );
     page(first({ events: changed }));
     expect(one('show-changes').textContent).toBe('Changes1');
+    fireEvent.click(one('show-changes'));
+    expect(one('inspector').querySelectorAll('.steps > *')).toHaveLength(1);
   });
 
   it('opens the panel at what changed or at the details, and closes it from the panel', () => {
     page(first());
     expect(one('show-changes').textContent).toBe('Changes');
+    // A click puts the keyboard on the button, as a browser does.
+    one('show-changes').focus();
     fireEvent.click(one('show-changes'));
     expect(one('inspector').getAttribute('aria-label')).toBe('Changes');
+    // The keyboard goes to the tab that it opens at.
+    expect(document.activeElement?.id).toBe('inspector-tab-changes');
     // The panel has the two ways into it itself.
     expect(marked('show-changes')).toEqual([]);
-    fireEvent.click(document.querySelector('.inspector-head > [aria-label="Close"]')!);
+    const close = document.querySelector<HTMLElement>('.inspector-head > [aria-label="Close"]')!;
+    close.focus();
+    fireEvent.click(close);
     expect(marked('inspector')).toEqual([]);
+    // Closed, it gives the keyboard back to the button that opened it.
+    expect(document.activeElement).toBe(one('show-changes'));
+    one('show-details').focus();
+    fireEvent.click(one('show-details'));
+    expect(document.activeElement?.id).toBe('inspector-tab-details');
+    act(() => { (document.activeElement as HTMLElement).blur(); });
+    fireEvent.click(document.querySelector('.inspector-head > [aria-label="Close"]')!);
+    expect(document.activeElement).toBe(one('show-details'));
     fireEvent.click(one('show-details'));
     expect(one('inspector').getAttribute('aria-label')).toBe('Details');
   });
@@ -1471,6 +1723,9 @@ describe('what the page is called and what stands at its top', () => {
     page(task);
     expect(one('title').textContent).toBe('');
     expect(marked('show-changes')).toEqual([]);
+    // Only a plan can be asked for before anything is said.
+    expect(marked('plan')).toHaveLength(1);
+    expect(marked('export')).toEqual([]);
     expect(document.querySelector('.stage')?.hasAttribute('data-empty')).toBe(true);
     expect(one('start').querySelector('h2')?.textContent).toBe('What shall we work on?');
     // The tasks that were worked on last, and the skills that there are.
@@ -2109,6 +2364,19 @@ describe('how hard the model thinks', () => {
     expect(called(set.send)).toEqual([['/effort low', true]]);
   });
 
+  it('is closed by Esc from anywhere in its panel in the settings, and the settings stay open', async () => {
+    shell();
+    page(task());
+    chord(',');
+    await open(sheet()!);
+    const panel = sheet()!.querySelector<HTMLElement>('[data-test="effort-panel"]')!;
+    // The panel itself takes the keyboard where a click in it puts it there, and Esc from it closes the panel alone.
+    expect(panel.tabIndex).toBe(-1);
+    expect(fireEvent.keyDown(panel, { key: 'Escape' })).toBe(false);
+    expect(sheet()!.querySelectorAll('[data-test="effort-panel"]')).toHaveLength(0);
+    expect(sheet()?.getAttribute('aria-label')).toBe('Settings');
+  });
+
   it('says in the settings that a level that is chosen there is not kept, until they are closed', async () => {
     const chooseEffort = shell(vi.fn(async () => ({ error: 'what is stored cannot be read' })));
     page(task());
@@ -2168,10 +2436,31 @@ describe('the trace of the task that is open', () => {
     expect(marked('views')).toEqual([]);
     expect(chord('j')).toBe(false);
     cleanup();
-    page(first({ events: [] }));
+    page(first({ events: [], hello: { ...able, features: ['workflows'] } }));
     expect(marked('view-conversation')).toEqual([]);
     expect(marked('view-trace')).toEqual([]);
     expect(marked('view-workflows')).toHaveLength(1);
     expect(chord('j')).toBe(false);
+  });
+
+  it('has no view of workflows where the service offers none, and no key that opens one', () => {
+    page(first());
+    expect(marked('view-trace')).toHaveLength(1);
+    expect(marked('view-workflows')).toEqual([]);
+    expect(chord('J', { ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(one('view-conversation').getAttribute('aria-pressed')).toBe('true');
+    cleanup();
+    page(first({ events: [] }));
+    expect(marked('views')).toEqual([]);
+  });
+
+  it('counts what the agents of the runs wait for the user to allow', () => {
+    const offering = { ...able, features: ['workflows'] };
+    const asking = { ...asked({ run_id: 'wr-1' }), run_id: 'wr-1' };
+    const shown = page(first({ hello: offering }));
+    expect(marked('workflows-waiting')).toEqual([]);
+    shown.now(first({ hello: offering, runQuestions: [asking, { ...asking, requestId: 8, call_id: 'c-2' }] }));
+    expect(one('workflows-waiting').textContent).toBe('2');
+    expect(one('workflows-waiting').title).toBe('Waiting for you 2');
   });
 });

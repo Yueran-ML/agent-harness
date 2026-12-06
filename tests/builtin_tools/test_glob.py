@@ -3,6 +3,7 @@
 import os
 import sys
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,14 @@ from support.desk import Desk
 from support.links import link_directory, unlink_directory
 
 NOW = 1_700_000_000
+COMPOSED = "caf" + chr(0xE9)
+"""A name with an accent stored as a letter of its own."""
+DECOMPOSED = unicodedata.normalize("NFD", COMPOSED)
+"""The same name with the accent stored as a mark after its letter."""
+
+ON_MACOS = pytest.mark.skipif(
+    sys.platform != "darwin", reason="only macOS takes an accent for the same however it is stored"
+)
 
 
 def put(desk: Desk, *paths: str) -> None:
@@ -84,6 +93,23 @@ def test_a_pattern_that_does_not_stay_below_the_directory_is_refused(pattern: st
 def test_upper_and_lower_case_count_where_the_disk_tells_them_apart() -> None:
     assert matcher("*.PY")(("a.py",)) is glob.IGNORES_CASE
     assert matcher("SRC/*.py")(("src", "a.py")) is glob.IGNORES_CASE
+
+
+@pytest.mark.skipif(not glob.IGNORES_CASE, reason="the system tells upper case from lower")
+def test_a_pattern_in_another_case_fits_where_the_system_takes_both_cases_for_one() -> None:
+    assert matcher("*.PY")(("a.py",))
+    assert matcher("SRC/*.py")(("src", "a.py"))
+
+
+def test_windows_and_macos_are_the_systems_that_take_both_cases_for_one_in_a_search() -> None:
+    assert glob.IGNORES_CASE is (sys.platform in ("win32", "darwin"))
+
+
+@ON_MACOS
+def test_on_macos_an_accent_fits_however_the_pattern_and_the_name_store_it() -> None:
+    assert matcher(f"{COMPOSED}/*.txt")((DECOMPOSED, "notes.txt"))
+    assert matcher(f"{DECOMPOSED}/*.txt")((COMPOSED, "notes.txt"))
+    assert matcher(f"*{chr(0xE9)}")((DECOMPOSED,))
 
 
 def test_a_pattern_with_many_stars_does_not_take_long_on_a_long_name() -> None:
@@ -319,6 +345,17 @@ async def test_a_search_says_which_directory_it_acts_on(desk: Desk) -> None:
 
 def test_searches_may_run_beside_each_other(desk: Desk) -> None:
     assert desk.begin("glob", pattern="*.py").concurrency_safe
+
+
+@ON_MACOS
+async def test_on_macos_a_name_whose_accent_is_stored_apart_is_found_by_a_pattern_that_composes_it(
+    desk: Desk,
+) -> None:
+    put(desk, f"{DECOMPOSED}/notes.txt", "plain.txt")
+
+    names = await listed(desk, f"{COMPOSED}/*.txt")
+
+    assert [unicodedata.normalize("NFC", name) for name in names] == [f"{COMPOSED}/notes.txt"]
 
 
 async def test_a_file_whose_name_holds_half_a_character_is_listed_with_a_sign_in_its_place(

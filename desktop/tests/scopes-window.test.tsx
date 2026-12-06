@@ -6,6 +6,7 @@
  * says it was closed; the window's page reaches the engine for its scopes through its own bridge,
  * draws their pictures, keeps the settings of its panes with the page's, and closes itself.
  */
+import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineEvent } from '../src/studio/engine';
@@ -130,8 +131,8 @@ describe('the floating scopes of the Color page in the desktop app', () => {
   });
 });
 
-/** The bridge of the window of the scopes, as its preload gives it. */
-function windowBridge(context: ScopesWindowContext) {
+/** The bridge of the window of the scopes, as its preload gives it, with the system that it names where one is given. */
+function windowBridge(context: ScopesWindowContext, platform?: string) {
   const events = new Set<(event: EngineEvent) => void>();
   const contexts = new Set<(context: ScopesWindowContext) => void>();
   let made = 0;
@@ -143,6 +144,7 @@ function windowBridge(context: ScopesWindowContext) {
       : { ok: true, result: {} })),
     onEvent: (listener: (event: EngineEvent) => void) => { events.add(listener); return () => { events.delete(listener); }; },
     close: vi.fn(async () => {}),
+    ...(platform === undefined ? {} : { platform }),
   };
   window.columbinaScopes = shell as unknown as ScopesBridge;
   return {
@@ -187,6 +189,30 @@ describe('the window of the scopes', () => {
     expect(shell.close).toHaveBeenCalledTimes(2);
   });
 
+  it('is closed by ⇧⌘W on a Mac, where ⌘ is held in the place of Ctrl, and its close button names that key', async () => {
+    const { shell } = windowBridge({ session: 1, loaded: true, language: 'en', theme: { base: 'moonveil', colors: {} } }, 'darwin');
+    render(<ScopesApp />);
+    await settle();
+    expect(document.querySelector<HTMLElement>('[data-test="scope-window-close"]')!.title).toMatch(/ \(⇧⌘W\)$/);
+    fireEvent.keyDown(document.body, { key: 'w', code: 'KeyW', metaKey: true });
+    fireEvent.keyDown(document.body, { key: 'W', code: 'KeyW', metaKey: true, shiftKey: true, altKey: true });
+    expect(shell.close).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: 'W', code: 'KeyW', metaKey: true, shiftKey: true });
+    expect(shell.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('is closed by Ctrl+Shift+W on Windows, which its close button names, and not with the Windows key held, with Ctrl or without', async () => {
+    const { shell } = windowBridge({ session: 1, loaded: true, language: 'en', theme: { base: 'moonveil', colors: {} } }, 'win32');
+    render(<ScopesApp />);
+    await settle();
+    expect(document.querySelector<HTMLElement>('[data-test="scope-window-close"]')!.title).toMatch(/ \(Ctrl\+Shift\+W\)$/);
+    fireEvent.keyDown(document.body, { key: 'W', code: 'KeyW', metaKey: true, shiftKey: true });
+    fireEvent.keyDown(document.body, { key: 'W', code: 'KeyW', ctrlKey: true, metaKey: true, shiftKey: true });
+    expect(shell.close).not.toHaveBeenCalled();
+    ctrlShiftW();
+    expect(shell.close).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps where it is and how large as it is resized', async () => {
     vi.useFakeTimers();
     try {
@@ -199,5 +225,26 @@ describe('the window of the scopes', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('the right-click menus of the scopes window', () => {
+  it('bring their own styles, so the window, which has no node editor, lays them out as the Color page does', () => {
+    // The window's page loads the scopes and so the menu, but never the node editor's nodes.css.
+    expect(readFileSync('src/studio/color/Scopes.tsx', 'utf8')).toMatch(/from '\.\/ColorMenu'/);
+    expect(readFileSync('src/studio/color/ColorMenu.tsx', 'utf8')).toMatch(/^import '\.\/ColorMenu\.css';$/m);
+    const css = readFileSync('src/studio/color/ColorMenu.css', 'utf8');
+    for (const rule of ['.color-menu-layer {', '.color-menu {', '.color-menu-entry > button {', '.color-menu-keys {']) expect(css).toContain(rule);
+    expect(css).toMatch(/\.color-menu-layer \{[^}]*position: fixed;/);
+    // Once only: nodes.css no longer has them.
+    expect(readFileSync('src/studio/color/nodes.css', 'utf8')).not.toContain('.color-menu');
+  });
+
+  it('are laid in the window over its scopes, as the option menu (…) opens', async () => {
+    windowBridge({ session: 1, loaded: true, language: 'en', theme: { base: 'moonveil', colors: {} } });
+    render(<ScopesApp />);
+    await settle();
+    fireEvent.click(document.querySelector('[data-test="scope-options"]')!);
+    expect(document.querySelector('.color-menu-layer .color-menu[role="menu"]')).not.toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { ClipboardPaste, Copy, Droplet, GitMerge, ImagePlus, Layers, Pencil, SlidersHorizontal, Sparkles, Square, SquareStack, Trash2 } from 'lucide-react';
 import { useWords } from '../../../app/locale';
+import { deletingKey, onMac, shortcutOf } from '../../../app/system';
 import type { EngineBridge } from '../../../bridge';
 import { ColorMenu, type Menu, type MenuItem } from '../../color/ColorMenu';
 import { COMPOSITES } from '../../color/nodeEdits';
@@ -456,7 +457,8 @@ export function LayersPanel({ bridge, session, revision, photo, look, media, sel
         onDragLeave={() => setDrop(old => (old?.layer === row.layer.id ? null : old))} onDrop={dropOn(row.layer)} />)}
     </ol>
     {rows.length === 1 && rows[0].virtual && <p className="caption photo-layers-empty" data-test="layers-none">{said['This version has no layers yet.']}</p>}
-    <p id={keysHint} className="sr-only">{said['Drag a layer to move it, or hold Alt and press the up or down arrow. Double-click a name to rename it.']}</p>
+    <p id={keysHint} className="sr-only">{said[onMac() ? 'Drag a layer to move it, or hold ⌥ and press the up or down arrow. Double-click a name to rename it.'
+      : 'Drag a layer to move it, or hold Alt and press the up or down arrow. Double-click a name to rename it.']}</p>
     <div className="photo-layers-tools" role="toolbar" aria-label={labels.Layers}>
       {tools.map(({ id, label, Icon, disabled, run }) => <button key={id} type="button" className="icon-btn" aria-label={label} title={label}
         disabled={disabled} onClick={run} data-test={`layers-${id}`}><Icon size={14} aria-hidden="true" /></button>)}
@@ -475,7 +477,7 @@ export function LayersPanel({ bridge, session, revision, photo, look, media, sel
         data-test="layers-merge"><GitMerge size={14} aria-hidden="true" /></button>
       <button type="button" className="icon-btn" aria-label={jobWords.Flatten} title={jobWords.Flatten} disabled={!canFlatten(layers)} onClick={flatten}
         data-test="layers-flatten"><Layers size={14} aria-hidden="true" /></button>
-      <button type="button" className="icon-btn" aria-label={labels['Delete layer']} title={`${labels['Delete layer']} (Delete)`}
+      <button type="button" className="icon-btn" aria-label={labels['Delete layer']} title={`${labels['Delete layer']} (${shortcutOf(deletingKey())})`}
         disabled={chosen === undefined || !canRemove(chosen)} onClick={() => { if (chosen !== undefined) remove(chosen); }} data-test="layers-delete">
         <Trash2 size={14} aria-hidden="true" /></button>
     </div>

@@ -8,6 +8,7 @@ program. See :mod:`columbina.worktrees`.
 """
 
 import os
+import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -58,6 +59,10 @@ def run(
     git = programs.found("git", os.environ.get("PATH", ""), outside=[cwd])
     try:
         if git is None:
+            if sys.platform == "darwin":  # pragma: macos only
+                raise WorktreeError(
+                    "git is not installed: run xcode-select --install, or install git"
+                )
             raise WorktreeError("git is not on the search path")
         if what == LIST:
             found = worktrees.listed(git, cwd)

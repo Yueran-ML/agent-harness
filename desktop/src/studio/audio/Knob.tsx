@@ -1,6 +1,8 @@
 import { useAutomationTouch } from '../fairlight/AutomationTouch';
 import { ownerOf } from '../fairlight/automation';
 import { useEffect, useRef, useState } from 'react';
+import { contextClick } from '../clicks';
+import { wheelSteps, wheelTurn } from '../wheel';
 import { clamp } from './taper';
 import { PortalMenu } from './PortalMenu';
 import { useFairlightText } from '../fairlight/words';
@@ -37,11 +39,16 @@ export function Knob(props: KnobProps) {
   const scrub = useRef<{
     x: number;
     value: number;
+    moved: boolean;
   } | null>(null);
+  // What was written in the box and not sent yet: Enter or leaving the box sends it, Escape drops it.
+  const typed = useRef<string | null>(null);
   const wheel = useRef<{
     value: number;
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
+  // What the wheel has turned that is no step yet, on macOS (`wheelSteps`).
+  const wheelRest = useRef(0);
   const [text, setText] = useState(String(value)), [editing, setEditing] = useState(false);
   const owner = cap.current?.closest<HTMLElement>('[data-audio-owner]')?.dataset.audioOwner;
   const status = owner && props.path && !owner.startsWith('clip:') ? automation?.status({ of: ownerOf(owner), path: props.path }) : null;
@@ -52,6 +59,7 @@ export function Knob(props: KnobProps) {
   const cancel = () => {
     drag.current = null;
     scrub.current = null;
+    typed.current = null;
     if (wheel.current)
       clearTimeout(wheel.current.timer);
     wheel.current = null;
@@ -72,7 +80,9 @@ export function Knob(props: KnobProps) {
       return;
     const turn = (event: WheelEvent) => {
       const p = now.current;
-      if (p.disabled || drag.current || !event.deltaY)
+      // On macOS a turn with Shift held, whose steps are fine, is told sideways (`wheelTurn`).
+      const by = wheelTurn(event);
+      if (p.disabled || drag.current || !by)
         return;
       event.preventDefault();
       event.stopPropagation();
@@ -80,13 +90,25 @@ export function Knob(props: KnobProps) {
         clearTimeout(wheel.current.timer);
         wheel.current = null;
       }
+      const steps = wheelSteps(by, event.deltaMode, wheelRest);
+      // A turn that makes no step yet, on macOS, keeps the burst going as the events of one swipe come.
+      if (steps === 0) {
+        if (wheel.current) {
+          clearTimeout(wheel.current.timer);
+          wheel.current.timer = setTimeout(() => {
+            wheel.current = null;
+            now.current.onEnd();
+          }, 500);
+        }
+        return;
+      }
       if (!wheel.current && !p.onStart())
         return;
       element.focus({ preventScroll: true });
       const previous = wheel.current?.value ?? p.value;
       if (wheel.current)
         clearTimeout(wheel.current.timer);
-      const next = clamp(previous + (event.deltaY < 0 ? 1 : -1) * (p.step ?? .1) * (event.altKey || event.shiftKey ? .1 : 1), p.min, p.max);
+      const next = clamp(previous + steps * (p.step ?? .1) * (event.altKey || event.shiftKey ? .1 : 1), p.min, p.max);
       p.onChange(next);
       wheel.current = {
         value: next, timer: setTimeout(() => {
@@ -111,6 +133,7 @@ export function Knob(props: KnobProps) {
     }}
     onKeyDown={event => {
       event.stopPropagation();
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         cancel();
@@ -150,7 +173,8 @@ export function Knob(props: KnobProps) {
       className="audio-knob-cap"
       data-automation={status ?? undefined}
       onPointerDown={event => {
-        if (event.button !== 0 || disabled)
+        // A click with Control on macOS is the right click, which opens the menu of the knob and drags nothing.
+        if (event.button !== 0 || contextClick(event) || disabled)
           return;
         event.preventDefault();
         event.stopPropagation();
@@ -204,7 +228,8 @@ export function Knob(props: KnobProps) {
       value={text}
       disabled={disabled}
       onPointerDown={event => {
-        if (event.button !== 0 || disabled)
+        // A click with Control on macOS is the right click, which opens the menu of the knob and scrubs nothing.
+        if (event.button !== 0 || contextClick(event) || disabled)
           return;
         const burst = wheel.current, continuing = burst !== null && props.isActive?.() !== false;
         if (burst)
@@ -213,7 +238,7 @@ export function Knob(props: KnobProps) {
         if (!continuing && !onStart())
           return;
         event.currentTarget.focus({ preventScroll: true });
-        scrub.current = { x: event.clientX, value: continuing ? burst.value : value };
+        scrub.current = { x: event.clientX, value: continuing ? burst.value : value, moved: false };
         event.currentTarget.setPointerCapture?.(event.pointerId);
       }}
       onPointerMove={event => {
@@ -223,16 +248,20 @@ export function Knob(props: KnobProps) {
         event.preventDefault();
         event.stopPropagation();
         event.currentTarget.setPointerCapture?.(event.pointerId);
+        d.moved = true;
         const delta = (event.clientX - d.x) * (event.altKey || event.shiftKey ? .1 : 1);
         const next = clamp(props.logarithmic ? d.value * Math.pow(1.02, delta) : d.value + delta * step, min, max);
         setText(String(Number(next.toFixed(3))));
         onChange(next);
       }}
       onPointerUp={event => {
-        if (scrub.current) {
+        const d = scrub.current;
+        if (d) {
           scrub.current = null;
           onEnd();
-          setEditing(false);
+          // A press that did not drag goes in to write, and stays there.
+          if (d.moved)
+            setEditing(false);
         }
         event.currentTarget.releasePointerCapture?.(event.pointerId);
       }}
@@ -245,10 +274,16 @@ export function Knob(props: KnobProps) {
       onChange={event => {
         setEditing(true);
         setText(event.target.value);
+        typed.current = event.target.value;
       }}
       onBlur={() => {
         if (scrub.current)
           cancel();
+        // Leaving the box sends a number written in it, kept to the range; what is no number is dropped.
+        const written = typed.current;
+        typed.current = null;
+        if (written !== null && written.trim() && Number.isFinite(Number(written)))
+          onCommit(clamp(Number(written), min, max));
         setEditing(false);
         setText(String(value));
       }}
@@ -258,11 +293,13 @@ export function Knob(props: KnobProps) {
           const base = text.trim() && Number.isFinite(Number(text)) ? Number(text) : value;
           const next = clamp(base + (event.key === 'ArrowUp' ? 1 : -1) * step * (event.altKey || event.shiftKey ? .1 : 1), min, max);
           setText(String(next));
+          typed.current = null;
           onCommit(next);
           return;
         }
         if (event.key === 'Enter' && !event.nativeEvent.isComposing && text.trim() && Number.isFinite(Number(text))) {
           event.preventDefault();
+          typed.current = null;
           onCommit(clamp(Number(text), min, max));
           setEditing(false);
         }

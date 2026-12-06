@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Sheet } from '../../app/Sheet';
 import type { BusFormat, Pan } from '../engine';
 import { useFairlightText } from '../fairlight/words';
+import { contextClick } from '../clicks';
 import { Knob } from './Knob';
+import { ctrlHeld } from './mixerModel';
 import { defaultPan, outputsOf } from './routingModel';
 import type { ProcessorProps } from './useProcessor';
 import { useRoutingParameter, type RoutingParameter } from './useRoutingParameter';
@@ -30,9 +32,11 @@ function PanSurface({ control, prefix, rear, lfe, thumbnail = false, onOpen }: {
     aria-label={`${t('Pan')} ${control.strip.name}`} aria-valuemin={-100} aria-valuemax={100} aria-valuenow={Math.round(x * 100)} aria-valuetext={`${Math.round(x * 100)}, ${Math.round(y * 100)}`} data-off={!enabled || undefined}
     onContextMenu={event => { event.preventDefault(); control.show(field('x')); }}
     onPointerDown={event => {
-      if (event.button !== 0 || control.strip.locked) return;
+      // On a Mac the left button pressed with Control is the right one, which opens the menu: it neither drags nor switches the pan.
+      if (event.button !== 0 || contextClick(event) || control.strip.locked) return;
       event.preventDefault(); event.stopPropagation(); event.currentTarget.focus(); stopClick();
-      const fields = event.ctrlKey && control.strip.channels > 1 ? [field('spread')] : [field('x'), ...(rear ? [field('y')] : [])];
+      // Ctrl with a drag spreads the channels, ⌘ on a Mac, where Control with the button opens the menu.
+      const fields = ctrlHeld(event) && control.strip.channels > 1 ? [field('spread')] : [field('x'), ...(rear ? [field('y')] : [])];
       const rect = event.currentTarget.getBoundingClientRect();
       drag.current = { x: event.clientX, y: event.clientY, fields, started: false, width: rect.width || 200, height: rect.height || 200 };
       event.currentTarget.setPointerCapture?.(event.pointerId);

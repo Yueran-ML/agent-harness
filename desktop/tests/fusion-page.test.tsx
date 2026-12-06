@@ -24,6 +24,7 @@ import { newMerge, newNode, newPattern, newPolygon, newTracker, startPoints, wit
 import { NAME_ROOM } from '../src/studio/fusion/graph';
 import { matchingTools, TOOLS } from '../src/studio/fusion/SelectTool';
 import { chosenPicture, fusionClip } from '../src/studio/pages/FusionPage';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 import { blockOf } from './stylesheet';
 import { clip, media } from './timeline-fixture';
@@ -287,6 +288,19 @@ describe('the clip of the Fusion page', () => {
     expect(clipShown().dataset.clip).toBe('c1');
   });
 
+  it('is the one clip of picture chosen on the Cut page too', async () => {
+    await mount(projectOf(), null);
+    await open('Cut');
+    // The lower timeline of the Cut page is the one that chooses clips.
+    const picture = screen.getByRole('region', { name: 'Timeline around the playhead' }).querySelector<HTMLElement>('[data-clip="c3"]')!;
+    fireEvent.pointerDown(picture, { button: 0, pointerId: 1, clientX: 400, clientY: 120 });
+    fireEvent.pointerUp(picture, { button: 0, pointerId: 1, clientX: 400, clientY: 120 });
+    await settle();
+    expect(picture.getAttribute('aria-selected')).toBe('true');
+    await open('Fusion');
+    expect(clipShown().dataset.clip).toBe('c3');
+  });
+
   it('is worked out from the clips shown, the playhead and what was pinned', () => {
     const shown = shownClips(numberedClips(timelineOf(comp(), true)), new Set());
     const id = (found: { clip: { id: string } } | null) => found?.clip.id ?? null;
@@ -435,6 +449,81 @@ describe('the node editor of the Fusion page', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Transform' }));
     await settle();
     expect(sent(bridge)).toEqual([[{ op: 'add_fusion_node', ...AT, node: newNode('transform', { x: 380, y: 60 }), links: [link('n4', '', 'input'), link('', 'MediaOut1', 'input')] }]]);
+  });
+
+  it('names the keys of the menu of a node as a Mac writes them, with ⌘ for Ctrl', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    await mount();
+    fireEvent.contextMenu(card('n4'), { clientX: 380, clientY: 60 });
+    const keysOf = (id: string) => document.querySelector(`[data-test="menu-${id}"] .color-menu-keys`)?.textContent;
+    expect(['cut', 'copy', 'paste', 'duplicate', 'pass-through'].map(keysOf)).toEqual(['⌘X', '⌘C', '⌘V', '⌘D', '⌘P']);
+    const namesOf = (id: string) => document.querySelector(`[data-test="menu-${id}"]`)?.getAttribute('aria-keyshortcuts');
+    expect(namesOf('pass-through')).toBe('Meta+P');
+  });
+
+  it('names the keys of the menu of a node as Windows writes them, with Ctrl, on Windows', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    await mount();
+    fireEvent.contextMenu(card('n4'), { clientX: 380, clientY: 60 });
+    const keysOf = (id: string) => document.querySelector(`[data-test="menu-${id}"] .color-menu-keys`)?.textContent;
+    expect(['cut', 'copy', 'paste', 'duplicate', 'pass-through'].map(keysOf)).toEqual(['Ctrl+X', 'Ctrl+C', 'Ctrl+V', 'Ctrl+D', 'Ctrl+P']);
+    const namesOf = (id: string) => document.querySelector(`[data-test="menu-${id}"]`)?.getAttribute('aria-keyshortcuts');
+    expect(namesOf('pass-through')).toBe('Control+P');
+  });
+
+  it('writes the key of Delete Node with ⌦ on a Mac, where the key marked delete is Backspace, which deletes no node, and of Delete Link with ⌫', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    await mount();
+    const keysOf = (id: string) => document.querySelector(`[data-test="menu-${id}"] .color-menu-keys`)?.textContent;
+    const namesOf = (id: string) => document.querySelector(`[data-test="menu-${id}"]`)?.getAttribute('aria-keyshortcuts');
+    fireEvent.contextMenu(card('n4'), { clientX: 380, clientY: 60 });
+    // A reader is told the key by its name, as the events of the keyboard name it.
+    expect([keysOf('delete'), namesOf('delete')]).toEqual(['⌦', 'Delete']);
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Delete Node' }), { key: 'Escape' });
+    // Backspace deletes a link chosen as Delete does, and a Mac is told the key that it marks delete.
+    fireEvent.contextMenu(half('n3>n4:background', 'start'), { clientX: 300, clientY: 100 });
+    expect([keysOf('delete-link'), namesOf('delete-link')]).toEqual(['⌫', 'Backspace']);
+  });
+
+  it('writes the key of Delete Node and of Delete Link as Windows writes it, on Windows', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    await mount();
+    const keysOf = (id: string) => document.querySelector(`[data-test="menu-${id}"] .color-menu-keys`)?.textContent;
+    const namesOf = (id: string) => document.querySelector(`[data-test="menu-${id}"]`)?.getAttribute('aria-keyshortcuts');
+    fireEvent.contextMenu(card('n4'), { clientX: 380, clientY: 60 });
+    expect([keysOf('delete'), namesOf('delete')]).toEqual(['Delete', 'Delete']);
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Delete Node' }), { key: 'Escape' });
+    fireEvent.contextMenu(half('n3>n4:background', 'start'), { clientX: 300, clientY: 100 });
+    expect([keysOf('delete-link'), namesOf('delete-link')]).toEqual(['Delete', 'Delete']);
+  });
+
+  it('passes the nodes chosen through by ⌘P and chooses every node by ⌘A on a Mac, so that ⌘A does not go on to the menu of the window', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    const { bridge } = await mount();
+    choose('n3');
+    bridge.call.mockClear();
+    expect(key('p', { code: 'KeyP', metaKey: true })).toBe(false);
+    await settle();
+    expect(sent(bridge)).toEqual([[{ op: 'set_fusion_node', ...AT, id: 'n3', pass_through: true }]]);
+    expect(key('a', { code: 'KeyA', metaKey: true })).toBe(false);
+    expect(currentNode()).toBe('n3');
+    expect(chosenNodes()).toEqual(nodesDrawn().filter(id => id !== 'n3'));
+  });
+
+  it('passes no node through and chooses no node by the Windows key with P and A on Windows, but does by Ctrl with them', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    const { bridge } = await mount();
+    choose('n3');
+    bridge.call.mockClear();
+    expect(key('p', { code: 'KeyP', metaKey: true })).toBe(true);
+    expect(key('a', { code: 'KeyA', metaKey: true })).toBe(true);
+    expect(key('a', { code: 'KeyA', ctrlKey: true, metaKey: true })).toBe(true);
+    await settle();
+    expect(sent(bridge)).toEqual([]);
+    expect(chosenNodes()).toEqual([]);
+    expect(key('p', { code: 'KeyP', ctrlKey: true })).toBe(false);
+    await settle();
+    expect(sent(bridge)).toEqual([[{ op: 'set_fusion_node', ...AT, id: 'n3', pass_through: true }]]);
   });
 
   it('moves a node as one gesture: each move sends its place whole, and the release ends it', async () => {
@@ -593,6 +682,23 @@ describe('the node editor of the Fusion page', () => {
     expect(sent(bridge)).toEqual([[{ op: 'set_fusion_node', ...AT, id: 'n3', label: 'Shake' }]]);
     expect(nodeOf('n3').querySelector('[data-test="node-label"]')!.textContent).toBe('Shake');
     expect(screen.queryByRole('textbox', { name: 'Node label' })).toBeNull();
+  });
+
+  it('leaves Enter and Escape in the name of a node to an input method that is putting it together', async () => {
+    const { bridge } = await mount();
+    choose('n3');
+    bridge.call.mockClear();
+    key('F2');
+    const field = () => screen.queryByRole('textbox', { name: 'Node label' }) as HTMLInputElement | null;
+    fireEvent.change(field()!, { target: { value: '揺れ' } });
+    fireEvent.keyDown(field()!, composing('Enter'));
+    await settle();
+    expect(sent(bridge)).toEqual([]);
+    fireEvent.keyDown(field()!, composing('Escape'));
+    expect(field()?.value).toBe('揺れ');
+    fireEvent.keyDown(field()!, { key: 'Enter' });
+    await settle();
+    expect(sent(bridge)).toEqual([[{ op: 'set_fusion_node', ...AT, id: 'n3', label: '揺れ' }]]);
   });
 
   it('keeps its keys to itself while another part of the page has the focus, and undoes in the one history', async () => {

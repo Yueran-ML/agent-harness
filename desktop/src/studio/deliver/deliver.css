@@ -1,13 +1,31 @@
 /* The Deliver page (plan of phase 5, T11): the Render Settings at the left, the viewer in the middle, the Render Queue at the right,
    and beneath the viewer and the queue the timeline with its render range. Its colours are those of the theme. */
-.deliver-page {
+/* The page is also the body of the studio (`.studio-body`, a row of panes in Studio.css), whose stylesheet the window loads after
+   this one: of two rules as specific the later wins, so the grid names both classes, as the Color and the Photo page do. */
+.studio-body.deliver-page {
   display: grid;
+}
+.deliver-page {
   grid-template-columns: clamp(300px, 27cqi, 420px) minmax(0, 1fr) clamp(280px, 24cqi, 380px);
   grid-template-rows: auto minmax(200px, 1.1fr) minmax(190px, 0.9fr);
   grid-template-areas:
     "bar bar bar"
     "settings viewer queue"
     "settings timeline timeline";
+}
+/* A narrow studio (the window of the app with the chat beside it): the viewer and the timeline across it, and the Render Settings
+   and the Render Queue side by side beneath them; the page scrolls where they do not fit its height. */
+@container studio (max-width: 760px) {
+  .deliver-page {
+    overflow-y: auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(180px, 1fr) minmax(150px, auto) minmax(240px, 1fr);
+    grid-template-areas:
+      "bar bar"
+      "viewer viewer"
+      "timeline timeline"
+      "settings queue";
+  }
 }
 .deliver-bar { grid-area: bar; min-height: 36px; display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2); background: var(--ink-1); }
 .deliver-viewer { grid-area: viewer; min-width: 0; min-height: 0; display: flex; }

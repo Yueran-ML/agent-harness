@@ -79,9 +79,16 @@ impl Measure {
 /// The loss of `ProRes` 422 of 10 bits, coded frame by frame. Measured on the frames compared:
 /// 42 to 46 dB, 3.2 to 4.4 codes of R'G'B', and a worst block of 4.7 to 7.8 codes, always on
 /// the letters of the title, the sharpest edges of the picture; a wrong picture is 120 or more.
+/// On macOS the title and the Text+, which name no font, are drawn in Helvetica, the sans-serif
+/// of the system there (`columbina_compose::text`), whose letters lose more: 40 to 43 dB, 2.6 to
+/// 3.4 codes of R'G'B', and a worst block of 7.8 to 10.3 codes; a wrong picture is 122 or more.
 const PRORES: Measure = Measure {
     psnr: 38.0,
-    block: 10.0 / 255.0,
+    block: if cfg!(target_os = "macos") {
+        13.0 / 255.0
+    } else {
+        10.0 / 255.0
+    },
     rgb: 6.0,
 };
 

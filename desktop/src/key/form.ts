@@ -282,8 +282,12 @@ export function checkOf(form: Form, listed: Listed): Record<string, string> {
   return document;
 }
 
-/** The kinds of failure that a check tells, as `columbina setup --check` names them. */
-export const failures = ['network', 'timeout', 'key', 'forbidden', 'address', 'busy', 'unknown'] as const;
+/**
+ * The kinds of failure that a check tells, as `columbina setup --check` names them. On macOS a service or a proxy on the local
+ * network that cannot be reached is `local_network`: the computer that it runs on may be off, or the system may not let
+ * Columbina use the local network.
+ */
+export const failures = ['network', 'local_network', 'timeout', 'key', 'forbidden', 'address', 'busy', 'unknown'] as const;
 export type Failure = typeof failures[number];
 
 /** What a check found: the models of the service, or what kind of failure it was. */

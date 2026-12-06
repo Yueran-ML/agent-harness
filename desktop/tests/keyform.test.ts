@@ -5,6 +5,9 @@ import {
   serviceOf, storedOf, takesKey, tokensOf,
   type Form, type Listed,
 } from '../src/key/form';
+import { en } from '../src/messages/en';
+import { ja } from '../src/messages/ja';
+import { zhCN } from '../src/messages/zh-CN';
 
 // What `columbina setup --list` wrote in a real run, shortened to three services, and one of the user's own.
 // Of that one the program knows only where it is, and gives the address as its title.
@@ -438,13 +441,30 @@ describe('what a check answered', () => {
   });
 
   it('is the kind of failure and what the program said', () => {
-    for (const failure of ['network', 'timeout', 'key', 'forbidden', 'address', 'busy', 'unknown']) {
+    for (const failure of ['network', 'local_network', 'timeout', 'key', 'forbidden', 'address', 'busy', 'unknown']) {
       expect(checkedOf({ error: 'it failed', kind: failure })).toEqual({ kind: 'failed', failure, said: 'it failed' });
     }
     expect(checkedOf({ error: 'it failed', kind: 'strange' })).toEqual({ kind: 'failed', failure: 'unknown', said: 'it failed' });
     for (const odd of [null, undefined, 'x', 7, [], {}, { models: 'a' }, { error: 7 }]) {
       expect(checkedOf(odd)).toEqual({ kind: 'failed', failure: 'unknown', said: '' });
     }
+  });
+
+  it('is said of a service or a proxy on the local network with where macOS lets Columbina use it, in every language', () => {
+    const checked = checkedOf({ error: 'no route to host', kind: 'local_network' });
+    expect(checked).toEqual({ kind: 'failed', failure: 'local_network', said: 'no route to host' });
+    if (checked.kind !== 'failed') return;
+    // The window for the key says it as it says every failure that has words of its own: from the words of the check.
+    expect(en.hint.key.failed[checked.failure]).toBe('The service or the proxy on the local network did not answer. The computer '
+      + 'that it runs on may be off, or macOS may not let Columbina use the local network: turn Columbina on in System Settings, '
+      + 'under Privacy & Security, Local Network.');
+    expect(zhCN.hint.key.failed[checked.failure]).toBe('局域网里的服务或代理没有回答。它所在的电脑可能没有开机，也可能是 macOS 不允许 '
+      + 'Columbina 使用本地网络：请在“系统设置”中点“隐私与安全”，再点“本地网络”，允许 Columbina。');
+    expect(ja.hint.key.failed[checked.failure]).toBe('ローカルネットワーク上のサービスまたはプロキシが応答しません。それが動いているコンピューターの'
+      + '電源が入っていないか、macOS が Columbina にローカルネットワークの使用を許可していない可能性があります。「システム設定」の'
+      + '「プライバシーとセキュリティ」にある「ローカルネットワーク」で Columbina を許可してください。');
+    // The page that lists the models of a service says the same.
+    for (const words of [en, zhCN, ja]) expect(words.hint.models.failed[checked.failure]).toBe(words.hint.key.failed[checked.failure]);
   });
 });
 

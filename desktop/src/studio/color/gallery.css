@@ -30,6 +30,10 @@
   flex: 1;
   min-width: 0;
   margin: 0 var(--s1);
+  /* One line, cut short where the head is narrow: a name in Chinese or Japanese would otherwise break between its characters. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .gallery-size {

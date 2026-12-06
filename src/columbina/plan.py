@@ -24,7 +24,7 @@ from pydantic import BaseModel, field_validator
 from columbina.agent import AGENTS, REQUEST, Agent, ContextSource, RequestDraft
 from columbina.kernel import Context, Next
 from columbina.llm import CallConfig
-from columbina.session import SESSIONS, EventData, Session
+from columbina.session import SESSIONS, AssistantMessageEvent, EventData, Session
 from columbina.tools import TOOLS, Deny, Invocation
 
 __all__ = [
@@ -142,10 +142,17 @@ def apply(ctx: Context, config: Config) -> None:
         return Deny(OUT_OF_PLAN_MODE, IN_PLAN_MODE)
 
     async def told(agent: Agent) -> str | None:
-        last = _last(agent.session)
-        if last is None:
-            return None
-        return PLANNING if last.on else LEFT
+        answered = False
+        for event in reversed(agent.session.events):
+            if isinstance(event.data, AssistantMessageEvent):
+                answered = True
+            elif isinstance(event.data, PlanModeEvent):
+                if event.data.on:
+                    return PLANNING
+                # The model is told once that the mode is over: once it has answered, it was
+                # told, and what shortens the conversation does not tell it again.
+                return None if answered else LEFT
+        return None
 
     async def asked_of(draft: RequestDraft, proceed: Next[RequestDraft, CallConfig]) -> CallConfig:
         model = await proceed(draft)

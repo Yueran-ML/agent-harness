@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Download, FileText, KeyRound, TriangleAlert } from 'lucide-react';
 import { MusicSettings, type BackgroundMusic } from '../BackgroundMusic';
-import type { WorkflowSettings, WorkflowSettingsRead } from '../bridge';
+import type { VideoTools, WorkflowSettings, WorkflowSettingsRead } from '../bridge';
 import { called, changedBeyondKey } from '../key/form';
 import type { Hello } from '../protocol';
 import { sizes, type SizeId } from '../size';
@@ -12,7 +12,7 @@ import type { Updates } from '../useUpdates';
 import type { Workspace } from '../useWorkspace';
 import { sayConfinement, sayPermissions } from '../words';
 import { EffortPicker } from './EffortPicker';
-import { AssistantPanel } from './AssistantPanel';
+import { AssistantPanel, type OnUnsaved } from './AssistantPanel';
 import { BalanceLine } from './BalanceLine';
 import { Credits } from './Credits';
 import { GitHubAccount } from './GitHubSignIn';
@@ -26,17 +26,96 @@ import { effortOf, type Effort } from './effort';
 import { Sheet } from './Sheet';
 import { languages, useWords, type LanguageChoice } from './locale';
 import { reasoningChoices, type ReasoningChoice } from './reasoning';
-import { loginItemOf, type LoginItem } from './system';
+import { loginItemOf, onMac, type LoginItem } from './system';
 import { anotherServiceChosen, presetOf, presets, servicesToSwitchTo, servicesToTell, serviceTitle } from './tell';
+import { videoToolsWaiting } from './videoTools';
 
 /** The part of the settings that a way into them leads to. */
 export type SettingsPart = 'appearance' | 'model' | 'account' | 'permissions';
+
+/** What the keyboard can be at in a part of the settings. */
+const FIRST_CONTROL = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+/** How far below the top of the sheet the head of a part may stand and still be the part that is read. */
+const IN_VIEW_PX = 64;
+
+/** A part of the settings, as the list at their side names it: its section, and the words of its head. */
+interface Section {
+  element: HTMLElement;
+  title: string;
+}
+
+/**
+ * The parts that the settings show, in their order, as they come and go (some are there only where the shell says
+ * something), and the one that is read now: the last whose head has gone past the top of the sheet, or the last of all
+ * once the sheet is scrolled to its end. `go` brings a part to the top, and gives the keyboard to its first control
+ * where `focus` says so.
+ */
+function useSections(box: RefObject<HTMLDivElement | null>) {
+  const [sections, setSections] = useState<Section[]>([]);
+  const [current, setCurrent] = useState(0);
+  // The part that was chosen in the list: it stays the one that is read while it is in view, though the sheet may not
+  // scroll far enough to bring it to the top.
+  const chosen = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const parts = box.current;
+    if (!parts) return undefined;
+    const find = () => {
+      const found: Section[] = [];
+      for (const child of parts.children) {
+        if (!(child instanceof HTMLElement) || !child.matches('section.setting')) continue;
+        const title = child.querySelector(':scope > h3')?.textContent?.trim() ?? '';
+        if (title !== '') found.push({ element: child, title });
+      }
+      setSections(old => (old.length === found.length && old.every((one, at) => one.element === found[at].element && one.title === found[at].title)
+        ? old : found));
+    };
+    find();
+    const watch = new MutationObserver(find);
+    watch.observe(parts, { childList: true, subtree: true, characterData: true });
+    return () => watch.disconnect();
+  }, [box]);
+  useEffect(() => {
+    const scroller = box.current?.closest<HTMLElement>('.sheet-body');
+    if (!scroller || sections.length === 0) return undefined;
+    const spy = () => {
+      const { top, bottom } = scroller.getBoundingClientRect();
+      let at = 0;
+      // A part that is not laid out (hidden, or before any layout) has no height, and is not read.
+      sections.forEach((section, index) => {
+        const head = section.element.getBoundingClientRect();
+        if (head.height > 0 && head.top - top <= IN_VIEW_PX) at = index;
+      });
+      if (scroller.scrollHeight > scroller.clientHeight && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
+        at = sections.length - 1;
+      }
+      const pinned = chosen.current === null ? -1 : sections.findIndex(section => section.element === chosen.current);
+      if (pinned >= 0) {
+        const head = sections[pinned].element.getBoundingClientRect().top;
+        if (head >= top - 1 && head < bottom) at = pinned;
+        else chosen.current = null;
+      }
+      setCurrent(at);
+    };
+    spy();
+    scroller.addEventListener('scroll', spy, { passive: true });
+    return () => scroller.removeEventListener('scroll', spy);
+  }, [box, sections]);
+  const go = (at: number, focus: boolean) => {
+    const section = sections[at];
+    if (!section) return;
+    chosen.current = section.element;
+    setCurrent(at);
+    section.element.scrollIntoView({ block: 'start' });
+    if (focus) section.element.querySelector<HTMLElement>(FIRST_CONTROL)?.focus({ preventScroll: true });
+  };
+  return { sections, current: Math.min(current, Math.max(0, sections.length - 1)), go };
+}
 
 export function Settings({
   workspace, part, theme, onTheme, themeLibrary, onThemePreview, size, onSize, language, onLanguage, shownLanguage, reasoning, onReasoning,
   playOpening, onPlayOpening, onPlayNow,
   tellMe, onTellMe, music, github, models, updates, checkingUpdates, onCheckingUpdates, skipped, onSkip, onOpen, onChooseModel,
-  onSwitchService, onChooseEffort, onCommand, notKept, onClose,
+  onSwitchService, onChooseEffort, onCommand, notKept, videoTools, onOpenScheduled, onClose,
 }: {
   workspace: Workspace;
   part: SettingsPart;
@@ -84,6 +163,13 @@ export function Settings({
   onCommand: (line: string) => void;
   /** What is said of a model or a level that was chosen and is in use, and could not be kept. */
   notKept: string | null;
+  /**
+   * Whether the agent of a project may use the tools of video and photo, as the shell keeps it, and what changes it. Without
+   * it, as where the shell does not say, the part is not there.
+   */
+  videoTools?: VideoTools & { onChoose: (on: boolean) => void };
+  /** Open the conversation of the last run of a task that runs at set times, in the folder of the task. */
+  onOpenScheduled?: (session: string, cwd: string) => void;
   onClose: () => void;
 }) {
   const words = useWords();
@@ -139,12 +225,17 @@ export function Settings({
         : service.key === 'stored-for-another-address' ? words.label.key.from.storedElsewhere
           : words.label.key.from.none);
 
-  // The settings open at the part that was asked for.
+  // The settings open at the part that was asked for, and the keyboard begins there too: not at the
+  // top of the sheet, where the dialog put it, which Tab would go on from.
   const start = useRef<HTMLElement>(null);
   useEffect(() => {
     start.current?.scrollIntoView({ block: 'start' });
+    if (part !== 'appearance') start.current?.querySelector<HTMLElement>(FIRST_CONTROL)?.focus({ preventScroll: true });
   }, []);
   const at = (name: SettingsPart) => (part === name ? start : undefined);
+  // The list of the parts, at their side, or above them as a list to choose from where the sheet is narrow.
+  const partsBox = useRef<HTMLDivElement>(null);
+  const { sections, current: reading, go } = useSections(partsBox);
 
   const { about, found } = updates;
   // Whether the application starts with the system, where the shell can say. Where it cannot, as
@@ -169,12 +260,61 @@ export function Settings({
   const current = presetOf(mode, policy);
   const confinement = status?.sandbox ? sayConfinement(words, status.sandbox.strength) : null;
 
-  return <Sheet
+  // The forms that save only by their button and have changes that are not saved, by name, each with
+  // what saves them. Done, Esc and the cross ask about them before the settings are closed.
+  const unsaved = useRef(new Map<string, () => Promise<boolean>>());
+  const unsavedIn = (name: string): OnUnsaved => (save) => {
+    if (save === null) unsaved.current.delete(name);
+    else unsaved.current.set(name, save);
+  };
+  const [leaving, setLeaving] = useState<'asking' | 'saving' | null>(null);
+  const close = () => {
+    if (unsaved.current.size > 0) setLeaving('asking');
+    else onClose();
+  };
+  // Each form is saved. Where one is not, the settings stay open, at what it says of it.
+  const saveAndClose = async () => {
+    setLeaving('saving');
+    let all = true;
+    for (const save of [...unsaved.current.values()]) if (!await save()) all = false;
+    if (all) onClose();
+    else setLeaving(null);
+  };
+
+  return <><Sheet
     title={words.label.settings}
-    onClose={onClose}
-    wide
-    foot={<button type="button" className="btn btn-main" onClick={onClose}>{words.label.done}</button>}
+    onClose={close}
+    wide={920}
+    foot={<button type="button" className="btn btn-main" onClick={close} data-test="settings-done">{words.label.done}</button>}
   >
+    <div className="settings-layout"><div className="settings-grid">
+    <nav className="settings-nav" aria-label={words.label.settingsSections} data-test="settings-nav">
+      <ul>
+        {sections.map((section, index) => <li key={index}>
+          <button
+            type="button"
+            aria-current={index === reading ? 'true' : undefined}
+            onClick={() => go(index, true)}
+            data-test="settings-nav-item"
+          >
+            {section.title}
+          </button>
+        </li>)}
+      </ul>
+    </nav>
+    <div className="settings-nav-narrow">
+      {/* Choosing with the arrows of a list that is closed changes it at once: the keyboard stays in it. */}
+      <select
+        className="field"
+        aria-label={words.label.settingsSections}
+        value={sections.length > 0 ? reading : ''}
+        onChange={event => go(Number(event.target.value), false)}
+        data-test="settings-nav-select"
+      >
+        {sections.map((section, index) => <option key={index} value={index}>{section.title}</option>)}
+      </select>
+    </div>
+    <div className="settings-parts" ref={partsBox}>
     <section className="setting" ref={at('appearance')}>
       <h3>{words.label.appearance}</h3>
       <ThemeSettings theme={theme} onTheme={onTheme} library={themeLibrary} onPreview={onThemePreview} language={shownLanguage} />
@@ -295,25 +435,48 @@ export function Settings({
 
     <section className="setting" data-test="feishu">
       <h3>{words.label.feishu.title}</h3>
-      <AssistantPanel kind="feishu" language={shownLanguage} onOpen={onOpen} />
+      <AssistantPanel kind="feishu" language={shownLanguage} onOpen={onOpen} onUnsaved={unsavedIn('feishu')} />
     </section>
 
     <section className="setting" data-test="wecom">
       <h3>{words.label.wecom.title}</h3>
-      <AssistantPanel kind="wecom" language={shownLanguage} onOpen={onOpen} />
+      <AssistantPanel kind="wecom" language={shownLanguage} onOpen={onOpen} onUnsaved={unsavedIn('wecom')} />
     </section>
 
     <section className="setting" data-test="qq">
       <h3>{words.label.qq.title}</h3>
-      <AssistantPanel kind="qq" language={shownLanguage} onOpen={onOpen} />
+      <AssistantPanel kind="qq" language={shownLanguage} onOpen={onOpen} onUnsaved={unsavedIn('qq')} />
       <QqGroups />
     </section>
 
-    <Schedules workspace={workspace} language={shownLanguage} />
+    <Schedules workspace={workspace} language={shownLanguage} onOpenRun={onOpenScheduled} />
 
     <PetSettings />
 
-    <WorkflowSettingsPart workspace={workspace} />
+    <WorkflowSettingsPart workspace={workspace} onUnsaved={unsavedIn('workflows')} />
+
+    {videoTools && <section className="setting" data-test="video-tools-setting">
+      <h3>{words.label.work.videoTools.title}</h3>
+      <div className="setting-row">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={videoTools.on}
+            onChange={event => videoTools.onChoose(event.target.checked)}
+            data-test="video-tools-on"
+          />
+          {words.label.work.videoTools.allow}
+        </label>
+      </div>
+      <p className="caption">{words.hint.work.videoTools.about}</p>
+      {/* The service of the project that runs was started otherwise. It is started again at once where nothing is under way. */}
+      {videoToolsWaiting(videoTools) && <div className="setting-row" data-test="video-tools-restart">
+        <p className="caption setting-grow">{words.hint.work.videoTools.restart}</p>
+        <button type="button" className="btn" disabled={running || workspace.loading} onClick={() => void workspace.reconnect()}>
+          {words.label.restart}
+        </button>
+      </div>}
+    </section>}
 
     <section className="setting" ref={at('permissions')}>
       <h3>{words.label.permissions}</h3>
@@ -371,10 +534,13 @@ export function Settings({
       <div className="setting-row">
         <label className="check">
           <input type="checkbox" checked={loginItem.on} onChange={event => void startWithSystem(event.target.checked)} data-test="login-item-on" />
-          {words.label.loginItem}
+          {onMac() ? words.label.loginItemMac : words.label.loginItem}
         </label>
       </div>
-      <p className="caption">{words.hint.loginItem}</p>
+      <p className="caption">{onMac() ? words.hint.loginItemMac : words.hint.loginItem}</p>
+      {loginItem.approval && <p className="caption" data-tone="warn" role="status" data-test="login-item-approval">
+        {words.hint.loginItemApproval}
+      </p>}
     </section>}
 
     <section className="setting" data-test="updates">
@@ -442,7 +608,27 @@ export function Settings({
 
     {/* What the application is made with, after what it is. */}
     <Credits onOpen={onOpen} />
-  </Sheet>;
+    </div>
+    </div></div>
+  </Sheet>
+  {leaving !== null && <Sheet
+    title={words.label.unsavedSettings.title}
+    onClose={() => { if (leaving === 'asking') setLeaving(null); }}
+    foot={<>
+      <button type="button" className="btn" data-first disabled={leaving === 'saving'} onClick={() => setLeaving(null)} data-test="unsaved-keep">
+        {words.label.unsavedSettings.keepEditing}
+      </button>
+      <button type="button" className="btn btn-bad" disabled={leaving === 'saving'} onClick={onClose} data-test="unsaved-discard">
+        {words.label.unsavedSettings.discard}
+      </button>
+      <button type="button" className="btn btn-main" disabled={leaving === 'saving'} onClick={() => void saveAndClose()} data-test="unsaved-save">
+        {words.label.unsavedSettings.save}
+      </button>
+    </>}
+  >
+    <p data-test="unsaved-ask">{words.hint.unsavedSettings}</p>
+  </Sheet>}
+  </>;
 }
 
 /** The fields of the settings of workflows as the page edits them: what the user wrote, and the two switches. */
@@ -543,7 +729,11 @@ function workflowSettingsOf(form: WorkflowForm): { settings: WorkflowSettings | 
  * it starts: what is saved here counts from the next start. A file that was not written here is not shown or written over.
  * Without the shell, as in a replay, there is no part for them.
  */
-export function WorkflowSettingsPart({ workspace }: { workspace: Workspace }) {
+export function WorkflowSettingsPart({ workspace, onUnsaved }: {
+  workspace: Workspace;
+  /** Told whether the fields were changed and not saved. */
+  onUnsaved?: OnUnsaved;
+}) {
   const words = useWords();
   const said = words.label.workflows;
   const told = words.hint.workflows;
@@ -553,6 +743,14 @@ export function WorkflowSettingsPart({ workspace }: { workspace: Workspace }) {
   const [wrong, setWrong] = useState<ReadonlySet<WorkflowField>>(new Set());
   const [saved, setSaved] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  // Whether the fields were changed since they were read or saved, and what saves them as they are now.
+  const [edited, setEdited] = useState(false);
+  const saving = useRef<() => Promise<boolean>>(async () => false);
+  useEffect(() => {
+    if (!onUnsaved || !edited) return undefined;
+    onUnsaved(() => saving.current());
+    return () => onUnsaved(null);
+  });
   useEffect(() => {
     if (!bridge) return;
     void bridge.workflowSettings().then((found) => {
@@ -565,23 +763,29 @@ export function WorkflowSettingsPart({ workspace }: { workspace: Workspace }) {
   const change = <K extends keyof WorkflowForm>(name: K, value: WorkflowForm[K]) => {
     setForm(now => (now === null ? now : { ...now, [name]: value }));
     setSaved(false);
+    setEdited(true);
   };
-  const save = async () => {
-    if (form === null) return;
+  /** Save the fields as they are. Says whether they were saved. */
+  const save = async (): Promise<boolean> => {
+    if (form === null) return false;
     const { settings, wrong: found } = workflowSettingsOf(form);
     setWrong(found);
     setFailed(null);
     setSaved(false);
-    if (settings === null) return;
+    if (settings === null) return false;
     try {
       const after = await bridge.setWorkflowSettings(settings);
       setRead(after);
       setForm(workflowFormOf(after.settings));
       setSaved(true);
+      setEdited(false);
+      return true;
     } catch (problem) {
       setFailed(problem instanceof Error ? problem.message : String(problem));
+      return false;
     }
   };
+  saving.current = save;
   const text = (name: WorkflowField, label: string, options: { lines?: boolean; placeholder?: string; hint?: string }) => <>
     <label className="setting-name" htmlFor={`workflow-${name}`}>{label}</label>
     {options.lines

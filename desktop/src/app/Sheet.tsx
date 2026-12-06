@@ -13,7 +13,8 @@ export function Sheet({ title, children, foot, onClose, wide = false }: {
   children: ReactNode;
   foot?: ReactNode;
   onClose: () => void;
-  wide?: boolean;
+  /** Wider than a sheet that asks something: 720 pixels at most, or as many as are given. */
+  wide?: boolean | number;
 }) {
   const words = useWords();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -34,7 +35,7 @@ export function Sheet({ title, children, foot, onClose, wide = false }: {
   return <dialog
     ref={dialog}
     className="sheet"
-    style={wide ? { width: 'min(720px, calc(100vw - 48px))' } : undefined}
+    style={wide ? { width: `min(${wide === true ? 720 : wide}px, calc(100vw - 48px))` } : undefined}
     aria-label={title}
     onCancel={event => { event.preventDefault(); onClose(); }}
   >

@@ -1,8 +1,8 @@
 """What is kept for the assistant in Feishu: ``columbina.feishu.store``."""
 
 import json
-import os
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -29,6 +29,8 @@ from columbina.feishu.store import (
 )
 from columbina.llm import credentials
 from columbina.llm.credentials import key_for
+from support.links import link_directory
+from support.spellings import ignores_case, needs_accents_ignored
 from support.vault import Memory
 
 POSIX = sys.platform != "win32"
@@ -167,10 +169,31 @@ def test_a_path_in_other_cases_lies_in_a_folder_where_the_system_does_not_tell_t
     tmp_path: Path,
 ) -> None:
     folder = tmp_path / "home"
+    folder.mkdir()
 
     shouted = Path(str(folder / "feishu").upper())
 
-    assert within(shouted, folder) == (os.path.normcase("A") == "a")
+    assert within(shouted, folder) == ignores_case(tmp_path)
+    assert within(folder / "feishu", Path(str(folder).upper())) == ignores_case(tmp_path)
+
+
+@needs_accents_ignored
+def test_a_path_with_an_accent_stored_another_way_lies_in_the_folder_of_the_accent(
+    tmp_path: Path,
+) -> None:
+    composed = "caf" + chr(0xE9)
+    folder = tmp_path / composed
+    folder.mkdir()
+
+    assert within(tmp_path / unicodedata.normalize("NFD", composed) / "feishu", folder)
+
+
+def test_a_folder_that_a_link_leads_to_holds_no_path_through_the_link(tmp_path: Path) -> None:
+    folder = tmp_path / "home"
+    folder.mkdir()
+    link_directory(tmp_path / "door", folder)
+
+    assert not within(tmp_path / "door" / "feishu", folder)
 
 
 def test_nothing_is_set_up_where_nothing_is_kept(home: Path) -> None:

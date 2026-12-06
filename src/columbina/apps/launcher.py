@@ -114,6 +114,7 @@ from columbina.qq import setup as qq_setup
 from columbina.qq import store as qq_store
 from columbina.qq.app import QqError
 from columbina.session import SESSIONS, SessionError
+from columbina.spelling import real, spelled
 from columbina.stats import told as stats_told
 from columbina.web import keys as web_keys
 from columbina.wecom import setup as wecom_setup
@@ -123,6 +124,9 @@ from columbina.wecom.app import WecomError
 __all__ = ["main"]
 
 _FRONTEND = "frontend"
+_SCHEDULES = "schedules"
+_CALLERS = (_FRONTEND, _SCHEDULES)
+"""The entries that call a model: the tasks that run at set times call the one of the frontend."""
 _PERMISSIONS = "permissions"
 _SANDBOX = "sandbox"
 _INTERRUPTED = 130
@@ -249,10 +253,10 @@ def _served(
 
     The config of the adapter is written anew as a whole: what a profile
     says of one service says nothing of another. So is its plugin, which is
-    the one for the protocol of the service. Of what the frontend says
-    of the model, the provider, the model and the size of its window change,
-    and how much it reasons where the user chose that for the service. The
-    rest stays.
+    the one for the protocol of the service. Of what the frontend and the
+    tasks at set times say of the model, the provider, the model and the
+    size of its window change, and how much it reasons where the user chose
+    that for the service. The rest stays.
 
     Args:
         entries: The entries. They are changed in place.
@@ -291,7 +295,7 @@ def _served(
     plugin = _ADAPTERS[protocol_at(service, env)]
     entries[at] = entries[at].model_copy(update={"plugin": plugin, "config": config})
     for position, entry in enumerate(entries):
-        if entry.id == _FRONTEND and not entry.disabled:
+        if entry.id in _CALLERS and not entry.disabled:
             config = _config_of(entry)
             call = _call_of(config)
             call["provider"] = service.name
@@ -332,10 +336,11 @@ def _thinks_as_kept(entries: list[Entry], stored: chosen_service.Chosen) -> None
     """Have the frontend think as hard as the user chose for the service that its profile names.
 
     Where no service is chosen the profile talks to the service that it names, and a level that
-    was kept for that service holds all the same. The entries are changed in place.
+    was kept for that service holds all the same. So it does for the tasks at set times. The
+    entries are changed in place.
     """
     for position, entry in enumerate(entries):
-        if entry.id == _FRONTEND and not entry.disabled:
+        if entry.id in _CALLERS and not entry.disabled:
             config = _config_of(entry)
             call = _call_of(config)
             provider = call.get("provider")
@@ -480,6 +485,14 @@ def _entries(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> li
                 f"{_SPEAKS_RESPONSES} or {_SPEAKS_ANTHROPIC}, or it is disabled, so there is "
                 f"nothing to point at the service {named}"
             )
+    if args.model is not None:
+        # The tasks at set times call the model that the frontend calls.
+        itself = args.model.replace("$", "$$")
+        for position, entry in enumerate(entries):
+            if entry.id == _SCHEDULES and not entry.disabled:
+                config = _config_of(entry)
+                config["model"] = {**_call_of(config), "model": itself}
+                entries[position] = entry.model_copy(update={"config": config})
     for position, entry in enumerate(entries):
         if entry.id == _FRONTEND:
             if entry.disabled:
@@ -487,23 +500,29 @@ def _entries(args: argparse.Namespace, home: Path, env: Mapping[str, str]) -> li
                     f"the entry {_FRONTEND!r} is disabled, so there is nothing to run the task"
                 )
             config = _config_of(entry)
+            # A dollar sign in the name of the working directory is a dollar sign, and no
+            # variable of the environment.
             if args.cwd is not None:
                 if not Path(args.cwd).is_dir():
                     # Otherwise an agent would be sent to work where nothing is.
                     raise _UsageError(f"the working directory {args.cwd!r} is not a directory")
-                config["cwd"] = str(Path(args.cwd).resolve())
-            config.setdefault("cwd", str(Path().resolve()))
+                config["cwd"] = str(_resolved(Path(args.cwd))).replace("$", "$$")
+            config.setdefault("cwd", str(_resolved(Path())).replace("$", "$$"))
             # Whoever is served says over the wire which session is to be open.
             if args.command not in (_SERVE, _ACP) and args.session_id is not None:
                 config["session_id"] = args.session_id
             if args.model is not None:
                 config["model"] = {**_call_of(config), "model": args.model.replace("$", "$$")}
             if args.command == _RUN:
-                config["task"] = args.task
+                # The task goes to the model as the user wrote it. A dollar sign in it names no
+                # variable of the environment, whose value would be sent to the service.
+                config["task"] = args.task.replace("$", "$$")
                 if args.json is not None:
                     config["json_lines"] = args.json
                 if args.output_schema is not None:
-                    config["output_schema"] = str(Path(args.output_schema).resolve())
+                    # A dollar sign in the path of the schema is a dollar sign as well.
+                    schema = str(Path(args.output_schema).resolve())
+                    config["output_schema"] = schema.replace("$", "$$")
             elif args.command in (_FEISHU, _WECOM, _QQ):
                 if args.effort is not None:
                     # How hard the model of the assistant thinks, over what holds for all.
@@ -604,6 +623,7 @@ async def _loaded(
 
 async def _run(entries: Sequence[Entry], env: Mapping[str, str], wire: Wire | None = None) -> int:
     """Load the entries, run the frontend, and unload everything again."""
+    entries = await asyncio.to_thread(_spelled_where, entries, env)
 
     async def run(root: Context) -> int:
         frontend = root.get(FRONTEND)
@@ -634,9 +654,50 @@ async def _serve(entries: Sequence[Entry], env: Mapping[str, str], command: str)
     return await _run(entries, env, wire)
 
 
+def _resolved(directory: Path) -> Path:
+    """Return a working directory with its links followed and its names spelled as on the disk.
+
+    What is kept of a working directory, its sessions among it, is kept under its path. The disk
+    that macOS comes with takes a name in another case for the same name, and so the directory
+    written in another case finds what was kept under the spelling of the disk.
+    """
+    return real(directory)
+
+
+def _spelled_where(entries: Sequence[Entry], env: Mapping[str, str]) -> list[Entry]:
+    """Return the entries with the names of the directory of the frontend spelled as on the disk.
+
+    The directory that the command line names, or the one that the program was started in, is
+    resolved already (:func:`_resolved`), and written so that a dollar sign in its name stands for
+    itself. A profile may give the frontend a directory of its own, written out or in a variable,
+    and its sessions are kept under its path as well. So once the variables are filled in, it is
+    spelled as the disk spells it, and its links are kept as they were. What is written back is
+    filled in again as it is loaded, so its dollar signs are doubled. A reference that cannot be
+    filled in is left for the loading to tell of.
+    """
+    kept = list(entries)
+    for position, entry in enumerate(kept):
+        given: object = entry.config
+        if entry.id != _FRONTEND or not isinstance(given, dict):
+            continue
+        config = cast("dict[str, object]", given)
+        written = config.get("cwd")
+        if not isinstance(written, str):
+            continue
+        try:
+            filled = str(interpolate(written, env))
+        except CompositionError:
+            continue
+        where = str(spelled(Path(filled)))
+        if where != filled:
+            changed = {**config, "cwd": where.replace("$", "$$")}
+            kept[position] = entry.model_copy(update={"config": changed})
+    return kept
+
+
 async def _look(entries: Sequence[Entry], env: Mapping[str, str], args: argparse.Namespace) -> int:
     """Load what knows the log, and list, show or copy the sessions that are stored."""
-    cwd = Path() if args.cwd is None else Path(args.cwd)
+    cwd = _resolved(Path() if args.cwd is None else Path(args.cwd))
 
     async def look(root: Context) -> int:
         if root.get(SESSIONS) is None:
@@ -650,7 +711,7 @@ async def _look(entries: Sequence[Entry], env: Mapping[str, str], args: argparse
             if args.what == stored_sessions.STATS:
                 tally = stored_sessions.counted_sessions(
                     root,
-                    cwd.resolve(),
+                    cwd,
                     everywhere=args.all,
                     days=args.days,
                     now_ms=round(time.time() * 1000),
@@ -660,7 +721,7 @@ async def _look(entries: Sequence[Entry], env: Mapping[str, str], args: argparse
                     return 0
                 told = stats_told(tally)
             elif args.what == stored_sessions.EXPORT:
-                page = stored_sessions.exported_session(root, cwd.resolve(), args.id, args.format)
+                page = stored_sessions.exported_session(root, cwd, args.id, args.format)
                 if args.out is None:
                     sys.stdout.write(harmless(page) if sys.stdout.isatty() else page)
                 else:
@@ -669,7 +730,7 @@ async def _look(entries: Sequence[Entry], env: Mapping[str, str], args: argparse
                 return 0
             else:
                 told = await stored_sessions.run(
-                    root, cwd.resolve(), args.what, getattr(args, "id", None), args.copy_id
+                    root, cwd, args.what, getattr(args, "id", None), args.copy_id
                 )
         except (SessionError, ValueError, OSError) as error:
             _tell(str(error))
@@ -925,12 +986,9 @@ def _worktrees(args: argparse.Namespace) -> int:
 
 def _schedules(args: argparse.Namespace, home: Path) -> int:
     """List, add or change the tasks that run at set times."""
-    given = {
-        key: getattr(args, key, None)
-        for key in ("id", "name", "cwd", "prompt", "every", "minutes", "at", "weekday", "missed")
-    }
+    given = {key: getattr(args, key, None) for key in schedules_command.GIVEN}
     if given["cwd"] is not None:
-        given["cwd"] = str(Path(str(given["cwd"])).resolve())
+        given["cwd"] = str(_resolved(Path(str(given["cwd"]))))
     return schedules_command.run(
         args.what,
         given,
@@ -2145,7 +2203,8 @@ def _parser() -> argparse.ArgumentParser:
         help="answer in one document of JSON, for another program",
     )
     video = commands.add_parser(
-        video_command.VIDEO, help="edit a film by what is said in it (Windows only, for now)"
+        video_command.VIDEO,
+        help="edit a film by what is said in it (Windows and macOS)",
     )
     video_command.arguments(video)
     apart = commands.add_parser(
@@ -2194,6 +2253,9 @@ def _parser() -> argparse.ArgumentParser:
         "--missed",
         choices=["run", "skip"],
         help="run once a time that was missed, or pass it over; run by default",
+    )
+    schedules_command.edit_arguments(
+        planned_whats.add_parser(schedules_command.EDIT, help="change what is given of a task")
     )
     for what, said in (
         (schedules_command.REMOVE, "take a task away"),

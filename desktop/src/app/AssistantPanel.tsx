@@ -5,6 +5,7 @@ import { useAssistant, type AssistantHandle } from '../useAssistant';
 import { doingOf, EFFORTS, type App, type Effort, type Ended, type Kind } from './assistant';
 import { Details } from './GitHubSignIn';
 import { useWords } from './locale';
+import { onMac } from './system';
 
 /** Open a page of the web in the browser of the system. */
 type Open = (url: string) => void;
@@ -262,7 +263,8 @@ function AppPart({ kind, app, assistant, onOpen, onUnsaved }: {
         <FileText size={14} aria-hidden="true" />{labels.log}
       </button>
     </div>
-    {(!app.running || app.own) && <p className="caption">{hints.withColumbina}</p>}
+    {/* On a Mac what stays is the icon in the menu bar and the one in the Dock, and ⌘Q quits. */}
+    {(!app.running || app.own) && <p className="caption">{onMac() ? hints.withColumbinaMac : hints.withColumbina}</p>}
     {/* It reads the service when it starts, and does not follow another that is chosen while it runs. */}
     {app.running && <p className="caption" data-test={`${kind}-service`}>{hints.service}</p>}
   </>;

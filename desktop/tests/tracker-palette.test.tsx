@@ -71,6 +71,27 @@ describe('the Tracker palette\'s model (pp. 3231–3238)', () => {
     expect(key('t', { ctrl: true, shift: true })).toBeNull();
   });
 
+  it('takes ⌘ for Ctrl on a Mac, which holds it in its place: ⌘T tracks forward and ⌥⌘T stops', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    const key = (k: string, mods: Partial<{ meta: boolean; alt: boolean; shift: boolean }> = {}) =>
+      trackerKey({ key: k, ctrl: false, alt: false, shift: false, meta: false, repeat: false, composing: false, ...mods });
+    expect(key('t', { meta: true })).toBe('forward');
+    expect(key('t', { meta: true, alt: true })).toBe('stop');
+    expect(key('ArrowRight', { meta: true, alt: true })).toBeNull();
+    expect(key('t', { meta: true, shift: true })).toBeNull();
+  });
+
+  it('takes no key with the Windows key held on Windows, with Ctrl, with Alt or alone', () => {
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    const key = (k: string, mods: Partial<{ ctrl: boolean; meta: boolean; alt: boolean }> = {}) =>
+      trackerKey({ key: k, ctrl: false, alt: false, shift: false, meta: false, repeat: false, composing: false, ...mods });
+    expect(key('t', { meta: true })).toBeNull();
+    expect(key('t', { meta: true, ctrl: true })).toBeNull();
+    expect(key('t', { meta: true, alt: true })).toBeNull();
+    expect(key('ArrowRight', { meta: true, alt: true })).toBeNull();
+    expect(key('t', { ctrl: true })).toBe('forward');
+  });
+
   it('draws each curve about no motion, scaled by its own largest change, and leaves still ones out', () => {
     const drawn = graph(data(), 20);
     expect(drawn.from).toBe(10);

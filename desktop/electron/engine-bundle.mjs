@@ -5,9 +5,12 @@
 // Where they are taken from, each named by an argument of package.mjs or else by a variable:
 //   --engine-build=<dir>  COLUMBINA_ENGINE_BUILD  the build of engine/, by default engine/target/release
 //   --ffmpeg=<dir>        COLUMBINA_FFMPEG_LGPL   the LGPL shared build of FFmpeg 9.0 (with bin/ and
-//                                                 LICENSE.txt, as BtbN's), by default FFMPEG_DIR
+//                                                 LICENSE.txt, as BtbN's; on macOS with lib/ too, as
+//                                                 .github/scripts/ffmpeg-lgpl-macos.sh makes it), by
+//                                                 default FFMPEG_DIR
 //   --dxc=<dir>           COLUMBINA_DXC           a folder with dxcompiler.dll and dxil.dll, by default
 //                                                 Redist\D3D\x64 of the Windows SDK; `none` for none
+//                                                 (Windows only: macOS has no Direct3D)
 //   --ocio=<dir>          OCIO_DIR                the OpenColorIO that the engine is built with (its
 //                                                 OCIO_DIR), checked to be of the version of its notices
 //   --libraw=<dir>        LIBRAW_DIR              the source of LibRaw that the engine is compiled with
@@ -19,7 +22,10 @@
 //                                                 ONNX Runtime 1.32.0 for the processor, win-x64 (the lib/
 //                                                 and the root of its official zip, or runtimes/win-x64/native/
 //                                                 and the root of its NuGet package Microsoft.ML.OnnxRuntime,
-//                                                 laid flat); `none` for none
+//                                                 laid flat); on macOS the root of its official
+//                                                 onnxruntime-osx-arm64-1.32.0.tgz (libonnxruntime.dylib in
+//                                                 its lib/), or the three laid flat (runtimes/osx-arm64/
+//                                                 native/ and the root of the NuGet package); `none` for none.
 // What is missing ends the packaging, saying what. No folder of a machine is taken by default for
 // Lensfun or ONNX Runtime: each is named, or packaged without by `none`.
 //
@@ -36,7 +42,11 @@
 // loads itself when a model first runs: it is in no table of imports of the engine, and is copied
 // as DXC is. Its LICENSE (MIT) and ThirdPartyNotices.txt go into licenses/ONNXRuntime/. The build of
 // DirectML, for the graphics card, is not shipped: it is downloaded when the graphics card is chosen.
-// The DLL is never kept in git.
+// The DLL is never kept in git. On macOS the package brings libonnxruntime.dylib of Microsoft's build
+// for Apple silicon (onnxruntime-osx-arm64-1.32.0.tgz), which runs the graphics card too with CoreML:
+// nothing is downloaded for the card there. It goes into onnxruntime/ as the files of FFmpeg go beside
+// the engine: its install name made @loader_path/libonnxruntime.dylib, no search path of the machine
+// that built it kept, signed again ad hoc, and checked to load nothing but macOS itself (placeMacOrt).
 //
 // DXC. Microsoft's DirectX Shader Compiler, dxcompiler.dll and dxil.dll of 1.8.2502 or later, goes
 // beside the engine, which compiles its shaders with it where it finds both there (and with FXC of
@@ -47,10 +57,10 @@
 // --dxc=none (the engine then compiles with FXC). Its notices are THIRD_PARTY_DXC.md and
 // licenses/DirectXShaderCompiler-THIRD-PARTY-NOTICES.txt. The DLLs are never kept in git.
 //
-// Which libraries: those that the engine and ffmpeg.exe import (the import tables of their PE
-// files, read here, delay-loaded ones too), and what those import in turn, as long as it is a
-// file of the FFmpeg build. Everything else they import must be a library that every Windows 10
-// and 11 has (WINDOWS_LIBRARIES, and the api-ms-win-* sets). The engine is linked with the C
+// Which libraries, on Windows: those that the engine and ffmpeg.exe import (the import tables of
+// their PE files, read here, delay-loaded ones too), and what those import in turn, as long as it
+// is a file of the FFmpeg build. Everything else they import must be a library that every Windows
+// 10 and 11 has (WINDOWS_LIBRARIES, and the api-ms-win-* sets). The engine is linked with the C
 // runtime statically (engine/.cargo/config.toml): an engine that imports a VC runtime is refused.
 //
 // Which license: every library of FFmpeg says its own in a string that configure builds into it,
@@ -58,30 +68,49 @@
 // (`GPL version …`, `nonfree and unredistributable`) is refused, and so is an ffmpeg whose
 // `-buildconf` has --enable-gpl or --enable-nonfree, or whose `-L` is not the LGPL's.
 //
-// macOS and Linux. The engine of macOS is built in CI against the ffmpeg of Homebrew, which is
-// configured with --enable-gpl, and is not to be shipped: the engine is left out of the package of
-// macOS (the view of the studio is not supported there yet, and the application says it has no
-// engine). To bring it, the engine has to be built against an LGPL build of FFmpeg 9.0 for macOS
-// (one configured without --enable-gpl and --enable-nonfree; BtbN makes none for macOS), and
-// resources/engine would hold `columbina-engine`, `ffmpeg`, and libavcodec.63.dylib,
-// libavformat.63.dylib, libavutil.61.dylib, libswscale.10.dylib, libswresample.7.dylib (plus
-// libavfilter.12 and libavdevice.63 for ffmpeg), each with an install name of
-// @loader_path/<name>, found with `otool -L`, and signed with the application. On Linux (no package
-// is made yet) the same names end in .so.<major>, found with `readelf -d`, with an RPATH of $ORIGIN.
+// macOS. The package of macOS on Apple silicon brings the engine in Columbina.app/Contents/
+// Resources/engine, with the LGPL shared build of FFmpeg 9.0 that it is built against: BtbN makes
+// none for macOS and the ffmpeg of Homebrew is configured with --enable-gpl, so
+// .github/scripts/ffmpeg-lgpl-macos.sh builds it from the source of its release, linking nothing
+// but macOS and the libraries of others that it builds statically into those of FFmpeg, as the
+// LGPL build of Windows has them (dav1d, SVT-AV1, Opus and LAME: FFMPEG_MACOS_LIBRARIES, whose
+// license files it puts into share/licenses/<name>/ and the packaging into licenses/FFmpeg/<name>/).
+// The folder holds `columbina-engine`, `ffmpeg`, and libavcodec.63.dylib,
+// libavformat.63.dylib, libavutil.61.dylib, libswscale.10.dylib and libswresample.7.dylib (with
+// libavfilter.12.dylib and libavdevice.63.dylib for ffmpeg): those that the engine and ffmpeg
+// load (the load commands of their Mach-O files, read here) and what those load in turn, each
+// the library of the FFmpeg build that has the install name that it is loaded by. Everything else
+// that they load must be of macOS itself, in /usr/lib or /System/Library/Frameworks, which the
+// system keeps sealed. Every file is to be made for Apple silicon and to run on macOS 12, as the
+// application does (MACOS_LEAST). Once copied, each library gets the install name
+// @loader_path/<name>, each file loads the libraries by those names and keeps no search path of
+// the machine that built it (install_name_tool), so that they are found beside whatever loads
+// them wherever the application lies, which `otool -L` then checks. A file that was changed is
+// signed again, ad hoc, since Apple silicon runs nothing that is not signed; package.mjs signs
+// them all with the application. The studio opens on macOS, its view hosted by the module of
+// build/view-host, and the agent edits video with the same engine. DXC is a compiler of Direct3D
+// and is not brought. ONNX Runtime is, as said above.
+//
+// On Linux (no package is made yet) the same names end in .so.<major>, found with `readelf -d`,
+// with an RPATH of $ORIGIN.
 import { spawnSync } from 'node:child_process';
-import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import {
-  hostTarget, locateLibraw, locateOcio, rustCrates, writeCrateNotices, writeLensfunNotices, writeLibrawNotices, writeOcioNotices,
-  writeOrtNotices, writeVendoredNotices,
+  FFMPEG_MACOS_LIBRARIES, FFMPEG_MACOS_SCRIPT, FFMPEG_MACOS_VERSION, ffmpegMacNotice, hostTarget, locateLibraw, locateOcio, rustCrates, shippedText, writeCrateNotices,
+  writeLensfunNotices, writeLibrawNotices, writeOcioNotices, writeOrtNotices, writeVendoredNotices,
 } from '../scripts/engine-notices.mjs';
 
-/** The files of the engine's folder on each system, as far as they are known. */
+/**
+ * The files of the engine's folder on each system, as far as they are known: the engine, and the
+ * ffmpeg of its proxies, which is in the folder `programs` of the FFmpeg build, and whose libraries
+ * are in its folder `libraries`.
+ */
 export const LAYOUT = {
-  win32: { engine: 'columbina-engine.exe', ffmpeg: 'ffmpeg.exe', libraries: 'bin' },
-  darwin: { engine: 'columbina-engine', ffmpeg: 'ffmpeg', libraries: 'lib', todo: 'macOS' },
-  linux: { engine: 'columbina-engine', ffmpeg: 'ffmpeg', libraries: 'lib', todo: 'Linux' },
+  win32: { engine: 'columbina-engine.exe', ffmpeg: 'ffmpeg.exe', programs: 'bin', libraries: 'bin' },
+  darwin: { engine: 'columbina-engine', ffmpeg: 'ffmpeg', programs: 'bin', libraries: 'lib' },
+  linux: { engine: 'columbina-engine', ffmpeg: 'ffmpeg', programs: 'bin', libraries: 'lib', todo: 'Linux' },
 };
 
 /** The C runtime of Microsoft: not a part of Windows. The engine is not to need it. */
@@ -101,8 +130,12 @@ const WINDOWS_LIBRARIES = new Set([
   'shlwapi.dll', 'user32.dll', 'userenv.dll', 'usp10.dll', 'uxtheme.dll', 'version.dll', 'winmm.dll', 'ws2_32.dll',
 ]);
 
-/** The libraries of FFmpeg, each of which says its license: libavcodec of avcodec-63.dll. */
-const FFMPEG_LIBRARY = /^(avcodec|avformat|avutil|avfilter|avdevice|swscale|swresample|postproc)-\d+\.dll$/i;
+/**
+ * The libraries of FFmpeg, each of which says its license: libavcodec of avcodec-63.dll on Windows,
+ * and of libavcodec.63.dylib on macOS (the name that the others load it by).
+ */
+const FFMPEG_NAMES = 'avcodec|avformat|avutil|avfilter|avdevice|swscale|swresample|postproc';
+const FFMPEG_LIBRARY = new RegExp(`^(?:(${FFMPEG_NAMES})-\\d+\\.dll|lib(${FFMPEG_NAMES})\\.\\d+\\.dylib)$`, 'i');
 const LGPL = new Set(['LGPL version 2.1 or later', 'LGPL version 3 or later']);
 
 /** The value of --name=value among the arguments, or of the variable. */
@@ -164,7 +197,8 @@ export function peImports(buffer, file = 'the file') {
  * `lib<name> license: …` that configure builds into it. Answers it, or ends the packaging.
  */
 export function libraryLicense(file) {
-  const library = `lib${FFMPEG_LIBRARY.exec(path.basename(file))?.[1]?.toLowerCase() ?? '?'}`;
+  const named = FFMPEG_LIBRARY.exec(path.basename(file));
+  const library = `lib${(named?.[1] ?? named?.[2])?.toLowerCase() ?? '?'}`;
   const said = [...readFileSync(file).toString('latin1').matchAll(/\b(lib\w+) license: ([\x20-\x7e]{1,80})/g)]
     .map((match) => ({ library: match[1], license: match[2] }));
   const others = said.filter((one) => !LGPL.has(one.license));
@@ -178,7 +212,8 @@ export function libraryLicense(file) {
 
 /**
  * The libraries to bring beside the engine and ffmpeg.exe: name (as the folder has it) to the file
- * it is copied from. What is not found, or not allowed, ends the packaging.
+ * it is copied from; and what they import of Windows itself. What is not found, or not allowed,
+ * ends the packaging.
  */
 async function windowsLibraries(programs, ffmpegBin) {
   const inBuild = new Map((await readdir(ffmpegBin)).filter((name) => /\.dll$/i.test(name)).map((name) => [name.toLowerCase(), path.join(ffmpegBin, name)]));
@@ -205,7 +240,7 @@ async function windowsLibraries(programs, ffmpegBin) {
       }
     }
   }
-  return { brought, ofWindows };
+  return { brought, ofSystem: ofWindows };
 }
 
 /** The libraries of the C runtime that a program imports, which the engine of the package may not. */
@@ -213,10 +248,20 @@ export function runtimeImports(file) {
   return peImports(readFileSync(file), file).filter((name) => VC_RUNTIME.test(name.toLowerCase()) || /^api-ms-win-crt-/i.test(name));
 }
 
-/** The environment of a program of the package as a user without any toolchain has it: Windows, and nothing else, on PATH. */
-export function cleanEnvironment() {
-  const root = process.env.SystemRoot ?? 'C:\\Windows';
+/**
+ * The environment of a program of the package as a user without any toolchain has it: the system,
+ * and nothing else, on PATH. On macOS nothing tells the loader to look anywhere else (no DYLD_*).
+ */
+export function cleanEnvironment(platform = process.platform) {
   const env = {};
+  if (platform !== 'win32') {
+    for (const name of ['HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG']) {
+      if (process.env[name] !== undefined) env[name] = process.env[name];
+    }
+    env.PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
+    return env;
+  }
+  const root = process.env.SystemRoot ?? 'C:\\Windows';
   for (const name of ['SystemRoot', 'SystemDrive', 'windir', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ComSpec', 'PATHEXT', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS']) {
     if (process.env[name] !== undefined) env[name] = process.env[name];
   }
@@ -228,8 +273,235 @@ export function cleanEnvironment() {
 function ffmpegSays(ffmpeg, flag) {
   const result = spawnSync(ffmpeg, ['-hide_banner', flag], { encoding: 'utf8', env: cleanEnvironment(), cwd: path.dirname(ffmpeg), timeout: 60_000 });
   if (result.error) throw new Error(`${ffmpeg} ${flag} could not be run: ${result.error.message}`);
-  if (result.status !== 0) throw new Error(`${ffmpeg} ${flag} ended with ${result.status ?? result.signal} (0xc0000135 is a library that is not found):\n${result.stderr}`);
+  if (result.status !== 0) {
+    const missing = process.platform === 'win32' ? ' (0xc0000135 is a library that is not found)' : '';
+    throw new Error(`${ffmpeg} ${flag} ended with ${result.status ?? result.signal}${missing}:\n${result.stderr}`);
+  }
   return `${result.stdout}${result.stderr}`;
+}
+
+/** The oldest macOS that the application runs on (that of its Electron), and so every file of the engine's folder. */
+export const MACOS_LEAST = [12, 0];
+
+/** The libraries of macOS itself, in the part of the system that it keeps sealed: /usr/lib, and its frameworks. */
+const MACOS_LIBRARY = /^\/(?:usr\/lib|System\/Library\/Frameworks)\//;
+
+/** How a file of the engine's folder on macOS names another: by the folder of the file that loads it. */
+export const LOADER_PATH = '@loader_path';
+
+/** The processor of Apple silicon (CPU_TYPE_ARM64), and the load commands of a Mach-O file that are read here. */
+const ARM64 = 0x0100000c;
+const LC_ID_DYLIB = 0xd;
+// LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_LAZY_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB.
+const LC_LOADS = new Set([0xc, 0x80000018, 0x8000001f, 0x20, 0x80000023]);
+const LC_RPATH = 0x8000001c;
+const LC_BUILD_VERSION = 0x32;
+const LC_VERSION_MIN_MACOSX = 0x24;
+const PLATFORM_MACOS = 1;
+
+/**
+ * What a Mach-O file says of itself: the processor that it is made for, its own install name (that
+ * of a library, LC_ID_DYLIB) and the version that it gives itself there (`idVersion`, its current
+ * version, as `otool -L` shows it), the libraries that it loads (weak, re-exported, lazy and upward ones
+ * too), its search paths (LC_RPATH), and the oldest macOS that it runs on. Of a universal file, the
+ * part for Apple silicon is read.
+ */
+export function machO(buffer, file = 'the file') {
+  const bad = (why) => new Error(`${file} is not a Mach-O file that can be read: ${why}`);
+  if (buffer.length < 32) throw bad('it is too short');
+  let start = 0;
+  if (buffer.readUInt32BE(0) === 0xcafebabe) {
+    const parts = Math.min(buffer.readUInt32BE(4), Math.floor((buffer.length - 8) / 20));
+    const part = Array.from({ length: parts }, (_, index) => 8 + index * 20).find((at) => buffer.readUInt32BE(at) === ARM64);
+    if (part === undefined) throw bad('it is universal, and has no part for Apple silicon');
+    start = buffer.readUInt32BE(part + 8);
+  }
+  if (start + 32 > buffer.length || buffer.readUInt32LE(start) !== 0xfeedfacf) throw bad('it has no header of a 64-bit Mach-O file');
+  const said = { cpu: buffer.readUInt32LE(start + 4), id: undefined, idVersion: undefined, loads: [], rpaths: [], minos: undefined };
+  const version = (value) => [value >>> 16, (value >>> 8) & 0xff, value & 0xff];
+  let at = start + 32;
+  for (let left = buffer.readUInt32LE(start + 16); left > 0; left -= 1) {
+    if (at + 8 > buffer.length) throw bad('its load commands run past its end');
+    const command = buffer.readUInt32LE(at);
+    const size = buffer.readUInt32LE(at + 4);
+    if (size < 8 || at + size > buffer.length) throw bad(`it has a load command of ${size} bytes`);
+    // A name in the command: where it starts, counted from the start of the command, up to a NUL.
+    const name = () => {
+      const from = at + buffer.readUInt32LE(at + 8);
+      const end = buffer.indexOf(0, from);
+      return buffer.toString('utf8', from, end < 0 || end > at + size ? at + size : end);
+    };
+    if (command === LC_ID_DYLIB) {
+      said.id = name();
+      // struct dylib: the offset of the name, a timestamp, the current version, the compatibility version.
+      if (size >= 24) said.idVersion = version(buffer.readUInt32LE(at + 16));
+    }
+    else if (LC_LOADS.has(command)) said.loads.push(name());
+    else if (command === LC_RPATH) said.rpaths.push(name());
+    else if (command === LC_BUILD_VERSION && buffer.readUInt32LE(at + 8) === PLATFORM_MACOS) said.minos = version(buffer.readUInt32LE(at + 12));
+    else if (command === LC_VERSION_MIN_MACOSX) said.minos = version(buffer.readUInt32LE(at + 8));
+    at += size;
+  }
+  return said;
+}
+
+/** Why a Mach-O file named `name`, as machO() read it, will not do in the package of macOS; undefined where it will. */
+export function macUnfit(said, name) {
+  if (said.cpu !== ARM64) return `${name} is made for the processor 0x${said.cpu.toString(16)}, and the package is for Apple silicon (arm64)`;
+  if (!said.minos) return `${name} does not say which macOS it runs on`;
+  if (compareVersions(said.minos, MACOS_LEAST) > 0) {
+    return `${name} is built for macOS ${said.minos.join('.')} and later, and the application runs on macOS ${MACOS_LEAST.join('.')}: build it with MACOSX_DEPLOYMENT_TARGET=${MACOS_LEAST.join('.')}`;
+  }
+  return undefined;
+}
+
+/**
+ * The libraries to bring beside the engine and ffmpeg on macOS: name (the last part of the install
+ * name that they are loaded by) to the file of the FFmpeg build that is copied; and what they load
+ * of macOS itself. Each is the library of the build that has the install name that it is loaded by,
+ * and is of the LGPL. What is not found or not allowed, or is made for another processor or a later
+ * macOS, ends the packaging.
+ */
+export function macLibraries(programs, ffmpegLib) {
+  const inBuild = new Map();
+  for (const name of readdirSync(ffmpegLib).filter((one) => FFMPEG_LIBRARY.test(one))) {
+    const file = path.join(ffmpegLib, name);
+    inBuild.set(name, { file, id: machO(readFileSync(file), file).id });
+  }
+  const brought = new Map();
+  const ofMacos = new Set();
+  const waiting = [...programs];
+  while (waiting.length > 0) {
+    const file = waiting.pop();
+    const said = machO(readFileSync(file), file);
+    const unfit = macUnfit(said, path.basename(file));
+    if (unfit) throw new Error(`${unfit}.`);
+    for (const loaded of said.loads) {
+      if (MACOS_LIBRARY.test(loaded)) {
+        ofMacos.add(loaded);
+        continue;
+      }
+      const name = path.posix.basename(loaded);
+      const library = inBuild.get(name);
+      if (!library) {
+        throw new Error(`${path.basename(file)} loads ${loaded}, which is neither a library of the FFmpeg of ${ffmpegLib} nor of macOS itself (in /usr/lib or /System/Library/Frameworks). The FFmpeg of the package links nothing else: ${FFMPEG_MACOS_SCRIPT} builds it so.`);
+      }
+      if (loaded !== library.id) {
+        throw new Error(`${path.basename(file)} loads ${loaded}, and the ${name} of ${ffmpegLib} has the install name ${library.id}: the engine is to be built against the FFmpeg that the package brings (its FFMPEG_DIR, or PKG_CONFIG_PATH).`);
+      }
+      if (brought.has(name)) continue;
+      libraryLicense(library.file);
+      brought.set(name, library.file);
+      waiting.push(library.file);
+    }
+  }
+  return { brought, ofSystem: ofMacos };
+}
+
+/**
+ * What install_name_tool is to do to a Mach-O file of the engine's folder, named `name`, as machO()
+ * read it: a library takes the install name @loader_path/<name>, every library of `beside` (the files
+ * of the folder) is loaded by @loader_path/<its name>, and no search path of the machine that built
+ * it is kept. Empty where it is so already.
+ */
+export function relinking(said, name, beside) {
+  const args = [];
+  if (said.id !== undefined && said.id !== `${LOADER_PATH}/${name}`) args.push('-id', `${LOADER_PATH}/${name}`);
+  for (const loaded of said.loads) {
+    const library = path.posix.basename(loaded);
+    const wanted = `${LOADER_PATH}/${library}`;
+    if (!MACOS_LIBRARY.test(loaded) && beside.has(library) && loaded !== wanted) args.push('-change', loaded, wanted);
+  }
+  for (const rpath of new Set(said.rpaths)) args.push('-delete_rpath', rpath);
+  return args;
+}
+
+/** Run a tool of the system to its end and answer what it wrote; where it does not end well, the packaging ends. */
+function tool(program, args) {
+  const result = spawnSync(program, args, { encoding: 'utf8', timeout: 120_000, maxBuffer: 64 * 1024 * 1024 });
+  if (result.error) {
+    const where = result.error.code === 'ENOENT' ? ' (it comes with the Command Line Tools of Xcode: xcode-select --install)' : '';
+    throw new Error(`${program} could not be run: ${result.error.message}${where}`);
+  }
+  if (result.status !== 0) throw new Error(`${program} ${args.join(' ')} ended with ${result.status ?? result.signal}:\n${result.stderr}`);
+  return result.stdout;
+}
+
+/**
+ * Make the Mach-O files of the engine's folder on macOS (`names`: the engine, ffmpeg and the
+ * libraries of FFmpeg) load one another beside themselves, and sign each file that was changed
+ * again, ad hoc: Apple silicon runs nothing whose signature does not hold.
+ */
+export async function relink(folder, names) {
+  const beside = new Set(names);
+  for (const name of names) {
+    const file = path.join(folder, name);
+    await chmod(file, 0o755);
+    const args = relinking(machO(await readFile(file), file), name, beside);
+    if (args.length === 0) continue;
+    tool('install_name_tool', [...args, file]);
+    tool('codesign', ['--force', '--sign', '-', file]);
+  }
+}
+
+/**
+ * What `otool -L` lists for files of the engine's folder (`listed`, what it wrote of them) that is
+ * neither @loader_path/<a file of the folder> (`names`) nor a library of macOS itself.
+ */
+export function strangers(listed, names) {
+  const found = [];
+  let file = '?';
+  for (const line of listed.split(/\r?\n/)) {
+    if (line.trim() === '') continue;
+    if (!/^\s/.test(line)) {
+      file = path.posix.basename(line.replace(/(?: \(architecture \w+\))?:$/, ''));
+      continue;
+    }
+    const loaded = /^\s+(.+?) \(compatibility version /.exec(line)?.[1] ?? line.trim();
+    const beside = loaded.startsWith(`${LOADER_PATH}/`) && names.has(loaded.slice(LOADER_PATH.length + 1));
+    if (!beside && !MACOS_LIBRARY.test(loaded)) found.push(`${file} loads ${loaded}`);
+  }
+  return found;
+}
+
+/**
+ * Check the Mach-O files of the engine's folder on macOS (`names`) as the package has them: `otool
+ * -L` lists nothing but files of the folder, by @loader_path, and macOS itself; each library has the
+ * install name @loader_path/<its name>; no file keeps a search path; each is for Apple silicon and
+ * macOS 12; and the signature of each holds. Where one is not so, the packaging ends, saying why.
+ */
+export function checkMacFolder(folder, names) {
+  const problems = strangers(tool('otool', ['-L', ...names.map((name) => path.join(folder, name))]), new Set(names));
+  for (const name of names) {
+    const file = path.join(folder, name);
+    const said = machO(readFileSync(file), file);
+    const unfit = macUnfit(said, name);
+    if (unfit) problems.push(unfit);
+    if (said.id !== undefined && said.id !== `${LOADER_PATH}/${name}`) problems.push(`${name} has the install name ${said.id}, not ${LOADER_PATH}/${name}`);
+    if (said.rpaths.length > 0) problems.push(`${name} keeps the search paths ${said.rpaths.join(', ')}`);
+    const signed = spawnSync('codesign', ['--verify', '--strict', file], { encoding: 'utf8' });
+    if (signed.status !== 0) problems.push(`the signature of ${name} does not hold: ${(signed.stderr ?? signed.error?.message ?? '').trim()}`);
+  }
+  if (problems.length > 0) throw new Error(`The files of ${folder} are not as macOS is to load them: ${problems.join('; ')}.`);
+}
+
+/**
+ * The license files of the libraries of others linked into the FFmpeg of macOS at `root`, configured with `options`: it is to
+ * enable those that FFMPEG_MACOS_LIBRARIES names, and no other, and to have their license files in share/licenses/<name>/, as
+ * ffmpeg-lgpl-macos.sh makes it. Answers [name, file] of each, or ends the packaging, saying why.
+ */
+export function macCodecLicenses(root, options) {
+  const linked = [...new Set(options.filter((option) => option.startsWith('--enable-lib')))].sort();
+  const named = FFMPEG_MACOS_LIBRARIES.map((one) => one.option).sort();
+  if (linked.join(' ') !== named.join(' ')) {
+    throw new Error(`The FFmpeg of ${root} is configured with ${linked.length > 0 ? linked.join(', ') : 'no --enable-lib… option'}, and the notices of the package name the libraries of ${named.join(', ')}, as ${FFMPEG_MACOS_SCRIPT} builds it.`);
+  }
+  const files = FFMPEG_MACOS_LIBRARIES.flatMap((one) => one.files.map((file) => [one.name, path.join(root, 'share', 'licenses', one.name, file)]));
+  const missing = files.filter(([, file]) => !existsSync(file)).map(([, file]) => path.relative(root, file));
+  if (missing.length > 0) {
+    throw new Error(`The FFmpeg of ${root} has no ${missing.join(', ')}: ${FFMPEG_MACOS_SCRIPT} puts the license files of the libraries that it links in there.`);
+  }
+  return files;
 }
 
 /** The configuration of an ffmpeg, which must be that of an LGPL build. */
@@ -495,6 +767,102 @@ export function locateOrt({ args = process.argv.slice(2), env = process.env } = 
   return found;
 }
 
+/** The library of ONNX Runtime that the engine of macOS loads from onnxruntime/ beside itself (engine/crates/infer). */
+export const ORT_MAC_LIBRARY = 'libonnxruntime.dylib';
+
+/** The version in the name of a library of ONNX Runtime of macOS, libonnxruntime.<version>.dylib, as numbers; undefined where it has none. */
+function versionInName(name) {
+  const said = /^libonnxruntime\.(\d+)\.(\d+)\.(\d+)\.dylib$/.exec(path.posix.basename(name ?? ''));
+  return said ? said.slice(1, 4).map(Number) : undefined;
+}
+
+/**
+ * The ONNX Runtime of a folder for macOS: the root of Microsoft's onnxruntime-osx-arm64-<version>.tgz,
+ * whose lib/ holds libonnxruntime.dylib (a link to libonnxruntime.<version>.dylib), or a folder that
+ * holds the library and the licences laid flat. The library (the file that the link names) is made
+ * for Apple silicon, of ORT_VERSION (the VERSION_NUMBER beside it, else the version in its name or in
+ * its install name, else the current version of its LC_ID_DYLIB: the library of the NuGet package
+ * Microsoft.ML.OnnxRuntime, runtimes/osx-arm64/native/libonnxruntime.dylib, is named
+ * @rpath/libonnxruntime.1.dylib, of the current version 1.32.0), says which macOS it runs on, and loads nothing but macOS itself; its LICENSE and
+ * ThirdPartyNotices.txt are there. Answers { folder, version, dll, licences, needs, minos } or
+ * { folder, why }: `minos` is the oldest macOS that it runs on, which the notices say where it is later
+ * than the application's (the engine then says on an older one that it does not load).
+ */
+export function ortMacIn(folder) {
+  const missing = ORT_LICENCES.find((name) => !existsSync(path.join(folder, name)));
+  if (missing) return { folder, why: `there is no ${missing}` };
+  const named = [path.join(folder, 'lib', ORT_MAC_LIBRARY), path.join(folder, ORT_MAC_LIBRARY)].find((file) => existsSync(file));
+  if (!named) return { folder, why: `there is no ${ORT_MAC_LIBRARY} in it or in its lib/` };
+  const dll = realpathSync(named);
+  const name = path.basename(dll);
+  let said;
+  try {
+    said = machO(readFileSync(dll), dll);
+  } catch (error) {
+    return { folder, why: error.message };
+  }
+  if (said.cpu !== ARM64) return { folder, why: `${name} is made for the processor 0x${said.cpu.toString(16)}, and the package is for Apple silicon (arm64)` };
+  const version = versionNumberIn(folder) ?? versionInName(dll) ?? versionInName(said.id) ?? (said.idVersion?.[0] ? said.idVersion : undefined);
+  if (!version) return { folder, why: `${name} says no version, and no VERSION_NUMBER is beside it` };
+  if (compareVersions(version, ORT_VERSION) !== 0) return { folder, why: `it is ONNX Runtime ${version.join('.')}, and the package brings ${ORT_VERSION.join('.')}` };
+  const strange = said.loads.filter((loaded) => !MACOS_LIBRARY.test(loaded));
+  if (strange.length > 0) return { folder, why: `${name} loads ${strange.join(', ')}, which ${strange.length === 1 ? 'is' : 'are'} not of macOS itself` };
+  if (!said.minos) return { folder, why: `${name} does not say which macOS it runs on` };
+  return { folder, version: ORT_VERSION.join('.'), dll, licences: ORT_LICENCES.map((file) => [file, path.join(folder, file)]), needs: [], minos: said.minos };
+}
+
+/**
+ * The ONNX Runtime to bring beside the engine of macOS: that of the folder (or of the library) that
+ * --ort= or COLUMBINA_ORT names; { skipped } with --ort=none. None named, or one that will not do,
+ * ends the packaging, as on Windows, so that no package loses the models unnoticed.
+ */
+export function locateMacOrt({ args = process.argv.slice(2), env = process.env } = {}) {
+  const given = args.find((one) => one.startsWith('--ort='))?.slice('--ort='.length) ?? (env.COLUMBINA_ORT || undefined);
+  if (given?.toLowerCase() === 'none') {
+    return { skipped: `it was asked for none (--ort=none or COLUMBINA_ORT=none): the models of the Photo page do not run until onnxruntime/${ORT_MAC_LIBRARY} of ONNX Runtime is put beside the engine` };
+  }
+  const version = ORT_VERSION.join('.');
+  const what = `the folder of onnxruntime-osx-arm64-${version}.tgz of its release (or one that holds ${ORT_MAC_LIBRARY}, LICENSE and ThirdPartyNotices.txt of ONNX Runtime ${version} laid flat, as runtimes/osx-arm64/native/ and the root of its NuGet package Microsoft.ML.OnnxRuntime have them)`;
+  if (!given) {
+    throw new Error(`There is no ONNX Runtime named to bring beside the engine: name ${what} with --ort= or COLUMBINA_ORT, or package without it with --ort=none.`);
+  }
+  const named = path.resolve(given);
+  // A development names the library itself, as the engine takes COLUMBINA_ORT: its folder is meant,
+  // and the root of the tgz where that folder is its lib/.
+  let folder = named;
+  if (/\.dylib$/i.test(named)) {
+    folder = path.dirname(named);
+    if (path.basename(folder) === 'lib' && !existsSync(path.join(folder, ORT_LICENCES[0]))) folder = path.dirname(folder);
+  }
+  const found = ortMacIn(folder);
+  if (found.why) {
+    throw new Error(`The ONNX Runtime of ${folder} will not do: ${found.why}. Name ${what} with --ort= or COLUMBINA_ORT, or package without it with --ort=none.`);
+  }
+  return found;
+}
+
+/**
+ * Make the library of ONNX Runtime copied beside the engine of macOS (`file`, onnxruntime/<ORT_MAC_LIBRARY>
+ * of the engine's folder) one of the package, as the libraries of FFmpeg are made (relinking()): the
+ * install name @loader_path/libonnxruntime.dylib, no search path of the machine that built it, signed
+ * again ad hoc; then check it so, as `otool -L` lists it, and that its signature holds. Where it is not
+ * so, the packaging ends.
+ */
+export async function placeMacOrt(file) {
+  await chmod(file, 0o755);
+  const args = relinking(machO(await readFile(file), file), ORT_MAC_LIBRARY, new Set([ORT_MAC_LIBRARY]));
+  if (args.length > 0) tool('install_name_tool', [...args, file]);
+  tool('codesign', ['--force', '--sign', '-', file]);
+  const said = machO(await readFile(file), file);
+  const problems = strangers(tool('otool', ['-L', file]), new Set([ORT_MAC_LIBRARY]));
+  if (said.cpu !== ARM64) problems.push(`it is made for the processor 0x${said.cpu.toString(16)}`);
+  if (said.id !== `${LOADER_PATH}/${ORT_MAC_LIBRARY}`) problems.push(`it has the install name ${said.id}, not ${LOADER_PATH}/${ORT_MAC_LIBRARY}`);
+  if (said.rpaths.length > 0) problems.push(`it keeps the search paths ${said.rpaths.join(', ')}`);
+  const signed = spawnSync('codesign', ['--verify', '--strict', file], { encoding: 'utf8' });
+  if (signed.status !== 0) problems.push(`its signature does not hold: ${(signed.stderr ?? signed.error?.message ?? '').trim()}`);
+  if (problems.length > 0) throw new Error(`The ONNX Runtime copied beside the engine, ${file}, is not as macOS is to load it: ${problems.join('; ')}.`);
+}
+
 /**
  * Where the engine and the FFmpeg to bring with it are, checked before anything is packaged: both
  * are there, and the FFmpeg is an LGPL build. Answers them, or why no engine is brought.
@@ -502,12 +870,7 @@ export function locateOrt({ args = process.argv.slice(2), env = process.env } = 
 export function locateEngine({ desktop, args = process.argv.slice(2), platform = process.platform }) {
   const layout = LAYOUT[platform];
   if (!layout) throw new Error(`There is no layout of the engine for ${platform}.`);
-  if (layout.todo) {
-    const why = platform === 'darwin'
-      ? 'the engine of macOS is built against the ffmpeg of Homebrew, a GPL build, which is not shipped; it needs an LGPL build of FFmpeg 9.0 for macOS first (see electron/engine-bundle.mjs). The view of the studio is not supported on macOS yet.'
-      : `packages of ${layout.todo} bring no engine yet.`;
-    return { skipped: why };
-  }
+  if (layout.todo) return { skipped: `packages of ${layout.todo} bring no engine yet.` };
   const repository = path.resolve(desktop, '..');
   const build = path.resolve(named(args, '--engine-build', 'COLUMBINA_ENGINE_BUILD') ?? path.join(repository, 'engine', 'target', 'release'));
   const ffmpegRoot = named(args, '--ffmpeg', 'COLUMBINA_FFMPEG_LGPL') ?? process.env.FFMPEG_DIR;
@@ -520,31 +883,46 @@ export function locateEngine({ desktop, args = process.argv.slice(2), platform =
   }
   const root = path.resolve(ffmpegRoot);
   const ffmpegBin = path.join(root, layout.libraries);
-  const ffmpeg = path.join(ffmpegBin, layout.ffmpeg);
+  const ffmpeg = path.join(root, layout.programs, layout.ffmpeg);
   const ffmpegLicense = path.join(root, 'LICENSE.txt');
+  const made = platform === 'darwin' ? `an LGPL shared build that ${FFMPEG_MACOS_SCRIPT} makes` : 'an LGPL shared build of BtbN';
   for (const file of [ffmpeg, ffmpegLicense]) {
-    if (!existsSync(file)) throw new Error(`The FFmpeg of ${root} has no ${path.relative(root, file)}: it is to be an LGPL shared build of BtbN.`);
+    if (!existsSync(file)) throw new Error(`The FFmpeg of ${root} has no ${path.relative(root, file)}: it is to be ${made}.`);
   }
   // Not even copied if it is not an LGPL build: the program, and each of its libraries.
-  lgplConfiguration(ffmpeg);
+  const options = lgplConfiguration(ffmpeg);
   const libraries = readdirSync(ffmpegBin).filter((name) => FFMPEG_LIBRARY.test(name));
   if (libraries.length === 0) throw new Error(`${ffmpegBin} has no libraries of FFmpeg: it is to be a shared build.`);
   for (const name of libraries) libraryLicense(path.join(ffmpegBin, name));
-  // Nor is an engine that needs a VC runtime, or the C runtime of Windows, which it is to have in itself.
-  const runtime = runtimeImports(engine);
-  if (runtime.length > 0) {
-    throw new Error(`${engine} imports ${runtime.join(', ')}: it is to be linked with the C runtime statically (engine/.cargo/config.toml: target-feature=+crt-static); a RUSTFLAGS in the environment takes the place of that file.`);
+  let loaded = null;
+  if (platform === 'darwin') {
+    // Of the release whose source its notices name.
+    const versionLine = ffmpegSays(ffmpeg, '-version').split(/\r?\n/)[0];
+    if (!versionLine.startsWith(`ffmpeg version ${FFMPEG_MACOS_VERSION} `)) {
+      throw new Error(`The FFmpeg of ${root} says "${versionLine}", and the notices of the package are of FFmpeg ${FFMPEG_MACOS_VERSION} as ${FFMPEG_MACOS_SCRIPT} builds it.`);
+    }
+    // With the libraries of others that its notices name, and their license files.
+    macCodecLicenses(root, options);
+    // Nor is an engine that loads anything but the libraries of that build and macOS itself, or
+    // that is made for another processor or a later macOS.
+    loaded = macLibraries([engine, ffmpeg], ffmpegBin);
+  } else {
+    // Nor is an engine that needs a VC runtime, or the C runtime of Windows, which it is to have in itself.
+    const runtime = runtimeImports(engine);
+    if (runtime.length > 0) {
+      throw new Error(`${engine} imports ${runtime.join(', ')}: it is to be linked with the C runtime statically (engine/.cargo/config.toml: target-feature=+crt-static); a RUSTFLAGS in the environment takes the place of that file.`);
+    }
   }
-  // Microsoft's compiler of shaders, beside it.
-  const dxc = locateDxc({ args });
+  // Microsoft's compiler of shaders, beside it, on Windows.
+  const dxc = platform === 'win32' ? locateDxc({ args }) : null;
   // The OpenColorIO linked into it, of the version that its notices are of.
   const ocio = locateOcio({ args });
   // The LibRaw compiled into it, of the version that its notices are of.
   const libraw = locateLibraw({ args });
   // The database of Lensfun that its lens corrections read, and the ONNX Runtime that its models run with.
   const lensfun = locateLensfun({ args });
-  const ort = locateOrt({ args });
-  return { platform, layout, repository, engine, ffmpegBin, ffmpeg, ffmpegLicense, dxc, ocio, libraw, lensfun, ort };
+  const ort = platform === 'darwin' ? locateMacOrt({ args }) : locateOrt({ args });
+  return { platform, layout, repository, engine, ffmpegBin, ffmpeg, ffmpegLicense, loaded, dxc, ocio, libraw, lensfun, ort };
 }
 
 /** What the notices of `folder` say of the database of Lensfun brought (its licence copied there), or that none is. */
@@ -556,16 +934,17 @@ async function lensfunNotice(lensfun, folder) {
 }
 
 /** What the notices of `folder` say of the ONNX Runtime brought (its licences copied there), or that none is. */
-async function ortNotice(ort, folder) {
+async function ortNotice(ort, folder, platform) {
   if (ort.skipped) {
-    return 'The package brings no ONNX Runtime: the models of the Photo page do not run until `onnxruntime/onnxruntime.dll` of ONNX Runtime is put beside the engine.\n';
+    const library = platform === 'darwin' ? ORT_MAC_LIBRARY : ORT_DLL;
+    return `The package brings no ONNX Runtime: the models of the Photo page do not run until \`onnxruntime/${library}\` of ONNX Runtime is put beside the engine.\n`;
   }
-  return writeOrtNotices({ out: folder, ort });
+  return writeOrtNotices({ out: folder, ort, platform, least: MACOS_LEAST });
 }
 
 /** What the notices say of the DXC brought, or of none. */
 function dxcNotice(dxc) {
-  if (dxc.skipped) return '';
+  if (!dxc || dxc.skipped) return '';
   return [
     '## This build of the DirectX Shader Compiler',
     '',
@@ -576,7 +955,8 @@ function dxcNotice(dxc) {
 
 /**
  * Put the engine, its libraries, the ffmpeg of its proxies and their notices into
- * `<resources>/engine`, as locateEngine() found them. Answers what was brought.
+ * `<resources>/engine`, as locateEngine() found them. Answers what was brought: on macOS, `code`
+ * names the files of code, which package.mjs signs with the application.
  */
 export async function bundleEngine({ resources, desktop, located }) {
   if (located.skipped) {
@@ -584,29 +964,52 @@ export async function bundleEngine({ resources, desktop, located }) {
     return located;
   }
   const { platform, layout, repository, engine, ffmpegBin, ffmpeg, ffmpegLicense, dxc, lensfun, ort } = located;
-  const { brought, ofWindows } = await windowsLibraries([engine, ffmpeg], ffmpegBin);
+  const mac = platform === 'darwin';
+  const system = mac ? 'macOS' : 'Windows';
+  // What the engine and ffmpeg load: the libraries of FFmpeg that are brought, and those of the system.
+  const { brought, ofSystem } = located.loaded ?? await windowsLibraries([engine, ffmpeg], ffmpegBin);
   const folder = path.join(resources, 'engine');
   await rm(folder, { recursive: true, force: true });
   await mkdir(folder, { recursive: true });
   // ONNX Runtime, which the engine loads from onnxruntime/ beside itself, and imports nowhere.
-  const ortFile = `onnxruntime/${ORT_DLL}`;
+  const ortFile = `onnxruntime/${mac ? ORT_MAC_LIBRARY : ORT_DLL}`;
+  const withDxc = Boolean(dxc && !dxc.skipped);
   const files = [
     [layout.engine, engine], [layout.ffmpeg, ffmpeg], ...[...brought.values()].map((from) => [path.basename(from), from]),
-    ...(dxc.skipped ? [] : dxc.files),
+    ...(withDxc ? dxc.files : []),
     ...(ort.skipped ? [] : [[ortFile, ort.dll]]),
   ];
   if (!ort.skipped) await mkdir(path.join(folder, 'onnxruntime'), { recursive: true });
   for (const [name, from] of files) await copyFile(from, path.join(folder, name));
-  if (dxc.skipped) {
-    console.warn(`The package has no DXC beside the engine: ${dxc.skipped}.`);
-  } else {
+  // The files of code that are signed with the application on macOS: all but the notices.
+  const machOs = mac ? [layout.engine, layout.ffmpeg, ...brought.keys()] : [];
+  if (mac) {
+    // Each loads the others beside itself, wherever the application lies, and nothing of the machine
+    // that built it; signed again where it was changed.
+    await relink(folder, machOs);
+    checkMacFolder(folder, machOs);
+    console.log(`${machOs.join(', ')} load one another by ${LOADER_PATH}/, and nothing else but macOS itself.`);
+    // ONNX Runtime too, which the engine loads by its path, and which is signed with them.
+    if (!ort.skipped) {
+      await placeMacOrt(path.join(folder, ortFile));
+      machOs.push(ortFile);
+    }
+  }
+  if (withDxc) {
     // As copied: still of the version that was checked.
     const copied = dxcIn(folder);
     if (copied.why || copied.version !== dxc.version) throw new Error(`The DXC copied beside the engine is not as it was checked: ${copied.why ?? copied.version}.`);
     console.log(`DXC ${dxc.version} of ${dxc.folder} is beside the engine.`);
+  } else if (dxc) {
+    console.warn(`The package has no DXC beside the engine: ${dxc.skipped}.`);
   }
   if (ort.skipped) {
     console.warn(`The package has no ONNX Runtime beside the engine: ${ort.skipped}.`);
+  } else if (mac) {
+    if (compareVersions(ort.minos, MACOS_LEAST) > 0) {
+      console.warn(`${ORT_MAC_LIBRARY} runs on macOS ${ort.minos.join('.')} and later, and the application on macOS ${MACOS_LEAST.join('.')}: on an older one the models do not run, and the engine says why. The notices say so.`);
+    }
+    console.log(`ONNX Runtime ${ort.version} of ${ort.folder} is beside the engine, in onnxruntime/.`);
   } else {
     // As copied: still of the version that was checked (its major and minor version: see ortIn).
     const copied = peFileVersion(await readFile(path.join(folder, ortFile)), ortFile);
@@ -619,7 +1022,7 @@ export async function bundleEngine({ resources, desktop, located }) {
   if (lensfun.skipped) console.warn(`The package has no database of Lensfun: ${lensfun.skipped}.`);
   else console.log(`${lenses.length} files of the database of Lensfun of ${lensfun.folder} are in ${path.join(resources, 'lensfun')}.`);
 
-  // The ffmpeg of the package, run with nothing but Windows on PATH: it must start with the
+  // The ffmpeg of the package, run with nothing but the system on PATH: it must start with the
   // libraries beside it, and be of the LGPL.
   const bundledFfmpeg = path.join(folder, layout.ffmpeg);
   const options = lgplConfiguration(bundledFfmpeg);
@@ -630,9 +1033,17 @@ export async function bundleEngine({ resources, desktop, located }) {
   await mkdir(path.join(licenses, 'FFmpeg'), { recursive: true });
   await copyFile(ffmpegLicense, path.join(licenses, 'FFmpeg', 'LICENSE.txt'));
   await copyFile(path.join(desktop, 'licenses', 'GPL-3.0.txt'), path.join(licenses, 'FFmpeg', 'GPL-3.0.txt'));
-  const withoutComments = async (file) => (await readFile(path.join(desktop, file), 'utf8')).replace(/<!--[\s\S]*?-->\s*/g, '');
+  if (mac) {
+    for (const [name, file] of macCodecLicenses(path.dirname(ffmpegLicense), options)) {
+      await mkdir(path.join(licenses, 'FFmpeg', name), { recursive: true });
+      await copyFile(file, path.join(licenses, 'FFmpeg', name, path.basename(file)));
+    }
+  }
+  // What is written for one system only (<!-- darwin --> … <!-- /darwin -->) is kept in the package
+  // of that system; what is written for those who keep the repository (in <!-- -->) is not shipped.
+  const withoutComments = async (file) => shippedText(await readFile(path.join(desktop, file), 'utf8'), platform);
   let dxcTerms = '';
-  if (!dxc.skipped) {
+  if (withDxc) {
     await mkdir(path.join(licenses, 'DirectXShaderCompiler'), { recursive: true });
     await copyFile(path.join(desktop, 'licenses', 'DirectXShaderCompiler-THIRD-PARTY-NOTICES.txt'), path.join(licenses, 'DirectXShaderCompiler', 'THIRD-PARTY-NOTICES.txt'));
     dxcTerms = `${(await withoutComments('THIRD_PARTY_DXC.md')).trimEnd()}\n`;
@@ -640,15 +1051,14 @@ export async function bundleEngine({ resources, desktop, located }) {
   const ocioList = await writeOcioNotices({ out: folder });
   const librawList = await writeLibrawNotices({ out: folder, from: located.libraw.folder });
   const lensfunList = await lensfunNotice(lensfun, folder);
-  const ortList = await ortNotice(ort, folder);
+  const ortList = await ortNotice(ort, folder, platform);
   const vendoredList = await writeVendoredNotices({ out: folder });
   const crates = await rustCrates({ engine: path.join(repository, 'engine'), target: hostTarget(platform) });
   const crateList = await writeCrateNotices({ crates, out: folder });
-  // What is written for those who keep the repository (in <!-- -->) is not shipped.
   const notice = await withoutComments('THIRD_PARTY_ENGINE.md');
   await writeFile(path.join(folder, 'THIRD_PARTY_ENGINE.md'), [
     notice.trimEnd(), '',
-    ffmpegNotice(versionLine, options),
+    mac ? ffmpegMacNotice(versionLine, options) : ffmpegNotice(versionLine, options),
     ...(dxcTerms ? [dxcTerms, dxcNotice(dxc)] : []),
     '## OpenColorIO and the libraries linked with it', '',
     ocioList,
@@ -662,7 +1072,7 @@ export async function bundleEngine({ resources, desktop, located }) {
     vendoredList,
     '## The files of this folder', '',
     ...files.map(([name]) => `- \`${name}\``).sort(),
-    '', `They load besides, from Windows itself: ${[...ofWindows].sort().join(', ')}.`, '',
+    '', `They load besides, from ${system} itself: ${[...ofSystem].sort().join(', ')}.`, '',
     '## Rust crates in the engine', '',
     crateList,
   ].join('\n'));
@@ -670,8 +1080,8 @@ export async function bundleEngine({ resources, desktop, located }) {
   const size = (await Promise.all(files.map(([name]) => stat(path.join(folder, name))))).reduce((sum, one) => sum + one.size, 0);
   console.log(`The engine is in ${folder}: ${files.map(([name]) => name).sort().join(', ')} (${Math.round(size / 1024 / 1024)} MB), and the notices of FFmpeg, of OpenColorIO ${located.ocio.version}, of LibRaw ${located.libraw.version} and of ${crates.length} crates.`);
   return {
-    folder, files: files.map(([name]) => name).sort(), libraries: [...brought.keys()].sort(), ofWindows: [...ofWindows].sort(), versionLine,
-    crates: crates.length, dxc: dxc.skipped ? null : dxc.version, ocio: located.ocio.version, libraw: located.libraw.version,
+    folder, files: files.map(([name]) => name).sort(), code: [...machOs].sort(), libraries: [...brought.keys()].sort(), ofSystem: [...ofSystem].sort(), versionLine,
+    crates: crates.length, dxc: withDxc ? dxc.version : null, ocio: located.ocio.version, libraw: located.libraw.version,
     lensfun: lenses.length, ort: ort.skipped ? null : ort.version,
   };
 }

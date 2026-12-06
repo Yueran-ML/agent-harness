@@ -8,6 +8,7 @@ import { refusalText } from '../inspector/refusal';
 import { lutBroken, lutDimension, namedLuts } from '../color/luts';
 import { useLutLibrary } from '../color/useLuts';
 import { hdrOffEverywhere, useViewerHdr } from '../viewerDisplay';
+import { onMac, shortcutOf } from '../../app/system';
 import { useRawSidecars } from '../rawSidecars';
 import { useRawProRes } from '../rawProRes';
 import { CameraRawSettings } from './CameraRawSettings';
@@ -169,9 +170,11 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel, initia
     if (!opened) setProblem(said.settings.folderFailed);
   };
 
+  // What Save does, with the key that keeps the window open as the system writes it: Alt, or ⌥ on a Mac, whose Option key is Alt.
+  const applied = said.settings.applied(shortcutOf('Alt'));
   return <Sheet title={labels.title} wide onClose={onClose} foot={<>
     <button type="button" className="btn" onClick={onClose} data-first data-test="settings-cancel">{words.label.cancel}</button>
-    <button type="button" className="btn btn-main" disabled={settings === null} title={said.settings.applied}
+    <button type="button" className="btn btn-main" disabled={settings === null} title={applied}
       onClick={(event: ReactMouseEvent) => void save(event.altKey)} data-test="settings-save">{labels.save}</button>
   </>}>
     <div className="project-settings" data-test="project-settings">
@@ -205,7 +208,7 @@ export function ProjectSettings({ bridge, project, onClose, initialPanel, initia
         {/* The panels of the AI features, the render cache and the AI models act at once, as they send their changes themselves:
             Save is not what applies them. */}
         {panel !== 'master' && panel !== 'subtitles' && panel !== 'cache' && panel !== 'ai'
-          && <p className="caption" data-test="settings-applied">{said.settings.applied}</p>}
+          && <p className="caption" data-test="settings-applied">{applied}</p>}
       </div>
     </div>
   </Sheet>;
@@ -253,6 +256,7 @@ function Nits({ id, label, value, onCommit, test }: { id: string; label: string;
   return <input id={id} className="field project-nits" type="number" aria-label={label} value={typed ?? String(value)} min={1} max={10000}
     onChange={event => setTyped(event.target.value)} onBlur={commit}
     onKeyDown={(event) => {
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
       if (event.key === 'Enter') { event.preventDefault(); commit(); }
       else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setTyped(null); }
     }} data-test={`color-${test}`} />;
@@ -434,7 +438,7 @@ function ColorManagement({ bridge, settings, send, hdr, setHdr, openFolder }: {
         <span className="caption project-not-yet" data-test="not-yet-node_luts_in">{said.notYet}</span>
       </Row>}
       <Check label={labels.displayHdr} checked={hdr} onChange={setHdr} test="display_hdr" />
-      <p className="caption project-setting-hint">{said.displayHdr}{hdr && hdrOffEverywhere(viewer.shows) ? ` ${said.hdrOff}` : ''}</p>
+      <p className="caption project-setting-hint">{onMac() ? said.displayHdrMac : said.displayHdr}{hdr && hdrOffEverywhere(viewer.shows) ? ` ${onMac() ? said.hdrOffMac : said.hdrOff}` : ''}</p>
     </section>
     <section aria-label={labels.lookupTables}>
       <h3 className="overline">{labels.lookupTables}</h3>

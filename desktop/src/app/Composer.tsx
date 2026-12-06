@@ -12,7 +12,7 @@ import { effortOf, type Effort } from './effort';
 import { composerKey, keyOf } from './keys';
 import { useWords } from './locale';
 import { useOverlay } from './overlay';
-import { modifier } from './system';
+import { shortcutOf } from './system';
 import { goneWords, servicesToSwitchTo } from './tell';
 import { marksOf, taskText, type Mark } from './workflows/marks';
 
@@ -225,7 +225,7 @@ export function Composer({
           : declined && running ? words.hint.afterNo
             : attachments.length > 0 && isCommand(draft) ? words.hint.attachments.command
               : running && draft.trim().startsWith('/') ? words.hint.commandsWhenIdle
-                : running ? words.hint.keysRunning(modifier()) : words.hint.keysIdle;
+                : running ? words.hint.keysRunning(shortcutOf('Ctrl+Enter')) : words.hint.keysIdle(shortcutOf('Shift+Enter'));
 
   // What a person said and nothing has read yet, with the queue that it waits in. What a plugin put in is not shown here.
   const waiting = [
@@ -301,7 +301,8 @@ export function Composer({
               autoFocus
               onChange={event => setRewording({ key, text: event.target.value })}
               onKeyDown={event => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === 'Enter') {
                   event.preventDefault();
                   void reword(entry, rewording.text);
                 } else if (event.key === 'Escape') {

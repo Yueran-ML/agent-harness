@@ -93,6 +93,58 @@ it('handles Solo Safe, single/range/toggle selection and double-click rename wit
   const globalKey = vi.fn(); window.addEventListener('keydown', globalKey);
   fireEvent.keyDown(screen.getByRole('button', { name: 'Audio 1' }), { key: 'Delete' }); expect(globalKey).not.toHaveBeenCalled(); window.removeEventListener('keydown', globalKey);
 });
+it('takes ⌘ for Ctrl with a click on a Mac, which holds it in its place: Solo Safe, and a strip added to those chosen or taken away', async () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  const { call, props, rerender } = mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Solo Audio 1' }), { metaKey: true, shiftKey: true }); await settle();
+  expect((call.mock.calls[0] as any)[1].ops[0]).toMatchObject({ edit: 'set_track_audio', patch: { solo_safe: true } });
+  fireEvent.click(screen.getByRole('button', { name: 'Audio 2' }), { metaKey: true }); expect(props.onSelect).toHaveBeenLastCalledWith(['track:a1', 'track:a2']);
+  rerender(<Mixer {...props} selected={['track:a1', 'track:a2']} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Audio 1' }), { metaKey: true }); expect(props.onSelect).toHaveBeenLastCalledWith(['track:a2']);
+});
+it('sets Solo Safe by a press and a release on Solo with ⇧⌘ held on a Mac, as with Ctrl+Shift', async () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  const { call } = mount();
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Solo Audio 1' }), pointer(0, { metaKey: true, shiftKey: true }));
+  fireEvent.pointerUp(window); await settle();
+  expect((call.mock.calls[0] as any)[1].ops[0]).toMatchObject({ edit: 'set_track_audio', track: 'a1', patch: { solo_safe: true } });
+});
+it('keeps the strips chosen as a box is drawn with ⌘ held on a Mac, as with Ctrl, and adds those that the box takes in', () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  const { props } = mount();
+  const strip = document.querySelector('[data-mixer-strip="track:a3"]')!;
+  vi.spyOn(strip, 'getBoundingClientRect').mockReturnValue({ left: 120, right: 160, top: 120, bottom: 160, width: 40, height: 40, x: 120, y: 120, toJSON: () => ({}) });
+  const region = document.querySelector('.mixer-region')!;
+  const box = (extra = {}) => {
+    fireEvent.pointerDown(region, pointer(100, { clientX: 100, ...extra })); fireEvent.pointerMove(region, { clientX: 200, clientY: 200 }); fireEvent.pointerUp(region);
+  };
+  box({ metaKey: true }); expect(props.onSelect).toHaveBeenLastCalledWith(['track:a1', 'track:a3']);
+  // Without it, the box chooses only what it takes in.
+  box(); expect(props.onSelect).toHaveBeenLastCalledWith(['track:a3']);
+});
+it('takes the Windows key for no Ctrl with a click on Windows: Solo with it and Shift solos, and a strip clicked with it is chosen alone', async () => {
+  vi.stubGlobal('columbina', { platform: 'win32' });
+  const { call, props } = mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Solo Audio 1' }), { metaKey: true, shiftKey: true }); await settle();
+  expect((call.mock.calls[0] as any)[1].ops[0]).toMatchObject({ edit: 'set_track_audio', track: 'a1', patch: { solo: true } });
+  fireEvent.click(screen.getByRole('button', { name: 'Audio 2' }), { metaKey: true }); expect(props.onSelect).toHaveBeenLastCalledWith(['track:a2']);
+});
+it('solos by a press and a release on Solo with Shift and the Windows key held on Windows, as with Shift alone', async () => {
+  vi.stubGlobal('columbina', { platform: 'win32' });
+  const { call } = mount();
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Solo Audio 1' }), pointer(0, { metaKey: true, shiftKey: true }));
+  fireEvent.pointerUp(window); await settle();
+  expect((call.mock.calls[0] as any)[1].ops[0]).toMatchObject({ edit: 'set_track_audio', track: 'a1', patch: { solo: true } });
+});
+it('chooses only what a box takes in with the Windows key held on Windows, as without it', () => {
+  vi.stubGlobal('columbina', { platform: 'win32' });
+  const { props } = mount();
+  const strip = document.querySelector('[data-mixer-strip="track:a3"]')!;
+  vi.spyOn(strip, 'getBoundingClientRect').mockReturnValue({ left: 120, right: 160, top: 120, bottom: 160, width: 40, height: 40, x: 120, y: 120, toJSON: () => ({}) });
+  const region = document.querySelector('.mixer-region')!;
+  fireEvent.pointerDown(region, pointer(100, { clientX: 100, metaKey: true })); fireEvent.pointerMove(region, { clientX: 200, clientY: 200 }); fireEvent.pointerUp(region);
+  expect(props.onSelect).toHaveBeenLastCalledWith(['track:a3']);
+});
 it('resets only unautomated faders and commits numeric input through one transaction', async () => {
   const { call, props, rerender } = mount();
   fireEvent.doubleClick(screen.getByRole('slider', { name: 'Fader Audio 1' })); await settle();

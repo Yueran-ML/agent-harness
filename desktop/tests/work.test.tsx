@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 /**
  * The tools of a task beside its conversation: what it cost and planning on the status line, what
- * the user says of a turn and going back, tasks at set times, worktrees, the groups of QQ, and
- * pictures that are pasted.
+ * the user says of a turn and going back, tasks at set times and the conversations of their runs,
+ * worktrees, the groups of QQ, and pictures that are pasted.
  */
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ColumbinaBridge } from '../src/bridge';
+import App from '../src/app/App';
 import { Conversation } from '../src/app/Conversation';
+import { openingStorageKey } from '../src/app/opening';
 import { QqGroups } from '../src/app/QqGroups';
 import { Schedules } from '../src/app/Schedules';
 import { spentOf, StatusLine } from '../src/app/StatusLine';
@@ -18,7 +20,24 @@ import { en } from '../src/messages/en';
 import { zhCN } from '../src/messages/zh-CN';
 import { projectEvents } from '../src/state';
 import type { Workspace } from '../src/useWorkspace';
-import { begin, end, likeABrowser, log, reply, statusOf, user, workspaceWith, type Written } from './mounted';
+import { begin, end, gitHubWith, likeABrowser, log, reply, statusOf, user, workspaceWith, type Written } from './mounted';
+
+// The page as a whole, where a test draws it, shows the workspace that the test holds in its hand. The assistants, the music
+// and the opening are parts of their own and are not drawn here.
+const held = vi.hoisted(() => ({ workspace: null as unknown, github: null as unknown }));
+vi.mock('../src/useWorkspace', () => ({ useWorkspace: () => held.workspace }));
+vi.mock('../src/useUpdates', () => ({ useUpdates: () => ({ about: null, found: null, asking: false, checkNow: () => {} }) }));
+vi.mock('../src/useGitHub', async original => ({ ...await original<object>(), useGitHub: () => held.github }));
+vi.mock('../src/useAssistant', async () => {
+  const { noAssistant } = await import('./assistantAside');
+  return { useAssistant: () => noAssistant };
+});
+vi.mock('../src/BackgroundMusic', () => ({
+  useBackgroundMusic: () => ({ hasTrack: false, muted: false, setMuted: () => {} }),
+  MusicTitlebar: () => null,
+  MusicSettings: () => null,
+}));
+vi.mock('../src/StartupVideo', () => ({ StartupVideo: () => null }));
 
 beforeEach(likeABrowser);
 afterEach(() => {
@@ -67,6 +86,8 @@ describe('what the shell answers', () => {
     expect(sameFolder('F:\\work', 'F:\\work\\film', 'win32')).toBe(false);
     expect(sameFolder('/home/me/Film/', '/home/me/Film', 'linux')).toBe(true);
     expect(sameFolder('/home/me/Film', '/home/me/film', 'linux')).toBe(false);
+    // On Linux the two ways of writing an accent, as one letter or as an e followed by it, name two folders, as two cases of a letter do.
+    expect(sameFolder('/home/me/Café', '/home/me/Café', 'linux')).toBe(false);
   });
 
   it('says what failed without the channel that it came through', () => {
@@ -379,6 +400,86 @@ describe('the tasks that run at set times', () => {
     rerender(<Schedules workspace={workspaceWith({ scheduled: { id: 't1', name: 'News', session_id: 's-9', end: 'completed', told: 5 } })} language="en" />);
     await act(async () => {});
     expect(schedules.mock.calls.length).toBe(before + 1);
+  });
+});
+
+describe('the conversation of a run of a task at set times, opened from the settings', () => {
+  /** A task that ran in a folder, as the program lists it, with the conversation of its run. */
+  const ran = (cwd: string, session: string) => ({
+    id: session, name: 'News', cwd, prompt: 'Sum up.', every: 'day', at: '09:00', enabled: true, last: 5, last_end: 'completed',
+    last_session: session,
+  });
+  /** Draw the page of a workspace, after its opening was seen. */
+  const page = (workspace: Workspace) => {
+    localStorage.setItem(openingStorageKey, 'seen');
+    held.workspace = workspace;
+    held.github = gitHubWith();
+    render(<App />);
+  };
+  /** Open the settings, where the tasks at set times are listed. */
+  const openSettings = async () => {
+    fireEvent.click(one('status-may'));
+    await act(async () => {});
+  };
+  /** Open the conversation of the run of one of the tasks that the settings list. */
+  const openRun = (at: number) => { fireEvent.click(marked('schedule-open-run')[at]); };
+  /** Let the shell answer what the page asked of it. */
+  const settle = () => act(() => new Promise<void>(resolve => { setTimeout(resolve, 0); }));
+
+  afterEach(() => {
+    localStorage.clear();
+    delete document.documentElement.dataset.theme;
+    delete document.documentElement.dataset.size;
+  });
+
+  it('is opened on macOS in the project that is open only where the shell says that the task runs in its folder', async () => {
+    // A volume that tells the cases of the letters apart holds /Vol/Proj and /Vol/proj, two folders. The shell says so, as it
+    // asks the disk, and the page cannot tell it by the names.
+    const sameFolder = vi.fn(async (folder: string, cwd: string) => folder === cwd.replace(/\/$/, ''));
+    shellWith({
+      platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, sameFolder,
+      schedules: vi.fn(async () => ({ schedules: [ran('/Vol/Proj/', 's-here'), ran('/Vol/proj', 's-there')] })),
+    });
+    const workspace = workspaceWith({ folder: '/Vol/Proj' });
+    page(workspace);
+    await openSettings();
+    openRun(1);
+    // The settings are closed at once, and the page waits for the shell before it goes anywhere.
+    expect(document.querySelector('dialog')).toBeNull();
+    expect(workspace.openFolder).not.toHaveBeenCalled();
+    await settle();
+    expect(sameFolder.mock.calls).toEqual([['/Vol/Proj', '/Vol/proj']]);
+    expect(vi.mocked(workspace.openFolder).mock.calls).toEqual([['/Vol/proj', 's-there']]);
+    expect(workspace.openSession).not.toHaveBeenCalled();
+    await openSettings();
+    openRun(0);
+    await settle();
+    expect(vi.mocked(workspace.openSession).mock.calls).toEqual([['s-here']]);
+    // Where the shell cannot say, the folder of the task is opened at the conversation of the run, which is there either way.
+    sameFolder.mockRejectedValueOnce(new Error('The shell is gone.'));
+    await openSettings();
+    openRun(0);
+    await settle();
+    expect(vi.mocked(workspace.openFolder).mock.calls.at(-1)).toEqual(['/Vol/Proj/', 's-here']);
+    expect(workspace.openSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('is opened at once on Windows, where the page tells the folder of the project by its name and asks the shell nothing', async () => {
+    const sameFolder = vi.fn(async () => false);
+    shellWith({
+      platform: 'win32', setTheme: vi.fn(async () => {}), sameFolder,
+      schedules: vi.fn(async () => ({ schedules: [ran('f:/work/', 's-here'), ran('G:\\other', 's-there')] })),
+    });
+    const workspace = workspaceWith();
+    page(workspace);
+    // Nothing is waited for between the press and the conversation that it opens.
+    await openSettings();
+    openRun(0);
+    expect(vi.mocked(workspace.openSession).mock.calls).toEqual([['s-here']]);
+    await openSettings();
+    openRun(1);
+    expect(vi.mocked(workspace.openFolder).mock.calls).toEqual([['G:\\other', 's-there']]);
+    expect(sameFolder).not.toHaveBeenCalled();
   });
 });
 

@@ -106,6 +106,8 @@ contextBridge.exposeInMainWorld('columbina', {
   recentProjects: () => ipcRenderer.invoke('columbina:recent-projects'),
   openRecent: (folder) => ipcRenderer.invoke('columbina:open-recent', folder),
   forgetRecent: (folder) => ipcRenderer.invoke('columbina:forget-recent', typeof folder === 'string' ? folder : ''),
+  // Whether two paths name one folder: on macOS only the disk can say it, and the shell asks it. What is no string is refused there.
+  sameFolder: (one, other) => ipcRenderer.invoke('columbina:same-folder', one, other),
   services: () => ipcRenderer.invoke('columbina:services'),
   listModels: (service) => ipcRenderer.invoke('columbina:models', service),
   balance: (service) => ipcRenderer.invoke('columbina:balance', service),

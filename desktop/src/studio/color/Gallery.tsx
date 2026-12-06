@@ -26,6 +26,7 @@ import { Bookmark, Images, Search } from 'lucide-react';
 import { keyOf, redoesByY } from '../../app/keys';
 import { Sheet } from '../../app/Sheet';
 import { useWords } from '../../app/locale';
+import { shortcutOf } from '../../app/system';
 import type { EngineBridge } from '../../bridge';
 import {
   callEngine, EngineError, type Clip, type GalleryAlbum, type Group, type Still, type StillWhole, type Target, type Timeline,
@@ -291,7 +292,7 @@ export function useColorGallery({ bridge, session, project, language, revision, 
     if (!again) restorations.current = [];
     deletions.current = [...deletions.current, done.deleted];
     setChosen([]);
-    setNotice(said.deleted);
+    setNotice(said.deleted(shortcutOf('Ctrl+Z')));
   };
   /** Ctrl+Z while the Gallery has the focus: the stills deleted last back where they were. Whether there were any. */
   const restoreLast = () => {
@@ -481,6 +482,7 @@ export function useColorGallery({ bridge, session, project, language, revision, 
             ? <input className="field gallery-rename" value={renaming.value} aria-label={labels.renameAlbum} autoFocus data-test="album-name"
               onChange={event => setRenaming({ album: each.id, value: event.target.value })}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                 if (event.key === 'Enter') { event.preventDefault(); rename(); } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setRenaming(null); }
               }}
               onBlur={() => setRenaming(null)} />
@@ -508,7 +510,7 @@ export function useColorGallery({ bridge, session, project, language, revision, 
             onDoubleClick={(event) => { event.stopPropagation(); setAsking({ kind: 'label', still: still.id, value: still.label }); }}>{still.label}</span>
         </div>)}
         {gallery.loaded && shown.length === 0 && <p className="caption color-empty" data-test="stills-empty">
-          {gallery.error !== null ? said.failed : search.trim() !== '' && (album?.stills.length ?? 0) > 0 ? said.noneFound : said.empty}</p>}
+          {gallery.error !== null ? said.failed : search.trim() !== '' && (album?.stills.length ?? 0) > 0 ? said.noneFound : said.empty(shortcutOf('Ctrl+Alt+G'))}</p>}
       </div>
     </div>
     {memoriesShown && <ol className="gallery-memories" aria-label={labels.memories} data-test="memories">

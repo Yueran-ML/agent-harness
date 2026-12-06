@@ -4,6 +4,7 @@ import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
 import type { ColorSettings } from '../engine';
 import { hdrOffEverywhere, useViewerHdr } from '../viewerDisplay';
+import { onMac } from '../../app/system';
 import type { Menu } from './ColorMenu';
 import { CoveringMenu } from './CoveringMenu';
 import { lutMenuItems } from './luts';
@@ -45,7 +46,7 @@ export function ViewerOptions({ bridge, color, run, comparisons = [] }: {
   const off = viewer.hdr && hdrOffEverywhere(viewer.shows);
   return <>
     <button type="button" className="icon-btn" aria-label={labels.viewerOptions} aria-haspopup="menu" aria-expanded={menu !== null}
-      title={off ? `${labels.viewerOptions}\n${words.hint.studio.settings.hdrOff}` : labels.viewerOptions}
+      title={off ? `${labels.viewerOptions}\n${onMac() ? words.hint.studio.settings.hdrOffMac : words.hint.studio.settings.hdrOff}` : labels.viewerOptions}
       onClick={event => (menu ? close() : open(event.currentTarget.getBoundingClientRect()))} data-test="viewer-options"><Ellipsis size={14} /></button>
     {menu && <CoveringMenu menu={menu} onClose={close} />}
   </>;

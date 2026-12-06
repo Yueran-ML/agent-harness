@@ -207,9 +207,13 @@ export function refusalOf(code: number | null, data: unknown, message: string): 
   return { kind: 'refused', reason: 'other', detail: message };
 }
 
-/** Whether a film was encoded by Windows itself (Media Foundation, `h264_mf` or `hevc_mf`) as a fallback: the graphics card has no encoder for it. One asked for by its name is no fallback. */
+/**
+ * Whether a film was encoded by the system itself as a fallback, the graphics card having no encoder for it: by Windows (Media
+ * Foundation, `h264_mf` or `hevc_mf`), or by macOS on the processor (VideoToolbox, `h264_videotoolbox` or `hevc_videotoolbox`,
+ * the names that its encoder on the graphics has too, which is no fallback). One asked for by its name is no fallback.
+ */
 export function encodedBySystem(job: Pick<RenderJob, 'encoder' | 'fallback' | 'state'>): boolean {
-  return job.state === 'done' && job.fallback && (job.encoder ?? '').endsWith('_mf');
+  return job.state === 'done' && job.fallback && /_(mf|videotoolbox)$/.test(job.encoder ?? '');
 }
 /** Whether a film came out as ProRes in a .mov where H.264 or HEVC was asked for: the computer has no encoder for them. */
 export function fellBack(job: Pick<RenderJob, 'codec' | 'encoder' | 'state'>): boolean {

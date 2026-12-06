@@ -25,6 +25,7 @@ import { TranscriptWindow } from '../src/studio/transcript/TranscriptWindow';
 import { transcribingOf } from '../src/studio/transcript/useTranscript';
 import type { TimelineWord } from '../src/studio/videoAiEngine';
 import type { Transcript, Word } from '../src/studio/videoAiModel';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 import { clip, media as interview, timeline } from './timeline-fixture';
 
@@ -335,6 +336,20 @@ describe('the window in the studio', () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByTestId('transcript-window'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the search and itself open while an input method takes Escape in the field of the replacement', async () => {
+    const { onClose } = windowOf({ media: ['m1'] });
+    await settle();
+    fireEvent.click(screen.getByTestId('transcript-search-open'));
+    const replacement = () => screen.queryByTestId('transcript-replacement') as HTMLInputElement | null;
+    fireEvent.change(replacement()!, { target: { value: 'こんにちは' } });
+    fireEvent.keyDown(replacement()!, composing('Escape'));
+    expect(replacement()?.value).toBe('こんにちは');
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(replacement()!, { key: 'Escape' });
+    expect(screen.queryByTestId('transcript-search')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('says where it lies, so that the view the engine draws of a viewer under it is hidden, and lies nowhere once it is gone', async () => {

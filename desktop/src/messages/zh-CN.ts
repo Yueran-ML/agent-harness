@@ -61,6 +61,10 @@ const afterLimit = '它停在了下一步之前。需要的话，可以让它接
 // The days of the week, for a task that runs on one of them.
 const weekdays = { mon: '周一', tue: '周二', wed: '周三', thu: '周四', fri: '周五', sat: '周六', sun: '周日' };
 
+// A shortcut that ends with Enter, as the system writes it, with that key named as Chinese names it: Shift+Enter is Shift+回车,
+// and ⇧Enter on a Mac is ⇧回车.
+const withEnter = (keys: string): string => keys.replace(/Enter$/, '回车');
+
 export const zhCN: Messages = {
   duration,
 
@@ -343,6 +347,7 @@ export const zhCN: Messages = {
     tellMe: 'Columbina 等我或者做完时通知我',
     startup: '启动',
     loginItem: '登录 Windows 时启动 Columbina 并留在托盘里',
+    loginItemMac: '登录这台 Mac 时启动 Columbina 并留在菜单栏里',
 
     key: {
       title: '模型服务',
@@ -686,6 +691,7 @@ export const zhCN: Messages = {
       exportTheme: '导出…',
       remove: '删除',
       moveToTrash: '移到回收站',
+      moveToTrashMac: '移到废纸篓',
       title: '自定义主题',
       name: '名称',
       base: '底色',
@@ -850,7 +856,7 @@ export const zhCN: Messages = {
         presets: '预设', custom: '自定义', listView: '列表视图', presetMaster: '母版', presetAudio: '音频', presetMine: '我的预设',
         presetSize: '尺寸', timelineSize: '与时间线相同', presetRate: '码率', presetSound: '声音', soundOnly: '只出声音',
         defaultSound: '由文件格式决定', pcm24: 'PCM 24 位', pcmFloat: 'PCM 32 位浮点',
-        exportTo: '导出到…', exporting: '正在导出', cancelling: '正在取消', encoder: '编码器', reveal: '打开所在文件夹',
+        exportTo: '导出到…', exporting: '正在导出', cancelling: '正在取消', encoder: '编码器', reveal: '打开所在文件夹', revealMac: '在访达中显示',
         frames: (done: number, total: number) => `${done} / ${total} 帧`,
       },
       migration: { duckYes: "补上", duckNo: "不用了", duckPending: "处理中…", details: '详情', hideDetails: '收起详情', timeline: '时间线', dropped: '没有迁移的部分', notes: '备注', failed: '没能迁移' },
@@ -949,7 +955,7 @@ export const zhCN: Messages = {
           suffix: '后缀', overwrite: '替换已有的文件',
           tokens: { name: '文件名', photo: '照片 ID', version: '版本', index: '序号', title: '标题', date: '拍摄日期' },
           exporting: '正在导出照片', cancelling: '正在取消', done: '导出完成', failed: '导出失败', cancelled: '导出已取消',
-          stopped: '导出已停止', written: '已写出', notWritten: '未写出', details: '详情', reveal: '打开文件夹',
+          stopped: '导出已停止', written: '已写出', notWritten: '未写出', details: '详情', reveal: '打开文件夹', revealMac: '在访达中显示',
           summaryTitle: '照片导出',
           reasons: {
             read: '无法读取', draw: '无法绘制', too_large: '尺寸过大', write: '无法写入',
@@ -1341,8 +1347,8 @@ export const zhCN: Messages = {
       },
     },
 
-    keysIdle: '回车发送，Shift+回车换行，输入斜杠打开命令。',
-    keysRunning: (key: string) => `${key}+回车发送的话马上被读到，回车发送的等下一步。连按两次 Esc 停下回合。`,
+    keysIdle: (newLine: string) => `回车发送，${withEnter(newLine)}换行，输入斜杠打开命令。`,
+    keysRunning: (sendNow: string) => `${withEnter(sendNow)}发送的话马上被读到，回车发送的等下一步。连按两次 Esc 停下回合。`,
     escAgain: '再按一次 Esc 停下回合。',
     returned: '你发出的话还没有被读到，已经放回输入框。',
     confirmLeave: 'Columbina 还在处理这个任务，离开会停下这个回合。',
@@ -1381,6 +1387,8 @@ export const zhCN: Messages = {
     serviceNotStarted: '服务进程没能启动。',
     tellMe: '只在这个窗口不在前台时通知。',
     loginItem: '如果上次退出 Columbina 时飞书助手在运行，它会跟着启动。点托盘里的图标可以打开窗口。',
+    loginItemMac: '如果上次退出 Columbina 时飞书助手在运行，它会跟着启动。从菜单栏或程序坞里的图标可以打开窗口。',
+    loginItemApproval: 'macOS 还不会在登录时打开它：请在“系统设置”中点“通用”，再点“登录项”，允许 Columbina。',
 
     consentRun: 'Columbina 想运行这条命令。',
     consentWrite: 'Columbina 想修改这个文件。',
@@ -1438,6 +1446,7 @@ export const zhCN: Messages = {
     themeEditor: {
       about: '自定义主题以 Moonveil 或 Moonwhite 为底色，只写要改的颜色，用十六进制表示。它是主题文件夹里的一个文件，可以分享给别人。',
       removeAsk: (name: string) => `“${name}”会被移到回收站，之后可以从那里恢复。`,
+      removeAskMac: (name: string) => `“${name}”会被移到废纸篓，之后可以从那里恢复。`,
       imported: (name: string) => `已导入“${name}”。`,
       unknownKeys: (keys: string) => `主题里没有这些名称的颜色，已跳过：${keys}。`,
       badValues: (keys: string) => `这些颜色不是十六进制写法，已跳过：${keys}。`,
@@ -1487,6 +1496,8 @@ export const zhCN: Messages = {
       blankInKey: '密钥中间不会有空白。看看粘贴时是不是多带了别的内容。',
       failed: {
         network: '连不上这个服务。看看这台电脑是否联网；如果用了代理，看看代理是否开着。',
+        local_network: '局域网里的服务或代理没有回答。它所在的电脑可能没有开机，也可能是 macOS 不允许 Columbina 使用本地网络：'
+          + '请在“系统设置”中点“隐私与安全”，再点“本地网络”，允许 Columbina。',
         timeout: '服务没有及时回答。稍后再试。',
         key: '服务不接受这个密钥。看看是否复制完整了。',
         forbidden: '服务接受这个密钥，但不允许这样用：可能是账户余额不足，或者这个密钥没有使用模型的权限。',
@@ -1529,6 +1540,8 @@ export const zhCN: Messages = {
       notSwitched: '服务没有换成。',
       failed: {
         network: '连不上这个服务。看看这台电脑是否联网；如果用了代理，看看代理是否开着。',
+        local_network: '局域网里的服务或代理没有回答。它所在的电脑可能没有开机，也可能是 macOS 不允许 Columbina 使用本地网络：'
+          + '请在“系统设置”中点“隐私与安全”，再点“本地网络”，允许 Columbina。',
         timeout: '服务没有及时回答。稍后再试。',
         key: '服务不接受为它设置的密钥。',
         forbidden: '服务接受了密钥，但不让它列出模型：可能是账户余额不足，或者这个密钥没有使用模型的权限。',
@@ -1612,6 +1625,7 @@ export const zhCN: Messages = {
       stopping: '正在停止助手。',
       elsewhere: '助手正在这台电脑的别处运行，比如在终端里，要在那里停止。',
       withColumbina: '助手运行时，关掉窗口后 Columbina 会留在托盘里，助手照常回复；要都停下，在托盘里选退出。退出时助手在运行的话，下次打开会自动启动。',
+      withColumbinaMac: '助手运行时，关掉窗口后 Columbina 会留在菜单栏和程序坞里，助手照常回复；要都停下，按 ⌘Q 或在菜单栏里选退出。退出时助手在运行的话，下次打开会自动启动。',
       writable: '打开后，助手可以在它自己的文件夹里新建和修改文件，但仍然不能运行命令。助手在运行的话，改动后会重新启动。',
       writableFailed: '没能更改助手能否修改文件的设置。',
       folderFailed: '没能打开助手的文件夹。',
@@ -1675,6 +1689,7 @@ export const zhCN: Messages = {
       stopping: '正在停止助手。',
       elsewhere: '助手正在这台电脑的别处运行，比如在终端里，要在那里停止。',
       withColumbina: '助手运行时，关掉窗口后 Columbina 会留在托盘里，助手照常回复；要都停下，在托盘里选退出。退出时助手在运行的话，下次打开会自动启动。',
+      withColumbinaMac: '助手运行时，关掉窗口后 Columbina 会留在菜单栏和程序坞里，助手照常回复；要都停下，按 ⌘Q 或在菜单栏里选退出。退出时助手在运行的话，下次打开会自动启动。',
       writable: '打开后，助手可以在它自己的文件夹里新建和修改文件，但仍然不能运行命令。助手在运行的话，改动后会重新启动。',
       writableFailed: '没能更改助手能否修改文件的设置。',
       folderFailed: '没能打开助手的文件夹。',
@@ -1721,6 +1736,8 @@ export const zhCN: Messages = {
       stopping: '正在停止助手。',
       elsewhere: '助手正在这台电脑的别处运行（比如终端），要在那里停止。',
       withColumbina: '助手运行时，关闭窗口后 Columbina 会留在托盘里，助手继续回复。从托盘退出会把两者都停下。'
+        + 'Columbina 退出时助手若在运行，下次启动会自动重新运行。',
+      withColumbinaMac: '助手运行时，关闭窗口后 Columbina 会留在菜单栏和程序坞里，助手继续回复。按 ⌘Q 或从菜单栏退出会把两者都停下。'
         + 'Columbina 退出时助手若在运行，下次启动会自动重新运行。',
       folderFailed: '没能打开助手的文件夹。',
       service: '助手启动时使用 Columbina 当时选用的模型服务。换了服务以后，请停止助手再重新启动。',
@@ -1898,7 +1915,7 @@ export const zhCN: Messages = {
       },
       timeline: { empty: '选择或创建一条时间线，开始剪辑。' },
       settings: {
-        applied: '点击「保存」后改动才会生效，并作为一步撤销。按住 Alt 点击「保存」可以不关闭此窗口。',
+        applied: (alt: string) => `点击「保存」后改动才会生效，并作为一步撤销。按住 ${alt} 点击「保存」可以不关闭此窗口。`,
         changedElsewhere: '项目设置在别处被修改过。你在这里没改的项已显示为新的值。',
         folderAbsent: '这个文件夹还不存在。',
         folderFailed: '无法打开这个文件夹。',
@@ -1907,6 +1924,8 @@ export const zhCN: Messages = {
         displayHdr: '这一项保存在这台电脑上，对所有项目有效。只有在 Windows 显示设置中打开 HDR，检视器才会显示 HDR。',
         notYet: '尚未生效：随项目保存，但在这个版本中不改变画面。',
         hdrOff: 'Windows 没有为检视器所在的显示器打开 HDR，所以检视器显示 SDR。',
+        displayHdrMac: '这一项保存在这台电脑上，对所有项目有效。只有在 macOS 能显示 HDR（EDR）的显示器上，检视器才会把 HDR 画面显示为 HDR。',
+        hdrOffMac: '检视器所在的显示器不能显示 HDR，所以检视器显示 SDR。',
         lutFolders: 'LUT 按以下顺序在这些文件夹中查找。',
       },
       loadSource: '在媒体池里双击素材，就能在这里看到。',
@@ -1965,6 +1984,7 @@ export const zhCN: Messages = {
         stopped: '导出过程中工作室的引擎停止了。',
         fallback: '这台电脑没有 H.264 或 HEVC 的硬件编码器，所以影片改用 ProRes 写进了 .mov 文件。',
         fallbackSystem: '显卡没有这部影片可用的编码器，所以改由 Windows 自带的编码器（Media Foundation）编码。速度会慢一些，文件仍是你要的那个。',
+        fallbackSystemMac: '这台 Mac 的显卡编码不了这部影片，所以改由 macOS 在处理器上编码（VideoToolbox）。速度会慢一些，文件仍是你要的格式。',
         refused: {
           busy: '这个项目正在进行另一个导出，可能是 Agent 发起的。等它完成后再试。',
           exists: '这次导出要在影片旁写的文件已经存在，例如 SRT 或 .mov 文件。换一个文件名，或者先把它们移走。',
@@ -2029,7 +2049,7 @@ export const zhCN: Messages = {
             other: '跟踪失败。',
           },
         },
-        planarRegion: '在检视器里拖动区域的点。点击区域的一条边，会在那里添加一个点；按住 Alt 点击一个点，会把它移除。',
+        planarRegion: (alt: string) => `在检视器里拖动区域的点。点击区域的一条边，会在那里添加一个点；按住 ${alt} 点击一个点，会把它移除。`,
         planarRegionRange: '区域需要 3 到 64 个点，而且每个点都不能离画面太远。',
         planarCornersRange: '边角定位有一个角离画面太远。',
         planarReferenceRange: '参考帧离这个片段太远。',
@@ -2063,10 +2083,10 @@ export const zhCN: Messages = {
         noNodes: '这个调色还没有节点。',
         incomplete: '调色已停用：有未连接的节点。',
         gallery: {
-          empty: '这个相册里没有静帧。按 Ctrl+Alt+G 抓取一张。',
+          empty: (keys: string) => `这个相册里没有静帧。按 ${keys} 抓取一张。`,
           noneFound: '这里没有静帧的标签与之相符。',
           failed: '无法读取画廊。',
-          deleted: '已删除。在画廊中按 Ctrl+Z 可以恢复。',
+          deleted: (keys: string) => `已删除。在画廊中按 ${keys} 可以恢复。`,
           confirmRemoveAlbum: '相册将连同其中的所有静帧一起被移除，且无法撤销。',
           refusals: {
             last_album: '最后一个相册不能移除。',
@@ -2117,6 +2137,7 @@ export const zhCN: Messages = {
           refused: '当前帧无法使用窗口控制。请重新选择窗口后重试。',
           warped: '上方的液化图层或塑形图层使此调整图层变形，它的窗口不能在画面上编辑。请在此处编辑。',
           selectedPoints: '在框内拖动可移动这些点，拖动角可等比缩放，拖动边可拉伸，在角外侧附近拖动可旋转。按 Backspace 删除，按 Esc 取消选择。',
+          selectedPointsMac: '在框内拖动可移动这些点，拖动角可等比缩放，拖动边可拉伸，在角外侧附近拖动可旋转。按 ⌫ 删除，按 Esc 取消选择。',
           topology: {
             maximum: '多边形窗口最多 {most} 个点，未添加该点。',
             minimum: '多边形窗口至少保留 {least} 个点，未删除该点。',
@@ -2162,7 +2183,7 @@ export const zhCN: Messages = {
           browser: '示波器只在桌面应用中显示。',
         },
       },
-      windowsOnly: '剪辑工作室目前只支持 Windows，macOS 之后会加入。',
+      notHere: '剪辑工作室只支持 Windows 和 macOS。',
       browser: '检视器只在桌面应用里显示。',
       opening: '正在工作室里打开这个项目。',
       takingOver: '正在从 Agent 那里接管这个项目。',
@@ -2235,8 +2256,12 @@ export const zhCN: Messages = {
           refused: '项目无法接收这些照片。',
           apple: 'Apple 照片保存它们的方式无法读取。',
         },
-        keys: '快捷键：0 到 5 设置星级，P 选用，X 排除，U 去掉旗标，6 到 9 设置橙色、黄色、绿色和蓝色色标，方向键沿胶片条移动，Alt 加方向键在相册内移动选中的照片，G 显示灯箱，R 打开或关闭裁剪工具，\\ 对比照片调整前后的样子，Ctrl+Shift+C 复制设置，Ctrl+Shift+V 粘贴到选中的照片，Ctrl+Shift+S 同步设置，Ctrl+Shift+E 导出照片。',
-        crop: '拖动角或边进行裁剪，在框内拖动可移动裁剪框。点“拉直”或按住 Ctrl 可沿地平线画一条线。按 Enter 应用，按 Esc 取消。',
+        leftOutMac: {
+          icloud: '这些原片只存在 iCloud 中。先下载原片（在“照片”设置的 iCloud 中选“下载原片到此 Mac”），再重新导入图库。',
+          referenced: '这些文件放在图库之外，不在图库记下的位置，或者在无法读取的文件夹里。先接上存放它们的磁盘，或者取得读取那个文件夹的权限，再重新导入图库；也可以找到它们，再导入它们所在的文件夹。',
+        },
+        keys: (held: string, copy: string, paste: string, sync: string, exported: string) => `快捷键：0 到 5 设置星级，P 选用，X 排除，U 去掉旗标，6 到 9 设置橙色、黄色、绿色和蓝色色标，方向键沿胶片条移动，${held} 加方向键在相册内移动选中的照片，G 显示灯箱，R 打开或关闭裁剪工具，\\ 对比照片调整前后的样子，${copy} 复制设置，${paste} 粘贴到选中的照片，${sync} 同步设置，${exported} 导出照片。`,
+        crop: (held: string) => `拖动角或边进行裁剪，在框内拖动可移动裁剪框。点“拉直”或按住 ${held} 可沿地平线画一条线。按 Enter 应用，按 Esc 取消。`,
         compareNeedsView: '对比画面由引擎的查看器绘制，浏览器中没有这个查看器。',
         draft: '设置变化时先显示草稿，随后显示清晰的画面。',
         missingLuts: '这些 LUT 无法读取，照片显示时不含它们。',

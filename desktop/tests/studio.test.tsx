@@ -1031,6 +1031,32 @@ describe('the studio as a keyboard and a reader know it', () => {
     await settle();
   });
 
+  it('shows the Deliver page at Control+M on a Mac, and leaves ⌘M to the system, whose menu minimizes the window with it', async () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    const engine = engineWith(projectOf(mediaOf('m1')));
+    await studio(engine);
+    for (const held of [{ metaKey: true }, { ctrlKey: true, metaKey: true }]) {
+      expect(fireEvent.keyDown(document.body, { key: 'm', ...held })).toBe(true);
+    }
+    expect(marked('deliver-page')).toHaveLength(0);
+    expect(fireEvent.keyDown(document.body, { key: 'M', ctrlKey: true })).toBe(false);
+    expect(marked('deliver-page')).toHaveLength(1);
+    await settle();
+  });
+
+  it('shows the Deliver page on Windows at Ctrl+M, and at M with the Windows key too', async () => {
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    const engine = engineWith(projectOf(mediaOf('m1')));
+    await studio(engine);
+    expect(fireEvent.keyDown(document.body, { key: 'm', metaKey: true })).toBe(false);
+    expect(marked('deliver-page')).toHaveLength(1);
+    fireEvent.click(one('page-edit'));
+    expect(marked('deliver-page')).toHaveLength(0);
+    expect(fireEvent.keyDown(document.body, { key: 'M', ctrlKey: true })).toBe(false);
+    expect(marked('deliver-page')).toHaveLength(1);
+    await settle();
+  });
+
   it('says where the playhead is in timecode, on a bar that the keyboard reaches', async () => {
     const engine = engineWith(projectOf(mediaOf('m1')), { state: stateOf({ frame: 60, last: 249 }) });
     await studio(engine);

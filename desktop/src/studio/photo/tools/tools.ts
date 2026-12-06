@@ -7,6 +7,7 @@
  * its view, draws its cursor and previews, and applies each stroke as one step.
  */
 import type { Key } from '../../../app/keys';
+import { onMac } from '../../../app/system';
 import type { PhotoToolsLabel } from '../../../messages/photoTools';
 import type {
   AnyToolOptions, PhotoToolSpec, ToolColour, ToolKind, ToolOptionsOf, ToolOptionsPatch, ToolTarget,
@@ -278,13 +279,14 @@ const ARROWS: Readonly<Partial<Record<string, readonly [number, number]>>> = {
  * (or puts it away) and Enter applies it; D gives it its colours again; Ctrl+D deselects, Ctrl+Shift+I inverts the selection and,
  * with a tool that selects, Ctrl+A selects all; Ctrl+J and Ctrl+Shift+J make a layer of the selection by copying and by cutting it,
  * Ctrl+Shift+C copies it merged where there is a clipboard of layers, and Ctrl+E merges the layer down; the arrows move the layer
- * of the move tool by a pixel, ten with Shift. A key held down goes on only for a size, a hardness and a move.
+ * of the move tool by a pixel, ten with Shift. A key held down goes on only for a size, a hardness and a move. On a Mac ⌘ is held
+ * in the place of Ctrl, as Photoshop there has it (⌘T, ⌘J, ⇧⌘J); elsewhere these keys stay with Ctrl alone.
  */
 export function toolKey(key: Key, context: ToolKeyContext): ToolKeyCommand | null {
-  if (key.composing || key.meta) return null;
+  if (key.composing || (key.meta && !onMac())) return null;
   const letter = /^Key([A-Z])$/.exec(key.code ?? '')?.[1]?.toLowerCase() ?? (key.key.length === 1 ? key.key.toLowerCase() : '');
   const bound = context.bound;
-  if (key.ctrl) {
+  if (key.ctrl || key.meta) {
     if (key.alt || key.repeat) return null;
     if (key.shift) {
       if (letter === 'x') return { kind: 'tool', tool: 'liquify' };

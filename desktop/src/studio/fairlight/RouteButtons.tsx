@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOverlay } from '../../app/overlay';
 import type { ProcessorProps } from '../audio/useProcessor';
-import { mixerStrips, operationTargets, type MixerStrip, type Modifiers } from '../audio/mixerModel';
+import { ctrlHeld, mixerStrips, operationTargets, type MixerStrip, type Modifiers } from '../audio/mixerModel';
 import { targetOf } from '../audio/processorModel';
 import { busChoices, outputsOf, routingChanges, type Routes } from '../audio/routingModel';
 import { useAudioGesture } from '../timeline/useAudioGesture';
@@ -131,7 +131,8 @@ export function RouteButtons({ context, strip, field, onOpen }: {
         title={reason === 'bus_cycle' ? t('Routing cycle') : reason === 'bus_depth' ? t('Maximum six routing levels') : reason ? t('Maximum ten routes') : undefined}
         onClick={event => {
           apply(bus.id, assigned ? 'remove' : 'add', event);
-          if (!event.ctrlKey)
+          // Ctrl, ⌘ on a Mac, keeps the list open for another bus.
+          if (!ctrlHeld(event))
             setOpen(false);
         }}
       >

@@ -57,6 +57,7 @@ function NumberBox({ control, value, label, onValue, test }: {
   return <input className="field mono tool-option-box" type="text" inputMode="decimal" autoComplete="off" spellCheck={false} aria-label={label}
     value={draft ?? String(shownOf(control, value))} onChange={event => write(event.target.value)} onBlur={commit}
     onKeyDown={(event) => {
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
       if (event.key === 'Enter') { event.preventDefault(); commit(); }
       else if (event.key === 'Escape' && typed.current !== null) { event.preventDefault(); event.stopPropagation(); write(null); }
     }} data-test={test} />;

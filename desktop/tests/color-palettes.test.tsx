@@ -15,6 +15,7 @@ import {
 import { stepAtCursor } from '../src/studio/color/controls';
 import { placeOf } from '../src/studio/color/useNodeEdit';
 import { mergePatch, type Corrector, type GradeNode, type Target } from '../src/studio/engine';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 
 const rect = (left: number, top: number, w: number, h: number) => ({ left, top, width: w, height: h, right: left + w, bottom: top + h, x: left, y: top, toJSON() {} });
@@ -194,6 +195,25 @@ describe('the Primaries palette', () => {
     expect(palettes.sent()).toHaveLength(before);
   });
 
+  it('moves the colour balance with the Windows key held in the ring on Windows, as with no key, and turns no master', async () => {
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    const palettes = mount();
+    drag(ring('lift'), [90, 90], [130, 90], { metaKey: true });
+    await settle();
+    const lift = (onlyPatch(palettes.sent()) as { primaries: { lift: Record<string, number> } }).primaries.lift;
+    expect(Object.keys(lift).sort()).toEqual(['b', 'g', 'r']);
+    expect(lift.b).toBeCloseTo(0.2, 2);
+  });
+
+  it('turns the master with ⌘ in the ring on a Mac, which holds it in the place of Ctrl, and names the key of Auto Color as a Mac writes it', async () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    const palettes = mount({ primaries: { lift: { r: 0.05 } } });
+    drag(ring('lift'), [50, 50], [100, 50], { metaKey: true });
+    await settle();
+    expect(onlyPatch(palettes.sent())).toEqual({ primaries: { lift: { y: 0.1, r: 0.15, g: 0.1, b: 0.1 } } });
+    expect(screen.getByRole('button', { name: 'Auto Color' }).title).toBe('Auto Color (⌥⇧C)');
+  });
+
   it('resets the colour of a ring with a double click, keeping its master; the wheel and the palette with their buttons', async () => {
     const palettes = mount({ primaries: { lift: { y: 0.3, r: 0.2, g: 0.1, b: 0 }, gain: { r: 1.2 }, saturation: 70 } });
     fireEvent.doubleClick(ring('lift'));
@@ -253,6 +273,24 @@ describe('the Primaries palette', () => {
     await settle();
     expect(palettes.sent()).toHaveLength(2);
     expect(lift.value).toBe('1.00');
+  });
+
+  it('leaves Enter, Escape and the arrows in a number being written to an input method that is putting it together', async () => {
+    const palettes = mount();
+    const lift = box('primaries.lift.r');
+    fireEvent.doubleClick(lift);
+    fireEvent.change(lift, { target: { value: '0.25' } });
+    lift.setSelectionRange(4, 4);
+    fireEvent.keyDown(lift, composing('ArrowUp'));
+    expect(lift.value).toBe('0.25');
+    fireEvent.keyDown(lift, composing('Enter'));
+    await settle();
+    expect(palettes.sent()).toEqual([]);
+    fireEvent.keyDown(lift, composing('Escape'));
+    expect([lift.readOnly, lift.value]).toEqual([false, '0.25']);
+    fireEvent.keyDown(lift, { key: 'Enter' });
+    await settle();
+    expect(onlyPatch(palettes.sent())).toEqual({ primaries: { lift: { r: 0.25 } } });
   });
 
   it('has the Bars and Log modes, Alt+Z between Wheels and Log, and Low and High Range in Log', async () => {

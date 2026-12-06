@@ -8,7 +8,8 @@ import { sameChannels, stripChannels, useMeterReading, type MeterSource } from '
 import { NameField } from '../media/NameField';
 import { Fader } from '../audio/Fader';
 import { Meter } from '../audio/Meter';
-import { faderReading, formatDb, type MixerStrip, type Modifiers } from '../audio/mixerModel';
+import { ctrlHeld, faderReading, formatDb, type MixerStrip, type Modifiers } from '../audio/mixerModel';
+import { shortcutOf } from '../../app/system';
 import { useFailureText, useFairlightText } from './words';
 import type { ProcessorProps } from '../audio/useProcessor';
 import { defaultDynamics, defaultEq, ORDERINGS, processorWritable, type ProcessorModule } from '../audio/processorModel';
@@ -142,10 +143,10 @@ export function ChannelStrip({ strip, seconds, value, selected, meters, prefader
       aria-label={`${t(field)} ${strip.name}`} aria-pressed={field==='mute'?muted:strip[field]} data-safe={field === 'solo' && strip.safe || undefined}
       data-automation-state={field === 'mute' ? automation?.status({ of, path: 'mute' }) ?? undefined : undefined}
       onContextMenu={field === 'mute' ? showMenu.open({ of, path: 'mute' }) : undefined}
-      title={field === 'solo' ? `${t('Solo Safe')}: Ctrl+Shift` : t('mute')}
-      onPointerDown={event => {if(field==='mute'&&recording){event.preventDefault();instantMute();}else onSweep(field === 'solo' && event.ctrlKey && event.shiftKey ? 'solo_safe' : field, event);}}
+      title={field === 'solo' ? `${t('Solo Safe')}: ${shortcutOf('Ctrl+Shift')}` : t('mute')}
+      onPointerDown={event => {if(field==='mute'&&recording){event.preventDefault();instantMute();}else onSweep(field === 'solo' && ctrlHeld(event) && event.shiftKey ? 'solo_safe' : field, event);}}
       onPointerEnter={event => {if(!recording)onEnter(field, event);}}
-      onClick={event => { if(event.detail===0&&field==='mute'&&recording){instantMute();return;} if (event.detail === 0) onToggle(field === 'solo' && event.ctrlKey && event.shiftKey ? 'solo_safe' : field, event); }}>{field === 'solo' ? strip.safe ? 'S·' : 'S' : 'M'}</button>)}
+      onClick={event => { if(event.detail===0&&field==='mute'&&recording){instantMute();return;} if (event.detail === 0) onToggle(field === 'solo' && ctrlHeld(event) && event.shiftKey ? 'solo_safe' : field, event); }}>{field === 'solo' ? strip.safe ? 'S·' : 'S' : 'M'}</button>)}
       {showMenu.menu}</div>
     <div className="mixer-fader-meter" onContextMenu={event => {
       if (automation) { event.preventDefault(); setMenu({ kind: 'fader', x: event.clientX, y: event.clientY }); }

@@ -16,6 +16,7 @@ import { blackPointEdits, customPickPoints, hslPickPoints, whitePointEdits } fro
 import { fullCorrector } from '../src/studio/color/corrector';
 import { AT_ONCE, GradedThumbnails, stampOf } from '../src/studio/color/gradedThumbnails';
 import { mergePatch, newQualifier, type Corrector, type GradeNode, type Qualifier, type Target, type ViewPointer, type ViewerTool } from '../src/studio/engine';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 
 const rect = (left: number, top: number, w: number, h: number) => ({ left, top, width: w, height: h, right: left + w, bottom: top + h, x: left, y: top, toJSON() {} });
@@ -356,6 +357,20 @@ describe('the pickers of Primaries and Curves on the viewer', () => {
     // Escape lets an armed picker go.
     fireEvent.click(byTest('picker-white')); await settle();
     expect(palettes.hold.active).not.toBeNull();
+    fireEvent.keyDown(document.body, { key: 'Escape' }); await settle();
+    expect(palettes.hold.active).toBeNull();
+  });
+
+  it('stay armed while an input method takes Escape in a number being written, and let go on Escape otherwise', async () => {
+    const palettes = mount({}, { center: 'curves', tool: 'none', colourAt: () => [0.1, 0.2, 0.05] });
+    fireEvent.click(byTest('picker-white')); await settle();
+    expect(palettes.hold.active).not.toBeNull();
+    const lift = document.querySelector<HTMLInputElement>('[data-field="primaries.lift.r"] .color-number-box')!;
+    fireEvent.doubleClick(lift);
+    fireEvent.change(lift, { target: { value: '0.25' } });
+    fireEvent.keyDown(lift, composing('Escape')); await settle();
+    expect(palettes.hold.active).not.toBeNull();
+    expect([lift.readOnly, lift.value]).toEqual([false, '0.25']);
     fireEvent.keyDown(document.body, { key: 'Escape' }); await settle();
     expect(palettes.hold.active).toBeNull();
   });

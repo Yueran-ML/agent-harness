@@ -13,7 +13,8 @@ import { beginDrag, dragTo, finishDrag, hitClip, type Dragged, type Gesture, typ
 import { editingSelection, clipLocations, EMPTY_SELECTION, linkedClips, primaryTrack, selectClips, type Selection } from './selection';
 import { snap, snapCandidates, type Marks } from './snap';
 import { draggedMedia, MEDIA_DRAG } from '../media/drag';
-import { dropMedia, dropMode } from './drop';
+import { dropEffectOf, dropMedia, dropMode } from './drop';
+import { contextClick } from '../clicks';
 import { droppedEffect, effectOfTypes } from '../effects/drag';
 import { effectTarget, effectTransaction } from '../effects/drop';
 import { refusalText } from '../inspector/refusal';
@@ -491,7 +492,8 @@ export function useEditing(options: Options) {
   };
   const pointerDown = (event: PointerEvent) => {
     const context = now.current;
-    if (!context.timeline || event.button !== 0 || busy.current || active.current || cueDrag.current || lasso.current || overlayOpen()) return;
+    // On a Mac the left button pressed with Control is the right one, which opens the menu: it neither chooses nor drags, as the right one does not.
+    if (!context.timeline || event.button !== 0 || contextClick(event) || busy.current || active.current || cueDrag.current || lasso.current || overlayOpen()) return;
     const coarse = coarseUnder(event);
     if (coarse) { coarseDown(event, coarse); return; }
     const chosen = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-transition]') : null;
@@ -681,7 +683,7 @@ export function useEditing(options: Options) {
     if (!event.dataTransfer.types.includes(MEDIA_DRAG)) {
       const found = effectAt(event, track);
       if (!found) { setDropAt(null); setEffectDrop(null); return; }
-      event.preventDefault(); event.dataTransfer.dropEffect = 'copy';
+      event.preventDefault(); event.dataTransfer.dropEffect = dropEffectOf(event.dataTransfer.effectAllowed);
       const target = found.target;
       setDropAt(target.kind === 'cut' ? target.cut : target.at);
       if (target.kind === 'cut') { setEffectDrop(null); return; }
@@ -690,7 +692,7 @@ export function useEditing(options: Options) {
         : { preview: [{ id: 'effect', track: target.track, start: target.at, length: target.length }], covered: target.covered });
       return;
     }
-    event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDropAt(dropFrame(event));
+    event.preventDefault(); event.dataTransfer.dropEffect = dropEffectOf(event.dataTransfer.effectAllowed); setDropAt(dropFrame(event));
   };
   const drop = (event: DragEvent) => {
     setDropAt(null); setEffectDrop(null);

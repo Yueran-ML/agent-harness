@@ -591,19 +591,25 @@ describe('the Color page', () => {
     expect(sentNow.slice(0, -1).every(each => each.gesture.end === undefined)).toBe(true);
   });
 
-  it('is a page of the studio on Windows only', () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
-    expect(studioPages()).toEqual(['media', 'cut', 'edit', 'fusion', 'color', 'photo', 'fairlight', 'deliver']);
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
-    expect(studioPages()).toEqual(['media', 'cut', 'edit']);
+  it('is a page of the studio on Windows and macOS', () => {
+    for (const platform of ['win32', 'darwin']) {
+      (window as { columbina?: unknown }).columbina = { platform };
+      expect(studioPages()).toEqual(['media', 'cut', 'edit', 'fusion', 'color', 'photo', 'fairlight', 'deliver']);
+    }
     (window as { columbina?: unknown }).columbina = { platform: 'linux' };
     expect(studioPages()).toEqual(['media', 'cut', 'edit']);
   });
 
-  it('has no tab of its own where the studio is shown on macOS', async () => {
+  it('has a tab of its own where the studio is shown on macOS, and none elsewhere', async () => {
     (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
     const engine = fakeEngine();
-    render(<Studio cwd="F:/film" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
+    const { unmount } = render(<Studio cwd="F:/film" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
+    await settle();
+    expect([...document.querySelectorAll('.studio-pages [role="tab"]')].map(tab => tab.textContent))
+      .toEqual(['Media', 'Cut', 'Edit', 'Fusion', 'Color', 'Photo', 'Fairlight', 'Deliver']);
+    unmount();
+    (window as { columbina?: unknown }).columbina = { platform: 'linux' };
+    render(<Studio cwd="F:/film" engine={{ ...fakeEngine(), native: true }} language="en" onClose={() => {}} />);
     await settle();
     expect([...document.querySelectorAll('.studio-pages [role="tab"]')].map(tab => tab.textContent)).toEqual(['Media', 'Cut', 'Edit']);
     expect(document.querySelector('[data-test="color-page"]')).toBeNull();
@@ -632,6 +638,15 @@ describe('the viewer modes, the pickers and the thumbnail menu of the Color page
     expect(bypass.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(bypass); await settle();
     expect(calls(bridge, 'viewer.bypass').at(-1)).toEqual({ on: false });
+  });
+
+  it('names the keys of Highlight, Bypass Color and the enhanced viewer as a Mac writes them', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    await mount();
+    key('H', { code: 'KeyH', shiftKey: true }); await settle();
+    const title = (id: string) => document.querySelector<HTMLElement>(`[data-test="${id}"]`)!.title;
+    expect(['highlight', 'highlight-bw', 'bypass-color', 'enhanced-viewer'].map(title))
+      .toEqual(['Highlight (⇧H)', 'Highlight B/W (⌥⇧H)', 'Bypass Color Grades (⇧D)', 'Enhanced viewer (⌥F)']);
   });
 
   it('shows the Highlight mode that the monitor tells, and turns it off as the page is left, the Color page alone showing a key', async () => {

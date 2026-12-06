@@ -7,6 +7,7 @@ import {
   type ContrastProblem, type ThemeChoice, type ThemeColors, type ThemeId, type ThemeLook, type ThemeToken,
 } from '../themes';
 import { useWords } from './locale';
+import { onMac } from './system';
 import { themeShelf, type ThemeLibrary } from './themeLibrary';
 
 /** A theme while it is made: the file that it is kept in where it has one, its name, its base and the colours that it names. */
@@ -85,6 +86,8 @@ export function ThemeSettings({ theme, onTheme, library, onPreview, language }: 
   const said = words.label.themeEditor;
   // Without the shell, as in a browser, the themes are kept in memory, and no file is reached.
   const shell = window.columbina?.themes !== undefined;
+  // A theme that is deleted goes to the Recycle Bin of Windows, or to the Trash of a Mac: some languages have a name for each.
+  const mac = onMac();
   const [editing, setEditing] = useState<ThemeDraft | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [told, setTold] = useState<string[]>([]);
@@ -247,10 +250,10 @@ export function ThemeSettings({ theme, onTheme, library, onPreview, language }: 
         {removing === entry.id && <div className="callout" data-tone="warn" role="alert" data-test="theme-delete-ask">
           <TriangleAlert size={15} aria-hidden="true" />
           <div className="callout-words">
-            <p>{words.hint.themeEditor.removeAsk(isUsable(entry) ? entry.name : entry.id)}</p>
+            <p>{(mac ? words.hint.themeEditor.removeAskMac : words.hint.themeEditor.removeAsk)(isUsable(entry) ? entry.name : entry.id)}</p>
             <div className="callout-actions">
               <button type="button" className="btn" onClick={() => void remove(entry.id)} data-test="theme-delete-yes">
-                <Trash2 size={14} aria-hidden="true" />{said.moveToTrash}
+                <Trash2 size={14} aria-hidden="true" />{mac ? said.moveToTrashMac : said.moveToTrash}
               </button>
               <button type="button" className="btn btn-quiet" onClick={() => setRemoving(null)} data-test="theme-delete-no">
                 {words.label.cancel}

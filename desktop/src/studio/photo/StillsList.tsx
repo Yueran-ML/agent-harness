@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, Import } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { onMac } from '../../app/system';
 import type { Media, Photo } from '../engine';
 import { MEDIA_DRAG } from '../media/drag';
 import { choose, EMPTY_SELECTION, type Selection } from '../media/selection';
@@ -30,8 +31,9 @@ export function StillsList({ media, photos, cache, session, album, onAdd, onImpo
   const chosen = order.filter(id => selection.ids.includes(id));
   const photographed = useMemo(() => new Set(photos.map(photo => photo.media)), [photos]);
   const focusOn = (id: string) => list.current?.querySelector<HTMLElement>(`[data-media="${id}"]`)?.focus();
+  // On a Mac ⌘ is held in the place of Ctrl: ⌘A chooses every still there, as a ⌘-click chooses one more.
   const keys = (event: KeyboardEvent) => {
-    if (event.altKey || event.metaKey) return;
+    if (event.altKey || (event.metaKey && !onMac())) return;
     const at = order.indexOf(selection.focus ?? '');
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
@@ -42,7 +44,7 @@ export function StillsList({ media, photos, cache, session, album, onAdd, onImpo
     } else if (event.key === 'Enter') {
       event.preventDefault();
       if (chosen.length > 0) onAdd(chosen);
-    } else if (event.ctrlKey && event.key.toLowerCase() === 'a') {
+    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
       event.preventDefault();
       setSelection({ ids: [...order], focus: selection.focus, anchor: selection.anchor });
     } else if (event.key === 'Delete' || event.key === 'Backspace') {

@@ -1,8 +1,15 @@
 import type { AutomationArm, Bus, ClipTrack, Lane, Lanes, LoudnessStandard, Strip, Timeline, Track } from '../engine';
+import { onMac } from '../../app/system';
 import type { Change } from '../timeline/commands';
 import { clamp, FADER_GAIN } from './taper';
 
-export interface Modifiers { altKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean }
+/** The keys held with a click or a drag of the mixer: on a Mac ⌘ is held in the place of Ctrl (`ctrlHeld`). */
+export interface Modifiers { altKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; metaKey?: boolean }
+/**
+ * Whether Ctrl is held with a click or a drag, or on a Mac ⌘, which is held in its place there: Control with a click is the
+ * right button on a Mac, which opens a menu and makes no click. Elsewhere it is Ctrl alone.
+ */
+export const ctrlHeld = (modifiers: Modifiers): boolean => Boolean(modifiers.ctrlKey || (modifiers.metaKey && onMac()));
 export interface MixerStrip {
   key: string; id: string; kind: 'track' | 'bus'; name: string; color: string; number: number; channels: number;
   db: number; mute: boolean; solo: boolean; safe: boolean; locked: boolean; enabled: boolean;
@@ -85,13 +92,13 @@ export function vcaSoloChanges(timeline: Timeline, vca: string, value: boolean):
   return [...tracks, ...buses, ...vcas, own];
 }
 export function operationTargets(strips: MixerStrip[], key: string, selected: readonly string[], modifiers: Modifiers): MixerStrip[] {
-  return strips.filter(s => !s.locked && (modifiers.altKey ? modifiers.ctrlKey || selected.includes(s.key) || s.key === key : s.key === key));
+  return strips.filter(s => !s.locked && (modifiers.altKey ? ctrlHeld(modifiers) || selected.includes(s.key) || s.key === key : s.key === key));
 }
 export interface FaderPlan { source: MixerStrip; members: MixerStrip[]; follow: boolean; restore: Change[] }
 export function faderPlan(timeline: Timeline, key: string, selected: readonly string[], modifiers: Modifiers, playback = true): FaderPlan {
   const strips = mixerStrips(timeline), source = strips.find(s => s.key === key)!;
   const seeds = operationTargets(strips, key, selected, modifiers).filter(s => !faderReading(s, 0, playback).automated);
-  const clutch = Boolean(modifiers.ctrlKey && modifiers.shiftKey);
+  const clutch = ctrlHeld(modifiers) && Boolean(modifiers.shiftKey);
   const linked = groupMembers(timeline, strips, seeds, 'fader', clutch);
   const members = linked.filter(s => !faderReading(s, 0, playback).automated);
   // The engine's ordinary group follower edit has no lane-readonly filter. When a group

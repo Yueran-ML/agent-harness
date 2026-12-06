@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { FolderInput, Library, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { onMac } from '../../app/system';
 import { Sheet } from '../../app/Sheet';
 import type { EngineBridge } from '../../bridge';
 import { EngineError, type EngineAnswer, type PhotoImported, type PhotoImportProgress, type PhotoOmission } from '../engine';
@@ -182,6 +183,8 @@ function Summary({ done, onClose }: { done: PhotoImportDone; onClose: () => void
   const words = useWords();
   const labels = words.label.studio.photoPage;
   const said = words.hint.studio.photoPage;
+  // On a Mac the library is read where it lies: nothing of it is copied to another computer.
+  const leftOutWhy = (kind: PhotoOmission) => (onMac() && (kind === 'icloud' || kind === 'referenced') ? said.leftOutMac[kind] : said.leftOut[kind]);
   const groups = leftOutByKind(done);
   const unlisted = done.left_out_count - done.left_out.length;
   const counts: [string, string, number][] = [
@@ -200,7 +203,7 @@ function Summary({ done, onClose }: { done: PhotoImportDone; onClose: () => void
       {counts.map(([test, name, value]) => <div key={test}><dt>{name}</dt><dd data-test={test}>{value}</dd></div>)}
     </dl>
     {groups.map(({ kind, items }) => <details key={kind} className="photo-left-out" data-kind={kind} data-test="left-out" open={kind === 'icloud' || kind === 'referenced'}>
-      <summary><span data-test="left-out-why">{said.leftOut[kind]}</span> <span className="caption" data-test="left-out-count">{items.length}</span></summary>
+      <summary><span data-test="left-out-why">{leftOutWhy(kind)}</span> <span className="caption" data-test="left-out-count">{items.length}</span></summary>
       <ul>{items.map((item, at) => <li key={at} title={item.reason} data-test="left-out-name">{item.name}</li>)}</ul>
     </details>)}
     {unlisted > 0 && <p className="caption" data-test="left-out-more">{`+${unlisted}`}</p>}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LoaderCircle, Music2, Play, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
 import { useWords } from './app/locale';
+import { onMac } from './app/system';
 import './BackgroundMusic.css';
 
 type Track = { name: string; blob: Blob; source?: 'local' };
@@ -111,7 +112,9 @@ export function useBackgroundMusic() {
   const chooseFile = useCallback(() => input.current?.click(), []);
   const importFile = async (file: File) => {
     if (!/\.(mp3|wav|m4a|ogg|flac)$/i.test(file.name)) { setProblem('wrongKind'); return; }
-    if (file.size === 0 || file.size > 100 * 1024 * 1024) { setProblem('wrongSize'); return; }
+    // The settings say 100 MB, and a MB is 1,000,000 bytes on macOS, as the Finder counts it, and 1,048,576 bytes elsewhere,
+    // as Windows counts it.
+    if (file.size === 0 || file.size > (onMac() ? 100_000_000 : 100 * 1024 * 1024)) { setProblem('wrongSize'); return; }
     setBusy(true);
     setProblem(null);
     const next = { name: file.name.replace(/\.[^.]+$/, ''), blob: file };

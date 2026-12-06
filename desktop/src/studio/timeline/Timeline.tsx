@@ -5,6 +5,8 @@ import { keyOf, type Key } from '../../app/keys';
 import type { EngineBridge } from '../../bridge';
 import { callEngine, writtenCacheSettings, writtenClipCache, type CacheMark, type CacheMode, type ClipCache, type Media, type Monitor, type Timeline as TimelineModel } from '../engine';
 import { editingAllowed } from '../keys';
+import { contextClick } from '../clicks';
+import { pinchZoom, wheelSteps } from '../wheel';
 import { LET_GO_HOLD_MS } from '../useMonitor';
 import { duration, fitZoom, frameAt, HEADER_WIDTH, RULER_HEIGHT, scrollWindow, zoomAt } from './geometry';
 import { Ruler } from './Ruler';
@@ -225,6 +227,10 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     ...timeline.tracks.filter(track => track.kind === 'audio'),
   ].filter(track => !hiddenTracks?.includes(track.id)) : [], [timeline, hiddenTracks]);
   const tracksNow = useRef(tracks); tracksNow.current = tracks;
+  // What the wheel with Shift has turned that is no step of the heights of the tracks yet, on macOS (`wheelSteps`): for the
+  // tracks of the picture and for those of the sound apart, as each part is sized apart.
+  const pictureRest = useRef(0);
+  const soundRest = useRef(0);
   // What the clips with keys and their keyframe tracks are given stays the same as the playhead moves:
   // they move it, and ask where it is, through these.
   const seekNow = useCallback((to: number, scrubbing: boolean) => now.current.onSeek(to, scrubbing), []);
@@ -480,11 +486,18 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     // The wheel as DaVinci Resolve takes it on the timeline (Reference Manual 20, p. 712): with Alt
     // it zooms, with Ctrl it goes back and forward in time, with Shift it makes the tracks of the
     // part under the pointer (picture and subtitles, or sound) higher or lower; alone it scrolls the
-    // tracks. A wheel turned with Shift may be told as a sideways one.
+    // tracks. A wheel turned with Shift may be told as a sideways one. The heights go by a step of
+    // 8 pixels for each event, and on macOS for each detent that a swipe adds up to (`wheelSteps`).
+    // On macOS a pinch of the trackpad is told as the wheel with Control held (`pinchZoom`): it
+    // zooms, as it zooms the node editors and the curves, and ⌘ with the wheel goes in time.
     const wheel = (event: WheelEvent) => {
       const by = event.deltaY !== 0 ? event.deltaY : event.deltaX;
       if (by === 0) return;
-      if (event.altKey && !event.ctrlKey && !event.metaKey) {
+      const pinch = event.metaKey || event.altKey ? null : pinchZoom(event);
+      if (pinch !== null) {
+        event.preventDefault();
+        zoom(pinch);
+      } else if (event.altKey && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         zoom(Math.exp(-by * 0.002));
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey) {
@@ -495,8 +508,10 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
         event.preventDefault();
         const pointed = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-track]')?.dataset.kind : undefined;
         const sound = pointed === 'audio';
+        const steps = wheelSteps(by, event.deltaMode, sound ? soundRest : pictureRest);
+        if (steps === 0) return;
         const { heights: old, trackHeight: base, lockedHeights: locked } = now.current;
-        const step = by < 0 ? 8 : -8;
+        const step = steps * 8;
         const changed: Record<string, number> = {};
         // Every track of that part, drawn or not: those out of view are sized with the rest.
         for (const each of tracksNow.current) {
@@ -548,8 +563,9 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     }
     return to;
   };
+  // A click with Control on macOS is the right click: it moves no playhead, and opens the menu of what is under it, such as a marker.
   const down = (event: PointerEvent) => {
-    if (!timeline || end === 0 || event.button !== 0) return;
+    if (!timeline || end === 0 || event.button !== 0 || contextClick(event)) return;
     event.preventDefault(); editing.cancel();
     root.current?.setPointerCapture?.(event.pointerId);
     const frame = at(event); drag.current = { frame }; setHeld({ frame, dragging: true }); scrub.drag(frame);
@@ -667,6 +683,9 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     onPointerDown={event => {
       const track = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-track]')?.dataset.track : undefined;
       if (track) onTrackSelect?.(track);
+      // A click with Control on macOS is the right click: it chooses the track, as the right click does, and opens the menu of
+      // what is under it, and chooses no clip and drags nothing.
+      if (contextClick(event)) return;
       // A press on a track of a timeline that only shows, on what lies on it or beside it, moves the playhead there.
       if (readOnly) { if (event.target instanceof Element && event.target.closest('.timeline-lane')) down(event); return; }
       // A press on a track of the overview, not on what lies on it, moves the playhead there.
@@ -691,8 +710,10 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
       const clip = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-clip]')?.dataset.clip ?? editing.coarseClip(event) ?? undefined : undefined;
       if (clip && onClipContext && event.target instanceof Element && event.target.closest<HTMLElement>('[data-track]')?.dataset.kind === 'audio') {
         const lane = event.target.closest<HTMLElement>('[data-channel]')?.dataset.channel;
+        // Ctrl or ⌘ held with the right click asks for the sources alone; on macOS Control with a click is the right click
+        // itself, and asks for the whole menu.
         event.preventDefault(); onClipContext(clip, event.clientX, event.clientY, {
-          ...(lane === undefined ? {} : { channel: Number(lane) }), sourcesOnly: event.ctrlKey || event.metaKey,
+          ...(lane === undefined ? {} : { channel: Number(lane) }), sourcesOnly: (event.ctrlKey && !contextClick(event)) || event.metaKey,
         }); return;
       }
       // As DaVinci Resolve: a track header offers Add Subtitle Track, a track of subtitles Add Subtitle (Reference Manual 20, pp. 1088–1089).

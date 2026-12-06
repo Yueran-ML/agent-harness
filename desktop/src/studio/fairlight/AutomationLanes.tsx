@@ -19,7 +19,9 @@ import { useAutomationTouch, sameTarget } from './AutomationTouch';
 import { isLevelPath } from './automationPaste';
 import { CoveringMenu } from '../color/CoveringMenu';
 import type { Menu, MenuItem } from '../color/ColorMenu';
-import { mixerStrips, operationTargets, stripChange, type Modifiers } from '../audio/mixerModel';
+import { ctrlHeld, mixerStrips, operationTargets, stripChange, type Modifiers } from '../audio/mixerModel';
+import { contextClick } from '../clicks';
+import { shortcutOf } from '../../app/system';
 import { useFailureText, useFairlightText } from './words';
 import { parameterLabel } from './parameterLabel';
 import { PortalMenu } from '../audio/PortalMenu';
@@ -293,14 +295,16 @@ export function AutomationLane(props: Props) {
     };
   }, []);
   const down = (event: PointerEvent<SVGElement>, kind: 'point' | 'range' | 'line', index?: number) => {
-    if (event.button !== 0 || locked || !parameter)
+    // On a Mac the left button pressed with Control is the right one, which opens the menu of a point: it neither chooses nor drags.
+    if (event.button !== 0 || contextClick(event) || locked || !parameter)
       return;
     event.preventDefault();
     event.stopPropagation();
     svg.current?.focus();
     svg.current?.setPointerCapture?.(event.pointerId);
     const at = sample(event), points = lane?.points ?? [];
-    if (event.ctrlKey && event.altKey && index !== undefined) {
+    // Ctrl, held as ⌘ on a Mac where Control with the button is the right one: with Alt it deletes a point, alone it adds one to those chosen.
+    if (ctrlHeld(event) && event.altKey && index !== undefined) {
       run({ edit: 'lane_points', action: 'remove', at: [points[index].at] });
       return;
     }
@@ -318,7 +322,7 @@ export function AutomationLane(props: Props) {
     }
     let chosen = selected;
     if (index !== undefined) {
-      if (event.ctrlKey)
+      if (ctrlHeld(event))
         chosen = selected.includes(index) ? selected.filter(i => i !== index) : [...selected, index];
       else if (event.shiftKey && selected.length) {
         const anchor = selected[selected.length - 1];
@@ -562,7 +566,7 @@ export function AutomationLane(props: Props) {
         data-arm={arm === 'safe' || arm === 'off' ? arm : undefined}
         data-writing={touch?.writing(of) ?? undefined}
         disabled={locked}
-        title={`${t('Arm')}: Alt, Ctrl+Alt`}
+        title={`${t('Arm')}: ${shortcutOf('Alt')}, ${shortcutOf('Ctrl+Alt')}`}
         onClick={event => setArm(arm !== true, event)}
         onContextMenu={event => {
           event.preventDefault();

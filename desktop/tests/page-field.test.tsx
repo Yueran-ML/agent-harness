@@ -6,6 +6,7 @@ import { ApprovalCard } from '../src/app/ApprovalCard';
 import { Composer } from '../src/app/Composer';
 import { projectEvents } from '../src/state';
 import type { PendingApproval, Workspace } from '../src/useWorkspace';
+import { composing } from './composing';
 import { likeABrowser, modelsWith, statusOf, workspaceWith } from './mounted';
 
 beforeEach(likeABrowser);
@@ -544,6 +545,21 @@ describe('the field', () => {
     expect(workspace.cancel).toHaveBeenCalledTimes(2);
   });
 
+  it('names the keys of a new line and of sending at once as the system writes them: ⇧Enter and ⌘Enter on macOS', () => {
+    const named = { darwin: ['⇧Enter', '⌘Enter'], win32: ['Shift+Enter', 'Ctrl+Enter'], linux: ['Shift+Enter', 'Ctrl+Enter'] };
+    for (const [platform, [newLine, sendNow]] of Object.entries(named)) {
+      cleanup();
+      vi.stubGlobal('columbina', { platform });
+      const idle = render(<Held workspace={workspaceWith()} sent={taken()} />);
+      expect(hint(), platform).toBe(`Enter sends. ${newLine} starts a new line. A slash opens the commands.`);
+      idle.unmount();
+      render(<Held workspace={workspaceWith({ status: atWork })} sent={taken()} />);
+      const running = `What you send with ${sendNow} is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.`;
+      expect(hint(), platform).toBe(running);
+      expect(one('composer-hint').title, platform).toBe(running);
+    }
+  });
+
   it('says that the turn is being stopped, and takes no Esc for stopping it again', () => {
     const workspace = workspaceWith({ status: atWork, cancelling: true });
     render(<Held workspace={workspace} sent={taken()} />);
@@ -691,6 +707,20 @@ describe('the field', () => {
       fireEvent.change(one('queue-edit'), { target: { value: '  ' } });
       await act(async () => { fireEvent.keyDown(one('queue-edit'), { key: 'Enter' }); });
       expect(calls(workspace.requeue)).toEqual([[6, 0, 'Mind the whole build.']]);
+    });
+
+    it('keeps the field of its words, and what is written in it, while an input method takes Escape and Enter', async () => {
+      const workspace = queued();
+      render(<Held workspace={workspace} sent={taken()} />);
+      fireEvent.click(tool(1, 'queue-reword')!);
+      fireEvent.change(one('queue-edit'), { target: { value: 'ビルドに注意' } });
+      fireEvent.keyDown(one('queue-edit'), composing('Escape'));
+      expect(marked('queue-edit').map(field => (field as HTMLInputElement).value)).toEqual(['ビルドに注意']);
+      await act(async () => { fireEvent.keyDown(one('queue-edit'), composing('Enter')); });
+      expect(calls(workspace.requeue)).toEqual([]);
+      await act(async () => { fireEvent.keyDown(one('queue-edit'), { key: 'Enter' }); });
+      expect(marked('queue-edit')).toEqual([]);
+      expect(calls(workspace.requeue)).toEqual([[6, 0, 'ビルドに注意']]);
     });
 
     it('is read at once where it waits for the next turn, as what is sent with Ctrl+Enter is', async () => {

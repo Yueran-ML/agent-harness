@@ -6,9 +6,11 @@ import { createPortal } from 'react-dom';
 import { Ellipsis, Expand, SlidersHorizontal, X } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
+import { onMac, shortcutOf } from '../../app/system';
 import type { EngineBridge } from '../../bridge';
 import type { Monitor } from '../engine';
 import { editingAllowed, inStudio } from '../keys';
+import { stepFactor, wheelSteps, wheelTurn } from '../wheel';
 import { ColorMenu, type Menu } from './ColorMenu';
 import {
   engineSettings, fitted, GAMUT_NAMES, GAMUTS, LAYOUTS, loadScopes, overlayOf, pictureSize, SCOPE_KINDS, scopesStorageKey, storeScopes,
@@ -102,7 +104,7 @@ function CustomControls({ pane, onPane, onClose }: { pane: PaneSettings; onPane:
       if (event.target instanceof Node && (box.current?.contains(event.target) || (event.target as Element).closest?.('[data-scope-controls-button]'))) return;
       onClose();
     };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !keyOf(event).composing) { event.preventDefault(); event.stopPropagation(); onClose(); } };
     window.addEventListener('pointerdown', away, true);
     window.addEventListener('keydown', escape, true);
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', escape, true); };
@@ -186,6 +188,8 @@ export function ScopePane({ context, active, pane, options, onPane, index, extra
   const box = useSize(body);
   const [controls, setControls] = useState(false);
   const [lens, setLens] = useState({ zoom: 1, x: 0, y: 0 });
+  // What Alt and the wheel have turned that is no step of the zoom yet, on macOS (`wheelSteps`).
+  const wheelRest = useRef(0);
   useEffect(() => { setLens({ zoom: 1, x: 0, y: 0 }); }, [pane.kind]);
   const size = box === null ? null : pictureSize(pane.kind, box.width, box.height, ratio());
   const settings = useMemo(() => (size === null ? null : engineSettings(pane, options, size)),
@@ -202,14 +206,17 @@ export function ScopePane({ context, active, pane, options, onPane, index, extra
             : null;
   const closeControls = useCallback(() => setControls(false), []);
 
-  // Alt and the wheel zoom about the pointer; the middle button pans (p. 3018).
+  // Alt and the wheel zoom about the pointer, by a step for each event, and on macOS for each detent that a swipe adds up to
+  // (`wheelSteps`); the middle button pans (p. 3018).
   const zoom = (event: WheelEvent) => {
     if (!event.altKey || !body.current) return;
     event.preventDefault();
+    const steps = wheelSteps(wheelTurn(event), event.deltaMode, wheelRest);
+    if (steps === 0) return;
     const at = body.current.getBoundingClientRect();
     const [px, py] = [event.clientX - at.left, event.clientY - at.top];
     setLens((old) => {
-      const zoomed = Math.min(ZOOM_MOST, Math.max(1, old.zoom * (event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP)));
+      const zoomed = Math.min(ZOOM_MOST, Math.max(1, old.zoom * stepFactor(steps, ZOOM_STEP, 1 / ZOOM_STEP)));
       const k = zoomed / old.zoom;
       return zoomed === 1 ? { zoom: 1, x: 0, y: 0 } : { zoom: zoomed, x: px - (px - old.x) * k, y: py - (py - old.y) * k };
     });
@@ -323,7 +330,7 @@ function FloatingTools({ settings, onSettings, onClose }: {
         onClick={() => onSettings(old => ({ ...old, floating: { ...old.floating, layout: each as Layout } }))}>{each}</button>)}
     </div>
     <OptionsButton options={settings.options} onOptions={options => onSettings(old => ({ ...old, options }))} />
-    <button type="button" className="icon-btn" aria-label={labels.close} title={`${labels.close} (Ctrl+Shift+W)`} onClick={onClose}
+    <button type="button" className="icon-btn" aria-label={labels.close} title={`${labels.close} (${shortcutOf('Ctrl+Shift+W')})`} onClick={onClose}
       data-test="scope-window-close"><X size={14} aria-hidden="true" /></button>
   </>;
 }
@@ -461,12 +468,12 @@ export function useColorScopes(context: ScopesContext & { viewerMode: string; la
     // Closed with the page: the scopes measure the Color page's viewer.
     return () => { void shell({ open: false }).catch(() => {}); };
   }, [shell, open]);
-  // Ctrl+Shift+W: the floating window on and off (pp. 692, 3007–3008).
+  // Ctrl+Shift+W: the floating window on and off (pp. 692, 3007–3008); on a Mac ⇧⌘W, where ⌘ is held in the place of Ctrl.
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !inStudio(event.target)) return;
       const key = keyOf(event);
-      if (!editingAllowed(event.target, key) || key.repeat || !key.ctrl || !key.shift || key.alt || key.meta) return;
+      if (!editingAllowed(event.target, key) || key.repeat || (key.meta && !onMac()) || !(key.ctrl || key.meta) || !key.shift || key.alt) return;
       if (key.code !== 'KeyW' && key.key.toLowerCase() !== 'w') return;
       event.preventDefault();
       setOpen(old => !old);
@@ -484,7 +491,7 @@ export function useColorScopes(context: ScopesContext & { viewerMode: string; la
         onPane={pane => change(old => ({ ...old, docked: pane }))}
         extra={<>
           <OptionsButton options={settings.options} onOptions={options => change(old => ({ ...old, options }))} />
-          <button type="button" className="icon-btn" aria-label={labels.expand} title={`${labels.expand} (Ctrl+Shift+W)`} onClick={() => setOpen(true)}
+          <button type="button" className="icon-btn" aria-label={labels.expand} title={`${labels.expand} (${shortcutOf('Ctrl+Shift+W')})`} onClick={() => setOpen(true)}
             data-test="scope-expand"><Expand size={13} aria-hidden="true" /></button>
         </>} />
     </div>;

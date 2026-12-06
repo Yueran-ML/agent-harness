@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { AudioLines, Film, FolderOpen, Image as PhotoIcon, Palette, PanelLeft, PanelRightClose, PanelRightOpen, Rocket, Scissors, Settings, WandSparkles, X } from 'lucide-react';
 import { keyOf, redoesByY } from '../app/keys';
 import { useWords } from '../app/locale';
-import { shortcut, studioSupported } from '../app/system';
+import { onMac, shortcut, studioSupported } from '../app/system';
 import { sentenceOf } from '../key/form';
 import type { StudioEngine } from './connection';
 import { callEngine, type Monitor, type PageMethod, type SourceTransportState, type TimelineTransportState } from './engine';
@@ -50,8 +50,8 @@ const PAGE_ICONS = { media: FolderOpen, cut: Scissors, edit: Film, fusion: WandS
 /**
  * The pages, in DaVinci Resolve's order, the Fusion page between Edit and Color, the Photo page
  * of Resolve 21 after Color, and the Deliver page last (plan of phase 5, T11; Ctrl+M shows it). The
- * studio opens only on Windows (the author's decision); the Fusion, the Color, the Photo and the
- * Deliver page are held to that besides, so that they never show elsewhere before their time.
+ * studio opens only on Windows and macOS; the Fusion, the Color, the Photo and the Deliver page are
+ * held to that besides, so that they never show elsewhere before their time.
  */
 export function studioPages(): readonly StudioPage[] {
   return studioSupported() ? ['media', 'cut', 'edit', 'fusion', 'color', 'photo', 'fairlight', 'deliver'] : ['media', 'cut', 'edit'];
@@ -171,12 +171,14 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   // The keyboard comes to the studio as it opens, for its keys.
   useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);
   // Ctrl+M shows the Deliver page, from every page of the studio (the author's choice of key, Q24 of phase 5), where the
-  // studio has it and nothing lies over the page.
+  // studio has it and nothing lies over the page. Elsewhere it is taken with Ctrl or ⌘; on a Mac it is pressed with the Control
+  // key itself, since ⌘M is the system's there, whose menu minimizes the window with it.
   const hasDeliver = pages.includes('deliver');
   useEffect(() => {
     if (!hasDeliver) return undefined;
     const down = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'm') return;
+      const held = onMac() ? event.ctrlKey && !event.metaKey : event.ctrlKey || event.metaKey;
+      if (event.defaultPrevented || event.repeat || event.altKey || event.shiftKey || !held || event.key.toLowerCase() !== 'm') return;
       if (!inStudio(event.target) || document.querySelector('dialog[open]')) return;
       event.preventDefault();
       setPage('deliver');

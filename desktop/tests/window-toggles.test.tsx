@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest';
 import { circularWindow, useWindows, WindowPalette } from '../src/studio/color/WindowPalette';
 import { Palettes } from '../src/studio/color/Palettes';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 import { fullCorrector } from '../src/studio/color/corrector';
 import { mergePatch, type PowerWindow } from '../src/studio/engine';
@@ -196,6 +197,18 @@ it('Layer Name is sent when the field is left, not when nothing changed, and Esc
   fireEvent.blur(field('Face'));
   expect(h.sent).toHaveLength(1);
   expect(h.sent[0].ops[0].params.windows[1]).toEqual({ ...h.original[1], label: 'Eyes' });
+});
+
+it('Layer Name leaves Enter and Escape to an input method that is putting the name together', () => {
+  const h = mount();
+  fireEvent.change(field('Face'), { target: { value: '顔' } });
+  fireEvent.keyDown(field('Face'), composing('Enter'));
+  expect(h.sent).toHaveLength(0);
+  fireEvent.keyDown(field('Face'), composing('Escape'));
+  expect(field('Face').value).toBe('顔');
+  fireEvent.keyDown(field('Face'), { key: 'Enter' });
+  expect(h.sent).toHaveLength(1);
+  expect(h.sent[0].ops[0].params.windows[1]).toEqual({ ...h.original[1], label: '顔' });
 });
 
 it('neither On/Off nor Layer Name can be changed on a locked node or while a window is dragged', () => {

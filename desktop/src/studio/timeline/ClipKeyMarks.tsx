@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, type CSSProperties } from 'react';
 import { useWords } from '../../app/locale';
+import { contextClick } from '../clicks';
 import type { Clip, Media, Rate } from '../engine';
 import { useFairlightText } from '../fairlight/words';
 import { settingNames } from '../inspector/clipKeys';
@@ -70,7 +71,8 @@ export function ClipKeyMarks({ clip, media, rate }: { clip: Clip; media: Media |
     {marks.map(mark => <span key={mark.at} className="clip-key" data-clip-key={mark.at} style={{ '--at': mark.at - clip.start } as CSSProperties}
       title={`${mark.paths.map(path => names[path]).join(', ')} · ${timecode(mark.at, rate)}`}
       onPointerDown={(event) => {
-        if (event.button !== 0 || event.currentTarget.closest('.timeline')?.getAttribute('data-tool') === 'blade') return;
+        // On a Mac the left button pressed with Control is the right one, which opens the menu of the clip: it does not move the playhead.
+        if (event.button !== 0 || contextClick(event) || event.currentTarget.closest('.timeline')?.getAttribute('data-tool') === 'blade') return;
         tracks.onSeek(mark.at, false);
       }} />)}
   </>;

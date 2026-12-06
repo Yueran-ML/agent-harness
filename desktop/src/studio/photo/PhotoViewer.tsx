@@ -2,8 +2,7 @@ import type { ReactNode } from 'react';
 import { Columns2, Crop, Maximize, Scan } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { MissingLut, Photo, PhotoBefore, PhotoCompare, ViewerPhoto } from '../engine';
-import type { ViewBridge } from '../useViewerRect';
-import { Viewer, type ViewerNotice } from '../Viewer';
+import { Viewer, type ViewerBridge, type ViewerNotice } from '../Viewer';
 import { PhotoPicture, type PictureRequest } from './PhotoPicture';
 
 /** What the timeline monitor shows of the photos of the page: being asked to show one, showing it, or unable to. */
@@ -33,7 +32,7 @@ export function PhotoViewer({
   bridge, native, photo, name, shown, active, notice, onRetry, fallback, empty, onFit, onActualSize, cropping, onCrop, cropPanel, comparing,
   onCompare, status, toolBar = null, toolOptions = null,
 }: {
-  bridge: ViewBridge; native: boolean;
+  bridge: ViewerBridge; native: boolean;
   photo: Photo | null;
   /** The name of the photo's own file. */
   name: string;

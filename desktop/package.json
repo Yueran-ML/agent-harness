@@ -8,7 +8,7 @@
   "main": "electron/main.cjs",
   "scripts": {
     "assets:prepare": "node scripts/prepare-assets.mjs",
-    "assets:extend": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/extend-intro.ps1",
+    "assets:extend": "node scripts/extend-intro.mjs",
     "predev": "npm run assets:prepare",
     "dev": "vite --host 127.0.0.1",
     "prebuild": "npm run assets:prepare",

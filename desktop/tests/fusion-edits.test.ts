@@ -5,7 +5,7 @@
  * their keys.
  */
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Key } from '../src/app/keys';
 import { COLUMN_GAP, linkHalves, linkPath, MARGIN, NODE_HEIGHT, NODE_WIDTH } from '../src/studio/color/graph';
 import {
@@ -1035,13 +1035,41 @@ describe('copying, cutting, pasting and duplicating nodes', () => {
         expect(fusionKey(key({ key: letter, code, ...more })), `${letter} ${JSON.stringify(more)}`).toBeNull();
       }
     }
-    // Pass Through and Select All stay with Ctrl alone.
+    // Pass Through and Select All stay with Ctrl alone on Windows and Linux.
     expect([fusionKey(key({ key: 'p', code: 'KeyP', meta: true })), fusionKey(key({ key: 'a', code: 'KeyA', meta: true }))]).toEqual([null, null]);
     expect(fusionKey(key({ key: ' ', code: 'Space', shift: true }))).toEqual({ kind: 'selectTool' });
     // Space alone is the transport's; and Shift+Space is taken once, with nothing else held.
     expect(fusionKey(key({ key: ' ', code: 'Space' }))).toBeNull();
     for (const more of [{ ctrl: true }, { meta: true }, { alt: true }, { repeat: true }, { composing: true }]) {
       expect(fusionKey(key({ key: ' ', code: 'Space', shift: true, ...more })), JSON.stringify(more)).toBeNull();
+    }
+  });
+});
+
+describe('the keys of the node editor on a Mac and on Windows', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('ask for Pass Through and Select All by ⌘ with P and A as well as by Ctrl, as the menu of the window would take ⌘A otherwise', () => {
+    vi.stubGlobal('window', { columbina: { platform: 'darwin' } });
+    for (const [letter, kind] of [['p', 'passThrough'], ['a', 'selectAll']] as const) {
+      const code = `Key${letter.toUpperCase()}`;
+      expect(fusionKey(key({ key: letter, code, meta: true })), letter).toEqual({ kind });
+      expect(fusionKey(key({ key: letter, code, ctrl: true })), letter).toEqual({ kind });
+      // Not with both, with Shift or Alt more, or held down.
+      for (const more of [{ ctrl: true }, { shift: true }, { alt: true }, { repeat: true }]) {
+        expect(fusionKey(key({ key: letter, code, meta: true, ...more })), `${letter} ${JSON.stringify(more)}`).toBeNull();
+      }
+    }
+  });
+
+  it('ask for Pass Through and Select All by Ctrl alone on Windows, and by no Windows key with P and A', () => {
+    vi.stubGlobal('window', { columbina: { platform: 'win32' } });
+    for (const [letter, kind] of [['p', 'passThrough'], ['a', 'selectAll']] as const) {
+      const code = `Key${letter.toUpperCase()}`;
+      expect(fusionKey(key({ key: letter, code, ctrl: true })), letter).toEqual({ kind });
+      for (const more of [{}, { ctrl: true }, { shift: true }, { alt: true }]) {
+        expect(fusionKey(key({ key: letter, code, meta: true, ...more })), `${letter} ${JSON.stringify(more)}`).toBeNull();
+      }
     }
   });
 });

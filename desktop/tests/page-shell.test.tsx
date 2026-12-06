@@ -12,6 +12,7 @@ import { StatusLine } from '../src/app/StatusLine';
 import type { Listed } from '../src/key/form';
 import { projectEvents } from '../src/state';
 import type { Workspace } from '../src/useWorkspace';
+import { composing } from './composing';
 import {
   begin, call, end, gitHubWith, likeABrowser, log, modelsWith, reply, result, service, standing, statusOf, user, workspaceWith,
   type Written,
@@ -484,6 +485,21 @@ describe('the list of tasks', () => {
       expect(calls(workspace.renameSession)).toEqual([['s-1', 'Parser'], ['s-2', '']]);
     });
 
+    it('keeps the field of its name, and what is written in it, while an input method takes Enter and Escape', () => {
+      const workspace = changing();
+      drawn(workspace);
+      menuOf(1);
+      fireEvent.click(one('task-menu-rename'));
+      fireEvent.change(one('task-rename'), { target: { value: 'パーサ' } });
+      fireEvent.keyDown(one('task-rename'), composing('Enter'));
+      expect(workspace.renameSession).not.toHaveBeenCalled();
+      fireEvent.keyDown(one('task-rename'), composing('Escape'));
+      expect(marked('task-rename').map(field => (field as HTMLInputElement).value)).toEqual(['パーサ']);
+      fireEvent.keyDown(one('task-rename'), { key: 'Enter' });
+      expect(marked('task-rename')).toEqual([]);
+      expect(calls(workspace.renameSession)).toEqual([['s-1', 'パーサ']]);
+    });
+
     it('is pinned, unpinned, put away and brought back from its menu, which a right-click opens too', () => {
       const workspace = changing({ sessions: [...kept, { ...kept[0], id: 's-3', archived: true, first_input: 'Old work.' }] });
       drawn(workspace);
@@ -800,6 +816,23 @@ describe('the settings', () => {
     await act(async () => { fireEvent.click(box()); });
     expect(setLoginItem.mock.calls).toEqual([[true]]);
     expect(box().checked).toBe(true);
+    expect(marked('login-item-approval')).toEqual([]);
+    vi.unstubAllGlobals();
+  });
+
+  it('offer it in the menu bar on macOS, and say where the system waits for the user to allow it', async () => {
+    const loginItem = vi.fn(async (): Promise<unknown> => ({ offered: true, on: false, approval: false }));
+    const setLoginItem = vi.fn(async (on: boolean): Promise<unknown> => ({ offered: true, on, approval: on }));
+    vi.stubGlobal('columbina', { platform: 'darwin', loginItem, setLoginItem });
+    render(sheet(workspaceWith({ hello: able })));
+    await act(async () => {});
+    expect(one('login-item').textContent).toContain('Start Columbina in the menu bar when I log in to this Mac');
+    expect(one('login-item').textContent).toContain('The window opens from its icon in the menu bar or in the Dock.');
+    expect(one('login-item').textContent).not.toContain('Windows');
+    expect(marked('login-item-approval')).toEqual([]);
+    await act(async () => { fireEvent.click(one('login-item-on')); });
+    expect((one('login-item-on') as HTMLInputElement).checked).toBe(true);
+    expect(one('login-item-approval').textContent).toContain('allow Columbina in System Settings, under General, Login Items.');
     vi.unstubAllGlobals();
   });
 

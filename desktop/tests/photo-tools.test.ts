@@ -19,7 +19,7 @@ import {
 } from '../src/studio/photo/tools/tools';
 import { chosenLayerOf, usePhotoTool } from '../src/studio/photo/tools/usePhotoTool';
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ''; });
 
 const settle = () => act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); });
 
@@ -173,6 +173,41 @@ describe('what the tools work out', () => {
     expect(toolKey(letter('b', { composing: true }), none)).toBeNull();
     expect(toolKey(letter('b', { alt: true }), none)).toBeNull();
     expect(toolKey(letter('b', { repeat: true }), none)).toBeNull();
+  });
+
+  it('take ⌘ for Ctrl on a Mac, as Photoshop there holds it, and leave the keys of the system to the window', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    const none = { bound: null, clipboard: false };
+    const marquee = { bound: 'marquee' as const, clipboard: true };
+    expect(toolKey(letter('t', { meta: true }), none)).toEqual({ kind: 'tool', tool: 'transform' });
+    expect(toolKey(letter('x', { meta: true, shift: true }), none)).toEqual({ kind: 'tool', tool: 'liquify' });
+    expect(toolKey(letter('d', { meta: true }), marquee)).toEqual({ kind: 'select', shape: 'none' });
+    expect(toolKey(letter('i', { meta: true, shift: true }), marquee)).toEqual({ kind: 'select', shape: 'invert' });
+    expect(toolKey(letter('a', { meta: true }), marquee)).toEqual({ kind: 'select', shape: 'all' });
+    expect(toolKey(letter('j', { meta: true }), marquee)).toEqual({ kind: 'copy', how: 'copy' });
+    expect(toolKey(letter('j', { meta: true, shift: true }), marquee)).toEqual({ kind: 'copy', how: 'cut' });
+    expect(toolKey(letter('c', { meta: true, shift: true }), marquee)).toEqual({ kind: 'copy', how: 'merged' });
+    expect(toolKey(letter('e', { meta: true }), marquee)).toEqual({ kind: 'merge' });
+    // ⌘ with the letter of a tool chooses none, and ⌘ with an arrow does not move the layer.
+    for (const each of ['v', 'm', 'b', 'h', 'w', 'q']) expect(toolKey(letter(each, { meta: true }), marquee)).toBeNull();
+    expect(toolKey(key({ key: 'ArrowLeft', meta: true }), { bound: 'move', clipboard: false })).toBeNull();
+    // The page yields ⌘A to the tool as it does Ctrl+A.
+    expect(photoKey(letter('a', { meta: true }), each => toolKey(each, marquee) !== null)).toBeNull();
+  });
+
+  it('take no key with the Windows key held on Windows, with Ctrl, with Shift or alone, and the page takes none either', () => {
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    const none = { bound: null, clipboard: false };
+    const marquee = { bound: 'marquee' as const, clipboard: true };
+    for (const fields of [{ meta: true }, { meta: true, ctrl: true }, { meta: true, shift: true }, { meta: true, ctrl: true, shift: true }]) {
+      for (const each of ['t', 'x', 'd', 'i', 'a', 'j', 'c', 'e', 'v', 'm', 'b']) {
+        expect(toolKey(letter(each, fields), none)).toBeNull();
+        expect(toolKey(letter(each, fields), marquee)).toBeNull();
+        expect(photoKey(letter(each, fields), item => toolKey(item, marquee) !== null)).toBeNull();
+      }
+    }
+    expect(toolKey(key({ key: 'ArrowLeft', meta: true }), { bound: 'move', clipboard: false })).toBeNull();
+    expect(toolKey(letter('t', { ctrl: true }), none)).toEqual({ kind: 'tool', tool: 'transform' });
   });
 
   it('let the keys of the Photo page yield to those that a tool takes', () => {

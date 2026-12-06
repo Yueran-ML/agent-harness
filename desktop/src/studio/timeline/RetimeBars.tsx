@@ -1,6 +1,7 @@
 import { memo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { X } from 'lucide-react';
 import type { EngineBridge } from '../../bridge';
+import { contextClick } from '../clicks';
 import { CoveringMenu } from '../color/CoveringMenu';
 import type { MenuItem } from '../color/ColorMenu';
 import type { Clip, Retime, Timeline } from '../engine';
@@ -171,8 +172,9 @@ function RetimeBar({ bridge, session, revision, timeline, clip, locked, top, hei
   const down = (event: PointerEvent<HTMLElement>, handle: 'upper' | 'lower', index: number) => {
     // A press on a handle is the handle's: the timeline would choose or drag a clip with it.
     event.stopPropagation();
-    // A freeze shows nothing that could last longer or shorter: the handle at its end does not move.
-    if (event.button !== 0 || drag.current || locked || (handle === 'upper' && own.segments[index - 1].step === 0n)) return;
+    // A freeze shows nothing that could last longer or shorter: the handle at its end does not move. On a Mac the left button
+    // pressed with Control is the right one, which moves no handle either.
+    if (event.button !== 0 || contextClick(event) || drag.current || locked || (handle === 'upper' && own.segments[index - 1].step === 0n)) return;
     event.preventDefault();
     root.current?.focus({ preventScroll: true });
     const at = index < own.segments.length ? own.segments[index].from : clip.length;

@@ -745,6 +745,10 @@ describe('the stylesheets of the Fairlight page', () => {
     const sheet = read('src/studio/fairlight/fairlight.css');
     expect(sheet).not.toMatch(/--surface-raised|--border\b|#69b8b5|#304b4e|#40454e/);
     expect(read('src/studio/fairlight/groups.css')).not.toContain('--surface-2');
+    // The page is the body of the studio too, whose stylesheet is loaded after this one and gives it the colour of its lines:
+    // the background of the page names both classes.
+    expect(sheet).toContain('.studio-body.fairlight-page { background: var(--surface); }');
+    expect(sheet).not.toMatch(/^\.fairlight-page \{[^}]*background:/m);
   });
 
   it('lay the page out by how wide the studio is, not the window', () => {

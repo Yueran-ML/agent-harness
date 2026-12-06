@@ -7,6 +7,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Knob } from '../src/studio/audio/Knob';
+import { PortalMenu } from '../src/studio/audio/PortalMenu';
 import { AutomationTouchProvider } from '../src/studio/fairlight/AutomationTouch';
 import { Mixer } from '../src/studio/fairlight/Mixer';
 import { VcaAssignment } from '../src/studio/fairlight/VcaAssignment';
@@ -85,4 +86,21 @@ it('keeps the VCA menu by its button as a parent scrolls and the window is resiz
   top = 30;
   fireEvent(window, new Event('resize'));
   expect(menu.style.top).toBe('50px');
+});
+
+it('gives the click of Enter the keys held, and ⌘ on a Mac, where it is held in the place of Ctrl, but not the Windows key elsewhere', () => {
+  for (const platform of ['darwin', 'win32', 'linux']) {
+    vi.stubGlobal('columbina', { platform });
+    const clicked = vi.fn();
+    render(<PortalMenu anchor={{ x: 10, y: 10 }} label="Menu" onClose={() => {}}>
+      <button type="button" role="menuitem" onClick={event => clicked({ ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey })}>Item</button>
+    </PortalMenu>);
+    const item = screen.getByRole('menuitem', { name: 'Item' }); item.focus();
+    fireEvent.keyDown(item, { key: 'Enter', metaKey: true, altKey: true });
+    fireEvent.keyDown(item, { key: ' ', ctrlKey: true, shiftKey: true });
+    expect(clicked.mock.calls).toEqual([
+      [{ ctrl: false, alt: true, shift: false, meta: platform === 'darwin' }], [{ ctrl: true, alt: false, shift: true, meta: false }],
+    ]);
+    cleanup();
+  }
 });

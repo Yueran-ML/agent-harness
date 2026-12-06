@@ -183,6 +183,7 @@ export function NumberControl(props: NumberProps) {
     props.onCommit(toValue(read));
   };
   const keys = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (draft === null) {
       if (event.key === 'Enter') { event.preventDefault(); type(); }
       return;

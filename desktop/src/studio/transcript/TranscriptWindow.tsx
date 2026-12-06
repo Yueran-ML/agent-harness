@@ -4,6 +4,7 @@ import {
   Trash2, X, type LucideIcon,
 } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { shortcutOf } from '../../app/system';
 import type { AiWindowProps } from '../ai/context';
 import type { Menu, MenuItem } from '../color/ColorMenu';
 import { CoveringMenu } from '../color/CoveringMenu';
@@ -732,9 +733,9 @@ export function TranscriptWindow({ ctx, onClose, subject }: TranscriptWindowProp
         <FootButton id="marker" label={labels.Marker} Icon={Bookmark} disabled={view.timeline === null} onClick={marker} />
         <FootButton id="remove-silences" label={labels['Remove Silent Portions']} Icon={RemoveFormatting} disabled={silences.length === 0} onClick={removeSilences} />
         <span className="transcript-gap" />
-        <FootButton id="cut" label={labels.Cut} title={`${labels.Cut} (Ctrl+X)`} Icon={Scissors} disabled={chosen === null} onClick={() => cut()} />
-        <FootButton id="copy" label={labels.Copy} title={`${labels.Copy} (Ctrl+C)`} Icon={Copy} disabled={chosen === null} onClick={() => copy()} />
-        <FootButton id="paste" label={labels.Paste} title={`${labels.Paste} (Ctrl+V)`} Icon={ClipboardPaste} disabled={copied === null || copied.length === 0}
+        <FootButton id="cut" label={labels.Cut} title={`${labels.Cut} (${shortcutOf('Ctrl+X')})`} Icon={Scissors} disabled={chosen === null} onClick={() => cut()} />
+        <FootButton id="copy" label={labels.Copy} title={`${labels.Copy} (${shortcutOf('Ctrl+C')})`} Icon={Copy} disabled={chosen === null} onClick={() => copy()} />
+        <FootButton id="paste" label={labels.Paste} title={`${labels.Paste} (${shortcutOf('Ctrl+V')})`} Icon={ClipboardPaste} disabled={copied === null || copied.length === 0}
           onClick={() => paste()} />
         <FootButton id="delete" label={labels.Delete} Icon={Trash2} disabled={chosen === null} onClick={() => remove()} />
       </>}

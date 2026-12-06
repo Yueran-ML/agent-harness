@@ -2,6 +2,7 @@ import { memo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'r
 import { X } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
+import { contextClick } from '../clicks';
 import { keyClockOf } from '../color/keyFrames';
 import type { Clip, ClipKeyed, Keyframe, Media, Param, Timeline } from '../engine';
 import { useFairlightText } from '../fairlight/words';
@@ -149,7 +150,8 @@ function KeyframeTrack({ bridge, session, revision, timeline, media, clip, locke
   const down = (event: PointerEvent<HTMLDivElement>) => {
     // Every press on the track is the track's: the timeline would choose or drag a clip with it.
     event.stopPropagation();
-    if (event.button !== 0 || drag.current) return;
+    // On a Mac the left button pressed with Control is the right one: it neither chooses a key nor drags it, as the right one does not.
+    if (event.button !== 0 || contextClick(event) || drag.current) return;
     event.preventDefault();
     root.current?.focus({ preventScroll: true });
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-key-at]') : null;

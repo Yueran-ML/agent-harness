@@ -157,7 +157,10 @@ export function LutBrowser({ bridge, session, native = false, canApply, onApply,
     </header>
     {searching && <input className="field color-lut-search" type="search" aria-label={lutWords.search} placeholder={lutWords.search} autoFocus
       value={query} onChange={event => setQuery(event.target.value)}
-      onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setSearching(false); setQuery(''); } }} data-test="lut-search" />}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (event.key === 'Escape') { event.stopPropagation(); setSearching(false); setQuery(''); }
+      }} data-test="lut-search" />}
     {error !== null && <p className="caption color-lut-problem" role="alert" data-test="lut-error">{said.lutsFailed}<span lang="en"> {error}</span></p>}
     {library?.truncated && <p className="caption" role="status">{said.lutsTruncated}</p>}
     <div className="color-luts-body">

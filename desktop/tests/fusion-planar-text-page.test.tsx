@@ -208,6 +208,17 @@ describe('a Planar Tracker on the Fusion page', () => {
     expect(sent(bridge)).toEqual([[{ op: 'add_fusion_node', ...AT, node: newNode('planar_tracker'), links: [link('n3', '', 'input'), link('', 'n4', 'background')] }]]);
   });
 
+  it('names the key that takes a point of the region away as the system writes it: ⌥ on macOS, Alt elsewhere', async () => {
+    for (const [platform, click] of [['darwin', '⌥-click'], ['win32', 'Alt+click']]) {
+      cleanup();
+      vi.stubGlobal('columbina', { platform });
+      await mount(projectOf(comp({ path: { 30: STILL, 40: shifted(0.1, 0) } })));
+      await choose('n6');
+      expect(marked('planar-region')!.textContent, platform)
+        .toBe(`Drag the points of the region in the viewer. Click a side of it to add a point there, and ${click} a point to remove it.`);
+    }
+  });
+
   it('shows its controls with the defaults of the engine and no buttons of keys, and sets each by a patch', async () => {
     const { bridge, notify, project } = await mount(projectOf(comp({ path: { 30: STILL, 40: shifted(0.1, 0) } })));
     await notify({ frame: 30, shown: 30 });
@@ -219,7 +230,8 @@ describe('a Planar Tracker on the Fusion page', () => {
     expect([select('motion').value, [...select('motion').options].map(each => each.textContent)])
       .toEqual(['perspective', ['Translation', 'Translation/Rotation', 'Translation/Rotation/Scale', 'Perspective']]);
     expect([box('reference').value, marked('planar-path')!.textContent, withKeys()]).toEqual(['0', 'Track: 2 frames, 30–40', []]);
-    expect(marked('planar-region')!.textContent).toBe(en.hint.studio.fusionPage.planarRegion);
+    expect(marked('planar-region')!.textContent)
+      .toBe('Drag the points of the region in the viewer. Click a side of it to add a point there, and Alt+click a point to remove it.');
     bridge.call.mockClear();
     fireEvent.change(select('motion'), { target: { value: 'translation' } }); await settle();
     type('reference', '25'); await settle();

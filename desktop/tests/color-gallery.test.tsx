@@ -22,6 +22,7 @@ import {
 } from '../src/studio/color/comparison';
 import { calls, corrector, fakeEngine, projectOf, settle } from './colorEngine';
 import { clip, timeline } from './timeline-fixture';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 import { circularWindow } from '../src/studio/color/WindowPalette';
 
@@ -426,6 +427,30 @@ describe('the Gallery', () => {
     expect(document.querySelector('[data-test="stills-empty"]')!.textContent).toBe('There are no stills in this album. Press Ctrl+Alt+G to grab one.');
   });
 
+  it('names the keys of the Gallery as a Mac writes them, on a Mac', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    await mountGallery();
+    fireEvent.click(stillTile('s1'));
+    fireEvent.contextMenu(stillTile('s1'));
+    chooseItem('Delete Selected');
+    await settle();
+    expect(document.querySelector('[data-test="gallery-notice"]')!.textContent).toBe('Deleted. Press ⌘Z in the Gallery to bring them back.');
+    fireEvent.click(albumItem('a2'));
+    expect(document.querySelector('[data-test="stills-empty"]')!.textContent).toBe('There are no stills in this album. Press ⌥⌘G to grab one.');
+  });
+
+  it('names the keys of the Gallery as Windows writes them, on Windows', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    await mountGallery();
+    fireEvent.click(stillTile('s1'));
+    fireEvent.contextMenu(stillTile('s1'));
+    chooseItem('Delete Selected');
+    await settle();
+    expect(document.querySelector('[data-test="gallery-notice"]')!.textContent).toBe('Deleted. Press Ctrl+Z in the Gallery to bring them back.');
+    fireEvent.click(albumItem('a2'));
+    expect(document.querySelector('[data-test="stills-empty"]')!.textContent).toBe('There are no stills in this album. Press Ctrl+Alt+G to grab one.');
+  });
+
   it('grabs a still into the current album, of the current clip, at the mode of the node editor', async () => {
     const { bridge } = await mountGallery(projectWith({ grouped: true }));
     await letterKey('g', { ctrlKey: true, altKey: true });
@@ -562,6 +587,21 @@ describe('the Gallery', () => {
     await settle();
     expect(calls(bridge, 'gallery.album.delete')).toEqual([{ album: 'a2' }]);
     expect(albumNames()).not.toContain('Day exteriors');
+  });
+
+  it('leaves Enter and Escape in the name of an album to an input method that is putting it together', async () => {
+    const { bridge } = await mountGallery();
+    fireEvent.doubleClick(albumItem('a2'));
+    const field = () => document.querySelector<HTMLInputElement>('[data-test="album-name"]');
+    fireEvent.change(field()!, { target: { value: '夜景' } });
+    fireEvent.keyDown(field()!, composing('Enter'));
+    await settle();
+    expect(calls(bridge, 'gallery.album.rename')).toEqual([]);
+    fireEvent.keyDown(field()!, composing('Escape'));
+    expect(field()?.value).toBe('夜景');
+    fireEvent.keyDown(field()!, { key: 'Enter' });
+    await settle();
+    expect(last(bridge, 'gallery.album.rename')).toEqual({ album: 'a2', name: '夜景' });
   });
 
   it('labels a still, shows its properties, and exports and imports stills through the dialogs of the shell', async () => {
@@ -859,6 +899,65 @@ describe('the wipe of the viewer', () => {
     expect(wipes(bridge).at(-1)).toEqual({ on: false });
   });
 
+  it('wipes with Control+W on a Mac and leaves ⌘W to the window, whose menu closes it there, taking ⌘ for Ctrl with the other keys', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    const { bridge, tell } = await mountGallery();
+    fireEvent.change(screen.getByRole('combobox', { name: 'On-screen controls' }), { target: { value: 'image_wipe' } });
+    fireEvent.click(stillTile('s1'));
+    let left = false;
+    act(() => { left = fireEvent.keyDown(document.body, { key: 'w', code: 'KeyW', metaKey: true }); });
+    await settle();
+    expect(left).toBe(true);
+    expect(wipes(bridge)).toEqual([]);
+    await letterKey('w', { ctrlKey: true });
+    await settle();
+    expect(wipes(bridge).at(-1)).toMatchObject({ on: true, reference: { kind: 'still', still: 's1' } });
+    await letterKey('n', { metaKey: true, altKey: true });
+    await settle();
+    expect(wipes(bridge).at(-1)).toMatchObject({ on: true, reference: { kind: 'still', still: 's2' } });
+    // The viewer's menu writes the keys as a Mac does.
+    await tell('view.pointer', { ...point('down', 10, 10), button: 'right', buttons: ['right'] });
+    const keysOf = (id: string) => document.querySelector(`[data-test="menu-${id}"] .color-menu-keys`)?.textContent;
+    expect([keysOf('grab-still'), keysOf('wipe-on-off')]).toEqual(['⌥⌘G', '⌃W']);
+    // A reader is told the same keys by their names: ⌘ is Meta, and the Control key itself is Control.
+    const namesOf = (id: string) => document.querySelector(`[data-test="menu-${id}"]`)?.getAttribute('aria-keyshortcuts');
+    expect([namesOf('grab-still'), namesOf('wipe-on-off')]).toEqual(['Meta+Alt+G', 'Control+W']);
+    // The buttons of the comparisons name their keys as a Mac writes them too.
+    const title = (id: string) => document.querySelector<HTMLElement>(`[data-test="${id}"]`)!.title;
+    expect([title('invert-wipe'), title('split-screen')]).toEqual(['Invert Wipe (⌥W)', 'Split Screen (⌥⌘W)']);
+  });
+
+  it('wipes with Ctrl+W on Windows, and takes no key of the comparisons with the Windows key held, with Ctrl or without', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    const { bridge, tell } = await mountGallery();
+    fireEvent.change(screen.getByRole('combobox', { name: 'On-screen controls' }), { target: { value: 'image_wipe' } });
+    fireEvent.click(stillTile('s1'));
+    for (const held of [{ metaKey: true }, { ctrlKey: true, metaKey: true }]) {
+      let left = false;
+      act(() => { left = fireEvent.keyDown(document.body, { key: 'w', code: 'KeyW', ...held }); });
+      expect(left).toBe(true);
+    }
+    await settle();
+    expect(wipes(bridge)).toEqual([]);
+    await letterKey('w', { ctrlKey: true });
+    await settle();
+    expect(wipes(bridge).at(-1)).toMatchObject({ on: true, reference: { kind: 'still', still: 's1' } });
+    const before = wipes(bridge).length;
+    await letterKey('n', { metaKey: true, altKey: true });
+    await letterKey('n', { ctrlKey: true, metaKey: true, altKey: true });
+    await settle();
+    expect(wipes(bridge)).toHaveLength(before);
+    await letterKey('n', { ctrlKey: true, altKey: true });
+    await settle();
+    expect(wipes(bridge).at(-1)).toMatchObject({ on: true, reference: { kind: 'still', still: 's2' } });
+    // The viewer's menu writes the keys as Windows does, and a reader is told them by their names.
+    await tell('view.pointer', { ...point('down', 10, 10), button: 'right', buttons: ['right'] });
+    const keysOf = (id: string) => document.querySelector(`[data-test="menu-${id}"] .color-menu-keys`)?.textContent;
+    expect([keysOf('grab-still'), keysOf('wipe-on-off')]).toEqual(['Ctrl+Alt+G', 'Ctrl+W']);
+    const namesOf = (id: string) => document.querySelector(`[data-test="menu-${id}"]`)?.getAttribute('aria-keyshortcuts');
+    expect([namesOf('grab-still'), namesOf('wipe-on-off')]).toEqual(['Control+Alt+G', 'Control+W']);
+  });
+
   it('puts the border where the pointer drags it on the picture, sending the whole wipe each time, and turns a diagonal one with Alt', async () => {
     const { bridge, tell } = await mountGallery();
     fireEvent.change(screen.getByRole('combobox', { name: 'On-screen controls' }), { target: { value: 'image_wipe' } });
@@ -1016,16 +1115,18 @@ describe('the wipe of the viewer', () => {
 });
 
 describe('the Gallery and comparisons on other systems', () => {
-  it('are on the Color page, which is the studio\'s on Windows only', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+  it('are on the Color page, which is the studio\'s on Windows and macOS only', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'linux' };
     expect(studioPages()).not.toContain('color');
     const engine = fakeEngine(projectWith());
     render(<Studio cwd="F:/film" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
     await settle();
     expect(document.querySelector('[data-test="gallery"]')).toBeNull();
     expect(calls(engine.bridge, 'gallery.list')).toEqual([]);
-    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
-    expect(studioPages()).toContain('color');
+    for (const platform of ['win32', 'darwin']) {
+      (window as { columbina?: unknown }).columbina = { platform };
+      expect(studioPages()).toContain('color');
+    }
   });
 });
 

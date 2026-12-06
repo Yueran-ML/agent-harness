@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, FolderOpen, Pencil, Play, RotateCcw, Square, Trash2, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { onMac } from '../../app/system';
 import { EngineError } from '../engine';
+import { fileSize } from '../photo/library';
 import { jobEnded, type RenderJob, type RenderJobStatus, type RenderQueue as Queue, type RenderQueueProgress } from '../render/queue';
 import { useDeliverText } from './fields';
 import { leafOf } from './form';
@@ -42,6 +44,14 @@ export function clockText(seconds: number): string {
   const two = (value: number) => String(value).padStart(2, '0');
   const [hours, minutes, rest] = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60];
   return hours > 0 ? `${hours}:${two(minutes)}:${two(rest)}` : `${two(minutes)}:${two(rest)}`;
+}
+
+/**
+ * The size of the file that a job wrote, so that it is as large here as the system says it is: in MB of 1024 × 1024 bytes on
+ * Windows, as File Explorer counts them, and on a Mac as the Finder writes it, in KB, MB or GB of 1000 (`fileSize`).
+ */
+export function writtenSize(bytes: number): string {
+  return onMac() ? fileSize(bytes) : `${(bytes / 1_048_576).toFixed(1)} MB`;
 }
 
 /** How far a job that renders is: the frames done of how many, a share of 0 to 1, how fast, and the seconds left; null of each that is not known. */
@@ -102,6 +112,8 @@ export function RenderQueue({ queue, progress, editing, problem, onDismiss, onSt
 }) {
   const t = useDeliverText();
   const words = useWords();
+  // The file of a job is shown in its folder, in the Finder on a Mac.
+  const reveal = onMac() ? words.label.studio.render.revealMac : words.label.studio.render.reveal;
   const jobs = queue?.jobs ?? [];
   const ids = jobs.map(job => job.id);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
@@ -182,7 +194,7 @@ export function RenderQueue({ queue, progress, editing, problem, onDismiss, onSt
             </p>}
             {message !== undefined && job.status !== 'failed' && <p className="caption" lang="en" data-test="deliver-job-message">{message}</p>}
             {job.status === 'done' && job.result !== undefined && <p className="caption mono" data-test="deliver-job-result">
-              {words.label.studio.render.frames(job.result.frame, job.result.frames)}{typeof job.result.bytes === 'number' ? ` · ${(job.result.bytes / 1_048_576).toFixed(1)} MB` : ''}
+              {words.label.studio.render.frames(job.result.frame, job.result.frames)}{typeof job.result.bytes === 'number' ? ` · ${writtenSize(job.result.bytes)}` : ''}
             </p>}
             {job.error !== undefined && <p className="deliver-job-error" lang="en" data-test="deliver-job-error">{job.error}</p>}
             <div className="deliver-job-actions" role="group" aria-label={job.name}>
@@ -190,7 +202,7 @@ export function RenderQueue({ queue, progress, editing, problem, onDismiss, onSt
                 onClick={() => onEdit(job)} data-test="deliver-job-edit"><Pencil size={13} /></button>
               <button type="button" className="icon-btn" aria-label={`${t('Render again')} ${job.name}`} title={t('Render again')} disabled={!jobEnded(job)}
                 onClick={() => onRetry([job.id])} data-test="deliver-job-retry"><RotateCcw size={13} /></button>
-              <button type="button" className="icon-btn" aria-label={`${words.label.studio.render.reveal} ${job.name}`} title={words.label.studio.render.reveal} disabled={output === undefined}
+              <button type="button" className="icon-btn" aria-label={`${reveal} ${job.name}`} title={reveal} disabled={output === undefined}
                 onClick={() => onReveal(job)} data-test="deliver-job-reveal"><FolderOpen size={13} /></button>
               <button type="button" className="icon-btn" aria-label={`${t('Move up')} ${job.name}`} title={t('Move up')} disabled={at === 0}
                 onClick={() => onReorder(movedBy(ids, job.id, -1))} data-test="deliver-job-up"><ChevronUp size={13} /></button>

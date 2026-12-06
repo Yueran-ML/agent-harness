@@ -62,6 +62,7 @@ export function InsertSlots({ inline = false, ...props }: ProcessorProps & {
   const add = (kind: Effect['kind'], event: {
     altKey?: boolean;
     ctrlKey?: boolean;
+    metaKey?: boolean;
   }) => {
     if (!writable)
       return;

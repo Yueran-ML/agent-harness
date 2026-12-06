@@ -3,6 +3,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { overlayMoved, useOverlay } from '../../app/overlay';
+import { onMac } from '../../app/system';
 import '../fairlight/routing.css';
 
 /** Where a menu opens: under an element (a button), or at a point of the window (a right-click). */
@@ -93,8 +94,9 @@ export function PortalMenu({ anchor, label, onClose, children, className = 'rout
         buttons[next]?.focus();
       } else if (event.key === 'Escape') now.current.onClose();
       else if (['Enter', ' '].includes(event.key) && at >= 0) {
+        // The click is given the keys held, and on a Mac ⌘ besides, which is held in the place of Ctrl there.
         buttons[at].dispatchEvent(new MouseEvent('click', {
-          bubbles: true, ctrlKey: event.ctrlKey, altKey: event.altKey, shiftKey: event.shiftKey,
+          bubbles: true, ctrlKey: event.ctrlKey, altKey: event.altKey, shiftKey: event.shiftKey, metaKey: event.metaKey && onMac(),
         }));
       } else {
         // Tab leaves the menu, which is put away; any other key is not the menu's.

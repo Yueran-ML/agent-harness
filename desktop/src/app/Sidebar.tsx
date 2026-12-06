@@ -83,7 +83,7 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
   };
   const menuOf = menu === null ? undefined : sessions.find(session => session.id === menu.id);
   const rename = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (renaming === null) return;
+    if (renaming === null || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       const { id, name } = renaming;
@@ -268,8 +268,8 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
         type="button"
         className="foot-row"
         aria-disabled="true"
-        title={words.hint.studio.windowsOnly}
-        aria-describedby={studioRefused ? 'studio-windows-only' : undefined}
+        title={words.hint.studio.notHere}
+        aria-describedby={studioRefused ? 'studio-not-here' : undefined}
         onClick={() => setStudioRefused(true)}
         onBlur={() => setStudioRefused(false)}
         data-test="open-studio"
@@ -277,8 +277,8 @@ export function Sidebar({ workspace, title, onNewTask, onOpenTask, onOpenProject
         <Clapperboard size={15} aria-hidden="true" />
         <span>{words.label.studio.open}</span>
       </button>}
-      {studio && !studioHere && studioRefused && <p id="studio-windows-only" className="caption studio-elsewhere" role="status" data-test="studio-windows-only">
-        {words.hint.studio.windowsOnly}
+      {studio && !studioHere && studioRefused && <p id="studio-not-here" className="caption studio-elsewhere" role="status" data-test="studio-not-here">
+        {words.hint.studio.notHere}
       </p>}
       {/* In a chat no project is open, and this is the way into one. */}
       <button type="button" className="foot-row" onClick={onOpenProject} title={workspace.chat ? words.label.openProject : hello?.cwd ?? words.label.otherProject} aria-label={workspace.chat ? words.label.openProject : words.label.otherProject} data-test="open-project">

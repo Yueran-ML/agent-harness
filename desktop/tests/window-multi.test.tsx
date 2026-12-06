@@ -168,6 +168,18 @@ it('says how many Curve points are selected and what they take, only for a selec
   expect(document.querySelector('[data-test="window-points"]')).toBeNull();
 });
 
+it.each([
+  ['macOS', 'darwin', '⌫ deletes them; Esc deselects them.', 'Backspace'],
+  ['Windows', 'win32', 'Backspace deletes them; Esc deselects them.', '⌫'],
+] as const)('names the key that deletes the selected points as %s writes it', (_system, platform, said, other) => {
+  vi.stubGlobal('columbina', { platform });
+  mountPalette([curve], 2);
+  const shown = document.querySelector('[data-test="window-points"]')!.textContent!;
+  expect(shown).toContain('Selected points: 2');
+  expect(shown).toContain(said);
+  expect(shown).not.toContain(other);
+});
+
 it('says the selected points in each language', () => {
   for (const locale of [ja, zhCN]) {
     const label = locale.label.studio.colorPage.windowControls.selectedPoints;
@@ -175,6 +187,9 @@ it('says the selected points in each language', () => {
     const hint = locale.hint.studio.colorPage.windowControls;
     expect(hint.selectedPoints).not.toBe(en.hint.studio.colorPage.windowControls.selectedPoints);
     expect(hint.selectedPoints).toContain('Backspace'); expect(hint.selectedPoints).toContain('Esc');
+    // On a Mac the key that deletes back is written by its sign, ⌫.
+    expect(hint.selectedPointsMac).not.toBe(en.hint.studio.colorPage.windowControls.selectedPointsMac);
+    expect(hint.selectedPointsMac).toContain('⌫'); expect(hint.selectedPointsMac).not.toContain('Backspace');
     expect(hint.topology.minimumCurvePoints).toContain('{least}');
     expect(hint.topology.minimumCurvePoints).not.toBe(hint.topology.minimumCurve);
   }

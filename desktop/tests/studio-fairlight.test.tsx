@@ -281,6 +281,24 @@ it('maps a visible audio track move to the final full track index and uses ADC a
   fireEvent.click(screen.getByLabelText('ADC Audio 1'));
   expect(edit).toHaveBeenCalledWith([{ op: 'set_track_audio', timeline: 't1', track: 'a1', patch: { adc: false } }]);
 });
+it('adds a track of the index to those chosen by Ctrl or by ⌘ with a click on a Mac, and takes it away again', () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  render(<IndexTracks timeline={song()} hidden={[]} onHidden={() => {}} onSelect={() => {}} onEdit={() => {}} />);
+  const chosen = () => [...document.querySelectorAll('[data-index-track][aria-selected="true"]')].map(row => row.getAttribute('data-index-track'));
+  fireEvent.click(screen.getByRole('button', { name: 'a1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'a2' }), { metaKey: true }); expect(chosen()).toEqual(['a1', 'a2']);
+  fireEvent.click(screen.getByRole('button', { name: 'a3' }), { ctrlKey: true }); expect(chosen()).toEqual(['a1', 'a2', 'a3']);
+  fireEvent.click(screen.getByRole('button', { name: 'a1' }), { metaKey: true }); expect(chosen()).toEqual(['a2', 'a3']);
+  fireEvent.click(screen.getByRole('button', { name: 'a3' })); expect(chosen()).toEqual(['a3']);
+});
+it('chooses only the track of the index clicked with the Windows key on Windows, as without it, and adds one by Ctrl', () => {
+  vi.stubGlobal('columbina', { platform: 'win32' });
+  render(<IndexTracks timeline={song()} hidden={[]} onHidden={() => {}} onSelect={() => {}} onEdit={() => {}} />);
+  const chosen = () => [...document.querySelectorAll('[data-index-track][aria-selected="true"]')].map(row => row.getAttribute('data-index-track'));
+  fireEvent.click(screen.getByRole('button', { name: 'a1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'a2' }), { metaKey: true }); expect(chosen()).toEqual(['a2']);
+  fireEvent.click(screen.getByRole('button', { name: 'a3' }), { ctrlKey: true }); expect(chosen()).toEqual(['a2', 'a3']);
+});
 it('captures a reference in page state and applies Level Matcher through the real method', async () => {
   const bridge = engine();
   render(<Matcher bridge={bridge} session={1} timeline={song()} revision={7} clips={['sound1', 'sound2']} />);
@@ -373,6 +391,31 @@ it('shows the native cinema viewer from every entry when the embedded viewer is 
     expect(document.querySelector('.fairlight-small-viewer')).toBeNull();
     expect(screen.getByRole('button', { name: /^Viewer$/ }).getAttribute('aria-pressed')).toBe('false');
     expect(bridge.viewShow).toHaveBeenLastCalledWith(false, 'timeline');
+  }
+});
+it('opens the cinema viewer by ⌘F, as a Mac holds Ctrl+F, and leaves ⌃⌘F to the full screen of the window', async () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  mountLayout(); await settle();
+  expect(fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true, metaKey: true })).toBe(true);
+  expect(document.querySelector('.fairlight-cinema')).toBeNull();
+  expect(fireEvent.keyDown(document.body, { key: 'f', metaKey: true })).toBe(false);
+  expect(document.querySelector('.fairlight-cinema')).not.toBeNull();
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  expect(document.querySelector('.fairlight-cinema')).toBeNull();
+  // The Control key with F opens it on a Mac too.
+  expect(fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })).toBe(false);
+  expect(document.querySelector('.fairlight-cinema')).not.toBeNull();
+});
+it('opens the cinema viewer by Ctrl+F alone on Windows and Linux, and not with the Windows key held', async () => {
+  for (const platform of ['win32', 'linux']) {
+    vi.stubGlobal('columbina', { platform });
+    mountLayout(); await settle();
+    expect(fireEvent.keyDown(document.body, { key: 'f', metaKey: true })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true, metaKey: true })).toBe(true);
+    expect(document.querySelector('.fairlight-cinema')).toBeNull();
+    expect(fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })).toBe(false);
+    expect(document.querySelector('.fairlight-cinema')).not.toBeNull();
+    cleanup();
   }
 });
 

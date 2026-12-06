@@ -19,6 +19,8 @@ export interface Sheet {
 
 /** What the window of the pet can ask of the shell. It can ask nothing else of the system. */
 export interface PetBridge {
+  /** The system that the shell runs on, as Node names it: darwin on a Mac. */
+  platform: string;
   /** The pet to show, and what the task does now. */
   ready(): Promise<{ pet: Sheet | null; shown: Shown }>;
   onShown(callback: (shown: Shown) => void): () => void;

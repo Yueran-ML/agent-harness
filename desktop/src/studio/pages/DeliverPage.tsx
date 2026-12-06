@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
+import { onMac } from '../../app/system';
 import type { EngineBridge } from '../../bridge';
 import { callEngine, type AudioStandard, type ColorSettings, type Media, type Timeline as TimelineModel, type Track } from '../engine';
 import { editingAllowed, inStudio, useStudioKeys } from '../keys';
@@ -313,7 +314,9 @@ export function DeliverPage({ bridge, native, session, revision, language, media
       const key = keyOf(event);
       if (!editingAllowed(event.target, key) || key.repeat) return;
       const { frame: at, frames: all, held: kept } = keys.current;
-      const letter = event.key.toLowerCase();
+      // With Option a Mac types another sign for a letter (⌥X types ≈), so there a letter held with Option is known by where it lies.
+      const placed = onMac() && key.alt ? /^Key([A-Z])$/.exec(event.code)?.[1] : undefined;
+      const letter = placed?.toLowerCase() ?? event.key.toLowerCase();
       const plain = !key.ctrl && !key.meta;
       if (plain && all > 0 && !key.alt && !key.shift && (letter === 'i' || letter === 'o')) {
         event.preventDefault();

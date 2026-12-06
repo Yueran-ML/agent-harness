@@ -19,6 +19,7 @@ import {
   presetPatch, processingPatch, projectInput, separateGamma, SPACES, splitSpace, withEdit, withGamut,
 } from '../src/studio/settings/colorSettings';
 import { calls, library, mixedLibrary, mount, projectOf, sent, settle } from './colorEngine';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 
 const rect = (left: number, top: number, w: number, h: number) => ({ left, top, width: w, height: h, right: left + w, bottom: top + h, x: left, y: top, toJSON() {} });
@@ -209,6 +210,23 @@ describe('the Color Management panel', () => {
     }]]);
     expect(project().color).toMatchObject({ science: 'yrgb_managed', preset: 'custom', output_sat_rolloff: { start: 100, limit: 2000 } });
     expect(dialog()).toBeNull();
+  });
+
+  it('leaves Enter and Escape in a number of nits to an input method that is putting it together', async () => {
+    await mount();
+    await open();
+    await choose('science', 'yrgb_managed');
+    await choose('preset', 'custom');
+    await choose('working_luminance', 'custom');
+    const nits = field('custom_luminance')!;
+    const before = nits.value;
+    fireEvent.change(nits, { target: { value: '600' } });
+    fireEvent.keyDown(nits, composing('Escape'));
+    expect(nits.value).toBe('600');
+    fireEvent.keyDown(nits, composing('Enter'));
+    fireEvent.keyDown(nits, { key: 'Escape' });
+    expect(nits.value).toBe(before);
+    expect(dialog()).not.toBeNull();
   });
 
   it('forgets the draft on Cancel, on Escape and on the cross', async () => {
@@ -423,10 +441,16 @@ describe('the Color Management panel', () => {
     expect(settingsSent(bridge)).toEqual([[{ s_curve_contrast: false }]]);
   });
 
-  it('is not offered outside Windows', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+  it('is not offered outside Windows and macOS', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'linux' };
     await mount();
     expect(screen.queryByRole('button', { name: 'Project Settings' })).toBeNull();
+  });
+
+  it('is offered on macOS as on Windows', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    await mount();
+    expect(screen.queryByRole('button', { name: 'Project Settings' })).not.toBeNull();
   });
 });
 
@@ -457,6 +481,19 @@ describe('Display HDR On Viewers If Available', () => {
     await restart();
     await settle();
     expect(calls(bridge, 'view.display').at(-1)).toEqual({ hdr: true });
+  });
+
+  it('on macOS says that the viewers show HDR on a display that macOS shows HDR on, and that this one shows none', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    localStorage.setItem('columbina-studio-viewer-hdr', 'false');
+    await mount();
+    await open();
+    expect(screen.getByText(/on a display that macOS shows HDR on \(EDR\)/)).toBeDefined();
+    fireEvent.click(field('display_hdr')!);
+    await settle();
+    // The engine said that the display shows no HDR: said as macOS has it, with no word of Windows.
+    expect(screen.getByText(/The display of the viewer shows no HDR, so it shows SDR/)).toBeDefined();
+    expect(screen.queryByText(/Windows/)).toBeNull();
   });
 
   it('waits for the rest of the settings to be accepted', async () => {

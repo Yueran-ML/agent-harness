@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { AudioFade, Clip, Rate } from '../engine';
 import { clamp } from '../audio/taper';
+import { contextClick } from '../clicks';
 import { fadeValue, sampleTime, seconds } from './audioKeys';
 import type { AudioGesture } from './useAudioGesture';
 import { useFairlightText } from '../fairlight/words';
@@ -18,7 +19,8 @@ export function FadeHandles({ clip, timeline, rate, sampleRate, scale, height, l
     : clip[side === 'in' ? 'audio_fade_in' : 'audio_fade_out'] ?? { length: sampleTime((side === 'in' ? clip.fade_in : clip.fade_out) * rate.den / rate.num, sampleRate) };
   const patch = (side: 'in' | 'out', value: AudioFade | null) => ({ op: 'set_clip' as const, timeline, id: clip.id, [side === 'in' ? 'audio_fade_in' : 'audio_fade_out']: value });
   const down = (event: PointerEvent<SVGGElement>, side: 'in' | 'out', shape: boolean) => {
-    if (event.button !== 0) return;
+    // On a Mac the left button pressed with Control is the right one, which opens the menu of the clip: it does not drag the fade.
+    if (event.button !== 0 || contextClick(event)) return;
     event.preventDefault(); event.stopPropagation(); group.current?.focus();
     if (locked || edges[side]) return;
     const initial = fade(side);

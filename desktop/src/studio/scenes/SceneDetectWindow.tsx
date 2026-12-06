@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { List, Play, Plus, ScanSearch, Scissors, SkipBack, SkipForward, Square, StepBack, StepForward, Trash2, ZoomIn, type LucideIcon } from 'lucide-react';
 import { Sheet } from '../../app/Sheet';
+import { ariaShortcutOf, deletingKey } from '../../app/system';
 import { SCENE_FOUND_BY, type ScenesSentence } from '../../messages/scenes';
 import { problemOf, type AiContext, type AiWindowProps } from '../ai/context';
 import { reasonHint, reasonOf } from '../ai/reasons';
@@ -48,11 +49,12 @@ function unreadText(failure: unknown, words: SceneWords): string {
   return hint === reasonHint('failed') ? words.hints['The analysis of this media could not be read.'] : words.jobHints[hint];
 }
 
-/** A button of the window that is an icon, named by its label. */
+/** A button of the window that is an icon, named by its label; its key is told by the names that `ariaShortcutOf` gives the keys. */
 function IconButton({ label, Icon, onClick, disabled = false, pressed, keys, flip = false, test }: {
   label: string; Icon: LucideIcon; onClick: () => void; disabled?: boolean; pressed?: boolean; keys?: string; flip?: boolean; test: string;
 }) {
-  return <button type="button" className="icon-btn" aria-label={label} title={label} aria-pressed={pressed} aria-keyshortcuts={keys} disabled={disabled}
+  return <button type="button" className="icon-btn" aria-label={label} title={label} aria-pressed={pressed}
+    aria-keyshortcuts={keys === undefined ? undefined : ariaShortcutOf(keys)} disabled={disabled}
     onClick={onClick} data-test={test}>
     <Icon size={15} aria-hidden="true" className={flip ? 'scene-flipped' : undefined} />
   </button>;
@@ -293,7 +295,7 @@ function SceneDetector({ ctx, media, count, onClose }: { ctx: AiContext; media: 
             <button type="button" className="btn btn-quiet" disabled={frame < 1 || atCut} onClick={add} data-test="scene-add">
               <Plus size={14} aria-hidden="true" />{labels.Add}
             </button>
-            <button type="button" className="btn btn-quiet" disabled={!atCut} aria-keyshortcuts="Delete" onClick={remove} data-test="scene-delete">
+            <button type="button" className="btn btn-quiet" disabled={!atCut} aria-keyshortcuts={ariaShortcutOf(deletingKey())} onClick={remove} data-test="scene-delete">
               <Trash2 size={14} aria-hidden="true" />{labels.Delete}
             </button>
             <label className="scene-zoom">

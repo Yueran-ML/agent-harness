@@ -155,9 +155,10 @@
 .pool-head {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s2);
+  gap: var(--s1) var(--s2);
   padding: var(--s2) var(--s2) var(--s2) var(--s3);
 }
 
@@ -410,6 +411,8 @@ button.pool-column:focus-visible {
 }
 
 .pool-toolbar, .pool-bin-tools { display: flex; align-items: center; gap: 2px; }
+/* Under the name in a narrow pool, its tools go on to another line rather than out of it (Import is long in Japanese). */
+.pool-toolbar { flex-wrap: wrap; min-width: 0; }
 .pool-toolbar .icon-btn[aria-pressed='true'] { color: var(--accent); background: var(--accent-soft); }
 /* The list and what is told of the chosen medium share what the pool has under its head. The list is never
    under 120px, however much the pane beneath has to tell; the pane has at most half, and scrolls by itself. */

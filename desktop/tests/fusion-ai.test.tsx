@@ -238,6 +238,17 @@ describe('the inspectors of the nodes of models', () => {
     }]);
   });
 
+  it('name the key held that makes a stroke take from a Magic Mask as the system writes it: ⌥ on macOS, Alt elsewhere', async () => {
+    for (const [platform, held] of [['darwin', '⌥'], ['win32', 'Alt']]) {
+      cleanup();
+      vi.stubGlobal('columbina', { platform });
+      mount(aiNode('magic_mask'));
+      await settle();
+      expect(marked('fusion-ai-strokes-hint')!.textContent, platform).toBe('Draw strokes over what to pick on the picture below. '
+        + `Blue strokes add to the mask and red ones take from it, as do strokes drawn with ${held} held.`);
+    }
+  });
+
   it('track a Magic Mask from the playhead by the buttons of its tracker, stop the track, and clear and place its strokes by frame', async () => {
     const node = { ...aiNode('magic_mask'), params: { ...newMagicMask(), mask: { objects: [{ id: 'o1', clicks: [{ frame: 10, x: 0.5, y: 0.5, add: true }] }], quality: 'faster' } } } as AiFusionNode;
     const { call, onSeek, sent } = mount(node);

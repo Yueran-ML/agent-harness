@@ -503,9 +503,15 @@
   gap: var(--s1);
   padding: var(--s1) var(--s2) 0;
   border-bottom: 1px solid var(--line);
+  /* Tabs whose names are longer than the panel is wide (in Japanese, the five of the inspector) are scrolled sideways. */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
 }
 
 .photo-tabs [role='tab'] {
+  flex: none;
+  white-space: nowrap;
   height: 30px;
   padding: 0 var(--s2);
   border-radius: var(--r1) var(--r1) 0 0;

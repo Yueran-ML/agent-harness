@@ -33,6 +33,17 @@ function quietly(ask: () => Promise<void> | undefined): void {
   } catch { /* A shell that is closing. */ }
 }
 
+/** Whether the view over each viewer was last told to be shown, while the viewer is told where it lies. */
+const shownViews = new WeakMap<HTMLElement, boolean>();
+
+/**
+ * Whether the view laid over `viewer` is shown, as the shell was last told (`useViewerRect`): not
+ * while anything lies over the viewer, or before the shell has been told where it lies.
+ */
+export function viewShownOver(viewer: HTMLElement): boolean {
+  return shownViews.get(viewer) === true;
+}
+
 /** How far, in pixels of the page, the viewer may reach past what clips it and still be seen whole: rounding. */
 const SLACK = 0.5;
 
@@ -78,6 +89,7 @@ export function useViewerRect(viewer: RefObject<HTMLElement | null>, bridge: Vie
       const box = element.getBoundingClientRect();
       const show = measured && document.visibilityState !== 'hidden' && !overlayCovers(box) && !floatingCovers(box)
         && unclipped(element, box);
+      shownViews.set(element, show);
       if (show === shown) return;
       shown = show;
       quietly(() => bridge.viewShow(show, monitor));
@@ -173,6 +185,7 @@ export function useViewerRect(viewer: RefObject<HTMLElement | null>, bridge: Vie
       overlaid();
       floated();
       document.removeEventListener('visibilitychange', showAsItIs);
+      shownViews.delete(element);
       if (shown !== false) quietly(() => bridge.viewShow(false, monitor));
     };
   }, [active, bridge, viewer, monitor]);

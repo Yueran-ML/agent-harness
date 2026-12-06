@@ -1,7 +1,11 @@
 /* The Deliver page (plan of phase 5, T11): the Render Settings at the left, the viewer in the middle, the Render Queue at the right,
    and beneath the viewer and the queue the timeline with its render range. Its colours are those of the theme. */
-.deliver-page {
+/* The page is also the body of the studio (`.studio-body`, a row of panes in Studio.css), whose stylesheet the window loads after
+   this one: of two rules as specific the later wins, so the grid names both classes, as the Color and the Photo page do. */
+.studio-body.deliver-page {
   display: grid;
+}
+.deliver-page {
   grid-template-columns: clamp(300px, 27cqi, 420px) minmax(0, 1fr) clamp(280px, 24cqi, 380px);
   grid-template-rows: auto minmax(200px, 1.1fr) minmax(190px, 0.9fr);
   grid-template-areas:

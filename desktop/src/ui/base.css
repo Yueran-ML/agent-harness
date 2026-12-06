@@ -303,6 +303,9 @@ kbd {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--moon-2);
+  /* The name of a panel, in a row with its tools, is as wide as it is written: in Chinese or Japanese it would otherwise break
+     between any two of its characters before the tools beside it give way. */
+  flex-shrink: 0;
 }
 
 .mono {

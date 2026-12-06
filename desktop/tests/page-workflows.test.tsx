@@ -498,6 +498,24 @@ describe('the sheet before leaving running workflows', () => {
     expect(stop).not.toHaveBeenCalled();
   });
 
+  it.each(['en', 'zh', 'ja'])('calls the tray the menu bar on macOS in %s, and the tray on Windows', language => {
+    const said = messagesFor(language).label.workflows;
+    const named = { darwin: said['Keep running in the menu bar'], win32: said['Keep running in the tray'] };
+    for (const [platform, button] of Object.entries(named)) {
+      cleanup();
+      const toTray = vi.fn(async () => {});
+      vi.stubGlobal('columbina', { platform, toTray });
+      render(<Words.Provider value={messagesFor(language)}>
+        <CloseRuns runs={[run()]} reason="close" onCancel={vi.fn()} onStopAndContinue={vi.fn()} />
+      </Words.Provider>);
+      const tray = document.querySelector<HTMLButtonElement>('[data-test="close-runs-tray"]')!;
+      expect(tray.textContent, platform).toBe(button);
+      fireEvent.click(tray);
+      expect(toTray, platform).toHaveBeenCalledOnce();
+    }
+    expect(named.darwin).not.toBe(named.win32);
+  });
+
   it('offers no tray where the page has no shell, nor where it leaves for a project or chat', () => {
     render(<CloseRuns runs={[run()]} reason="close" onCancel={vi.fn()} onStopAndContinue={vi.fn()} />);
     expect(screen.queryByRole('button', { name: labels['Keep running in the tray'] })).toBeNull();

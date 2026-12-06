@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Knob } from '../src/studio/audio/Knob';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 beforeEach(() => { likeABrowser(); vi.stubGlobal('PointerEvent', MouseEvent); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -38,4 +39,22 @@ it('goes in to write by a press that does not drag, and sends a number written a
   fireEvent.change(input, { target: { value: 'loud' } }); fireEvent.blur(input);
   fireEvent.change(input, { target: { value: '-4' } }); fireEvent.keyDown(input, { key: 'Enter' }); fireEvent.blur(input);
   expect(commit.mock.calls).toEqual([[20], [-4]]);
+});
+
+it('keeps a number being written while an input method takes Escape and Enter, and drops it on Escape otherwise', () => {
+  const commit = vi.fn(), cancel = vi.fn();
+  render(<Knob label="Trim" value={0} min={-20} max={20} step={1} fallback={0} onStart={() => true} onChange={() => {}} onEnd={() => {}}
+    onCancel={cancel} onCommit={commit} />);
+  const input = screen.getByRole('spinbutton') as HTMLInputElement;
+  fireEvent.change(input, { target: { value: '7' } });
+  fireEvent.keyDown(input, composing('Escape'));
+  expect([input.value, cancel.mock.calls.length]).toEqual(['7', 0]);
+  fireEvent.keyDown(input, composing('Enter'));
+  expect(commit).not.toHaveBeenCalled();
+  fireEvent.blur(input);
+  expect(commit.mock.calls).toEqual([[7]]);
+  fireEvent.change(input, { target: { value: '9' } });
+  fireEvent.keyDown(input, { key: 'Escape' });
+  fireEvent.blur(input);
+  expect([commit.mock.calls, cancel.mock.calls.length]).toEqual([[[7]], 1]);
 });

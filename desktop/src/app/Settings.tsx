@@ -26,7 +26,7 @@ import { effortOf, type Effort } from './effort';
 import { Sheet } from './Sheet';
 import { languages, useWords, type LanguageChoice } from './locale';
 import { reasoningChoices, type ReasoningChoice } from './reasoning';
-import { loginItemOf, type LoginItem } from './system';
+import { loginItemOf, onMac, type LoginItem } from './system';
 import { anotherServiceChosen, presetOf, presets, servicesToSwitchTo, servicesToTell, serviceTitle } from './tell';
 import { videoToolsWaiting } from './videoTools';
 
@@ -80,7 +80,11 @@ function useSections(box: RefObject<HTMLDivElement | null>) {
     const spy = () => {
       const { top, bottom } = scroller.getBoundingClientRect();
       let at = 0;
-      sections.forEach((section, index) => { if (section.element.getBoundingClientRect().top - top <= IN_VIEW_PX) at = index; });
+      // A part that is not laid out (hidden, or before any layout) has no height, and is not read.
+      sections.forEach((section, index) => {
+        const head = section.element.getBoundingClientRect();
+        if (head.height > 0 && head.top - top <= IN_VIEW_PX) at = index;
+      });
       if (scroller.scrollHeight > scroller.clientHeight && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
         at = sections.length - 1;
       }
@@ -231,7 +235,7 @@ export function Settings({
   const at = (name: SettingsPart) => (part === name ? start : undefined);
   // The list of the parts, at their side, or above them as a list to choose from where the sheet is narrow.
   const partsBox = useRef<HTMLDivElement>(null);
-  const { sections, current, go } = useSections(partsBox);
+  const { sections, current: reading, go } = useSections(partsBox);
 
   const { about, found } = updates;
   // Whether the application starts with the system, where the shell can say. Where it cannot, as
@@ -289,7 +293,7 @@ export function Settings({
         {sections.map((section, index) => <li key={index}>
           <button
             type="button"
-            aria-current={index === current ? 'true' : undefined}
+            aria-current={index === reading ? 'true' : undefined}
             onClick={() => go(index, true)}
             data-test="settings-nav-item"
           >
@@ -303,7 +307,7 @@ export function Settings({
       <select
         className="field"
         aria-label={words.label.settingsSections}
-        value={sections.length > 0 ? current : ''}
+        value={sections.length > 0 ? reading : ''}
         onChange={event => go(Number(event.target.value), false)}
         data-test="settings-nav-select"
       >
@@ -530,10 +534,13 @@ export function Settings({
       <div className="setting-row">
         <label className="check">
           <input type="checkbox" checked={loginItem.on} onChange={event => void startWithSystem(event.target.checked)} data-test="login-item-on" />
-          {words.label.loginItem}
+          {onMac() ? words.label.loginItemMac : words.label.loginItem}
         </label>
       </div>
-      <p className="caption">{words.hint.loginItem}</p>
+      <p className="caption">{onMac() ? words.hint.loginItemMac : words.hint.loginItem}</p>
+      {loginItem.approval && <p className="caption" data-tone="warn" role="status" data-test="login-item-approval">
+        {words.hint.loginItemApproval}
+      </p>}
     </section>}
 
     <section className="setting" data-test="updates">

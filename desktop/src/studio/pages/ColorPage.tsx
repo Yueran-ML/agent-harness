@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Expand, Film, FolderOpen, GalleryHorizontalEnd, Images, Layers3, Maximize2, Minimize2, Workflow } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
+import { onMac, shortcutOf } from '../../app/system';
 import type { EngineBridge } from '../../bridge';
 import {
   callEngine, EngineError, keptColor, type ClipTrack, type ColorSettings, type Group, type Media, type Photo, type PhotoAlbum, type TimelineTransportState,
@@ -472,7 +473,7 @@ export function ColorPage({
     }
     setViewerMenu({ x, y, label: galleryWords.viewerMenu, items: [
       { id: 'grab-still', label: galleryWords.grabStill, keys: 'Ctrl+Alt+G', run: () => galleryNow.current.grab() },
-      { id: 'wipe-on-off', label: compare.wipeOnOff, keys: 'Ctrl+W', checked: comparison.wiping, run: comparison.toggleWipe },
+      { id: 'wipe-on-off', label: compare.wipeOnOff, keys: 'Control+W', checked: comparison.wiping, run: comparison.toggleWipe },
       splitMenu(comparison, compare),
       ...(wipedNow === null ? [] : [{ id: 'apply-wiped', label: galleryWords.applyGrade, items: KEYFRAMES_USING.map(each => ({
         id: `apply-wiped-${each}`, label: galleryWords.keyframes[each], run: () => galleryNow.current.apply(wipedNow, 'apply', each),
@@ -570,11 +571,12 @@ export function ColorPage({
   // The keys of the Gallery and of comparisons (§9.1–§9.3), by where the key lies, as Ctrl+Alt is AltGr on some layouts:
   // Ctrl+Alt+G grabs a still; Ctrl+W wipes, Alt+W inverts; Ctrl+Alt+B and N go to the still before and after; Ctrl+Alt+Left
   // and Right step the clip of a timeline wipe; Ctrl+Alt+W splits the screen; Alt+1…8 saves a memory and Ctrl+1…8 loads it.
+  // On a Mac ⌘ is held in the place of Ctrl, but for W alone: ⌘W closes the window there, and the wipe is Control+W.
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !inStudio(event.target)) return;
       const key = keyOf(event);
-      if (key.meta || key.shift || !editingAllowed(event.target, key)) return;
+      if ((key.meta && !onMac()) || key.shift || !editingAllowed(event.target, key)) return;
       const comparison = comparisonRef.current;
       const shown = galleryNow.current;
       if (comparison === null) return;
@@ -583,7 +585,8 @@ export function ColorPage({
       const take = (run: () => void) => { event.preventDefault(); run(); };
       // Of photos, nothing is wiped or split (frames of the timeline are): the stills are still gone through.
       const photosNow = photoModeNow.current;
-      if (key.ctrl && key.alt) {
+      const ctrl = key.ctrl || key.meta;
+      if (ctrl && key.alt) {
         if (key.key === 'ArrowLeft' || key.key === 'ArrowRight') { if (!photosNow) take(() => comparison.stepReference(key.key === 'ArrowLeft' ? -1 : 1)); return; }
         if (key.repeat) return;
         if (letter === 'g') take(shown.grab);
@@ -594,10 +597,10 @@ export function ColorPage({
         return;
       }
       if (key.repeat) return;
-      if (key.ctrl && letter === 'w') { if (!photosNow) take(comparison.toggleWipe); }
+      if (key.ctrl && !key.meta && letter === 'w') { if (!photosNow) take(comparison.toggleWipe); }
       else if (key.alt && letter === 'w') { if (!photosNow) take(comparison.invert); }
       else if (key.alt && digit !== null) take(() => shown.storeMemory(Number(digit) - 1));
-      else if (key.ctrl && digit !== null) take(() => shown.recallMemory(Number(digit) - 1));
+      else if (ctrl && digit !== null) take(() => shown.recallMemory(Number(digit) - 1));
     };
     window.addEventListener('keydown', down);
     return () => window.removeEventListener('keydown', down);
@@ -681,7 +684,7 @@ export function ColorPage({
       })) },
       ...(photoMode ? [] : comparisonMenuItems(comparison, labels.compare))]} />
     <button type="button" className="icon-btn" aria-pressed={viewerMode === 'enhanced'} aria-label={labels.enhanced}
-      title={`${labels.enhanced} (Alt+F)`}
+      title={`${labels.enhanced} (${shortcutOf('Alt+F')})`}
       onClick={event => setViewerMode(old => (event.altKey ? (old === 'full' ? 'normal' : 'full') : old === 'enhanced' ? 'normal' : 'enhanced'))}
       data-test="enhanced-viewer">{viewerMode === 'normal' ? <Maximize2 size={14} /> : <Minimize2 size={14} />}</button>
   </div>;
@@ -695,9 +698,9 @@ export function ColorPage({
   const layerOff = words.hint.studio.photoLayers['Highlight, Live Preview and the pickers work on the grade of a photo, not on that of an adjustment layer.'];
   const highlightButtons = <>
     <button type="button" className="color-tool" aria-pressed={modes.highlight !== 'off'} disabled={onLayer}
-      title={onLayer ? layerOff : `${labels.highlight.highlight} (Shift+H)`}
+      title={onLayer ? layerOff : `${labels.highlight.highlight} (${shortcutOf('Shift+H')})`}
       onClick={() => modes.setHighlight(modes.highlight === 'off' ? 'highlight' : 'off')} data-test="highlight">{labels.highlight.highlight}</button>
-    {modes.highlight !== 'off' && <button type="button" className="color-tool" aria-pressed={modes.highlight === 'bw'} title={`${labels.highlight.bw} (Alt+Shift+H)`}
+    {modes.highlight !== 'off' && <button type="button" className="color-tool" aria-pressed={modes.highlight === 'bw'} title={`${labels.highlight.bw} (${shortcutOf('Alt+Shift+H')})`}
       onClick={() => modes.setHighlight(modes.highlight === 'bw' ? 'highlight' : 'bw')} data-test="highlight-bw">{labels.highlight.bw}</button>}
   </>;
   const viewerHidden = nodesOpen && nodesExpanded && viewerMode === 'normal';

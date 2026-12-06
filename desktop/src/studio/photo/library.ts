@@ -4,6 +4,7 @@
  * the keys of the page, and the operations that move albums and put stills into them.
  */
 import { redoesByY, type Key } from '../../app/keys';
+import { onMac } from '../../app/system';
 import {
   albumParent, EARLIEST_PHOTO_TIME, frameCanvas, LATEST_PHOTO_TIME, MOST_ALBUM_DEPTH, MOST_PHOTO_ALTITUDE, MOST_PHOTO_OFFSET, orderAlbums,
   type Media, type Op, type Photo, type PhotoAlbum, type PhotoFlag, type PhotoLabel, type PhotoLocation, type PhotoTime,
@@ -380,12 +381,13 @@ export type PhotoCommand =
  * Ctrl+Shift+S syncs those of the current photo onto the others chosen (its dialog), as in Lightroom, and Ctrl+Shift+E exports.
  * A digit is taken as it is typed, or by where it lies where nothing is held: with Shift some layouts type the digits.
  * While a tool is bound on the photo, the keys that it takes are its own (`yields`: Esc, Ctrl+A with a tool that selects,
- * Ctrl+Shift+C as Copy Merged, the arrows of the move tool; spec of 2026-11-27 §7.8): the page's yield to them.
+ * Ctrl+Shift+C as Copy Merged, the arrows of the move tool; spec of 2026-11-27 §7.8): the page's yield to them. On a Mac ⌘ is
+ * held in the place of Ctrl (⌘A, ⌘Z and ⇧⌘Z, ⇧⌘C there); elsewhere these keys stay with Ctrl alone.
  */
 export function photoKey(key: Key, yields: (key: Key) => boolean = () => false): PhotoCommand | null {
-  if (key.composing || key.meta || yields(key)) return null;
+  if (key.composing || (key.meta && !onMac()) || yields(key)) return null;
   const letter = /^Key([A-Z])$/.exec(key.code ?? '')?.[1]?.toLowerCase() ?? (key.key.length === 1 ? key.key.toLowerCase() : '');
-  if (key.ctrl) {
+  if (key.ctrl || key.meta) {
     if (key.alt || key.repeat) return null;
     if (letter === 'z') return { kind: 'history', method: key.shift ? 'history.redo' : 'history.undo' };
     if (redoesByY(key, letter)) return { kind: 'history', method: 'history.redo' };
@@ -443,14 +445,18 @@ export function photoSize(photo: Photo, media: Media | undefined): { width: numb
   return crop ? { width: Math.round(crop.width), height: Math.round(crop.height) } : frameCanvas(look.frame, upright.width, upright.height);
 }
 
-/** The size of a file, as Windows writes it: in bytes, KB, MB or GB of 1024. */
+/**
+ * The size of a file, as the system writes it: in bytes, or in KB, MB or GB of 1000 on a Mac, as the Finder writes them, and
+ * of 1024 elsewhere, as Windows writes them. A file of 5,000,000 bytes is 5.0 MB on a Mac and 4.8 MB on Windows.
+ */
 export function fileSize(bytes: number): string {
   const units = ['KB', 'MB', 'GB'];
-  if (bytes < 1024) return `${bytes} B`;
-  let size = bytes / 1024;
+  const step = onMac() ? 1000 : 1024;
+  if (bytes < step) return `${bytes} B`;
+  let size = bytes / step;
   let unit = 0;
-  while (size >= 1024 && unit < units.length - 1) {
-    size /= 1024;
+  while (size >= step && unit < units.length - 1) {
+    size /= step;
     unit += 1;
   }
   return `${size.toFixed(1)} ${units[unit]}`;

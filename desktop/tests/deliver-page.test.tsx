@@ -21,6 +21,7 @@ import { DeliverPage, fileForSeveral, outputIsPq } from '../src/studio/pages/Del
 import type { QueueNameAsked, QueueNamed, RenderJob, RenderPreset, RenderQueue } from '../src/studio/render/queue';
 import type { MonitorControls } from '../src/studio/useMonitor';
 import { likeABrowser } from './mounted';
+import { blockOf } from './stylesheet';
 import { clip, media, timeline as fixtureTimeline } from './timeline-fixture';
 
 const presets: RenderPreset[] = JSON.parse(readFileSync('../engine/crates/server/tests/data/render-presets.json', 'utf8')).presets;
@@ -336,6 +337,30 @@ describe('the Deliver page', () => {
     expect(scale()).toBeLessThan(zoomed);
     fireEvent.keyDown(document.body, { key: 'i', ctrlKey: true });
     fireEvent.keyDown(document.body, { key: 'x', altKey: true, ctrlKey: true });
+    expect(field<HTMLInputElement>('deliver-range-whole').checked).toBe(true);
+  });
+
+  it('renders the entire timeline again by ⌥X on a Mac, where Option types ≈ with X, and elsewhere by Alt with the key that types X', async () => {
+    const marked = () => field<HTMLInputElement>('deliver-range-marked').checked;
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    setup({ frame: 30 });
+    await settle();
+    fireEvent.keyDown(document.body, { key: 'i' });
+    expect(marked()).toBe(true);
+    // Option with another letter, which is a dead key with E, keeps the range.
+    fireEvent.keyDown(document.body, { key: 'Dead', code: 'KeyE', altKey: true });
+    expect(marked()).toBe(true);
+    fireEvent.keyDown(document.body, { key: '≈', code: 'KeyX', altKey: true });
+    expect(field<HTMLInputElement>('deliver-range-whole').checked).toBe(true);
+    // On Windows the letter is the one typed, wherever it lies: on a Dvorak keyboard the key where a US keyboard has X types Q.
+    cleanup();
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    setup({ frame: 30 });
+    await settle();
+    fireEvent.keyDown(document.body, { key: 'i' });
+    fireEvent.keyDown(document.body, { key: 'q', code: 'KeyX', altKey: true });
+    expect(marked()).toBe(true);
+    fireEvent.keyDown(document.body, { key: 'x', code: 'KeyB', altKey: true });
     expect(field<HTMLInputElement>('deliver-range-whole').checked).toBe(true);
   });
 
@@ -750,6 +775,22 @@ describe('the Render Queue', () => {
     expect(shown('deliver-job-files')!.textContent).toBe(' · 1 file');
   });
 
+  it('writes the size of a film and shows it as the system does: in units of 1000 and in the Finder on macOS', async () => {
+    const result = { path: 'C:\\Exports\\Cut_1920x1080.mp4', bytes: 10_485_760, frame: 250, frames: 250, fps: 48.2, encoder: 'h264_nvenc' };
+    const named = { darwin: ['10.5 MB', 'Show in Finder'], win32: ['10.0 MB', 'Show in folder'] };
+    for (const [platform, [size, reveal]] of Object.entries(named)) {
+      cleanup();
+      vi.stubGlobal('columbina', { platform });
+      const { shell } = setup({ queue: queue(3, [job('job-1', 'done', { result })]) });
+      await settle();
+      expect(card('job-1').querySelector('[data-test="deliver-job-result"]')!.textContent, platform).toBe(`250 of 250 frames · ${size}`);
+      expect(card('job-1').querySelector<HTMLElement>('[data-test="deliver-job-reveal"]')!.title, platform).toBe(reveal);
+      fireEvent.click(within(card('job-1')).getByRole('button', { name: `${reveal} Cut job-1` }));
+      await settle();
+      expect(shell.revealQueueJob, platform).toHaveBeenCalledWith('job-1');
+    }
+  });
+
   it('starts every job that waits or those ticked, stops the run, and tries again, removes, clears and moves jobs', async () => {
     const { tell, asked, shell, refusals } = setup({ queue: queue(3, [job('job-1', 'done'), job('job-2', 'queued'), job('job-3', 'queued'), job('job-4', 'failed')]) });
     await settle();
@@ -868,6 +909,18 @@ describe('the Render Queue', () => {
     expect(refusalWords({ code: -32602, message: 'a size cannot be', data: { reason: 'size' } }, t as never)).toBe('a size cannot be');
     expect(refusalWords(new Error("Error invoking remote method 'columbina:engine-queue-add': Error: Name 1 to 64 jobs to add to the render queue."), t as never))
       .toBe('Name 1 to 64 jobs to add to the render queue.');
+  });
+});
+
+describe('the Deliver page as the body of the studio', () => {
+  it('is a grid whichever stylesheet is loaded last, as the Color and the Photo page are', () => {
+    // The DOM of the tests lays nothing out: the rules that lay the page out are read. Studio.css, which makes the body of the
+    // studio a row of panes, is loaded after the stylesheet of the page, so the grid names both classes.
+    const css = readFileSync('src/studio/deliver/deliver.css', 'utf8');
+    const studio = readFileSync('src/studio/Studio.css', 'utf8');
+    expect(blockOf(studio, '.studio-body')).toContain('display: flex;');
+    expect(blockOf(css, '.studio-body.deliver-page')).toContain('display: grid;');
+    expect(css).not.toMatch(/^\.deliver-page \{[^}]*display:/m);
   });
 });
 

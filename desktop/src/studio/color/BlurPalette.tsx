@@ -8,6 +8,7 @@ import {
 } from './blur';
 import { Bar, NumberControl } from './controls';
 import type { Edits, NodeEdit } from './useNodeEdit';
+import { wheelSteps, wheelTurn } from '../wheel';
 import './blur.css';
 
 /**
@@ -27,13 +28,16 @@ import './blur.css';
 const LETTER: Record<BlurChannel, string> = { r: 'R', g: 'G', b: 'B' };
 
 /**
- * A notch of the wheel over `element`, to `onNotch` with +1 up and −1 down; it does not scroll what
- * is under it. `onRest` is told once the notches of a turn are over: the wheel has rested for
- * `BLUR_FEEL.wheelRestMs`, the pointer has left the element or pressed it (before what the press
- * does, so that a drag that follows is a gesture of its own), or the element is gone.
+ * The notches of the wheel over `element`, to `onNotch` with how many there are, up above zero and
+ * down below (`wheelSteps`: one an event, or on macOS one for each detent of a swipe); it does not
+ * scroll what is under it. `onRest` is told once the notches of a turn are over: the wheel has
+ * rested for `BLUR_FEEL.wheelRestMs`, the pointer has left the element or pressed it (before what
+ * the press does, so that a drag that follows is a gesture of its own), or the element is gone.
  */
-function useWheel(onNotch: ((notch: 1 | -1) => void) | null, onRest: () => void) {
+function useWheel(onNotch: ((notches: number) => void) | null, onRest: () => void) {
   const element = useRef<HTMLDivElement>(null);
+  // What the wheel has turned that is no notch yet, on macOS.
+  const wheelRest = useRef(0);
   const handlers = useRef({ onNotch, onRest });
   handlers.current = { onNotch, onRest };
   useEffect(() => {
@@ -48,11 +52,13 @@ function useWheel(onNotch: ((notch: 1 | -1) => void) | null, onRest: () => void)
     };
     const wheel = (event: WheelEvent) => {
       const notch = handlers.current.onNotch;
-      if (!notch || event.deltaY === 0) return;
+      const by = wheelTurn(event);
+      if (!notch || by === 0) return;
       event.preventDefault();
       if (resting !== null) clearTimeout(resting);
       resting = setTimeout(rest, BLUR_FEEL.wheelRestMs);
-      notch(event.deltaY < 0 ? 1 : -1);
+      const notches = wheelSteps(by, event.deltaMode, wheelRest);
+      if (notches !== 0) notch(notches);
     };
     at.addEventListener('wheel', wheel, { passive: false });
     at.addEventListener('pointerleave', rest);
@@ -76,8 +82,8 @@ function Channel({ edit, column, ch, disabled }: { edit: NodeEdit; column: BlurC
   const edits = (value: number): Edits => columnEdits(edit.base, edit.frame, column, ch, value);
   // Where the turn of the wheel has taken this channel: each notch goes on from it, as a drag does.
   const turned = useRef<number | null>(null);
-  const wheel = useWheel(column === 'radius' && !disabled ? notch => {
-    const next = columnEdits(edit.base, edit.frame, column, ch, (turned.current ?? edit.value(path)) + notch * BLUR_FEEL.wheelStep);
+  const wheel = useWheel(column === 'radius' && !disabled ? notches => {
+    const next = columnEdits(edit.base, edit.frame, column, ch, (turned.current ?? edit.value(path)) + notches * BLUR_FEEL.wheelStep);
     turned.current = next.find(([each]) => each === path)?.[1] ?? null;
     edit.preview(next);
   } : null, () => {

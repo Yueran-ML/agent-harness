@@ -2,7 +2,7 @@ const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeIma
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const {
-  constants, createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync,
+  constants, createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync,
 } = require('node:fs');
 const { copyFile, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } = require('node:fs/promises');
 // The disk as it is. The `fs` of Electron takes an archive (`.asar`), which is a file, for a folder, and keeps to what it first
@@ -172,7 +172,7 @@ const WORDS = {
     chooseExport: 'Export timeline', chooseMedia: 'Choose media to import', media: 'Video, audio and pictures', allFiles: 'All files',
     importStills: 'Import Stills', exportStills: 'Export Stills', stills: 'Still images', generateLut: 'Generate LUT', cube: 'Cube LUT',
     importTheme: 'Import a theme', exportTheme: 'Export the theme', themeFiles: 'Themes',
-    importAppleLibrary: 'Choose an Apple Photos library to import', importPhotoFolder: 'Choose a folder of photos to import',
+    importAppleLibrary: 'Choose an Apple Photos library to import', importPhotoFolder: 'Choose a folder of photos to import', appleLibraries: 'Apple Photos libraries',
     importPresets: 'Import presets', exportPresets: 'Export presets', presets: 'Presets',
     exportPhotos: 'Choose a folder to export the photos into',
     chooseWatermark: 'Choose a picture for the watermark', replace: 'Replace', cancel: 'Cancel',
@@ -188,7 +188,7 @@ const WORDS = {
     chooseExport: 'タイムラインを書き出す', chooseMedia: '読み込むメディアを選択', media: '動画・音声・画像', allFiles: 'すべてのファイル',
     importStills: 'スチルを読み込む', exportStills: 'スチルを書き出す', stills: '静止画', generateLut: 'LUT を生成', cube: 'Cube LUT',
     importTheme: 'テーマを読み込む', exportTheme: 'テーマを書き出す', themeFiles: 'テーマ',
-    importAppleLibrary: '読み込む Apple 写真ライブラリを選択', importPhotoFolder: '読み込む写真のフォルダーを選択',
+    importAppleLibrary: '読み込む Apple 写真ライブラリを選択', importPhotoFolder: '読み込む写真のフォルダーを選択', appleLibraries: 'Apple 写真ライブラリ',
     importPresets: 'プリセットを読み込む', exportPresets: 'プリセットを書き出す', presets: 'プリセット',
     exportPhotos: '写真を書き出すフォルダーを選択',
     chooseWatermark: '透かしにする画像を選択', replace: '置き換える', cancel: 'キャンセル',
@@ -204,7 +204,7 @@ const WORDS = {
     chooseExport: '导出时间线', chooseMedia: '选择要导入的媒体', media: '视频、音频和图片', allFiles: '所有文件',
     importStills: '导入静帧', exportStills: '导出静帧', stills: '静帧图像', generateLut: '生成 LUT', cube: 'Cube LUT',
     importTheme: '导入主题', exportTheme: '导出主题', themeFiles: '主题',
-    importAppleLibrary: '选择要导入的 Apple 照片图库', importPhotoFolder: '选择要导入的照片文件夹',
+    importAppleLibrary: '选择要导入的 Apple 照片图库', importPhotoFolder: '选择要导入的照片文件夹', appleLibraries: 'Apple 照片图库',
     importPresets: '导入预设', exportPresets: '导出预设', presets: '预设',
     exportPhotos: '选择导出照片的文件夹',
     chooseWatermark: '选择用作水印的图片', replace: '替换', cancel: '取消',
@@ -215,6 +215,37 @@ const WORDS = {
     textFiles: '文本文件', subtitleFiles: '字幕（SRT、WebVTT）', sceneCutFiles: '场景剪切点',
     replaceFilms: (there, all) => `这次导出的 ${all} 个文件里已有 ${there} 个。要替换它们吗？`,
     frameRate: '帧率', needsRate: '这段 CinemaDNG 素材没有记录帧率。它是用多少帧每秒拍的？' },
+};
+// The words of the menu of the application on macOS (`applicationMenu`), in every language that the interface speaks, as
+// macOS itself words each item in that language, the switch of the full screen as AVKit words it. The one item that macOS has
+// no words for, the switch of the tools of the page, is said in its words for the tools of a developer and for a switch. The
+// English ones are those that Electron gives the items itself. About, Hide and Quit name the application, set apart from the
+// words beside it by a space, as in the tray, though macOS writes none there.
+const MENU_WORDS = {
+  en: { about: (name) => `About ${name}`, services: 'Services', hide: (name) => `Hide ${name}`, hideOthers: 'Hide Others', showAll: 'Show All',
+    quit: (name) => `Quit ${name}`, file: 'File', closeWindow: 'Close Window',
+    edit: 'Edit', undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', paste: 'Paste', pasteAndMatchStyle: 'Paste and Match Style',
+    delete: 'Delete', selectAll: 'Select All', substitutions: 'Substitutions', showSubstitutions: 'Show Substitutions',
+    smartQuotes: 'Smart Quotes', smartDashes: 'Smart Dashes', textReplacement: 'Text Replacement',
+    speech: 'Speech', startSpeaking: 'Start Speaking', stopSpeaking: 'Stop Speaking',
+    view: 'View', actualSize: 'Actual Size', zoomIn: 'Zoom In', zoomOut: 'Zoom Out', fullScreen: 'Toggle Full Screen',
+    developerTools: 'Toggle Developer Tools', window: 'Window', minimize: 'Minimize', zoom: 'Zoom', bringAllToFront: 'Bring All to Front' },
+  ja: { about: (name) => `${name} について`, services: 'サービス', hide: (name) => `${name} を非表示`, hideOthers: 'ほかを非表示', showAll: 'すべてを表示',
+    quit: (name) => `${name} を終了`, file: 'ファイル', closeWindow: 'ウインドウを閉じる',
+    edit: '編集', undo: '取り消す', redo: 'やり直す', cut: 'カット', copy: 'コピー', paste: 'ペースト', pasteAndMatchStyle: 'ペーストしてスタイルを合わせる',
+    delete: '削除', selectAll: 'すべてを選択', substitutions: '自動置換', showSubstitutions: '自動置換を表示',
+    smartQuotes: 'スマート引用符', smartDashes: 'スマートダッシュ記号', textReplacement: 'テキストの置換',
+    speech: 'スピーチ', startSpeaking: '読み上げを開始', stopSpeaking: '読み上げを停止',
+    view: '表示', actualSize: '実際のサイズ', zoomIn: '拡大', zoomOut: '縮小', fullScreen: 'フルスクリーンを切り替える',
+    developerTools: 'デベロッパツールを切り替える', window: 'ウインドウ', minimize: 'しまう', zoom: '拡大/縮小', bringAllToFront: 'すべてを手前に移動' },
+  'zh-CN': { about: (name) => `关于 ${name}`, services: '服务', hide: (name) => `隐藏 ${name}`, hideOthers: '隐藏其他', showAll: '全部显示',
+    quit: (name) => `退出 ${name}`, file: '文件', closeWindow: '关闭窗口',
+    edit: '编辑', undo: '撤销', redo: '重做', cut: '剪切', copy: '拷贝', paste: '粘贴', pasteAndMatchStyle: '粘贴并匹配样式',
+    delete: '删除', selectAll: '全选', substitutions: '替换', showSubstitutions: '显示替换',
+    smartQuotes: '智能引号', smartDashes: '智能破折号', textReplacement: '文本替换',
+    speech: '语音', startSpeaking: '开始朗读', stopSpeaking: '停止朗读',
+    view: '显示', actualSize: '实际大小', zoomIn: '放大', zoomOut: '缩小', fullScreen: '切换全屏幕',
+    developerTools: '切换开发者工具', window: '窗口', minimize: '最小化', zoom: '缩放', bringAllToFront: '前置全部窗口' },
 };
 /**
  * The methods of the engine that the page may call. The view is attached and detached by the
@@ -286,8 +317,9 @@ const PAGE_METHODS = new Set([
   // The scopes of the Color page, each a subscription of this connection (see `keepScopes`).
   'scopes.subscribe', 'scopes.set', 'scopes.unsubscribe',
   // The colour of a point of the picture, and the pointer on a view, for the pickers of the Color
-  // page, the line of a wipe and the windows.
-  'view.sample', 'view.pointer', 'window.bind', 'window.input', 'window.unbind',
+  // page, the line of a wipe and the windows; on macOS, what the pointer does over the viewer,
+  // which the page tells the view while it takes the pointer (`useViewerPointer`).
+  'view.sample', 'view.pointer', 'view.input', 'window.bind', 'window.input', 'window.unbind',
   // The lines and dots that a page has the view of the timeline monitor draw over its picture: the
   // motion path of a clip on the Edit page. They name places of the picture, and no file.
   'view.overlay',
@@ -424,8 +456,12 @@ let serviceProject = null;
 // them by. The page is told their names and sizes, and never where they lie.
 const attachments = new Map();
 let attachmentNumber = 0;
-/** How large a file that goes with a message may be, and how many go with one message. */
-const ATTACHMENT_MOST_BYTES = 25 * 1024 * 1024;
+/**
+ * How large a file that goes with a message may be, and how many go with one message. The page writes the size of a file as
+ * the system counts it (`sizeOf` of `src/app/attachments.ts`), and says that a file larger than 25 MB is not taken: so a MB is
+ * 1,000,000 bytes on macOS, as the Finder counts it, and 1,048,576 bytes elsewhere, as Windows counts it.
+ */
+const ATTACHMENT_MOST_BYTES = process.platform === 'darwin' ? 25_000_000 : 25 * 1024 * 1024;
 const ATTACHMENTS_MOST = 10;
 /** How many chosen files the shell holds at most, for all the messages that are being written. */
 const ATTACHMENTS_HELD_MOST = 200;
@@ -472,6 +508,22 @@ let releasesSession = null;
 const heightOnScreen = (asked) => Math.min(asked, screen.getDisplayMatching(window.getBounds()).workArea.height);
 /** The language that a page names, if the shell speaks it, and English if not. */
 const spoken = (language) => (typeof language === 'string' && Object.hasOwn(WORDS, language) ? language : 'en');
+/**
+ * What a dialog of the system for files and folders is given. On macOS it comes down from the window as a sheet, which has no
+ * title bar to show its title in: what it asks for is said in its message there, which only macOS shows.
+ */
+function dialogOptions(options) {
+  return process.platform === 'darwin' && typeof options.title === 'string' ? { ...options, message: options.title } : options;
+}
+/**
+ * The properties of a dialog of the system that chooses media or stills to import. macOS takes the folders of AVCHD and BDMV in
+ * which a camera keeps its clips (`PRIVATE/AVCHD/BDMV/STREAM` on a card) for packages, as it takes the libraries of Final Cut Pro
+ * and iMovie, and its dialog shows a package as one file, which it does not go into. There the dialog opens packages as folders,
+ * as that of Windows opens those folders: no package is media that the engine reads. Elsewhere the properties are as they are given.
+ */
+function intoPackages(properties) {
+  return process.platform === 'darwin' ? [...properties, 'treatPackageAsDirectory'] : properties;
+}
 // The window for the key while it is open, what it was opened for, whether something was
 // stored or deleted from it, and the promise that says so when it has closed.
 let keyWindow = null;
@@ -526,11 +578,13 @@ let studioOperation = Promise.resolve();
 // The viewer of the studio: where the page keeps it, in pixels of the screen from the corner of
 // the client area; whether the page wants it shown; whether it is blank, hidden because the page
 // is being loaded again until it says where the viewer is; whether the engine shows it now; how
-// the view of the engine stands there: `none`, `attaching`, `attached`, `unsupported` (macOS, or
-// an engine without a window) or `failed`; the number of the view that was made last, and what
-// the page was told of it last.
+// the view of the engine stands there: `none`, `attaching`, `attached`, `unsupported` (a system
+// that has nothing to show it with, or an engine without a window) or `failed`; the number of the
+// view that was made last, and what the page was told of it last; and, on macOS, what the engine
+// told last of whether the view takes the pointer (`view.pointer_taken`), which the page tells the
+// view where it does.
 const MONITORS = ['source', 'timeline'];
-const viewers = Object.fromEntries(MONITORS.map(monitor => [monitor, { rect: null, shown: true, blank: false, sent: true, state: 'none', generation: 0, told: null }]));
+const viewers = Object.fromEntries(MONITORS.map(monitor => [monitor, { rect: null, shown: true, blank: false, sent: true, state: 'none', generation: 0, told: null, taken: null }]));
 
 app.setName('Columbina');
 if (process.platform === 'win32') app.setAppUserModelId('dev.columbina.desktop');
@@ -582,9 +636,13 @@ function readPreferences() {
   const given = kept ?? {};
   const theme = isThemeChoice(given.theme) ? given.theme : 'moonveil';
   const recent = [];
+  // The key of each folder is worked out once, as on macOS the disk is asked for it.
+  const keys = new Set();
   for (const folder of Array.isArray(given.recent) ? given.recent : []) {
     if (typeof folder !== 'string' || !path.isAbsolute(folder)) continue;
-    if (recent.some((known) => directoryKey(known) === directoryKey(folder))) continue;
+    const key = directoryKey(folder);
+    if (keys.has(key)) continue;
+    keys.add(key);
     recent.push(folder);
     if (recent.length === RECENT_MOST) break;
   }
@@ -615,9 +673,12 @@ function keepPreferences() {
     renameSync(`${file}.tmp`, file);
   } catch { /* What cannot be kept is chosen again at the next start. */ }
 }
-/** Put a folder that the user chose first among the recent projects. */
-function remember(cwd) {
-  const others = preferences.recent.filter((known) => directoryKey(known) !== directoryKey(cwd));
+/**
+ * Put a folder that the user chose first among the recent projects. Its key is given where it was worked out already, as on
+ * macOS the disk is asked for it.
+ */
+function remember(cwd, key = directoryKey(cwd)) {
+  const others = preferences.recent.filter((known) => directoryKey(known) !== key);
   preferences.recent = [cwd, ...others].slice(0, RECENT_MOST);
   keepPreferences();
 }
@@ -626,15 +687,42 @@ function isFolder(folder) {
   try { return statOnDisk(folder).isDirectory(); } catch { return false; }
 }
 /**
+ * The packages of macOS by their extensions: folders that the Finder shows as a file, and opens as a double click does. An
+ * application (`.app`) is started; what the system loads, such as a pane of the settings or a screen saver, is installed; and a
+ * document is opened in its application. A bundle of another extension is known by what it holds (`packageOnMac`).
+ */
+const MAC_PACKAGES = new Set([
+  'app', 'appex', 'xpc', 'bundle', 'plugin', 'framework', 'kext', 'dext', 'systemextension', 'prefpane', 'saver', 'slidesaver',
+  'qlgenerator', 'mdimporter', 'component', 'colorpicker', 'osax', 'service', 'wdgt', 'workflow', 'action', 'scptd', 'mpkg', 'pkg',
+  'xctest', 'rtfd', 'photoslibrary', 'photolibrary', 'aplibrary', 'fcpbundle', 'imovielibrary', 'theater', 'logicx', 'band', 'key',
+  'pages', 'numbers', 'xcodeproj', 'xcworkspace', 'playground', 'xcarchive', 'sparsebundle', 'download', 'pvm', 'vmwarevm', 'utm',
+]);
+/**
+ * Whether the Finder of macOS may take a folder for a package, which it opens as a file. Which folders those are the system alone
+ * knows, by the extensions that it and the applications claim and by a mark that a folder may bear. So a folder is taken for one
+ * here by its extension, or where it holds what a bundle holds (`Contents/Info.plist`), whatever its name: an application does.
+ */
+function packageOnMac(own) {
+  if (process.platform !== 'darwin') return false;
+  if (MAC_PACKAGES.has(path.extname(own).slice(1).toLowerCase())) return true;
+  try {
+    statOnDisk(path.join(own, 'Contents', 'Info.plist'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+/**
  * The folder that this path leads to, by its own path, for `shell.openPath` to open; undefined where there is none to open.
  * Anything else it opens as a double click does, which runs a program or a script. It does not follow a link that a path ends in:
  * one made for a file is a file to it, though it may lead to a folder. So the links are followed here. And no name in the path of
  * the folder may end in a dot or a blank: Windows leaves those out, and may find a file by a path by which Node finds a folder.
+ * On macOS a package is no folder to open either: the Finder opens it as a file, and an application that it is is started.
  */
 function folderToOpen(folder) {
   let own;
   try { own = realpathOnDisk(folder); } catch { return undefined; }
-  return isFolder(own) && !/[. ](?:[\\/]|$)/.test(own) ? own : undefined;
+  return isFolder(own) && !/[. ](?:[\\/]|$)/.test(own) && !packageOnMac(own) ? own : undefined;
 }
 
 function checkSender(event) {
@@ -691,7 +779,49 @@ function watchThemesFolder() {
     tell('columbina:themes');
   }, THEMES_SETTLE_MS);
 }
+/**
+ * A path with the names on it that the disk holds spelled as the disk spells them, as `spelled` of `src/columbina/spelling.py`
+ * gives it. Nothing on the way is followed: the names are spelled as far as the first link, or the first name that is not there,
+ * and from there on the path is kept as it is written, so that it leads where the path leads, through the same entries. The
+ * realpath of the system spells them, as it asks the disk for the name of every entry on the way, and it is asked of that
+ * part alone, which has no link to follow. A path that is not whole is given back as it is, and so is one that the disk says
+ * nothing of, or of which it gives more names or fewer, as of a way that was changed after it was looked at.
+ */
+function spelledOnDisk(written) {
+  if (!path.isAbsolute(written)) return written;
+  const { root } = path.parse(written);
+  const names = written.slice(root.length).split(path.sep).filter((name) => name !== '' && name !== '.');
+  // A name is put after the path before it as it is, and not joined, which would take a `..` after a link for a step back.
+  const after = (before, name) => (before.endsWith(path.sep) ? `${before}${name}` : `${before}${path.sep}${name}`);
+  let reached = root;
+  let held = 0;
+  for (const name of names) {
+    const here = after(reached, name);
+    try {
+      if (lstatSync(here).isSymbolicLink()) break;
+    } catch {
+      break;
+    }
+    reached = here;
+    held += 1;
+  }
+  let answer;
+  try { answer = realpathSync.native(reached); } catch { return written; }
+  const spelled = answer.slice(path.parse(answer).root.length).split(path.sep).filter((name) => name !== '');
+  if (spelled.length !== held) return written;
+  return names.slice(held).reduce(after, answer);
+}
+/**
+ * A folder as the file system of the system compares its path. Windows takes two names that differ in the case of their
+ * letters for one. So does macOS, unless the volume was formatted to tell the cases apart, and it takes the composed and the
+ * decomposed forms of a letter for one too: there a folder is known by its path as the disk spells it (`spelledOnDisk`), so
+ * that a folder that the user chose, or one that a task at set times names as it was typed, is that folder whatever the case
+ * of its letters and the form of its accents, and only where its volume takes them for one. Node's `realpathSync` gives a
+ * path in the case and the form that it was asked in, and not as the disk keeps it. No link is followed for the key: a path
+ * that leads elsewhere through a link than when it was chosen has a key of its own.
+ */
 function directoryKey(directory) {
+  if (process.platform === 'darwin') return spelledOnDisk(directory);
   return process.platform === 'win32' ? directory.toLowerCase() : directory;
 }
 function approvedDirectory(options, purpose = 'starting the service') {
@@ -920,16 +1050,21 @@ function engineProgram() {
   built.sort((one, other) => other.at - one.at);
   return built[0]?.file ?? null;
 }
-/** The folder of the libraries of FFmpeg that the engine reads media with, where it is not beside it in a package. */
+/**
+ * The folder of the libraries of FFmpeg that the engine reads media with on Windows, where it is not beside it in a package;
+ * in development it holds the programs of that build too. A build for macOS keeps its libraries in its lib.
+ */
 function engineLibraries(program) {
   if (app.isPackaged) return path.dirname(program);
   return process.env.FFMPEG_DIR ? path.join(process.env.FFMPEG_DIR, 'bin') : null;
 }
 /**
  * The environment of the engine: that of the application, with the folder of its libraries first
- * on the PATH, so that no other build of libav that lies earlier on it is loaded. In development,
- * the `ffmpeg` of that build makes the proxies, where nothing else is named: a release build of the
- * engine looks for one only beside itself.
+ * on the PATH, where Windows looks for them, so that no other build of libav that lies earlier on it
+ * is loaded. macOS never looks there: it loads each library by the path that the engine was linked
+ * with, beside it in a package (@loader_path) and in the build of FFmpeg that it was built against in
+ * development. In development, the `ffmpeg` of that build makes the proxies, where nothing else is
+ * named: a release build of the engine looks for one only beside itself.
  */
 function engineEnvironment(program) {
   const env = process.platform === 'darwin' && app.isPackaged ? bundledEnvironment() : { ...process.env };
@@ -963,11 +1098,16 @@ function engineOfTheService() {
   return told;
 }
 /**
- * The editing studio runs only on Windows for now (the author's decision; macOS will come later).
- * Elsewhere the shell starts no engine for the window, and every request for one is refused so.
+ * Whether the editing studio runs here: on Windows and on macOS, whose packages bring the engine. On
+ * macOS its view is shown by the host of native/view-host, which scripts/build-view-host.mjs builds
+ * (the package builds it too).
  */
+function studioHere() {
+  return process.platform === 'win32' || process.platform === 'darwin';
+}
+/** Elsewhere the shell starts no engine for the window, and every request for one is refused so. */
 function refuseStudioElsewhere() {
-  if (process.platform !== 'win32') throw new Error('The editing studio runs only on Windows for now. macOS will come later.');
+  if (!studioHere()) throw new Error('The editing studio runs only on Windows and macOS.');
 }
 /** Do something with the engine of the studio once all that was asked before is done. */
 function inStudioTurn(operation) {
@@ -993,7 +1133,10 @@ async function openStudio(cwd) {
     // A page that was loaded again finds its engine as it was, and fetches the project anew; it
     // is told how the view stands, which it knew before it was loaded again.
     tellStudio(studio.number, { kind: 'opened', ...studio.opened });
-    for (const viewer of Object.values(viewers)) if (viewer.told) tellStudio(studio.number, viewer.told);
+    for (const viewer of Object.values(viewers)) {
+      if (viewer.told) tellStudio(studio.number, viewer.told);
+      if (viewer.taken) tellStudio(studio.number, viewer.taken);
+    }
     return studio.opened;
   }
   await closeStudio();
@@ -1031,6 +1174,11 @@ async function openStudio(cwd) {
           return;
         }
         if (what.kind === 'notification' && what.method === 'render.progress' && studio?.number === number) heardRender(studio, what.params);
+        // Whether a view takes the pointer, which a page that is loaded again is told anew.
+        if (what.kind === 'notification' && what.method === 'view.pointer_taken' && studio?.number === number
+          && MONITORS.includes(what.params?.monitor)) {
+          viewers[what.params.monitor].taken = what.params.on === true ? what : null;
+        }
         tellStudio(number, what);
       },
     });
@@ -1075,7 +1223,7 @@ function heardRender(open, params) {
  * to find that out.
  */
 function migrateIn(cwd, open) {
-  if (process.platform !== 'win32') return;
+  if (!studioHere()) return;
   const key = directoryKey(cwd);
   if (migrations.get(key) === 'done' || migrations.get(key) === 'running') return;
   let command = null;
@@ -1424,9 +1572,11 @@ function endFusion() {
 }
 /** Forget the view of an engine that is gone: one is made anew for the next. */
 function forgetView() {
+  unhostViews();
   for (const viewer of Object.values(viewers)) {
     viewer.state = 'none';
     viewer.told = null;
+    viewer.taken = null;
     viewer.sent = true;
     viewer.generation += 1;
   }
@@ -1441,6 +1591,87 @@ function tellView(open, monitor, what) {
 function windowHandle() {
   const handle = window.getNativeWindowHandle();
   return (handle.length >= 8 ? handle.readBigUInt64LE(0) : BigInt(handle.readUInt32LE(0))).toString();
+}
+/**
+ * The host of the views on macOS (native/view-host), loaded once a view is first shown: there the
+ * engine draws into a layer of its own, which this process lays over the page by the number of
+ * its context (`ca_context` of `view.attach`, "The view" in engine/PROTOCOL.md).
+ */
+let viewHostModule = null;
+/** Where the host of the views lies: built by scripts/build-view-host.mjs, and brought by the package. */
+const VIEW_HOST = path.join(__dirname, '..', 'build', 'view-host', 'view_host.node');
+/** Show the engine's layer of `monitor` over the page, by the number of its context. */
+function hostView(monitor, context) {
+  if (!Number.isSafeInteger(context) || context <= 0) throw new Error('The engine named no context to show its view by.');
+  if (viewHostModule === null) {
+    // Without it the view cannot be seen: the page says why, in place of a missing module.
+    if (!existsSync(VIEW_HOST)) {
+      throw new Error(app.isPackaged
+        ? 'the host of the view is missing from this installation; install Columbina again'
+        : 'the host of the view is not built; run `node scripts/build-view-host.mjs` in desktop');
+    }
+    viewHostModule = require(VIEW_HOST);
+  }
+  viewHostModule.host(window.getNativeWindowHandle(), monitor, context);
+}
+/** Show none of the engine's layers any more: its views are gone with it. */
+function unhostViews() {
+  if (!viewHostModule || !window || window.isDestroyed()) return;
+  for (const monitor of MONITORS) viewHostModule.unhost(window.getNativeWindowHandle(), monitor);
+}
+/** How often the screen of the window is looked at while a view is shown on macOS. */
+const SCREEN_LOOK_MS = 1000;
+/** The looking at the screen, while it goes on. */
+let screenLooking = null;
+/**
+ * What the screen of the window says of its extended dynamic range, as the host of the views
+ * reads it: `{current, potential, reference}`, multiples of its white of SDR (rounded to a
+ * hundredth), or null where the window is on no screen; undefined where it cannot be read.
+ */
+function screenOfWindow() {
+  if (!viewHostModule || typeof viewHostModule.screen !== 'function' || !window || window.isDestroyed()) return undefined;
+  let said;
+  try {
+    said = viewHostModule.screen(window.getNativeWindowHandle());
+  } catch {
+    return undefined;
+  }
+  if (said === null) return null;
+  const hundredths = (value) => (Number.isFinite(value) && value >= 0 ? Math.round(value * 100) / 100 : 0);
+  return { current: hundredths(said?.current), potential: hundredths(said?.potential), reference: hundredths(said?.reference) };
+}
+/**
+ * Tell the engine of `open` what the screen of the window says of its extended dynamic range
+ * (`view.screen`), where that changed since it was last told: on macOS the engine, which runs no
+ * AppKit, cannot read it, and its views take their monitor from it (engine/PROTOCOL.md, The view).
+ */
+function tellScreen(open) {
+  const edr = screenOfWindow();
+  if (edr === undefined || !open.session.alive) return;
+  const written = JSON.stringify(edr);
+  if (open.screenTold === written) return;
+  open.screenTold = written;
+  // Told again at the next look, where it did not reach the engine.
+  open.session.view('view.screen', { edr }).catch(() => {
+    if (open.screenTold === written) open.screenTold = undefined;
+  });
+}
+/**
+ * Look at the screen of the window once a second while a view of the studio is shown on macOS:
+ * the window moved to another screen, its brightness or its reference mode changed, or a layer on
+ * it asked for EDR. It ends by itself once no view is shown.
+ */
+function lookAtScreen() {
+  if (screenLooking !== null) return;
+  screenLooking = setInterval(() => {
+    const open = studio;
+    if (!open?.session.alive || !MONITORS.some(monitor => viewers[monitor].state === 'attached') || !window || window.isDestroyed()) {
+      clearInterval(screenLooking);
+      screenLooking = null;
+      return;
+    }
+    tellScreen(open);
+  }, SCREEN_LOOK_MS);
 }
 /**
  * What the page is told of a view that could not be made, or moved: none on this system, or why
@@ -1487,6 +1718,19 @@ async function attachView(monitor) {
     return;
   }
   if (studio !== open) return;
+  // On macOS the engine's layer is shown over the page by this process, which tells the engine
+  // what the screen of the window says of its extended dynamic range.
+  if (process.platform === 'darwin') {
+    try {
+      hostView(monitor, attached?.ca_context);
+    } catch (error) {
+      viewer.state = 'failed';
+      tellView(open, monitor, { kind: 'error', message: `The view could not be shown in the window: ${error?.message ?? error}`, code: null, data: null });
+      return;
+    }
+    tellScreen(open);
+    lookAtScreen();
+  }
   viewer.state = 'attached';
   // A view is made shown. What the page said while it was being made is done at once, before
   // anything else: hidden, if something came to lie over the viewer meanwhile.
@@ -2285,6 +2529,16 @@ async function besideOf(chosen) {
   try { return (await readdir(path.dirname(chosen))).map(String); } catch { return null; }
 }
 /**
+ * A name of a file as the file system of the system compares it: the volumes of Windows, and those
+ * of macOS unless they were formatted otherwise, take two names that differ in the case of their
+ * letters for one file, and those of macOS take the composed and the decomposed forms of a letter
+ * (`é`, `e` and its accent) for one too.
+ */
+function sameName(text) {
+  if (process.platform === 'darwin') return text.normalize('NFC').toLowerCase();
+  return process.platform === 'win32' ? text.toLowerCase() : text;
+}
+/**
  * Whether an export to `chosen` may replace what is there, given the files of its folder (`there`,
  * see `besideOf`). Save As asked the user whether to replace the file that they chose (Windows asks
  * it of a file that is there), so a file that is there was confirmed. What the export would write
@@ -2296,7 +2550,7 @@ async function besideOf(chosen) {
 function replacing(chosen, options, there, srts = null) {
   if (there === null) return { replace: false, blocking: null };
   const { dir, name, ext } = path.parse(chosen);
-  const same = process.platform === 'win32' ? (text) => text.toLowerCase() : (text) => text;
+  const same = sameName;
   const stem = same(name);
   const beside = (file) => file === same(`${name}${ext}.part`)
     || (srts === null
@@ -2339,7 +2593,7 @@ function withWatermark(open, options) {
  */
 async function renderClips(open, options, chosen, words) {
   const closed = { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
-  const same = process.platform === 'win32' ? (text) => text.toLowerCase() : (text) => text;
+  const same = sameName;
   const folder = same(path.dirname(chosen));
   for (let tries = 1; ; tries += 1) {
     const said = await answered(open.session.call('render.files', { ...options, path: chosen }));
@@ -2395,10 +2649,10 @@ async function deliverFolderOf(open, asked) {
   if (named !== undefined) return { folder: asked.folder, path: named };
   // A name that the shell does not know (of another project, or of before the page was loaded again) names nothing: the dialog asks.
   const words = WORDS[spoken(asked?.language)];
-  const result = await dialog.showOpenDialog(window, {
+  const result = await dialog.showOpenDialog(window, dialogOptions({
     title: words.chooseDeliverFolder, defaultPath: open.deliverFolder ?? path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..')),
     properties: ['openDirectory', 'createDirectory'],
-  });
+  }));
   const chosen = result.canceled ? undefined : result.filePaths.find((one) => typeof one === 'string' && path.isAbsolute(one));
   if (chosen === undefined) return null;
   open.deliverFolder = chosen;
@@ -2673,7 +2927,8 @@ async function pictureOf(file) {
     const bytes = await handle.readFile();
     // A file that grew after it was measured is held to the same bound.
     if (bytes.length > PICTURE_SHOWN_MOST) return null;
-    return `data:${kind};base64,${Buffer.from(bytes).toString('base64')}`;
+    // A file handle reads a Buffer of its own, which says itself in Base64.
+    return `data:${kind};base64,${bytes.toString('base64')}`;
   } catch {
     return null;
   } finally {
@@ -2809,6 +3064,14 @@ function openPet() {
   });
   petWindow = opened;
   opened.setMenuBarVisibility(false);
+  if (process.platform === 'darwin') {
+    // On macOS a window kept on top stays on the desktop where it opened, and a window in full screen, such as the main one,
+    // has a desktop of its own: the pet is on each, over that window too, as on Windows it stays over a window in full screen.
+    // The Dock is not hidden for it, which Electron does unless it is told not to. And the menu Window does not list it
+    // beside the main window, whose title it bears.
+    opened.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+    opened.excludedFromShownWindowsMenu = true;
+  }
   closeToTheWorld(opened);
   opened.once('ready-to-show', () => opened.showInactive());
   opened.once('closed', () => { if (petWindow === opened) stopLooking(); });
@@ -2859,12 +3122,15 @@ function installHandlers() {
     checkSender(event);
     // The page names its language and nothing more: the words of the dialog are the shell's own.
     const title = WORDS[spoken(asked?.language)].chooseFolder;
-    const result = await dialog.showOpenDialog(window, { title, properties: ['openDirectory'] });
+    // A folder can be made there for a new project: the dialog of macOS lets one be made only where it is asked to, and that
+    // of Windows always does.
+    const result = await dialog.showOpenDialog(window, dialogOptions({ title, properties: ['openDirectory', 'createDirectory'] }));
     if (result.canceled || !result.filePaths[0]) return null;
     const cwd = realpathSync(result.filePaths[0]);
     if (!statSync(cwd).isDirectory()) throw new Error('The selected path is not a folder.');
-    approvedDirectories.add(directoryKey(cwd));
-    remember(cwd);
+    const key = directoryKey(cwd);
+    approvedDirectories.add(key);
+    remember(cwd, key);
     return cwd;
   });
   ipcMain.handle('columbina:recent-projects', (event) => {
@@ -2874,24 +3140,34 @@ function installHandlers() {
   ipcMain.handle('columbina:open-recent', (event, asked) => {
     checkSender(event);
     // Only a folder that the user chose in the dialog at an earlier time, and that the shell wrote down then.
-    const kept = typeof asked === 'string'
-      ? preferences.recent.find((known) => directoryKey(known) === directoryKey(asked)) : undefined;
+    const wanted = typeof asked === 'string' ? directoryKey(asked) : null;
+    const kept = wanted === null ? undefined : preferences.recent.find((known) => directoryKey(known) === wanted);
     if (kept === undefined) throw new Error('That folder is not among the recent projects.');
     const cwd = realpathSync(kept);
-    if (directoryKey(cwd) !== directoryKey(kept)) throw new Error('That folder leads somewhere else than when it was chosen.');
+    // The key of the folder that was kept is the one that was asked for.
+    const key = directoryKey(cwd);
+    if (key !== wanted) throw new Error('That folder leads somewhere else than when it was chosen.');
     if (!statSync(cwd).isDirectory()) throw new Error('The selected path is not a folder.');
-    approvedDirectories.add(directoryKey(cwd));
-    remember(cwd);
+    approvedDirectories.add(key);
+    remember(cwd, key);
     return cwd;
   });
   ipcMain.handle('columbina:forget-recent', (event, asked) => {
     checkSender(event);
     // The folder is only taken off the list: nothing of it is touched, and it can be chosen again.
     if (typeof asked !== 'string') return;
-    const left = preferences.recent.filter((known) => directoryKey(known) !== directoryKey(asked));
+    const wanted = directoryKey(asked);
+    const left = preferences.recent.filter((known) => directoryKey(known) !== wanted);
     if (left.length === preferences.recent.length) return;
     preferences.recent = left;
     keepPreferences();
+  });
+  ipcMain.handle('columbina:same-folder', (event, one, other) => {
+    checkSender(event);
+    // Whether two paths name one folder, as the shell takes them (`directoryKey`). On macOS the disk says it, which the page
+    // cannot ask: a volume takes two names that differ in the case of their letters for one, unless it tells the cases apart.
+    if (typeof one !== 'string' || typeof other !== 'string') throw new Error('Those are no two folders to compare.');
+    return directoryKey(one) === directoryKey(other);
   });
   ipcMain.handle('columbina:start', async (event, options) => {
     checkSender(event);
@@ -3005,10 +3281,10 @@ function installHandlers() {
   ipcMain.handle('columbina:theme-import', async (event, asked) => {
     checkSender(event);
     const words = WORDS[spoken(asked?.language)];
-    const result = await dialog.showOpenDialog(window, {
+    const result = await dialog.showOpenDialog(window, dialogOptions({
       title: words.importTheme, properties: ['openFile'],
       filters: [{ name: words.themeFiles, extensions: ['json'] }, { name: words.allFiles, extensions: ['*'] }],
-    });
+    }));
     const chosen = result.canceled ? undefined : result.filePaths.find((file) => typeof file === 'string' && path.isAbsolute(file));
     if (chosen === undefined) return null;
     const read = themeFiles.readThemeAt(chosen) ?? { usable: false, why: 'unreadable' };
@@ -3024,11 +3300,11 @@ function installHandlers() {
     const found = themeFiles.readTheme(themesFolder(), asked?.id);
     if (!found?.usable) throw new Error('That theme cannot be used, and is not exported.');
     const words = WORDS[spoken(asked?.language)];
-    const chosen = await dialog.showSaveDialog(window, {
+    const chosen = await dialog.showSaveDialog(window, dialogOptions({
       title: words.exportTheme, defaultPath: `${found.id}.json`,
       filters: [{ name: words.themeFiles, extensions: ['json'] }],
       properties: ['showOverwriteConfirmation'],
-    });
+    }));
     if (chosen.canceled) return false;
     if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
     themeFiles.writeThemeAt(chosen.filePath, found);
@@ -3131,12 +3407,13 @@ function installHandlers() {
   ipcMain.handle('columbina:set-language', (event, language) => {
     checkSender(event);
     if (typeof language !== 'string' || !Object.hasOwn(WORDS, language)) throw new Error('Unknown language of the page.');
-    // The menu of the tray speaks it, also at the next start before the page has said it.
+    // The menu of the tray speaks it, and on macOS the menu of the application, also at the next start before the page has said it.
     if (preferences.language !== language) {
       preferences.language = language;
       keepPreferences();
     }
     if (tray) trayMenu();
+    if (process.platform === 'darwin') applicationMenu();
   });
   ipcMain.handle('columbina:login-item', (event) => {
     checkSender(event);
@@ -3146,7 +3423,7 @@ function installHandlers() {
     checkSender(event);
     if (typeof on !== 'boolean') throw new Error('Starting with the system is on or off.');
     if (!loginItemOffered()) throw new Error('This application does not start with the system.');
-    app.setLoginItemSettings({ openAtLogin: on, path: process.execPath, args: [HIDDEN] });
+    app.setLoginItemSettings({ openAtLogin: on, ...loginItemPlace() });
     return loginItem();
   });
   ipcMain.handle('columbina:service-tail', (event) => {
@@ -3241,7 +3518,7 @@ function installHandlers() {
   ipcMain.handle('columbina:choose-attachments', async (event, asked) => {
     checkSender(event);
     const title = WORDS[spoken(asked?.language)].chooseFiles;
-    const result = await dialog.showOpenDialog(window, { title, properties: ['openFile', 'multiSelections'] });
+    const result = await dialog.showOpenDialog(window, dialogOptions({ title, properties: ['openFile', 'multiSelections'] }));
     if (result.canceled) return null;
     return attach(result.filePaths);
   });
@@ -3384,8 +3661,11 @@ function installHandlers() {
     // A task runs in a folder that the user chose, which may be opened as a project, at the conversation that a run had there;
     // and the task may be changed to run there again.
     if (what === 'list') {
+      // A folder that several tasks run in is looked at once.
+      const seen = new Set();
       for (const one of Array.isArray(said.schedules) ? said.schedules : []) {
-        if (typeof one?.cwd !== 'string' || !path.isAbsolute(one.cwd)) continue;
+        if (typeof one?.cwd !== 'string' || !path.isAbsolute(one.cwd) || seen.has(one.cwd)) continue;
+        seen.add(one.cwd);
         try { approvedDirectories.add(directoryKey(realpathSync(one.cwd))); } catch { /* It is gone. */ }
       }
     }
@@ -3673,6 +3953,9 @@ function installHandlers() {
     // Keep the main connection free for edits/gesture keep-alives while that draw runs. Other
     // requests of the view connection wait behind the draw; both connections belong to `open`.
     if (method === 'scopes.statistics') return answered(open.session.view(method, params));
+    // What the pointer does over the viewer (macOS) goes on the connection of the view, so that a
+    // drag follows the hand while the main connection answers a long request.
+    if (method === 'view.input') return answered(open.session.view(method, params));
     return answered(open.session.call(method, params));
   });
   // The floating window of the scopes, which the page opens, tells what it measures, and closes.
@@ -3727,10 +4010,10 @@ function installHandlers() {
     const stills = asked?.stills === true;
     // The engine is given only files that the user chose in the dialog of the system.
     const words = WORDS[spoken(asked?.language)];
-    const result = await dialog.showOpenDialog(window, {
-      title: words.chooseMedia, properties: ['openFile', 'multiSelections'],
+    const result = await dialog.showOpenDialog(window, dialogOptions({
+      title: words.chooseMedia, properties: intoPackages(['openFile', 'multiSelections']),
       filters: [{ name: words.media, extensions: MEDIA_ENDINGS }, { name: words.allFiles, extensions: ['*'] }],
-    });
+    }));
     const paths = result.canceled ? [] : result.filePaths.filter((chosen) => typeof chosen === 'string' && path.isAbsolute(chosen));
     if (paths.length === 0) return { ok: true, result: null };
     const closed = { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
@@ -3753,10 +4036,10 @@ function installHandlers() {
     if (album !== undefined && (typeof album !== 'string' || !album)) throw new Error('Name an album by its id.');
     // Import (Reference Manual 20, p. 3270): the engine is given only pictures that the user chose in the dialog.
     const words = WORDS[spoken(asked?.language)];
-    const result = await dialog.showOpenDialog(window, {
-      title: words.importStills, properties: ['openFile', 'multiSelections'],
+    const result = await dialog.showOpenDialog(window, dialogOptions({
+      title: words.importStills, properties: intoPackages(['openFile', 'multiSelections']),
       filters: [{ name: words.stills, extensions: STILL_ENDINGS }, { name: words.allFiles, extensions: ['*'] }],
-    });
+    }));
     const paths = result.canceled ? [] : result.filePaths.filter((chosen) => typeof chosen === 'string' && path.isAbsolute(chosen));
     if (paths.length === 0) return { ok: true, result: null };
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
@@ -3771,7 +4054,14 @@ function installHandlers() {
     const open = studio;
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
     if (open.photoImport) throw new Error('Photos are being imported into this project already.');
-    const result = await dialog.showOpenDialog(window, { title: WORDS[spoken(asked.language)][title], properties: ['openDirectory'] });
+    const said = WORDS[spoken(asked.language)];
+    // On macOS a library of Apple Photos is a package, which the dialog there shows as a file and does not let be chosen as a
+    // folder: it is chosen as a file of its kind, from the Pictures folder, where Photos keeps its own.
+    const library = title === 'importAppleLibrary' && process.platform === 'darwin';
+    const result = await dialog.showOpenDialog(window, dialogOptions(library ? {
+      title: said[title], defaultPath: app.getPath('pictures'), properties: ['openFile'],
+      filters: [{ name: said.appleLibraries, extensions: ['photoslibrary'] }],
+    } : { title: said[title], properties: ['openDirectory'] }));
     const chosen = result.canceled ? undefined : result.filePaths.find((one) => typeof one === 'string' && path.isAbsolute(one));
     if (chosen === undefined) return { ok: true, result: null };
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
@@ -3804,10 +4094,10 @@ function installHandlers() {
     // as that name, an underscore and its number. Files that are there are not replaced.
     const words = WORDS[spoken(asked?.language)];
     const folder = path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..'));
-    const chosen = await dialog.showSaveDialog(window, {
+    const chosen = await dialog.showSaveDialog(window, dialogOptions({
       title: words.exportStills, defaultPath: path.join(folder, 'Still'),
       filters: [{ name: words.stills, extensions: ['png', 'exr'] }],
-    });
+    }));
     if (chosen.canceled) return { ok: true, result: null };
     if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
@@ -3821,10 +4111,10 @@ function installHandlers() {
     const open = studio;
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
     const words = WORDS[spoken(asked?.language)];
-    const result = await dialog.showOpenDialog(window, {
+    const result = await dialog.showOpenDialog(window, dialogOptions({
       title: words.importPresets, properties: ['openFile'],
       filters: [{ name: words.presets, extensions: ['json'] }, { name: words.allFiles, extensions: ['*'] }],
-    });
+    }));
     const chosen = result.canceled ? undefined : result.filePaths.find(one => typeof one === 'string' && path.isAbsolute(one));
     if (chosen === undefined) return { ok: true, result: null };
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
@@ -3841,12 +4131,12 @@ function installHandlers() {
     }
     const words = WORDS[spoken(asked?.language)];
     const folder = path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..'));
-    const chosen = await dialog.showSaveDialog(window, {
+    const chosen = await dialog.showSaveDialog(window, dialogOptions({
       title: words.exportPresets, defaultPath: path.join(folder, `${fileNameOf(asked?.name)}.json`),
       filters: [{ name: words.presets, extensions: ['json'] }],
       // Windows and macOS ask before a file is replaced; Linux only where it is told to.
       properties: ['showOverwriteConfirmation'],
-    });
+    }));
     if (chosen.canceled) return { ok: true, result: null };
     if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
@@ -3879,12 +4169,12 @@ function installHandlers() {
     const library = roots.find(each => each?.place === 'library' && each.exists === true && typeof each.path === 'string' && path.isAbsolute(each.path));
     const folder = library ? library.path : path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..'));
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
-    const chosen = await dialog.showSaveDialog(window, {
+    const chosen = await dialog.showSaveDialog(window, dialogOptions({
       title: words.generateLut, defaultPath: path.join(folder, `${fileNameOf(asked?.name)}.cube`),
       filters: [{ name: words.cube, extensions: ['cube'] }],
       // Windows and macOS ask before a file is replaced; Linux only where it is told to.
       properties: ['showOverwriteConfirmation'],
-    });
+    }));
     if (chosen.canceled) return { ok: true, result: null };
     if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
@@ -3931,10 +4221,10 @@ function installHandlers() {
     // Import Timeline (Reference Manual 20, p. 1191, "File > Import AAF, EDL, XML" and "Timelines > Import"): the engine is given only a file that the
     // user chose in the dialog of the system. On macOS an `.fcpxmld` is chosen as a file is.
     const words = EXCHANGE_WORDS[spoken(asked?.language)];
-    const result = await dialog.showOpenDialog(window, {
+    const result = await dialog.showOpenDialog(window, dialogOptions({
       title: words.importTimeline, properties: ['openFile'],
       filters: [{ name: words.timelines, extensions: Object.keys(TIMELINE_ENDINGS) }, { name: WORDS[spoken(asked?.language)].allFiles, extensions: ['*'] }],
-    });
+    }));
     const chosen = result.canceled ? undefined : result.filePaths.find((one) => typeof one === 'string' && path.isAbsolute(one));
     if (chosen === undefined) return { ok: true, result: null };
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
@@ -4000,13 +4290,13 @@ function installHandlers() {
     const words = EXCHANGE_WORDS[spoken(asked.language)];
     const marked = asked.format === 'marker_edl' || asked.format === 'marker_csv';
     const folder = path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..'));
-    const chosen = await dialog.showSaveDialog(window, {
+    const chosen = await dialog.showSaveDialog(window, dialogOptions({
       title: marked ? words.exportMarkers : words.exportTimeline,
       defaultPath: path.join(folder, `${fileNameOf(asked.name)}.${format.ending}`),
       filters: [{ name: asked.format === 'marker_edl' ? `${words.markerList} (EDL)` : format.name, extensions: [format.ending] }],
       // Windows and macOS ask before a file is replaced; Linux only where it is told to.
       properties: ['showOverwriteConfirmation'],
-    });
+    }));
     if (chosen.canceled) return { ok: true, result: null };
     if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
@@ -4014,9 +4304,9 @@ function installHandlers() {
     // none is chosen, nothing is exported at all.
     let lutFolder;
     if (luts === true) {
-      const into = await dialog.showOpenDialog(window, {
+      const into = await dialog.showOpenDialog(window, dialogOptions({
         title: words.chooseLuts, defaultPath: path.dirname(chosen.filePath), properties: ['openDirectory', 'createDirectory'],
-      });
+      }));
       lutFolder = into.canceled ? undefined : into.filePaths.find((one) => typeof one === 'string' && path.isAbsolute(one));
       if (lutFolder === undefined) return { ok: true, result: null };
       if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
@@ -4060,10 +4350,10 @@ function installHandlers() {
     const words = WORDS[spoken(asked?.language)];
     // The dialog opens in the folder of the project, with the file named after the timeline.
     const folder = path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..'));
-    const chosen = await dialog.showSaveDialog(window, {
+    const chosen = await dialog.showSaveDialog(window, dialogOptions({
       title: words.chooseExport, defaultPath: path.join(folder, `${fileNameOf(asked?.name)}.${extensions[0]}`),
       filters: [{ name: extensions.map((extension) => extension.toUpperCase()).join(' / '), extensions }],
-    });
+    }));
     if (chosen.canceled) return { ok: true, result: { cancelled: true } };
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
     if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole output path in Save As.');
@@ -4104,10 +4394,10 @@ function installHandlers() {
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
     const params = photoExportOf(asked);
     const words = WORDS[spoken(asked?.language)];
-    const result = await dialog.showOpenDialog(window, {
+    const result = await dialog.showOpenDialog(window, dialogOptions({
       title: words.exportPhotos, defaultPath: open.photoFolder ?? path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..')),
       properties: ['openDirectory', 'createDirectory'],
-    });
+    }));
     const chosen = result.canceled ? undefined : result.filePaths.find(one => typeof one === 'string' && path.isAbsolute(one));
     if (chosen === undefined) return { ok: true, result: null };
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
@@ -4127,10 +4417,10 @@ function installHandlers() {
     const open = studio;
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
     const words = WORDS[spoken(asked?.language)];
-    const result = await dialog.showOpenDialog(window, {
+    const result = await dialog.showOpenDialog(window, dialogOptions({
       title: words.chooseWatermark, properties: ['openFile'],
       filters: [{ name: words.stills, extensions: STILL_ENDINGS }, { name: words.allFiles, extensions: ['*'] }],
-    });
+    }));
     const chosen = result.canceled ? undefined : result.filePaths.find((one) => typeof one === 'string' && path.isAbsolute(one));
     if (chosen === undefined) return { ok: true, result: null };
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
@@ -4299,10 +4589,10 @@ function installHandlers() {
     const open = studio;
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
     const words = WORDS[spoken(asked?.language)];
-    const result = await dialog.showOpenDialog(window, {
+    const result = await dialog.showOpenDialog(window, dialogOptions({
       title: words.importPresets, properties: ['openFile'],
       filters: [{ name: words.presets, extensions: ['json'] }, { name: words.allFiles, extensions: ['*'] }],
-    });
+    }));
     const chosen = result.canceled ? undefined : result.filePaths.find((one) => typeof one === 'string' && path.isAbsolute(one));
     if (chosen === undefined) return { ok: true, result: null };
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
@@ -4319,12 +4609,12 @@ function installHandlers() {
     }
     const words = WORDS[spoken(asked?.language)];
     const folder = path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..'));
-    const chosen = await dialog.showSaveDialog(window, {
+    const chosen = await dialog.showSaveDialog(window, dialogOptions({
       title: words.exportPresets, defaultPath: path.join(folder, `${fileNameOf(asked?.name)}.json`),
       filters: [{ name: words.presets, extensions: ['json'] }],
       // Windows and macOS ask before a file is replaced; Linux only where it is told to.
       properties: ['showOverwriteConfirmation'],
-    });
+    }));
     if (chosen.canceled) return { ok: true, result: null };
     if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
@@ -4344,18 +4634,17 @@ function installHandlers() {
     const roots = listed.ok && Array.isArray(listed.result?.roots) ? listed.result.roots : [];
     const root = roots.find(each => typeof each?.path === 'string' && path.isAbsolute(each.path) && each.path === named);
     if (!root || studio !== open) return false;
-    try {
-      if (!statSync(root.path).isDirectory()) return false;
-    } catch {
-      return false;
-    }
-    const failed = await shell.openPath(root.path);
+    // The folder by its own path, as that of an export is: a root may be a link that the project holds, and lead to a file or
+    // to a package of macOS, which would be run.
+    const folder = folderToOpen(root.path);
+    if (folder === undefined) return false;
+    const failed = await shell.openPath(folder);
     if (failed) throw new Error(failed);
     return true;
   });
   ipcMain.handle('columbina:left-key', (event, asked) => {
     checkSender(event);
-    // macOS keeps its menu, whose keys never come to the page.
+    // macOS keeps its menu, to which a key that the page did not take goes on by itself (`viewMenu`): none is handed back.
     if (process.platform === 'darwin') return false;
     return pageLeftKey(asked);
   });
@@ -4384,10 +4673,10 @@ function installHandlers() {
     const open = studio;
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
     const words = WORDS[spoken(asked?.language)];
-    const result = await dialog.showOpenDialog(window, {
+    const result = await dialog.showOpenDialog(window, dialogOptions({
       title: words[kind.title], defaultPath: path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..')), properties: ['openFile'],
       filters: [{ name: words[kind.files], extensions: kind.endings }, { name: words.allFiles, extensions: ['*'] }],
-    });
+    }));
     const chosen = result.canceled ? undefined : result.filePaths.find((one) => typeof one === 'string' && path.isAbsolute(one));
     if (chosen === undefined) return { ok: true, result: null };
     return answered(readTextFile(chosen).then((text) => ({ name: path.basename(chosen), text })));
@@ -4403,12 +4692,12 @@ function installHandlers() {
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
     const words = WORDS[spoken(asked?.language)];
     const named = textFileName(asked?.name, kind.endings);
-    const chosen = await dialog.showSaveDialog(window, {
+    const chosen = await dialog.showSaveDialog(window, dialogOptions({
       title: words[kind.title], defaultPath: path.join(path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..')), named.file),
       filters: [{ name: words[kind.files], extensions: named.endings }],
       // Windows and macOS ask before a file is replaced; Linux only where it is told to.
       properties: ['showOverwriteConfirmation'],
-    });
+    }));
     if (chosen.canceled) return { ok: true, result: null };
     if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
     // Written beside the file and then put in its place: a file that Save As replaces stays as it was if that fails.
@@ -4429,7 +4718,7 @@ function installHandlers() {
     const open = studio;
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
     return answered(aiModels.downloadModel(model, {
-      root: aiModels.aiRoot(process.env),
+      root: aiModels.aiRoot(process.env, process.platform),
       listed: () => open.session.call('ai.models', {}),
       // Checked by the engine that is open once the files are in place, which may be another than the one that listed them.
       verify: () => (studio?.session.alive ? studio.session.call('ai.verify', { model }) : Promise.resolve(null)),
@@ -4455,10 +4744,10 @@ function installHandlers() {
     const busy = { ok: false, error: { code: null, message: `${model} is being downloaded.`, data: { reason: 'running' } } };
     if (aiModels.downloading(model)) return busy;
     const words = trayWords();
-    const result = await dialog.showOpenDialog(window, {
+    const result = await dialog.showOpenDialog(window, dialogOptions({
       title: words.importModel, properties: ['openFile', 'multiSelections'],
-      filters: [{ name: words.modelFiles, extensions: aiModels.IMPORTED_ENDINGS }, { name: words.allFiles, extensions: ['*'] }],
-    });
+      filters: [{ name: words.modelFiles, extensions: aiModels.importedEndings(process.platform) }, { name: words.allFiles, extensions: ['*'] }],
+    }));
     const chosen = result.canceled ? [] : result.filePaths.filter((one) => typeof one === 'string' && path.isAbsolute(one));
     if (chosen.length === 0) return { ok: true, result: null };
     let stood = { ok: true, result: null };
@@ -4480,7 +4769,7 @@ function installHandlers() {
     if (!open) return false;
     const listed = await answered(open.session.call('ai.models', {}));
     if (studio !== open || !listed.ok) return false;
-    const file = aiModels.licenceOf(listed.result, model, aiModels.aiRoot(process.env));
+    const file = aiModels.licenceOf(listed.result, model, aiModels.aiRoot(process.env, process.platform));
     if (file === null || !existsSync(file)) return false;
     const failed = await shell.openPath(file);
     if (failed) throw new Error(failed);
@@ -4750,19 +5039,43 @@ function keepAssistantLanguage(one, language) {
   preferences[`${one.kind}Language`] = language;
   keepPreferences();
 }
-/** Whether the application can start with the system: a package on Windows. */
+/** Whether the application can start with the system: a package on Windows and on macOS. */
 function loginItemOffered() {
-  return app.isPackaged && process.platform === 'win32';
+  return app.isPackaged && (process.platform === 'win32' || process.platform === 'darwin');
 }
-/** Whether the application starts with the system, in the tray, where it can. */
+/**
+ * What the system keeps of the start with the system beside whether it is on. On Windows it is
+ * the program with HIDDEN, which is how it knows to wait in the tray. On macOS the application
+ * itself is the item (the main service of SMAppService on macOS 13 and later), opened with no
+ * arguments; it learns that it was opened at login from the system (`openedAtLogin`).
+ */
+function loginItemPlace() {
+  return process.platform === 'win32' ? { path: process.execPath, args: [HIDDEN] } : {};
+}
+/**
+ * Whether the application starts with the system, in the tray, where it can. On macOS the item can
+ * be there and wait for the user to allow it, in the System Settings under Login Items, before the
+ * system opens it: it is on, and waits for their approval.
+ */
 function loginItem() {
-  if (!loginItemOffered()) return { offered: false, on: false };
-  return { offered: true, on: app.getLoginItemSettings({ path: process.execPath, args: [HIDDEN] }).openAtLogin === true };
+  if (!loginItemOffered()) return { offered: false, on: false, approval: false };
+  const settings = app.getLoginItemSettings(loginItemPlace());
+  const approval = process.platform === 'darwin' && settings.status === 'requires-approval';
+  return { offered: true, on: settings.openAtLogin === true || approval, approval };
+}
+/** Whether the application was started at login: with HIDDEN on Windows, as the system says on macOS. */
+function openedAtLogin() {
+  if (process.argv.includes(HIDDEN)) return true;
+  return process.platform === 'darwin' && app.isPackaged && app.getLoginItemSettings().wasOpenedAtLogin === true;
+}
+/** The language of the tray and of the menu of macOS: that of the page, as it said last, or that of the system. */
+function shellLanguage() {
+  const system = String(app.getLocale());
+  return preferences.language ?? (system.startsWith('zh') ? 'zh-CN' : system.startsWith('ja') ? 'ja' : 'en');
 }
 /** The words of the tray: in the language of the page, as it said last, or of the system. */
 function trayWords() {
-  const system = String(app.getLocale());
-  return WORDS[preferences.language ?? (system.startsWith('zh') ? 'zh-CN' : system.startsWith('ja') ? 'ja' : 'en')];
+  return WORDS[shellLanguage()];
 }
 /** The menu of the tray, in the words of the moment. */
 function trayMenu() {
@@ -4774,13 +5087,22 @@ function trayMenu() {
   ]));
 }
 /**
+ * The picture of the tray outside Windows (the menu bar of macOS): the icon of the application at
+ * 16 points, drawn at 1× and at 2×, so that a display of Retina shows it sharp.
+ */
+function trayPicture() {
+  const icon = nativeImage.createFromPath(path.resolve(__dirname, '../dist/columbina-icon.png'));
+  const picture = icon.resize({ width: 16, height: 16, quality: 'best' });
+  picture.addRepresentation({ scaleFactor: 2, width: 32, height: 32, buffer: icon.resize({ width: 32, height: 32, quality: 'best' }).toPNG() });
+  return picture;
+}
+/**
  * Put the window away, with an icon in the tray that brings it back. What runs goes on, the
  * assistants in Feishu and in WeCom among it, and what plays in the page, such as the music, is not heard.
  */
 function toTray() {
   if (!tray) {
-    const image = process.platform === 'win32' ? path.join(__dirname, 'icon.ico')
-      : nativeImage.createFromPath(path.resolve(__dirname, '../dist/columbina-icon.png')).resize({ width: 16, height: 16 });
+    const image = process.platform === 'win32' ? path.join(__dirname, 'icon.ico') : trayPicture();
     tray = new Tray(image);
     tray.setToolTip('Columbina');
     tray.on('click', showWindow);
@@ -4875,6 +5197,82 @@ function pageLeftKey(asked) {
   doMenuAction(action);
   return true;
 }
+/**
+ * The menu View of macOS, where the window keeps the menu of the application: it does there what the keys of the menu that
+ * the window has no more do on Windows (`menuAction`), and as there only where the window is the one in front. ⌘ with plus
+ * or =, minus or 0 zooms the page, which measures its viewer again (`doMenuAction`); ⌃⌘F puts the window in full screen
+ * and out of it; and from source ⌥⌘I shows the tools of the page. Nothing in it loads the page again. It speaks in the words
+ * that it is given, those of `MENU_WORDS` in one language.
+ */
+function viewMenu(words) {
+  const act = (action) => (_item, focused) => { if (window && focused === window && !window.isDestroyed()) doMenuAction(action); };
+  return {
+    label: words.view,
+    submenu: [
+      { label: words.actualSize, accelerator: 'CommandOrControl+0', click: act('zoom-reset') },
+      { label: words.zoomIn, accelerator: 'CommandOrControl+Plus', click: act('zoom-in') },
+      // The plus takes Shift on most keyboards: ⌘= zooms in as well, as Ctrl with = does on Windows, and is not shown twice.
+      { label: words.zoomIn, accelerator: 'CommandOrControl+=', click: act('zoom-in'), visible: false, acceleratorWorksWhenHidden: true },
+      { label: words.zoomOut, accelerator: 'CommandOrControl+-', click: act('zoom-out') },
+      { type: 'separator' },
+      { role: 'togglefullscreen', label: words.fullScreen },
+      ...(app.isPackaged ? [] : [
+        { type: 'separator' }, { label: words.developerTools, accelerator: 'Alt+CommandOrControl+I', click: act('tools') },
+      ]),
+    ],
+  };
+}
+/**
+ * Give macOS the menu of the application, which stands at the top of the screen, in the language of the tray: the keys that
+ * copy and paste, close the window or leave, zoom the page or put the window in full screen go through it, and it is all the
+ * menu that the application has there. Its menus hold every item, separator and key of those that Electron makes for the
+ * roles `appMenu`, `fileMenu`, `editMenu` and `windowMenu`. Each item keeps its role, which gives it its key and what it does,
+ * and is given its label in the words of macOS, which Electron shows there in the place of its own English. The menu Window
+ * keeps its role too, so that macOS lists the windows in it, and Services is the menu of the services of macOS. A language
+ * that the tray speaks and `MENU_WORDS` has no words for gives the menu in English, so that the window still opens.
+ */
+function applicationMenu() {
+  const words = MENU_WORDS[shellLanguage()] ?? MENU_WORDS.en;
+  const name = app.name;
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {
+      role: 'appMenu', label: name,
+      submenu: [
+        { role: 'about', label: words.about(name) }, { type: 'separator' },
+        { role: 'services', label: words.services }, { type: 'separator' },
+        { role: 'hide', label: words.hide(name) }, { role: 'hideOthers', label: words.hideOthers }, { role: 'unhide', label: words.showAll },
+        { type: 'separator' }, { role: 'quit', label: words.quit(name) },
+      ],
+    },
+    { role: 'fileMenu', label: words.file, submenu: [{ role: 'close', label: words.closeWindow }] },
+    {
+      role: 'editMenu', label: words.edit,
+      submenu: [
+        { role: 'undo', label: words.undo }, { role: 'redo', label: words.redo }, { type: 'separator' },
+        { role: 'cut', label: words.cut }, { role: 'copy', label: words.copy }, { role: 'paste', label: words.paste },
+        { role: 'pasteAndMatchStyle', label: words.pasteAndMatchStyle }, { role: 'delete', label: words.delete },
+        { role: 'selectAll', label: words.selectAll }, { type: 'separator' },
+        {
+          label: words.substitutions,
+          submenu: [
+            { role: 'showSubstitutions', label: words.showSubstitutions }, { type: 'separator' },
+            { role: 'toggleSmartQuotes', label: words.smartQuotes }, { role: 'toggleSmartDashes', label: words.smartDashes },
+            { role: 'toggleTextReplacement', label: words.textReplacement },
+          ],
+        },
+        { label: words.speech, submenu: [{ role: 'startSpeaking', label: words.startSpeaking }, { role: 'stopSpeaking', label: words.stopSpeaking }] },
+      ],
+    },
+    viewMenu(words),
+    {
+      role: 'windowMenu', label: words.window,
+      submenu: [
+        { role: 'minimize', label: words.minimize }, { role: 'zoom', label: words.zoom }, { type: 'separator' },
+        { role: 'front', label: words.bringAllToFront },
+      ],
+    },
+  ]));
+}
 /** Stop what runs and quit, without the page: the window has gone, or the system ends the session. */
 function endAll() {
   exiting = true;
@@ -4918,9 +5316,9 @@ app.whenReady().then(() => {
   themeLook = chosen ?? { base: preferences.theme, colors: {} };
   const theme = barOf(themeLook);
   if (process.platform === 'darwin') {
-    // On macOS the menu stands at the top of the screen, and the keys that copy and paste, close
-    // the window or leave go through it. These are all the menu that the application has there.
-    Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'fileMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
+    // On macOS the menu of the application stands at the top of the screen, in the language of the tray, which the page
+    // said last or the system speaks; the page changes it with its own (`columbina:set-language`).
+    applicationMenu();
     if (app.isPackaged) {
       // A package is opened from the Finder, with a short PATH and no proxy. The login shell is asked while the window opens.
       askingLoginShell = askLoginShell().then((found) => { loginShell = found; askingLoginShell = null; });
@@ -4930,7 +5328,7 @@ app.whenReady().then(() => {
     }
   }
   // Started at login, the application waits in the tray, and its window shows when it is asked for.
-  const hidden = process.argv.includes(HIDDEN);
+  const hidden = openedAtLogin();
   window = new BrowserWindow({
     width: 1380, height: 920, minWidth: 760, minHeight: 640, backgroundColor: theme.color, title: 'Columbina', show: !hidden,
     icon: path.join(__dirname, 'icon.ico'),

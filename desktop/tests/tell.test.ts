@@ -257,11 +257,17 @@ describe('the services that the settings tell of', () => {
 
 describe('the start with the system, as the shell says it', () => {
   it('is offered and on only where the shell says so in so many words', () => {
-    expect(loginItemOf({ offered: true, on: true })).toEqual({ offered: true, on: true });
-    expect(loginItemOf({ offered: true, on: false })).toEqual({ offered: true, on: false });
-    for (const answer of [{ offered: 'yes', on: 1 }, { offered: 1, on: 'true' }, null, 'on', undefined]) {
-      expect(loginItemOf(answer)).toEqual({ offered: false, on: false });
+    expect(loginItemOf({ offered: true, on: true })).toEqual({ offered: true, on: true, approval: false });
+    expect(loginItemOf({ offered: true, on: false })).toEqual({ offered: true, on: false, approval: false });
+    for (const answer of [{ offered: 'yes', on: 1 }, { offered: 1, on: 'true' }, { offered: false, on: true, approval: true }, null, 'on', undefined]) {
+      expect(loginItemOf(answer)).toEqual({ offered: false, on: false, approval: false });
     }
+  });
+
+  it('waits for the approval of the user only where the shell says so, and is on while it waits', () => {
+    expect(loginItemOf({ offered: true, on: true, approval: true })).toEqual({ offered: true, on: true, approval: true });
+    expect(loginItemOf({ offered: true, on: false, approval: true })).toEqual({ offered: true, on: true, approval: true });
+    expect(loginItemOf({ offered: true, on: true, approval: 'yes' })).toEqual({ offered: true, on: true, approval: false });
   });
 });
 

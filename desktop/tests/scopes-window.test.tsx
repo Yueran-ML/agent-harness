@@ -131,8 +131,8 @@ describe('the floating scopes of the Color page in the desktop app', () => {
   });
 });
 
-/** The bridge of the window of the scopes, as its preload gives it. */
-function windowBridge(context: ScopesWindowContext) {
+/** The bridge of the window of the scopes, as its preload gives it, with the system that it names where one is given. */
+function windowBridge(context: ScopesWindowContext, platform?: string) {
   const events = new Set<(event: EngineEvent) => void>();
   const contexts = new Set<(context: ScopesWindowContext) => void>();
   let made = 0;
@@ -144,6 +144,7 @@ function windowBridge(context: ScopesWindowContext) {
       : { ok: true, result: {} })),
     onEvent: (listener: (event: EngineEvent) => void) => { events.add(listener); return () => { events.delete(listener); }; },
     close: vi.fn(async () => {}),
+    ...(platform === undefined ? {} : { platform }),
   };
   window.columbinaScopes = shell as unknown as ScopesBridge;
   return {
@@ -186,6 +187,30 @@ describe('the window of the scopes', () => {
     fireEvent.click(document.querySelector('[data-test="scope-window-close"]')!);
     ctrlShiftW();
     expect(shell.close).toHaveBeenCalledTimes(2);
+  });
+
+  it('is closed by ⇧⌘W on a Mac, where ⌘ is held in the place of Ctrl, and its close button names that key', async () => {
+    const { shell } = windowBridge({ session: 1, loaded: true, language: 'en', theme: { base: 'moonveil', colors: {} } }, 'darwin');
+    render(<ScopesApp />);
+    await settle();
+    expect(document.querySelector<HTMLElement>('[data-test="scope-window-close"]')!.title).toMatch(/ \(⇧⌘W\)$/);
+    fireEvent.keyDown(document.body, { key: 'w', code: 'KeyW', metaKey: true });
+    fireEvent.keyDown(document.body, { key: 'W', code: 'KeyW', metaKey: true, shiftKey: true, altKey: true });
+    expect(shell.close).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: 'W', code: 'KeyW', metaKey: true, shiftKey: true });
+    expect(shell.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('is closed by Ctrl+Shift+W on Windows, which its close button names, and not with the Windows key held, with Ctrl or without', async () => {
+    const { shell } = windowBridge({ session: 1, loaded: true, language: 'en', theme: { base: 'moonveil', colors: {} } }, 'win32');
+    render(<ScopesApp />);
+    await settle();
+    expect(document.querySelector<HTMLElement>('[data-test="scope-window-close"]')!.title).toMatch(/ \(Ctrl\+Shift\+W\)$/);
+    fireEvent.keyDown(document.body, { key: 'W', code: 'KeyW', metaKey: true, shiftKey: true });
+    fireEvent.keyDown(document.body, { key: 'W', code: 'KeyW', ctrlKey: true, metaKey: true, shiftKey: true });
+    expect(shell.close).not.toHaveBeenCalled();
+    ctrlShiftW();
+    expect(shell.close).toHaveBeenCalledTimes(1);
   });
 
   it('keeps where it is and how large as it is resized', async () => {

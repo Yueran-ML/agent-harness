@@ -2,9 +2,12 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEven
 import { Ellipsis, X } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
+import { deletingKey } from '../../app/system';
 import type { EngineBridge } from '../../bridge';
 import { EngineError, type Clip, type Composition, type FusionInput, type FusionKind, type FusionLink, type FusionNode, type Op } from '../engine';
 import { editingAllowed, inStudio } from '../keys';
+import { contextClick } from '../clicks';
+import { pinchZoom, stepFactor, wheelSteps, wheelTurn } from '../wheel';
 import type { Menu, MenuItem } from '../color/ColorMenu';
 import { CoveringMenu } from '../color/CoveringMenu';
 import { NODE_HEIGHT, NODE_WIDTH, shownLabel, type Placed, type Point } from '../color/graph';
@@ -483,17 +486,24 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
     };
   }, [perform]);
 
-  // The wheel zooms about the pointer, as in the Color page's editor.
+  // What the wheel has turned that is no step of the zoom yet, on macOS (`wheelSteps`).
+  const wheelRest = useRef(0);
+  // The wheel zooms about the pointer, as in the Color page's editor: on macOS by a step for each detent that a swipe adds up to.
   useEffect(() => {
     const element = canvas.current;
     if (!element) return undefined;
     const wheel = (event: WheelEvent) => {
-      if (event.deltaY === 0) return;
+      const by = wheelTurn(event);
+      if (by === 0) return;
       event.preventDefault();
+      // A pinch of a trackpad on macOS zooms as far as the fingers spread, and is no step (`pinchZoom`).
+      const pinch = pinchZoom(event);
+      const steps = pinch === null ? wheelSteps(by, event.deltaMode, wheelRest) : 0;
+      if (pinch === null && steps === 0) return;
       const box = element.getBoundingClientRect();
       const scale = now.current.zoom;
       const graph = { x: (event.clientX - box.left + element.scrollLeft) / scale, y: (event.clientY - box.top + element.scrollTop) / scale };
-      setZoom(scale * (event.deltaY < 0 ? 1.1 : 1 / 1.1), { client: { x: event.clientX, y: event.clientY }, graph });
+      setZoom(scale * (pinch ?? stepFactor(steps, 1.1, 1 / 1.1)), { client: { x: event.clientX, y: event.clientY }, graph });
     };
     element.addEventListener('wheel', wheel, { passive: false });
     return () => element.removeEventListener('wheel', wheel);
@@ -528,7 +538,8 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
       canvas.current!.setPointerCapture?.(event.pointerId ?? 1);
       return;
     }
-    if (event.button !== 0) return;
+    // A click with Control on macOS is the right click: it opens the menu of the editor, and chooses and drags nothing.
+    if (event.button !== 0 || contextClick(event)) return;
     const point = pointOf(event);
     const ctrl = event.ctrlKey || event.metaKey;
     // On a locked track no link is drawn or taken up: a press on a port is a press on its node.
@@ -716,7 +727,7 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
       const link = composition.links.find(each => linkName(each) === name);
       if (link) {
         setMenu({ ...place, label: menuWords.link, items: [
-          { id: 'delete-link', label: menuWords.deleteLink, keys: 'Delete', disabled: locked, run: () => run(disconnect(at, link)) },
+          { id: 'delete-link', label: menuWords.deleteLink, keys: deletingKey(), disabled: locked, run: () => run(disconnect(at, link)) },
         ] });
       }
       return;
@@ -807,6 +818,7 @@ export function FusionNodeEditor({ bridge, session, revision, clip, composition,
           style={{ left: labelNode.x * zoom, top: Math.max(0, (labelNode.y + NODE_HEIGHT / 2 - 11) * zoom), width: NODE_WIDTH * zoom }} value={labelling.value}
           onChange={event => setLabelling({ ...labelling, value: event.target.value })}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === 'Enter') { event.preventDefault(); commitLabel(); }
             else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); now.current.labelling = null; setLabelling(null); }
           }}

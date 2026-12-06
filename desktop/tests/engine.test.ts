@@ -9,6 +9,18 @@ const PROJECT = path.resolve('/film/.columbina/studio');
 const LOG = path.resolve('/logs/columbina-engine.log');
 
 /**
+ * An entry of the disk as `lstat` tells of it, which follows no link, with where a link leads; or the code of the error that
+ * `lstat` meets there.
+ */
+type DiskEntry = { kind: 'directory' | 'socket' | 'file' | 'link'; uid: number; mode: number; to?: string } | { error: string };
+/** The bits of the mode of an entry that say what kind of entry it is, as the system sets them. */
+const KINDS = { directory: 0o040000, socket: 0o140000, file: 0o100000, link: 0o120000 } as const;
+/** An entry of a kind, of a user, with the permissions that it has. */
+const entry = (kind: keyof typeof KINDS, uid: number, permissions: number): DiskEntry => ({ kind, uid, mode: KINDS[kind] | permissions });
+/** A link of a user to a path, which anyone may follow, as links are made. */
+const link = (uid: number, to: string): DiskEntry => ({ kind: 'link', uid, mode: KINDS.link | 0o755, to });
+
+/**
  * The module of the engine of the shell, with everything around it made up: the programs that it
  * starts, the network, the files, and the system.
  */
@@ -18,8 +30,44 @@ function engineHarness(system: {
   const world = new EngineWorld();
   world.starts.push(...(system.starts ?? []));
   const files = new Map<string, string>();
+  // What lies on the disk where engines make their sockets, by path. A directory on the way to them that is not named here is
+  // a plain one, and a link leads to a whole path.
+  const disk = new Map<string, DiskEntry>();
+  /**
+   * What `lstat` comes to by a path, as the system takes it: a run of slashes is one, a link on the way is followed, and so is a
+   * link that the path ends with where a slash comes after it, which then has to lead to a directory.
+   */
+  const lstatOf = (file: string): DiskEntry | undefined => {
+    const names = file.split('/').filter((name) => name !== '');
+    const ended = file.endsWith('/') && names.length > 0;
+    let at = '';
+    let found: DiskEntry | undefined;
+    for (const [index, name] of names.entries()) {
+      at = `${at}/${name}`;
+      found = disk.get(at);
+      if (found !== undefined && 'kind' in found && found.kind === 'link' && found.to !== undefined && (ended || index < names.length - 1)) {
+        at = found.to;
+        found = disk.get(at);
+      }
+    }
+    return ended && found !== undefined && 'kind' in found && found.kind !== 'directory' ? { error: 'ENOTDIR' } : found;
+  };
+  const uid = system.uid ?? 1000;
   const logs: { file: string; options: unknown; stream: EventEmitter & { end: ReturnType<typeof vi.fn>; write: ReturnType<typeof vi.fn> } }[] = [];
   const fs = {
+    lstatSync: vi.fn((file: string) => {
+      const found = lstatOf(file);
+      if (found === undefined || 'error' in found) {
+        const code = found === undefined ? 'ENOENT' : found.error;
+        throw Object.assign(new Error(`${code}: ${file}`), { code });
+      }
+      const { kind } = found;
+      return {
+        uid: found.uid, mode: found.mode,
+        isDirectory: () => kind === 'directory', isSocket: () => kind === 'socket',
+        isFile: () => kind === 'file', isSymbolicLink: () => kind === 'link',
+      };
+    }),
     createWriteStream: vi.fn((file: string, options: unknown) => {
       const stream = Object.assign(new EventEmitter(), { end: vi.fn(), write: vi.fn() });
       logs.push({ file, options, stream });
@@ -31,7 +79,9 @@ function engineHarness(system: {
       if (text === undefined) throw Object.assign(new Error(`ENOENT: ${file}`), { code: 'ENOENT' });
       return text;
     },
-    realpathSync: (folder: string) => path.resolve(folder),
+    // The realpath of Node, and that of the system, which gives a name as the disk keeps it: here as it was asked for, unless
+    // a test says otherwise.
+    realpathSync: Object.assign((folder: string) => path.resolve(folder), { native: vi.fn((folder: string) => path.resolve(folder)) }),
   };
   const spawn = vi.fn((program: string, args: string[], options: unknown) => world.spawn(program, args, options));
   const kill = vi.fn((child: { pid: number }) => world.kill(child.pid));
@@ -45,7 +95,7 @@ function engineHarness(system: {
       'node:child_process': { spawn }, 'node:net': world.net, 'node:fs': fs, 'node:path': path,
       'node:string_decoder': { StringDecoder: system.decoder ?? StringDecoder },
     },
-    { process: { platform: system.platform ?? 'win32', getuid: () => system.uid ?? 1000, kill: processKill }, setTimeout, clearTimeout, Date },
+    { process: { platform: system.platform ?? 'win32', getuid: () => uid, kill: processKill }, setTimeout, clearTimeout, Date },
   );
   const events: any[] = [];
   const env = system.env ?? { PATH: 'C:\\Windows' };
@@ -53,7 +103,12 @@ function engineHarness(system: {
   const lock = (address: unknown) => files.set(path.join(PROJECT, 'engine.lock'), JSON.stringify({ pid: 9, address, started: '2026-10-27T00:00:00Z' }));
   /** The connections that reached an engine, the main one first. */
   const reached = () => world.sockets.filter(socket => socket.server !== null);
-  return { world, files, logs, fs, spawn, kill, module, events, env, open, lock, reached, running };
+  /** Make a socket of this user at an address, in a directory of this user's that no other user may open, as an engine makes them. */
+  const socketAt = (address: string) => {
+    disk.set(path.posix.dirname(address), entry('directory', uid, 0o700));
+    disk.set(address, entry('socket', uid, 0o755));
+  };
+  return { world, files, disk, logs, fs, spawn, kill, module, events, env, open, lock, reached, running, socketAt };
 }
 
 afterEach(() => { vi.useRealTimers(); });
@@ -176,6 +231,32 @@ describe('starting the engine of a project', () => {
     await expect(missing.open()).rejects.toThrow(/exit code 0xC0000135 .*avcodec, avformat, avutil, swscale/);
   });
 
+  it('says by what signal an engine was ended before it listened, and names the library that the loader of macOS could not load', async () => {
+    // What dyld writes before it ends a program that misses a library: the program has no exit code then.
+    const stderr = [
+      'dyld[612]: Library not loaded: @loader_path/libavcodec.63.dylib',
+      '  Referenced from: <0D1A2B3C-4D5E-6F70-8192-A3B4C5D6E7F8> /Applications/Columbina.app/Contents/Resources/engine/columbina-engine',
+      "  Reason: tried: '/Applications/Columbina.app/Contents/Resources/engine/libavcodec.63.dylib' (no such file)",
+    ].join('\n');
+    const missing = engineHarness({ platform: 'darwin', env: {}, starts: [{ exit: null, signal: 'SIGABRT', stderr }] });
+    await expect(missing.open()).rejects.toThrow(
+      `The engine program ${PROGRAM} was ended by the signal SIGABRT before it listened: the library @loader_path/libavcodec.63.dylib that it was linked with could not be loaded.`,
+    );
+    // A build for development names the libraries of its FFmpeg by their whole paths, which may hold blanks.
+    const built = '/Users/me/My Projects/agent-harness/.deps/ffmpeg-9.0-lgpl/lib/libavcodec.62.dylib';
+    const developed = engineHarness({ platform: 'darwin', env: {}, starts: [{ exit: null, signal: 'SIGABRT', stderr: [
+      `dyld[613]: Library not loaded: ${built}`,
+      '  Referenced from: <0D1A2B3C-4D5E-6F70-8192-A3B4C5D6E7F8> /Users/me/My Projects/agent-harness/engine/target/debug/columbina-engine',
+      `  Reason: tried: '${built}' (no such file)`,
+    ].join('\n') }] });
+    await expect(developed.open()).rejects.toThrow(
+      `The engine program ${PROGRAM} was ended by the signal SIGABRT before it listened: the library ${built} that it was linked with could not be loaded.`,
+    );
+    const killed = engineHarness({ platform: 'darwin', env: {}, starts: [{ exit: null, signal: 'SIGKILL', stderr: '{"event": "kicked"}' }] });
+    await expect(killed.open()).rejects.toThrow(`The engine program ${PROGRAM} was ended by the signal SIGKILL before it listened.`);
+    expect(killed.spawn).toHaveBeenCalledOnce();
+  });
+
   it('reaches the engine that has the project open where it said it listens', async () => {
     const engine = engineHarness({ starts: [{ held: PIPE_B }] });
     const agents = engine.world.serve(PIPE_B, PROJECT, 31);
@@ -241,6 +322,42 @@ describe('starting the engine of a project', () => {
     await failed;
   });
 
+  it('on macOS takes the project that an engine names as the disk keeps it for the one that it was asked for in other letters', async () => {
+    const SOCKET = '/tmp/columbina-1000/0123456789abcdef.sock';
+    // The folder is Café on the disk, its é one letter; it was asked for as café, an e with an accent after it.
+    const DISK = path.resolve('/Films/Caf\u00e9/.columbina/studio');
+    const ASKED = path.resolve('/films/cafe\u0301/.columbina/studio');
+    const engine = engineHarness({ platform: 'darwin', env: {}, starts: [{ held: SOCKET }] });
+    engine.fs.realpathSync.native.mockImplementation((folder: string) => (path.resolve(folder) === ASKED ? DISK : path.resolve(folder)));
+    engine.socketAt(SOCKET);
+    engine.world.serve(SOCKET, DISK, 31);
+    const session = await engine.module.openEngine({ program: PROGRAM, project: ASKED, env: {}, logFile: LOG, kill: engine.kill, onEvent: () => {} });
+    expect(session).toMatchObject({ owned: false, address: SOCKET, pid: 31 });
+    await session.close();
+    // And an engine that has another project open is refused there as well.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const other = engineHarness({ platform: 'darwin', env: {}, starts: Array.from({ length: 400 }, () => ({ held: SOCKET })) });
+    other.socketAt(SOCKET);
+    other.world.serve(SOCKET, path.resolve('/another/.columbina/studio'));
+    const failed = expect(other.open()).rejects.toThrow('has another project open');
+    await vi.advanceTimersByTimeAsync(10_500);
+    await failed;
+  });
+
+  it('reaches on macOS an engine that makes its sockets elsewhere than the one that it starts would, as one that cron started does', async () => {
+    // The engine that the desktop starts is given the TMPDIR of the session of macOS; one that cron or `env -i` started has
+    // none, and makes its sockets in /tmp.
+    const AGENTS = '/tmp/columbina-501/fedcba9876543210.sock';
+    const env = { TMPDIR: '/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/T/' };
+    const engine = engineHarness({ platform: 'darwin', uid: 501, env, starts: [{ held: AGENTS }] });
+    engine.socketAt(AGENTS);
+    engine.world.serve(AGENTS, PROJECT, 31);
+    await expect(engine.open()).resolves.toMatchObject({ owned: false, address: AGENTS, pid: 31 });
+    expect(engine.world.net.connect.mock.calls).toEqual([[AGENTS], [AGENTS]]);
+    expect(engine.spawn).toHaveBeenCalledOnce();
+    expect(engine.spawn.mock.calls[0][2]).toMatchObject({ env });
+  });
+
   it('has a headless engine that holds the project yield it, waits until it has ended, and starts its own', async () => {
     const engine = engineHarness({ starts: [{ held: PIPE_B }] });
     const agents = engine.world.headless(PIPE_B, PROJECT, 31, engine.running);
@@ -281,22 +398,84 @@ describe('starting the engine of a project', () => {
     expect(engine.spawn).toHaveBeenCalledOnce();
   });
 
-  it('takes on Unix only a socket of the engine\'s name in the directory where this user\'s engines make them', () => {
-    const rules = (env: Record<string, string>) => ({ platform: 'linux', env, uid: 501 });
-    const { module } = engineHarness();
-    const at = (address: unknown, env: Record<string, string> = {}) => module.engineAt(address, rules(env));
-    expect(at('/tmp/columbina-501/0123456789abcdef.sock')).toBe(true);
-    expect(at('/var/folders/x/columbina-501/0123456789abcdef.sock', { TMPDIR: '/var/folders/x' })).toBe(true);
-    expect(at('/run/user/501/columbina/0123456789abcdef.sock', { XDG_RUNTIME_DIR: '/run/user/501', TMPDIR: '/var/x' })).toBe(true);
-    expect(at('/tmp/columbina-501/0123456789abcdef.sock', { XDG_RUNTIME_DIR: '/run/user/501' })).toBe(false);
-    expect(at('/tmp/columbina-502/0123456789abcdef.sock')).toBe(false);
-    expect(at('/tmp/columbina-501/0123456789ABCDEF.sock')).toBe(false);
-    expect(at('/tmp/columbina-501/sub/0123456789abcdef.sock')).toBe(false);
-    expect(at('/tmp/columbina-501/0123456789abcdef.sock', { XDG_RUNTIME_DIR: 'relative' })).toBe(true);
-    expect(at(PIPE_A)).toBe(false);
+  it('takes on Unix a socket of the engine\'s name in any directory that an engine of this user makes them in, and no other', () => {
+    const { module, disk } = engineHarness({ uid: 501 });
+    const at = (address: unknown) => module.engineAt(address, { platform: 'linux', uid: 501 });
+    // Where engines that were started with other environments make their sockets: without TMPDIR, with one, and with
+    // XDG_RUNTIME_DIR. Each of those directories is this user's, and no other user may open it.
+    const made = ['/tmp/columbina-501', '/var/folders/x/T/columbina-501', '/run/user/501/columbina'];
+    for (const directory of made) disk.set(directory, entry('directory', 501, 0o700));
+    for (const directory of made) {
+      const address = `${directory}/0123456789abcdef.sock`;
+      disk.set(address, entry('socket', 501, 0o755));
+      expect(at(address), address).toBe(true);
+    }
+    // Directories of other names are not looked at, nor are sockets of other names, or addresses that are not whole.
+    for (const directory of ['/tmp/columbina-502', '/tmp/sockets', '/tmp/columbina-501/sub']) disk.set(directory, entry('directory', 501, 0o700));
+    for (const address of [
+      '/tmp/columbina-502/0123456789abcdef.sock', '/tmp/sockets/0123456789abcdef.sock', '/tmp/columbina-501/sub/0123456789abcdef.sock',
+      '/tmp/columbina-501/0123456789ABCDEF.sock', '/tmp/columbina-501/0123456789abcdef', 'tmp/columbina-501/0123456789abcdef.sock',
+      'columbina-501/0123456789abcdef.sock', PIPE_A, 7, null,
+    ]) {
+      expect(at(address), String(address)).toBe(false);
+    }
     // And on Windows a pipe of this machine of the engine's name, and nothing else.
-    expect(module.engineAt(PIPE_A, { platform: 'win32', env: {}, uid: 0 })).toBe(true);
-    expect(module.engineAt('/tmp/columbina-501/0123456789abcdef.sock', { platform: 'win32', env: {}, uid: 0 })).toBe(false);
+    expect(module.engineAt(PIPE_A, { platform: 'win32', uid: 0 })).toBe(true);
+    expect(module.engineAt('/tmp/columbina-501/0123456789abcdef.sock', { platform: 'win32', uid: 0 })).toBe(false);
+  });
+
+  it('refuses on Unix a directory of sockets that is a link, that the group or others may open, or that is another user\'s', () => {
+    const { module, disk } = engineHarness({ uid: 501 });
+    const SOCKET = '/tmp/columbina-501/0123456789abcdef.sock';
+    const at = () => module.engineAt(SOCKET, { platform: 'darwin', uid: 501 });
+    disk.set(SOCKET, entry('socket', 501, 0o755));
+    disk.set('/tmp/columbina-501', entry('directory', 501, 0o700));
+    expect(at()).toBe(true);
+    // Another user may make a directory of that name in /tmp, or a link of it to a directory of theirs, before this user's
+    // engine makes its own: a link is not followed, whoever made it and however it may be opened.
+    for (const found of [
+      entry('link', 501, 0o700), entry('link', 502, 0o755), entry('directory', 501, 0o755), entry('directory', 501, 0o750),
+      entry('directory', 501, 0o701), entry('directory', 502, 0o700), entry('directory', 0, 0o700), entry('file', 501, 0o600),
+      { error: 'EACCES' }, { error: 'ELOOP' },
+    ]) {
+      disk.set('/tmp/columbina-501', found);
+      expect(at(), JSON.stringify(found)).toBe(false);
+    }
+    disk.delete('/tmp/columbina-501');
+    expect(at()).toBe(false);
+    // Nor is a link followed where a slash comes after the name of the directory twice or more: `dirname` then gives a path that
+    // ends with a slash, which names what a link there leads to. Here that is a directory of this user's that no other user may
+    // open, with a socket of this user's in it.
+    disk.set('/Users/me/sockets', entry('directory', 501, 0o700));
+    disk.set('/Users/me/sockets/0123456789abcdef.sock', entry('socket', 501, 0o755));
+    disk.set('/tmp/columbina-501', link(502, '/Users/me/sockets'));
+    for (const address of ['/tmp/columbina-501//0123456789abcdef.sock', '/tmp/columbina-501///0123456789abcdef.sock']) {
+      expect(module.engineAt(address, { platform: 'darwin', uid: 501 }), address).toBe(false);
+    }
+    // Where the directory is no link, such an address leads where the plain one does, and is taken as it is.
+    disk.set('/tmp/columbina-501', entry('directory', 501, 0o700));
+    expect(module.engineAt('/tmp/columbina-501//0123456789abcdef.sock', { platform: 'darwin', uid: 501 })).toBe(true);
+  });
+
+  it('takes on Unix an address where there is a socket of this user\'s or nothing yet, and refuses one where anything else is', () => {
+    const { module, disk } = engineHarness({ uid: 501 });
+    const SOCKET = '/tmp/columbina-501/0123456789abcdef.sock';
+    const at = () => module.engineAt(SOCKET, { platform: 'darwin', uid: 501 });
+    disk.set('/tmp/columbina-501', entry('directory', 501, 0o700));
+    // engine.lock may name an address at which nobody listens yet.
+    expect(at()).toBe(true);
+    disk.set(SOCKET, entry('socket', 501, 0o755));
+    expect(at()).toBe(true);
+    for (const found of [
+      entry('link', 501, 0o700), entry('file', 501, 0o600), entry('directory', 501, 0o700), entry('socket', 502, 0o777),
+      entry('socket', 0, 0o755), { error: 'EACCES' }, { error: 'ENOTDIR' },
+    ]) {
+      disk.set(SOCKET, found);
+      expect(at(), JSON.stringify(found)).toBe(false);
+    }
+    // Nor is a link taken where the address ends with a slash, which names what the link leads to: here nothing yet.
+    disk.set(SOCKET, link(502, '/tmp/elsewhere.sock'));
+    expect(module.engineAt(`${SOCKET}/`, { platform: 'darwin', uid: 501 })).toBe(false);
   });
 });
 

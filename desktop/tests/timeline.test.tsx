@@ -32,6 +32,22 @@ function mount(t = timeline()) {
 }
 
 describe('the timeline display', () => {
+  it('names the keys of its tool bar as a Mac writes them', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    mount();
+    const title = (name: string) => screen.getByRole('button', { name }).title;
+    expect(['Linked selection', 'Zoom out', 'Zoom in', 'Fit timeline'].map(title))
+      .toEqual(['Linked selection (⇧⌘L)', 'Zoom out (⌘−)', 'Zoom in (⌘+)', 'Fit timeline (⇧Z)']);
+  });
+
+  it('names the keys of its tool bar as Windows writes them, on Windows', () => {
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    mount();
+    const title = (name: string) => screen.getByRole('button', { name }).title;
+    expect(['Linked selection', 'Zoom out', 'Zoom in', 'Fit timeline'].map(title))
+      .toEqual(['Linked selection (Ctrl+Shift+L)', 'Zoom out (Ctrl+−)', 'Zoom in (Ctrl++)', 'Fit timeline (Shift+Z)']);
+  });
+
   it('virtualizes a thousand clips and exposes their names and frame ranges', () => {
     mount(timeline(Array.from({ length: 1000 }, (_, i) => clip(`c${i}`, i * 100, 80))));
     expect(document.querySelectorAll('[data-clip]').length).toBeLessThan(5);
@@ -147,6 +163,24 @@ describe('the timeline display', () => {
     expect((scroll.scrollLeft + 400) / scale()).toBeCloseTo(1000, 0);
     rerender(<Timeline {...props} frame={1900} playing />);
     expect(scroll.scrollLeft).toBeGreaterThan(0);
+  });
+  it('zooms on macOS as a pinch of the trackpad spreads, and goes in time with ⌘ and the wheel', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    const t = timeline(Array.from({ length: 20 }, (_, i) => clip(`c${i}`, i * 100)));
+    mount(t);
+    const root = screen.getByRole('region', { name: 'Timeline' });
+    const scroll = document.querySelector<HTMLElement>('.timeline-scroll')!;
+    const scale = () => Number(root.dataset.scale);
+    scroll.scrollLeft = 400; fireEvent.scroll(scroll); draw();
+    // A pinch is told as the wheel in pixels with Control held: fingers spread twice as far apart double the zoom.
+    const before = scale();
+    for (let at = 0; at < 7; at++) fireEvent.wheel(scroll, { ctrlKey: true, deltaMode: 0, deltaY: -100 * Math.log(2) / 7 });
+    expect(scale()).toBeCloseTo(before * 2);
+    // ⌘ with the wheel goes forward and back in time, at the same zoom.
+    const zoomed = scale(); const left = scroll.scrollLeft;
+    fireEvent.wheel(scroll, { metaKey: true, deltaY: 120 });
+    expect(scroll.scrollLeft).toBe(left + 120);
+    expect(scale()).toBe(zoomed);
   });
   it('shows an engine refusal without pretending the track changed', async () => {
     const { call } = mount();

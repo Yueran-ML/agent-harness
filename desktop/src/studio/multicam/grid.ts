@@ -1,3 +1,4 @@
+import { onMac } from '../../app/system';
 import type { MulticamGrid } from '../engine';
 
 /**
@@ -63,14 +64,15 @@ export type MulticamKey =
 
 /**
  * The key that `event` is, as the Multicam Viewer takes it: 1–9 cut and switch to the cell of that number, Alt+1–9 switch only;
- * Ctrl+Shift+←/→ the angle before or after; Alt+Shift+[ ] \ what a click switches; Alt+Shift+←/→ the page. The keys 1–9 are told
- * (`angle`) but not taken by the viewer's listener: the timeline takes them as Multicam Cut and Multicam Switch (another branch).
+ * Ctrl+Shift+←/→ the angle before or after, on a Mac with ⌘ in the place of Ctrl but not besides it (⇧⌘←/→);
+ * Alt+Shift+[ ] \ what a click switches; Alt+Shift+←/→ the page. The keys 1–9 are told (`angle`) but not taken by the viewer's
+ * listener: the timeline takes them as Multicam Cut and Multicam Switch (another branch).
  */
 export function multicamKey(event: { key: string; code?: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean }): MulticamKey | null {
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code ?? '')?.[1] ?? (/^[1-9]$/.test(event.key) ? event.key : null);
   if (digit !== null && !event.ctrl && !event.meta && !event.shift) return { kind: 'angle', cell: Number(digit) - 1, switchOnly: event.alt };
   const arrow = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : null;
-  if (arrow !== null && event.shift && event.ctrl && !event.alt && !event.meta) return { kind: 'step', by: arrow };
+  if (arrow !== null && event.shift && (onMac() ? event.ctrl !== event.meta : event.ctrl && !event.meta) && !event.alt) return { kind: 'step', by: arrow };
   if (arrow !== null && event.shift && event.alt && !event.ctrl && !event.meta) return { kind: 'page', by: arrow };
   if (event.shift && event.alt && !event.ctrl && !event.meta) {
     // By the place of the key, whatever Shift makes it write: [ ] and \ of a US keyboard.

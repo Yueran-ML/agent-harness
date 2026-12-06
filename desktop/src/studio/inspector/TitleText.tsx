@@ -174,6 +174,7 @@ export function TitleText({ clips, onSource }: {
     apply({ scale: scale === 1 ? null : scale });
   };
   const scaleKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Enter') { event.preventDefault(); sendScale(); }
     else if (event.key === 'Escape' && scaleDraft !== null) { event.preventDefault(); event.stopPropagation(); setScaleDraft(null); }
   };

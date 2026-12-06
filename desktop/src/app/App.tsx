@@ -21,6 +21,7 @@ import { useModels } from '../useModels';
 import { useUpdates } from '../useUpdates';
 import { useWorkspace, type Workspace } from '../useWorkspace';
 import { studioEngine } from '../studio/connection';
+import { typing as typingInto } from '../studio/keys';
 import { Studio } from '../studio/Studio';
 import { ApprovalCard } from './ApprovalCard';
 import { useLeftKeys } from './leftKeys';
@@ -203,7 +204,7 @@ export default function App() {
   // Whether the conversation beside the studio is put away.
   const [conversationHidden, setConversationHidden] = useState(false);
   const openStudio = (folder: string) => {
-    // The studio runs only on Windows for now: elsewhere its way in says so, and nothing opens.
+    // The studio runs only on Windows and macOS: elsewhere its way in says so, and nothing opens.
     if (!studioSupported()) return;
     engineFor.current = folder;
     setConversationHidden(window.innerWidth < STUDIO_ROOMY_PX || storedConversationHidden());
@@ -268,7 +269,7 @@ export default function App() {
   useEffect(() => {
     // The language that is shown, which is English where the system has one that there are no words for.
     document.documentElement.lang = shownLanguage(language);
-    // The menu of the tray speaks it too. What goes wrong there is nothing to the page.
+    // The menu of the tray speaks it too, and on macOS the menu of the application. What goes wrong there is nothing to the page.
     void Promise.resolve().then(() => window.columbina?.setLanguage(shownLanguage(language))).catch(() => {});
     storeLanguage(language);
   }, [language]);
@@ -577,13 +578,20 @@ export default function App() {
   // above, with the draft of the task.
   const openTask = (id: string) => leave(() => void workspace.openSession(id));
   // The conversation of a run of a task at set times, from the settings: in the project that is open where the task runs in its
-  // folder, and otherwise in the folder of the task, opened as a project at that conversation.
+  // folder, and otherwise in the folder of the task, opened as a project at that conversation. On macOS only the disk knows
+  // whether two names that differ in the case of their letters are one folder, and the shell is asked; where it cannot say,
+  // the folder of the task is opened, where the run is either way.
   const openScheduled = (session: string, cwd: string) => {
     setSettings(null);
     setNotKept(null);
-    const here = workspace.hasProject && !workspace.chat && workspace.folder !== null && sameFolder(workspace.folder, cwd);
-    if (here) openTask(session);
-    else leave(() => void workspace.openFolder(cwd, session));
+    const open = (here: boolean) => {
+      if (here) openTask(session);
+      else leave(() => void workspace.openFolder(cwd, session));
+    };
+    const project = workspace.hasProject && !workspace.chat ? workspace.folder : null;
+    if (project === null) open(false);
+    else if (onMac()) void Promise.resolve().then(() => window.columbina!.sameFolder(project, cwd)).catch(() => false).then(open);
+    else open(sameFolder(project, cwd));
   };
   const leaveProject = async (chosen: Promise<string | null>) => {
     const folder = await chosen;
@@ -676,6 +684,10 @@ export default function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (showOpening || document.querySelector('dialog[open]')) return;
+      // On macOS the Control key edits text: Control+B goes back a character, Control+N down a line, Control+K deletes to
+      // the end of the paragraph. Where the keyboard types text, the window leaves a key pressed with Control alone to it.
+      // Elsewhere, as in a list, a check box or a field that is read only, Control does what ⌘ does, as Ctrl does on Windows.
+      if (onMac() && event.ctrlKey && !event.metaKey && typingInto(event.target)) return;
       if (workspace.hasProject && workflowsOffered && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && !event.repeat
         && event.key.toLowerCase() === 'j') {
         event.preventDefault();
@@ -812,7 +824,7 @@ export default function App() {
             {each === 'conversation' ? <MessageSquare size={13} aria-hidden="true" /> : <ListTree size={13} aria-hidden="true" />}
             <span>{words.label.trace.view[each]}</span>
           </button>)}
-          {workflowsOffered && <button type="button" aria-pressed={view === 'workflows'} title={`${words.label.workflows.Workflows} (${onMac() ? '⌘⇧J' : 'Ctrl+Shift+J'})`}
+          {workflowsOffered && <button type="button" aria-pressed={view === 'workflows'} title={`${words.label.workflows.Workflows} (${shortcut('Shift+J')})`}
             onClick={() => showView(view === 'workflows' ? 'conversation' : 'workflows')} data-test="view-workflows">
             <Network size={13} aria-hidden="true" /><span>{words.label.workflows.Workflows}</span>
             {/* What the agents of the runs wait for the user to allow. */}

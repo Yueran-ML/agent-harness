@@ -133,6 +133,11 @@ const entries = {
     '在下方画面上要选取的部分画笔画。蓝色笔画添加到遮罩，红色笔画从遮罩中减去，按住 Alt 画的笔画也会减去。',
     '下の画像で、選ぶ部分にストロークを描いてください。青いストロークはマスクに追加し、赤いストロークと Alt を押しながら描いたストロークはマスクから除きます。',
   ],
+  // On a Mac, where the key is the Option key, written ⌥.
+  'Draw strokes over what to pick on the picture below. Blue strokes add to the mask and red ones take from it, as do strokes drawn with ⌥ held.': [
+    '在下方画面上要选取的部分画笔画。蓝色笔画添加到遮罩，红色笔画从遮罩中减去，按住 ⌥ 画的笔画也会减去。',
+    '下の画像で、選ぶ部分にストロークを描いてください。青いストロークはマスクに追加し、赤いストロークと ⌥ を押しながら描いたストロークはマスクから除きます。',
+  ],
   'The mask holds as many clicks as it can. Clear some strokes first.': [
     '遮罩的点击已达上限。请先清除一些笔画。',
     'マスクのクリックは上限に達しています。先にストロークをいくつかクリアしてください。',

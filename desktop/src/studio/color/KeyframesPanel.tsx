@@ -1,8 +1,10 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { Eraser, Eye, EyeOff, Lock, StepBack, StepForward, Trash2, Unlock } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { shortcutOf } from '../../app/system';
 import { Sheet } from '../../app/Sheet';
 import type { EngineBridge } from '../../bridge';
+import { contextClick } from '../clicks';
 import type { Grade, GradeNode, Target } from '../engine';
 import { useAudioGesture } from '../timeline/useAudioGesture';
 import { ColorMenu, type Menu, type MenuItem } from './ColorMenu';
@@ -213,7 +215,8 @@ export function KeyframesPanel({ bridge, session, revision, grade, target, curre
   const tracksOn = (node: string | null): KeyTracks => (node === null ? 'master' : { node });
 
   const down = (event: PointerEvent<SVGSVGElement>) => {
-    if (event.button !== 0 || drag.current) return;
+    // On a Mac the left button pressed with Control is the right one, which opens the menu: it neither chooses, drags nor moves the playhead.
+    if (event.button !== 0 || contextClick(event) || drag.current) return;
     event.preventDefault();
     root.current?.focus({ preventScroll: true });
     const at = pointOf(event);
@@ -312,11 +315,11 @@ export function KeyframesPanel({ bridge, session, revision, grade, target, curre
         onChange={(event) => { keys.setScope(event.target.value as KeyScope); event.currentTarget.blur(); }}>
         {KEY_SCOPES.map(each => <option key={each} value={each}>{labels.scopes[each]}</option>)}
       </select>
-      <button type="button" className="icon-btn" disabled={!can} aria-label={labels.addDynamic} title={`${labels.addDynamic} (Ctrl+[)`}
+      <button type="button" className="icon-btn" disabled={!can} aria-label={labels.addDynamic} title={`${labels.addDynamic} (${shortcutOf('Ctrl+[')})`}
         onClick={() => keys.add('dynamic')} data-test="kf-add-dynamic"><AddGlyph kind="dynamic" /></button>
-      <button type="button" className="icon-btn" disabled={!can} aria-label={labels.addStatic} title={`${labels.addStatic} (Ctrl+])`}
+      <button type="button" className="icon-btn" disabled={!can} aria-label={labels.addStatic} title={`${labels.addStatic} (${shortcutOf('Ctrl+]')})`}
         onClick={() => keys.add('static')} data-test="kf-add-static"><AddGlyph kind="static" /></button>
-      <button type="button" className="icon-btn" disabled={!can || !here} aria-label={labels.deleteKey} title={`${labels.deleteKey} (Alt+])`}
+      <button type="button" className="icon-btn" disabled={!can || !here} aria-label={labels.deleteKey} title={`${labels.deleteKey} (${shortcutOf('Alt+]')})`}
         onClick={() => keys.remove()} data-test="kf-delete"><Trash2 size={13} /></button>
       <button type="button" className="icon-btn" disabled={target === null || !any} aria-label={labels.deleteAll} title={labels.deleteAll}
         onClick={() => keys.removeAll()} data-test="kf-delete-all"><Eraser size={13} /></button>

@@ -164,8 +164,11 @@ export function failureOf(problem: unknown): string {
 }
 
 /**
- * Whether two paths name the same folder, as the shell writes them: on Windows whatever the case of the letters and the kind of
- * slash, and without a separator at the end.
+ * Whether two paths name the same folder, as the shell writes them, on Windows and on Linux: on Windows whatever the case of the
+ * letters and the kind of slash, and without a separator at the end. It is not asked on macOS, where only the disk can say
+ * whether two names that differ in the case of their letters, or in the form of their accents (`é`, or `e` and its accent),
+ * are one folder, as a volume may be formatted to tell the cases apart: there the page asks the shell (`sameFolder` of the
+ * bridge), which asks the disk.
  */
 export function sameFolder(one: string, other: string, platform = window.columbina?.platform): boolean {
   const key = (folder: string) => {

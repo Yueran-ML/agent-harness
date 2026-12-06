@@ -58,6 +58,7 @@ function NameField({ name, label, onRename }: { name: string; label: string; onR
   };
   const key = (event: KeyboardEvent<HTMLInputElement>) => {
     event.stopPropagation();
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Enter') { event.preventDefault(); write(event.currentTarget.value); }
     else if (event.key === 'Escape') { event.preventDefault(); write(null); }
   };

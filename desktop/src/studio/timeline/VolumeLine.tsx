@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useOverlay } from '../../app/overlay';
+import { onMac } from '../../app/system';
+import { contextClick } from '../clicks';
 import { TimelineMenu } from './SubtitleTrack';
 import type { AudioKey, AudioParam, Clip, KeyInterp, Rate } from '../engine';
 import { CLIP_GAIN, clamp, dbToPosition, positionToDb } from '../audio/taper';
@@ -55,25 +57,28 @@ export function VolumeLine({ clip, timeline, rate, scale, height, sampleRate, sn
     const box = event.currentTarget.ownerSVGElement!.getBoundingClientRect();
     return { x: (event.clientX - box.left) * width / (box.width || width), y: (event.clientY - box.top) * 100 / (box.height || 64), box };
   };
-  const choose = (index: number, event: { ctrlKey: boolean; shiftKey: boolean }) => {
+  // Ctrl with a click adds a key to those chosen or takes it away, ⌘ on a Mac, where Control with the button is the right one.
+  const choose = (index: number, event: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => {
     const at = keyId(keys[index]);
     let next: number[];
     if (event.shiftKey && anchor.current !== null) next = keys.filter(key => keyId(key) >= Math.min(anchor.current!, at) && keyId(key) <= Math.max(anchor.current!, at)).map(keyId);
-    else if (event.ctrlKey) next = selected.includes(at) ? selected.filter(value => value !== at) : [...selected, at];
+    else if (event.ctrlKey || (event.metaKey && onMac())) next = selected.includes(at) ? selected.filter(value => value !== at) : [...selected, at];
     else next = selected.includes(at) ? selected : [at];
     if (!event.shiftKey) anchor.current = at;
     setSelected(next); return next;
   };
   const down = (event: PointerEvent<SVGGElement>, index: number | null, segment: number[] | null) => {
-    if (event.button !== 0) return;
+    // On a Mac the left button pressed with Control is the right one, which opens the menu of a key: it neither chooses nor drags.
+    if (event.button !== 0 || contextClick(event)) return;
     event.stopPropagation(); event.preventDefault(); group.current?.focus(); setMenu(null); navigation.current = null;
     if (locked) return;
     const point = geometry(event);
+    const ctrl = event.ctrlKey || (event.metaKey && onMac());
     if (event.altKey) {
-      if (index !== null && event.ctrlKey) {
+      if (index !== null && ctrl) {
         gesture.commit([{ edit: 'clip_gain_keys', timeline, clip: clip.id, action: 'remove', at: keys[index].at }]);
         setSelected(selected.filter(value => value !== keyId(keys[index])));
-      } else if (!event.ctrlKey) {
+      } else if (!ctrl) {
         const at = keyTime(clip, rate, clip.start + point.x / scale, sampleRate, snapping);
         gesture.commit([{ edit: 'clip_gain_keys', timeline, clip: clip.id, action: 'add', at, value: audioValue(param, seconds(at)) }]);
         setSelected([seconds(at)]); anchor.current = seconds(at);
@@ -95,7 +100,7 @@ export function VolumeLine({ clip, timeline, rate, scale, height, sampleRate, sn
     }
     drag.current = { x: event.clientX, y: event.clientY, height: point.box.height || 64, width: point.box.width || width,
       initial, value: index === null ? audioValue(initial, at) : keys[index].value, indices, key: index, axis: null, moved: false, range,
-      click: index !== null && !event.ctrlKey && !event.shiftKey ? keyId(keys[index]) : null };
+      click: index !== null && !ctrl && !event.shiftKey ? keyId(keys[index]) : null };
     group.current?.setPointerCapture?.(event.pointerId);
   };
   const move = (event: PointerEvent<SVGGElement>) => {
@@ -150,7 +155,8 @@ export function VolumeLine({ clip, timeline, rate, scale, height, sampleRate, sn
     if (event.nativeEvent.isComposing) return;
     if (event.target instanceof Element && event.target.closest('.audio-fades')) return;
     const key = event.key.toLowerCase();
-    const ctrl = event.ctrlKey;
+    // Ctrl with C, X or V copies, cuts or pastes the keys, ⌘ on a Mac.
+    const ctrl = event.ctrlKey || (event.metaKey && onMac());
     const handled = key === 'escape' || key === '[' || key === ']' || key === 'backspace' || key === 'delete' || (ctrl && ['c', 'x', 'v'].includes(key));
     if (!handled) return;
     event.preventDefault(); event.stopPropagation();

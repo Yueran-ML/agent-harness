@@ -45,7 +45,7 @@ export interface ColumbinaBridge {
   setTheme(theme: ThemeChoice): Promise<void>;
   /** The themes of the user's own, in a folder of their own. */
   themes: ThemesBridge;
-  /** Tell the shell the language of the page, in which the menu of the tray speaks. */
+  /** Tell the shell the language of the page, in which the menu of the tray speaks, and on macOS the menu of the application. */
   setLanguage(language: string): Promise<void>;
   /** Whether the application can start with the system, in the tray, and whether it does. */
   loginItem(): Promise<unknown>;
@@ -63,6 +63,14 @@ export interface ColumbinaBridge {
   openRecent(folder: string): Promise<string>;
   /** Take a folder off the recent projects. Nothing of the folder itself is touched. */
   forgetRecent(folder: string): Promise<void>;
+  /**
+   * Whether two paths name the same folder, as the shell takes them. On macOS the shell asks the disk how it spells each, which
+   * the page cannot do: two names that differ in the case of their letters, or in the form of their accents, are one folder
+   * only where their volume takes them for one. Elsewhere the shell compares the paths as they are written, whatever the case
+   * of their letters on Windows, and takes no separator off their end and turns no slash: the page asks `sameFolder` of
+   * `work.ts` there, and not the shell. It fails where either is not a string.
+   */
+  sameFolder(one: string, other: string): Promise<boolean>;
   /**
    * What `columbina setup --list` says: the services, and where the key of each comes from.
    * It holds no key. Null where the application does not run the service itself.

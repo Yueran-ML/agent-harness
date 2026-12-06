@@ -7,7 +7,7 @@
  * this desktop.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest';
 import type { EngineAnswer, EngineEvent, ScopeGraticule } from '../src/studio/engine';
 import { ScopePane, useColorScopes, type ScopesContext } from '../src/studio/color/Scopes';
 import {
@@ -15,6 +15,7 @@ import {
   DEFAULT_OPTIONS, MOST_SCOPES,
 } from '../src/studio/color/scopeSettings';
 import { hubOf, ScopeHub } from '../src/studio/color/useScope';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 
 const settle = () => act(async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); });
@@ -175,6 +176,35 @@ describe('the scopes of the Color page', () => {
     expect(screen.queryByRole('dialog', { name: 'Video Scopes' })).toBeNull();
   });
 
+  it('opens and closes the floating window by ⇧⌘W on a Mac, which holds ⌘ in the place of Ctrl', async () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    const engine = fakeEngine();
+    render(<Page bridge={engine.bridge} />);
+    await settle();
+    fireEvent.keyDown(document.body, { key: 'w', code: 'KeyW', metaKey: true, shiftKey: true });
+    await settle();
+    expect(screen.getByRole('dialog', { name: 'Video Scopes' })).not.toBeNull();
+    fireEvent.keyDown(document.body, { key: 'w', code: 'KeyW', metaKey: true, shiftKey: true });
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Video Scopes' })).toBeNull();
+  });
+
+  it('opens no floating window by Shift+W with the Windows key held on Windows, with Ctrl or without', async () => {
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    const engine = fakeEngine();
+    render(<Page bridge={engine.bridge} />);
+    await settle();
+    // Each is tried alone, as a second press of the same key would put away a window that the first had opened.
+    for (const held of [{ metaKey: true }, { ctrlKey: true, metaKey: true }]) {
+      fireEvent.keyDown(document.body, { key: 'w', code: 'KeyW', shiftKey: true, ...held });
+      await settle();
+      expect(screen.queryByRole('dialog', { name: 'Video Scopes' })).toBeNull();
+    }
+    fireEvent.keyDown(document.body, { key: 'w', code: 'KeyW', ctrlKey: true, shiftKey: true });
+    await settle();
+    expect(screen.getByRole('dialog', { name: 'Video Scopes' })).not.toBeNull();
+  });
+
   it('takes no keys typed into a field, and none with another modifier', async () => {
     const engine = fakeEngine();
     render(<Page bridge={engine.bridge} />);
@@ -226,6 +256,20 @@ describe('the scopes of the Color page', () => {
     expect(set()).toHaveLength(count);
     // Escape puts the controls away.
     fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Scope settings' })).toBeNull();
+  });
+
+  it('keep their Custom Controls open while an input method takes Escape, and put them away on Escape otherwise', async () => {
+    const engine = fakeEngine();
+    render(<Page bridge={engine.bridge} />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Scope settings' }));
+    const field = document.body.appendChild(document.createElement('input'));
+    onTestFinished(() => { field.remove(); });
+    field.focus();
+    fireEvent.keyDown(field, composing('Escape'));
+    expect(screen.queryByRole('dialog', { name: 'Scope settings' })).not.toBeNull();
+    fireEvent.keyDown(field, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Scope settings' })).toBeNull();
   });
 

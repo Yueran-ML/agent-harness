@@ -258,6 +258,15 @@ describe('the assistant in the settings', () => {
     expect(shell.feishuLog).toHaveBeenCalledOnce();
   });
 
+  it('says on a Mac that the window leaves Columbina in the menu bar and the Dock, and that ⌘Q quits', async () => {
+    const { shell } = shellOfFeishu();
+    vi.stubGlobal('columbina', { ...shell, platform: 'darwin' });
+    await drawn();
+    expect(document.body.textContent).toContain('closing the window keeps Columbina in the menu bar and the Dock');
+    expect(document.body.textContent).toContain('Quit with ⌘Q or from the menu bar to stop both.');
+    expect(document.body.textContent).not.toContain('tray');
+  });
+
   it('copies the code of pairing', async () => {
     const writeText = vi.fn(async (_text: string) => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });

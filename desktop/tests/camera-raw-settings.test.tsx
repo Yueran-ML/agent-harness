@@ -161,4 +161,23 @@ describe('the line beneath the panels of the Project Settings', () => {
     expect(await shown('ai')).toBeNull();
     expect(await shown('color')).toBe(applied);
   });
+
+  it('names the key that keeps the window open as the system writes it: ⌥ on macOS, Alt elsewhere', async () => {
+    const named = { darwin: '⌥-click', win32: 'Alt+click', linux: 'Alt+click' };
+    try {
+      for (const [platform, click] of Object.entries(named)) {
+        cleanup();
+        vi.stubGlobal('columbina', { platform });
+        settingsWith([]);
+        await settle();
+        fireEvent.click(screen.getByTestId('settings-panel-color'));
+        await settle();
+        const applied = `Changes are made when you click Save, as one step that can be undone. ${click} Save to keep this window open.`;
+        expect(screen.getByTestId('settings-applied').textContent, platform).toBe(applied);
+        expect(screen.getByTestId('settings-save').title, platform).toBe(applied);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

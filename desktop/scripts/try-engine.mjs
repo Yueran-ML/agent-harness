@@ -1,65 +1,85 @@
-// Try the engine of the studio in the package that electron/package.mjs made on Windows, as on a
-// system with nothing else installed: with Windows alone on PATH, and no FFMPEG_DIR,
+// Try the engine of the studio in the package that electron/package.mjs made on Windows or on macOS,
+// as on a system with nothing else installed: with the system alone on PATH, and no FFMPEG_DIR,
 // COLUMBINA_ENGINE or COLUMBINA_PROXY_FFMPEG.
-//   - resources/engine holds exactly the engine, the libraries of FFmpeg, its ffmpeg, Microsoft's DXC
-//     (dxcompiler.dll and dxil.dll of one version, 1.8.2502 or later, unless the package was made with
-//     COLUMBINA_DXC=none, which is then set here too), onnxruntime/ where the package brings ONNX
-//     Runtime, and the notices;
+//   - resources/engine (Columbina.app/Contents/Resources/engine on macOS) holds exactly the engine,
+//     the libraries of FFmpeg, its ffmpeg, on Windows Microsoft's DXC (dxcompiler.dll and dxil.dll of
+//     one version, 1.8.2502 or later, unless the package was made with COLUMBINA_DXC=none, which is
+//     then set here too) and onnxruntime/ where the package brings ONNX Runtime, and the notices;
 //   - the notices hold the license files of FFmpeg, of the DXC, of OpenColorIO and the libraries linked
 //     with it, of LibRaw, of ONNX Runtime and of the database of Lensfun where the package brings
 //     them, and of each crate, which THIRD_PARTY_ENGINE.md lists;
-//   - the engine needs no C runtime beside it (it is linked with it statically);
+//   - on Windows, the engine needs no C runtime beside it (it is linked with it statically); on
+//     macOS, `otool -L` lists nothing but the files of the folder, by @loader_path, and macOS itself,
+//     every file is for Apple silicon and macOS 12, keeps no search path and is signed, and so is
+//     the ONNX Runtime of onnxruntime/ where the package brings it (placeMacOrt);
 //   - each library says that it is of the LGPL, and that ffmpeg starts and is an LGPL build;
-//   - a headless engine starts with the libraries beside it, says that it will compile its shaders
-//     with the DXC beside it (FXC without one), says where it listens, and ends by itself once it
-//     has been idle;
+//   - a headless engine starts with the libraries beside it, says on Windows that it will compile
+//     its shaders with the DXC beside it (FXC without one), says where it listens, and ends by
+//     itself once it has been idle;
 //   - an engine of the desktop's kind takes in a film of 4K HEVC of 10 bits, finds the ffmpeg
 //     beside it, and makes the film's proxy with it once that is asked for (media.make_proxy).
 // The film is made by an ffmpeg with libx265: COLUMBINA_TEST_FFMPEG by its whole path, else the
-// first on PATH (on CI the GPL build of .github/scripts/ffmpeg.sh, named by COLUMBINA_TEST_FFMPEG;
-// it is not in the package). Nothing is written into the package but what the engine writes in a project of its own.
+// first on PATH (on CI the GPL build of .github/scripts/ffmpeg.sh on Windows, and the ffmpeg of
+// Homebrew on macOS, named by COLUMBINA_TEST_FFMPEG; it is not in the package). Nothing is
+// written into the package but what the engine writes in a project of its own.
 //
 //   node scripts/try-engine.mjs
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { cleanEnvironment, DXC_FILES, dxcIn, lgplConfiguration, libraryLicense, ORT_DLL, ORT_LICENCES, runtimeImports } from '../electron/engine-bundle.mjs';
-import { LENSFUN_LICENCE_FILE, LIBRAW_FILES, LIBRAW_VERSION, OCIO_PARTS, OCIO_VERSION } from './engine-notices.mjs';
+import {
+  checkMacFolder, cleanEnvironment, DXC_FILES, dxcIn, LOADER_PATH, lgplConfiguration, libraryLicense, machO, ORT_DLL, ORT_LICENCES, ORT_MAC_LIBRARY,
+  runtimeImports, strangers,
+} from '../electron/engine-bundle.mjs';
+import { FFMPEG_MACOS_SHA256, LENSFUN_LICENCE_FILE, LIBRAW_FILES, LIBRAW_VERSION, OCIO_PARTS, OCIO_VERSION } from './engine-notices.mjs';
 
-if (process.platform !== 'win32') {
-  console.log('Packages bring an engine only on Windows, for now: there is nothing to try here.');
+/** The folder of the engine in the package of each system, its programs, and the libraries of FFmpeg beside them. */
+const systems = {
+  win32: {
+    resources: ['resources'], engine: 'columbina-engine.exe', ffmpeg: 'ffmpeg.exe',
+    libraries: ['avcodec-63.dll', 'avdevice-63.dll', 'avfilter-12.dll', 'avformat-63.dll', 'avutil-61.dll', 'swresample-7.dll', 'swscale-10.dll'],
+  },
+  darwin: {
+    resources: ['Columbina.app', 'Contents', 'Resources'], engine: 'columbina-engine', ffmpeg: 'ffmpeg',
+    libraries: ['libavcodec.63.dylib', 'libavdevice.63.dylib', 'libavfilter.12.dylib', 'libavformat.63.dylib', 'libavutil.61.dylib', 'libswresample.7.dylib', 'libswscale.10.dylib'],
+  },
+};
+const system = systems[process.platform];
+if (!system) {
+  console.log('Packages bring an engine only on Windows and macOS, for now: there is nothing to try here.');
   process.exit(0);
 }
+const windows = process.platform === 'win32';
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const folder = path.join(desktop, 'release', `Columbina-${process.platform}-${process.arch}`, 'resources', 'engine');
-const engine = path.join(folder, 'columbina-engine.exe');
+const folder = path.join(desktop, 'release', `Columbina-${process.platform}-${process.arch}`, ...system.resources, 'engine');
+const engine = path.join(folder, system.engine);
 
 /** Say what failed, and stop. */
 function fail(why) {
   throw new Error(`The engine of the package is not as it should be: ${why}`);
 }
 
-// What the folder holds: no more, no less.
-const withDxc = process.env.COLUMBINA_DXC?.toLowerCase() !== 'none';
+// What the folder holds: no more, no less. DXC is brought on Windows only.
+const withDxc = windows && process.env.COLUMBINA_DXC?.toLowerCase() !== 'none';
 // ONNX Runtime and the database of Lensfun are brought where the packaging was given them.
 const withOrt = existsSync(path.join(folder, 'onnxruntime'));
+const ortLibrary = windows ? ORT_DLL : ORT_MAC_LIBRARY;
 const withLensfun = existsSync(path.join(folder, '..', 'lensfun'));
 const expected = [
-  'THIRD_PARTY_ENGINE.md', 'avcodec-63.dll', 'avdevice-63.dll', 'avfilter-12.dll', 'avformat-63.dll', 'avutil-61.dll',
-  'columbina-engine.exe', 'ffmpeg.exe', 'licenses', 'swresample-7.dll', 'swscale-10.dll', ...(withDxc ? DXC_FILES : []),
+  'THIRD_PARTY_ENGINE.md', system.engine, system.ffmpeg, 'licenses', ...system.libraries, ...(withDxc ? DXC_FILES : []),
   ...(withOrt ? ['onnxruntime'] : []),
 ].sort();
 const found = (await readdir(folder).catch(() => fail(`there is no ${folder}`))).sort();
 if (JSON.stringify(found) !== JSON.stringify(expected)) fail(`it holds ${found.join(', ')}, and not ${expected.join(', ')}`);
 if (withOrt) {
   const ort = (await readdir(path.join(folder, 'onnxruntime'))).sort();
-  if (JSON.stringify(ort) !== JSON.stringify([ORT_DLL])) fail(`its onnxruntime/ holds ${ort.join(', ')}, and not ${ORT_DLL} alone`);
+  if (JSON.stringify(ort) !== JSON.stringify([ortLibrary])) fail(`its onnxruntime/ holds ${ort.join(', ')}, and not ${ortLibrary} alone`);
 }
 const notices = [
   'licenses/FFmpeg/LICENSE.txt', 'licenses/FFmpeg/GPL-3.0.txt', ...(withDxc ? ['licenses/DirectXShaderCompiler/THIRD-PARTY-NOTICES.txt'] : []),
@@ -87,16 +107,37 @@ for (const file of LIBRAW_FILES) {
   if (!existsSync(path.join(folder, 'licenses', 'LibRaw', file))) fail(`it has no licenses/LibRaw/${file}, of the LibRaw compiled into the engine`);
 }
 if (!told.includes(`linked statically with LibRaw ${LIBRAW_VERSION}`)) fail(`THIRD_PARTY_ENGINE.md does not list LibRaw ${LIBRAW_VERSION} and where its source is`);
+// The FFmpeg of macOS, built from the tarball of its release: the notices name it, and its SHA-256.
+if (!windows && !told.includes(FFMPEG_MACOS_SHA256)) fail('THIRD_PARTY_ENGINE.md does not name the source of the FFmpeg of macOS and its SHA-256');
+// Nothing is shipped that is meant for another system, or for those who keep the repository.
+if (/<!--|-->/.test(told) || (windows ? /\.dylib\b|@loader_path/ : /\.dll\b|BtbN/).test(told)) fail('THIRD_PARTY_ENGINE.md holds passages that are not for this system');
 // The crates, as many rows of the list of crates as folders of their licenses.
 const crates = await readdir(path.join(folder, 'licenses', 'crates'));
 const listed = told.slice(told.indexOf('## Rust crates in the engine')).match(/^\| \S+ \| \d\S* \|/gm) ?? [];
 if (crates.length === 0 || listed.length !== crates.length) fail(`THIRD_PARTY_ENGINE.md lists ${listed.length} crates, and licenses/crates holds ${crates.length}`);
 
-const runtime = runtimeImports(engine);
-if (runtime.length > 0) fail(`the engine imports ${runtime.join(', ')}, and is to have the C runtime in itself`);
-// The libraries, and the ffmpeg of the package with nothing but Windows on PATH, are of the LGPL.
-for (const name of found.filter((one) => one.endsWith('.dll') && !DXC_FILES.includes(one))) libraryLicense(path.join(folder, name));
-lgplConfiguration(path.join(folder, 'ffmpeg.exe'));
+if (windows) {
+  const runtime = runtimeImports(engine);
+  if (runtime.length > 0) fail(`the engine imports ${runtime.join(', ')}, and is to have the C runtime in itself`);
+} else {
+  // Each loads the others by @loader_path, and nothing else but macOS; each is signed.
+  checkMacFolder(folder, [system.engine, system.ffmpeg, ...system.libraries]);
+  if (withOrt) {
+    // ONNX Runtime too: for Apple silicon, of the install name @loader_path/libonnxruntime.dylib,
+    // loading nothing but macOS itself, with no search path, and signed.
+    const library = path.join(folder, 'onnxruntime', ORT_MAC_LIBRARY);
+    const said = machO(await readFile(library), library);
+    const problems = strangers(spawnSync('otool', ['-L', library], { encoding: 'utf8' }).stdout ?? '', new Set([ORT_MAC_LIBRARY]));
+    if (said.cpu !== 0x0100000c) problems.push(`it is made for the processor 0x${said.cpu.toString(16)}`);
+    if (said.id !== `${LOADER_PATH}/${ORT_MAC_LIBRARY}`) problems.push(`its install name is ${said.id}`);
+    if (said.rpaths.length > 0) problems.push(`it keeps the search paths ${said.rpaths.join(', ')}`);
+    if (spawnSync('codesign', ['--verify', '--strict', library]).status !== 0) problems.push('its signature does not hold');
+    if (problems.length > 0) fail(`its onnxruntime/${ORT_MAC_LIBRARY} is not as macOS is to load it: ${problems.join('; ')}`);
+  }
+}
+// The libraries, and the ffmpeg of the package with nothing but the system on PATH, are of the LGPL.
+for (const name of system.libraries) libraryLicense(path.join(folder, name));
+lgplConfiguration(path.join(folder, system.ffmpeg));
 const env = cleanEnvironment();
 for (const name of Object.keys(env)) if (/^(FFMPEG_DIR|COLUMBINA_)/i.test(name)) delete env[name];
 
@@ -107,7 +148,10 @@ async function firstLine(child, seconds) {
   try {
     const [line] = await Promise.race([
       once(lines, 'line'),
-      once(child, 'exit').then(([code]) => fail(`the engine ended with ${code} (${code >>> 0 === 0xc0000135 ? 'a library was not found' : 'see its stderr'}) before it listened`)),
+      once(child, 'exit').then(([code, signal]) => {
+        const why = code >>> 0 === 0xc0000135 ? 'a library was not found' : signal === 'SIGABRT' ? 'dyld may not have found a library: see its stderr' : 'see its stderr';
+        return fail(`the engine ended with ${code ?? signal} (${why}) before it listened`);
+      }),
     ]);
     return JSON.parse(line);
   } finally {
@@ -135,16 +179,20 @@ try {
   const [code] = await once(headless, 'exit');
   clearTimeout(ending);
   if (code !== 0) fail(`the headless engine ended with ${code} after it was idle:\n${JSON.stringify(headlessLog)}`);
-  // Which compiler of shaders it chose, at its start (no card is made for it).
-  const compiler = headlessLog.find((event) => event.event === 'shader_compiler');
-  const wanted = withDxc
-    ? { compiler: 'dxc', path: path.join(folder, 'dxcompiler.dll'), by: 'beside the executable' }
-    : { compiler: 'fxc', path: null, by: 'default' };
-  if (compiler?.compiler !== wanted.compiler || compiler.by !== wanted.by
-    || (compiler.path ?? null)?.toLowerCase() !== wanted.path?.toLowerCase()) {
-    fail(`the headless engine chose to compile its shaders as ${JSON.stringify(compiler)}, and not as ${JSON.stringify(wanted)}`);
+  if (windows) {
+    // Which compiler of shaders it chose, at its start (no card is made for it).
+    const compiler = headlessLog.find((event) => event.event === 'shader_compiler');
+    const wanted = withDxc
+      ? { compiler: 'dxc', path: path.join(folder, 'dxcompiler.dll'), by: 'beside the executable' }
+      : { compiler: 'fxc', path: null, by: 'default' };
+    if (compiler?.compiler !== wanted.compiler || compiler.by !== wanted.by
+      || (compiler.path ?? null)?.toLowerCase() !== wanted.path?.toLowerCase()) {
+      fail(`the headless engine chose to compile its shaders as ${JSON.stringify(compiler)}, and not as ${JSON.stringify(wanted)}`);
+    }
+    console.log(`A headless engine listened at ${said.listening}, would compile its shaders with ${compiler.compiler}${dxc ? ` ${dxc.version}` : ''}, and ended by itself once idle.`);
+  } else {
+    console.log(`A headless engine listened at ${said.listening}, and ended by itself once idle.`);
   }
-  console.log(`A headless engine listened at ${said.listening}, would compile its shaders with ${compiler.compiler}${dxc ? ` ${dxc.version}` : ''}, and ended by itself once idle.`);
 
   // A film of 4K HEVC of 10 bits, in long groups of frames: one that is given a proxy.
   const maker = process.env.COLUMBINA_TEST_FFMPEG || 'ffmpeg';
@@ -196,7 +244,11 @@ try {
       last = proxies.filter((one) => one.media === media).at(-1);
     }
     const ffmpegFound = log.find((event) => event.event === 'proxy_ffmpeg');
-    if (!ffmpegFound?.path || path.resolve(ffmpegFound.path).toLowerCase() !== path.join(folder, 'ffmpeg.exe').toLowerCase()) {
+    const beside = path.join(folder, system.ffmpeg);
+    const isBeside = (found) => (windows
+      ? path.resolve(found).toLowerCase() === beside.toLowerCase()
+      : existsSync(found) && realpathSync(found) === realpathSync(beside));
+    if (!ffmpegFound?.path || !isBeside(ffmpegFound.path)) {
       fail(`the engine took the ffmpeg of its proxies from ${JSON.stringify(ffmpegFound)}, not from beside it`);
     }
     if (last.state !== 'done') fail(`the proxy failed: ${last.message}\n${JSON.stringify(log.filter((event) => /^proxy_/.test(event.event ?? '')))}`);

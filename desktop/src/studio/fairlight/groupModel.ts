@@ -1,3 +1,4 @@
+import { onMac } from '../../app/system';
 import type { GroupControl, Op, Timeline, TrackGroup } from '../engine';
 export const GROUP_CONTROLS: GroupControl[] = ['editing', 'fader', 'solo', 'mute', 'sends', 'panning', 'automation'];
 export const GROUP_DEFAULTS_KEY = 'fairlight.group_defaults';
@@ -21,8 +22,12 @@ export function groupDefaults(): GroupControl[] {
   }
   return [...GROUP_CONTROLS];
 }
+/**
+ * Ctrl with 0 of the numeric keypad bypasses the groups, with * switches All Group and with 1 to 9 a group. On a Mac ⌘ is held in
+ * the place of Ctrl; elsewhere these keys stay with Ctrl alone.
+ */
 export function groupKey(timeline: Timeline, event: Pick<KeyboardEvent, 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey' | 'code'>): Op[] {
-  if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey)
+  if ((event.metaKey && !onMac()) || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey)
     return [];
   if (event.code === 'Numpad0')
     return [{ op: 'set_timeline_audio', timeline: timeline.id, patch: { groups_bypassed: !timeline.audio?.groups_bypassed } }];

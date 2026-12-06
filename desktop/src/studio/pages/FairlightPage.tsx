@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import type { EngineBridge } from '../../bridge';
 import { keyOf } from '../../app/keys';
 import { Sheet } from '../../app/Sheet';
+import { onMac } from '../../app/system';
 import { Separator } from '../fairlight/Separator';
 import { CoveringMenu } from '../color/CoveringMenu';
 import { callEngine, type Media, type Op, type Timeline as TimelineModel } from '../engine';
@@ -106,7 +107,8 @@ function FairlightSession({ bridge, native, session, revision, pool, media, time
         update({lanePaths:{...view.lanePaths,...Object.fromEntries(targets.map(key=>[key,view.lanePaths[key]?'':view.lastLanePaths[key]??'fader_db']))}});
       }
       else if (event.key === 'Escape') { setCinema(false); setContext(null); }
-      else if ((!key.ctrl && !key.alt && !key.shift && !key.meta && event.key.toLowerCase() === 'p') || (key.ctrl && !key.alt && !key.shift && !key.meta && event.key.toLowerCase() === 'f')) { event.preventDefault(); setCinema(old => !old); }
+      // P or Ctrl+F; on a Mac ⌘F, or the Control key with F, but not ⌃⌘F, which is the window's own full screen there.
+      else if ((!key.ctrl && !key.alt && !key.shift && !key.meta && event.key.toLowerCase() === 'p') || ((onMac() ? key.ctrl !== key.meta : key.ctrl && !key.meta) && !key.alt && !key.shift && event.key.toLowerCase() === 'f')) { event.preventDefault(); setCinema(old => !old); }
       else if (!(event.target instanceof Element && event.target.closest('.timeline')) && timeline.current?.keyDown(key)) event.preventDefault();
     };
     window.addEventListener('keydown', down); return () => window.removeEventListener('keydown', down);

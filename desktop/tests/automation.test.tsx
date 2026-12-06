@@ -11,6 +11,7 @@ import { EqPanel } from '../src/studio/audio/EqPanel';
 import { DynamicsPanel } from '../src/studio/audio/DynamicsPanel';
 import { defaultEq, defaultDynamics } from '../src/studio/audio/processorModel';
 import { timeline } from './timeline-fixture';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 import type { AutomationTouch, EngineAnswer, Timeline } from '../src/studio/engine';
 it('keeps interleaved fader wheels owned and ignores idle Path Settings teardown',async()=>{
@@ -218,6 +219,43 @@ it('keeps a point selection across edits while its points are still there, and d
   expect(writes()).toHaveLength(before);
   expect(s.container.querySelector('circle[fill="#fff"]')).toBeNull();
 });
+/** A lane of the fader with points at one and two seconds, clicked on a point with the keys held, and what it writes. */
+async function pointsOfLane() {
+  const t = timeline([]);
+  const parameters = [{ path: 'fader_db', kind: 'continuous', scale: 'linear', value: 0, min: -100, max: 10 }];
+  const call = vi.fn(async (method: string): Promise<EngineAnswer> => ({ ok: true,
+    result: method === 'automation.parameters' ? { revision: 7, of: { track: 'a1' }, parameters } : { revision: 8, done: [] } }));
+  const lane = (...ticks: number[]) => ({ fader_db: { points: ticks.map(at => ({ at: { ticks: at, scale: 48000 }, value: 0 })) } });
+  const props = { bridge: { call } as never, session: 1, revision: 7, timeline: t, of: { track: 'a1' }, scale: 4, from: 0, to: 100,
+    height: 128, snapping: false, marks: () => ({ in: null, out: null }), path: 'fader_db', pencil: false,
+    onPath: () => {}, onEdit: () => {}, name: 'Voice' };
+  const s = render(<AutomationLane {...props} lanes={lane(48000, 96000)} />); await settle();
+  const writes = () => call.mock.calls.filter(([method]) => method === 'transaction.apply') as unknown as [string, { ops: unknown[] }][];
+  const point = (index: number) => s.container.querySelectorAll('circle')[index];
+  const click = (index: number, held = {}) => { fireEvent.pointerDown(point(index), { button: 0, ...held }); fireEvent.pointerUp(screen.getByLabelText('Voice Fader')); };
+  const again = async () => { s.rerender(<AutomationLane {...props} revision={8} lanes={lane(48000, 96000)} />); await settle(); };
+  return { writes, click, again };
+}
+it('takes ⌘ for Ctrl with a click on a point on a Mac, which holds it in its place: ⌥⌘ deletes the point, and ⌘ adds it to those chosen', async () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  const { writes, click, again } = await pointsOfLane();
+  click(1, { metaKey: true, altKey: true }); await settle();
+  expect(writes().at(-1)![1].ops[0]).toMatchObject({ edit: 'lane_points', action: 'remove', at: [{ ticks: 96000, scale: 48000 }] });
+  await again();
+  click(0); click(1, { metaKey: true }); await settle();
+  fireEvent.keyDown(screen.getByLabelText('Voice Fader'), { key: 'Delete' }); await settle();
+  expect(writes().at(-1)![1].ops[0]).toMatchObject({ edit: 'lane_points', action: 'remove', at: [{ ticks: 48000, scale: 48000 }, { ticks: 96000, scale: 48000 }] });
+});
+it('takes the Windows key for no Ctrl with a click on a point on Windows: with Alt it adds a point, and alone it chooses the point clicked alone', async () => {
+  vi.stubGlobal('columbina', { platform: 'win32' });
+  const { writes, click, again } = await pointsOfLane();
+  click(1, { metaKey: true, altKey: true }); await settle();
+  expect(writes().at(-1)![1].ops[0]).toMatchObject({ edit: 'lane_points', action: 'add' });
+  await again();
+  click(0); click(1, { metaKey: true }); await settle();
+  fireEvent.keyDown(screen.getByLabelText('Voice Fader'), { key: 'Delete' }); await settle();
+  expect(writes().at(-1)![1].ops[0]).toMatchObject({ edit: 'lane_points', action: 'remove', at: [{ ticks: 96000, scale: 48000 }] });
+});
 it('keeps a touch across edits made while recording, and lets it go when its own strip goes away', async () => {
   const voice = { id: 'a1', kind: 'audio', name: 'Voice', enabled: true, locked: false, clips: [], transitions: [], automation_arm: true };
   const other = { ...voice, id: 'a2', name: 'Music' };
@@ -272,5 +310,23 @@ it('reads a Glide time that storage holds only when it is a number, and sends a 
   expect(field().value).toBe('250');
   fireEvent.change(field(), { target: { value: '300' } }); fireEvent.keyDown(field(), { key: 'Enter' }); await settle();
   expect(records().at(-1)).toEqual({ timeline: 't1', on: true, glide_ms: 300 });
+  localStorage.removeItem('fairlight.glide_ms');
+});
+
+it('leaves Enter and Escape in the Glide time to an input method that is putting a number together', async () => {
+  const call = vi.fn(async () => ({ ok: true as const, result: {} }));
+  const props = { bridge: { call }, session: 1, timeline: timeline([]), view: { ...defaultFairlightView(), automation: true, automationControls: true },
+    update: vi.fn(), recording: true, selected: [], frame: 0, onEdit: vi.fn(), onFailure: vi.fn(), onToggle: vi.fn(),
+    marks: () => ({ in: null, out: null }) };
+  render(<AutomationToolbar {...props} />);
+  const field = () => screen.getByLabelText(/Glide Time/) as HTMLInputElement;
+  const records = () => call.mock.calls.filter(c => (c as unknown[])[0] === 'automation.record').map(c => (c as unknown[])[1]);
+  fireEvent.change(field(), { target: { value: '500' } });
+  fireEvent.keyDown(field(), composing('Enter')); await settle();
+  expect(records()).toEqual([]);
+  fireEvent.keyDown(field(), composing('Escape'));
+  expect(field().value).toBe('500');
+  fireEvent.keyDown(field(), { key: 'Enter' }); await settle();
+  expect(records()).toEqual([{ timeline: 't1', on: true, glide_ms: 500 }]);
   localStorage.removeItem('fairlight.glide_ms');
 });

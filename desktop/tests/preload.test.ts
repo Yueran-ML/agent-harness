@@ -148,6 +148,9 @@ describe('the bridge of the main window', () => {
     expect(handed('keepAttachments', 'attachment-1')).toEqual(['columbina:keep-attachments', []]);
     expect(handed('forgetRecent', 'F:/work', more)).toEqual(['columbina:forget-recent', 'F:/work']);
     expect(handed('forgetRecent', ['F:/work'])).toEqual(['columbina:forget-recent', '']);
+    // Two paths that are compared go as they are, and what is no string goes for the shell to refuse.
+    expect(handed('sameFolder', '/Vol/Proj', '/Vol/proj', more)).toEqual(['columbina:same-folder', '/Vol/Proj', '/Vol/proj']);
+    expect(handed('sameFolder', ['/Vol/Proj'])).toEqual(['columbina:same-folder', ['/Vol/Proj'], undefined]);
     expect(handed('attachmentPicture', 'attachment-1', more)).toEqual(['columbina:attachment-picture', 'attachment-1']);
     expect(handed('attachmentPicture', 7)).toEqual(['columbina:attachment-picture', '']);
     expect(handed('keptPicture', '.columbina/attachments/1/x.png', more)).toEqual(['columbina:kept-picture', '.columbina/attachments/1/x.png']);
@@ -607,7 +610,7 @@ describe('the bridge of the window of the scopes', () => {
   it('asks for its own scopes, what it measures and to be closed, and hears its pictures and what it measures', () => {
     const { exposed, invoked, listening } = bridgeOf('electron/scopes-preload.cjs');
     const scopes = exposed.columbinaScopes;
-    expect(Object.keys(scopes).sort()).toEqual(['call', 'close', 'context', 'onContext', 'onEvent']);
+    expect(Object.keys(scopes).sort()).toEqual(['call', 'close', 'context', 'onContext', 'onEvent', 'platform']);
     void scopes.call('scopes.subscribe', { view: 'timeline' }, { expectedSession: 3 });
     expect(invoked.at(-1)).toEqual(['columbina-scopes:call', { method: 'scopes.subscribe', params: { view: 'timeline' } }]);
     void scopes.context('more');
@@ -622,6 +625,14 @@ describe('the bridge of the window of the scopes', () => {
     expect(heard).toEqual([{ kind: 'notification' }]);
     stop();
     expect(listening.get('columbina-scopes:event')!.size).toBe(0);
+  });
+
+  it('tells its page which system it runs on, as the main window is told, and asks the shell nothing for that', () => {
+    for (const platform of ['win32', 'darwin', 'linux']) {
+      const { exposed, invoked, sent } = bridgeOf('electron/scopes-preload.cjs', platform);
+      expect(exposed.columbinaScopes.platform as unknown).toBe(platform);
+      expect([...invoked, ...sent]).toEqual([]);
+    }
   });
 
   it('is opened by the page with what it measures, its place where the page kept one, and nothing else', () => {

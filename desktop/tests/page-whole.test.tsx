@@ -6,7 +6,7 @@
  * The film of the opening and the music are parts of their own and are not drawn here.
  */
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import App from '../src/app/App';
 import { openingStorageKey } from '../src/app/opening';
 import { LEAST_ROOM } from '../src/app/room';
@@ -1096,6 +1096,156 @@ describe('the keys of the page', () => {
     expect(chord('x')).toBe(false);
     expect(marked('sidebar')).toHaveLength(1);
     expect(sheet()).toBeNull();
+  });
+
+  it('leave a key pressed with Control alone to the field on macOS, where Control edits the text, and are taken with ⌘ there', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} });
+    const task = first({ hello: { ...able, features: ['workflows'] } });
+    page(task);
+    expect(document.activeElement).toBe(box());
+    /** Press a key in the field. Whether the page left the key to the field, which does what it does with it. */
+    const left = (key: string, held: KeyboardEventInit) => fireEvent.keyDown(box(), { key, ...held });
+    // Control+B goes back a character there, Control+N goes down a line and Control+K deletes to the end of the paragraph.
+    for (const key of ['b', 'n', 'k', 'j', ',']) expect(left(key, { ctrlKey: true }), key).toBe(true);
+    expect(left('J', { ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(marked('sidebar')).toHaveLength(1);
+    expect(task.openSession).not.toHaveBeenCalled();
+    expect(marked('commands')).toHaveLength(0);
+    expect(box().value).toBe('');
+    expect(sheet()).toBeNull();
+    expect(one('view-conversation').getAttribute('aria-pressed')).toBe('true');
+    // With ⌘ the keys are the window's in the field too, with Control held as well or not.
+    expect(left('b', { metaKey: true })).toBe(false);
+    expect(marked('sidebar')).toHaveLength(0);
+    expect(left('b', { ctrlKey: true, metaKey: true })).toBe(false);
+    expect(marked('sidebar')).toHaveLength(1);
+    expect(left('n', { metaKey: true })).toBe(false);
+    expect(called(task.openSession)).toEqual([[]]);
+    expect(left('k', { metaKey: true })).toBe(false);
+    expect(marked('commands')).toHaveLength(1);
+    // Where nothing is written into, Control alone is the window's.
+    expect(chord('b')).toBe(true);
+    expect(marked('sidebar')).toHaveLength(0);
+  });
+
+  it('are taken with Ctrl in the field too on Windows and Linux, and without the application', () => {
+    for (const platform of ['win32', 'linux', undefined]) {
+      cleanup();
+      vi.stubGlobal('columbina', platform ? { platform, setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} } : undefined);
+      const task = first();
+      page(task);
+      expect(document.activeElement, platform).toBe(box());
+      expect(fireEvent.keyDown(box(), { key: 'b', ctrlKey: true }), platform).toBe(false);
+      expect(marked('sidebar'), platform).toHaveLength(0);
+      expect(fireEvent.keyDown(box(), { key: 'n', ctrlKey: true }), platform).toBe(false);
+      expect(called(task.openSession), platform).toEqual([[]]);
+      expect(fireEvent.keyDown(box(), { key: 'k', ctrlKey: true }), platform).toBe(false);
+      expect(marked('commands'), platform).toHaveLength(1);
+    }
+  });
+
+  /** The search of the list of tasks. */
+  const search = () => document.querySelector<HTMLInputElement>('input[type="search"]')!;
+  /**
+   * Controls of every kind that the keyboard can be in, beside the page, by their names: those that type text, which are fields
+   * of text of four types, a text area and a text that can be edited, and those that type none, which are a list to choose from,
+   * fields of a colour and of a date, a check box, a slider, a radio button, and a field and a text area that are read only. They
+   * are taken away as soon as the test is over, however it ends.
+   */
+  const controls = () => {
+    const place = document.body.appendChild(document.createElement('div'));
+    onTestFinished(() => { place.remove(); });
+    const field = (type: string, readOnly = false) => Object.assign(place.appendChild(document.createElement('input')), { type, readOnly });
+    const area = (readOnly: boolean) => Object.assign(place.appendChild(document.createElement('textarea')), { readOnly });
+    const text = place.appendChild(document.createElement('div'));
+    text.setAttribute('contenteditable', 'true');
+    return {
+      typing: { text: field('text'), search: field('search'), number: field('number'), password: field('password'), area: area(false), editable: text },
+      notTyping: {
+        list: place.appendChild(document.createElement('select')), colour: field('color'), date: field('date'), box: field('checkbox'),
+        slider: field('range'), radio: field('radio'), readOnly: field('text', true), readOnlyArea: area(true),
+      },
+    };
+  };
+  /**
+   * Press B with the keys held in each of the controls, one after another. What came of it in each, by its name: `taken` where the
+   * page took the key and showed the list of tasks or hid it again, and `left` where the page left the key to the control and the
+   * list as it was.
+   */
+  const pressB = (each: Record<string, HTMLElement>, held: KeyboardEventInit) => Object.fromEntries(Object.entries(each).map(([name, where]) => {
+    const before = marked('sidebar').length;
+    const left = fireEvent.keyDown(where, { key: 'b', ...held });
+    const moved = marked('sidebar').length !== before;
+    if (left && !moved) return [name, 'left'];
+    if (!left && moved) return [name, 'taken'];
+    return [name, `${left ? 'left' : 'taken'}, and the list ${moved ? 'moved' : 'stayed'}`];
+  }));
+  /** The same outcome for each of the controls. */
+  const all = (each: object, outcome: string) => Object.fromEntries(Object.keys(each).map(name => [name, outcome]));
+
+  it('leave a key pressed with Control alone on macOS where the keyboard types text, in the search of the tasks too, and are taken with ⌘ there', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} });
+    const task = first({ hello: { ...able, features: ['workflows'] } });
+    page(task);
+    const { typing } = controls();
+    // Control+B goes back a character in each, Control+N goes down a line and Control+K deletes to the end of the paragraph.
+    expect(pressB(typing, { ctrlKey: true })).toEqual(all(typing, 'left'));
+    for (const [name, where] of Object.entries({ ...typing, tasks: search() })) {
+      for (const key of ['b', 'n', 'k', 'j', ',']) expect(fireEvent.keyDown(where, { key, ctrlKey: true }), `${name} ${key}`).toBe(true);
+      expect(fireEvent.keyDown(where, { key: 'J', ctrlKey: true, shiftKey: true }), name).toBe(true);
+    }
+    expect(marked('sidebar')).toHaveLength(1);
+    expect(task.openSession).not.toHaveBeenCalled();
+    expect(marked('commands')).toHaveLength(0);
+    expect(sheet()).toBeNull();
+    expect(one('view-conversation').getAttribute('aria-pressed')).toBe('true');
+    // With ⌘ the key is the window's there too, with Control held as well or not.
+    expect(pressB(typing, { metaKey: true })).toEqual(all(typing, 'taken'));
+    expect(pressB(typing, { ctrlKey: true, metaKey: true })).toEqual(all(typing, 'taken'));
+    // So it is in the search of the tasks: the list of tasks is put away, and its search with it.
+    expect(fireEvent.keyDown(search(), { key: 'b', metaKey: true })).toBe(false);
+    expect(marked('sidebar')).toHaveLength(0);
+  });
+
+  it('are taken with Control on macOS where the keyboard types no text, as in a list or a field that is read only, as they are with Ctrl on Windows', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin', setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} });
+    const task = first({ hello: { ...able, features: ['workflows'] } });
+    page(task);
+    const { notTyping } = controls();
+    // There each Control+B hides the list of tasks or shows it again, and so does each ⌘B.
+    expect(pressB(notTyping, { ctrlKey: true })).toEqual(all(notTyping, 'taken'));
+    expect(pressB(notTyping, { metaKey: true })).toEqual(all(notTyping, 'taken'));
+    expect(fireEvent.keyDown(notTyping.list, { key: 'n', ctrlKey: true })).toBe(false);
+    expect(called(task.openSession)).toEqual([[]]);
+    expect(fireEvent.keyDown(notTyping.colour, { key: 'k', ctrlKey: true })).toBe(false);
+    expect(marked('commands')).toHaveLength(1);
+    expect(fireEvent.keyDown(notTyping.box, { key: 'j', ctrlKey: true })).toBe(false);
+    expect(one('view-trace').getAttribute('aria-pressed')).toBe('true');
+    expect(fireEvent.keyDown(notTyping.readOnlyArea, { key: 'J', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(one('view-workflows').getAttribute('aria-pressed')).toBe('true');
+    expect(fireEvent.keyDown(notTyping.date, { key: ',', ctrlKey: true })).toBe(false);
+    expect(sheet()?.getAttribute('aria-label')).toBe('Settings');
+  });
+
+  it('are taken with Ctrl in the search and in a control of any kind too on Windows and Linux, and without the application', () => {
+    const { typing, notTyping } = controls();
+    const every = { ...typing, ...notTyping };
+    for (const platform of ['win32', 'linux', undefined]) {
+      cleanup();
+      vi.stubGlobal('columbina', platform ? { platform, setTheme: vi.fn(async () => {}), onFullScreen: () => () => {} } : undefined);
+      const task = first();
+      page(task);
+      expect(fireEvent.keyDown(search(), { key: 'n', ctrlKey: true }), platform).toBe(false);
+      expect(called(task.openSession), platform).toEqual([[]]);
+      expect(fireEvent.keyDown(search(), { key: 'k', ctrlKey: true }), platform).toBe(false);
+      expect(marked('commands'), platform).toHaveLength(1);
+      expect(fireEvent.keyDown(search(), { key: 'b', ctrlKey: true }), platform).toBe(false);
+      expect(marked('sidebar'), platform).toHaveLength(0);
+      // Each Ctrl+B shows the list of tasks or hides it again, whatever the control that the keyboard is in, and so does B with
+      // the key of the system held.
+      expect(pressB(every, { ctrlKey: true }), platform).toEqual(all(every, 'taken'));
+      expect(pressB(every, { metaKey: true }), platform).toEqual(all(every, 'taken'));
+    }
   });
 
   it('begin no task and open no commands where that cannot be done', () => {

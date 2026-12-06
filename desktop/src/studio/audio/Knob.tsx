@@ -1,6 +1,8 @@
 import { useAutomationTouch } from '../fairlight/AutomationTouch';
 import { ownerOf } from '../fairlight/automation';
 import { useEffect, useRef, useState } from 'react';
+import { contextClick } from '../clicks';
+import { wheelSteps, wheelTurn } from '../wheel';
 import { clamp } from './taper';
 import { PortalMenu } from './PortalMenu';
 import { useFairlightText } from '../fairlight/words';
@@ -45,6 +47,8 @@ export function Knob(props: KnobProps) {
     value: number;
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
+  // What the wheel has turned that is no step yet, on macOS (`wheelSteps`).
+  const wheelRest = useRef(0);
   const [text, setText] = useState(String(value)), [editing, setEditing] = useState(false);
   const owner = cap.current?.closest<HTMLElement>('[data-audio-owner]')?.dataset.audioOwner;
   const status = owner && props.path && !owner.startsWith('clip:') ? automation?.status({ of: ownerOf(owner), path: props.path }) : null;
@@ -76,7 +80,9 @@ export function Knob(props: KnobProps) {
       return;
     const turn = (event: WheelEvent) => {
       const p = now.current;
-      if (p.disabled || drag.current || !event.deltaY)
+      // On macOS a turn with Shift held, whose steps are fine, is told sideways (`wheelTurn`).
+      const by = wheelTurn(event);
+      if (p.disabled || drag.current || !by)
         return;
       event.preventDefault();
       event.stopPropagation();
@@ -84,13 +90,25 @@ export function Knob(props: KnobProps) {
         clearTimeout(wheel.current.timer);
         wheel.current = null;
       }
+      const steps = wheelSteps(by, event.deltaMode, wheelRest);
+      // A turn that makes no step yet, on macOS, keeps the burst going as the events of one swipe come.
+      if (steps === 0) {
+        if (wheel.current) {
+          clearTimeout(wheel.current.timer);
+          wheel.current.timer = setTimeout(() => {
+            wheel.current = null;
+            now.current.onEnd();
+          }, 500);
+        }
+        return;
+      }
       if (!wheel.current && !p.onStart())
         return;
       element.focus({ preventScroll: true });
       const previous = wheel.current?.value ?? p.value;
       if (wheel.current)
         clearTimeout(wheel.current.timer);
-      const next = clamp(previous + (event.deltaY < 0 ? 1 : -1) * (p.step ?? .1) * (event.altKey || event.shiftKey ? .1 : 1), p.min, p.max);
+      const next = clamp(previous + steps * (p.step ?? .1) * (event.altKey || event.shiftKey ? .1 : 1), p.min, p.max);
       p.onChange(next);
       wheel.current = {
         value: next, timer: setTimeout(() => {
@@ -115,6 +133,7 @@ export function Knob(props: KnobProps) {
     }}
     onKeyDown={event => {
       event.stopPropagation();
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         cancel();
@@ -154,7 +173,8 @@ export function Knob(props: KnobProps) {
       className="audio-knob-cap"
       data-automation={status ?? undefined}
       onPointerDown={event => {
-        if (event.button !== 0 || disabled)
+        // A click with Control on macOS is the right click, which opens the menu of the knob and drags nothing.
+        if (event.button !== 0 || contextClick(event) || disabled)
           return;
         event.preventDefault();
         event.stopPropagation();
@@ -208,7 +228,8 @@ export function Knob(props: KnobProps) {
       value={text}
       disabled={disabled}
       onPointerDown={event => {
-        if (event.button !== 0 || disabled)
+        // A click with Control on macOS is the right click, which opens the menu of the knob and scrubs nothing.
+        if (event.button !== 0 || contextClick(event) || disabled)
           return;
         const burst = wheel.current, continuing = burst !== null && props.isActive?.() !== false;
         if (burst)

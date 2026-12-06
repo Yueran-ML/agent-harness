@@ -1,4 +1,6 @@
-.fairlight-page { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--surface); }
+.fairlight-page { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+/* The page is also the body of the studio (`.studio-body` in Studio.css, loaded after this), whose background is the colour of its lines. */
+.studio-body.fairlight-page { background: var(--surface); }
 .fairlight-page h2 { font-size: 12px; margin: 8px; }
 .fairlight-page button, .fairlight-page select { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 3px; padding: 3px 6px; }
 .fairlight-page button[aria-pressed=true], .fairlight-page [aria-selected=true] { border-color: var(--accent); background-color: var(--accent-wash); }

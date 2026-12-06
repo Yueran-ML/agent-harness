@@ -210,6 +210,13 @@ async fn skim_eof_endpoint_decode_failure_and_device_failure_end_status() {
 
 #[tokio::test]
 async fn capture_uses_an_independent_filename_and_stops_at_the_skim_bound() {
+    // The capture is as long as what played in real time, which a Mac that is a virtual machine
+    // (the runners of GitHub's macOS) does not keep: the host takes its processors for longer
+    // than the sound is ahead, and the capture comes short.
+    if columbina_media::virtual_machine() {
+        eprintln!("not tried on a Mac that is a virtual machine, which plays late");
+        return;
+    }
     let project = fixture();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("monitor.f32");

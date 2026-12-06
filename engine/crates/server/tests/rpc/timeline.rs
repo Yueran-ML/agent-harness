@@ -994,6 +994,9 @@ async fn load_audio_timeline(client: &mut Client) {
 
 #[tokio::test]
 async fn timeline_picture_follows_the_mixed_audio_clock_and_pauses_it() {
+    if !crate::plays_in_real_time("timeline_picture_follows_the_mixed_audio_clock_and_pauses_it") {
+        return;
+    }
     if columbina_compose::gpu_for_tests().is_none() {
         return;
     }

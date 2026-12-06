@@ -22,9 +22,10 @@ use crate::MediaError;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hardware {
     /// The graphics card where it can decode the file, else the processor. On Windows CUDA is
-    /// tried first (an NVIDIA card), then Direct3D 11; on macOS VideoToolbox; on Linux CUDA
-    /// (an NVIDIA card), and no other device. Direct3D 12 is never tried: it cannot decode HEVC
-    /// Main 10 at 4K on the drivers of NVIDIA of 2026.
+    /// tried first (an NVIDIA card), then Direct3D 11; on macOS VideoToolbox, but not on a
+    /// virtual machine ([`crate::virtual_machine`]); on Linux CUDA (an NVIDIA card), and no other
+    /// device. Direct3D 12 is never tried: it cannot decode HEVC Main 10 at 4K on the drivers of
+    /// NVIDIA of 2026.
     Auto,
     /// The processor only.
     Off,
@@ -70,6 +71,17 @@ const TRIED: &[HardwarePath] = if cfg!(windows) {
 } else {
     &[HardwarePath::Cuda]
 };
+
+/// The devices that [`Hardware::Auto`] tries here: none on a Mac that is a virtual machine, whose
+/// VideoToolbox decodes to other codes than libav does (see [`crate::virtual_machine`]), as a
+/// virtual machine of Windows has no card to decode with and decodes on the processor.
+fn tried() -> &'static [HardwarePath] {
+    if crate::ffi::virtual_machine() {
+        &[]
+    } else {
+        TRIED
+    }
+}
 
 /// The frames that are kept on the card beyond those that the decoder needs: one waiting to be
 /// given, the last one given, up to [`VideoDecoder::MOST_HELD`] held by whoever was given them,
@@ -659,7 +671,7 @@ impl VideoDecoder {
     /// decoded by this build of libav, or its first frame cannot be decoded.
     pub fn open(path: &Path, hardware: Hardware) -> Result<Self, MediaError> {
         let devices = match hardware {
-            Hardware::Auto => TRIED,
+            Hardware::Auto => tried(),
             Hardware::Off => &[],
         };
         Self::open_trying(path, devices)
@@ -684,7 +696,7 @@ impl VideoDecoder {
     /// As [`VideoDecoder::open`].
     pub fn open_at_rate(path: &Path, hardware: Hardware, rate: Rate) -> Result<Self, MediaError> {
         let devices = match hardware {
-            Hardware::Auto => TRIED,
+            Hardware::Auto => tried(),
             Hardware::Off => &[],
         };
         Self::open_with(path, devices, Some(rate))

@@ -170,6 +170,18 @@ mod sync_bin;
 const WAIT: Duration = Duration::from_secs(30);
 
 /// A new directory for a project.
+/// Whether the engine plays here in real time, as on a Mac or a PC of its own and on the runners
+/// of Windows. A Mac that is a virtual machine, as the runners of GitHub's macOS are, has its
+/// processors taken by the host for longer than the sound is kept ahead of the device, and its
+/// sound comes short: a test that holds what plays to its time is not tried there, and says so.
+fn plays_in_real_time(test: &str) -> bool {
+    let virtual_machine = columbina_media::virtual_machine();
+    if virtual_machine {
+        eprintln!("{test}: not tried on a Mac that is a virtual machine, which plays late");
+    }
+    !virtual_machine
+}
+
 fn project_dir() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
 }

@@ -1911,6 +1911,35 @@ pub(crate) fn raw_colour(frame: &ff::frame::Video) -> Option<crate::prores_raw::
     }
 }
 
+/// Whether this Mac is a virtual machine (`sysctl kern.hv_vmm_present`), as the runners of
+/// GitHub's macOS are: there VideoToolbox is the host's, lent through the hypervisor, and the
+/// codes it decodes to are not those of libav (its chroma differs). Asked once.
+#[cfg(target_os = "macos")]
+pub fn virtual_machine() -> bool {
+    static PRESENT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PRESENT.get_or_init(|| {
+        let mut present: c_int = 0;
+        let mut size = std::mem::size_of::<c_int>();
+        // SAFETY: a name of a C string, a place of the size given for its value, and no new value.
+        let asked = unsafe {
+            libc::sysctlbyname(
+                c"kern.hv_vmm_present".as_ptr(),
+                (&raw mut present).cast::<c_void>(),
+                &raw mut size,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        asked == 0 && present != 0
+    })
+}
+
+/// No other system is told apart as a virtual machine.
+#[cfg(not(target_os = "macos"))]
+pub fn virtual_machine() -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

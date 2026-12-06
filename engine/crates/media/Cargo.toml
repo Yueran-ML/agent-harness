@@ -41,6 +41,11 @@ serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Whether the Mac is a virtual machine (`sysctl kern.hv_vmm_present`), where VideoToolbox is not
+# tried for decoding (`decode`).
+libc.workspace = true
+
 [dev-dependencies]
 # Little CMS, the reference of colour management, for the values that the conversions of ICC
 # profiles are held to; it is not part of the engine.

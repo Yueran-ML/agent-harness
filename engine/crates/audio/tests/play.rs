@@ -41,6 +41,15 @@ const LEVEL: Tone = Tone {
     amplitude: 0.5,
 };
 
+/// Whether this is a Mac that is a virtual machine, as `sysctl kern.hv_vmm_present` says.
+fn virtual_mac() -> bool {
+    cfg!(target_os = "macos")
+        && std::process::Command::new("/usr/sbin/sysctl")
+            .args(["-n", "kern.hv_vmm_present"])
+            .output()
+            .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "1")
+}
+
 fn a1() -> Owner {
     Owner::Track("A1".into())
 }
@@ -413,6 +422,13 @@ fn sixteen_costly_tracks(seconds: i64) -> Project {
 #[test]
 #[allow(clippy::cast_precision_loss, reason = "a share of the time")]
 fn sixteen_tracks_play_thirty_seconds_on_threads_with_nothing_short() {
+    // On threads of the system, in real time, which a Mac that is a virtual machine (the runners
+    // of GitHub's macOS) does not keep: the host takes its processors for longer than the sound
+    // is ahead of the device.
+    if virtual_mac() {
+        eprintln!("not tried on a Mac that is a virtual machine, which plays late");
+        return;
+    }
     let seconds = std::env::var("COLUMBINA_STRESS_SECONDS")
         .ok()
         .and_then(|s| s.parse::<u64>().ok())

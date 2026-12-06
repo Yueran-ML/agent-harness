@@ -139,6 +139,7 @@ pub use encode::{
     VideoSettings, Writer, AUDIO_BIT_RATE, DNXHR_LEAST,
 };
 pub use error::MediaError;
+pub use ffi::virtual_machine;
 pub use identity::identity;
 pub use native::{Alpha, NativePicture, PictureFormat, RawMosaic};
 pub use probe::{

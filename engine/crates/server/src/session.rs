@@ -501,7 +501,16 @@ impl Engine {
         // A pass of the recording of automation (T16) is written as one transaction.
         transport.on_record(passes_written(&state, limits));
         let project_now = {
-            let mut locked = state.try_lock().expect("no one has the state yet");
+            // Waited for, not only tried: what was made above tells of itself from threads of its
+            // own (the queue of renders, the plugins, the refusals of the card), each of which
+            // takes the state for a moment, and one may have it now. Tried again until it is let
+            // go, since this may run where the runtime is (the tests), which no lock is waited in.
+            let mut locked = loop {
+                if let Ok(locked) = state.try_lock() {
+                    break locked;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            };
             locked.transport = Some(transport.clone());
             locked.sidecars = sidecars_of(&state, limits);
             locked.history.snapshot()

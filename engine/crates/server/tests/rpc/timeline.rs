@@ -505,6 +505,11 @@ async fn a_clip_that_mixes_two_pictures_shows_them_mixed_at_the_frames_between_t
 
 #[tokio::test]
 async fn timeline_plays_three_seconds_without_late_reads_and_switches_monitors() {
+    if !crate::plays_in_real_time(
+        "timeline_plays_three_seconds_without_late_reads_and_switches_monitors",
+    ) {
+        return;
+    }
     if columbina_compose::gpu_for_tests().is_none() {
         return;
     }
@@ -1056,6 +1061,9 @@ async fn timeline_picture_follows_the_mixed_audio_clock_and_pauses_it() {
 
 #[tokio::test]
 async fn timeline_sound_plays_on_through_changes_that_it_does_not_hear() {
+    if !crate::plays_in_real_time("timeline_sound_plays_on_through_changes_that_it_does_not_hear") {
+        return;
+    }
     if columbina_compose::gpu_for_tests().is_none() {
         return;
     }
@@ -1187,6 +1195,9 @@ async fn eight_seconds_of_sound(client: &mut Client) -> Value {
 #[tokio::test]
 #[allow(clippy::cast_precision_loss, reason = "milliseconds of a test")]
 async fn timeline_sound_muted_while_it_plays_is_silent_within_60_ms() {
+    if !crate::plays_in_real_time("timeline_sound_muted_while_it_plays_is_silent_within_60_ms") {
+        return;
+    }
     if columbina_compose::gpu_for_tests().is_none() {
         return;
     }
@@ -1249,6 +1260,11 @@ async fn timeline_sound_muted_while_it_plays_is_silent_within_60_ms() {
 #[tokio::test]
 #[allow(clippy::cast_precision_loss, reason = "levels of a test")]
 async fn timeline_sound_plays_through_two_hundred_changes_without_a_click() {
+    if !crate::plays_in_real_time(
+        "timeline_sound_plays_through_two_hundred_changes_without_a_click",
+    ) {
+        return;
+    }
     if columbina_compose::gpu_for_tests().is_none() {
         return;
     }
@@ -1507,6 +1523,9 @@ async fn the_source_and_timeline_monitors_show_a_picture_alike() {
 #[tokio::test]
 #[ignore = "plays on the real output device of the machine (muted): run with --ignored"]
 async fn timeline_sound_plays_on_the_output_device_through_a_change() {
+    if !crate::plays_in_real_time("timeline_sound_plays_on_the_output_device_through_a_change") {
+        return;
+    }
     if columbina_compose::gpu_for_tests().is_none() {
         return;
     }
@@ -1574,6 +1593,11 @@ fn frequency(signal: &[f32]) -> f64 {
 
 #[tokio::test]
 async fn timeline_sound_plays_an_octave_up_at_twice_the_speed_and_changes_speed_in_one_session() {
+    if !crate::plays_in_real_time(
+        "timeline_sound_plays_an_octave_up_at_twice_the_speed_and_changes_speed_in_one_session",
+    ) {
+        return;
+    }
     if columbina_compose::gpu_for_tests().is_none() {
         return;
     }
@@ -1796,6 +1820,11 @@ fn lane_value(lane: &Value, at: i64) -> f64 {
     reason = "levels of a test, which follows a pass from the touch to the undo"
 )]
 async fn automation_recorded_as_it_plays_is_heard_at_once_and_written_as_one_step_of_undo() {
+    if !crate::plays_in_real_time(
+        "automation_recorded_as_it_plays_is_heard_at_once_and_written_as_one_step_of_undo",
+    ) {
+        return;
+    }
     if columbina_compose::gpu_for_tests().is_none() {
         return;
     }

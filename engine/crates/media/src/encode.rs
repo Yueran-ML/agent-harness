@@ -69,13 +69,19 @@ pub enum EncoderPath {
     /// Media Foundation, the encoders that Windows has of its own, in H.264 and HEVC of 8 bits:
     /// what writes them where no encoder of the graphics card opens ([`EncoderPath::is_fallback`]).
     MediaFoundation,
+    /// `VideoToolbox` allowed the processor (`allow_sw`): Apple's encoders of H.264 and HEVC
+    /// that macOS has on the processor, where the graphics of the Mac does not open for the
+    /// picture (H.264 wider than its encoder takes, a Mac without one, as a virtual machine
+    /// may be). What writes them there, as Media Foundation does on Windows
+    /// ([`EncoderPath::is_fallback`]).
+    VideoToolboxSoftware,
     /// The processor, in `DNxHR` (`dnxhd` of libav).
     Dnx,
 }
 
 impl EncoderPath {
-    /// Its name, for a log: `nvenc`, `qsv`, `amf`, `videotoolbox`, `prores_ks`, `svt_av1`, `mf`
-    /// or `dnxhd`.
+    /// Its name, for a log: `nvenc`, `qsv`, `amf`, `videotoolbox`, `prores_ks`, `svt_av1`, `mf`,
+    /// `videotoolbox_sw` or `dnxhd`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -86,12 +92,14 @@ impl EncoderPath {
             Self::ProResKs => "prores_ks",
             Self::SvtAv1 => "svt_av1",
             Self::MediaFoundation => "mf",
+            Self::VideoToolboxSoftware => "videotoolbox_sw",
             Self::Dnx => "dnxhd",
         }
     }
 
-    /// Every encoder, on whatever system.
-    pub const ALL: [EncoderPath; 8] = [
+    /// Every encoder, on whatever system. `VideoToolbox` comes before the processor that it is
+    /// allowed, which has the same name in libav: a name is that of the graphics.
+    pub const ALL: [EncoderPath; 9] = [
         Self::Nvenc,
         Self::Qsv,
         Self::Amf,
@@ -99,14 +107,22 @@ impl EncoderPath {
         Self::ProResKs,
         Self::SvtAv1,
         Self::MediaFoundation,
+        Self::VideoToolboxSoftware,
         Self::Dnx,
     ];
 
     /// Whether it is what writes a codec of the graphics card where no card encodes it: Media
-    /// Foundation, for H.264 and HEVC. A file that it wrote is told to be a fallback.
+    /// Foundation, for H.264 and HEVC, on Windows; `VideoToolbox` allowed the processor on
+    /// macOS. A file that it wrote is told to be a fallback.
     #[must_use]
     pub fn is_fallback(self) -> bool {
-        self == Self::MediaFoundation
+        matches!(self, Self::MediaFoundation | Self::VideoToolboxSoftware)
+    }
+
+    /// Whether it is `VideoToolbox`, on the graphics or allowed the processor: the one encoder
+    /// of libav (`videotoolboxenc`) either way, which writes what it writes alike.
+    fn is_videotoolbox(self) -> bool {
+        matches!(self, Self::VideoToolbox | Self::VideoToolboxSoftware)
     }
 
     /// The encoder whose encoder of `codec` libav names `name` (`hevc_nvenc`), if there is one.
@@ -132,7 +148,7 @@ impl EncoderPath {
         matches!(
             (self, codec),
             (
-                Self::Nvenc | Self::Qsv | Self::VideoToolbox,
+                Self::Nvenc | Self::Qsv | Self::VideoToolbox | Self::VideoToolboxSoftware,
                 Codec::H264 | Codec::Hevc
             ) | (Self::Amf, Codec::H264)
                 | (Self::Nvenc | Self::Qsv, Codec::Av1)
@@ -149,8 +165,8 @@ impl EncoderPath {
             (Self::Qsv, Codec::Hevc) => "hevc_qsv",
             (Self::Amf, Codec::H264) => "h264_amf",
             (Self::Amf, Codec::Hevc) => "hevc_amf",
-            (Self::VideoToolbox, Codec::H264) => "h264_videotoolbox",
-            (Self::VideoToolbox, Codec::Hevc) => "hevc_videotoolbox",
+            (Self::VideoToolbox | Self::VideoToolboxSoftware, Codec::H264) => "h264_videotoolbox",
+            (Self::VideoToolbox | Self::VideoToolboxSoftware, Codec::Hevc) => "hevc_videotoolbox",
             (Self::ProResKs, Codec::ProRes) => "prores_ks",
             (Self::Nvenc, Codec::Av1) => "av1_nvenc",
             (Self::Qsv, Codec::Av1) => "av1_qsv",
@@ -643,6 +659,56 @@ pub(crate) fn mastering_bytes_of(mastering: &Mastering) -> Vec<u8> {
     words.iter().flat_map(|word| word.to_ne_bytes()).collect()
 }
 
+/// The payload of a `mastering_display_colour_volume` SEI of HEVC (D.2.28 of H.265): the
+/// primaries in the order green, blue, red, then the white, in steps of 0.00002; then the most
+/// and the least luminance, in steps of 0.0001 nit; big-endian.
+fn mastering_sei_of(mastering: &Mastering) -> Vec<u8> {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to the range of the field"
+    )]
+    let steps = |value: f64, unit: f64, most: u32| {
+        (value * unit).round().clamp(0.0, f64::from(most)) as u32
+    };
+    let [red, green, blue] = mastering.primaries;
+    let mut payload = Vec::with_capacity(24);
+    for coordinate in [green, blue, red, mastering.white].into_iter().flatten() {
+        let step = steps(coordinate, 50_000.0, 50_000);
+        payload.extend_from_slice(&u16::try_from(step).unwrap_or(u16::MAX).to_be_bytes());
+    }
+    for nits in [mastering.max_nits, mastering.min_nits] {
+        payload.extend_from_slice(&steps(nits, 10_000.0, u32::MAX).to_be_bytes());
+    }
+    payload
+}
+
+/// The payload of a `content_light_level_info` SEI of HEVC (D.2.35 of H.265): `MaxCLL` and
+/// `MaxFALL` in nits, big-endian.
+fn light_sei_of(light: ContentLight) -> Vec<u8> {
+    let nits = |value: u32| u16::try_from(value).unwrap_or(u16::MAX).to_be_bytes();
+    [nits(light.max_cll), nits(light.max_fall)].concat()
+}
+
+/// The SEI messages of HDR10 put into each packet of a key frame once it is encoded
+/// ([`hevc_sei::Marks`]): of HEVC by `VideoToolbox`, on the graphics or the processor, whose
+/// encoder of libav (`videotoolboxenc`) writes neither the mastering display nor the light of
+/// the content into the stream, as the other encoders of HEVC do of the frames they are given.
+/// None of another encoder or codec, or of a picture that has neither.
+fn hdr10_messages(encoder: EncoderPath, codec: Codec, tags: &ColorTags) -> Vec<(u32, Vec<u8>)> {
+    if !encoder.is_videotoolbox() || codec != Codec::Hevc {
+        return Vec::new();
+    }
+    let mut messages = Vec::new();
+    if let Some(mastering) = &tags.mastering {
+        messages.push((hevc_sei::MASTERING_DISPLAY, mastering_sei_of(mastering)));
+    }
+    if let Some(light) = tags.light {
+        messages.push((hevc_sei::CONTENT_LIGHT, light_sei_of(light)));
+    }
+    messages
+}
+
 /// An error of writing the file at `path`.
 fn write_error(path: &Path) -> impl Fn(String) -> MediaError + '_ {
     move |why| MediaError::Write(format!("{} cannot be written: {why}", path.display()))
@@ -822,10 +888,10 @@ struct Text {
     cues: VecDeque<TextCue>,
 }
 
-/// The encoders of H.264 and HEVC that are tried, in order: those of the graphics card, and on
-/// Windows, after them, Media Foundation.
+/// The encoders of H.264 and HEVC that are tried, in order: those of the graphics card, and
+/// after them, Media Foundation on Windows, and `VideoToolbox` allowed the processor on macOS.
 const TRIED: &[EncoderPath] = if cfg!(target_os = "macos") {
-    &[EncoderPath::VideoToolbox]
+    &[EncoderPath::VideoToolbox, EncoderPath::VideoToolboxSoftware]
 } else if cfg!(windows) {
     &[
         EncoderPath::Nvenc,
@@ -839,10 +905,11 @@ const TRIED: &[EncoderPath] = if cfg!(target_os = "macos") {
 
 /// The encoders of `codec` that open on this machine for a picture of 720p in 8 bits (`ProRes`
 /// in its 10), in the order that they are tried: NVENC, then QSV, then AMF (VideoToolbox on
-/// macOS) for H.264 and HEVC, and `prores_ks` for `ProRes`: what the machine has, roughly. One
-/// that opens so may still refuse another size, 10 bits or what else is asked of it, so a file
-/// is written by those of [`encoders_for_picture`]. Empty for H.264 and HEVC where the graphics
-/// card has no encoder: then the picture is written as `ProRes`.
+/// macOS) for H.264 and HEVC, each system's fallback after them, and `prores_ks` for `ProRes`:
+/// what the machine has, roughly. One that opens so may still refuse another size, 10 bits or
+/// what else is asked of it, so a file is written by those of [`encoders_for_picture`]. Empty
+/// for H.264 and HEVC where neither the graphics card nor the fallback has an encoder: then the
+/// picture is written as `ProRes`.
 #[must_use]
 pub fn encoders_for(codec: Codec) -> Vec<EncoderPath> {
     let tried = VideoSettings {
@@ -1337,6 +1404,19 @@ struct Recipe {
     options: Vec<(&'static str, String)>,
 }
 
+/// A mean of bits a second that fits the picture of `settings` at its quality: 15, 10 or 6
+/// hundredths of a bit a pixel, for `High`, `Medium` and `Small`.
+fn fitting_bit_rate(settings: &VideoSettings) -> u64 {
+    let hundredths = match settings.quality {
+        Quality::High => 15,
+        Quality::Medium => 10,
+        Quality::Small => 6,
+    };
+    let pixels = u64::from(settings.width) * u64::from(settings.height);
+    let a_second = pixels * u64::from(settings.rate.num) / u64::from(settings.rate.den).max(1);
+    a_second * hundredths / 100
+}
+
 /// What `encoder` is opened with for a picture of `settings`, and what else `given` asks of
 /// it. With nothing more asked, it is what every file was written with.
 #[allow(clippy::too_many_lines, reason = "each encoder in turn")]
@@ -1364,12 +1444,12 @@ fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) 
     };
     let (mut global_quality, mut fixed_quality, mut frame_threads) = (None, false, false);
     // The mean bits a second that are said where the rate is set by quality: none, but of
-    // Media Foundation.
+    // Media Foundation, and of `VideoToolbox` allowed the processor in H.264.
     let mut nominal = 0_u64;
     // H.264 in its High profile, which some encoders do not choose by themselves; HEVC in Main
     // or Main 10, as the bits of its frames say.
     let foundation = encoder == EncoderPath::MediaFoundation;
-    if codec == Codec::H264 && encoder != EncoderPath::VideoToolbox && !foundation {
+    if codec == Codec::H264 && !encoder.is_videotoolbox() && !foundation {
         set("profile", "high");
     }
     // HEVC of 10 bits is Main 10, as HDR10 and HLG are written, asked for by name of the
@@ -1439,9 +1519,18 @@ fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) 
                 set("quality", "quality");
             }
         }
-        EncoderPath::VideoToolbox => {
-            // A constant quality of 0 to 100, in units of lambda.
-            if by_quality {
+        EncoderPath::VideoToolbox | EncoderPath::VideoToolboxSoftware => {
+            // Allowed the processor, it is Apple's encoder there where the graphics does not
+            // open, whose H.264 has no constant quality: it goes by a mean of bits that fits
+            // the picture, as Media Foundation is told one. Its HEVC has one, as the graphics.
+            let software = encoder == EncoderPath::VideoToolboxSoftware;
+            if software {
+                set("allow_sw", "1");
+            }
+            if by_quality && software && codec == Codec::H264 {
+                nominal = fitting_bit_rate(settings);
+            } else if by_quality {
+                // A constant quality of 0 to 100, in units of lambda.
                 let quality = match settings.quality {
                     Quality::High => 75,
                     Quality::Medium => 60,
@@ -1472,20 +1561,16 @@ fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) 
             // HEVC is encoded by a transform of the hardware, the only ones that Windows has
             // of it.
             if by_quality {
-                let (quality, hundredths) = match settings.quality {
-                    Quality::High => (80, 15),
-                    Quality::Medium => (65, 10),
-                    Quality::Small => (50, 6),
+                let quality = match settings.quality {
+                    Quality::High => 80,
+                    Quality::Medium => 65,
+                    Quality::Small => 50,
                 };
                 set("rate_control", "quality");
                 set("quality", &quality.to_string());
-                // Beside the quality, a mean of bits that fits the picture (15, 10 or 6
-                // hundredths of a bit a pixel): a transform must be told one, and one that
-                // sets no rate by quality goes by it.
-                let pixels = u64::from(settings.width) * u64::from(settings.height);
-                let a_second =
-                    pixels * u64::from(settings.rate.num) / u64::from(settings.rate.den).max(1);
-                nominal = a_second * hundredths / 100;
+                // Beside the quality, a mean of bits that fits the picture: a transform must be
+                // told one, and one that sets no rate by quality goes by it.
+                nominal = fitting_bit_rate(settings);
             } else {
                 set("rate_control", "pc_vbr");
             }
@@ -1640,12 +1725,30 @@ fn open_audio(settings: AudioSettings) -> Result<ff::encoder::Audio, MediaError>
     context.open_as(found).map_err(failed)
 }
 
-/// A stream of the file: its index, and the time bases of its encoder and of the file.
+/// A stream of the file: its index, the time bases of its encoder and of the file, and how much
+/// earlier than its encoder says each packet is decoded ([`decode_lead`]).
 #[derive(Clone, Copy)]
 struct Track {
     index: usize,
     encoder: ff::Rational,
     file: ff::Rational,
+    /// In the time base of the encoder.
+    earlier: i64,
+}
+
+/// How many frames earlier than libav says each packet of a picture of `codec` by `encoder` is
+/// decoded. `VideoToolbox` of macOS reorders the B-frames of H.264 as a pyramid, two frames deep,
+/// as it does those of HEVC; libav (`videotoolboxenc`) allows HEVC two frames of delay and H.264
+/// one, so that a B-frame of H.264 would be decoded after it is shown, which no file takes. A
+/// frame more holds every B-frame, and the same for every packet keeps the decode times in their
+/// order; allowed the processor, it may still encode on the graphics, and is given the frame
+/// too. The time base of the encoder of a picture is its frame.
+fn decode_lead(encoder: EncoderPath, codec: Codec, options: &VideoOptions) -> i64 {
+    i64::from(
+        encoder.is_videotoolbox()
+            && codec == Codec::H264
+            && options.b_frames.is_some_and(|most| most > 0),
+    )
 }
 
 /// The sound of a file being written: what was given and not yet encoded, and the next sample.
@@ -1850,6 +1953,7 @@ fn sound_of(
         file: output
             .stream(index)
             .map_or(encoder.time_base(), |stream| stream.time_base()),
+        earlier: 0,
     };
     let frame_size = usize::try_from(encoder.frame_size())
         .ok()
@@ -1899,7 +2003,8 @@ pub struct Writer {
     /// Its tracks of subtitles, in their order in the file.
     texts: Vec<Text>,
     /// HDR Vivid (studio5-vivid): the metadata of the frames given and not yet come out of the
-    /// encoder; none of a film without it.
+    /// encoder; and the SEIs of HDR10 that the encoder does not write ([`hdr10_messages`]).
+    /// None of a film without either.
     marks: Option<hevc_sei::Marks>,
 }
 
@@ -1995,7 +2100,8 @@ impl Writer {
     /// on every frame given to the encoder (so in the header of each frame of `ProRes`); and of
     /// HDR, its mastering display in the stream's side data (`mdcv`), and in the encoder's and
     /// on every frame, of which an encoder that writes it into the stream reads it (the SEI of
-    /// HEVC: NVENC of its context or the frame, AMF and Quick Sync of the frame alone). Its
+    /// HEVC: NVENC of its context or the frame, AMF and Quick Sync of the frame alone; of
+    /// `VideoToolbox`, which writes none, it is put into each key frame once it is encoded). Its
     /// light ([`Writer::set_content_light`]) is said when it is finished.
     ///
     /// # Errors
@@ -2088,6 +2194,7 @@ impl Writer {
         probe::checked(path)?;
         let opened = open_video(encoder, &video, tags, options).map_err(MediaError::Encode)?;
         let format = input_format(encoder, &video, options);
+        let earlier = decode_lead(encoder, video.codec, options);
         let sound_encoders = tracks
             .sounds
             .iter()
@@ -2190,8 +2297,12 @@ impl Writer {
             file: output
                 .stream(index)
                 .map_or(encoder, |stream| stream.time_base()),
+            earlier: 0,
         };
-        let video_track = track(video_index, opened.time_base());
+        let video_track = Track {
+            earlier,
+            ..track(video_index, opened.time_base())
+        };
         let sounds = sound_encoders
             .into_iter()
             .zip(sound_indices)
@@ -2225,7 +2336,9 @@ impl Writer {
             frames: 0,
             sounds,
             texts,
-            marks: None,
+            marks: Some(hdr10_messages(encoder, video.codec, tags))
+                .filter(|messages| !messages.is_empty())
+                .map(hevc_sei::Marks::with_keys),
         })
     }
 
@@ -2720,6 +2833,9 @@ fn drain(
                         .map_err(|error| MediaError::Encode(error.to_string()))?;
                 }
                 packet.set_stream(track.index);
+                if track.earlier != 0 {
+                    packet.set_dts(packet.dts().map(|dts| dts - track.earlier));
+                }
                 packet.rescale_ts(track.encoder, track.file);
                 // A packet without data is written too: FLAC ends with one (see
                 // `ffi::write_interleaved`).
@@ -3708,11 +3824,12 @@ mod tests {
             (rated.bit_rate, rated.max_bit_rate),
             (4_000_000, Some(6_000_000))
         );
-        // It is the fallback, and no other is; it has no B-frames, and no AV1 or ProRes.
+        // It is the fallback of Windows, as VideoToolbox allowed the processor is that of
+        // macOS, and no other is; it has no B-frames, and no AV1 or ProRes.
         for encoder in EncoderPath::ALL {
             assert_eq!(
                 encoder.is_fallback(),
-                encoder == MediaFoundation,
+                matches!(encoder, MediaFoundation | EncoderPath::VideoToolboxSoftware),
                 "{encoder}"
             );
         }
@@ -3734,6 +3851,99 @@ mod tests {
             );
         }
         assert!(!EncoderPath::of(Codec::Av1).contains(&MediaFoundation));
+    }
+
+    /// VideoToolbox allowed the processor is what writes H.264 and HEVC after the graphics, on
+    /// macOS: by the name of libav of the graphics, told so, and as the graphics is but that
+    /// Apple's H.264 on the processor, which has no constant quality, is told a mean of bits
+    /// that fits the picture, as Media Foundation is.
+    #[test]
+    fn videotoolbox_allowed_the_processor_is_tried_after_the_graphics_on_macos() {
+        use EncoderPath::{VideoToolbox, VideoToolboxSoftware};
+        let plain = VideoOptions::default();
+        let lambda = ff::ffi::FF_QP2LAMBDA;
+        for (codec, bits, quality, mean, global_quality) in [
+            (Codec::H264, 8, Quality::High, 9_321_878, None),
+            (Codec::H264, 8, Quality::Medium, 6_214_585, None),
+            (Codec::H264, 8, Quality::Small, 3_728_751, None),
+            (Codec::Hevc, 8, Quality::High, 0, Some(75 * lambda)),
+            (Codec::Hevc, 10, Quality::Small, 0, Some(45 * lambda)),
+        ] {
+            let what = format!("{} in {bits} bits, {quality:?}", codec.name());
+            let settings = picture(codec, bits, quality);
+            let recipe = recipe(VideoToolboxSoftware, &settings, &plain);
+            assert_eq!(said(&recipe), "allow_sw=1", "{what}");
+            assert_eq!(
+                (recipe.bit_rate, recipe.global_quality, recipe.fixed_quality),
+                (mean, global_quality, global_quality.is_some()),
+                "{what}"
+            );
+            assert_eq!(
+                (recipe.gop, recipe.max_bit_rate, recipe.b_frames),
+                (60, None, None),
+                "{what}"
+            );
+            assert_eq!(
+                input_format(VideoToolboxSoftware, &settings, &plain),
+                input_format(VideoToolbox, &settings, &plain),
+                "{what}"
+            );
+        }
+        // A mean of bits with a most, and a profile, as the graphics is told them.
+        let asked = VideoOptions {
+            bit_rate: Some(BitRate {
+                mean: 4_000_000,
+                most: 6_000_000,
+            }),
+            profile: Some(Profile::Main),
+            ..plain
+        };
+        let h264 = picture(Codec::H264, 8, Quality::High);
+        let rated = recipe(VideoToolboxSoftware, &h264, &asked);
+        assert_eq!(said(&rated), "profile=main allow_sw=1");
+        assert_eq!(
+            (rated.bit_rate, rated.max_bit_rate, rated.global_quality),
+            (4_000_000, Some(6_000_000), None)
+        );
+        // It has the B-frames of the graphics, and its libav leaves out what it does.
+        assert!(VideoToolboxSoftware.has_b_frames(Codec::H264));
+        assert!(VideoToolboxSoftware.has_b_frames(Codec::Hevc));
+        let two = VideoOptions {
+            b_frames: Some(2),
+            ..plain
+        };
+        assert_eq!(decode_lead(VideoToolboxSoftware, Codec::H264, &two), 1);
+        let light = ContentLight {
+            max_cll: 1000,
+            max_fall: 400,
+        };
+        let tags = ColorTags {
+            light: Some(light),
+            ..ColorTags::default()
+        };
+        assert_eq!(
+            hdr10_messages(VideoToolboxSoftware, Codec::Hevc, &tags),
+            hdr10_messages(VideoToolbox, Codec::Hevc, &tags)
+        );
+        // By the name of libav of the graphics, which names the graphics alone.
+        for (codec, name) in [
+            (Codec::H264, "h264_videotoolbox"),
+            (Codec::Hevc, "hevc_videotoolbox"),
+        ] {
+            assert_eq!(VideoToolboxSoftware.encoder_name(codec), Some(name));
+            assert_eq!(EncoderPath::named(name, codec), Some(VideoToolbox));
+        }
+        assert_eq!(VideoToolboxSoftware.encoder_name(Codec::ProRes), None);
+        // After the graphics, on macOS; nowhere else.
+        for codec in [Codec::H264, Codec::Hevc] {
+            let tried = EncoderPath::of(codec);
+            if cfg!(target_os = "macos") {
+                assert_eq!(tried, [VideoToolbox, VideoToolboxSoftware]);
+            } else {
+                assert!(!tried.contains(&VideoToolboxSoftware), "{tried:?}");
+            }
+        }
+        assert!(!EncoderPath::of(Codec::Av1).contains(&VideoToolboxSoftware));
     }
 
     /// B-frames are of H.264 and HEVC, of the encoders that have them: AMF has none of HEVC,
@@ -3769,5 +3979,78 @@ mod tests {
         // An encoder of another codec is not one that would write the picture.
         assert_eq!(lacks_b_frames(&[ProResKs], &hevc, &two), None);
         assert_eq!(EncoderPath::of(Codec::ProRes), [ProResKs]);
+    }
+
+    #[test]
+    fn videotoolbox_is_given_what_its_encoder_of_libav_leaves_out() {
+        use EncoderPath::{Nvenc, VideoToolbox};
+        // The mastering display of P3 at 1000 nits as the SEI of HEVC says it: green, blue, red
+        // and white in 50000ths, then the most and the least luminance in 10000ths of a nit.
+        let mastering = Mastering {
+            primaries: [[0.68, 0.32], [0.265, 0.69], [0.15, 0.06]],
+            white: [0.3127, 0.329],
+            min_nits: 0.0001,
+            max_nits: 1000.0,
+        };
+        let mut wanted = Vec::new();
+        for step in [
+            13_250u16, 34_500, 7_500, 3_000, 34_000, 16_000, 15_635, 16_450,
+        ] {
+            wanted.extend_from_slice(&step.to_be_bytes());
+        }
+        wanted.extend_from_slice(&10_000_000u32.to_be_bytes());
+        wanted.extend_from_slice(&1u32.to_be_bytes());
+        assert_eq!(mastering_sei_of(&mastering), wanted);
+        let light = ContentLight {
+            max_cll: 812,
+            max_fall: 123,
+        };
+        assert_eq!(light_sei_of(light), [0x03, 0x2C, 0x00, 0x7B]);
+        // What lies beyond a field is held to it.
+        let wild = Mastering {
+            primaries: [[2.0, -1.0]; 3],
+            white: [0.3127, 0.329],
+            min_nits: -1.0,
+            max_nits: 1e12,
+        };
+        let said = mastering_sei_of(&wild);
+        assert_eq!(said[..4], [0xC3, 0x50, 0, 0]);
+        assert_eq!(said[16..20], u32::MAX.to_be_bytes());
+        assert_eq!(said[20..], [0, 0, 0, 0]);
+        // Of HEVC by VideoToolbox alone, whose encoder of libav writes neither.
+        let tags = ColorTags {
+            primaries: 9,
+            transfer: 16,
+            matrix: 9,
+            full_range: false,
+            mastering: Some(mastering),
+            light: Some(light),
+        };
+        assert_eq!(
+            hdr10_messages(VideoToolbox, Codec::Hevc, &tags),
+            [
+                (hevc_sei::MASTERING_DISPLAY, wanted),
+                (hevc_sei::CONTENT_LIGHT, light_sei_of(light))
+            ]
+        );
+        assert_eq!(hdr10_messages(Nvenc, Codec::Hevc, &tags), []);
+        assert_eq!(hdr10_messages(VideoToolbox, Codec::H264, &tags), []);
+        let untagged = ColorTags::default();
+        assert_eq!(hdr10_messages(VideoToolbox, Codec::Hevc, &untagged), []);
+        // Its B-frames of H.264 are decoded a frame earlier than libav says; nothing else is.
+        let plain = VideoOptions::default();
+        let two = VideoOptions {
+            b_frames: Some(2),
+            ..plain
+        };
+        let none = VideoOptions {
+            b_frames: Some(0),
+            ..plain
+        };
+        assert_eq!(decode_lead(VideoToolbox, Codec::H264, &two), 1);
+        assert_eq!(decode_lead(VideoToolbox, Codec::Hevc, &two), 0);
+        assert_eq!(decode_lead(Nvenc, Codec::H264, &two), 0);
+        assert_eq!(decode_lead(VideoToolbox, Codec::H264, &plain), 0);
+        assert_eq!(decode_lead(VideoToolbox, Codec::H264, &none), 0);
     }
 }

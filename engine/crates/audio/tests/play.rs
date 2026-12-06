@@ -478,8 +478,8 @@ fn sixteen_tracks_play_thirty_seconds_on_threads_with_nothing_short() {
     let runs = device.join().unwrap();
     let elapsed = started.elapsed();
     let busy = Duration::from_nanos(mix.busy());
-    // The time of the processor that the thread took (Windows), not the time of the clock it
-    // was busy, into which the other threads of the machine come.
+    // The time of the processor that the thread took (Windows, macOS and Linux), not the time of
+    // the clock it was busy, into which the other threads of the machine come.
     let cpu = Duration::from_nanos(mix.cpu());
     let priority = mix.priority();
     drop(mix);
@@ -488,7 +488,7 @@ fn sixteen_tracks_play_thirty_seconds_on_threads_with_nothing_short() {
     println!(
         "the thread of the mix: priority {priority:?}, busy {busy:?}, on the processor {cpu:?}"
     );
-    if cfg!(windows) {
+    if cfg!(any(windows, target_os = "macos")) {
         assert_ne!(priority, columbina_audio::play::thread::Priority::Normal);
     }
     println!(

@@ -14,6 +14,7 @@
 //! - [`tensor`]: the inputs and outputs of a run as plain vectors, and the helpers that make
 //!   them of pictures.
 //! - `memory`: what the sessions and the graphics card hold.
+//! - `compiled`: what `CoreML` compiles of the models on the card of a Mac, kept on disk.
 //! - [`models`]: what each model takes and gives, made of and into pictures.
 //!
 //! What the video models add (§8 of the video AI spec):
@@ -26,6 +27,8 @@
 //! a model is run, and what cannot be loaded is told, never a panic.
 
 pub mod audio;
+#[cfg(target_os = "macos")]
+mod compiled;
 pub mod decode;
 pub mod error;
 #[allow(unsafe_code)]

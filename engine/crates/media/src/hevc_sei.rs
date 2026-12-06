@@ -14,7 +14,10 @@
 //!   has them). The SEI is of the temporal layer of the slice, as 7.4.2.2 asks.
 //! - `Marks` keeps the metadata of each frame given to an encoder until its packet comes out,
 //!   by its time: an encoder that reorders frames (B-frames) gives the packets in another order
-//!   than it was given the frames, and each still gets the metadata of its own frame.
+//!   than it was given the frames, and each still gets the metadata of its own frame. It also
+//!   gives each packet of a key frame the messages of HDR10 that its encoder does not write
+//!   (the mastering display and the light of the content, of `VideoToolbox`), unless it holds
+//!   one of their type already ([`holds`]).
 //! - [`units`], [`messages`], [`vivid_of`] and [`access_units`] read them back, for the checker
 //!   ([`crate::vivid_check`]) and the tests.
 
@@ -29,6 +32,10 @@ use crate::vivid::{self, Metadata, VividError};
 pub const PREFIX_SEI: u8 = 39;
 /// The payload type of `user_data_registered_itu_t_t35`.
 pub const T35: u32 = 4;
+/// The payload type of `mastering_display_colour_volume` (D.2.28 of H.265).
+pub const MASTERING_DISPLAY: u32 = 137;
+/// The payload type of `content_light_level_info` (D.2.35 of H.265).
+pub const CONTENT_LIGHT: u32 = 144;
 
 /// Why a packet cannot be read, or cannot be given its SEI.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -401,19 +408,60 @@ pub fn access_units(stream: &[u8], units: &[Unit]) -> Vec<Vec<Unit>> {
     pictures
 }
 
-/// The metadata of HDR Vivid of the frames given to an encoder and not yet come out of it, as
-/// the payload of T.35 of each, by the time of the frame in the time base of the encoder.
+/// Whether a prefix SEI among the NAL units of `packet` holds a message of `payload_type`.
+///
+/// # Errors
+/// The packet is of neither form.
+pub fn holds(packet: &[u8], payload_type: u32) -> Result<bool, NalError> {
+    let (_, units) = units(packet)?;
+    Ok(units.iter().any(|unit| {
+        let nal = &packet[unit.nal.clone()];
+        nal_type(nal[0]) == PREFIX_SEI
+            && messages(nal).iter().any(|(kind, _)| *kind == payload_type)
+    }))
+}
+
+/// What is put into the packets that come out of an encoder: the metadata of HDR Vivid of the
+/// frames given to it and not yet come out, as the payload of T.35 of each, by the time of the
+/// frame in the time base of the encoder; and the SEI messages that each packet of a key frame
+/// is given where its encoder wrote none of their type (those of HDR10 that the encoder of libav
+/// does not write: [`crate::encode`]).
 #[derive(Default)]
 pub(crate) struct Marks {
     waiting: BTreeMap<i64, Vec<u8>>,
     marked: u64,
+    /// Whether frames are given metadata of HDR Vivid: then the packet of each must have its own.
+    vivid: bool,
+    /// The payload type and the payload of each message for the key frames.
+    keys: Vec<(u32, Vec<u8>)>,
 }
 
 impl Marks {
+    /// Marks of no metadata of HDR Vivid (until it is [`Marks::add`]ed), that give each packet
+    /// of a key frame the messages `keys`.
+    pub(crate) fn with_keys(keys: Vec<(u32, Vec<u8>)>) -> Self {
+        Self {
+            keys,
+            ..Self::default()
+        }
+    }
+
     /// Keep the metadata of the frame given to the encoder at `pts`.
     pub(crate) fn add(&mut self, pts: i64, metadata: &Metadata) -> Result<(), VividError> {
         self.waiting.insert(pts, vivid::t35(metadata)?);
+        self.vivid = true;
         Ok(())
+    }
+
+    /// The bytes of a packet of a key frame with the messages for key frames in it that it does
+    /// not hold, each in a prefix SEI of its own before its first slice.
+    fn keyed(&self, mut packet: Vec<u8>) -> Result<Vec<u8>, NalError> {
+        for (kind, payload) in &self.keys {
+            if !holds(&packet, *kind)? {
+                packet = marked_with(&packet, |slice| Ok(sei_nal(*kind, payload, slice)))?;
+            }
+        }
+        Ok(packet)
     }
 
     /// The bytes of the packet of the frame at `pts` with the SEI of that frame in it.
@@ -437,15 +485,29 @@ impl Marks {
     }
 }
 
-/// Put the SEI of its frame into a packet that an encoder gave, before it is written: the
-/// packet keeps its times, its flags and its side data, and is as much longer as the SEI is.
-/// A packet without data is left as it is.
+/// Put the SEI of its frame into a packet that an encoder gave, before it is written, and into
+/// that of a key frame the messages for key frames: the packet keeps its times, its flags and
+/// its side data, and is as much longer as the SEIs are. A packet without data is left as it is.
 pub(crate) fn mark_packet(marks: &mut Marks, packet: &mut ff::Packet) -> Result<(), NalError> {
+    let keyed = packet.is_key() && !marks.keys.is_empty();
+    if !marks.vivid && !keyed {
+        return Ok(());
+    }
     let Some(data) = packet.data() else {
         return Ok(());
     };
-    let bytes = marks.mark(packet.pts(), data)?;
+    let mut bytes = if marks.vivid {
+        marks.mark(packet.pts(), data)?
+    } else {
+        data.to_vec()
+    };
+    if keyed {
+        bytes = marks.keyed(bytes)?;
+    }
     let more = bytes.len() - data.len();
+    if more == 0 {
+        return Ok(());
+    }
     packet.grow(more);
     match packet.data_mut() {
         Some(into) if into.len() == bytes.len() => {
@@ -683,6 +745,71 @@ mod tests {
             Err(NalError::NoMetadata(Some(3)))
         );
         assert_eq!(marks.mark(None, &packet), Err(NalError::NoMetadata(None)));
+    }
+
+    #[test]
+    fn a_key_frame_gets_the_messages_for_key_frames_that_it_does_not_hold() {
+        let mastering = [7u8; 24];
+        let light = [0x03, 0x2C, 0x00, 0x7B];
+        let mut marks = Marks::with_keys(vec![
+            (MASTERING_DISPLAY, mastering.to_vec()),
+            (CONTENT_LIGHT, light.to_vec()),
+        ]);
+        let read = |packet: &ff::Packet| -> Vec<Vec<u8>> {
+            let bytes = packet.data().unwrap();
+            let (_, found) = units(bytes).unwrap();
+            found
+                .iter()
+                .map(|unit| bytes[unit.nal.clone()].to_vec())
+                .collect()
+        };
+        let keyed = |nals: &[Vec<u8>]| {
+            let mut packet = ff::Packet::copy(&annex_b(nals));
+            packet.set_flags(ff::codec::packet::Flags::KEY);
+            packet
+        };
+        let key_slice = slice(19, true, 0);
+        let header = [19 << 1, 1];
+        // Each message in a prefix SEI of its own, after the parameter sets, before the slice.
+        let vps = vec![32 << 1, 1, 0x0C];
+        let mut packet = keyed(&[vps.clone(), key_slice.clone()]);
+        mark_packet(&mut marks, &mut packet).unwrap();
+        assert_eq!(
+            read(&packet),
+            [
+                vps,
+                sei_nal(MASTERING_DISPLAY, &mastering, header),
+                sei_nal(CONTENT_LIGHT, &light, header),
+                key_slice.clone()
+            ]
+        );
+        assert!(packet.is_key());
+        // A key frame whose encoder wrote the mastering display itself gets the light alone.
+        let own = sei_nal(MASTERING_DISPLAY, &[9; 24], [0x02, 0x01]);
+        let mut packet = keyed(&[own.clone(), key_slice.clone()]);
+        mark_packet(&mut marks, &mut packet).unwrap();
+        assert_eq!(
+            read(&packet),
+            [own, sei_nal(CONTENT_LIGHT, &light, header), key_slice]
+        );
+        // Another frame is left as it is, and none is asked for metadata of HDR Vivid.
+        let other = annex_b(&[slice(1, true, 0)]);
+        let mut packet = ff::Packet::copy(&other);
+        mark_packet(&mut marks, &mut packet).unwrap();
+        assert_eq!(packet.data().unwrap(), &other[..]);
+        assert_eq!((marks.marked(), marks.waiting()), (0, 0));
+        // Once frames are given metadata of HDR Vivid, a key frame has both.
+        marks.add(4, &metadata(9)).unwrap();
+        let mut packet = keyed(&[slice(19, true, 0)]);
+        packet.set_pts(Some(4));
+        mark_packet(&mut marks, &mut packet).unwrap();
+        let kinds: Vec<u32> = read(&packet)
+            .iter()
+            .filter(|nal| nal_type(nal[0]) == PREFIX_SEI)
+            .flat_map(|nal| messages(nal).into_iter().map(|(kind, _)| kind))
+            .collect();
+        assert_eq!(kinds, [T35, MASTERING_DISPLAY, CONTENT_LIGHT]);
+        assert_eq!((marks.marked(), marks.waiting()), (1, 0));
     }
 
     #[test]

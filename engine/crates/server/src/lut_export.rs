@@ -596,7 +596,7 @@ pub fn write_whole(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
     if replace {
         file.persist(&place)?;
     } else {
-        file.persist_noclobber(&place)?;
+        crate::persist::persist_new(file.into_temp_path(), &place).map_err(|error| error.error)?;
     }
     Ok(())
 }
@@ -1043,6 +1043,14 @@ mod tests {
                 .unwrap();
             assert!(made.status.success());
             assert_eq!(reason(try_at("out/a.cube", false)), "path");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(outside.path(), dir.path().join("out")).unwrap();
+            for replace in [false, true] {
+                assert_eq!(reason(try_at("out/a.cube", replace)), "path");
+            }
+            assert!(!outside.path().join("a.cube").exists());
         }
     }
 

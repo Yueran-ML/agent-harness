@@ -29,7 +29,10 @@ use crate::registry::{
     CacheEntry, CacheSpec, Devices, Element, Entry, File, Kind, Registry, Role, TensorSpec,
     GPU_RUNTIME,
 };
-use crate::runtime::{admit, problem, Admission, Device, Runtime, DEFAULT_VRAM, IDLE, VRAM_MARGIN};
+use crate::runtime::{
+    admit, problem, Admission, Device, Runtime, DEFAULT_VRAM, GPU_IN_CPU_LIBRARY, IDLE,
+    SHARED_MEMORY, VRAM_MARGIN,
+};
 use crate::session::{
     self, entry_state, key, still_kept, ByDevice, Cancel, Checks, Resident, State,
 };
@@ -264,6 +267,22 @@ fn paths_in(dir: &Path) -> Paths {
         dir.join("ai"),
         Some(dir.join("onnxruntime").join(library_name())),
     )
+}
+
+/// Put the libraries that run the card in place by hand, none that loads (nothing is loaded):
+/// those of the GPU runtime on Windows, the CPU's on macOS, where it runs the card too.
+fn install_card_library(runtime: &Runtime, dir: &Path) {
+    if GPU_IN_CPU_LIBRARY {
+        let library = runtime.paths().cpu_library().unwrap();
+        std::fs::create_dir_all(library.parent().unwrap()).unwrap();
+        std::fs::write(library, b"not a library").unwrap();
+    } else {
+        for name in ["onnxruntime.dll", "DirectML.dll"] {
+            runtime
+                .import(GPU_RUNTIME, &chosen(dir, name, b"not a library"))
+                .unwrap();
+        }
+    }
 }
 
 /// A file that the user chose in the dialog of the system, named `name`, of `bytes`.
@@ -703,11 +722,7 @@ fn the_device_of_a_model_is_told_before_any_library_loads_by_the_device_wanted_a
     assert_eq!(devices(), [Device::Cpu; 4]);
     // Its runtime installed (by hand: nothing is loaded): a model of both devices goes to the
     // card; one of the processor alone, and one whose file for the card is not installed, stay.
-    for name in ["onnxruntime.dll", "DirectML.dll"] {
-        runtime
-            .import(GPU_RUNTIME, &chosen(dir.path(), name, b"not a library"))
-            .unwrap();
-    }
+    install_card_library(&runtime, dir.path());
     assert_eq!(
         devices(),
         [Device::Cpu, Device::Gpu, Device::Cpu, Device::Cpu]
@@ -737,11 +752,7 @@ fn a_model_is_ready_by_its_files_for_the_device_it_runs_on_whatever_the_device_i
     // device in force, but its file for the card is not installed, so it runs on the processor,
     // where it is ready.
     assert_eq!(runtime.set_wanted(Device::Gpu), Ok(false));
-    for name in ["onnxruntime.dll", "DirectML.dll"] {
-        runtime
-            .import(GPU_RUNTIME, &chosen(dir.path(), name, b"not a library"))
-            .unwrap();
-    }
+    install_card_library(&runtime, dir.path());
     assert_eq!(runtime.status("split").unwrap().state, State::Unpinned);
     assert_eq!(runtime.device_of("split"), Device::Cpu);
     assert!(runtime.ready("split"));
@@ -869,9 +880,12 @@ fn a_model_is_let_onto_the_card_as_it_is_once_idle_models_are_let_go_oldest_firs
     };
     // What a model is taken to need: its card memory, else 512 MiB, and 512 MiB beside.
     assert_eq!(DEFAULT_VRAM + VRAM_MARGIN, 1 << 30);
-    assert_eq!(admit(1024 * MIB, card(1000, 4096), &[]), Admission::Fits);
+    assert_eq!(
+        admit(1024 * MIB, card(1000, 4096), &[], false),
+        Admission::Fits
+    );
     // A card whose memory cannot be read is taken to fit.
-    assert_eq!(admit(u64::MAX, None, &[]), Admission::Fits);
+    assert_eq!(admit(u64::MAX, None, &[], false), Admission::Fits);
     // 596 MiB free: the idle residents let go, the least recently used first; a busy one never.
     let residents = [
         resident("b", 1024, 20, false),
@@ -879,20 +893,68 @@ fn a_model_is_let_onto_the_card_as_it_is_once_idle_models_are_let_go_oldest_firs
         resident("busy", 4096, 0, true),
     ];
     assert_eq!(
-        admit(1500 * MIB, card(3500, 4096), &residents),
+        admit(1500 * MIB, card(3500, 4096), &residents, false),
         Admission::Unload(vec!["a".to_owned()])
     );
     assert_eq!(
-        admit(2500 * MIB, card(3500, 4096), &residents),
+        admit(2500 * MIB, card(3500, 4096), &residents, false),
         Admission::Unload(vec!["a".to_owned(), "b".to_owned()])
     );
     assert_eq!(
-        admit(3000 * MIB, card(3500, 4096), &residents),
+        admit(3000 * MIB, card(3500, 4096), &residents, false),
         Admission::Processor
     );
     // A card used beyond what the system lets this process use has nothing free.
-    assert_eq!(admit(1, card(5000, 4096), &[]), Admission::Processor);
+    assert_eq!(admit(1, card(5000, 4096), &[], false), Admission::Processor);
     assert_eq!(problem::VRAM, "vram");
+}
+
+#[test]
+fn where_the_cards_memory_is_the_processors_a_model_that_does_not_fit_stays_on_the_card() {
+    const MIB: u64 = 1 << 20;
+    let start = Instant::now();
+    let resident = |model: &str, vram_mib: u64, used_s: u64, busy: bool| Resident {
+        model: model.to_owned(),
+        vram: vram_mib * MIB,
+        used: start + Duration::from_secs(used_s),
+        busy,
+    };
+    // Unified memory of 16 GB, of which this process uses 12 GiB: 4 GiB may still be used.
+    let card = |used_mib: u64, budget_mib: u64| {
+        Some(CardMemory {
+            used: used_mib * MIB,
+            budget: budget_mib * MIB,
+        })
+    };
+    let unified = card(12 * 1024, 16 * 1024);
+    let residents = [
+        resident("b", 2048, 20, false),
+        resident("a", 2048, 10, false),
+        resident("busy", 4096, 0, true),
+    ];
+    // What fits, and what fits once the idle are let go, is as on a card of its own.
+    assert_eq!(
+        admit(3 * 1024 * MIB, unified, &residents, true),
+        Admission::Fits
+    );
+    assert_eq!(
+        admit(5 * 1024 * MIB, unified, &residents, true),
+        Admission::Unload(vec!["a".to_owned()])
+    );
+    // What does not fit even then lets every idle one go, oldest first, and stays on the card:
+    // on the processor it would take as much of the same memory. A busy one is never let go.
+    assert_eq!(
+        admit(10 * 1024 * MIB, unified, &residents, true),
+        Admission::Anyway(vec!["a".to_owned(), "b".to_owned()])
+    );
+    assert_eq!(
+        admit(1, card(5000, 4096), &[], true),
+        Admission::Anyway(vec![])
+    );
+    // A memory that cannot be read is taken to fit, shared or not.
+    assert_eq!(admit(u64::MAX, None, &residents, true), Admission::Fits);
+    // The memory is shared on macOS alone: elsewhere the model goes to the processor.
+    assert_eq!(SHARED_MEMORY, cfg!(target_os = "macos"));
 }
 
 #[test]
@@ -1265,7 +1327,16 @@ fn items_stacked_into_a_batch_come_apart_again_each_with_its_own_samples() {
 #[test]
 fn the_registry_as_built_holds_every_video_model_with_its_devices_memory_and_licence_texts() {
     let registry = Registry::parse(include_str!("models.json")).unwrap();
-    assert_eq!(registry, *Registry::builtin());
+    // Built for this system: its models, and the GPU runtime of `DirectML` on Windows alone.
+    let built = Registry::builtin();
+    assert_eq!(built.models, registry.models);
+    let runtimes: Vec<&str> = built
+        .runtimes
+        .iter()
+        .map(|entry| entry.id.as_str())
+        .collect();
+    let here: &[&str] = if cfg!(windows) { &[GPU_RUNTIME] } else { &[] };
+    assert_eq!(runtimes, here);
     assert_eq!(registry.models.len(), PHOTO_MODELS + VIDEO.len());
     let ids: Vec<&str> = registry.models[PHOTO_MODELS..]
         .iter()

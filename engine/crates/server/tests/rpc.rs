@@ -78,11 +78,11 @@ mod viewport;
 #[path = "rpc/overlay.rs"]
 mod overlay;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[path = "rpc/presentation.rs"]
 mod presentation;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[path = "rpc/window.rs"]
 mod window;
 
@@ -3270,6 +3270,143 @@ async fn a_view_whose_window_is_closed_is_gone_and_then_there_is_none() {
     assert_eq!(detached, json!({ "detached": false }));
 }
 
+/// The parent of a view on macOS: a handle of the desktop's process (an `NSView *`), which the
+/// engine only checks to be one of macOS, and never touches.
+#[cfg(target_os = "macos")]
+const MAC_PARENT: &str = "105553116270592";
+
+/// Attach a view, and give what the engine answered. On macOS none is given where the test is to
+/// be skipped: a session without a connection to the window server (no one logged in at the
+/// screen) cannot make the context of Core Animation of a view, unless
+/// `COLUMBINA_REQUIRE_WINDOW_SERVER` is 1, where it must.
+#[cfg(any(windows, target_os = "macos"))]
+async fn attach_view(desktop: &mut Client, attach: Value) -> Option<Value> {
+    let attached = desktop.call("view.attach", Some(attach)).await;
+    if let Some(error) = attached.get("error") {
+        assert!(
+            cfg!(target_os = "macos")
+                && error["data"]["reason"] == "window"
+                && std::env::var("COLUMBINA_REQUIRE_WINDOW_SERVER").as_deref() != Ok("1"),
+            "{error}"
+        );
+        eprintln!("skipped: no context of Core Animation: {error}");
+        return None;
+    }
+    Some(attached["result"].clone())
+}
+
+/// On macOS the view of each monitor is a layer in a context of Core Animation of its own, which
+/// the desktop hosts in its window (`desktop/native/view-host`); how the layer is laid, hidden and
+/// dropped is looked at by `layer_macos.rs` of `columbina-view`. Here the views of the two
+/// monitors are attached, moved, hidden, replaced and detached each alone, as the windows of the
+/// views are on Windows (`view_monitors_attach_hide_replace_and_detach_independently`), and they
+/// stay when the connection of the desktop closes.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "two views, from attached to detached"
+)]
+async fn on_macos_the_view_of_each_monitor_has_a_context_of_its_own_and_is_changed_alone() {
+    let dir = project_dir();
+    let engine = engine(dir.path(), &[]).await;
+    let mut desktop = engine.client("desktop").await;
+    let attach = |monitor: &str, x: i32| json!({"monitor":monitor, "parent":MAC_PARENT, "x":x, "y":0, "width":64, "height":36});
+    let place = |monitor: &str, x: i32| json!({"monitor":monitor, "x":x, "y":40, "width":200, "height":100});
+    let shown = |monitor: &str, shown: bool| json!({"monitor":monitor, "shown":shown});
+    let Some(source) = attach_view(&mut desktop, attach("source", 0)).await else {
+        return;
+    };
+    let timeline = attach_view(&mut desktop, attach("timeline", 100))
+        .await
+        .unwrap();
+    assert!(source["adapter"].as_str().is_some(), "{source}");
+    assert!(source["backend"].as_str().is_some(), "{source}");
+    let context = |attached: &Value| -> u64 {
+        let context = attached["ca_context"].as_u64();
+        assert!(context.is_some_and(|context| context > 0), "{attached}");
+        context.unwrap()
+    };
+    assert_ne!(context(&source), context(&timeline));
+
+    // Each is moved, hidden and shown again alone.
+    for (method, params) in [
+        ("view.place", place("source", -5)),
+        ("view.show", shown("timeline", false)),
+        ("view.place", place("timeline", 100)),
+        ("view.show", shown("timeline", true)),
+    ] {
+        assert_eq!(desktop.result(method, Some(params)).await, json!({}));
+    }
+
+    // A second attach of the source takes the place of its view, with a context of its own; the
+    // view of the timeline stays as it is.
+    let again = attach_view(&mut desktop, attach("source", 10))
+        .await
+        .unwrap();
+    assert_ne!(context(&again), context(&source));
+    assert_ne!(context(&again), context(&timeline));
+
+    // The views are the engine's: they stay when the connection of the desktop closes.
+    drop(desktop);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut desktop = engine.client("desktop").await;
+    for monitor in ["source", "timeline"] {
+        assert_eq!(
+            desktop.result("view.place", Some(place(monitor, 0))).await,
+            json!({})
+        );
+    }
+
+    // The view of the source is detached alone.
+    assert_eq!(
+        desktop
+            .result("view.detach", Some(json!({"monitor":"source"})))
+            .await,
+        json!({"detached":true})
+    );
+    let error = desktop.error("view.place", Some(place("source", 0))).await;
+    assert_eq!(error["data"]["reason"], "no_view", "{error}");
+    assert_eq!(
+        desktop
+            .result("view.show", Some(shown("timeline", false)))
+            .await,
+        json!({})
+    );
+    assert_eq!(
+        desktop
+            .result("view.detach", Some(json!({"monitor":"source"})))
+            .await,
+        json!({"detached":false})
+    );
+    assert_eq!(
+        desktop
+            .result("view.detach", Some(json!({"monitor":"timeline"})))
+            .await,
+        json!({"detached":true})
+    );
+
+    // What was logged: the context of each view that was made, which the desktop hosts.
+    let deadline = Instant::now() + WAIT;
+    while logged(&engine, "view_detached").len() < 2 {
+        assert!(Instant::now() < deadline, "{}", engine.stderr());
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let contexts: Vec<u64> = logged(&engine, "view_attached")
+        .iter()
+        .map(|line| line["ca_context"].as_u64().unwrap())
+        .collect();
+    assert_eq!(
+        contexts,
+        [context(&source), context(&timeline), context(&again)]
+    );
+    assert!(
+        !logged(&engine, "view_ready").is_empty(),
+        "{}",
+        engine.stderr()
+    );
+}
+
 // The transport.
 
 fn source_params(params: Option<Value>) -> Value {
@@ -4600,16 +4737,23 @@ async fn proxy_engine(
 }
 
 /// The `ffmpeg` of the LGPL build that the engine was built with, which makes proxies: an engine
-/// of a release build finds none but the one beside it, which the tests do not put there.
+/// of a release build finds none but the one beside it, which the tests do not put there. As the
+/// engine looks for it, the one that `COLUMBINA_PROXY_FFMPEG` names by an absolute path comes
+/// first, then the one of `FFMPEG_DIR` as the tests were built, which is not set on macOS.
 fn build_ffmpeg() -> Option<String> {
     let name = if cfg!(windows) {
         "ffmpeg.exe"
     } else {
         "ffmpeg"
     };
-    option_env!("FFMPEG_DIR")
-        .map(|dir| Path::new(dir).join("bin").join(name))
-        .filter(|path| path.is_file())
+    std::env::var_os("COLUMBINA_PROXY_FFMPEG")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute() && path.is_file())
+        .or_else(|| {
+            option_env!("FFMPEG_DIR")
+                .map(|dir| Path::new(dir).join("bin").join(name))
+                .filter(|path| path.is_file())
+        })
         .map(|path| path.to_string_lossy().into_owned())
 }
 
@@ -4734,9 +4878,9 @@ fn aligned(media: &Value, seed: u64) {
 }
 
 /// The encoder that made the proxy of each of `media`, as the engine logs it: NVENC where it
-/// can use a card of NVIDIA, else ProRes, which is all that a computer without one (as those of
-/// the CI) has. The log is written on a thread of its own, and may come a little after the
-/// proxy is told done.
+/// can use a card of NVIDIA, VideoToolbox on a Mac, else ProRes, which is all that a computer
+/// without either (as those of the CI) has. The log is written on a thread of its own, and may
+/// come a little after the proxy is told done.
 async fn made_by(engine: &Engine, media: &[&str]) -> Vec<String> {
     let deadline = Instant::now() + WAIT;
     loop {
@@ -4761,7 +4905,7 @@ async fn made_by(engine: &Engine, media: &[&str]) -> Vec<String> {
 /// The codec of a proxy that an encoder of the engine makes.
 fn codec_of(encoder: &str) -> &'static str {
     match encoder {
-        "hevc_nvenc" | "hevc_nvenc (cuda)" => "hevc",
+        "hevc_nvenc" | "hevc_nvenc (cuda)" | "hevc_videotoolbox" => "hevc",
         "prores_ks" => "prores",
         other => panic!("no proxy is made by {other}"),
     }
@@ -4853,6 +4997,132 @@ async fn a_proxy_made_in_prores_where_nvenc_is_not_is_numbered_as_the_media() {
             (&json!(true), &state["frame"])
         );
     }
+}
+
+/// A fake `ffmpeg` in `dir`, a script of the shell, that says that it has the encoders of
+/// VideoToolbox and of ProRes, fails where it is to encode by VideoToolbox as an `ffmpeg` on a Mac
+/// whose graphics have no encoder of HEVC fails, and runs `real` where it is to encode in ProRes.
+/// It writes the arguments of each run that makes a proxy into a file, a line each. Gives the fake
+/// and that file.
+#[cfg(unix)]
+fn without_videotoolbox(dir: &Path, real: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let calls = dir.join("calls");
+    let ffmpeg = dir.join("ffmpeg");
+    let script = format!(
+        "#!/bin/sh\n\
+         case \" $* \" in\n\
+         *\" -encoders \"*)\n\
+         echo ' V....D hevc_videotoolbox    VideoToolbox H.265 Encoder (codec hevc)'\n\
+         echo ' VFS... prores_ks            Apple ProRes (iCodec Pro) (codec prores)'\n\
+         exit 0\n\
+         ;;\n\
+         esac\n\
+         echo \"$*\" >> '{calls}'\n\
+         case \" $* \" in\n\
+         *\" hevc_videotoolbox \"*)\n\
+         echo '[hevc_videotoolbox @ 0x7874c78a80] Cannot create compression session: -12903' >&2\n\
+         echo '[vost#0:0/hevc_videotoolbox @ 0x7875044300] Could not open encoder before EOF' >&2\n\
+         exit 187\n\
+         ;;\n\
+         esac\n\
+         exec '{real}' \"$@\"\n",
+        calls = calls.display()
+    );
+    std::fs::write(&ffmpeg, script).unwrap();
+    std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (ffmpeg, calls)
+}
+
+/// On a Mac whose graphics have no encoder of HEVC, the encoder of VideoToolbox can make no
+/// compression session, and its `ffmpeg` fails before it encodes a frame: the engine remembers
+/// that of the encoder, and makes the next proxy in ProRes without trying VideoToolbox again.
+/// Here the proxies are made by a fake `ffmpeg` that fails so ([`without_videotoolbox`]), and
+/// runs the `ffmpeg` of the build where it is to encode in ProRes.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_encoder_of_videotoolbox_that_could_make_no_session_is_not_tried_for_the_next_proxy() {
+    use support::Sample;
+    let Some(real) = build_ffmpeg() else {
+        assert_ne!(
+            std::env::var("COLUMBINA_REQUIRE_FFMPEG").as_deref(),
+            Ok("1"),
+            "COLUMBINA_REQUIRE_FFMPEG is 1, and there is no ffmpeg of the build to make proxies with"
+        );
+        eprintln!("skipped: there is no ffmpeg of the build to make proxies with");
+        return;
+    };
+    let mut paths = Vec::new();
+    for sample in [Sample::TsH264, Sample::Portrait] {
+        let Some(made) = support::media(sample) else {
+            return;
+        };
+        paths.push(made.path.to_str().unwrap().to_owned());
+    }
+    let dir = project_dir();
+    let fake = tempfile::tempdir().unwrap();
+    let (ffmpeg, calls) = without_videotoolbox(fake.path(), &real);
+    let engine = engine(
+        dir.path(),
+        &[
+            "--sound",
+            "null",
+            "--proxy-unasked",
+            "--proxy-ffmpeg",
+            ffmpeg.to_str().unwrap(),
+        ],
+    )
+    .await;
+    let mut agent = engine.client("agent").await;
+    agent
+        .result("media.import", Some(json!({ "paths": paths })))
+        .await;
+    let notes = agent.proxies_of(&["m1", "m2"]).await;
+    for media in ["m1", "m2"] {
+        let last = notes.iter().rfind(|note| note["media"] == media).unwrap();
+        assert_eq!(last["state"], "done", "{notes:?}");
+    }
+    // VideoToolbox was tried for the proxy made first alone, which was then made in ProRes, as
+    // the other was at once.
+    let runs: Vec<(&str, &str)> = std::fs::read_to_string(&calls)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let media = ["m1", "m2"]
+                .into_iter()
+                .find(|media| line.contains(&format!("/{media}-")))
+                .unwrap_or_else(|| panic!("a run for no media: {line}"));
+            let encoder = ["hevc_videotoolbox", "prores_ks"]
+                .into_iter()
+                .find(|encoder| line.contains(&format!(" {encoder} ")))
+                .unwrap_or_else(|| panic!("a run by no encoder of the fake: {line}"));
+            (media, encoder)
+        })
+        .collect();
+    let first = runs.first().map_or("m1", |run| run.0);
+    let other = if first == "m1" { "m2" } else { "m1" };
+    assert_eq!(
+        runs,
+        [
+            (first, "hevc_videotoolbox"),
+            (first, "prores_ks"),
+            (other, "prores_ks")
+        ]
+    );
+    assert_eq!(
+        made_by(&engine, &["m1", "m2"]).await,
+        ["prores_ks", "prores_ks"]
+    );
+    let failed = logged(&engine, "proxy_recipe_failed");
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert_eq!(
+        (&failed[0]["media"], &failed[0]["encoder"]),
+        (&json!(first), &json!("hevc_videotoolbox"))
+    );
+    assert!(
+        failed[0]["message"].as_str().unwrap().contains("-12903"),
+        "{failed:?}"
+    );
 }
 
 #[tokio::test]
@@ -5595,9 +5865,44 @@ async fn a_proxy_that_could_not_be_made_is_not_tried_again_until_asked() {
     assert_eq!(files.len(), 2, "one proxy for the two: {files:?}");
 }
 
-#[cfg(windows)]
+/// A process that a test watches, by its number, on macOS: whether one of that number is there,
+/// which is enough for the few seconds that a test waits.
+#[cfg(target_os = "macos")]
+mod process {
+    use rustix::process::{test_kill_process, Pid};
+
+    pub struct Process(Pid);
+
+    impl Process {
+        pub fn open(pid: u32) -> Option<Self> {
+            let pid = Pid::from_raw(i32::try_from(pid).ok()?)?;
+            test_kill_process(pid).ok()?;
+            Some(Self(pid))
+        }
+
+        pub fn running(&self) -> bool {
+            test_kill_process(self.0).is_ok()
+        }
+    }
+}
+
+/// What tells why a process of an engine was not made to end with it: a job of the system on
+/// Windows, the reaper of the engine on macOS.
+#[cfg(any(windows, target_os = "macos"))]
+const ENDED_WITH_ENGINE: &str = if cfg!(windows) {
+    "proxy_job_object"
+} else {
+    "reaper_failed"
+};
+
+#[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
 async fn the_ffmpeg_of_an_engine_that_is_killed_ends_with_it() {
+    #[cfg(windows)]
+    use parent::Process;
+    #[cfg(target_os = "macos")]
+    use process::Process;
+
     let dir = project_dir();
     let Some((mut engine, mut agent)) = proxy_engine(
         dir.path(),
@@ -5622,7 +5927,7 @@ async fn the_ffmpeg_of_an_engine_that_is_killed_ends_with_it() {
     let (pid, process) = loop {
         if let Some(started) = logged(&engine, "proxy_encoding").pop() {
             let pid = u32::try_from(started["pid"].as_u64().unwrap()).unwrap();
-            if let Some(process) = parent::Process::open(pid) {
+            if let Some(process) = Process::open(pid) {
                 if process.running() {
                     break (pid, process);
                 }
@@ -5635,7 +5940,7 @@ async fn the_ffmpeg_of_an_engine_that_is_killed_ends_with_it() {
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
-    // Killed, as by the task manager: it has no time to stop its ffmpeg.
+    // Killed, as by the task manager or the Activity Monitor: it has no time to stop its ffmpeg.
     engine.child.start_kill().unwrap();
     let _ = engine.child.wait().await;
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -5643,7 +5948,7 @@ async fn the_ffmpeg_of_an_engine_that_is_killed_ends_with_it() {
         assert!(
             Instant::now() < deadline,
             "ffmpeg {pid} goes on: {:?}",
-            logged(&engine, "proxy_job_object")
+            logged(&engine, ENDED_WITH_ENGINE)
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -5747,7 +6052,12 @@ async fn measure_proxies() {
     };
     let dir = project_dir();
     let ffmpeg = build_ffmpeg().expect("the ffmpeg of the build");
-    let engine = engine(dir.path(), &["--mute", "--proxy-ffmpeg", &ffmpeg]).await;
+    // No desktop tells this engine of the user: its proxy is made unasked all the same.
+    let engine = engine(
+        dir.path(),
+        &["--mute", "--proxy-unasked", "--proxy-ffmpeg", &ffmpeg],
+    )
+    .await;
     let mut agent = engine.client("agent").await;
     let started = Instant::now();
     agent
@@ -5887,8 +6197,63 @@ async fn the_viewer_allows_hdr_unless_told_otherwise_and_checks_its_params() {
     assert_eq!(error["code"], -32601, "{error}");
 }
 
+#[tokio::test]
+async fn the_viewer_keeps_what_the_desktop_tells_of_its_screen_and_checks_it() {
+    let dir = project_dir();
+    let engine = engine(dir.path(), &[]).await;
+    let mut agent = engine.client("agent").await;
+    let error = agent.error("view.screen", Some(json!({}))).await;
+    assert_eq!(error["code"], -32600, "{error}");
+    let mut desktop = engine.client("desktop").await;
+    // Nothing is told until the desktop tells it.
+    assert_eq!(
+        desktop.result("view.screen", Some(json!({}))).await,
+        json!({ "edr": null })
+    );
+    let edr = json!({ "current": 3.2, "potential": 16.0, "reference": 0.0 });
+    assert_eq!(
+        desktop
+            .result("view.screen", Some(json!({ "edr": edr })))
+            .await,
+        json!({ "edr": edr })
+    );
+    assert_eq!(
+        desktop.result("view.screen", Some(json!({}))).await,
+        json!({ "edr": edr })
+    );
+    // A window on no screen.
+    assert_eq!(
+        desktop
+            .result("view.screen", Some(json!({ "edr": null })))
+            .await,
+        json!({ "edr": null })
+    );
+    for params in [
+        None,
+        Some(json!({ "edr": 1 })),
+        Some(json!({ "edr": { "current": 1.0, "potential": 1.0 } })),
+        Some(json!({ "edr": { "current": -1.0, "potential": 1.0, "reference": 0.0 } })),
+        Some(json!({ "edr": { "current": 1.0, "potential": 1e9, "reference": 0.0 } })),
+        Some(json!({ "edr": { "current": 1.0, "potential": 1.0, "reference": 0.0, "nits": 500 } })),
+        Some(json!({ "monitor": "source" })),
+    ] {
+        let error = desktop.error("view.screen", params.clone()).await;
+        assert_eq!(error["code"], -32602, "{params:?}: {error}");
+    }
+    // What is refused changes nothing.
+    assert_eq!(
+        desktop.result("view.screen", Some(json!({}))).await,
+        json!({ "edr": null })
+    );
+    let other = project_dir();
+    let headless = self::engine(other.path(), &["--headless"]).await;
+    let mut desktop = headless.client("desktop").await;
+    let error = desktop.error("view.screen", Some(json!({}))).await;
+    assert_eq!(error["code"], -32601, "{error}");
+}
+
 /// Ask `view.display` until what it says of `monitor` is as `wanted` says.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 async fn until_display(
     desktop: &mut Client,
     monitor: &str,
@@ -5936,6 +6301,160 @@ async fn view_display_says_what_each_view_shows_and_keeps_it_to_sdr() {
     let display = until_display(&mut desktop, "source", |shown| !shown.is_null()).await;
     assert_eq!(display["source"]["hdr_shown"], false, "{display}");
     assert_eq!(display["hdr"], false);
+}
+
+/// On macOS the view takes its monitor from what the desktop tells of the screen of its window
+/// (`view.screen`), told before it is attached or after: a screen of EDR has HDR, its white of SDR
+/// at 100 nits and its peak as many times that as its headroom. An SDR picture is shown in SDR.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn on_macos_a_view_takes_its_monitor_from_what_the_desktop_tells_of_the_screen() {
+    if columbina_compose::gpu_for_tests().is_none() {
+        return;
+    }
+    let dir = project_dir();
+    let engine = engine(dir.path(), &[]).await;
+    let mut desktop = engine.client("desktop").await;
+    let edr = json!({ "current": 4.0, "potential": 16.0, "reference": 0.0 });
+    desktop
+        .result("view.screen", Some(json!({ "edr": edr })))
+        .await;
+    // The parent is a handle of the desktop's process, which the engine only checks.
+    let attach = json!({"monitor": "timeline", "parent": "105553116270592", "x": 0, "y": 0, "width": 64, "height": 36});
+    let attached = desktop.call("view.attach", Some(attach)).await;
+    if let Some(error) = attached.get("error") {
+        assert!(
+            error["data"]["reason"] == "window"
+                && std::env::var("COLUMBINA_REQUIRE_WINDOW_SERVER").as_deref() != Ok("1"),
+            "{error}"
+        );
+        eprintln!("skipped: no context of Core Animation: {error}");
+        return;
+    }
+    let display = until_display(&mut desktop, "timeline", |shown| !shown.is_null()).await;
+    assert_eq!(
+        display["timeline"],
+        json!({ "hdr_on": true, "hdr_shown": false, "peak_nits": 400.0, "sdr_white_nits": 100.0 }),
+        "{display}"
+    );
+    // A screen of SDR, told after: followed at once.
+    let sdr = json!({ "current": 1.0, "potential": 1.0, "reference": 0.0 });
+    desktop
+        .result("view.screen", Some(json!({ "edr": sdr })))
+        .await;
+    until_display(&mut desktop, "timeline", |shown| {
+        shown["hdr_on"] == false && shown["peak_nits"] == 100.0
+    })
+    .await;
+}
+
+/// As `view_display_says_what_each_view_shows_and_keeps_it_to_sdr`, on macOS, where a screen of
+/// EDR shows only HDR pictures in HDR: the frames of an HDR timeline are shown in HDR while HDR is
+/// allowed, in SDR once it is not, and in HDR again once it is; a view attached while it is not is
+/// not allowed it either, though the media that it is given is HDR.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn on_macos_view_display_keeps_the_frames_of_an_hdr_timeline_to_sdr_while_hdr_is_not_allowed()
+{
+    if columbina_compose::gpu_for_tests().is_none() {
+        return;
+    }
+    let Some(pq) = support::media(support::Sample::Pq) else {
+        return;
+    };
+    let dir = project_dir();
+    let engine = engine(dir.path(), &[]).await;
+    let mut desktop = engine.client("desktop").await;
+    let imported = desktop
+        .result(
+            "media.import",
+            Some(json!({ "paths": [pq.path.to_str().unwrap()] })),
+        )
+        .await;
+    let media = imported["added"][0].clone();
+    let edr = json!({ "current": 4.0, "potential": 16.0, "reference": 0.0 });
+    desktop
+        .result("view.screen", Some(json!({ "edr": edr })))
+        .await;
+    // Frames put out in PQ: the preset does not choose the output, which is sent with it.
+    desktop
+        .apply(json!([{"op": "set_color_settings",
+            "settings": {"science": "yrgb_managed", "preset": "hdr_rec2020",
+                "output": "Rec.2100 ST2084"}}]))
+        .await;
+    let mut color = clip("$clip", "unused", 0, 30);
+    color["source"] = json!({"kind": "color", "color": "#dc5028ff"});
+    let made = desktop
+        .apply(json!([{"op": "add_timeline", "timeline": {
+            "id": "$timeline", "name": "HDR", "width": 64, "height": 36,
+            "rate": {"num": 25, "den": 1}, "sample_rate": 48000,
+            "tracks": [{"id": "$track", "name": "Picture", "kind": "video", "enabled": true,
+                "locked": false, "clips": [color], "transitions": []}]
+        }}]))
+        .await;
+    let attach = |monitor: &str, x: i64| json!({"monitor": monitor, "parent": MAC_PARENT, "x": x, "y": 0, "width": 64, "height": 36});
+    if attach_view(&mut desktop, attach("timeline", 0))
+        .await
+        .is_none()
+    {
+        return;
+    }
+    desktop
+        .result(
+            "transport.load",
+            Some(json!({"monitor": "timeline", "timeline": made["names"]["$timeline"]})),
+        )
+        .await;
+    until_display(&mut desktop, "timeline", |shown| {
+        shown["hdr_on"] == true && shown["hdr_shown"] == true
+    })
+    .await;
+    desktop
+        .result("view.display", Some(json!({ "hdr": false })))
+        .await;
+    until_display(&mut desktop, "timeline", |shown| {
+        shown["hdr_on"] == true && shown["hdr_shown"] == false
+    })
+    .await;
+    // A view attached while HDR is not allowed is not allowed it either, though its media is HDR
+    // (PQ). `transport.load` is answered once frame 0 is handed to the view, whose content is set
+    // before; the frame is drawn after. Each `view.display` gives every view what is allowed, so
+    // it is asked once the frame is drawn: `view.viewport` prepares a navigation only on a
+    // picture that the view presented, and allows nothing.
+    if attach_view(&mut desktop, attach("source", 100))
+        .await
+        .is_none()
+    {
+        return;
+    }
+    desktop
+        .result(
+            "transport.load",
+            Some(json!({"monitor": "source", "media": media})),
+        )
+        .await;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let prepared = desktop
+            .call(
+                "view.viewport",
+                Some(json!({"monitor": "source", "operation": "prepare"})),
+            )
+            .await;
+        if prepared.get("result").is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "no frame drawn: {prepared}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let display = desktop.result("view.display", Some(json!({}))).await;
+    assert_eq!(display["source"]["hdr_shown"], false, "{display}");
+    assert_eq!(display["hdr"], false);
+    desktop
+        .result("view.display", Some(json!({ "hdr": true })))
+        .await;
+    until_display(&mut desktop, "timeline", |shown| shown["hdr_shown"] == true).await;
+    until_display(&mut desktop, "source", |shown| shown["hdr_shown"] == true).await;
 }
 
 #[path = "rpc/fx_processors.rs"]

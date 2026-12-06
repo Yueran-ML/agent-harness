@@ -5,12 +5,21 @@
 //! of the threads of the sound that `tests/rt_audit.rs` reads (it names the sleep); what the
 //! thread does between naps is `engine.rs`.
 //!
-//! # Priority (Windows)
+//! # Priority
 //!
-//! The thread asks the Multimedia Class Scheduler for the task "Pro Audio"
+//! On Windows the thread asks the Multimedia Class Scheduler for the task "Pro Audio"
 //! (`AvSetMmThreadCharacteristicsW`), as the threads of the sound of other programs do, so that
 //! a video that plays or a game does not hold it up; where that is refused it raises its own
 //! priority to time critical (`SetThreadPriority`). Either is taken back when the thread ends.
+//!
+//! On macOS it asks for the class of service "user-interactive"
+//! (`pthread_set_qos_class_self_np`), the highest that a thread gives itself, that of the threads
+//! that draw and answer the user: above the work of the application and of the system that waits,
+//! and on the cores of performance of Apple silicon. Not the policy of time constraints of Mach,
+//! that of the thread of the device itself: this thread is not paced by the device but runs ahead
+//! of it, and a thread that takes more than the computation it declared there is put back among
+//! the others by the system. The class goes with the thread, and is not taken back.
+//!
 //! [`MixThread::priority`] says which it got. Elsewhere the thread keeps the priority it has.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
@@ -32,6 +41,8 @@ pub enum Priority {
     ProAudio,
     /// The priority of a thread, time critical.
     TimeCritical,
+    /// The class of service "user-interactive" of macOS.
+    UserInteractive,
 }
 
 impl Priority {
@@ -39,6 +50,7 @@ impl Priority {
         match code {
             1 => Priority::ProAudio,
             2 => Priority::TimeCritical,
+            3 => Priority::UserInteractive,
             _ => Priority::Normal,
         }
     }
@@ -105,8 +117,8 @@ impl MixThread {
         self.busy.load(Ordering::Relaxed)
     }
 
-    /// The time of the processor that the thread has taken so far, in nanoseconds (Windows; 0
-    /// elsewhere).
+    /// The time of the processor that the thread has taken so far, in nanoseconds (Windows,
+    /// macOS and Linux; 0 elsewhere).
     #[must_use]
     pub fn cpu(&self) -> u64 {
         self.cpu.load(Ordering::Relaxed)
@@ -135,6 +147,8 @@ enum Raised {
     ProAudio(windows::Win32::Foundation::HANDLE),
     #[cfg(windows)]
     TimeCritical(i32),
+    #[cfg(target_os = "macos")]
+    UserInteractive,
 }
 
 impl Raised {
@@ -145,6 +159,8 @@ impl Raised {
             Raised::ProAudio(_) => 1,
             #[cfg(windows)]
             Raised::TimeCritical(_) => 2,
+            #[cfg(target_os = "macos")]
+            Raised::UserInteractive => 3,
         }
     }
 
@@ -153,6 +169,9 @@ impl Raised {
     fn lower(self) {
         match self {
             Raised::Normal => {}
+            // The class of service goes with the thread, which ends.
+            #[cfg(target_os = "macos")]
+            Raised::UserInteractive => {}
             #[cfg(windows)]
             Raised::ProAudio(handle) => {
                 // SAFETY: the handle is the one that `AvSetMmThreadCharacteristicsW` gave this
@@ -197,7 +216,23 @@ fn raise() -> Raised {
     }
 }
 
-#[cfg(not(windows))]
+/// Gives the calling thread the class of service "user-interactive": see the module.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn raise() -> Raised {
+    // SAFETY: a class of the enumeration of the system, with no priority relative to it, for the
+    // calling thread.
+    let asked = unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0)
+    };
+    if asked == 0 {
+        Raised::UserInteractive
+    } else {
+        Raised::Normal
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn raise() -> Raised {
     Raised::Normal
 }
@@ -232,7 +267,25 @@ fn processor_time() -> u64 {
     (hundreds(kernel) + hundreds(user)) * 100
 }
 
-#[cfg(not(windows))]
+/// The time of the processor that the calling thread has taken, in nanoseconds: its clock of
+/// POSIX.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn processor_time() -> u64 {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: the clock of the calling thread, and a place that outlives the call.
+    if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut time) } != 0 {
+        return 0;
+    }
+    let seconds = u64::try_from(time.tv_sec).unwrap_or(0);
+    let nanoseconds = u64::try_from(time.tv_nsec).unwrap_or(0);
+    seconds * 1_000_000_000 + nanoseconds
+}
+
+#[cfg(not(any(windows, unix)))]
 fn processor_time() -> u64 {
     0
 }

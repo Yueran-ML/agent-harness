@@ -190,7 +190,7 @@ impl Default for Budget {
 /// What tells how much of a volume is free. The engine has no such call yet (none without a
 /// new dependency or `unsafe`): whoever opens the store gives one, made of what the server has
 /// (`GetDiskFreeSpaceExW` through the `windows` crate where a module may hold `unsafe`,
-/// `statvfs` elsewhere).
+/// `statvfs` elsewhere, and on macOS what APFS would purge besides, as Core Foundation tells it).
 pub trait Volume {
     /// The bytes that are free on the volume that `dir` is on.
     ///

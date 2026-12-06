@@ -1,20 +1,6 @@
-//! No views on this platform: [`crate::View::attach`] fails at once with
-//! [`crate::ViewError::Unsupported`], and nothing of the platform's windows is touched.
-//!
-//! **macOS** is here too, for phase 0. A view there would be an `NSView` added to the parent's,
-//! but neither half of that can work for the engine as it is:
-//!
-//! - the handle that Electron gives (`getNativeWindowHandle()`) is an `NSView *` in the memory of
-//!   Electron's process, and means nothing in the engine's;
-//! - `AppKit` is used on the main thread only, through the main queue of dispatch, and the
-//!   engine's main thread never serves that queue (it waits in the runtime of tokio), so that a
-//!   call sent to it would wait for ever.
-//!
-//! A view of the engine shown in a window of Electron's needs another way on macOS: a layer of
-//! the engine shown in Electron's window with `CALayerHost`, or the pictures handed over as
-//! `IOSurface`s to a module of Electron's process. Until then the desktop shows the preview
-//! another way there (see "The view" in `PROTOCOL.md`). The pictures are still drawn with Metal
-//! offscreen, as the tests of `render` do.
+//! No views on this platform (neither Windows nor macOS, which have their own):
+//! [`crate::View::attach`] fails at once with [`crate::ViewError::Unsupported`], and nothing of
+//! the platform's windows is touched.
 #![allow(
     clippy::unused_self,
     clippy::unnecessary_wraps,
@@ -28,13 +14,13 @@ use std::time::Duration;
 use crate::{RawParent, Rect, Shared, ViewError};
 
 /// Why there is no view.
-const UNSUPPORTED: &str = if cfg!(target_os = "macos") {
-    "on macOS the view is not available yet: the desktop shows the preview another way"
-} else {
-    "views are made on Windows only"
-};
+const UNSUPPORTED: &str = "views are made on Windows and macOS only";
 
 pub(crate) fn prepare_process() {}
+
+pub(crate) fn match_colours(_handle: usize, _color_space: Option<wgpu::SurfaceColorSpace>) {}
+
+pub(crate) fn settle() {}
 
 pub(crate) fn dpi_awareness() -> String {
     "not applicable".into()

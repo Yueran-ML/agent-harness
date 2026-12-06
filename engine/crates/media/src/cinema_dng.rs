@@ -7,13 +7,15 @@
 //!
 //! The frames of a clip are the files of one folder whose names are one prefix, a number and
 //! the extension `.dng` (`A001_C002_0101XY_000123.dng`), from the least number to the most
-//! ([`Sequence`]). The media is kept by the path of its first frame, so that its path is still
-//! one file; the others are found from it by their names, never by the order that a folder is
-//! listed in. A number that no file has between the first and the last is a gap: the frame
-//! there is the one before it (or, before the first that is there, after it). A sequence of
-//! which more than half is missing, or of more than ten million frames (the missing ones among
-//! them), is refused, as is a single DNG, which is a photograph ([`crate::raw_still`]), and a
-//! folder that holds more than one sequence.
+//! ([`Sequence`]). A file whose name begins with `._` is no frame, whatever it ends with: it is
+//! the `AppleDouble` file that macOS writes beside a frame on a volume that keeps no extended
+//! attributes ([`crate::is_apple_double`]). The media is kept by the path of its first frame,
+//! so that its path is still one file; the others are found from it by their names, never by
+//! the order that a folder is listed in. A number that no file has between the first and the
+//! last is a gap: the frame there is the one before it (or, before the first that is there,
+//! after it). A sequence of which more than half is missing, or of more than ten million frames
+//! (the missing ones among them), is refused, as is a single DNG, which is a photograph
+//! ([`crate::raw_still`]), and a folder that holds more than one sequence.
 //!
 //! Its identity is its own ([`Sequence::identity`]): the bytes of all its frames, the latest
 //! time that one of its ends was written, and a digest of how many frames it has, the numbers of
@@ -211,7 +213,8 @@ pub fn is_dng(path: &Path) -> bool {
 
 impl Sequence {
     /// The sequence that a path names: of a DNG file, the sequence that it is a frame of; of a
-    /// folder, the one sequence of DNG files in it; none of any other path.
+    /// folder, the one sequence of DNG files in it; none of any other path, the `AppleDouble`
+    /// file of a frame among them ([`crate::is_apple_double`]).
     ///
     /// # Errors
     /// The folder cannot be read; a DNG that has no number in its name, or is the only one of
@@ -229,13 +232,17 @@ impl Sequence {
             .file_name()
             .and_then(std::ffi::OsStr::to_str)
             .ok_or(MediaError::NotUtf8)?;
+        if crate::is_apple_double(name) {
+            return Ok(None);
+        }
         let (prefix, _, suffix) = split_name(name).ok_or_else(single)?;
         let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
         Self::scanned(&folder, prefix, suffix).map(Some)
     }
 
-    /// The one sequence of DNG files in a folder; none of a folder that holds none (which is no
-    /// media, as any folder).
+    /// The one sequence of DNG files in a folder, its `AppleDouble` files left out
+    /// ([`crate::is_apple_double`]); none of a folder that holds none (which is no media, as any
+    /// folder).
     fn of_folder(folder: &Path) -> Result<Option<Sequence>, MediaError> {
         let mut found: BTreeMap<(String, String), usize> = BTreeMap::new();
         for entry in std::fs::read_dir(folder)? {
@@ -243,6 +250,10 @@ impl Sequence {
             let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
                 continue;
             };
+            // `._A001_000001.dng` beside `A001_000001.dng` would be a sequence of its own.
+            if crate::is_apple_double(&name) {
+                continue;
+            }
             if let Some((prefix, _, suffix)) = split_name(&name) {
                 *found
                     .entry((prefix.to_owned(), suffix.to_ascii_lowercase()))
@@ -272,7 +283,8 @@ impl Sequence {
     }
 
     /// The frames of a folder of a prefix and a suffix (whose extension is compared whatever its
-    /// case).
+    /// case). The `AppleDouble` files of frames are none of them: their prefix begins with `._`,
+    /// and no prefix that is asked for does ([`Sequence::of_path`]).
     fn scanned(folder: &Path, prefix: &str, suffix: &str) -> Result<Sequence, MediaError> {
         let listed = if folder.as_os_str().is_empty() {
             Path::new(".")

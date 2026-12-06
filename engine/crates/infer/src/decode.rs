@@ -3,9 +3,10 @@
 //!
 //! - A [`Stepper`] binds its inputs and its outputs by name (`ort::session::IoBinding`): the
 //!   presents of the cache are bound to the memory of the graphics card where its session runs
-//!   on `DirectML`, to the processor's where it runs there, kept as values of ONNX Runtime and
-//!   bound as the pasts of the next step; the outputs that are not of the cache are bound to the
-//!   processor's memory and copied out, in the registry's order.
+//!   on `DirectML`, to the processor's where it runs there or on `CoreML` (the memory of a Mac
+//!   is the card's and the processor's alike, and `CoreML` takes and gives the processor's), kept
+//!   as values of ONNX Runtime and bound as the pasts of the next step; the outputs that are not
+//!   of the cache are bound to the processor's memory and copied out, in the registry's order.
 //! - The first step (and the first after [`Stepper::reset`]) is given every past of length 0;
 //!   the entries of the cache that are `fixed` (a cross-attention's) are taken from its presents
 //!   and given unchanged after, their presents never read again.
@@ -155,6 +156,7 @@ fn processor_memory() -> Result<MemoryInfo<'static>, InferError> {
 
 /// The memory of the graphics card that `DirectML` runs on (its first device: the adapter that
 /// the sessions on the card are made on), which the cache is kept in there.
+#[cfg(not(target_os = "macos"))]
 fn card_memory() -> Result<MemoryInfo<'static>, InferError> {
     MemoryInfo::new(
         AllocationDevice::DIRECTML,
@@ -163,6 +165,13 @@ fn card_memory() -> Result<MemoryInfo<'static>, InferError> {
         MemoryType::Default,
     )
     .or_run()
+}
+
+/// On macOS, the memory of the processor: `CoreML` has no allocator of its own, and takes and
+/// gives the processor's memory, which on a Mac is the card's too.
+#[cfg(target_os = "macos")]
+fn card_memory() -> Result<MemoryInfo<'static>, InferError> {
+    processor_memory()
 }
 
 /// The past of `entry` at a first step: a tensor of floats of length 0 (every file of this round

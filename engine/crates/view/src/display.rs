@@ -39,9 +39,37 @@
 //!
 //! These are simple stand-ins until the colour management of the project (T7) says what the
 //! content is: until then, the content is SDR ([`Content::Sdr`]).
+//!
+//! # On macOS
+//!
+//! The engine runs no `AppKit`, and its layer is shown in a window of the desktop's process: the
+//! screen is read there, on the desktop's main thread (`NSScreen`), and told to the view
+//! ([`Edr`], `View::tell_screen`), in place of what DXGI says. A screen says no nits, only
+//! multiples of its white of SDR: how bright a colour may be now
+//! (`maximumExtendedDynamicRangeColorComponentValue`), in the reference mode that it is set to
+//! (`maximumReferenceExtendedDynamicRangeColorComponentValue`, 0 outside one), and at most
+//! (`maximumPotentialExtendedDynamicRangeColorComponentValue`). It has HDR where the last is
+//! above 1 ([`Monitor::of_edr`]); its white of SDR is taken as [`EDR_WHITE_NITS`], and its peak as
+//! so many times its headroom: that of its reference mode, where it is in one, else that of now.
+//!
+//! The surface is the same, `Rgba16Float` in extended linear sRGB, which Core Animation shows in
+//! extended dynamic range (EDR, `wantsExtendedDynamicRangeContent`); but its 1.0 is the white of
+//! SDR, not 80 nits ([`Output::Hdr`] says which, and the mapping is the same). It is asked for
+//! only while the content is HDR: EDR costs the screen power, and SDR looks the same without it.
+//!
+//! Core Animation matches the colours of a layer to those of its screen from the colour space
+//! that the layer declares, and sends the values of a layer that declares none to the screen as
+//! they are. wgpu declares extended linear sRGB for the surface of HDR, and none for that of SDR
+//! (`configured_color_space` resolves it as sRGB): the drawer declares sRGB of it, so that SDR
+//! is not shown more saturated on a screen of a wider gamut (Display P3), as wgpu declares it of
+//! the swap chain of Windows (`DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709`).
 
 /// The nits of 1.0 in scRGB.
 pub const SCRGB_WHITE_NITS: f32 = 80.0;
+
+/// The nits that the white of SDR of a screen of macOS is taken at, 1.0 of its EDR: as Apple's
+/// reference modes of HDR video set it (SDR at 100 nits), and as Core Animation shows PQ.
+pub const EDR_WHITE_NITS: f32 = 100.0;
 
 /// The white of SDR taken where Windows does not say it: the default of its "SDR content
 /// brightness".
@@ -64,12 +92,30 @@ pub const CHECK: std::time::Duration = std::time::Duration::from_secs(1);
 /// What the monitor that the window is on says of itself.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Monitor {
-    /// Whether Windows has HDR on for it.
+    /// Whether Windows has HDR on for it; on macOS, whether its screen shows EDR at all.
     pub hdr: bool,
     /// Its peak, in nits (DXGI `MaxLuminance`), if it says one.
     pub peak_nits: Option<f32>,
     /// The nits that Windows shows the white of SDR at, if it says.
     pub sdr_white_nits: Option<f32>,
+    /// Whether it is a screen of macOS, read as its EDR ([`Monitor::of_edr`]): 1.0 of its surface
+    /// is its white of SDR, and it shows HDR only for HDR content.
+    pub edr: bool,
+}
+
+/// What a screen of macOS says of its extended dynamic range (EDR), as the desktop reads it from
+/// `NSScreen`: multiples of its white of SDR.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Edr {
+    /// How bright a colour may be shown now (`maximumExtendedDynamicRangeColorComponentValue`):
+    /// 1 until a layer on the screen asks for EDR, then as much as its brightness leaves.
+    pub current: f32,
+    /// The most that it may ever be on this screen
+    /// (`maximumPotentialExtendedDynamicRangeColorComponentValue`): 1 where it shows no EDR.
+    pub potential: f32,
+    /// What it is in the reference mode that the screen is set to
+    /// (`maximumReferenceExtendedDynamicRangeColorComponentValue`): 0 outside one.
+    pub reference: f32,
 }
 
 impl Monitor {
@@ -87,7 +133,34 @@ impl Monitor {
             hdr: hdr == Some(true),
             peak_nits: positive(luminance.and_then(|luminance| luminance.max_nits)),
             sdr_white_nits: positive(luminance.and_then(|luminance| luminance.sdr_white_nits)),
+            edr: false,
         })
+    }
+
+    /// The monitor of a screen of macOS, by what it says of its EDR: HDR where it shows EDR at
+    /// all; its white of SDR at [`EDR_WHITE_NITS`]; its peak as many times that as its headroom,
+    /// that of its reference mode where it is in one, else that of now. A value that is not a
+    /// number, or below 1, is taken as 1 (a reference below 1 as none).
+    #[must_use]
+    pub fn of_edr(edr: Edr) -> Monitor {
+        let at_least_one = |value: f32| {
+            if value.is_finite() {
+                value.max(1.0)
+            } else {
+                1.0
+            }
+        };
+        let headroom = if edr.reference.is_finite() && edr.reference >= 1.0 {
+            edr.reference
+        } else {
+            at_least_one(edr.current)
+        };
+        Monitor {
+            hdr: at_least_one(edr.potential) > 1.0,
+            peak_nits: Some(headroom * EDR_WHITE_NITS),
+            sdr_white_nits: Some(EDR_WHITE_NITS),
+            edr: true,
+        }
     }
 
     /// The white of SDR, or [`FALLBACK_SDR_WHITE_NITS`].
@@ -133,8 +206,14 @@ pub enum Content {
 pub enum Output {
     /// SDR: R'G'B' from 0 to 1 on an 8-bit surface.
     Sdr,
-    /// HDR: scRGB on a surface of half floats, to a monitor of this peak and white of SDR.
-    Hdr { peak_nits: f32, sdr_white_nits: f32 },
+    /// HDR: linear BT.709 on a surface of half floats, to a monitor of this peak and white of
+    /// SDR, its 1.0 being `unit_nits`: [`SCRGB_WHITE_NITS`] in scRGB (Windows), the white of SDR
+    /// in EDR (macOS).
+    Hdr {
+        peak_nits: f32,
+        sdr_white_nits: f32,
+        unit_nits: f32,
+    },
 }
 
 /// What a view shows, as its drawer last found: for the server to say, and the tests.
@@ -154,16 +233,20 @@ pub(crate) struct SurfaceChoice {
     pub output: Output,
 }
 
-/// The surface for a window on `monitor`, HDR allowed or not: `Rgba16Float` in scRGB where HDR
-/// is allowed, the monitor has it on and the surface takes it; else the SDR surface of before
+/// The surface for a window on `monitor`, HDR allowed or not, for pictures that hold `content`:
+/// `Rgba16Float` in extended linear sRGB where HDR is allowed, the monitor has it on and the
+/// surface takes it (on a screen of macOS, only for HDR content); else the SDR surface of before
 /// (8 bits that are not sRGB, else the first that is not sRGB, in the colour space that wgpu
 /// picks for it). None where the window takes no format that the view draws.
 pub(crate) fn choose_surface(
     capabilities: &wgpu::SurfaceCapabilities,
     monitor: Option<&Monitor>,
     hdr_allowed: bool,
+    content: Content,
 ) -> Option<SurfaceChoice> {
-    let hdr = monitor.filter(|monitor| monitor.hdr && hdr_allowed);
+    let hdr = monitor.filter(|monitor| {
+        monitor.hdr && hdr_allowed && (!monitor.edr || matches!(content, Content::Hdr { .. }))
+    });
     if let Some(monitor) = hdr {
         if capabilities
             .color_spaces(wgpu::TextureFormat::Rgba16Float)
@@ -175,6 +258,11 @@ pub(crate) fn choose_surface(
                 output: Output::Hdr {
                     peak_nits: monitor.peak(),
                     sdr_white_nits: monitor.sdr_white(),
+                    unit_nits: if monitor.edr {
+                        monitor.sdr_white()
+                    } else {
+                        SCRGB_WHITE_NITS
+                    },
                 },
             });
         }
@@ -183,6 +271,33 @@ pub(crate) fn choose_surface(
         format,
         color_space: wgpu::SurfaceColorSpace::Auto,
         output: Output::Sdr,
+    })
+}
+
+/// The colour space that a surface of `format` is shown in once it is configured in
+/// `color_space`, `Auto` resolved as wgpu resolves it: extended linear sRGB for half floats where
+/// the surface takes it, else sRGB where it takes that. None where it takes neither.
+pub(crate) fn configured_color_space(
+    capabilities: &wgpu::SurfaceCapabilities,
+    format: wgpu::TextureFormat,
+    color_space: wgpu::SurfaceColorSpace,
+) -> Option<wgpu::SurfaceColorSpace> {
+    if color_space != wgpu::SurfaceColorSpace::Auto {
+        return Some(color_space);
+    }
+    let taken = capabilities.color_spaces(format);
+    let tried: &[wgpu::SurfaceColorSpace] = if format == wgpu::TextureFormat::Rgba16Float {
+        &[
+            wgpu::SurfaceColorSpace::ExtendedSrgbLinear,
+            wgpu::SurfaceColorSpace::Srgb,
+        ]
+    } else {
+        &[wgpu::SurfaceColorSpace::Srgb]
+    };
+    tried.iter().copied().find(|space| {
+        space
+            .to_color_spaces()
+            .is_some_and(|spaces| taken.contains(spaces))
     })
 }
 
@@ -227,7 +342,11 @@ impl Mapping {
     /// The nits of the peak that the picture is rolled off to, and of 1.0 of the surface.
     fn target(&self) -> (f32, f32) {
         match self.output {
-            Output::Hdr { peak_nits, .. } => (peak_nits, SCRGB_WHITE_NITS),
+            Output::Hdr {
+                peak_nits,
+                unit_nits,
+                ..
+            } => (peak_nits, unit_nits),
             Output::Sdr => (SDR_REFERENCE_NITS, SDR_REFERENCE_NITS),
         }
     }
@@ -249,7 +368,11 @@ impl Mapping {
         };
         let (output, sdr_scale) = match self.output {
             Output::Sdr => (0.0, 1.0),
-            Output::Hdr { sdr_white_nits, .. } => (1.0, sdr_white_nits / SCRGB_WHITE_NITS),
+            Output::Hdr {
+                sdr_white_nits,
+                unit_nits,
+                ..
+            } => (1.0, sdr_white_nits / unit_nits),
         };
         let (peak, unit) = self.target();
         #[allow(clippy::cast_possible_truncation, reason = "the gamma in f32")]
@@ -508,6 +631,7 @@ mod tests {
         let output = Output::Hdr {
             peak_nits: 400.0,
             sdr_white_nits: 240.0,
+            unit_nits: SCRGB_WHITE_NITS,
         };
         let mapping = mapping(Content::Sdr, output).unwrap();
         // White: 240 nits, 3 in scRGB; black 0; grey 0.5 is 0.214 of white; beyond 0..1 clamped.
@@ -522,6 +646,7 @@ mod tests {
             Output::Hdr {
                 peak_nits: 400.0,
                 sdr_white_nits: 80.0,
+                unit_nits: SCRGB_WHITE_NITS,
             },
         )
         .unwrap();
@@ -539,6 +664,7 @@ mod tests {
         let output = Output::Hdr {
             peak_nits: 400.0,
             sdr_white_nits: 200.0,
+            unit_nits: SCRGB_WHITE_NITS,
         };
         let pq = mapping(
             Content::Hdr {
@@ -622,6 +748,7 @@ mod tests {
             Output::Hdr {
                 peak_nits: 400.0,
                 sdr_white_nits: 240.0,
+                unit_nits: SCRGB_WHITE_NITS,
             },
         )
         .unwrap();
@@ -681,6 +808,7 @@ mod tests {
             hdr,
             peak_nits: Some(400.0),
             sdr_white_nits: Some(240.0),
+            edr: false,
         }
     }
 
@@ -697,26 +825,35 @@ mod tests {
             output: Output::Hdr {
                 peak_nits: 400.0,
                 sdr_white_nits: 240.0,
+                unit_nits: SCRGB_WHITE_NITS,
             },
         };
         let caps = capabilities(true);
-        assert_eq!(choose_surface(&caps, Some(&monitor(true)), true), Some(hdr));
         assert_eq!(
-            choose_surface(&caps, Some(&monitor(true)), false),
+            choose_surface(&caps, Some(&monitor(true)), true, Content::Sdr),
+            Some(hdr)
+        );
+        assert_eq!(
+            choose_surface(&caps, Some(&monitor(true)), false, Content::Sdr),
             Some(sdr)
         );
         assert_eq!(
-            choose_surface(&caps, Some(&monitor(false)), true),
+            choose_surface(&caps, Some(&monitor(false)), true, Content::Sdr),
             Some(sdr)
         );
         assert_eq!(
-            choose_surface(&caps, Some(&monitor(false)), false),
+            choose_surface(&caps, Some(&monitor(false)), false, Content::Sdr),
             Some(sdr)
         );
-        assert_eq!(choose_surface(&caps, None, true), Some(sdr));
+        assert_eq!(choose_surface(&caps, None, true, Content::Sdr), Some(sdr));
         // A surface that takes no half floats in scRGB stays in SDR.
         assert_eq!(
-            choose_surface(&capabilities(false), Some(&monitor(true)), true),
+            choose_surface(
+                &capabilities(false),
+                Some(&monitor(true)),
+                true,
+                Content::Sdr
+            ),
             Some(sdr)
         );
         // A monitor that says no peak nor white: the fallbacks.
@@ -724,12 +861,14 @@ mod tests {
             hdr: true,
             peak_nits: None,
             sdr_white_nits: None,
+            edr: false,
         };
         assert_eq!(
-            choose_surface(&caps, Some(&silent), true).map(|choice| choice.output),
+            choose_surface(&caps, Some(&silent), true, Content::Sdr).map(|choice| choice.output),
             Some(Output::Hdr {
                 peak_nits: FALLBACK_PEAK_NITS,
                 sdr_white_nits: FALLBACK_SDR_WHITE_NITS,
+                unit_nits: SCRGB_WHITE_NITS,
             })
         );
         // The SDR surface never falls to half floats, nor to sRGB.
@@ -742,11 +881,53 @@ mod tests {
             ..wgpu::SurfaceCapabilities::default()
         };
         assert_eq!(
-            choose_surface(&only, None, true).map(|choice| choice.format),
+            choose_surface(&only, None, true, Content::Sdr).map(|choice| choice.format),
             Some(wgpu::TextureFormat::Rgb10a2Unorm)
         );
         assert_eq!(
-            choose_surface(&wgpu::SurfaceCapabilities::default(), None, true),
+            choose_surface(
+                &wgpu::SurfaceCapabilities::default(),
+                None,
+                true,
+                Content::Sdr
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn the_surface_of_sdr_is_configured_in_srgb_and_that_of_hdr_in_extended_linear_srgb() {
+        use wgpu::SurfaceColorSpace::{Auto, ExtendedSrgbLinear, Srgb};
+        use wgpu::TextureFormat::{Bgra8Unorm, Rgba16Float};
+        let caps = capabilities(true);
+        let configured = |choice: SurfaceChoice| {
+            configured_color_space(&caps, choice.format, choice.color_space)
+        };
+        // SDR is chosen in `Auto`, which wgpu configures in sRGB; HDR in extended linear sRGB.
+        let sdr = choose_surface(&caps, None, true, Content::Sdr).unwrap();
+        assert_eq!(configured(sdr), Some(Srgb));
+        let hdr = choose_surface(&caps, Some(&monitor(true)), true, Content::Sdr).unwrap();
+        assert_eq!(configured(hdr), Some(ExtendedSrgbLinear));
+        // Half floats in `Auto` are in extended linear sRGB where the surface takes it, else in
+        // sRGB; a format that the surface does not take is in none.
+        assert_eq!(
+            configured_color_space(&caps, Rgba16Float, Auto),
+            Some(ExtendedSrgbLinear)
+        );
+        let floats_in_srgb = wgpu::SurfaceCapabilities {
+            formats: vec![Rgba16Float],
+            format_capabilities: vec![wgpu::SurfaceFormatCapabilities {
+                format: Rgba16Float,
+                color_spaces: wgpu::SurfaceColorSpaces::SRGB,
+            }],
+            ..wgpu::SurfaceCapabilities::default()
+        };
+        assert_eq!(
+            configured_color_space(&floats_in_srgb, Rgba16Float, Auto),
+            Some(Srgb)
+        );
+        assert_eq!(
+            configured_color_space(&wgpu::SurfaceCapabilities::default(), Bgra8Unorm, Auto),
             None
         );
     }
@@ -772,6 +953,7 @@ mod tests {
                 hdr: true,
                 peak_nits: Some(399.5),
                 sdr_white_nits: Some(240.0),
+                edr: false,
             })
         );
         assert_eq!(Monitor::of(&wgpu::DisplayHdrInfo::default()), None);
@@ -792,7 +974,113 @@ mod tests {
             hdr: true,
             peak_nits: Some(200.0),
             sdr_white_nits: Some(300.0),
+            edr: false,
         };
         assert_eq!(dim.peak(), 300.0);
+    }
+
+    #[test]
+    fn a_screen_of_macos_is_read_from_its_edr_headroom_over_a_white_of_100_nits() {
+        // A screen of HDR, before anything on it asks for EDR: HDR, its peak its white.
+        let idle = Monitor::of_edr(Edr {
+            current: 1.0,
+            potential: 16.0,
+            reference: 0.0,
+        });
+        assert_eq!(
+            idle,
+            Monitor {
+                hdr: true,
+                peak_nits: Some(100.0),
+                sdr_white_nits: Some(100.0),
+                edr: true,
+            }
+        );
+        // Asked for EDR, at the brightness of now: 3.2 times its white.
+        let lit = Monitor::of_edr(Edr {
+            current: 3.2,
+            potential: 16.0,
+            reference: 0.0,
+        });
+        assert!((lit.peak() - 320.0).abs() < 1e-3, "{lit:?}");
+        // In a reference mode (HDR video, SDR at 100 nits and a peak of 1000): its headroom.
+        let reference = Monitor::of_edr(Edr {
+            current: 4.0,
+            potential: 16.0,
+            reference: 10.0,
+        });
+        assert_eq!(reference.peak(), 1000.0);
+        // A screen of SDR shows no EDR; what is not a number, or below 1, is 1.
+        let sdr = Monitor::of_edr(Edr {
+            current: 1.0,
+            potential: 1.0,
+            reference: 0.0,
+        });
+        assert!(!sdr.hdr && sdr.edr);
+        let odd = Monitor::of_edr(Edr {
+            current: f32::NAN,
+            potential: f32::INFINITY,
+            reference: 0.5,
+        });
+        assert!(!odd.hdr);
+        assert_eq!(odd.peak(), 100.0);
+    }
+
+    #[test]
+    fn a_screen_of_macos_shows_edr_only_for_hdr_content_with_its_white_at_1() {
+        let screen = Monitor::of_edr(Edr {
+            current: 4.0,
+            potential: 16.0,
+            reference: 0.0,
+        });
+        let pq = Content::Hdr {
+            transfer: HdrTransfer::Pq,
+            peak_nits: 1000.0,
+        };
+        let caps = capabilities(true);
+        // SDR content keeps the SDR surface, allowed HDR or not: EDR would cost power for nothing.
+        let sdr = choose_surface(&caps, Some(&screen), true, Content::Sdr).unwrap();
+        assert_eq!(
+            (sdr.format, sdr.output),
+            (wgpu::TextureFormat::Bgra8Unorm, Output::Sdr)
+        );
+        // HDR content is shown in EDR, 1.0 being the white of SDR, up to the headroom of now.
+        let edr = choose_surface(&caps, Some(&screen), true, pq).unwrap();
+        let output = Output::Hdr {
+            peak_nits: 400.0,
+            sdr_white_nits: 100.0,
+            unit_nits: 100.0,
+        };
+        assert_eq!(
+            (edr.format, edr.color_space, edr.output),
+            (
+                wgpu::TextureFormat::Rgba16Float,
+                wgpu::SurfaceColorSpace::ExtendedSrgbLinear,
+                output
+            )
+        );
+        assert_eq!(
+            choose_surface(&caps, Some(&screen), false, pq).map(|choice| choice.output),
+            Some(Output::Sdr)
+        );
+        // White of SDR at 1.0, as the screen shows SDR; 100 nits of PQ at 1.0, 1000 rolled off
+        // to the headroom, 4.
+        let white = mapping(Content::Sdr, output).unwrap();
+        assert_eq!(white.map([1.0; 3]), [1.0; 3]);
+        assert_eq!(white.params()[2], 1.0);
+        let hdr = mapping(pq, output).unwrap();
+        #[allow(clippy::cast_possible_truncation)]
+        let grey = hdr.map([pq_oetf(100.0) as f32; 3]);
+        assert!(
+            grey.iter().all(|v| close(f64::from(*v), 1.0, 1e-4)),
+            "{grey:?}"
+        );
+        #[allow(clippy::cast_possible_truncation)]
+        let top = hdr.map([pq_oetf(1000.0) as f32; 3]);
+        assert!(
+            top.iter().all(|v| close(f64::from(*v), 4.0, 1e-3)),
+            "{top:?}"
+        );
+        assert_eq!(hdr.params()[4..], [300.0, 400.0, 1000.0, 100.0]);
     }
 }

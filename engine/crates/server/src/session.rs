@@ -2389,8 +2389,17 @@ async fn dispatch(
                 Err(refused) => Reply::Refused(refused),
             })
         }
+        // What the pointer did over a view, told by the page where no event of the system
+        // reaches the view (macOS): it changes nothing of the view or of a gesture.
+        "view.input" => {
+            let result = engine.viewer.call(kind, method, params).await?;
+            Ok(match connection.queue(rpc::result_line(id, &result)) {
+                Ok(()) => Reply::Queued,
+                Err(refused) => Reply::Refused(refused),
+            })
+        }
         "view.attach" | "view.place" | "view.show" | "view.detach" | "view.display"
-        | "view.viewport" => {
+        | "view.screen" | "view.viewport" => {
             let result = engine.viewer.call(kind, method, params).await?;
             let written: Value = params
                 .and_then(|p| serde_json::from_str(p.get()).ok())

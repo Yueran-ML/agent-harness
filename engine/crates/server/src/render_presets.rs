@@ -35,8 +35,11 @@
 //! `<id>.json`, which says what it is (`"format": "columbina.render_preset"`); its id is the name
 //! of its file, made of the name it was first saved under, and stays when it is renamed. A file
 //! is written whole (beside itself, then put in its place). A file of the folder that is no
-//! preset is listed as unusable, with why, and the others are listed all the same. No project
-//! names a preset: a job keeps the settings that a preset gave it, and its name to read.
+//! preset is listed as unusable, with why, and the others are listed all the same; a file whose
+//! name begins with `._` is not listed at all, since it is the `AppleDouble` file that macOS
+//! writes beside a preset on a volume that keeps no extended attributes
+//! ([`columbina_media::is_apple_double`]), and no id is made to begin so. No project names a
+//! preset: a job keeps the settings that a preset gave it, and its name to read.
 
 pub mod builtin;
 #[cfg(test)]
@@ -460,7 +463,7 @@ fn read_file(path: &Path) -> Result<Preset, String> {
 }
 
 /// The user's presets, by their names, and the files of the folder that are none, each with
-/// why: `{"id", "file", "message"}`.
+/// why: `{"id", "file", "message"}`. The `AppleDouble` files of the folder are neither.
 fn read_all(root: &Path) -> Result<(Vec<Listed>, Vec<Value>), Fault> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
@@ -483,7 +486,7 @@ fn read_all(root: &Path) -> Result<(Vec<Listed>, Vec<Value>), Fault> {
         let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
             continue;
         };
-        if !json {
+        if !json || columbina_media::is_apple_double(id) {
             continue;
         }
         match read_file(&path) {
@@ -563,10 +566,12 @@ fn taken(name: &str, mine: &[Listed], but: Option<&str>) -> bool {
 }
 
 /// An id that no file of the library has: the name made safe as the name of a file, then with
-/// ` (2)`, ` (3)`, …
+/// ` (2)`, ` (3)`, … A name that begins with `._` is made to begin with `__`, since the file of
+/// such an id would not be listed ([`read_all`]).
 fn free_id(root: &Path, name: &str) -> String {
     let stem = match safe(name) {
         stem if stem.is_empty() => "preset".to_owned(),
+        stem if columbina_media::is_apple_double(&stem) => format!("_{}", &stem[1..]),
         stem => stem,
     };
     let there = |id: &str| fs::symlink_metadata(root.join(format!("{id}.json"))).is_ok();

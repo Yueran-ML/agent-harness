@@ -25,6 +25,12 @@ wgpu = { workspace = true, features = ["dx12"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 wgpu = { workspace = true, features = ["metal"] }
+# The layer that the view is drawn in, in a context of Core Animation of its own (native_macos.rs).
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-quartz-core.workspace = true
 
 [dev-dependencies]
 # The crate itself with its hooks, for the tests in tests/.
@@ -33,3 +39,14 @@ columbina-view = { path = ".", features = ["test-hooks"] }
 [target.'cfg(windows)'.dev-dependencies]
 # PrintWindow, for the shots of examples/view_file.rs.
 windows = { workspace = true, features = ["Win32_Storage_Xps"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# The loop of the main thread, which the test of the host lets the window draw in, and its mode,
+# in which examples/view_file.rs waits for the events of its window.
+objc2-core-foundation = { workspace = true, features = ["CFDate", "CFRunLoop"] }
+
+# A view shown by a host in a window of AppKit, which is used on the main thread alone: the test
+# has a main of its own, and runs only with --ignored.
+[[test]]
+name = "window_macos"
+harness = false

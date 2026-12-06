@@ -458,10 +458,12 @@ fn the_card_draws_each_style_as_the_reference_does_at_several_places_and_softnes
                     for (index, (card, expected)) in card.iter().zip(&expected).enumerate() {
                         let (x, y) = (index as u32 % width, index as u32 / width);
                         // A hard border may fall on either side of a pixel whose centre is
-                        // on it, as the card rounds.
+                        // on it, as the card rounds. The lines of blinds and of checks are hard
+                        // however soft the wipe is.
+                        let hard = softness == 0.0
+                            || matches!(style, Style::VenetianBlind | Style::Checkerboard);
                         let on_edge = distance(&wipe, width, height, x, y).is_some_and(|d| {
-                            softness == 0.0
-                                && (d.abs() < 1e-3 || (d.abs() - border * 0.5).abs() < 1e-3)
+                            hard && (d.abs() < 1e-3 || (d.abs() - border * 0.5).abs() < 1e-3)
                         });
                         if !on_edge && !(0..4).all(|channel| near(card[channel], expected[channel]))
                         {

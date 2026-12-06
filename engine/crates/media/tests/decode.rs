@@ -37,6 +37,14 @@ fn scaled_rgba_has_packed_rows_and_keeps_the_picture_converter_separate() {
     }
 }
 
+/// The devices of the graphics card that a computer of this system may decode on, each tried
+/// alone: VideoToolbox on macOS, CUDA and Direct3D 11 elsewhere.
+const CARDS: &[&[HardwarePath]] = if cfg!(target_os = "macos") {
+    &[&[HardwarePath::VideoToolbox]]
+} else {
+    &[&[HardwarePath::Cuda], &[HardwarePath::D3d11va]]
+};
+
 /// Numbers that are the same each time: splitmix64.
 struct Numbers(u64);
 
@@ -495,7 +503,7 @@ fn a_decoder_whose_card_fails_goes_on_on_the_processor() {
     let Some(made) = media(Sample::Fhd) else {
         return;
     };
-    for devices in [&[HardwarePath::Cuda][..], &[HardwarePath::D3d11va]] {
+    for &devices in CARDS {
         let mut decoder = VideoDecoder::open_trying(&made.path, devices).unwrap();
         let path = decoder.path_used();
         if path == HardwarePath::Software {
@@ -592,8 +600,7 @@ fn measure_the_4k_file() {
         times.sort();
         (times[times.len() / 2], times[times.len() - 1])
     };
-    let tries: [&[HardwarePath]; 3] = [&[HardwarePath::Cuda], &[HardwarePath::D3d11va], &[]];
-    for devices in tries {
+    for devices in CARDS.iter().copied().chain([&[][..]]) {
         let started = Instant::now();
         let mut decoder = VideoDecoder::open_trying(&made.path, devices).unwrap();
         let opened = started.elapsed();

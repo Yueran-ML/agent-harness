@@ -31,7 +31,7 @@ const MIRROR: &str = "<mirror>";
 /// The version of the registry's format that this engine reads.
 pub const FORMAT: u32 = 1;
 
-/// The id of the GPU runtime: ONNX Runtime with `DirectML`.
+/// The id of the GPU runtime: ONNX Runtime with `DirectML`, of Windows.
 pub const GPU_RUNTIME: &str = "onnxruntime-directml";
 
 /// The models whose versions are in the key of a photo's analysis (§13.2.4): faces, their
@@ -51,7 +51,7 @@ pub struct Registry {
     pub version: u32,
     /// The folder of the mirror that `<mirror>` stands for in the URLs.
     pub mirror: String,
-    /// The runtimes downloaded on demand (the GPU runtime).
+    /// The runtimes downloaded on demand (the GPU runtime, on Windows).
     pub runtimes: Vec<Entry>,
     /// The models.
     pub models: Vec<Entry>,
@@ -265,12 +265,20 @@ pub enum Layout {
 }
 
 impl Registry {
-    /// The registry that the engine is built with (`models.json`), read once. Should it not be
-    /// well formed (the tests of this crate say it is), it is empty: no model is known.
+    /// The registry that the engine is built with (`models.json`), read once, for this system:
+    /// the GPU runtime, of `DirectML`, only on Windows (on macOS the CPU's library runs the card
+    /// with `CoreML`, and nothing is downloaded for it). Should it not be well formed (the tests
+    /// of this crate say it is), it is empty: no model is known.
     #[must_use]
     pub fn builtin() -> &'static Registry {
         static BUILTIN: OnceLock<Registry> = OnceLock::new();
-        BUILTIN.get_or_init(|| Registry::parse(MODELS_JSON).unwrap_or_else(|_| Registry::empty()))
+        BUILTIN.get_or_init(|| {
+            let mut registry = Registry::parse(MODELS_JSON).unwrap_or_else(|_| Registry::empty());
+            if !cfg!(windows) {
+                registry.runtimes.retain(|entry| entry.id != GPU_RUNTIME);
+            }
+            registry
+        })
     }
 
     /// A registry that knows nothing.
@@ -381,7 +389,8 @@ impl Registry {
         runtimes.chain(self.models.iter().map(|entry| (Kind::Model, entry)))
     }
 
-    /// The GPU runtime, ONNX Runtime with `DirectML`.
+    /// The GPU runtime, ONNX Runtime with `DirectML` (none in the registry built for another
+    /// system than Windows).
     #[must_use]
     pub fn gpu(&self) -> Option<&Entry> {
         self.runtime(GPU_RUNTIME)

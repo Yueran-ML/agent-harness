@@ -114,24 +114,31 @@ async fn viewport_parameters_and_desktop_access_are_checked() {
     );
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
 async fn replacing_and_reattaching_a_view_keeps_its_requested_viewport() {
     let dir = project_dir();
     let engine = engine(dir.path(), &[]).await;
+    #[cfg(windows)]
     let parent = parent::Parent::open();
+    #[cfg(windows)]
+    let handle = parent.hwnd.to_string();
+    #[cfg(target_os = "macos")]
+    let handle = MAC_PARENT;
     let mut desktop = engine.client("desktop").await;
     let custom =
         json!({"monitor":"source","mode":"scale","scale":1.5,"center":{"x":0.25,"y":0.75}});
     desktop.result("view.viewport", Some(custom.clone())).await;
-    let attach = json!({"monitor":"source","parent":parent.hwnd.to_string(),"x":0,"y":0,"width":64,"height":36});
+    let attach = json!({"monitor":"source","parent":handle,"x":0,"y":0,"width":64,"height":36});
     for replace in [false, true, false] {
         if !replace {
             desktop
                 .result("view.detach", Some(json!({"monitor":"source"})))
                 .await;
         }
-        desktop.result("view.attach", Some(attach.clone())).await;
+        if attach_view(&mut desktop, attach.clone()).await.is_none() {
+            return;
+        }
         assert_eq!(
             desktop
                 .result("view.viewport", Some(json!({"monitor":"source"})))

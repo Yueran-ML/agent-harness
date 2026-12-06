@@ -22,6 +22,13 @@
 //! the system shuts down. As it ends it stops taking connections, closes those that are open,
 //! saves the project, and lets the lock go.
 //!
+//! The processes that it starts, the `ffmpeg` of a proxy and those of plugins, end with it
+//! however it ends, and what they start in turn: on Windows a job of the system ends them, and on
+//! macOS its reaper, the program again started with `--reaper` alone, which kills those that are
+//! left, each with its process group, once the engine is gone (the module `reaper`). Where the
+//! reaper cannot be started, they are left in the process group of the engine, which Ctrl+C in a
+//! terminal ends with them.
+//!
 //! The LUTs that grades name are looked for in the folder of the project, then in the library of
 //! LUTs: the folders that `COLUMBINA_LUTS` lists (absolute paths, separated as `PATH` is), or
 //! where it is not set, `luts` in `COLUMBINA_HOME`, or else in `.columbina` in the user's home
@@ -63,6 +70,7 @@ mod names;
 mod notice;
 mod opening;
 mod paths;
+mod persist;
 mod photo;
 mod photo_presets;
 mod play;
@@ -73,6 +81,8 @@ mod proxy;
 mod queue;
 mod raw_frames;
 mod raw_state;
+#[cfg(target_os = "macos")]
+mod reaper;
 mod recovery;
 mod render;
 mod render_presets;
@@ -166,8 +176,8 @@ struct Options {
     /// Whether proxies are made (not by a headless engine, nor with `--no-proxies`, which the
     /// tests give where they would get in the way), and, not in the usage, the `ffmpeg` that
     /// makes them (`--proxy-ffmpeg <FILE>`, an absolute path) and, for the tests,
-    /// `--proxy-readrate <R>`, `--proxy-encoder nvenc|prores`, `--proxy-watchdog <S>` and
-    /// `--proxy-unasked`.
+    /// `--proxy-readrate <R>`, `--proxy-encoder nvenc|videotoolbox|prores`, `--proxy-watchdog <S>`
+    /// and `--proxy-unasked`.
     proxies: proxy::Setup,
 }
 
@@ -298,6 +308,14 @@ fn exit(code: i32) -> ! {
 }
 
 fn main() {
+    // The reaper of the processes that an engine starts is its program again (`reaper`).
+    #[cfg(target_os = "macos")]
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsStr::new(reaper::ARG)])
+    {
+        reaper::serve();
+    }
     let options = Options::parse(std::env::args_os().skip(1))
         .unwrap_or_else(|message| fail(EXIT_CANNOT_START, &json!({ "error": message })));
     if !options.headless {

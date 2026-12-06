@@ -26,11 +26,13 @@
 //!
 //! # How they run
 //!
-//! [`columbina_media::plugin`] runs them. Each process of a plugin is put into the job of the
-//! system that ends with the engine ([`crate::proxy::end_with_engine`]), so that none goes on
-//! however the engine ends; what a plugin writes on stderr goes into the log of the engine
-//! (`plugin_said`), up to a measure; and as the engine ends, every plugin is asked to end, and
-//! ended if it has not in a moment ([`stop`]).
+//! [`columbina_media::plugin`] runs them. Each process of a plugin is made to end with the
+//! engine ([`crate::proxy::end_with_engine`]: a job of the system on Windows, the reaper of the
+//! engine on macOS, for which it is prepared as it is started,
+//! [`crate::proxy::prepare_to_end_with_engine`]), so that none goes on however the engine ends;
+//! what a plugin writes on stderr goes into the log of the engine (`plugin_said`), up to a
+//! measure; and as the engine ends, every plugin is asked to end, and ended if it has not in a
+//! moment ([`stop`]).
 //!
 //! The plugins that can be used are the sources of camera raw of the process
 //! ([`columbina_media::raw::shared`]): a file whose extension one of them claims is read by it,
@@ -347,6 +349,7 @@ impl Plugins {
         launch.extensions = manifest.extensions();
         launch.gpu = self.gpu;
         launch.contain = Some(Arc::new(crate::proxy::end_with_engine));
+        launch.prepare = Some(Arc::new(crate::proxy::prepare_to_end_with_engine));
         launch.log = Some(Arc::new(log));
         launch
     }
@@ -1063,6 +1066,6 @@ mod tests {
         assert_eq!(launch.args, ["--serial"]);
         assert_eq!(launch.extensions, ["fraw"]);
         assert!(!launch.gpu, "as the engine was told");
-        assert!(launch.contain.is_some() && launch.log.is_some());
+        assert!(launch.contain.is_some() && launch.prepare.is_some() && launch.log.is_some());
     }
 }

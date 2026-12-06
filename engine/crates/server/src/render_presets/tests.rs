@@ -365,6 +365,44 @@ fn a_file_that_is_no_preset_is_listed_as_unusable_and_the_others_are_listed() {
     );
 }
 
+/// Write at `path` what stands for an `AppleDouble` file of macOS in the tests: 4096 bytes that
+/// look random, the same at every run.
+fn write_apple_double(path: &Path) {
+    use sha2::{Digest as _, Sha256};
+    let bytes: Vec<u8> = (0..128_u32)
+        .flat_map(|block| Sha256::digest(block.to_le_bytes()))
+        .collect();
+    fs::write(path, bytes).unwrap();
+}
+
+#[test]
+fn the_file_that_macos_writes_beside_a_preset_is_not_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("render-presets");
+    save(&root, mine("Mine"), None).unwrap();
+    let alone = list(&root).unwrap();
+    assert_eq!(alone.0.len(), 16);
+    // A volume of exFAT that a Mac wrote the preset to holds one beside it.
+    write_apple_double(&root.join("._Mine.json"));
+    assert_eq!(list(&root).unwrap(), alone);
+}
+
+#[test]
+fn a_preset_named_as_macos_names_the_files_that_it_writes_beside_others_is_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("render-presets");
+    let saved = save(&root, mine("._Mine"), None).unwrap();
+    // Its file is named otherwise, as a file of that name would not be listed.
+    assert_eq!(
+        (saved.id.as_str(), saved.preset.name.as_str()),
+        ("__Mine", "._Mine")
+    );
+    assert!(root.join("__Mine.json").is_file());
+    let (listed, unusable) = list(&root).unwrap();
+    assert_eq!(listed.last(), Some(&saved));
+    assert_eq!(unusable, [] as [Value; 0]);
+}
+
 #[test]
 #[allow(clippy::too_many_lines, reason = "one case after another")]
 fn a_preset_is_refused_for_what_it_cannot_be() {

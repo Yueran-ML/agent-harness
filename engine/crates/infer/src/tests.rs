@@ -446,8 +446,12 @@ fn the_models_converted_by_the_author_say_so_in_their_notice() {
 }
 
 #[test]
-fn the_gpu_runtime_is_onnx_runtime_with_directml_and_its_licence_texts() {
-    let gpu = Registry::builtin().gpu().unwrap();
+fn the_gpu_runtime_of_windows_is_onnx_runtime_with_directml_and_its_licence_texts() {
+    let written = Registry::parse(include_str!("models.json")).unwrap();
+    // The registry built for this system holds it on Windows alone: on macOS the CPU's library
+    // runs the card, with `CoreML`.
+    assert_eq!(Registry::builtin().gpu().is_some(), cfg!(windows));
+    let gpu = written.gpu().unwrap();
     assert_eq!(
         (gpu.id.as_str(), gpu.version.as_str()),
         ("onnxruntime-directml", "1.24.4")
@@ -625,7 +629,7 @@ fn the_files_of_models_and_runtimes_have_their_folders_and_parts_under_the_data_
             .join("1.24.4")
     );
     assert_eq!(
-        found.gpu_folder(Registry::builtin()),
+        found.gpu_folder(&Registry::parse(include_str!("models.json")).unwrap()),
         Some(
             root.join("runtime")
                 .join("onnxruntime-directml")
@@ -652,7 +656,10 @@ fn a_runtime_made_without_a_library_loads_nothing_and_says_why_models_cannot_run
     let detail = state.detail.unwrap_or_default();
     assert!(detail.contains(&library_name()), "{detail}");
     assert!(!state.gpu.installed);
-    assert_eq!(state.gpu.version.as_deref(), Some("1.24.4"));
+    // The version of the GPU runtime that the registry names, on Windows; on macOS that of the
+    // CPU's library, which is not there.
+    let gpu_version = if cfg!(windows) { Some("1.24.4") } else { None };
+    assert_eq!(state.gpu.version.as_deref(), gpu_version);
     assert_eq!(runtime.memory().models, 0);
     assert_eq!(runtime.notes(), [] as [String; 0]);
 }
@@ -682,6 +689,7 @@ fn the_gpu_wanted_without_its_runtime_falls_back_to_the_cpu_and_says_why() {
     assert_eq!(runtime.state().loaded, None);
 }
 
+#[cfg(windows)]
 #[test]
 fn a_gpu_runtime_installed_after_it_was_missing_is_what_models_would_run_on_again() {
     let dir = tempfile::tempdir().unwrap();
@@ -700,6 +708,51 @@ fn a_gpu_runtime_installed_after_it_was_missing_is_what_models_would_run_on_agai
     // Its lack, told when it was looked for, is no longer what stops models.
     assert_eq!(state.problem, None);
     assert_eq!(state.loaded, None);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn on_macos_the_card_runs_with_the_library_of_the_cpu_and_nothing_is_installed_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = Runtime::new(paths_in(dir.path()));
+    // No runtime of the card is downloaded or imported: the registry built here holds none.
+    let ids: Vec<&str> = runtime
+        .registry()
+        .runtimes
+        .iter()
+        .map(|entry| entry.id.as_str())
+        .collect();
+    assert_eq!(ids, [] as [&str; 0]);
+    let directml = dir.path().join("downloads").join("DirectML.dll");
+    write(&directml, b"not a library");
+    let refused = runtime.import(GPU_RUNTIME, &directml);
+    assert!(
+        matches!(refused, Err(InferError::Missing(_))),
+        "{refused:?}"
+    );
+    assert_eq!(runtime.set_wanted(Device::Gpu), Ok(false));
+    let state = runtime.state();
+    assert_eq!((state.wanted, state.device), (Device::Gpu, Device::Cpu));
+    assert!(!state.gpu.installed);
+    // Without the CPU's library there is none for the card either: its lack is what is told.
+    assert_eq!(state.problem.as_deref(), Some(problem::NO_RUNTIME));
+    // The CPU's library put in place (none that loads): it is the card's too, and what keeps it
+    // from loading keeps the card from running.
+    write(
+        &dir.path().join("onnxruntime").join(library_name()),
+        b"not a library",
+    );
+    let state = runtime.state();
+    assert!(state.gpu.installed);
+    assert_eq!(state.gpu.version, None);
+    assert!(!state.available);
+    assert_eq!((state.wanted, state.device), (Device::Gpu, Device::Cpu));
+    assert_eq!(state.problem.as_deref(), Some(problem::RUNTIME_FAILED));
+    // Loading it fails for the card, then for the processor: the library is what is told.
+    assert!(matches!(runtime.environment(), Err(InferError::Load(_))));
+    let state = runtime.state();
+    assert_eq!(state.loaded, None);
+    assert_eq!(state.problem.as_deref(), Some(problem::RUNTIME_FAILED));
 }
 
 #[test]
@@ -734,7 +787,8 @@ fn every_entry_as_built_is_missing_where_it_is_pinned_and_unpinned_where_it_is_n
     let dir = tempfile::tempdir().unwrap();
     let runtime = Runtime::new(paths_in(dir.path()));
     let statuses = runtime.statuses();
-    assert_eq!(statuses.len(), 1 + Registry::builtin().models.len());
+    let built = Registry::builtin();
+    assert_eq!(statuses.len(), built.runtimes.len() + built.models.len());
     for status in statuses {
         let expected = if PINNED.contains(&status.id.as_str()) {
             State::Missing

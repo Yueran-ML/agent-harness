@@ -8,7 +8,10 @@
 //! What is listed is only what is in the roots: a folder asked for is a path within them, of
 //! plain names (no `..`, no root, no drive), and links and junctions are not followed, neither
 //! one that the folder asked for goes through nor any found below, so that nothing outside the
-//! roots is seen. The folder `cache` of the project, the engine's own, is not looked in.
+//! roots is seen. The folder `cache` of the project, the engine's own, is not looked in. A file
+//! whose name begins with `._` is not listed: it is the `AppleDouble` file that macOS writes
+//! beside a LUT on a volume that keeps no extended attributes, and no LUT
+//! ([`columbina_media::is_apple_double`]).
 //!
 //! # What each file is
 //!
@@ -101,9 +104,11 @@ impl Request {
     }
 }
 
-/// Whether a folder is a path of plain names, which cannot lead out of the root it is joined to.
+/// Whether a folder is a path of plain names, which cannot lead out of the root it is joined to:
+/// and with no drive or stream (no `:`), as the names of LUTs are checked, so that a path of
+/// Windows is none on macOS either, where `C:` would be the name of a folder.
 fn within(folder: &str) -> bool {
-    !folder.contains('\0')
+    !folder.contains(['\0', ':'])
         && Path::new(&folder.replace('\\', "/"))
             .components()
             .all(|component| matches!(component, Component::Normal(_) | Component::CurDir))
@@ -374,18 +379,16 @@ pub fn list(places: &LutPlaces, request: &Request) -> Value {
         found.extend(files);
     }
     let checked = checked(&found, began);
-    // A name that a root before has too is that one's: the node that names it reads that file.
-    let mut first = HashMap::new();
+    // A name that a root before has a file of is that one's: the node that names it reads that
+    // file, as `Roots::resolve` finds it, of a name of another case too where the file system
+    // ignores case (Windows, and macOS as it comes).
     let luts: Vec<Value> = found
         .into_iter()
         .zip(checked)
         .map(|(file, checked)| {
-            let key = if cfg!(windows) {
-                file.name.to_lowercase()
-            } else {
-                file.name.clone()
-            };
-            let shadowed = *first.entry(key).or_insert(file.root) < file.root;
+            let shadowed = roots[..file.root]
+                .iter()
+                .any(|(_, root)| root.join(&file.name).is_file());
             let modified_us = file
                 .modified
                 .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
@@ -412,8 +415,9 @@ pub fn list(places: &LutPlaces, request: &Request) -> Value {
     json!({"roots": written_roots, "luts": luts, "truncated": truncated})
 }
 
-/// Walk `root` (or `folder` in it) for `.cube` files, by no link, giving each to `found` by its
-/// name relative to the root and its path, while it says to go on. Gives whether the walk was cut short.
+/// Walk `root` (or `folder` in it) for `.cube` files, by no link, giving each but an
+/// `AppleDouble` file to `found` by its name relative to the root and its path, while it says to
+/// go on. Gives whether the walk was cut short.
 fn walk(
     root: &Path,
     folder: Option<&str>,
@@ -474,6 +478,7 @@ fn walk(
                 }
                 stack.push((entry.path(), relative, depth + 1));
             } else if kind.is_file()
+                && !columbina_media::is_apple_double(name)
                 && Path::new(name)
                     .extension()
                     .is_some_and(|extension| extension.eq_ignore_ascii_case("cube"))
@@ -610,6 +615,34 @@ mod tests {
         // Nothing was kept of it: the next list in time parses it.
         let said = checked(&[found(&path)], Instant::now());
         assert!(matches!(said[0].status, Status::Error(_)), "{said:?}");
+    }
+
+    /// Write at `path` what stands for an `AppleDouble` file of macOS in the tests: 4096 bytes
+    /// that look random, the same at every run.
+    fn write_apple_double(path: &Path) {
+        use sha2::{Digest as _, Sha256};
+        let bytes: Vec<u8> = (0..128_u32)
+            .flat_map(|block| Sha256::digest(block.to_le_bytes()))
+            .collect();
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn the_files_that_macos_writes_beside_luts_and_their_folders_are_not_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let cube = "LUT_1D_SIZE 2\n0 0 0\n1 1 1\n";
+        std::fs::create_dir(dir.path().join("Film")).unwrap();
+        std::fs::write(dir.path().join("Look.cube"), cube).unwrap();
+        std::fs::write(dir.path().join("Film").join("Kodak.cube"), cube).unwrap();
+        let places = LutPlaces::with_library(dir.path(), Vec::new());
+        let alone = list(&places, &Request::default());
+        assert_eq!(alone["luts"].as_array().map(Vec::len), Some(2), "{alone}");
+        // A volume of exFAT that a Mac wrote them to holds one beside each file and folder.
+        for name in ["._Look.cube", "._Film"] {
+            write_apple_double(&dir.path().join(name));
+        }
+        write_apple_double(&dir.path().join("Film").join("._Kodak.cube"));
+        assert_eq!(list(&places, &Request::default()), alone);
     }
 
     /// How long a library of cubes of 33³ and 65³ takes to list the first time (every file

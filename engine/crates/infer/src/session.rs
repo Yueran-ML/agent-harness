@@ -21,6 +21,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
 use ort::environment::Environment;
+#[cfg(target_os = "macos")]
+use ort::ep::coreml::{ComputeUnits, ModelFormat};
+#[cfg(not(target_os = "macos"))]
 use ort::ep::directml::{DeviceFilter, PerformancePreference};
 use ort::ep::ExecutionProviderDispatch;
 use ort::session::builder::GraphOptimizationLevel;
@@ -235,7 +238,7 @@ pub fn sha256_file(path: &Path) -> Result<String, InferError> {
 }
 
 /// Bytes as lowercase hexadecimal digits.
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(bytes.len() * 2);
     for &byte in bytes {
@@ -628,15 +631,17 @@ fn threads() -> usize {
 
 /// The session of the model's file at `path` on `environment`, for `device`, with the
 /// dimensions `dims` fixed (each by its name in the file): on the CPU with [`threads`] and every
-/// optimisation of the graph; on the GPU with `DirectML` on the adapter of the high-performance
-/// preference (the card whose memory `memory::card` reads), which must start (a failure is an
-/// error, so that the caller falls back to the CPU and says why), without memory patterns and
-/// with its nodes run one after another, as `DirectML` asks.
+/// optimisation of the graph; on the GPU with [`CARD_PROVIDER`] ([`card_provider`]), which must
+/// start (a failure is an error, so that the caller falls back to the CPU and says why), without
+/// memory patterns and with its nodes run one after another, as `DirectML` asks. On macOS
+/// `CoreML` keeps what it compiles of the model in the folder `compiled`, where one is given
+/// (`crate::compiled`), and reads it from there the next time; elsewhere none is given.
 pub(crate) fn make(
     environment: &Environment,
     device: Device,
     path: &Path,
     dims: &[(String, i64)],
+    compiled: Option<&Path>,
 ) -> Result<Session, InferError> {
     let mut builder = Session::builder(environment).or_run()?;
     for (name, size) in dims {
@@ -649,7 +654,7 @@ pub(crate) fn make(
             .with_optimization_level(GraphOptimizationLevel::Level3)
             .or_run()?,
         Device::Gpu => builder
-            .with_execution_providers([card_provider()])
+            .with_execution_providers([card_provider(compiled)])
             .or_run()?
             .with_memory_pattern(false)
             .or_run()?
@@ -659,14 +664,40 @@ pub(crate) fn make(
     builder.commit_from_file(path).or_run()
 }
 
+/// What runs the sessions on the graphics card, as the state names it: `DirectML` on Windows,
+/// `CoreML` on macOS.
+pub const CARD_PROVIDER: &str = if cfg!(target_os = "macos") {
+    "CoreML"
+} else {
+    "DirectML"
+};
+
 /// `DirectML` on the adapter that the system prefers for high performance, a graphics card
-/// (never a neural processor), which must start.
-fn card_provider() -> ExecutionProviderDispatch {
+/// (never a neural processor), which must start: the card whose memory `memory::card` reads.
+/// Nothing that it compiles is kept: no folder is given to keep it in.
+#[cfg(not(target_os = "macos"))]
+fn card_provider(_compiled: Option<&Path>) -> ExecutionProviderDispatch {
     ort::ep::DirectML::default()
         .with_performance_preference(PerformancePreference::HighPerformance)
         .with_device_filter(DeviceFilter::Gpu)
         .build()
         .error_on_failure()
+}
+
+/// `CoreML` on the graphics card of the Mac, as an ML program (the format that takes the fp16
+/// files of the card), with what the card cannot run left to the processor and never to the
+/// neural engine, as `DirectML` is kept to a graphics card; it must start. What it compiles is
+/// kept in the folder `compiled`, where one is given, and read from there the next time.
+#[cfg(target_os = "macos")]
+fn card_provider(compiled: Option<&Path>) -> ExecutionProviderDispatch {
+    let provider = ort::ep::CoreML::default()
+        .with_model_format(ModelFormat::MLProgram)
+        .with_compute_units(ComputeUnits::CPUAndGPU);
+    let provider = match compiled.and_then(Path::to_str) {
+        Some(folder) => provider.with_model_cache_dir(folder),
+        None => provider,
+    };
+    provider.build().error_on_failure()
 }
 
 /// The names that a session gives its inputs and outputs, where they differ from those the

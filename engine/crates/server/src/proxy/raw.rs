@@ -19,10 +19,10 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use columbina_media::raw::{
     self, RawClip, RawFacts, RawPixels, RawRequest, RawSettings, RawSource, Route, Tier,
@@ -34,8 +34,9 @@ use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
 use super::{
-    cause, codec, command, contain, delete, drain, encoders, lock, proxy_size, recipes, Failure,
-    Hooks, Inner, Job, Note, Ran, Recipe, Watchdog, CHECKED_FRAMES, GOP_PACKETS, TOLD_EVERY,
+    cause, codec, contain, contained_command, delete, drain, encoders, lock, proxy_size, recipes,
+    remember, Failure, Hooks, Inner, Job, Note, Ran, Recipe, Watchdog, CHECKED_FRAMES, GOP_PACKETS,
+    TOLD_EVERY,
 };
 use crate::log::log;
 
@@ -165,16 +166,29 @@ pub(super) struct Develop<'a> {
     pub frames: i64,
 }
 
+/// Why the frames of a proxy were not all written to the input of `ffmpeg`, which tells whether
+/// `ffmpeg` may know why: only where a frame could not be written to it may it have ended first.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Unfed {
+    /// The proxy was stopped, or a frame could not be developed, was not of the size of its tier,
+    /// or held fewer bytes than its rows: `ffmpeg` is not why.
+    Developing(String),
+    /// A frame could not be written to the input of `ffmpeg`.
+    Writing(String),
+}
+
 impl Develop<'_> {
     /// Develop every frame in order and write its pixels to `into`, rows packed (as
     /// `-f rawvideo` reads them), until the last or until `cancelled`.
     ///
     /// # Errors
-    /// A frame cannot be developed, is not of the size of its tier, or cannot be written.
-    pub fn feed<W: Write>(&self, into: &mut W, cancelled: &AtomicBool) -> Result<(), String> {
+    /// The proxy was stopped, or a frame cannot be developed, is not of the size of its tier or
+    /// holds fewer bytes than its rows ([`Unfed::Developing`]); or a frame cannot be written
+    /// ([`Unfed::Writing`]).
+    pub fn feed<W: Write>(&self, into: &mut W, cancelled: &AtomicBool) -> Result<(), Unfed> {
         for frame in 0..self.frames {
             if cancelled.load(Ordering::Acquire) {
-                return Err("the proxy was stopped".into());
+                return Err(Unfed::Developing("the proxy was stopped".into()));
             }
             let developed = self
                 .clip
@@ -187,16 +201,28 @@ impl Develop<'_> {
                     cancel: None,
                     best: false,
                 })
-                .map_err(|error| format!("the frame {frame} cannot be developed: {error}"))?;
+                .map_err(|error| {
+                    Unfed::Developing(format!("the frame {frame} cannot be developed: {error}"))
+                })?;
             let picture = &developed.picture;
             if (picture.width, picture.height) != self.size {
-                return Err(format!(
+                return Err(Unfed::Developing(format!(
                     "the frame {frame} was developed at {}x{}, not {}x{}",
                     picture.width, picture.height, self.size.0, self.size.1
-                ));
+                )));
             }
-            packed_rows(picture, into)
-                .map_err(|error| format!("the frame {frame} cannot be written: {error}"))?;
+            packed_rows(picture, into).map_err(|error| {
+                let message = format!("the frame {frame} cannot be written: {error}");
+                // A picture that holds fewer bytes than its rows is the fault of the frame, as a
+                // frame of another size is, and not of ffmpeg. It is the only `InvalidData` here:
+                // what the system says where the input of ffmpeg cannot be written to is of
+                // other kinds.
+                if error.kind() == std::io::ErrorKind::InvalidData {
+                    Unfed::Developing(message)
+                } else {
+                    Unfed::Writing(message)
+                }
+            })?;
         }
         Ok(())
     }
@@ -205,7 +231,7 @@ impl Develop<'_> {
 /// Write the rows of a picture of 8 bytes a pixel, without what pads each to its stride.
 ///
 /// # Errors
-/// They cannot be written, or the picture holds fewer bytes than its rows.
+/// They cannot be written, or the picture holds fewer bytes than its rows (`InvalidData`).
 pub(super) fn packed_rows<W: Write>(picture: &NativePicture, into: &mut W) -> std::io::Result<()> {
     let row = picture.width as usize * 8;
     for at in 0..picture.height as usize {
@@ -449,10 +475,12 @@ fn encode_by_recipes(
     key: &str,
 ) -> Result<(Proxy, Recipe, i64, Option<u64>), Failure> {
     let (path, text, part) = destination(inner, job, key).map_err(Failure::now)?;
-    // Nothing is decoded on the card: the frames come developed.
+    // Nothing is decoded on the card: the frames come developed, to be encoded by NVENC or
+    // VideoToolbox (which decodes nothing here), or in ProRes.
     let recipes: Vec<Recipe> = recipes(
         &encoders(inner, ffmpeg),
         inner.nvenc_failed.load(Ordering::Acquire),
+        inner.videotoolbox_failed.load(Ordering::Acquire),
         inner.setup.encoder,
     )
     .into_iter()
@@ -460,7 +488,7 @@ fn encode_by_recipes(
     .collect();
     if recipes.is_empty() {
         return Err(Failure::now(format!(
-            "{} has neither hevc_nvenc nor prores_ks to make proxies with",
+            "{} has none of hevc_nvenc, hevc_videotoolbox and prores_ks to make proxies with",
             ffmpeg.display()
         )));
     }
@@ -532,9 +560,7 @@ fn encode_by_recipes(
                 Err(message) => message,
             },
             Ran::Failed(message) => {
-                if recipe == Recipe::Nvenc && message.to_lowercase().contains("nvenc") {
-                    inner.nvenc_failed.store(true, Ordering::Release);
-                }
+                remember(inner, recipe, &message);
                 message
             }
             Ran::Stuck => {
@@ -565,8 +591,13 @@ fn encode_by_recipes(
     })
 }
 
-/// Run `ffmpeg` on frames developed on a thread beside it and written to its input, telling how
-/// far it is as [`super::run_ffmpeg`] does. A frame that cannot be developed stops it.
+/// Run `ffmpeg` on frames developed on a thread beside it and written to its input, telling how far
+/// it is as [`super::run_ffmpeg`] does. Where the frames stop because the proxy was stopped or a
+/// frame could not be developed as it should be ([`Unfed::Developing`]), `ffmpeg` is killed at
+/// once. Where they stop because a frame cannot be written ([`Unfed::Writing`]), `ffmpeg` is first
+/// given a while to end by itself ([`ENDING`]), and is killed where it has not: one that ended by
+/// itself and failed, saying why, is told as [`super::run_ffmpeg`] tells it, for that is why the
+/// frame could not be written.
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
@@ -584,7 +615,7 @@ fn run_fed(
     progress: &mut f64,
     develop: &Develop<'_>,
 ) -> Ran {
-    let spawned = command(ffmpeg)
+    let spawned = contained_command(ffmpeg)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -615,20 +646,32 @@ fn run_fed(
     let watchdog = Watchdog::start(slot, inner.setup.watchdog);
     let total = develop.frames.max(1);
     let fed = std::thread::scope(|scope| {
+        // What the feeder gives where it stopped: why, and whether ffmpeg ended within `ENDING`
+        // of a frame that could not be written to it.
         let feeder = scope.spawn(move || {
             let Some(mut stdin) = stdin else {
-                return Err("ffmpeg has no input to write the frames to".to_owned());
+                return Err((
+                    "ffmpeg has no input to write the frames to".to_owned(),
+                    false,
+                ));
             };
             let fed = develop.feed(&mut stdin, cancelled);
             // Its input ends: ffmpeg writes what it has, and ends.
             drop(stdin);
-            if fed.is_err() {
-                // What ffmpeg would make of fewer frames is no proxy.
-                if let Some(child) = lock(slot).as_mut() {
-                    let _ = child.kill();
+            // What ffmpeg would make of fewer frames is no proxy.
+            match fed {
+                Ok(()) => Ok(()),
+                // It is given a while to end by itself, as one that ended first (and so could
+                // not be written to) has, and is killed where it has not ended by then.
+                Err(Unfed::Writing(message)) => Err((message, ended_within(slot, ENDING))),
+                // It is killed at once: whatever it says once its input ends is not why.
+                Err(Unfed::Developing(message)) => {
+                    if let Some(child) = lock(slot).as_mut() {
+                        let _ = child.kill();
+                    }
+                    Err((message, false))
                 }
             }
-            fed
         });
         let mut frames = 0_i64;
         let mut told = Instant::now();
@@ -654,7 +697,10 @@ fn run_fed(
             }
         }
         let fed = feeder.join().unwrap_or_else(|_| {
-            Err("the frames of the camera raw could not be developed".to_owned())
+            Err((
+                "the frames of the camera raw could not be developed".to_owned(),
+                false,
+            ))
         });
         fed.map(|()| frames)
     });
@@ -666,15 +712,57 @@ fn run_fed(
     if stuck {
         return Ran::Stuck;
     }
+    let failed =
+        |status: ExitStatus| Ran::Failed(format!("ffmpeg ended with {status}: {}", cause(&said)));
     let frames = match fed {
         Ok(frames) => frames,
-        Err(message) => return Ran::Failed(message),
+        Err((message, ended)) => {
+            // An ffmpeg that a frame could not be written to, and that ended by itself, and
+            // failed, saying why, ended before the frame could be written to it: why it failed is
+            // why the frame could not be (as where its encoder could not be opened, which is then
+            // remembered of the encoder).
+            return match status {
+                Some(Ok(status)) if ended && !status.success() && !said.trim().is_empty() => {
+                    failed(status)
+                }
+                _ => Ran::Failed(message),
+            };
+        }
     };
     match status {
         Some(Ok(status)) if status.success() => Ran::Wrote(frames),
-        Some(Ok(status)) => Ran::Failed(format!("ffmpeg ended with {status}: {}", cause(&said))),
+        Some(Ok(status)) => failed(status),
         Some(Err(error)) => Ran::Failed(format!("ffmpeg cannot be waited for: {error}")),
         None => Ran::Failed("ffmpeg was lost".into()),
+    }
+}
+
+/// How long `ffmpeg` is given to end by itself once a frame of a proxy of camera raw cannot be
+/// written to it, before it is killed: one that ended first, as where its encoder could not be
+/// opened, has ended by then.
+const ENDING: Duration = Duration::from_secs(2);
+
+/// Whether the `ffmpeg` in `slot` has ended within `within`, by itself or killed by another (as a
+/// proxy that is stopped, or the watchdog, kills it); false where `slot` holds none. One that has
+/// not ended by then, or that cannot be asked whether it has, is killed, and has not ended.
+fn ended_within(slot: &Mutex<Option<Child>>, within: Duration) -> bool {
+    let until = Instant::now() + within;
+    loop {
+        {
+            let mut slot = lock(slot);
+            let Some(child) = slot.as_mut() else {
+                return false;
+            };
+            match child.try_wait() {
+                Ok(Some(_)) => return true,
+                Ok(None) if Instant::now() < until => {}
+                Ok(None) | Err(_) => {
+                    let _ = child.kill();
+                    return false;
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

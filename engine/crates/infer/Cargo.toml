@@ -9,10 +9,12 @@ workspace = true
 
 [dependencies]
 # ONNX Runtime, loaded when a model first runs and never before (`load-dynamic`): the CPU
-# library shipped beside the engine, or the DirectML one downloaded on demand, so that the engine
-# starts as ever without either. `api-24` lets one build take both (ONNX Runtime 1.24 and later);
-# nothing is downloaded or linked at build time (`download-binaries` is off with the defaults).
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "api-24", "directml"] }
+# library shipped beside the engine, or on Windows the DirectML one downloaded on demand, so that
+# the engine starts as ever without either. `api-24` lets one build take both (ONNX Runtime 1.24
+# and later); nothing is downloaded or linked at build time (`download-binaries` is off with the
+# defaults). On macOS the graphics card runs with CoreML, which the CPU library of Microsoft's
+# builds for macOS holds (`coreml` compiles its options in; it links nothing).
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "api-24", "directml", "coreml"] }
 # The planes of pixels that the code of the models takes and gives (src/models).
 columbina-pixels = { path = "../pixels" }
 # The physical cores of the processor, which a session on the CPU runs on (the standard library
@@ -33,6 +35,11 @@ thiserror.workspace = true
 [target.'cfg(windows)'.dependencies]
 # What this process uses of the memory of the graphics card, as DXGI tells it (src/memory.rs).
 windows = { workspace = true, features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# What this process uses of the unified memory, and what the system has available besides
+# (`proc_pid_rusage`, `host_statistics64`; src/memory.rs). The version that the lock already has.
+libc.workspace = true
 
 [dev-dependencies]
 # The folders that the tests keep a data root, models and settings in.

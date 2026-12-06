@@ -5,12 +5,15 @@
 //!   Columbina (`%COLUMBINA_HOME%`, else `.columbina` in the home folder); `COLUMBINA_AI_HOME`
 //!   names another, for tests and development;
 //! - the CPU runtime, shipped beside the engine as `onnxruntime/onnxruntime.dll` in the folder of
-//!   its executable; `COLUMBINA_ORT` names another in development, as the library itself or the
-//!   folder that holds it;
-//! - the runtimes downloaded on demand: `<ai>/runtime/<id>/<version>/<file>` (the GPU runtime,
-//!   ONNX Runtime with `DirectML`);
+//!   its executable (`onnxruntime/libonnxruntime.dylib` on macOS, which runs the card too);
+//!   `COLUMBINA_ORT` names another in development, as the library itself or the folder that
+//!   holds it;
+//! - the runtimes downloaded on demand: `<ai>/runtime/<id>/<version>/<file>` (the GPU runtime of
+//!   Windows, ONNX Runtime with `DirectML`);
 //! - the models: `<ai>/models/<id>/<version>/<file>`, each with its part `<file>.part` while it is
 //!   downloaded, and `imported.json` beside them where files were imported by hand;
+//! - on macOS, what `CoreML` compiles of the models that run on the card:
+//!   `<ai>/coreml/<file>/<identity>/<dims>` (`crate::compiled`);
 //! - the settings: `<ai>/ai.json`, the device wanted;
 //! - the memo of the files hashed: `<ai>/hashes.json`, the SHA-256 of each file checked at its
 //!   size and time of change, so that a start does not hash gigabytes again (§8.1 of the video

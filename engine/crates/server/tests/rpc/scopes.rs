@@ -490,7 +490,8 @@ async fn the_luts_of_the_project_and_the_library_are_listed_and_nothing_outside_
             )
         })
         .collect();
-    let look_shadowed = cfg!(windows);
+    // The library's look.cube is the project's look.CUBE where the file system ignores case.
+    let look_shadowed = dir.path().join("look.cube").is_file();
     assert_eq!(
         names,
         [

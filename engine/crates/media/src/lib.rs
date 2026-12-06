@@ -148,6 +148,17 @@ pub use probe::{
 pub use raw_audio::{unheard, Unheard};
 pub use subtitle::{TextCue, TextTrack};
 
+/// Whether a name is that of an `AppleDouble` file: `._` and the name of another file, with its
+/// extension, which macOS writes beside that file to keep its extended attributes on a volume
+/// that keeps none (exFAT, FAT32 and some network shares). Such a file is never what its
+/// extension says, so a folder that is looked in for files by their extensions (the frames of
+/// `CinemaDNG` and their WAV, LUTs, presets) passes it over, on every system, since a volume that
+/// a Mac wrote to may be read on any.
+#[must_use]
+pub fn is_apple_double(name: &str) -> bool {
+    name.starts_with("._")
+}
+
 /// Make libav ready to be used, once: its log is turned off.
 fn init() {
     static ONCE: std::sync::Once = std::sync::Once::new();

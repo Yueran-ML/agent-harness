@@ -1915,6 +1915,7 @@ pub(crate) fn raw_colour(frame: &ff::frame::Video) -> Option<crate::prores_raw::
 /// GitHub's macOS are: there VideoToolbox is the host's, lent through the hypervisor, and the
 /// codes it decodes to are not those of libav (its chroma differs). Asked once.
 #[cfg(target_os = "macos")]
+#[must_use]
 pub fn virtual_machine() -> bool {
     static PRESENT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *PRESENT.get_or_init(|| {
@@ -1936,6 +1937,7 @@ pub fn virtual_machine() -> bool {
 
 /// No other system is told apart as a virtual machine.
 #[cfg(not(target_os = "macos"))]
+#[must_use]
 pub fn virtual_machine() -> bool {
     false
 }

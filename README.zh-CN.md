@@ -162,7 +162,7 @@ columbina login github
 
 ### 工作流
 
-工作流是一段脚本，它把一个任务拆给许多 Agent 分头去做，再汇总它们的结果。Agent 可以自己写一段，用 `workflow` 工具运行，也可以运行已保存的工作流：项目 `.columbina/workflows` 里的 Markdown 文件、为所有项目保存的工作流，或 Columbina 自带的 `review`、`research`、`judge` 和 `migrate`。在桌面应用里，点窗口标题栏上的“工作流”或按 Ctrl+Shift+J，会按任务列出这个项目的各次运行，显示每次运行的进度和花费。打开一次运行可以看到它的脚本、日志和 Agent 树：可以对正在运行的 Agent 说句话，给还在排队的 Agent 换一个提示词，跳过某个 Agent，也可以把这次运行另存为工作流。已保存的工作流也列在这里，点一下就能运行。
+工作流是一段脚本，它把一个任务拆给许多 Agent 分头去做，再汇总它们的结果。Agent 可以自己写一段，用 `workflow` 工具运行，也可以运行已保存的工作流：项目 `.columbina/workflows` 里的 Markdown 文件、为所有项目保存的工作流，或 Columbina 自带的 `review`、`research`、`judge` 和 `migrate`。在桌面应用里，点窗口标题栏上的“工作流”或按 Ctrl+Shift+J（macOS 上为 ⇧⌘J），会按任务列出这个项目的各次运行，显示每次运行的进度和花费。打开一次运行可以看到它的脚本、日志和 Agent 树：可以对正在运行的 Agent 说句话，给还在排队的 Agent 换一个提示词，跳过某个 Agent，也可以把这次运行另存为工作流。已保存的工作流也列在这里，点一下就能运行。
 
 ### 剪辑工作室
 
@@ -172,21 +172,21 @@ columbina login github
 
 Fusion 页和达芬奇的 Fusion 页一样，用节点图搭建一个片段的合成：MediaIn 和 MediaOut、Merge、Transform、Background、矩形、椭圆和多边形遮罩、Blur、Mosaic、Delta Keyer、Text+、Tracker 和 Planar Tracker。节点编辑器在检视器下方，检查器在右边，样条编辑器在节点编辑器下面。选中的节点在画面上有自己的控制手柄，跟踪器从播放头开始跟踪它的特征点。
 
-Fairlight 页与 Edit 页共用音轨和音频控件：片段音量与声像关键帧、淡变把手、交叉淡化、声道映射和音量归一化。调音台提供轨道与总线推子、发送、环绕声像、EQ、Dynamics、插入效果、用户预设和实时电平表；自动化既能画线，也能录制，并随时间线编辑移动。响度分析以及 `video_loudness`、`video_duck` 工具使用引擎里的同一份混音，共用撤销历史。YouTube、Spotify 等平台响度预设是工作参考目标，并非官方交付规范。Fairlight 与剪辑工作室一样，目前只支持 Windows。
+Fairlight 页与 Edit 页共用音轨和音频控件：片段音量与声像关键帧、淡变把手、交叉淡化、声道映射和音量归一化。调音台提供轨道与总线推子、发送、环绕声像、EQ、Dynamics、插入效果、用户预设和实时电平表；自动化既能画线，也能录制，并随时间线编辑移动。响度分析以及 `video_loudness`、`video_duck` 工具使用引擎里的同一份混音，共用撤销历史。YouTube、Spotify 等平台响度预设是工作参考目标，并非官方交付规范。Fairlight 与剪辑工作室的其他部分一样，支持 Windows 和 macOS。
 
 调色页的调色方式与达芬奇相同。每个片段一棵节点树，有串行、并行、图层节点，外部节点和键混合器；片段组和整条时间线也各有自己的调色。调板有一级校色（校色轮、校色条和 Log 色轮）、曲线（自定义曲线和六种 HSL 曲线，带柔化裁切）、限定器（HSL、RGB、LUM 三种，带遮罩优化）、窗口、跟踪器、模糊（模糊、锐化、薄雾）和键。窗口有线性、圆形、多边形、曲线和渐变五种，在检视器上画和移动，曲线的多个点可以一起改，窗口可以反转、可以从别的窗口中减去，也可以存成所有工程共用的预设，还可以用跟踪器让它跟着画面走（云跟踪或自选的点）；一个快捷键就能添加一个已经带窗口的节点。LUT 从 LUT 浏览器拖到节点上，浏览器里每个 LUT 都有套在测试图上的缩略图，打开实时预览后套用前就能在检视器上看到效果；“生成 LUT”把一张调色导出成 LUT。画廊保存静帧和 PowerGrade，可以和当前画面划像对比，也可以排进分屏。示波器有波形图、分量图、矢量图、直方图和 CIE 色度图，可以停靠，也可以放在独立窗口里。“镜头匹配到此片段”用一个调板上看不到的调整让片段彼此一致，和达芬奇一样；“自动调色”把片段的黑白平衡写进 Lift 和 Gain。
 
-色彩管理与达芬奇的工程设置一致。新工程默认用 DaVinci YRGB、不做色彩管理，和达芬奇一样；在工程设置里可以改用 DaVinci YRGB Color Managed、ACEScct 或 ACEScc，转换来自 OpenColorIO 及其 ACES 配置；每个片段的输入色彩空间、LUT 和反向 DRT 在媒体池里设置。显示器在 Windows 里打开了 HDR 时，检视器显示 HDR；输出色彩空间是 HDR（HLG 或 PQ）时，导出按 10 bit 编码并带 HDR 标记。
+色彩管理与达芬奇的工程设置一致。新工程默认用 DaVinci YRGB、不做色彩管理，和达芬奇一样；在工程设置里可以改用 DaVinci YRGB Color Managed、ACEScct 或 ACEScc，转换来自 OpenColorIO 及其 ACES 配置；每个片段的输入色彩空间、LUT 和反向 DRT 在媒体池里设置。显示器在 Windows 里打开了 HDR 时，检视器显示 HDR；在 Mac 上，显示器支持 EDR（扩展动态范围）时，检视器把 HDR 画面显示为 HDR；输出色彩空间是 HDR（HLG 或 PQ）时，导出按 10 bit 编码并带 HDR 标记。
 
 照片页的布局与达芬奇 Resolve 21 的照片页一致：左边是工程里的相册和静帧，中间是检视器或灯箱，右边是带 Raw、Photo、Beauty、Effects、File 五个标签的检查器，底部是相册的胶片条。快捷键与 Lightroom 图库模块相同，用来打星级、加旗标和颜色标签。照片可以在检视器上裁切和拉直，也可以和原文件或另一个版本对比；一张照片的设置可以复制、粘贴或同步到其他照片上，选中的照片可以导出到一个文件夹。照片页的改动和其他页面共用一条撤销历史。
 
 交付页和达芬奇的交付页一样用来渲染时间线：左边是渲染设置，中间是检视器，右边是渲染队列，队列跟工程保存在一起。影片可以是 MP4、MOV 或 MXF 里的 H.264、HEVC、AV1、ProRes 或 DNxHR，只导出声音时可以是 WAV、M4A、FLAC、MP3 或 Opus。渲染设置可以改帧率，选混音的总线和响度标准，把字幕放在影片旁边、封进文件或烧录进画面，加水印和一行数据，并限定从入点到出点的范围。预设保存与具体时间线无关的设置。
 
-剪辑工作室目前只支持 Windows，macOS 之后会加入。在 macOS 和 Linux 上工作室入口是灰的，并说明原因，Columbina 的其他功能照常可用。
+剪辑工作室支持 Windows 和 macOS。在 Linux 上工作室入口是灰的，并说明原因，Columbina 的其他功能照常可用。Agent 的视频工具和 `columbina video` 与工作室使用同一个引擎：安装包自带引擎（Windows 在 `resources/engine`，macOS 在 `Columbina.app/Contents/Resources/engine`）；开发时桌面应用会找到从仓库 `engine/` 构建的引擎，也可以用 `COLUMBINA_ENGINE` 指定。
 
 ### 飞书助手
 
-Columbina 也可以在[飞书](https://www.feishu.cn)或 Lark 里回复你：用你自己创建的企业自建应用，只有你能和它聊天。它能读分享给应用的文档和你发给它的文本文件，发给它一个 `SKILL.md` 就装上一个技能；它不运行命令，也不改动你的文件，你发给它的东西存在它自己的文件夹 `~/Columbina/feishu` 里；你也可以允许它修改这个文件夹里的文件。桌面应用里在“设置”的“飞书助手”一节设置，那里也列出了在飞书开发者后台要做的步骤；助手运行时关掉窗口，应用会留在托盘里，在 Windows 上还可以设成登录时启动到托盘。命令行里用 `columbina feishu --setup` 填入应用，用 `columbina feishu` 运行助手，长连接需要的包用 `pip install "columbina[feishu]"` 安装。
+Columbina 也可以在[飞书](https://www.feishu.cn)或 Lark 里回复你：用你自己创建的企业自建应用，只有你能和它聊天。它能读分享给应用的文档和你发给它的文本文件，发给它一个 `SKILL.md` 就装上一个技能；它不运行命令，也不改动你的文件，你发给它的东西存在它自己的文件夹 `~/Columbina/feishu` 里；你也可以允许它修改这个文件夹里的文件。桌面应用里在“设置”的“飞书助手”一节设置，那里也列出了在飞书开发者后台要做的步骤；助手运行时关掉窗口，应用会留在托盘里（macOS 上是菜单栏），在 Windows 和 macOS 上还可以设成登录时启动到这里；macOS 可能要你先在“系统设置”的“通用”里点“登录项”，允许 Columbina。命令行里用 `columbina feishu --setup` 填入应用，用 `columbina feishu` 运行助手，长连接需要的包用 `pip install "columbina[feishu]"` 安装。
 
 ### 企业微信助手
 

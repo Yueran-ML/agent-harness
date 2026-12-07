@@ -38,7 +38,7 @@ root="$RUNNER_TEMP/ffmpeg"
 # Columbina's build of Windows, the asset of the release ffmpeg-build-<build> of this repository.
 own="columbina-ffmpeg-$ffmpeg_version-$ffmpeg_build"
 own_base="${COLUMBINA_FFMPEG_BUILD_URL:-https://github.com/${GITHUB_REPOSITORY:?}/releases/download/ffmpeg-build-$ffmpeg_build}"
-own_sha256=FILL_IN_AFTER_THE_BUILD
+own_sha256=0548599d219bc15b691ebb4dcef9766ab740d06e96bbbce0f915098b7e93d319
 
 # The SHA-256 of the archive of a build, named <platform>-<flavor>.
 sha256_of() {

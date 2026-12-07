@@ -1,0 +1,38 @@
+# Columbina's LGPL build of FFmpeg for Windows, as .github/scripts/ffmpeg-lgpl-windows.sh makes it
+# from the tarballs that .github/scripts/ffmpeg-pins.sh pins. It runs only when started by hand, and
+# only uploads its zip, the archive of its source and their SHA256SUMS as an artifact of the run: it
+# makes no release. The release ffmpeg-build-<n>, whose zip CI fetches by its SHA-256
+# (.github/scripts/ffmpeg.sh), is made by the author from a build that has been checked.
+name: ffmpeg-build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        # The MSYS2 of the image as UCRT64, as msys2.cmd of setup-msys2 runs it.
+        shell: C:\msys64\usr\bin\bash.exe -leo pipefail {0}
+    env:
+      MSYSTEM: UCRT64
+      CHERE_INVOKING: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tools
+        run: pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-{gcc,clang,nasm,pkgconf,meson,ninja,cmake} make diffutils zip
+      - name: Build
+        run: |
+          temp="$(cygpath -u "$RUNNER_TEMP")"
+          .github/scripts/ffmpeg-lgpl-windows.sh --work-dir "$temp/ffmpeg-work" --out "$temp/ffmpeg-out"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: columbina-ffmpeg-windows
+          path: ${{ runner.temp }}/ffmpeg-out/*-release/
+          if-no-files-found: error
+          retention-days: 14

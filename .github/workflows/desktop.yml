@@ -73,8 +73,18 @@ jobs:
       - name: Install
         run: npm ci
 
+      # The checks of the desktop job of ci.yml: the types, and the unit tests. The tests of
+      # performance (npm test runs them too) time the page on a runner whose processor is shared,
+      # and are left to the computer of the author.
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: The host of the view
+        if: runner.os == 'macOS'
+        run: node scripts/build-view-host.mjs
+
       - name: Test
-        run: npm test
+        run: npx vitest run --project unit
 
       # On Windows, Columbina's LGPL shared build that the engine is built with and that goes into
       # the package (FFMPEG_DIR), the zip of the release ffmpeg-build-<n> checked against its
@@ -207,9 +217,35 @@ jobs:
           path: ${{ env.OCIO_DIR }}
           key: ${{ steps.ocio.outputs.key || steps.ocio-macos.outputs.key }}
 
+      # The engine names no folder of the runner: a panic of Rust names the file of the crate that it
+      # is in, so the folders of the crates of Cargo and of the checkout are written as /cargo and
+      # /columbina (desktop/scripts/try-package.mjs refuses a package whose engine names them).
+      # RUSTFLAGS takes the place of the rustflags of engine/.cargo/config.toml, so the C runtime of
+      # Microsoft that it links statically on Windows is asked for here too.
       - name: Build the engine
         working-directory: engine
-        run: cargo build --release --locked --package columbina-server --bin columbina-engine
+        run: |
+          native() {
+            if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
+          }
+          cargo_home="$(native "${CARGO_HOME:-$HOME/.cargo}")"
+          workspace="$(native "$GITHUB_WORKSPACE")"
+          case "$cargo_home$workspace" in
+            *' '*) echo "::error::a folder with a space cannot be given in RUSTFLAGS: $cargo_home, $workspace"; exit 1 ;;
+          esac
+          flags="--remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$workspace=/columbina"
+          if [ "$RUNNER_OS" = Windows ]; then flags="-C target-feature=+crt-static $flags"; fi
+          export RUSTFLAGS="$flags"
+          cargo build --release --locked --package columbina-server --bin columbina-engine
+
+      # The database of Lensfun at a pinned commit (COLUMBINA_LENSFUN_DB), and ONNX Runtime 1.32.0 for
+      # the processor from Microsoft's NuGet package, checked against pinned SHA-256s (COLUMBINA_ORT),
+      # which the package brings beside the engine with their licences.
+      - name: The database of Lensfun
+        run: bash ../.github/scripts/lensfun.sh
+
+      - name: ONNX Runtime 1.32.0
+        run: bash ../.github/scripts/onnxruntime.sh
 
       # The page, the Python with Columbina built from this commit, the icon of the system, the
       # application around them, and a zip of it. Also the engine, the libraries of FFmpeg and its
@@ -224,13 +260,13 @@ jobs:
       # newest found. Without one the packaging ends and says so, so that no package loses DXC
       # unnoticed: set COLUMBINA_DXC to a folder with both files, or to none to package with FXC
       # alone (and try the package with the same COLUMBINA_DXC). The database of Lensfun and ONNX
-      # Runtime for the processor are not fetched here yet: the package is made without them
-      # (COLUMBINA_LENSFUN_DB and COLUMBINA_ORT none, see electron/engine-bundle.mjs).
+      # Runtime of the steps above (COLUMBINA_LENSFUN_DB, COLUMBINA_ORT). Last, the folder of the
+      # licences (resources/licenses): Columbina's, Electron's and Chromium's, the notices of the
+      # packages of npm in the page and of the Python, and what the package brings, which the
+      # settings list (scripts/package-licences.mjs). The try below checks it, and that the package
+      # names no folder of the runner and holds no key (scripts/package-hygiene.mjs).
       - name: Package
         run: npm run package
-        env:
-          COLUMBINA_LENSFUN_DB: none
-          COLUMBINA_ORT: none
 
       - name: Try the package
         run: npm run package:try
@@ -273,49 +309,163 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/desktop-v')
     needs: package
     runs-on: ubuntu-latest
+    # The job waits for a reviewer of the environment desktop-release, whom the author names in the
+    # settings of the repository on GitHub.
+    environment: desktop-release
     permissions:
       contents: write
+    env:
+      # The archive of the complete source of the FFmpeg that the packages bring (with that of the
+      # libraries that it is built with), an asset of the release ffmpeg-build-1 of this repository,
+      # published with every release of the desktop.
+      FFMPEG_SOURCE: columbina-ffmpeg-9.0.3-1-source.tar.xz
+      # FILL IN (rp-ffmpeg): the SHA-256 of columbina-ffmpeg-9.0.3-1-source.tar.xz, from
+      # _review/plans/codex/rp-ffmpeg-report.md. Until it is filled in, no release is published.
+      FFMPEG_SOURCE_SHA256: FILL-IN-SHA256-OF-columbina-ffmpeg-9.0.3-1-source.tar.xz
     steps:
+      # A tag alone does not publish: the author also sets the variable DESKTOP_RELEASE_ALLOWED of the
+      # repository to the tag, before each release.
+      - name: The release of this tag is allowed
+        env:
+          ALLOWED: ${{ vars.DESKTOP_RELEASE_ALLOWED }}
+        run: |
+          if [ "$ALLOWED" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::the variable DESKTOP_RELEASE_ALLOWED of the repository is '$ALLOWED', not $GITHUB_REF_NAME: set it to the tag on GitHub to publish this release, and run the job again"
+            exit 1
+          fi
+
       - uses: actions/download-artifact@v8
         with:
           path: packages
           merge-multiple: true
+
+      # The models that the notes and the settings say are downloaded when they are first used are
+      # those of the registry whose files are all pinned. Their licence files are only on the
+      # mirror (the release ai-models-1), so each file of theirs there is asked for, one byte of it.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            engine/crates/infer/src/models.json
+            .github/scripts/libraw.sh
+          sparse-checkout-cone-mode: false
+          path: source
+
+      - name: The models that can be downloaded are on the mirror
+        run: |
+          urls="$(jq -r '.mirror as $mirror | .models[] | select(all(.files[]; .sha256 != null)) | .files[].urls[]
+            | select(startswith("<mirror>")) | sub("^<mirror>"; $mirror)' source/engine/crates/infer/src/models.json)"
+          if [ -z "$urls" ]; then
+            echo "::error::the registry of the models names no file on the mirror"
+            exit 1
+          fi
+          missing=0
+          while read -r url; do
+            if ! curl -fsSL --retry 3 --range 0-0 -o /dev/null "$url"; then
+              echo "::error::$url cannot be downloaded"
+              missing=1
+            fi
+          done <<< "$urls"
+          exit "$missing"
+
+      # The source of LibRaw, which the engine compiles in under the CDDL, published beside the
+      # packages: the tarball of its release that .github/scripts/libraw.sh pins, checked against
+      # the SHA-256 there.
+      - name: The source of LibRaw
+        run: |
+          version="$(awk -F= '$1 == "version" { print $2; exit }' source/.github/scripts/libraw.sh)"
+          sha256="$(awk -F= '$1 == "sha256" { print $2; exit }' source/.github/scripts/libraw.sh)"
+          file="packages/LibRaw-$version.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors -o "$file" "https://www.libraw.org/data/LibRaw-$version.tar.gz"
+          echo "$sha256  $file" | sha256sum --check --strict
+          echo "LIBRAW_SOURCE=$file" >> "$GITHUB_ENV"
+
+      - name: The source of FFmpeg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$FFMPEG_SOURCE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::the SHA-256 of $FFMPEG_SOURCE is not filled in (FFMPEG_SOURCE_SHA256 of .github/workflows/desktop.yml)"
+            exit 1
+          fi
+          gh release download ffmpeg-build-1 --repo "$GITHUB_REPOSITORY" --pattern "$FFMPEG_SOURCE" --dir packages
+          echo "$FFMPEG_SOURCE_SHA256  packages/$FFMPEG_SOURCE" | sha256sum --check --strict
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'EOF'
-          The desktop application of Columbina, with the service and a Python of its own in it.
-          Nothing else needs to be installed.
+          The desktop application of Columbina: the agent, the editing studio and the photo editor, with
+          the engine of the studio and a Python of its own in it. Nothing else needs to be installed.
+
+          ## Install
 
           - **Windows 10 or 11 on x64**: `Columbina-…-windows-x64.zip`. Unpack it and open
             `Columbina.exe`. The application is not signed, so SmartScreen asks once: choose
             *More info*, then *Run anyway*.
           - **macOS 12 or later on Apple silicon**: `Columbina-…-macos-arm64.zip`. Unpack it, move
             `Columbina.app` into *Applications*, and let it open once in a terminal, since it is
-            not signed with a certificate of Apple:
+            not signed with a certificate of Apple, so Gatekeeper would not open it:
             `xattr -dr com.apple.quarantine /Applications/Columbina.app`
 
-          The engine of the studio in each package (`resources/engine` on Windows,
-          `Columbina.app/Contents/Resources/engine` on macOS) brings the libraries of FFmpeg, under
-          the LGPL, and Rust crates under their own licenses, and on Windows the DirectX Shader
-          Compiler of Microsoft, under the terms of the Windows SDK: see `THIRD_PARTY_ENGINE.md`
-          there. The editing studio opens on both systems, and the agent edits video with the same
-          engine.
+          The first start asks for the service of a model and its key, and on Windows whether you
+          accept the terms of the DirectX Shader Compiler of Microsoft. How to set up, and what the
+          application can do: [README](https://github.com/Yueran-ML/agent-harness#the-desktop-application).
 
-          The first start asks for the service of a model and its key. How to set up, and what
-          the application can do: [README](https://github.com/Yueran-ML/agent-harness#the-desktop-application).
+          ## System requirements
+
+          - **Windows**: the studio draws with Direct3D 12, so it needs a graphics card that supports
+            Direct3D 12, with a recent driver. Exports are encoded on a graphics card of NVIDIA, Intel
+            or AMD where there is one, and otherwise by the encoders of Windows (Media Foundation) or
+            as ProRes. The AI models need the Visual C++ Redistributable of Microsoft (x64), which
+            most computers have already; without it, the models do not run.
+          - **macOS**: 12 or later on Apple silicon. The AI models need macOS 14 or later.
+          - **Disk**: about 0.8 GB once unpacked, plus the proxies and caches that the studio writes
+            into `.columbina/studio` of each project folder (several GB for long 4K footage).
+
+          ## What is in the package
+
+          - The engine of the studio, with FFmpeg 9.0.3 built for Columbina under the
+            LGPL-2.1-or-later. The complete source of that FFmpeg, and of the libraries that it is
+            built with, is `columbina-ffmpeg-9.0.3-1-source.tar.xz` on this page.
+          - LibRaw 0.22.3, compiled into the engine under the CDDL-1.0; its source is
+            `LibRaw-0.22.3.tar.gz` on this page.
+          - OpenColorIO, Signalsmith Stretch, the database of Lensfun (lens profiles,
+            CC BY-SA 3.0), ONNX Runtime 1.32 for the processor, and on Windows the DirectX Shader
+            Compiler of the Windows SDK.
+          - Python 3.12 with the agent and its packages, and Electron with Chromium.
+
+          The licences and notices of all of it are in the folder `licenses` of the resources of
+          the application (`resources/licenses` on Windows, `Columbina.app/Contents/Resources/licenses`
+          on macOS), which *Settings → About → Open the licences* opens.
+
+          The AI models are not in the package. MI-GAN, EfficientSAM, BiRefNet, MODNet, Silero VAD and
+          VitTrack are downloaded when they are first used, each with its licence. The other models
+          that the application lists can be imported by hand from their files.
+
+          ## Coming from 0.1.10
+
+          The settings, the sessions of the agent and the keys stay where they are. The first start
+          of this version keeps a copy of the settings of 0.1.10 beside them, as
+          `preferences.0.1.10.json` (in `%APPDATA%\Columbina` on Windows,
+          `~/Library/Application Support/Columbina` on macOS). Video projects of 0.1.10 are migrated
+          into the studio, and their folders are left as they are, apart from a receipt
+          (`migrated.json`).
+
+          To go back, unpack the zip of [0.1.10](https://github.com/Yueran-ML/agent-harness/releases/tag/desktop-v0.1.10)
+          and open it. It ignores the settings that it does not know. To have the settings of 0.1.10
+          exactly as they were, close the application and put `preferences.0.1.10.json` in the place
+          of `preferences.json` first.
 
           The pictures, the opening film and the icon are AI-generated fan art and are not covered by
           the MIT license of the code. See [ASSETS.md](https://github.com/Yueran-ML/agent-harness/blob/main/desktop/ASSETS.md).
           EOF
           # A release of the tag may have been drafted on the site already, with the tag. It is given the
-          # packages, and keeps what it says.
+          # packages and the sources of FFmpeg and of LibRaw, and keeps what it says.
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" packages/*.zip --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$GITHUB_REF_NAME" packages/*.zip "packages/$FFMPEG_SOURCE" "$LIBRAW_SOURCE" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" packages/*.zip \
+            gh release create "$GITHUB_REF_NAME" packages/*.zip "packages/$FFMPEG_SOURCE" "$LIBRAW_SOURCE" \
               --repo "$GITHUB_REPOSITORY" \
               --title "Columbina desktop ${GITHUB_REF_NAME#desktop-v}" \
               --notes-file notes.md

@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+// The notices of the packages of npm that the page bundles, written into dist/ by the build.
+import { npmNotices } from './scripts/npm-notices.mjs';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), npmNotices()],
   base: './',
   server: { watch: { ignored: ['**/release/**', '**/dist/**'] } },
   build: {

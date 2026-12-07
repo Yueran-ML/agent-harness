@@ -1960,7 +1960,7 @@ describe('the assistants in the settings', () => {
 
 describe('newer versions of the application', () => {
   const releaseOf = (version: string) => `https://github.com/Yueran-ML/agent-harness/releases/tag/desktop-v${version}`;
-  const packaged = { version: '0.1.2', checks: true };
+  const packaged = { version: '0.1.2', checks: true, licences: null, bundled: null };
   const newer = (version = '0.1.3') => ({ newer: { version, page: releaseOf(version) }, failure: null });
   /** A shell that opens pages, as the page asks it to. */
   const opening = () => {
@@ -2034,7 +2034,7 @@ describe('newer versions of the application', () => {
   });
 
   it('show in the settings the version that runs, and that one from source looks for none', () => {
-    held.updates = updatesWith({ about: { version: '0.1.2', checks: false } });
+    held.updates = updatesWith({ about: { version: '0.1.2', checks: false, licences: null, bundled: null } });
     page(first());
     chord(',');
     expect(one('desktop-version').textContent).toBe('Desktop application 0.1.2.');

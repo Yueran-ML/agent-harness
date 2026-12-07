@@ -341,6 +341,7 @@ export const zhCN: Messages = {
     latest: '回到最新',
     replay: '回放',
     showLog: '查看日志',
+    openLicences: '打开许可文件夹',
     lastWords: '它最后写下的内容',
     recentProjects: '最近的项目',
     notices: '通知',
@@ -1430,6 +1431,8 @@ export const zhCN: Messages = {
     noChanges: '这个任务没有改动任何文件。',
     about: (version: string, protocol: number) => `Columbina ${version}，协议版本 ${protocol}。`,
     logKept: '服务进程出的问题会写进这台电脑上的一份日志。',
+    ownLicence: 'Columbina 采用 MIT 许可。图片、开场影片和图标不在其中。',
+    licencesKept: 'Columbina 自带的所有软件的许可和声明都在这个文件夹里。',
 
     updates: {
       version: (version: string) => `桌面版 ${version}。`,

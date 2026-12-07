@@ -1113,7 +1113,7 @@ export async function bundleEngine({ resources, desktop, located }) {
   const ortList = await ortNotice(ort, folder, platform);
   const vendoredList = await writeVendoredNotices({ out: folder });
   const crates = await rustCrates({ engine: path.join(repository, 'engine'), target: hostTarget(platform) });
-  const crateList = await writeCrateNotices({ crates, out: folder });
+  const crateList = await writeCrateNotices({ crates, out: folder, engine: path.join(repository, 'engine') });
   const notice = await withoutComments('THIRD_PARTY_ENGINE.md');
   await writeFile(path.join(folder, 'THIRD_PARTY_ENGINE.md'), [
     notice.trimEnd(), '',

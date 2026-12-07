@@ -422,6 +422,7 @@ export const en = {
     latest: 'Latest',
     replay: 'Replay',
     showLog: 'Show the log',
+    openLicences: 'Open the licences',
     lastWords: 'What it wrote last',
     recentProjects: 'Recent projects',
     notices: 'Notices',
@@ -1699,6 +1700,8 @@ export const en = {
     noChanges: 'No file was changed in this task.',
     about: (version: string, protocol: number) => `Columbina ${version}, protocol ${protocol}.`,
     logKept: 'What goes wrong in the service process is written to a log on this computer.',
+    ownLicence: 'Columbina is under the MIT licence. The pictures, the opening film and the icon are not.',
+    licencesKept: 'The licences and notices of all that Columbina brings are in this folder.',
 
     /** Newer versions of the application. */
     updates: {

@@ -319,9 +319,7 @@ jobs:
       # libraries that it is built with), an asset of the release ffmpeg-build-1 of this repository,
       # published with every release of the desktop.
       FFMPEG_SOURCE: columbina-ffmpeg-9.0.3-1-source.tar.xz
-      # FILL IN (rp-ffmpeg): the SHA-256 of columbina-ffmpeg-9.0.3-1-source.tar.xz, from
-      # _review/plans/codex/rp-ffmpeg-report.md. Until it is filled in, no release is published.
-      FFMPEG_SOURCE_SHA256: FILL-IN-SHA256-OF-columbina-ffmpeg-9.0.3-1-source.tar.xz
+      FFMPEG_SOURCE_SHA256: 7356d5594b0ffda1b3e9b9a25f23a616504af76b7c55bac48e7f9da3d591abf6
     steps:
       # A tag alone does not publish: the author also sets the variable DESKTOP_RELEASE_ALLOWED of the
       # repository to the tag, before each release.

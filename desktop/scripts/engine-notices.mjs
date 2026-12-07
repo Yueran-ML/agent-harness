@@ -548,8 +548,41 @@ async function licenseText(spdx, crates) {
   return null;
 }
 
-/** Write the license files of the crates into <out>/licenses/crates, and answer the Markdown that lists them. */
-export async function writeCrateNotices({ crates, out }) {
+/** A line of a license text that says who holds the copyright ("Copyright (c) 2019 Someone", "Copyright 2020 ..."). */
+export const BORROWED_COPYRIGHT = /^\s*copyright\s+(\(c\)|©|\d{4})/im;
+
+/** Where the notices of the standard library of Rust are put, in the folder of the engine. */
+export const RUST_LIBRARY_NOTICES = path.join('licenses', 'Rust', 'COPYRIGHT-library.html');
+
+/**
+ * The notices of the standard library of Rust as the toolchain of the engine brings them
+ * (share/doc/rust/COPYRIGHT-library.html of its sysroot: the library's licenses, and those of the
+ * crates that it is built from, with their texts). rustc runs in the engine's folder, so that its
+ * rust-toolchain.toml holds; it is taken from RUSTC, else PATH.
+ */
+export function rustLibraryNotices(engine) {
+  const rustc = process.env.RUSTC || 'rustc';
+  const result = spawnSync(rustc, ['--print', 'sysroot'], { cwd: engine, encoding: 'utf8', timeout: 120_000, shell: false });
+  if (result.error) throw new Error(`rustc could not be run (${rustc}): ${result.error.message}`);
+  if (result.status !== 0) throw new Error(`rustc --print sysroot ended with ${result.status}:\n${result.stderr}`);
+  const file = path.join(result.stdout.trim(), 'share', 'doc', 'rust', 'COPYRIGHT-library.html');
+  if (!existsSync(file)) throw new Error(`The toolchain of the engine has no notices of the standard library of Rust: there is no ${file}.`);
+  return file;
+}
+
+/**
+ * Write the license files of the crates into <out>/licenses/crates, and answer the Markdown that
+ * lists them. With `engine`, the notices of the standard library of Rust of its toolchain are
+ * written into <out>/licenses/Rust too.
+ */
+export async function writeCrateNotices({ crates, out, engine }) {
+  let library = null;
+  if (engine) {
+    const target = path.join(out, RUST_LIBRARY_NOTICES);
+    await mkdir(path.dirname(target), { recursive: true });
+    await copyFile(rustLibraryNotices(engine), target);
+    library = RUST_LIBRARY_NOTICES.split(path.sep).join('/');
+  }
   const root = path.join(out, 'licenses', 'crates');
   await rm(root, { recursive: true, force: true });
   await mkdir(root, { recursive: true });
@@ -586,6 +619,10 @@ export async function writeCrateNotices({ crates, out }) {
       const chosen = offered.includes('Apache-2.0') ? 'Apache-2.0' : offered.length === 1 ? offered[0] : null;
       const found = chosen ? await licenseText(chosen, crates) : null;
       if (!found) throw new Error(`${one.name} ${one.version} brings no license file, and no text of ${one.license ?? 'its license'} was found among the other crates.`);
+      // A text that names who holds the copyright names the authors of the other crate, not of this one.
+      if (BORROWED_COPYRIGHT.test(found.text)) {
+        throw new Error(`${one.name} ${one.version} brings no license file, and the text of ${chosen} of ${found.from} names its own copyright: give ${one.name} the text with its own authors in the overrides of scripts/engine-notices.mjs.`);
+      }
       const head = [
         `${one.name} ${one.version} (${one.repository ?? `https://crates.io/crates/${one.name}`})`,
         `Authors: ${one.authors.join(', ') || 'not named'}`,
@@ -614,7 +651,8 @@ export async function writeCrateNotices({ crates, out }) {
   }
   return [
     `The engine is compiled from ${crates.length} crates of crates.io besides Columbina's own (MIT), and with`,
-    'the standard library of Rust (MIT OR Apache-2.0, https://github.com/rust-lang/rust). Each crate\'s',
+    `the standard library of Rust (MIT OR Apache-2.0, https://github.com/rust-lang/rust)${library ? `, whose notices, with the texts of`
+      + ` the licenses of the crates that it is built from, are \`${library}\` as its toolchain brings them` : ''}. Each crate's`,
     'license files are copied unchanged into `licenses/crates/<name>-<version>/`.',
     '',
     '| Crate | Version | License | Source | License files |',
@@ -633,6 +671,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const engine = path.resolve(args.get('--engine') ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'engine'));
   const crates = await rustCrates({ engine, target: args.get('--target') ?? hostTarget() });
   await mkdir(out, { recursive: true });
-  await writeFile(path.join(out, 'RUST-CRATES.md'), `# Rust crates in the engine\n\n${await writeCrateNotices({ crates, out })}`);
+  await writeFile(path.join(out, 'RUST-CRATES.md'), `# Rust crates in the engine\n\n${await writeCrateNotices({ crates, out, engine })}`);
   console.log(`${crates.length} crates, written to ${path.resolve(out)}`);
 }

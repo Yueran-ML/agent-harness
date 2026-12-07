@@ -125,7 +125,9 @@ jobs:
         run: npx vitest run --project unit
 
   # The engine of video (engine/), in Rust, against FFmpeg 9.0: see .github/scripts/ffmpeg.sh for
-  # where it comes from. The studio is made for Windows first; the job engine-macos below takes
+  # where it comes from. On Windows that is the LGPL build that the package brings, Columbina's own
+  # (.github/scripts/ffmpeg-lgpl-windows.sh), from the release ffmpeg-build-<n> of this repository,
+  # so the tests run against the very DLLs that are shipped. The studio is made for Windows first; the job engine-macos below takes
   # the same steps on macOS. cargo runs in engine/, so that its rust-toolchain.toml holds. The
   # runner has no graphics card, only the software adapter of the system (WARP): the tests that draw
   # run on it, but for those that hold a card to the numbers of the processor or to the bit,

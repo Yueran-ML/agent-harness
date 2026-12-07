@@ -6,8 +6,9 @@ name: Desktop
 # the packages with the run for a week, without a release. The package on PyPI is not touched.
 #
 # Each package brings the engine of the studio, built here for release, with the LGPL shared build
-# of FFmpeg 9.0 that it is built with (see desktop/electron/engine-bundle.mjs): on Windows that of
-# BtbN, on macOS one built here from the source of its release by
+# of FFmpeg 9.0 that it is built with (see desktop/electron/engine-bundle.mjs): on Windows
+# Columbina's own (.github/scripts/ffmpeg-lgpl-windows.sh), from the release ffmpeg-build-<n> of
+# this repository, on macOS one built here from the source of its release by
 # .github/scripts/ffmpeg-lgpl-macos.sh, which links nothing but macOS and the libraries of others
 # that the build of Windows has too (dav1d, SVT-AV1, Opus, LAME), built by it from pinned
 # tarballs. On macOS the package also brings the host of the studio's view (desktop/build/view-host, built by electron/package.mjs),
@@ -75,9 +76,9 @@ jobs:
       - name: Test
         run: npm test
 
-      # On Windows, the LGPL shared build of BtbN that the engine is built with and that goes into
-      # the package (FFMPEG_DIR), checked against the checksums of its release as for the engine of
-      # CI; and a GPL build, which only makes the film that the engine of the package is tried with
+      # On Windows, Columbina's LGPL shared build that the engine is built with and that goes into
+      # the package (FFMPEG_DIR), the zip of the release ffmpeg-build-<n> checked against its
+      # SHA-256 and its manifest, as for the engine of CI; and a GPL build of BtbN, which only makes the film that the engine of the package is tried with
       # (COLUMBINA_TEST_FFMPEG) and is not packaged. Neither is put on PATH.
       - name: FFmpeg 9.0
         if: runner.os == 'Windows'

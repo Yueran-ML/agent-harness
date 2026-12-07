@@ -113,7 +113,7 @@ import { chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from '
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import {
-  FFMPEG_FORBIDDEN, FFMPEG_MACOS_SCRIPT, FFMPEG_OWN_LICENSES, FFMPEG_VERSION, FFMPEG_WINDOWS_NAME, FFMPEG_WINDOWS_RECORDS, FFMPEG_WINDOWS_SCRIPT,
+  FFMPEG_FORBIDDEN, FFMPEG_MACOS_SCRIPT, FFMPEG_OWN_LICENSES, FFMPEG_VERSION, FFMPEG_WINDOWS_NAME, FFMPEG_WINDOWS_RECORDS, FFMPEG_WINDOWS_RUNTIME, FFMPEG_WINDOWS_SCRIPT,
   ffmpegBuildNotice, ffmpegLibOptions, ffmpegLibraries, hostTarget, locateLibraw, locateOcio, rustCrates, shippedText, writeCrateNotices,
   writeLensfunNotices, writeLibrawNotices, writeOcioNotices, writeOrtNotices, writeVendoredNotices,
 } from '../scripts/engine-notices.mjs';
@@ -520,6 +520,7 @@ export function ffmpegLicenseFiles(root, options, platform) {
   const files = [
     ...FFMPEG_OWN_LICENSES.map((file) => ['FFmpeg', path.join(root, 'share', 'licenses', 'FFmpeg', file)]),
     ...ffmpegLibraries(platform).flatMap((one) => one.files.map((file) => [one.name, path.join(root, 'share', 'licenses', one.name, file)])),
+    ...(platform === 'darwin' ? [] : FFMPEG_WINDOWS_RUNTIME.flatMap((one) => one.files.map((file) => [one.name, path.join(root, 'share', 'licenses', one.name, file)]))),
   ];
   const missing = files.filter(([, file]) => !existsSync(file)).map(([, file]) => path.relative(root, file));
   if (missing.length > 0) {

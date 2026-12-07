@@ -39,7 +39,7 @@ import {
   runtimeImports, strangers,
 } from '../electron/engine-bundle.mjs';
 import {
-  FFMPEG_OWN_LICENSES, FFMPEG_SHA256, FFMPEG_WINDOWS_NAME, FFMPEG_WINDOWS_RECORDS, ffmpegLibraries, LENSFUN_LICENCE_FILE, LIBRAW_FILES, LIBRAW_VERSION, OCIO_PARTS, OCIO_VERSION } from './engine-notices.mjs';
+  FFMPEG_OWN_LICENSES, FFMPEG_SHA256, FFMPEG_WINDOWS_NAME, FFMPEG_WINDOWS_RECORDS, FFMPEG_WINDOWS_RUNTIME, ffmpegLibraries, LENSFUN_LICENCE_FILE, LIBRAW_FILES, LIBRAW_VERSION, OCIO_PARTS, OCIO_VERSION } from './engine-notices.mjs';
 
 /** The folder of the engine in the package of each system, its programs, and the libraries of FFmpeg beside them. */
 const systems = {
@@ -87,6 +87,7 @@ if (withOrt) {
 const notices = [
   'licenses/FFmpeg/LICENSE.txt', ...FFMPEG_OWN_LICENSES.map((file) => `licenses/FFmpeg/FFmpeg/${file}`),
   ...ffmpegLibraries(process.platform).flatMap((one) => one.files.map((file) => `licenses/FFmpeg/${one.name}/${file}`)),
+  ...(windows ? FFMPEG_WINDOWS_RUNTIME.flatMap((one) => one.files.map((file) => `licenses/FFmpeg/${one.name}/${file}`)) : []),
   ...(windows ? FFMPEG_WINDOWS_RECORDS.filter((name) => name !== 'MANIFEST.sha256').map((name) => `licenses/FFmpeg/${name}`) : []),
   ...(withDxc ? ['licenses/DirectXShaderCompiler/THIRD-PARTY-NOTICES.txt'] : []),
   ...(withOrt ? ORT_LICENCES.map((file) => `licenses/ONNXRuntime/${file}`) : []),

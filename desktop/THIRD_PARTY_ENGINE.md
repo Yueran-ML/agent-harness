@@ -44,8 +44,10 @@ and the build of ONNX Runtime that the package brings, and the Rust crates in th
   the libraries of others that the same script builds as static libraries from the tarballs of
   their releases and links into the files of FFmpeg: dav1d (AV1 decoding), SVT-AV1 (AV1
   encoding), Opus, LAME (MP3 encoding), zlib and libvpl (Intel Quick Sync Video), and the headers
-  of nv-codec-headers (NVIDIA NVENC and NVDEC) and of AMF (AMD). *This build of FFmpeg* below names
-  their versions, sources and licenses. The packaging checks that its `ffmpeg -buildconf` says so.
+  of nv-codec-headers (NVIDIA NVENC and NVDEC) and of AMF (AMD). The toolchain that built it links
+  in its own runtime: the start-up code of MinGW-w64, and winpthreads for libvpl. *This build of
+  FFmpeg* below names their versions, sources and licenses. The packaging checks that its `ffmpeg
+  -buildconf` says so.
 <!-- /win32 -->
 <!-- darwin -->
 `libavcodec.63.dylib`, `libavformat.63.dylib`, `libavutil.61.dylib`, `libswresample.7.dylib`,

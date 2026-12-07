@@ -197,6 +197,22 @@ export const FFMPEG_WINDOWS_SOURCE = `${FFMPEG_WINDOWS_NAME}-source.tar.xz`;
 export const FFMPEG_WINDOWS_RECORDS = ['MANIFEST.sha256', 'BUILD.txt', 'NOTICES.txt', 'changes.diff'];
 /** What the packaging refuses in the configuration of an FFmpeg that it brings, besides --enable-gpl and --enable-nonfree. */
 export const FFMPEG_FORBIDDEN = ['--enable-version3', '--enable-cuda-nvcc', '--enable-libnpp'];
+/**
+ * What the toolchain of the build of Windows (MSYS2 UCRT64) links into its files, whose notices go with them: the
+ * start-up code of MinGW-w64, and winpthreads, which the C++ runtime of the dispatcher of libvpl uses. ffmpeg-lgpl-windows.sh
+ * copies their license files from the packages of MSYS2 into share/licenses/<name>/, and its BUILD.txt names the versions
+ * of those packages. libgcc and libstdc++, also linked in, are of GCC under its Runtime Library Exception.
+ */
+export const FFMPEG_WINDOWS_RUNTIME = [
+  {
+    name: 'MinGW-w64', use: 'the start-up code and runtime support of each file', package: 'mingw-w64-ucrt-x86_64-crt',
+    license: 'MinGW-w64 runtime licensing (its own BSD-style license and those of the parts it names)', files: ['COPYING.MinGW-w64-runtime.txt'],
+  },
+  {
+    name: 'winpthreads', use: 'the threads of the C++ runtime of the dispatcher of libvpl', package: 'mingw-w64-ucrt-x86_64-winpthreads',
+    license: 'MIT, with parts under BSD 3-Clause', files: ['COPYING'],
+  },
+];
 
 /**
  * The libraries of others in the FFmpeg of each system, as ffmpeg-pins.sh pins them: `key` is the prefix of their lines there,
@@ -313,6 +329,16 @@ export function ffmpegBuildNotice(versionLine, options, platform) {
     '| --- | --- | --- | --- | --- | --- |',
     ...ffmpegLibraries(platform).map((one) => `| ${one.name} | ${one.version} | ${one.use} (\`${one.option}\`) | ${one.license} | ${one.source} (\`${one.sha256}\`) | ${one.files.map((file) => `\`licenses/FFmpeg/${one.name}/${file}\``).join(', ')} |`),
     '',
+    ...(mac
+      ? []
+      : [
+        '- The toolchain that built it, MSYS2 UCRT64, links into each of its files what is below, at the versions of',
+        '  its packages that `licenses/FFmpeg/BUILD.txt` lists. libgcc and libstdc++ of GCC are linked in too, under',
+        '  the GCC Runtime Library Exception.',
+        '',
+        ...FFMPEG_WINDOWS_RUNTIME.map((one) => `  - ${one.name} (the package \`${one.package}\`): ${one.use}. ${one.license}: ${one.files.map((file) => `\`licenses/FFmpeg/${one.name}/${file}\``).join(', ')}.`),
+        '',
+      ]),
     '- It is configured (`ffmpeg -hide_banner -buildconf`) with:',
     '',
     '```',

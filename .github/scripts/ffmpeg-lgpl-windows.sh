@@ -17,9 +17,10 @@
 #     so that it is under the LGPL version 2.1 or later. scale_cuda is compiled with clang
 #     (--enable-cuda-llvm, never nvcc); where clang cannot, the build goes on without scale_cuda
 #     (the proxies then scale on the processor) and BUILD.txt says so.
-# libgcc and libstdc++ are linked statically, and the threads are those of Windows, so that the
-# DLLs and programs load nothing but one another and libraries of Windows itself: that is checked
-# with objdump at the end, with the components of the build and its license.
+# libgcc, libstdc++ and winpthreads (for libvpl) are linked statically, and FFmpeg's threads are
+# those of Windows, so that the DLLs and programs load nothing but one another and libraries of
+# Windows itself: that is checked with objdump at the end, with the components of the build and
+# its license.
 #
 # The build is written to <out>/columbina-ffmpeg-<version>-<build>/:
 #   bin/          ffmpeg.exe, ffprobe.exe and the DLLs
@@ -213,6 +214,11 @@ cmake -S "$(src libvpl)" -B "$work/build/libvpl" -G Ninja -DCMAKE_BUILD_TYPE=Rel
   -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DINSTALL_EXAMPLES=OFF
 cmake --build "$work/build/libvpl" -j "$jobs"
 cmake --install "$work/build/libvpl"
+# The dispatcher is C++, and its vpl.pc names no C++ runtime for a static link: the static one of
+# GCC and the winpthreads that it uses, so that the DLLs load no libstdc++-6.dll or
+# libwinpthread-1.dll (their notices are in share/licenses, see below).
+sed -i 's|^Libs.private:.*$|Libs.private: -l:libstdc++.a -l:libwinpthread.a|' "$deps/lib/pkgconfig/vpl.pc"
+grep -q '^Libs.private: -l:libstdc++.a -l:libwinpthread.a$' "$deps/lib/pkgconfig/vpl.pc" || fail "vpl.pc has no line Libs.private"
 
 # FFmpeg. The components of ffmpeg-pins.sh, comma separated.
 listed() { printf '%s' "$1" | tr ' ' ','; }
@@ -265,6 +271,8 @@ fallback=
 if ! configure_ffmpeg; then
   tail -n 30 "$work/build/ffmpeg/ffbuild/config.log" >&2 || true
   cat "$work/configure.out" >&2
+  # Only a failure of CUDA with clang falls back; any other is the failure of the build.
+  grep -qiE 'cuda|nvptx' "$work/configure.out" || fail "configure of FFmpeg failed, not for --enable-cuda-llvm"
   # D6: without clang for CUDA, no scale_cuda; NVENC and NVDEC stay.
   echo "ffmpeg-lgpl-windows.sh: configure failed with --enable-cuda-llvm; configuring again without it, and without scale_cuda" >&2
   cuda_llvm=
@@ -350,6 +358,16 @@ for key in $keys; do
     for file in $(pin "$key" licenses); do cp "$(src "$key")/$file" "$to/$file"; done
   fi
 done
+
+# The runtime of the toolchain, linked into every file: the start-up code of MinGW-w64, whose notices
+# are to go with the files, and winpthreads, for the C++ runtime of libvpl. libgcc and libstdc++,
+# also linked in, are of GCC, under its Runtime Library Exception, which asks for no notice.
+mkdir -p "$folder/share/licenses/MinGW-w64" "$folder/share/licenses/winpthreads"
+cp "$MINGW_PREFIX/share/licenses/crt/COPYING.MinGW-w64-runtime.txt" "$folder/share/licenses/MinGW-w64/"
+cp "$MINGW_PREFIX/share/licenses/winpthreads/COPYING" "$folder/share/licenses/winpthreads/"
+runtime_crt="$(pacman -Q "${MINGW_PACKAGE_PREFIX}-crt")"
+runtime_winpthreads="$(pacman -Q "${MINGW_PACKAGE_PREFIX}-winpthreads")"
+runtime_gcc="$(pacman -Q "${MINGW_PACKAGE_PREFIX}-gcc")"
 
 # What was changed in the sources before they were built: nothing. They were built out of their
 # trees, or from copies, so the trees are as they were unpacked.
@@ -490,6 +508,15 @@ use_of() {
     echo "    Source:  $(pin "$key" url)"
     echo "             SHA-256 $(pin "$key" sha256)"
   done
+  echo
+  echo "Linked into each file from the toolchain that built it (MSYS2 UCRT64), as BUILD.txt lists its packages:"
+  echo
+  echo "  MinGW-w64 runtime ($runtime_crt): the start-up code and runtime support of each file"
+  echo "    License: MinGW-w64 runtime licensing, in share/licenses/MinGW-w64/ (COPYING.MinGW-w64-runtime.txt)"
+  echo "  winpthreads ($runtime_winpthreads): the threads of the C++ runtime of the dispatcher of libvpl"
+  echo "    License: MIT, with parts under BSD 3-Clause, in share/licenses/winpthreads/ (COPYING)"
+  echo "  libgcc and libstdc++ ($runtime_gcc): GNU General Public License, version 3, with the GCC Runtime"
+  echo "    Library Exception, under which they are linked into these files and ask for no notice"
   echo
   echo "The source of all of it, every tarball above unchanged with the scripts that built it from them,"
   echo "is $name-source.tar.xz, published with this build as an asset of the release"

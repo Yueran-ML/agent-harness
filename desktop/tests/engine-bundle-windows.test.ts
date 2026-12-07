@@ -7,7 +7,7 @@ import { afterEach, expect, it } from 'vitest';
 import { checkWindowsBuild, ffmpegLicenseFiles, LAYOUT } from '../electron/engine-bundle.mjs';
 import {
   FFMPEG_FORBIDDEN, FFMPEG_LIBRARIES, FFMPEG_OWN_LICENSES, FFMPEG_PINS, FFMPEG_SHA256, FFMPEG_SOURCE, FFMPEG_VERSION, FFMPEG_WINDOWS_BUILD,
-  FFMPEG_WINDOWS_NAME, FFMPEG_WINDOWS_RECORDS, FFMPEG_WINDOWS_RELEASE, FFMPEG_WINDOWS_SCRIPT, FFMPEG_WINDOWS_SOURCE, ffmpegBuildNotice,
+  FFMPEG_WINDOWS_NAME, FFMPEG_WINDOWS_RECORDS, FFMPEG_WINDOWS_RELEASE, FFMPEG_WINDOWS_RUNTIME, FFMPEG_WINDOWS_SCRIPT, FFMPEG_WINDOWS_SOURCE, ffmpegBuildNotice,
   ffmpegLibOptions, ffmpegLibraries,
 } from '../scripts/engine-notices.mjs';
 
@@ -75,6 +75,11 @@ it('builds the FFmpeg of Windows from the pins, from nothing up, as an LGPL buil
   // The first line of its BUILD.txt is what the packaging recognises it by.
   expect(script).toContain('echo "Columbina\'s build of FFmpeg $ffmpeg_version for Windows on x64: $name (win64, LGPL, shared)"');
   expect(script).toContain('name="columbina-ffmpeg-$ffmpeg_version-$ffmpeg_build"');
+  // The license files of what the toolchain links in come from the packages of MSYS2 that the notices name.
+  for (const one of FFMPEG_WINDOWS_RUNTIME) {
+    for (const file of one.files) expect(script).toMatch(new RegExp(`cp "\\$MINGW_PREFIX/share/licenses/[a-z]+/${file.replaceAll('.', '\\.')}" "\\$folder/share/licenses/${one.name}/"`));
+    expect(script).toContain(`pacman -Q "\${MINGW_PACKAGE_PREFIX}-${one.package.replace('mingw-w64-ucrt-x86_64-', '')}"`);
+  }
   // CI fetches that build from the release of the repository, by the SHA-256 of its zip.
   const fetch = await readFile(path.join(repository, '.github', 'scripts', 'ffmpeg.sh'), 'utf8');
   expect(fetch).toContain('own="columbina-ffmpeg-$ffmpeg_version-$ffmpeg_build"');
@@ -102,7 +107,8 @@ async function windowsBuild(first = `Columbina's build of FFmpeg ${FFMPEG_VERSIO
     'NOTICES.txt': 'notices',
     'changes.diff': '',
     ...Object.fromEntries(FFMPEG_OWN_LICENSES.map(file => [`share/licenses/FFmpeg/${file}`, `FFmpeg ${file}`])),
-    ...Object.fromEntries(ffmpegLibraries('win32').flatMap(one => one.files.map(file => [`share/licenses/${one.name}/${file}`, `${one.name} ${file}`]))),
+    ...Object.fromEntries([...ffmpegLibraries('win32'), ...FFMPEG_WINDOWS_RUNTIME]
+      .flatMap(one => one.files.map(file => [`share/licenses/${one.name}/${file}`, `${one.name} ${file}`]))),
   };
   const lines: string[] = [];
   for (const [name, text] of Object.entries(files)) {
@@ -143,6 +149,7 @@ it('takes the license files of the FFmpeg of Windows and of every library linked
   expect(ffmpegLicenseFiles(root, options, 'win32')).toEqual([
     ...FFMPEG_OWN_LICENSES.map(file => ['FFmpeg', path.join(root, 'share', 'licenses', 'FFmpeg', file)]),
     ...ffmpegLibraries('win32').flatMap(one => one.files.map(file => [one.name, path.join(root, 'share', 'licenses', one.name, file)])),
+    ...FFMPEG_WINDOWS_RUNTIME.flatMap(one => one.files.map(file => [one.name, path.join(root, 'share', 'licenses', one.name, file)])),
   ]);
   // The headers of NVIDIA and AMD and zlib are named too, though not by an --enable-lib… option.
   expect(ffmpegLibraries('win32').map(one => one.name)).toEqual(expect.arrayContaining(['zlib', 'nv-codec-headers', 'AMF', 'libvpl']));
@@ -150,6 +157,9 @@ it('takes the license files of the FFmpeg of Windows and of every library linked
   expect(() => ffmpegLicenseFiles(root, options.filter(option => option !== '--enable-libvpl'), 'win32')).toThrow(/--enable-libvpl/);
   // The macOS list is not that of Windows.
   expect(() => ffmpegLicenseFiles(root, options, 'darwin')).toThrow(/ffmpeg-lgpl-macos\.sh/);
+  // So is what the toolchain links in: the start-up code of MinGW-w64, and winpthreads for the C++ of libvpl.
+  await rm(path.join(root, 'share', 'licenses', 'MinGW-w64', 'COPYING.MinGW-w64-runtime.txt'));
+  expect(() => ffmpegLicenseFiles(root, options, 'win32')).toThrow(/has no share[\\/]licenses[\\/]MinGW-w64[\\/]COPYING\.MinGW-w64-runtime\.txt/);
   await rm(path.join(root, 'share', 'licenses', 'libvpl', 'third-party-programs.txt'));
   expect(() => ffmpegLicenseFiles(root, options, 'win32')).toThrow(/has no share[\\/]licenses[\\/]libvpl[\\/]third-party-programs\.txt/);
 });
@@ -166,6 +176,10 @@ it('tells in the notices of Windows which build it is, where its zip and its sou
     expect(notice).toContain(said);
   }
   expect(notice).not.toContain('@loader_path');
+  for (const one of FFMPEG_WINDOWS_RUNTIME) {
+    for (const said of [one.name, one.package, one.license, ...one.files.map(file => `licenses/FFmpeg/${one.name}/${file}`)]) expect(notice).toContain(said);
+  }
+  expect(notice).toContain('GCC Runtime Library Exception');
   for (const one of ffmpegLibraries('win32')) {
     for (const said of [one.name, one.version, one.source, one.sha256, one.license, one.option, ...one.files.map(file => `licenses/FFmpeg/${one.name}/${file}`)]) {
       expect(notice).toContain(said);

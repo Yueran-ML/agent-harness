@@ -343,21 +343,40 @@ jobs:
       # mirror (the release ai-models-1), so each file of theirs there is asked for, one byte of it.
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: engine/crates/infer/src/models.json
+          sparse-checkout: |
+            engine/crates/infer/src/models.json
+            .github/scripts/libraw.sh
           sparse-checkout-cone-mode: false
           path: source
 
       - name: The models that can be downloaded are on the mirror
         run: |
+          urls="$(jq -r '.mirror as $mirror | .models[] | select(all(.files[]; .sha256 != null)) | .files[].urls[]
+            | select(startswith("<mirror>")) | sub("^<mirror>"; $mirror)' source/engine/crates/infer/src/models.json)"
+          if [ -z "$urls" ]; then
+            echo "::error::the registry of the models names no file on the mirror"
+            exit 1
+          fi
           missing=0
           while read -r url; do
             if ! curl -fsSL --retry 3 --range 0-0 -o /dev/null "$url"; then
               echo "::error::$url cannot be downloaded"
               missing=1
             fi
-          done < <(jq -r '.mirror as $mirror | .models[] | select(all(.files[]; .sha256 != null)) | .files[].urls[]
-            | select(startswith("<mirror>")) | sub("^<mirror>"; $mirror)' source/engine/crates/infer/src/models.json)
+          done <<< "$urls"
           exit "$missing"
+
+      # The source of LibRaw, which the engine compiles in under the CDDL, published beside the
+      # packages: the tarball of its release that .github/scripts/libraw.sh pins, checked against
+      # the SHA-256 there.
+      - name: The source of LibRaw
+        run: |
+          version="$(awk -F= '$1 == "version" { print $2; exit }' source/.github/scripts/libraw.sh)"
+          sha256="$(awk -F= '$1 == "sha256" { print $2; exit }' source/.github/scripts/libraw.sh)"
+          file="packages/LibRaw-$version.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors -o "$file" "https://www.libraw.org/data/LibRaw-$version.tar.gz"
+          echo "$sha256  $file" | sha256sum --check --strict
+          echo "LIBRAW_SOURCE=$file" >> "$GITHUB_ENV"
 
       - name: The source of FFmpeg
         env:
@@ -408,7 +427,9 @@ jobs:
           - The engine of the studio, with FFmpeg 9.0.3 built for Columbina under the
             LGPL-2.1-or-later. The complete source of that FFmpeg, and of the libraries that it is
             built with, is `columbina-ffmpeg-9.0.3-1-source.tar.xz` on this page.
-          - OpenColorIO, LibRaw, Signalsmith Stretch, the database of Lensfun (lens profiles,
+          - LibRaw 0.22.3, compiled into the engine under the CDDL-1.0; its source is
+            `LibRaw-0.22.3.tar.gz` on this page.
+          - OpenColorIO, Signalsmith Stretch, the database of Lensfun (lens profiles,
             CC BY-SA 3.0), ONNX Runtime 1.32 for the processor, and on Windows the DirectX Shader
             Compiler of the Windows SDK.
           - Python 3.12 with the agent and its packages, and Electron with Chromium.
@@ -439,11 +460,11 @@ jobs:
           the MIT license of the code. See [ASSETS.md](https://github.com/Yueran-ML/agent-harness/blob/main/desktop/ASSETS.md).
           EOF
           # A release of the tag may have been drafted on the site already, with the tag. It is given the
-          # packages and the source of FFmpeg, and keeps what it says.
+          # packages and the sources of FFmpeg and of LibRaw, and keeps what it says.
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" packages/*.zip "packages/$FFMPEG_SOURCE" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$GITHUB_REF_NAME" packages/*.zip "packages/$FFMPEG_SOURCE" "$LIBRAW_SOURCE" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" packages/*.zip "packages/$FFMPEG_SOURCE" \
+            gh release create "$GITHUB_REF_NAME" packages/*.zip "packages/$FFMPEG_SOURCE" "$LIBRAW_SOURCE" \
               --repo "$GITHUB_REPOSITORY" \
               --title "Columbina desktop ${GITHUB_REF_NAME#desktop-v}" \
               --notes-file notes.md

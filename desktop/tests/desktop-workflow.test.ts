@@ -71,6 +71,11 @@ it('publishes only a release that the author allows, with the source of its FFmp
   expect(release).toContain('sha256sum --check --strict');
   const publish = steps[named(steps, 'Publish')];
   expect(publish.match(/"packages\/\$FFMPEG_SOURCE"/g)).toHaveLength(2);
+  // And the source of LibRaw, of the version and the SHA-256 that .github/scripts/libraw.sh pins.
+  expect(steps[named(steps, 'The source of LibRaw')]).toContain('source/.github/scripts/libraw.sh');
+  expect(publish.match(/"\$LIBRAW_SOURCE"/g)).toHaveLength(2);
+  const libraw = /^version=([\d.]+)$/m.exec(await read('.github', 'scripts', 'libraw.sh'))?.[1];
+  expect(publish).toContain(`\`LibRaw-${libraw}.tar.gz\` on this page`);
   // The notes say where the source is, and claim nothing of the law.
   expect(publish).toContain(FFMPEG_SOURCE);
   expect(publish).toContain('LGPL-2.1-or-later');

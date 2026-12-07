@@ -1158,7 +1158,7 @@ async function openStudio(cwd) {
   let session;
   try {
     session = await engine.openEngine({
-      program, project, env: engineEnvironment(program), logFile: engineLogPath(), kill: killTree,
+      program, project, env: engineEnvironment(program), logFile: engineLogPath(), kill: killTree, version: app.getVersion(),
       onEvent: (what) => {
         if (what.kind === 'exited' && studio?.number === number) {
           stopMigration(studio);

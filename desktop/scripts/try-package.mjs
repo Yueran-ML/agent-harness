@@ -2,14 +2,25 @@
 // have it: the pages and the three visual files are in it, and its Python runs Columbina on its own.
 // The Python is given a home of its own, a keyring that keeps nothing and a scripted model, so no key
 // and no service of a model is needed. It answers a task, and it greets and leaves as the window has
-// it do. Nothing of this is written into the package.
+// it do. Nothing of this is written into the package. Before that, its licences and notices are
+// looked at, and the whole of it is looked through for what a package must not bring
+// (scripts/package-hygiene.mjs).
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { checkPackageAssets } from './check-package-assets.mjs';
+import { NOTICES_FILE } from './npm-notices.mjs';
+import { hygieneProblems } from './package-hygiene.mjs';
+import { CREDITS_FILE, LICENCES_FOLDER } from './package-licences.mjs';
+
+/** The files of the folder of the licences that every package has. */
+const LICENCE_FILES = [
+  'README.txt', 'Columbina-LICENSE.txt', 'Electron-LICENSE.txt', 'Chromium-LICENSES.html', 'npm-THIRD-PARTY-NOTICES.txt',
+  'Python-LICENSE.txt', 'Python-THIRD-PARTY-NOTICES.txt', 'ASSET-NOTICES.txt', CREDITS_FILE,
+];
 
 const systems = {
   win32: { arch: 'x64', python: ['python.exe'] },
@@ -84,6 +95,43 @@ for (const name of ['index.html', 'key.html', 'feishu.html', 'wecom.html', 'colu
   await stat(path.join(page, name)).catch(() => fail(`it has no ${name}`));
 }
 await checkPackageAssets(page);
+
+// The licences and notices: gathered in resources/licenses (scripts/package-licences.mjs), with those of
+// the engine and what credits.json says it brings beside them; on Windows the LICENSE.txt at the top of
+// the package is Columbina's, and Electron's LICENSE is no longer there.
+const licences = path.join(resources, LICENCES_FOLDER);
+for (const name of LICENCE_FILES) await stat(path.join(licences, name)).catch(() => fail(`it has no ${LICENCES_FOLDER}/${name}`));
+await stat(path.join(page, NOTICES_FILE)).catch(() => fail(`its page has no ${NOTICES_FILE}`));
+const columbinaLicence = await readFile(path.join(desktop, '..', 'LICENSE'), 'utf8');
+if (await readFile(path.join(licences, 'Columbina-LICENSE.txt'), 'utf8') !== columbinaLicence) fail('its Columbina-LICENSE.txt is not the LICENSE of the repository');
+if (process.platform === 'win32') {
+  if (await readFile(path.join(folder, 'LICENSE.txt'), 'utf8').catch(() => null) !== columbinaLicence) fail('the LICENSE.txt at its top is not that of Columbina');
+  if (await stat(path.join(folder, 'LICENSE')).then(() => true, () => false)) fail('the LICENSE of Electron is still at its top, where it would be taken for that of Columbina');
+}
+const credits = JSON.parse(await readFile(path.join(licences, CREDITS_FILE), 'utf8'));
+const engineLicences = path.join(resources, 'engine', 'licenses');
+for (const [brought, notices] of [[true, 'FFmpeg'], [credits.dxc, 'DirectXShaderCompiler'], [credits.lensfun, 'Lensfun'], [credits.onnxruntime, 'ONNXRuntime']]) {
+  const there = await stat(path.join(engineLicences, notices)).then(() => true, () => false);
+  if (brought && !there) fail(`credits.json says that it brings what engine/licenses/${notices} would hold the notices of, and there is none`);
+  if (!brought && there) fail(`it has engine/licenses/${notices}, and credits.json says that it does not bring that`);
+}
+if (credits.lensfun !== (await readdir(path.join(resources, 'lensfun')).catch(() => [])).length > 0) fail('credits.json and the folder lensfun do not agree on whether it brings the database of Lensfun');
+
+// Nothing that names the computer it was made on, no symbols, no tests of CPython, no key
+// (scripts/package-hygiene.mjs). An engine built without --remap-path-prefix names the crates of Cargo:
+// COLUMBINA_PACKAGE_HYGIENE=warn says so and goes on, for a package tried on the computer that made it.
+const cargoHome = process.env.CARGO_HOME || path.join(homedir(), '.cargo');
+const problems = await hygieneProblems({
+  root: application,
+  checkout: path.resolve(desktop, '..'),
+  cargo: [path.join(cargoHome, 'registry'), path.join(cargoHome, 'git')],
+  engine: path.relative(application, path.join(resources, 'engine')).split(path.sep).join('/'),
+});
+if (problems.length > 0) {
+  const said = `${problems.length} files are not clean:\n${problems.slice(0, 40).join('\n')}${problems.length > 40 ? '\n…' : ''}`;
+  if (process.env.COLUMBINA_PACKAGE_HYGIENE === 'warn') console.warn(`The package is not clean, and this is allowed by COLUMBINA_PACKAGE_HYGIENE=warn: ${said}`);
+  else fail(said);
+}
 
 const before = await listing(path.join(resources, 'python'));
 const work = await mkdtemp(path.join(tmpdir(), 'columbina-try-'));

@@ -441,6 +441,13 @@ fn start(options: &Options, dir: &Path, address: &Address) -> Ending {
         Ok(runtime) => runtime,
         Err(error) => return Ending::Failed(format!("cannot start the runtime: {error}")),
     };
+    // A Mac that is a virtual machine has the VideoToolbox of its host, whose encoder may hold
+    // an `ffmpeg` that makes a proxy for good: its proxies are made in ProRes, unless the command
+    // line names an encoder.
+    let mut proxies = options.proxies.clone();
+    if proxies.encoder.is_none() && columbina_media::virtual_machine() {
+        proxies.encoder = Some(proxy::Encoder::Prores);
+    }
     let engine = Engine::new(
         history,
         saver,
@@ -449,7 +456,7 @@ fn start(options: &Options, dir: &Path, address: &Address) -> Ending {
         options.read_gate.clone(),
         options.headless,
         options.setup.clone(),
-        &options.proxies,
+        &proxies,
     );
     let ending = runtime.block_on(serve(options, address, engine, save_errors));
     // The runtime is never shut down: the process ends with `exit`, and a shutdown would wait

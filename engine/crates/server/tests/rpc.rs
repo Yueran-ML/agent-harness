@@ -5055,6 +5055,11 @@ fn without_videotoolbox(dir: &Path, real: &str) -> (std::path::PathBuf, std::pat
 #[tokio::test]
 async fn an_encoder_of_videotoolbox_that_could_make_no_session_is_not_tried_for_the_next_proxy() {
     use support::Sample;
+    // A Mac that is a virtual machine makes its proxies in ProRes, and tries no VideoToolbox.
+    if columbina_media::virtual_machine() {
+        eprintln!("skipped: a virtual machine makes its proxies in ProRes");
+        return;
+    }
     let Some(real) = build_ffmpeg() else {
         assert_ne!(
             std::env::var("COLUMBINA_REQUIRE_FFMPEG").as_deref(),

@@ -179,8 +179,9 @@ meson setup "$work/build/dav1d" "$(src dav1d)" --prefix="$deps_m" --libdir=lib -
   --default-library=static -Denable_tools=false -Denable_examples=false -Denable_tests=false -Denable_docs=false
 ninja -C "$work/build/dav1d" -j "$jobs" install
 
-# SVT-AV1
-cmake -S "$(src svtav1)" -B "$work/build/svtav1" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+# SVT-AV1, from a copy of its tree: it writes its library into Bin/Release of the tree itself.
+cp -r "$(src svtav1)" "$work/build/svtav1-tree"
+cmake -S "$work/build/svtav1-tree" -B "$work/build/svtav1" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$deps_m" -DCMAKE_INSTALL_LIBDIR=lib \
   -DBUILD_SHARED_LIBS=OFF -DBUILD_APPS=OFF -DBUILD_TESTING=OFF
 cmake --build "$work/build/svtav1" -j "$jobs"
@@ -384,8 +385,10 @@ ffprobe="$folder/bin/ffprobe.exe"
 said="$("$ffmpeg" -hide_banner -version | sed -n 1p | tr -d '\r')"
 case "$said" in "ffmpeg version $ffmpeg_version "*) ;; *) fail "$ffmpeg says \"$said\", not FFmpeg $ffmpeg_version" ;; esac
 "$ffprobe" -hide_banner -version | sed -n 1p | grep -q "^ffprobe version $ffmpeg_version " || fail "$ffprobe is not of FFmpeg $ffmpeg_version"
-"$ffmpeg" -hide_banner -L | grep -q "GNU Lesser General Public License as published by" || fail "$ffmpeg -L is not the LGPL's"
-"$ffmpeg" -hide_banner -L | grep -q "version 2.1 of the License" || fail "$ffmpeg -L is not the LGPL version 2.1 or later"
+# What the program says of its license, on one line (it wraps its lines).
+license_said="$("$ffmpeg" -hide_banner -L | tr -d '\r' | tr '\n' ' ' | tr -s ' ')"
+grep -q "GNU Lesser General Public License as published by" <<< "$license_said" || fail "$ffmpeg -L is not the LGPL's"
+grep -q "version 2.1 of the License, or (at your option) any later version" <<< "$license_said" || fail "$ffmpeg -L is not the LGPL version 2.1 or later"
 buildconf="$("$ffmpeg" -hide_banner -buildconf | tr -d '\r')"
 for forbidden in --enable-gpl --enable-nonfree --enable-version3 --enable-cuda-nvcc --enable-libnpp; do
   grep -q -- "$forbidden\b" <<< "$buildconf" && fail "$ffmpeg is configured with $forbidden"
@@ -400,17 +403,18 @@ check() { # <option of ffmpeg> <marks of a line> <names>
   local flag=$1 marks=$2 names=$3 listed one
   listed="$("$ffmpeg" -hide_banner "$flag" | tr -d '\r')"
   for one in $names; do
-    grep -Eq "^ $marks $one( |$)" <<< "$listed" || fail "$ffmpeg $flag has no $one"
+    # A format may be listed with its other names: "mov,mp4,m4a,3gp,3g2,mj2".
+    grep -Eq "^ $marks ([^ ]*,)?$one(,[^ ]*)?( |$)" <<< "$listed" || fail "$ffmpeg $flag has no $one"
   done
 }
 # The lines of -decoders and -encoders begin with six marks (V....D), those of -demuxers and
-# -muxers with three (D, E, and d of a device), those of -filters with three (T.C).
+# -muxers with three (D, E, and d of a device), those of -filters with two (T, S).
 check -decoders '[A-Z.]{6}' "$ffmpeg_decoders"
 check -encoders '[A-Z.]{6}' "$ffmpeg_encoders"
 # ffmpeg -demuxers names a demuxer by its format, not by its name in configure (ffmpeg-pins.sh).
 check -demuxers 'D[ E][ d]' "$(printf '%s\n' $ffmpeg_demuxers | sed 's/^image_//; s/^mpegps$/mpeg/' | tr '\n' ' ')"
 check -muxers '[ D]E[ d]' "$ffmpeg_muxers"
-check -filters '[A-Z.]{3}' "$filters"
+check -filters '[A-Z.]{2}' "$filters"
 "$ffmpeg" -hide_banner -decoders | grep -Eiw 'evc|libxevd' && fail "$ffmpeg has a decoder of EVC, and a file of EVC is to be refused"
 hwaccels="$("$ffmpeg" -hide_banner -hwaccels | tr -d '\r')"
 for one in cuda d3d11va; do grep -qx "$one" <<< "$hwaccels" || fail "$ffmpeg -hwaccels has no $one"; done

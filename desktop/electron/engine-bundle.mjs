@@ -589,7 +589,7 @@ export function lgplConfiguration(ffmpeg) {
   if (forbidden.length > 0) throw new Error(`${ffmpeg} is not an LGPL build of version 2.1 or later: it is configured with ${forbidden.join(' and ')}, and is not to be shipped.`);
   // What the program says of its own license (fftools of a GPL build say the GPL's).
   const license = ffmpegSays(ffmpeg, '-L');
-  if (!/GNU Lesser General Public License/.test(license) || /nonfree|unredistributable/i.test(license)) {
+  if (!/GNU Lesser General Public\s+License/.test(license) || /nonfree|unredistributable/i.test(license)) {
     throw new Error(`${ffmpeg} -L does not say that it is under the GNU Lesser General Public License, and it is not to be shipped:\n${license}`);
   }
   return options;

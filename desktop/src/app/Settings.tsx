@@ -14,7 +14,7 @@ import { sayConfinement, sayPermissions } from '../words';
 import { EffortPicker } from './EffortPicker';
 import { AssistantPanel, type OnUnsaved } from './AssistantPanel';
 import { BalanceLine } from './BalanceLine';
-import { Credits } from './Credits';
+import { COLUMBINA_COPYRIGHT, Credits } from './Credits';
 import { GitHubAccount } from './GitHubSignIn';
 import { ModelPicker } from './ModelPicker';
 import { PetSettings } from './PetSettings';
@@ -605,7 +605,7 @@ export function Settings({
       </div>
       {window.columbina && <p className="caption">{words.hint.logKept}</p>}
       {/* Columbina's own licence, and in a package the folder of the licences of all that it brings, which the shell opens. */}
-      <p className="caption" data-test="about-licence">{words.hint.ownLicence}</p>
+      <p className="caption" data-test="about-licence">{`${COLUMBINA_COPYRIGHT}. `}{words.hint.ownLicence}</p>
       {window.columbina && about?.licences && <>
         <p className="caption mono setting-path" data-test="about-licences-folder">{about.licences}</p>
         <div className="setting-row">

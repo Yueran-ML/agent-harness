@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackgroundMusic } from '../src/BackgroundMusic';
-import { broughtSoftware, Credits, FFMPEG_LICENCE, MODELS, SOFTWARE } from '../src/app/Credits';
+import { broughtSoftware, COLUMBINA_COPYRIGHT, Credits, FFMPEG_LICENCE, MODELS, SOFTWARE } from '../src/app/Credits';
 import { Words } from '../src/app/locale';
 import { Settings } from '../src/app/Settings';
 import {
@@ -126,6 +126,11 @@ describe('the credits and licences', () => {
     ]);
     const migan = models.find(row => row.name === 'MI-GAN')!;
     expect(migan.said).toContain('MI-GAN was trained on the Places2 dataset, which its makers offer for non-commercial research and education only.');
+  });
+
+  it('say the copyright of Columbina as its LICENSE does', () => {
+    const licence = readFileSync(new URL('../../LICENSE', import.meta.url), 'utf8');
+    expect(licence.split(/\r?\n/)).toContain(COLUMBINA_COPYRIGHT);
   });
 
   it('name the models of the registry that can be downloaded, and no other', () => {

@@ -21,6 +21,9 @@ export type Credit = {
   id?: string;
 };
 
+/** Who holds the copyright of Columbina, as its LICENSE says. */
+export const COLUMBINA_COPYRIGHT = 'Copyright (c) 2026 Yueran Ma';
+
 /** The licence of the FFmpeg of the engine, where the package does not say another. */
 export const FFMPEG_LICENCE = 'LGPL-2.1-or-later';
 

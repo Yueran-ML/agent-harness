@@ -223,7 +223,7 @@ Before `hello`, every other request is refused with `-32600`.
 
 | method | params | result |
 |---|---|---|
-| `hello` | `{"client": "desktop" \| "agent" \| "cli", "protocol": 2}` | `{"engine": "0.1.0", "protocol": 2, "revision": n, "project": "<dir>", "pid": 1234, "headless": false}` |
+| `hello` | `{"client": "desktop" \| "agent" \| "cli", "protocol": 2}` | `{"engine": "0.2.0", "protocol": 2, "features": 1, "revision": n, "project": "<dir>", "pid": 1234, "headless": false}` |
 | `engine.yield` | none | `{}` (desktop only, to a `--headless` engine; see below) |
 | `project.get` | none | `{"revision": n, "next_id": k, "project": {...}}` |
 | `timeline.duration` | `{"timeline": "t1"}` | `{"frames": n}` |
@@ -395,6 +395,13 @@ Before `hello`, every other request is refused with `-32600`.
   register the connection: it may retry with version 2. `project` is the directory as the engine writes it (see
   Address); `pid` is the engine's; `headless` whether it was started `--headless` (an agent's or a
   command's engine, with no view, no transport and no proxies) or is the desktop's own.
+- `features` says what the engine can do within protocol 2. It is a whole number that goes up by
+  one whenever a method or a field is added that an engine of the same protocol did not have
+  before; 1 is the engine 0.2.0, the first to tell it (it has `project.summary`, for one). An engine that does not tell it
+  (one built before it was added) is of features 0. The params of `hello` do not change, so a
+  newer client can still greet an older engine; it then compares `features` with the least that
+  it needs and, if the engine is older, says so with both versions instead of failing later on
+  an unknown method or field. A change that breaks an existing method raises `protocol` instead.
 - `engine.yield` hands the project over from a headless engine to the desktop. When the desktop
   opens a project and finds it held by an engine whose `hello` says `"headless": true` (an
   agent's), it calls `engine.yield` on it, waits for that engine's process (`pid` of `hello`, or
@@ -13004,7 +13011,7 @@ promise once a plugin is released: an engine of 1.x speaks with every plugin of 
 
 | request | params | reply |
 |---|---|---|
-| `hello` | `{"protocol": {"major": 1, "minor": 0}, "majors": [1], "engine": "0.1.0", "gpu": true}` | what the plugin is and can do, below |
+| `hello` | `{"protocol": {"major": 1, "minor": 0}, "majors": [1], "engine": "0.2.0", "gpu": true}` | what the plugin is and can do, below |
 | `probe` | `{"path": "<file>"}` | what the file holds, below; nothing stays open |
 | `open` | `{"path": "<file>"}` | as `probe`, and `"clip": n`, by which the clip is asked for until it is closed |
 | `close` | `{"clip": n}` | `{}` |

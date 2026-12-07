@@ -3429,6 +3429,7 @@ struct Hello {
 struct HelloResult<'a> {
     engine: &'a str,
     protocol: u32,
+    features: u32,
     revision: u64,
     project: &'a str,
     pid: u32,
@@ -3483,6 +3484,7 @@ async fn hello(
         &HelloResult {
             engine: ENGINE_VERSION,
             protocol: rpc::PROTOCOL,
+            features: rpc::FEATURES,
             revision: state.history.revision(),
             project: &engine.project,
             pid: engine.pid,

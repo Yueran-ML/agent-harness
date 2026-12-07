@@ -1304,9 +1304,11 @@ describe('the settings', () => {
       'Connected to the service process that runs in this folder.',
       'F:\\work',
       'Start it again',
+      'Columbina is under the MIT licence. The pictures, the opening film and the icon are not.',
     ]);
-    // The log is the shell's to show. Without a shell there is no button for it.
+    // The log is the shell's to show, and so is the folder of the licences of a package. Without a shell there is no button for either.
     expect(marked('about-log')).toEqual([]);
+    expect(marked('about-licences')).toEqual([]);
     fireEvent.click(button('Start it again', about));
     expect(workspace.reconnect).toHaveBeenCalledTimes(1);
     rerender(sheet({ ...workspace, status: atWork }));
@@ -1319,7 +1321,8 @@ describe('the settings', () => {
     const said = (given: Partial<Workspace>) => {
       cleanup();
       render(sheet(workspaceWith(given)));
-      return [...one('about').querySelectorAll('p')].map(part => part.textContent);
+      // The last says the licence of Columbina, whatever the service process does.
+      return [...one('about').querySelectorAll('p')].map(part => part.textContent).slice(0, -1);
     };
     expect(said({ connected: false })).toEqual(['Columbina 0.1.0, protocol 1.', 'The service process has ended.', 'F:\\work']);
     expect(said({ mode: 'mock' }))
@@ -1336,7 +1339,30 @@ describe('the settings', () => {
     expect(one('about-log').textContent).toBe('Show the log');
     fireEvent.click(one('about-log'));
     expect(workspace.showLog).toHaveBeenCalledTimes(1);
-    expect(one('about').lastElementChild?.textContent).toBe('What goes wrong in the service process is written to a log on this computer.');
+    expect(one('about-log').closest('.setting-row')?.nextElementSibling?.textContent)
+      .toBe('What goes wrong in the service process is written to a log on this computer.');
+    expect(one('about').lastElementChild?.textContent).toBe('Columbina is under the MIT licence. The pictures, the opening film and the icon are not.');
+  });
+
+  it('show the folder of the licences of a package, and have the shell open it', async () => {
+    const openLicences = vi.fn(async () => {});
+    vi.stubGlobal('columbina', { openLicences });
+    const folder = 'C:\\Columbina\\resources\\licenses';
+    const about = { version: '0.2.0', checks: true, licences: folder, bundled: null };
+    render(sheet(workspaceWith(), 'model', deepseekModels(), { updates: { ...updates, about } }));
+    expect(one('about-licences-folder').textContent).toBe(folder);
+    expect(one('about-licences').textContent).toBe('Open the licences');
+    fireEvent.click(one('about-licences'));
+    expect(openLicences).toHaveBeenCalledTimes(1);
+    expect(one('about').lastElementChild?.textContent).toBe('The licences and notices of all that Columbina brings are in this folder.');
+    // What the shell cannot open is said as the settings say what failed.
+    const failing = { ...workspaceWith(), fail: vi.fn() };
+    openLicences.mockRejectedValueOnce(new Error('No application opens it.'));
+    cleanup();
+    render(sheet(failing, 'model', deepseekModels(), { updates: { ...updates, about } }));
+    fireEvent.click(one('about-licences'));
+    await act(async () => {});
+    expect(failing.fail).toHaveBeenCalledWith(new Error('No application opens it.'));
   });
 });
 

@@ -385,6 +385,7 @@ export const ja: Messages = {
     latest: '最新へ',
     replay: 'リプレイ',
     showLog: 'ログを表示',
+    openLicences: 'ライセンスのフォルダーを開く',
     lastWords: '最後の出力',
     recentProjects: '最近のプロジェクト',
     notices: '通知',
@@ -1475,6 +1476,8 @@ export const ja: Messages = {
     noChanges: 'このタスクでは、ファイルは変更されていません。',
     about: (version: string, protocol: number) => `Columbina ${version}、プロトコル ${protocol}。`,
     logKept: 'サービスプロセスで起きた問題は、このコンピューター上のログに書き込まれます。',
+    ownLicence: 'Columbina は MIT ライセンスで提供されています。画像、オープニング映像、アイコンは含まれません。',
+    licencesKept: 'Columbina に含まれるすべてのもののライセンスと表示は、このフォルダーにあります。',
 
     updates: {
       version: (version: string) => `デスクトップ版 ${version}。`,

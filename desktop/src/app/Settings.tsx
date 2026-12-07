@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Download, FileText, KeyRound, TriangleAlert } from 'lucide-react';
+import { Download, FileText, KeyRound, Scale, TriangleAlert } from 'lucide-react';
 import { MusicSettings, type BackgroundMusic } from '../BackgroundMusic';
 import type { VideoTools, WorkflowSettings, WorkflowSettingsRead } from '../bridge';
 import { called, changedBeyondKey } from '../key/form';
@@ -604,10 +604,26 @@ export function Settings({
         </button>}
       </div>
       {window.columbina && <p className="caption">{words.hint.logKept}</p>}
+      {/* Columbina's own licence, and in a package the folder of the licences of all that it brings, which the shell opens. */}
+      <p className="caption" data-test="about-licence">{words.hint.ownLicence}</p>
+      {window.columbina && about?.licences && <>
+        <p className="caption mono setting-path" data-test="about-licences-folder">{about.licences}</p>
+        <div className="setting-row">
+          <button
+            type="button"
+            className="btn btn-quiet"
+            onClick={() => void window.columbina!.openLicences().catch(workspace.fail)}
+            data-test="about-licences"
+          >
+            <Scale size={14} aria-hidden="true" />{words.label.openLicences}
+          </button>
+        </div>
+        <p className="caption">{words.hint.licencesKept}</p>
+      </>}
     </section>
 
-    {/* What the application is made with, after what it is. */}
-    <Credits onOpen={onOpen} />
+    {/* What the application is made with, after what it is: what the package says it brings. */}
+    <Credits onOpen={onOpen} bundled={about?.bundled ?? null} />
     </div>
     </div></div>
   </Sheet>

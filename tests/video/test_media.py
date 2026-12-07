@@ -89,6 +89,15 @@ def root(tmp_path: Path) -> Path:
     return Path(os.path.realpath(tmp_path))
 
 
+@pytest.fixture(autouse=True)
+def no_folder_of_the_application(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Name the folder of the desktop application only in the tests that are about it.
+
+    One named where these run (a shell of the packaged application) would come first.
+    """
+    monkeypatch.delenv(BUNDLED, raising=False)
+
+
 # The versions
 
 

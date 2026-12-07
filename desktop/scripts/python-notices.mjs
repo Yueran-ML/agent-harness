@@ -115,7 +115,10 @@ export function metadataOf(text) {
   return fields;
 }
 
-/** Every file under a folder, by its path from that folder with forward slashes, in order. */
+/**
+ * Every file under a folder, by its path from that folder with forward slashes, in order.
+ * @returns {string[]}
+ */
 function filesUnder(root, folder = root) {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
     const location = path.join(folder, entry.name);

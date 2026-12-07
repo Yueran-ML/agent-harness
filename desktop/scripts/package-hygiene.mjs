@@ -35,7 +35,10 @@ export function spellings(folder) {
   return [...found].filter((one) => one.length >= 8);
 }
 
-/** Each spelling as the bytes that a file may hold it in: UTF-8, and UTF-16 of little endian. */
+/**
+ * Each spelling as the bytes that a file may hold it in: UTF-8, and UTF-16 of little endian.
+ * @param {string[]} words
+ */
 export function needles(words) {
   return words.flatMap((word) => [Buffer.from(word, 'utf8'), Buffer.from(word, 'utf16le')]);
 }
@@ -84,6 +87,7 @@ export function isOwnText(name) {
  * Columbina.app), as sentences, or none. `checkout` is the folder of the repository that it was made
  * from, `cargo` the folders of the crates of Cargo (their registry and git checkouts) that its engine
  * was built with, and `engine` the folder of the engine from `root`.
+ * @param {{ root: string, checkout: string, cargo?: string[], engine?: string }} options
  */
 export async function hygieneProblems({ root, checkout, cargo = [], engine }) {
   const problems = [];

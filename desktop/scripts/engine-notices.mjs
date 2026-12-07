@@ -682,6 +682,7 @@ export function rustLibraryNotices(engine) {
  * Write the license files of the crates into <out>/licenses/crates, and answer the Markdown that
  * lists them. With `engine`, the notices of the standard library of Rust of its toolchain are
  * written into <out>/licenses/Rust too.
+ * @param {{ crates: any[], out: string, engine?: string }} options
  */
 export async function writeCrateNotices({ crates, out, engine }) {
   let library = null;

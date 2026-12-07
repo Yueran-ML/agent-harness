@@ -9,7 +9,8 @@ import {
   ORT_LICENCES, ORT_MAC_LIBRARY, ORT_VERSION, ortMacIn, placeMacOrt, relink, relinking, strangers,
 } from '../electron/engine-bundle.mjs';
 import {
-  FFMPEG_MACOS_LIBRARIES, FFMPEG_MACOS_SCRIPT, FFMPEG_MACOS_SHA256, FFMPEG_MACOS_SOURCE, FFMPEG_MACOS_VERSION, ffmpegMacNotice, forSystem, shippedText, writeOrtNotices,
+  FFMPEG_MACOS_LIBRARIES, FFMPEG_MACOS_SCRIPT, FFMPEG_MACOS_SHA256, FFMPEG_MACOS_SOURCE, FFMPEG_MACOS_VERSION, FFMPEG_OWN_LICENSES, FFMPEG_PINS,
+  FFMPEG_WINDOWS_SCRIPT, ffmpegMacNotice, forSystem, shippedText, writeOrtNotices,
 } from '../scripts/engine-notices.mjs';
 
 const desktop = fileURLToPath(new URL('..', import.meta.url));
@@ -156,12 +157,12 @@ it('takes only files for Apple silicon that run on the oldest macOS of the appli
  * by its major version, a link to the file of its whole version where links can be made), bin/ffmpeg,
  * and an engine built against it.
  */
-async function build({ engineLoads = [] as string[], engineMinos = [12, 0] as [number, number], swscaleLicense = 'LGPL version 3 or later' } = {}) {
+async function build({ engineLoads = [] as string[], engineMinos = [12, 0] as [number, number], swscaleLicense = 'LGPL version 2.1 or later' } = {}) {
   const root = await folder();
   const lib = path.join(root, 'ffmpeg', 'lib');
   await mkdir(lib, { recursive: true });
   await mkdir(path.join(root, 'ffmpeg', 'bin'));
-  const library = async (name: string, major: string, loads: string[], license = 'LGPL version 3 or later') => {
+  const library = async (name: string, major: string, loads: string[], license = 'LGPL version 2.1 or later') => {
     const file = `lib${name}.${major}.dylib`;
     const body = machOFile({ id: path.posix.join(lib, file), loads: [...loads, '/usr/lib/libSystem.B.dylib'], tail: `\0lib${name} license: ${license}\0` });
     const whole = path.join(lib, `lib${name}.${major}.1.103.dylib`);
@@ -294,26 +295,40 @@ it.skipIf(process.platform !== 'darwin' || process.arch !== 'arm64')('makes file
   expect(ran(path.join(moved, 'program'), [], tmpdir()).trim()).toBe('3');
 }, 60_000);
 
-it('names the source of the FFmpeg of macOS as ffmpeg-lgpl-macos.sh builds it: an LGPL build of macOS and the libraries it builds in', async () => {
+/** The lines `<name>=<value>` of ffmpeg-pins.sh, each $<name> in a value replaced by what was said of it before. */
+async function pins() {
+  const said = new Map<string, string>();
+  for (const line of (await readFile(path.join(repository, FFMPEG_PINS), 'utf8')).split(/\r?\n/)) {
+    const pin = /^([a-z0-9_]+)="?([^"]*)"?$/.exec(line);
+    if (pin) said.set(pin[1], pin[2].replace(/\$([a-z0-9_]+)/g, (_, name: string) => said.get(name) ?? ''));
+  }
+  return said;
+}
+
+it('names the source of the FFmpeg of macOS as ffmpeg-lgpl-macos.sh builds it from the pins: an LGPL build of macOS and the libraries it builds in', async () => {
   const script = await readFile(path.join(repository, FFMPEG_MACOS_SCRIPT), 'utf8');
-  expect(/^version=(\S+)$/m.exec(script)?.[1]).toBe(FFMPEG_MACOS_VERSION);
-  expect(/^sha256=([0-9a-f]{64})$/m.exec(script)?.[1]).toBe(FFMPEG_MACOS_SHA256);
-  expect(script).toContain('https://ffmpeg.org/releases/ffmpeg-$version.tar.xz');
+  const pinned = await pins();
+  expect(script).toContain('. "$here/ffmpeg-pins.sh"');
+  expect(pinned.get('ffmpeg_version')).toBe(FFMPEG_MACOS_VERSION);
+  expect(pinned.get('ffmpeg_sha256')).toBe(FFMPEG_MACOS_SHA256);
+  expect(pinned.get('ffmpeg_url')).toBe(FFMPEG_MACOS_SOURCE);
   expect(FFMPEG_MACOS_SOURCE).toBe(`https://ffmpeg.org/releases/ffmpeg-${FFMPEG_MACOS_VERSION}.tar.xz`);
-  // How it is configured: shared, of the LGPL version 3, linking nothing that is found on the machine, and the libraries of
-  // others that its notices name, which the script builds first.
+  expect(pinned.get('ffmpeg_licenses')?.split(' ')).toEqual(FFMPEG_OWN_LICENSES);
+  // How it is configured: shared, of the LGPL version 2.1 or later, linking nothing that is found on the machine, and the
+  // libraries of others that its notices name, which the script builds first.
   const configure = script.slice(script.indexOf('"$tree/configure"'), script.indexOf('\nmake ', script.indexOf('"$tree/configure"')));
-  for (const option of ['--enable-shared', '--disable-static', '--enable-version3', '--disable-autodetect', '-headerpad_max_install_names']) {
+  for (const option of ['--enable-shared', '--disable-static', '--enable-ffprobe', '--disable-autodetect', '-headerpad_max_install_names']) {
     expect(configure).toContain(option);
   }
-  expect(configure).not.toMatch(/--enable-(gpl|nonfree)/);
+  expect(configure).not.toMatch(/--enable-(gpl|nonfree|version3)\b/);
   expect([...configure.matchAll(/--enable-lib\S+/g)].map(match => match[0]).sort()).toEqual(FFMPEG_MACOS_LIBRARIES.map(one => one.option).sort());
+  expect(pinned.get('ffmpeg_libraries_macos')?.split(' ')).toEqual(FFMPEG_MACOS_LIBRARIES.map(one => one.key));
   for (const one of FFMPEG_MACOS_LIBRARIES) {
-    const said = (name: string) => new RegExp(`^${one.key}_${name}="?([^"\\n]+)"?$`, 'm').exec(script)?.[1];
-    expect(said('version')).toBe(one.version);
-    expect(said('sha256')).toBe(one.sha256);
-    expect(said('url')?.replaceAll(`$${one.key}_version`, one.version)).toBe(one.source);
-    expect(said('licenses')?.split(' ')).toEqual(one.files);
+    expect(pinned.get(`${one.key}_name`)).toBe(one.name);
+    expect(pinned.get(`${one.key}_version`)).toBe(one.version);
+    expect(pinned.get(`${one.key}_sha256`)).toBe(one.sha256);
+    expect(pinned.get(`${one.key}_url`)).toBe(one.source);
+    expect(pinned.get(`${one.key}_licenses`)?.split(' ')).toEqual(one.files);
   }
   // Only the libraries that it builds are found: pkg-config looks nowhere else, and they are static.
   expect(script).toContain('export PKG_CONFIG_LIBDIR="$codecs/lib/pkgconfig"');
@@ -325,7 +340,7 @@ it('names the source of the FFmpeg of macOS as ffmpeg-lgpl-macos.sh builds it: a
 });
 
 it('tells in the notices of macOS the version, the source and the configuration of its FFmpeg', () => {
-  const notice = ffmpegMacNotice('ffmpeg version 9.0.3 Copyright (c) 2000-2026 the FFmpeg developers\n', ['--prefix=/x', '--enable-version3']);
+  const notice = ffmpegMacNotice('ffmpeg version 9.0.3 Copyright (c) 2000-2026 the FFmpeg developers\n', ['--prefix=/x', '--enable-shared']);
   expect(notice).toMatch(/^## This build of FFmpeg$/m);
   expect(notice).toContain('`ffmpeg version 9.0.3 Copyright (c) 2000-2026 the FFmpeg developers`');
   expect(notice).toContain(FFMPEG_MACOS_SOURCE);
@@ -333,7 +348,7 @@ it('tells in the notices of macOS the version, the source and the configuration 
   expect(notice).toContain(`https://github.com/FFmpeg/FFmpeg/tree/n${FFMPEG_MACOS_VERSION}`);
   expect(notice).toContain(FFMPEG_MACOS_SCRIPT);
   expect(notice).toContain('`@loader_path/<name>`');
-  expect(notice).toContain('```\n--prefix=/x\n--enable-version3\n```');
+  expect(notice).toContain('```\n--prefix=/x\n--enable-shared\n```');
   for (const one of FFMPEG_MACOS_LIBRARIES) {
     for (const said of [one.name, one.version, one.source, one.sha256, one.license, one.option, ...one.files.map(file => `licenses/FFmpeg/${one.name}/${file}`)]) {
       expect(notice).toContain(said);
@@ -341,18 +356,24 @@ it('tells in the notices of macOS the version, the source and the configuration 
   }
 });
 
-it('takes the license files of the libraries linked into the FFmpeg of macOS from its share/licenses, and refuses one built otherwise', async () => {
+it('takes the license files of the FFmpeg of macOS and of the libraries linked into it from its share/licenses, and refuses one built otherwise', async () => {
   const root = await folder();
-  const options = ['--prefix=/x', '--enable-version3', ...FFMPEG_MACOS_LIBRARIES.map(one => one.option)];
-  expect(() => macCodecLicenses(root, options)).toThrow(/has no share[\\/]licenses[\\/]dav1d[\\/]COPYING.*ffmpeg-lgpl-macos\.sh/s);
+  const options = ['--prefix=/x', '--enable-shared', ...FFMPEG_MACOS_LIBRARIES.map(one => one.option)];
+  expect(() => macCodecLicenses(root, options))
+    .toThrow(/has no share[\\/]licenses[\\/]FFmpeg[\\/]COPYING\.LGPLv2\.1, .*share[\\/]licenses[\\/]dav1d[\\/]COPYING.*ffmpeg-lgpl-macos\.sh/s);
+  await mkdir(path.join(root, 'share', 'licenses', 'FFmpeg'), { recursive: true });
+  for (const file of FFMPEG_OWN_LICENSES) await writeFile(path.join(root, 'share', 'licenses', 'FFmpeg', file), `FFmpeg ${file}`);
   for (const one of FFMPEG_MACOS_LIBRARIES) {
     await mkdir(path.join(root, 'share', 'licenses', one.name), { recursive: true });
     for (const file of one.files) await writeFile(path.join(root, 'share', 'licenses', one.name, file), `${one.name} ${file}`);
   }
   const files = macCodecLicenses(root, options);
-  expect(files).toEqual(FFMPEG_MACOS_LIBRARIES.flatMap(one => one.files.map(file => [one.name, path.join(root, 'share', 'licenses', one.name, file)])));
+  expect(files).toEqual([
+    ...FFMPEG_OWN_LICENSES.map(file => ['FFmpeg', path.join(root, 'share', 'licenses', 'FFmpeg', file)]),
+    ...FFMPEG_MACOS_LIBRARIES.flatMap(one => one.files.map(file => [one.name, path.join(root, 'share', 'licenses', one.name, file)])),
+  ]);
   // One that links fewer of them, or another one, is not the build that the notices are of.
-  expect(() => macCodecLicenses(root, ['--enable-version3'])).toThrow(/no --enable-lib… option.*--enable-libdav1d/s);
+  expect(() => macCodecLicenses(root, ['--enable-shared'])).toThrow(/no --enable-lib… option.*--enable-libdav1d/s);
   expect(() => macCodecLicenses(root, [...options, '--enable-libx264'])).toThrow(/--enable-libx264/);
 });
 
@@ -374,8 +395,16 @@ it('ships THIRD_PARTY_ENGINE.md to each system with the passages of that system,
     expect(mac).toContain(said);
   }
   expect(mac).not.toMatch(/\.dll\b|\.exe\b|BtbN|DirectX|DirectML|onnxruntime-win-x64/);
-  for (const said of ['`columbina-engine.exe`', 'avcodec-63.dll', 'BtbN', 'onnxruntime-win-x64-1.32.0.zip', 'DirectML']) expect(windows).toContain(said);
-  expect(windows).not.toMatch(/\.dylib\b|@loader_path|ffmpeg-lgpl-macos/);
+  for (const said of ['`columbina-engine.exe`', 'avcodec-63.dll', 'ffprobe.exe', FFMPEG_WINDOWS_SCRIPT, 'licenses/FFmpeg/changes.diff', 'onnxruntime-win-x64-1.32.0.zip', 'DirectML']) {
+    expect(windows).toContain(said);
+  }
+  expect(windows).not.toMatch(/\.dylib\b|@loader_path|ffmpeg-lgpl-macos|BtbN|avdevice/);
+  // Both are of the LGPL version 2.1 or later, and neither names the version 3 or the GPL that it builds on.
+  for (const text of [mac, windows]) {
+    const ffmpeg = text.slice(text.indexOf('## FFmpeg'), text.indexOf('## OpenColorIO'));
+    expect(ffmpeg).toContain('GNU Lesser General Public License, version 2.1 or (at\n  your option) any later version');
+    expect(ffmpeg).not.toMatch(/version 3 or|GPL-3\.0/);
+  }
 });
 
 it('keeps the passage of a system whole for that system alone, and drops what is written for those who keep the repository', () => {
@@ -388,7 +417,7 @@ it('keeps the passage of a system whole for that system alone, and drops what is
 });
 
 it('looks for the engine of macOS as for that of Windows, and brings none only on Linux', async () => {
-  expect(LAYOUT.darwin).toEqual({ engine: 'columbina-engine', ffmpeg: 'ffmpeg', programs: 'bin', libraries: 'lib' });
+  expect(LAYOUT.darwin).toEqual({ engine: 'columbina-engine', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', programs: 'bin', libraries: 'lib' });
   expect(locateEngine({ desktop, args: [], platform: 'linux' })).toEqual({ skipped: 'packages of Linux bring no engine yet.' });
   const empty = await folder();
   expect(() => locateEngine({ desktop, args: [`--engine-build=${empty}`], platform: 'darwin' }))

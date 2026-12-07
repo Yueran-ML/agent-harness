@@ -149,7 +149,9 @@ def artifact(store: RunStore, cwd: Path, parent: str, *, suffix: str = "12345678
 async def until(predicate: Callable[[], bool]) -> None:
     async with asyncio.timeout(GUARD_SECONDS):
         while not predicate():  # noqa: ASYNC110 - real tasks and threads move on their own
-            await asyncio.sleep(0)
+            # Not sleep(0): a loop that only yields keeps the threads from the interpreter,
+            # which under coverage on a slow runner outlasts the guard.
+            await asyncio.sleep(0.001)
 
 
 def runner_for_every_run(monkeypatch: pytest.MonkeyPatch, runner: AgentRunner) -> None:

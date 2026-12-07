@@ -685,15 +685,46 @@ pub fn ffmpeg_program() -> Option<&'static str> {
     ffmpeg().map(|found| found.program.as_str())
 }
 
-/// The first frame of the picture of a file, decoded by the ffmpeg of the command line into
+/// The ffmpeg that decodes the frames of [`first_frame_raw`]: that of the build of FFmpeg that
+/// the engine is linked with (`FFMPEG_DIR` as it was built), where it is there and writes raw
+/// frames, so that it is of the version of the libav linked; else the ffmpeg that makes the
+/// media.
+fn decoding_program() -> Option<&'static str> {
+    static FOUND: OnceLock<Option<String>> = OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            let name = if cfg!(windows) {
+                "ffmpeg.exe"
+            } else {
+                "ffmpeg"
+            };
+            let linked = Path::new(option_env!("FFMPEG_DIR")?).join("bin").join(name);
+            let raw = |list: &str| {
+                Command::new(&linked)
+                    .args(["-hide_banner", list])
+                    .output()
+                    .ok()
+                    .filter(|output| output.status.success())
+                    .is_some_and(|output| {
+                        String::from_utf8_lossy(&output.stdout).contains(" rawvideo ")
+                    })
+            };
+            (raw("-muxers") && raw("-encoders")).then(|| linked.to_string_lossy().into_owned())
+        })
+        .as_deref()
+        .or_else(ffmpeg_program)
+}
+
+/// The first frame of the picture of a file, decoded by an ffmpeg of the command line into
 /// raw planes of `pixel_format` (as `yuv422p10le`): what a decoder of libav should give, where
 /// that ffmpeg is of the version of the libav linked (a decoder may change between versions:
-/// that of `DNxHR` gives other codes in 8.1 than in 9.0). None where there is no ffmpeg.
+/// that of `DNxHR` gives other codes in 8.1 than in 9.0, and in 9.0.3 than in 9.0.2), as that of
+/// [`decoding_program`] is. None where there is no ffmpeg.
 ///
 /// # Panics
 /// If ffmpeg cannot decode it.
 pub fn first_frame_raw(path: &Path, pixel_format: &str) -> Option<Vec<u8>> {
-    let program = ffmpeg_program()?;
+    let program = decoding_program()?;
     let output = Command::new(program)
         .args(["-hide_banner", "-loglevel", "error", "-i"])
         .arg(path)

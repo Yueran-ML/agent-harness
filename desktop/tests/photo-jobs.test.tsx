@@ -158,7 +158,7 @@ describe('the bar of the jobs', () => {
   it('shows how far a job has come with its Cancel, and how one ended with why it failed, each put away by its button', () => {
     const onCancel = vi.fn((_job: string) => {});
     const onDismiss = vi.fn((_job: string) => {});
-    render(<JobBar jobs={[running, failed]} onCancel={onCancel} onDismiss={onDismiss} />);
+    render(<JobBar jobs={[running, failed]} bridge={fakeBridge().bridge} session={1} onCancel={onCancel} onDismiss={onDismiss} />);
     const [first, second] = marked('photo-job');
     const labels = en.label.studio.photoJobs;
     expect(one('photo-job-kind', first).textContent).toBe(labels['Select Subject']);
@@ -176,16 +176,37 @@ describe('the bar of the jobs', () => {
   });
 
   it('shows nothing where there is no job, and says each job in the language of the page', () => {
-    render(<JobBar jobs={[]} onCancel={() => {}} onDismiss={() => {}} />);
+    render(<JobBar jobs={[]} bridge={fakeBridge().bridge} session={1} onCancel={() => {}} onDismiss={() => {}} />);
     expect(marked('photo-jobs')).toEqual([]);
     cleanup();
     for (const words of [zhCN, ja]) {
-      render(<Words.Provider value={words}><JobBar jobs={[running, failed]} onCancel={() => {}} onDismiss={() => {}} /></Words.Provider>);
+      render(<Words.Provider value={words}><JobBar jobs={[running, failed]} bridge={fakeBridge().bridge} session={1} onCancel={() => {}} onDismiss={() => {}} /></Words.Provider>);
       expect(marked('photo-job-kind').map(each => each.textContent)).toEqual([words.label.studio.photoJobs['Select Subject'], words.label.studio.photoJobs.Remove]);
       expect(one('photo-job-cancel').textContent).toBe(words.label.studio.photoJobs.Cancel);
       expect(one('photo-job-why').textContent).toBe(words.hint.studio.photoJobs['A model that this needs is not installed.']);
       cleanup();
     }
+  });
+
+  it('names the model that a job failed for, by the title the engine gives it, and opens the AI models at it', async () => {
+    const call = vi.fn(async (method: string) => method === 'ai.models'
+      ? { ok: true as const, result: { runtimes: [], models: [{ id: 'migan', title: 'MI-GAN inpainting' }] } }
+      : { ok: true as const, result: {} });
+    const onModels = vi.fn((_model: string) => {});
+    const missing: PhotoJob = { ...failed, result: { model: 'migan' } };
+    render(<JobBar jobs={[running, missing]} bridge={{ call }} session={1} onCancel={() => {}} onDismiss={() => {}} onModels={onModels} />);
+    expect(one('photo-job-model').textContent).toBe('migan');
+    await settle();
+    expect(call.mock.calls.filter(([method]) => method === 'ai.models')).toHaveLength(1);
+    expect(one('photo-job-model').textContent).toBe('MI-GAN inpainting');
+    const button = one('photo-job-models');
+    expect(button.textContent).toBe(en.label.studio.photoAi['AI models…']);
+    fireEvent.click(button);
+    expect(onModels.mock.calls).toEqual([['migan']]);
+    cleanup();
+    render(<JobBar jobs={[failed]} bridge={{ call }} session={1} onCancel={() => {}} onDismiss={() => {}} onModels={onModels} />);
+    expect(marked('photo-job-model')).toEqual([]);
+    expect(marked('photo-job-models')).toEqual([]);
   });
 });
 
@@ -200,7 +221,7 @@ function Page({ bridge }: { bridge: Pick<EngineBridge, 'call' | 'onEvent'> }) {
   });
   return <>
     <button type="button" onClick={() => tool.pick('remove')} data-test="pick-remove" />
-    <JobBar jobs={jobs.jobs} onCancel={jobs.cancel} onDismiss={jobs.dismiss} />
+    <JobBar jobs={jobs.jobs} bridge={bridge} session={1} onCancel={jobs.cancel} onDismiss={jobs.dismiss} />
   </>;
 }
 

@@ -215,11 +215,11 @@ async def test_sync_waits_for_worker_after_repeated_cancellation(
     entered = threading.Event()
     released = threading.Event()
 
-    def fsync(descriptor: int) -> None:
+    def sync(descriptor: int) -> None:
         entered.set()
         released.wait(5)
 
-    monkeypatch.setattr("columbina.workflows.journal.os.fsync", fsync)
+    monkeypatch.setattr("columbina.workflows.journal.synced", sync)
     journal = JournalFile.create(tmp_path / "journal")
     running = asyncio.create_task(journal.sync())
     await asyncio.to_thread(entered.wait, 5)
@@ -237,10 +237,10 @@ async def test_sync_waits_for_worker_after_repeated_cancellation(
 async def test_sync_worker_error_is_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fsync(descriptor: int) -> None:
+    def sync(descriptor: int) -> None:
         raise OSError("disk failure")
 
-    monkeypatch.setattr("columbina.workflows.journal.os.fsync", fsync)
+    monkeypatch.setattr("columbina.workflows.journal.synced", sync)
     journal = JournalFile.create(tmp_path / "journal")
     with pytest.raises(JournalError, match="disk failure"):
         await journal.sync()

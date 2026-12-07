@@ -26,13 +26,15 @@ import difflib
 import math
 import os
 import secrets
+import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
+from columbina.spelling import real, spelled
 from columbina.video import shotmatch
-from columbina.video.engine import Applied, Engine, EngineError, NodeSide, Statistics
+from columbina.video.engine import Applied, Engine, EngineError, LutRoot, NodeSide, Statistics
 
 __all__ = [
     "COMPOSITES",
@@ -865,6 +867,26 @@ def _same_name(name: str) -> str:
     return name.casefold() if os.name == "nt" else name
 
 
+def _as_on_the_disk(roots: Sequence[LutRoot], name: str) -> str:
+    """A name of a LUT as the disk of macOS spells it, in the first root that has a file of it.
+
+    The engine reads the first file of a name that it finds in the roots, in their order, and
+    the disk that macOS comes with takes a name in another case, or with an accent stored
+    another way, for that name (``engine/PROTOCOL.md``, Grades in the picture). Which name it
+    takes it for is asked of the disk, see :mod:`columbina.spelling`. A name that no root has a
+    file of is as it was given, and so is every name elsewhere: Windows compares names without
+    case, and Linux tells every spelling from every other.
+    """
+    name = name.replace("\\", "/")
+    if sys.platform == "darwin":  # pragma: macos only
+        for root in roots:
+            top = real(root.path)
+            path = top / name
+            if path.is_file():
+                return "/".join(spelled(path).parts[len(top.parts) :])
+    return name
+
+
 async def missing_luts(
     engine: Engine, names: Iterable[str], readable: Callable[[str], Path | None]
 ) -> dict[str, str]:
@@ -881,6 +903,7 @@ async def missing_luts(
         return {}
     found: dict[str, str] = {}
     listed: set[str] | None = None
+    roots: list[LutRoot] = []
     if any(not Path(name).is_absolute() for name in wanted):
         try:
             library = await engine.luts()
@@ -890,6 +913,7 @@ async def missing_luts(
         else:
             if not library.truncated:
                 listed = {_same_name(lut.name) for lut in library.luts}
+                roots = library.roots
     for name in sorted(wanted):
         if not name.lower().endswith(".cube"):
             found[name] = f"{name} is not a .cube file; only .cube LUTs are read"
@@ -898,7 +922,12 @@ async def missing_luts(
             if path is not None and not await asyncio.to_thread(path.is_file):
                 found[name] = f"there is no LUT file {name}"
         elif listed is not None and _same_name(name) not in listed:
-            found[name] = f"there is no LUT {name} in the folder of the project or in the library"
+            # The disk may take the name for a listed one that is spelled another way.
+            on_the_disk = await asyncio.to_thread(_as_on_the_disk, roots, name)
+            if _same_name(on_the_disk) not in listed:
+                found[name] = (
+                    f"there is no LUT {name} in the folder of the project or in the library"
+                )
     return found
 
 
@@ -1754,8 +1783,9 @@ class Grader:
             raise
         named = [one for one in library.luts if not one.shadowed]
         names = [one.name for one in named]
+        wanted = _same_name(await asyncio.to_thread(_as_on_the_disk, library.roots, given))
         for one in named:
-            if _same_name(one.name) == _same_name(given):
+            if _same_name(one.name) == wanted:
                 if one.status == "error":
                     raise GradeError(f"the LUT {one.name} cannot be used: {one.message}")
                 return one.name

@@ -15,7 +15,7 @@ from columbina.sandbox import SandboxModeEvent
 from columbina.session import CORE_EVENTS, EventData, StoredSession, read_session
 from columbina.session.store import workspace_key
 
-__all__ = ["KINDS", "bundle", "lines", "profile", "stored"]
+__all__ = ["KINDS", "bundle", "lines", "profile", "stored", "with_notes"]
 
 KINDS: dict[str, type[EventData]] = {
     kind.event_type: kind
@@ -74,3 +74,10 @@ def lines(text: str) -> list[dict[str, Any]]:
 def stored(home: Path, work: Path, session_id: str = "s-1") -> StoredSession:
     """Read the session that a run left behind."""
     return read_session(home / "sessions" / workspace_key(work) / session_id, KINDS)
+
+
+def with_notes(directory: Path) -> Path:
+    """Make a working directory with one file in it, and return it."""
+    directory.mkdir()
+    (directory / "notes.txt").write_text("The answer is 42.\n", encoding="utf-8")
+    return directory

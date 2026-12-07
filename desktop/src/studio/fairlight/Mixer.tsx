@@ -5,7 +5,8 @@ import { callEngine, type Timeline } from '../engine';
 import type { MeterSource } from './audioReadings';
 import type { Change } from '../timeline/commands';
 import { useAudioGesture } from '../timeline/useAudioGesture';
-import { faderChanges, faderPlan, mixerStrips, operationTargets, stripChange, switchChanges, type FaderPlan, type MixerStrip, type Modifiers } from '../audio/mixerModel';
+import { contextClick } from '../clicks';
+import { ctrlHeld, faderChanges, faderPlan, mixerStrips, operationTargets, stripChange, switchChanges, type FaderPlan, type MixerStrip, type Modifiers } from '../audio/mixerModel';
 import { mixerTrackMoves } from './IndexTracks';
 import { ChannelStrip } from './ChannelStrip';
 import { useFailureText, useFairlightText } from './words';
@@ -70,7 +71,7 @@ export function Mixer({ bridge, session, revision, timeline, frame, meters, sele
     const state = latest.current;
     const seeds = keys.flatMap(key => state.strips.filter(s => s.key === key));
     // Preserve the actual sweep order, so the last requested solo/group wins under Exclusive Solo.
-    return switchChanges(state.timeline, state.strips, seeds, field, value, Boolean(modifiers.ctrlKey && modifiers.shiftKey));
+    return switchChanges(state.timeline, state.strips, seeds, field, value, ctrlHeld(modifiers) && Boolean(modifiers.shiftKey));
   };
   useEffect(() => {
     const abandon = () => { sweep.current = null; };
@@ -97,8 +98,9 @@ export function Mixer({ bridge, session, revision, timeline, frame, meters, sele
       const from = strips.findIndex(s => s.key === anchor.current), to = strips.indexOf(strip);
       keys = from >= 0 ? strips.slice(Math.min(from, to), Math.max(from, to) + 1).map(s => s.key) : [strip.key];
     } else {
-      keys = modifiers.ctrlKey ? selected.includes(strip.key) ? selected.filter(k => k !== strip.key) : [...selected, strip.key] : [strip.key];
-      if (!modifiers.ctrlKey) anchor.current = strip.key;
+      // Ctrl with a click adds a strip or takes it away, ⌘ on a Mac.
+      keys = ctrlHeld(modifiers) ? selected.includes(strip.key) ? selected.filter(k => k !== strip.key) : [...selected, strip.key] : [strip.key];
+      if (!ctrlHeld(modifiers)) anchor.current = strip.key;
     }
     localSelection.current = keys;
     onSelect(keys);
@@ -106,7 +108,7 @@ export function Mixer({ bridge, session, revision, timeline, frame, meters, sele
   const single = (strip: MixerStrip, field: 'mute' | 'solo' | 'solo_safe', modifiers: Modifiers) => {
     const keys = operationTargets(strips, strip.key, selected, modifiers).map(s => s.key);
     const value = !(field === 'solo_safe' ? strip.safe : strip[field]);
-    if (!modifiers.altKey && field !== 'solo_safe') gesture.commit([stripChange(timeline.id, strip, { [field]: value }, !(modifiers.ctrlKey && modifiers.shiftKey))]);
+    if (!modifiers.altKey && field !== 'solo_safe') gesture.commit([stripChange(timeline.id, strip, { [field]: value }, !(ctrlHeld(modifiers) && modifiers.shiftKey))]);
     else gesture.commit(switchOps(keys, field, value, modifiers));
   };
   const stripSetting=async(strip:MixerStrip,path:string,value:unknown,modifiers:Modifiers,pasted=false)=>{
@@ -147,10 +149,11 @@ export function Mixer({ bridge, session, revision, timeline, frame, meters, sele
       onCommit={(value, modifiers = {}) => { const p = faderPlan(timeline, strip.key, selected, modifiers, automation?.enabled??true); gesture.commit(faderChanges(timeline.id, p, value - Math.max(-100, strip.db))); }}
       onToggle={(field, modifiers) => single(strip, field, modifiers)}
       onSweep={(field, event) => {
-        if (event.button !== 0 || strip.locked) return;
+        // On a Mac the left button pressed with Control is the right one, which opens the menu of the mute: it switches nothing.
+        if (event.button !== 0 || contextClick(event) || strip.locked) return;
         event.preventDefault(); event.stopPropagation(); event.currentTarget.focus();
         sweep.current = { field, value: !(field === 'solo_safe' ? strip.safe : strip[field]), keys: new Set(operationTargets(strips, strip.key, selected, event).map(s => s.key)),
-          modifiers: { altKey: event.altKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey } };
+          modifiers: { altKey: event.altKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, metaKey: event.metaKey } };
       }} onEnter={(field, event) => { if (event.buttons === 1 && sweep.current?.field === field && !strip.locked) sweep.current.keys.add(strip.key); }} />;
   };
   const drawItem = (key: string) => {
@@ -177,8 +180,8 @@ export function Mixer({ bridge, session, revision, timeline, frame, meters, sele
     </header>
     {problem && <p role="alert">{problem}<button type="button" onClick={() => setProblem(null)}>{t('Dismiss')}</button></p>}
     <div className="mixer-regions" onPointerDown={event => {
-      if (event.button !== 0 || !(event.target instanceof HTMLElement) || !event.target.matches('.mixer-region, .mixer-regions')) return;
-      event.preventDefault(); box.current = {x:event.clientX,y:event.clientY,selected:event.ctrlKey ? selected : []}; event.currentTarget.setPointerCapture?.(event.pointerId);
+      if (event.button !== 0 || contextClick(event) || !(event.target instanceof HTMLElement) || !event.target.matches('.mixer-region, .mixer-regions')) return;
+      event.preventDefault(); box.current = {x:event.clientX,y:event.clientY,selected:ctrlHeld(event) ? selected : []}; event.currentTarget.setPointerCapture?.(event.pointerId);
     }} onPointerMove={event => {
       const start=box.current; if (!start) return;
       const rect={left:Math.min(start.x,event.clientX),top:Math.min(start.y,event.clientY),width:Math.abs(event.clientX-start.x),height:Math.abs(event.clientY-start.y)}; setBoxRect(rect);

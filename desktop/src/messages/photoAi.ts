@@ -8,6 +8,8 @@
  */
 const entries = {
   'AI models': ['AI 模型', 'AI モデル'],
+  // What opens the AI models panel where a model is missing: most models are imported there, not downloaded.
+  'AI models…': ['AI 模型…', 'AI モデル…'],
   'Device': ['设备', 'デバイス'],
   'Installed': ['已安装', 'インストール済み'],
   'Not installed': ['未安装', '未インストール'],
@@ -31,6 +33,8 @@ const entries = {
   'Not loaded yet': ['尚未加载', 'まだ読み込まれていません'],
   'Models in memory': ['已加载模型的内存', '読み込んだモデルのメモリー'],
   'Memory of the graphics card': ['显存', 'グラフィックカードのメモリー'],
+  // On a Mac the graphics card takes the memory of the processor (unified memory): what the engine uses of it, and may use.
+  'Unified memory': ['统一内存', 'ユニファイドメモリー'],
   'Not known': ['未知', '不明'],
   'Refresh': ['刷新', '更新'],
   'Remove': ['移除', '削除'],

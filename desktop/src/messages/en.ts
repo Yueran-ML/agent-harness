@@ -26,6 +26,7 @@ import { multicamEn } from './multicam';
 import { vividHintsEn, vividLabelsEn } from './vivid';
 import { lensHintsEn, lensLabelsEn } from './lens';
 import { workflowsHintsEn, workflowsLabelsEn } from './workflows';
+import { talkHintsEn, talkLabelsEn } from './talk';
 import { photoToolsHintsEn, photoToolsLabelsEn } from './photoTools';
 import { photoLayersHintsEn, photoLayersLabelsEn } from './photoLayers';
 import { photoAiHintsEn, photoAiLabelsEn } from './photoAi';
@@ -61,6 +62,10 @@ const afterLimit = 'It stopped before its next step. Tell it to go on if it shou
 type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 // The days of the week, for a task that runs on one of them.
 const weekdays: Record<Weekday, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
+
+// A click with a key held, given the key as the system writes it: Alt+click, or ⌥-click on a Mac, which joins the sign of a
+// key to the click with a hyphen, as it writes ⌘-click.
+const clickWith = (key: string): string => `${key}${/^[A-Za-z]/.test(key) ? '+' : '-'}click`;
 
 export const en = {
   /** A length of time, as short as a line of status needs it. */
@@ -321,12 +326,15 @@ export const en = {
    */
   label: {
     workflows: workflowsLabelsEn,
+    talk: talkLabelsEn,
     /**
      * The tools of a task beside its conversation: what it cost, planning, export, what the user
      * says of a turn, going back, tasks at set times, worktrees and the groups of the assistant in QQ.
      */
     work: {
       spent: (amount: string) => `~${amount}`,
+      /** Whether the agent of a project may use the tools of video and photo, in the settings and in the head of the conversation beside the studio. */
+      videoTools: { title: 'Video tools', allow: 'Let the agent use the video tools' },
       plan: 'Plan',
       planning: 'Plan mode',
       exportTask: 'Export',
@@ -353,6 +361,10 @@ export const en = {
         add: 'Add the task',
         remove: 'Remove',
         on: 'Runs',
+        edit: 'Edit',
+        save: 'Save the task',
+        runNow: 'Run now',
+        openRun: 'Open the task it ran',
         when: {
           minutes: (count: number) => `every ${count} minutes`,
           hour: (minute: string) => `every hour at minute ${minute}`,
@@ -390,6 +402,8 @@ export const en = {
     chat: 'Chat',
     justChat: 'Just chat',
     settings: 'Settings',
+    /** The list of the parts of the settings, at their side or above them in a narrow sheet. */
+    settingsSections: 'Sections of the settings',
     hideTasks: 'Hide the list of tasks',
     showTasks: 'Show the list of tasks',
     changes: 'Changes',
@@ -415,6 +429,7 @@ export const en = {
     /** Whether the application starts with the system. */
     startup: 'Starting',
     loginItem: 'Start Columbina in the tray when I sign in to Windows',
+    loginItemMac: 'Start Columbina in the menu bar when I log in to this Mac',
 
     /** The window in which a service is chosen and its key is given. */
     key: {
@@ -653,6 +668,7 @@ export const en = {
     confirmLeave: 'Stop the turn that is under way?',
     stay: 'Stay here',
     stopAndLeave: 'Stop it and leave',
+    unsavedSettings: { title: 'Save the changes to the settings?', keepEditing: 'Keep editing', discard: 'Discard them', save: 'Save them' },
 
     /** How long ago a task was last worked on. */
     ago: {
@@ -789,6 +805,8 @@ export const en = {
       exportTheme: 'Export…',
       remove: 'Delete',
       moveToTrash: 'Move to the trash',
+      /** On a Mac, whose Trash is the Recycle Bin of Windows: the words are the same in English, and not in every language. */
+      moveToTrashMac: 'Move to the trash',
       title: 'Theme of your own',
       name: 'Name',
       base: 'Based on',
@@ -972,6 +990,8 @@ export const en = {
         presetSize: 'Size', timelineSize: 'Same as the timeline', presetRate: 'Bitrate', presetSound: 'Sound', soundOnly: 'Sound only',
         defaultSound: 'Chosen by the file', pcm24: 'PCM, 24 bits', pcmFloat: 'PCM, 32-bit float',
         exportTo: 'Export to…', exporting: 'Exporting', cancelling: 'Cancelling', encoder: 'Encoder', reveal: 'Show in folder',
+        /** On a Mac, where the file is shown in the Finder. */
+        revealMac: 'Show in Finder',
         frames: (done: number, total: number) => `${done} of ${total} frames`,
       },
       /** The old projects of the folder that became timelines as the studio was opened. */
@@ -1083,6 +1103,8 @@ export const en = {
           tokens: { name: 'File name', photo: 'Photo ID', version: 'Version name', index: 'Number', title: 'Title', date: 'Date taken' },
           exporting: 'Exporting photos', cancelling: 'Cancelling', done: 'Export finished', failed: 'Export failed', cancelled: 'Export cancelled',
           stopped: 'Export stopped', written: 'Written', notWritten: 'Not written', details: 'Details', reveal: 'Show folder',
+          /** On a Mac, where the folder is shown in the Finder. */
+          revealMac: 'Show in Finder',
           summaryTitle: 'Export of photos',
           reasons: {
             read: 'Could not be read', draw: 'Could not be drawn', too_large: 'Too large', write: 'Could not be written',
@@ -1542,9 +1564,15 @@ export const en = {
   /** Sentences that explain: under a field, in an empty place, while something is waited for. */
   hint: {
     workflows: workflowsHintsEn,
+    talk: talkHintsEn,
     /** What is said of the tools of a task beside its conversation, as `label.work` names them. */
     work: {
       spent: 'About what the requests of this task cost, by the prices that Columbina knows. The bill of the service is what counts.',
+      videoTools: {
+        about: 'The agent of a project then edits the project of the studio with tools of its own, as you do on its pages. '
+          + 'A chat never has them.',
+        restart: 'The service of the project has them from its next start.',
+      },
       plan: 'In plan mode the agent reads and plans, and changes no file and runs no command. Press again to leave it.',
       exportTask: 'Write this conversation into a page of HTML, in the folder of exports of Columbina.',
       rewindAsk: (turn: number) => `Put the files of the project back as they were before turn ${turn}? The command /rewind back undoes it.`,
@@ -1554,6 +1582,12 @@ export const en = {
           + 'Nobody is asked anything while it runs, so a call that needs a yes does not run.',
         none: 'There are no tasks yet.',
         failed: 'The tasks could not be changed.',
+        removeAsk: (name: string) => `Remove the task ${name}? It does not run again.`,
+        editing: (name: string) => `The form holds the task ${name}. Saving it changes the task.`,
+        running: 'The task is running already.',
+        unknown: 'There is no such task any more.',
+        runFailed: 'The task could not be started.',
+        runHere: 'A task is run at once from an open project.',
       },
       worktrees: {
         about: 'A worktree is a copy of the project on a branch of its own. A task there changes none of your files until it is merged.',
@@ -1569,11 +1603,16 @@ export const en = {
       },
     },
 
-    keysIdle: 'Enter sends. Shift+Enter starts a new line. A slash opens the commands.',
-    keysRunning: (key: string) => `What you send with ${key}+Enter is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.`,
+    /**
+     * The keys that start a new line and that send at once are given as the system writes them: Shift+Enter and Ctrl+Enter, or
+     * ⇧Enter and ⌘Enter on a Mac.
+     */
+    keysIdle: (newLine: string) => `Enter sends. ${newLine} starts a new line. A slash opens the commands.`,
+    keysRunning: (sendNow: string) => `What you send with ${sendNow} is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.`,
     escAgain: 'Press Esc once more to stop the turn.',
     returned: 'What you had sent was not read. It is back in the field.',
     confirmLeave: 'Columbina is still at work on this task. Leaving it stops the turn.',
+    unsavedSettings: 'Some settings were changed and not saved. Closed now, they stay as they were.',
     requestFailed: 'That did not go through.',
     commandsWhenIdle: 'A command waits until Columbina is at rest.',
     starting: (folder: string) => `Starting Columbina in ${folder}.`,
@@ -1609,6 +1648,9 @@ export const en = {
     tellMe: 'Only while this window is in the background.',
     loginItem: 'The assistant in Feishu starts with it where it ran when Columbina last quit. A click on the icon in the '
       + 'tray opens the window.',
+    loginItemMac: 'The assistant in Feishu starts with it where it ran when Columbina last quit. The window opens from '
+      + 'its icon in the menu bar or in the Dock.',
+    loginItemApproval: 'macOS does not open it at login yet: allow Columbina in System Settings, under General, Login Items.',
 
     consentRun: 'Columbina wants to run this command.',
     consentWrite: 'Columbina wants to change this file.',
@@ -1674,6 +1716,8 @@ export const en = {
     themeEditor: {
       about: 'A theme of your own names Moonveil or Moonwhite as its base, and the colours it changes in hex. It is a file in the themes folder, and can be shared.',
       removeAsk: (name: string) => `“${name}” will be moved to the trash, from where it can be restored.`,
+      /** On a Mac, whose Trash is the Recycle Bin of Windows: the words are the same in English, and not in every language. */
+      removeAskMac: (name: string) => `“${name}” will be moved to the trash, from where it can be restored.`,
       imported: (name: string) => `“${name}” was imported.`,
       unknownKeys: (keys: string) => `Left out, as no theme has a colour of that name: ${keys}.`,
       badValues: (keys: string) => `Left out, as they are not written in hex: ${keys}.`,
@@ -1730,6 +1774,9 @@ export const en = {
       blankInKey: 'A key has no blank in it. See whether what was pasted brought more along.',
       failed: {
         network: 'The service could not be reached. See whether this computer is online, and that the proxy is on if there is one.',
+        /** On macOS, of a service or a proxy on the local network. */
+        local_network: 'The service or the proxy on the local network did not answer. The computer that it runs on may be off, or macOS '
+          + 'may not let Columbina use the local network: turn Columbina on in System Settings, under Privacy & Security, Local Network.',
         timeout: 'The service did not answer in time. Try again in a moment.',
         key: 'The service does not take this key. See whether it was copied whole.',
         forbidden: 'The service takes the key and does not allow this: the account may have no money left, or the key no right to the models.',
@@ -1781,6 +1828,9 @@ export const en = {
       notSwitched: 'The service was not changed.',
       failed: {
         network: 'The service could not be reached. See whether this computer is online, and that the proxy is on if there is one.',
+        /** On macOS, of a service or a proxy on the local network. */
+        local_network: 'The service or the proxy on the local network did not answer. The computer that it runs on may be off, or macOS '
+          + 'may not let Columbina use the local network: turn Columbina on in System Settings, under Privacy & Security, Local Network.',
         timeout: 'The service did not answer in time. Try again in a moment.',
         key: 'The service does not take the key that is set up for it.',
         forbidden: 'The service takes the key and does not let it list the models: the account may have no money left, or the key no right to them.',
@@ -1876,6 +1926,10 @@ export const en = {
       elsewhere: 'The assistant runs elsewhere on this computer, such as in a terminal, and is stopped there.',
       withColumbina: 'While the assistant runs, closing the window keeps Columbina in the tray, where the assistant goes on '
         + 'answering. Quit from the tray to stop both. If it runs when Columbina quits, it starts again the next time.',
+      /** On a Mac, where what stays is the icon in the menu bar and the one in the Dock, and ⌘Q quits. */
+      withColumbinaMac: 'While the assistant runs, closing the window keeps Columbina in the menu bar and the Dock, and the '
+        + 'assistant goes on answering. Quit with ⌘Q or from the menu bar to stop both. If it runs when Columbina quits, '
+        + 'it starts again the next time.',
       writable: 'It can then make and change files in its own folder, and still runs no commands. A running assistant starts '
         + 'again for the change.',
       writableFailed: 'Whether the assistant may change files could not be changed.',
@@ -1951,6 +2005,10 @@ export const en = {
       elsewhere: 'The assistant runs elsewhere on this computer, such as in a terminal, and is stopped there.',
       withColumbina: 'While the assistant runs, closing the window keeps Columbina in the tray, where the assistant goes on '
         + 'answering. Quit from the tray to stop both. If it runs when Columbina quits, it starts again the next time.',
+      /** On a Mac, where what stays is the icon in the menu bar and the one in the Dock, and ⌘Q quits. */
+      withColumbinaMac: 'While the assistant runs, closing the window keeps Columbina in the menu bar and the Dock, and the '
+        + 'assistant goes on answering. Quit with ⌘Q or from the menu bar to stop both. If it runs when Columbina quits, '
+        + 'it starts again the next time.',
       writable: 'It can then make and change files in its own folder, and still runs no commands. A running assistant starts '
         + 'again for the change.',
       writableFailed: 'Whether the assistant may change files could not be changed.',
@@ -2006,6 +2064,10 @@ export const en = {
       elsewhere: 'The assistant runs elsewhere on this computer, such as in a terminal, and is stopped there.',
       withColumbina: 'While the assistant runs, closing the window keeps Columbina in the tray, where the assistant goes on '
         + 'answering. Quit from the tray to stop both. If it runs when Columbina quits, it starts again the next time.',
+      /** On a Mac, where what stays is the icon in the menu bar and the one in the Dock, and ⌘Q quits. */
+      withColumbinaMac: 'While the assistant runs, closing the window keeps Columbina in the menu bar and the Dock, and the '
+        + 'assistant goes on answering. Quit with ⌘Q or from the menu bar to stop both. If it runs when Columbina quits, '
+        + 'it starts again the next time.',
       folderFailed: 'The folder of the assistant could not be opened.',
       service: 'The assistant talks to the service that Columbina uses when the assistant starts. After another service is '
         + 'chosen, stop the assistant and start it again.',
@@ -2188,7 +2250,8 @@ export const en = {
       },
       timeline: { empty: 'Choose or create a timeline to begin editing.' },
       settings: {
-        applied: 'Changes are made when you click Save, as one step that can be undone. Alt+click Save to keep this window open.',
+        /** The key held to keep the window open is given as the system writes it: Alt, or ⌥ on a Mac. */
+        applied: (alt: string) => `Changes are made when you click Save, as one step that can be undone. ${clickWith(alt)} Save to keep this window open.`,
         changedElsewhere: 'The settings of the project were changed elsewhere. What you have not changed here shows the new values.',
         folderAbsent: 'This folder does not exist yet.',
         folderFailed: 'The folder could not be opened.',
@@ -2196,6 +2259,8 @@ export const en = {
         regrade: 'Changing this after grading has begun changes how every grade looks.',
         displayHdr: 'This is kept on this computer for every project. The viewers show HDR only where HDR is on in the display settings of Windows.',
         hdrOff: 'Windows has HDR off for the display of the viewer, so it shows SDR.',
+        displayHdrMac: 'This is kept on this computer for every project. The viewers show an HDR picture in HDR only on a display that macOS shows HDR on (EDR).',
+        hdrOffMac: 'The display of the viewer shows no HDR, so it shows SDR.',
         notYet: 'Not in effect yet: kept with the project, it does not change the picture in this version.',
         lutFolders: 'A LUT is looked for in these folders, in this order.',
       },
@@ -2261,6 +2326,8 @@ export const en = {
         stopped: 'The engine of the studio stopped during the export.',
         fallback: 'This computer has no hardware encoder for H.264 or HEVC, so the film was written as ProRes into a .mov file.',
         fallbackSystem: 'The graphics card has no encoder for this film, so Windows encoded it (Media Foundation). That is slower, and the file is the one you asked for.',
+        /** On a Mac, where VideoToolbox encoded the film on the processor. */
+        fallbackSystemMac: 'The graphics of this Mac cannot encode this film, so macOS encoded it on the processor (VideoToolbox). That is slower, and the file is in the format you asked for.',
         refused: {
           busy: 'Another export of this project is running, maybe one that the agent started. Try again when it has finished.',
           exists: 'Files that this export writes beside the film are there already, such as an SRT or a .mov file. Choose another name, or move them away.',
@@ -2345,8 +2412,8 @@ export const en = {
             other: 'Tracking failed.',
           },
         },
-        /** How the region of a Planar Tracker is drawn and changed on the viewer. */
-        planarRegion: 'Drag the points of the region in the viewer. Click a side of it to add a point there, and Alt+click a point to remove it.',
+        /** How the region of a Planar Tracker is drawn and changed on the viewer, with the key held as the system writes it: Alt, or ⌥ on a Mac. */
+        planarRegion: (alt: string) => `Drag the points of the region in the viewer. Click a side of it to add a point there, and ${clickWith(alt)} a point to remove it.`,
         /** Settings of a Planar Tracker that the engine refused: its region, a corner of its Corner Pin, its reference frame. */
         planarRegionRange: 'The region needs 3 to 64 points, none of them far outside the picture.',
         planarCornersRange: 'A corner of the Corner Pin lies too far outside the picture.',
@@ -2386,10 +2453,11 @@ export const en = {
         noNodes: 'This grade has no nodes yet.',
         incomplete: 'The grade is off: a node is not connected.',
         gallery: {
-          empty: 'There are no stills in this album. Press Ctrl+Alt+G to grab one.',
+          /** The key that grabs a still, as the system writes it: Ctrl+Alt+G, or ⌥⌘G on a Mac. */
+          empty: (keys: string) => `There are no stills in this album. Press ${keys} to grab one.`,
           noneFound: 'No still here has a label like this.',
           failed: 'The Gallery could not be read.',
-          deleted: 'Deleted. Press Ctrl+Z in the Gallery to bring them back.',
+          deleted: (keys: string) => `Deleted. Press ${keys} in the Gallery to bring them back.`,
           confirmRemoveAlbum: 'The album will be removed with all its stills. This cannot be undone.',
           /** Why the engine refused a change of the Gallery, or of grades from it, by its reason. */
           refusals: {
@@ -2444,6 +2512,8 @@ export const en = {
           warped: 'A liquify or reshape layer above warps this adjustment layer, so its windows cannot be edited on the picture. Edit them here.',
           /** What a Curve's selected points take (RM20 p. 3195). */
           selectedPoints: 'Drag inside the box to move them, a corner to scale them, a side to stretch them, or just beside a corner to rotate them. Backspace deletes them; Esc deselects them.',
+          /** On a Mac, where the key that deletes back is the Delete key, written ⌫. */
+          selectedPointsMac: 'Drag inside the box to move them, a corner to scale them, a side to stretch them, or just beside a corner to rotate them. ⌫ deletes them; Esc deselects them.',
           /** Why a Polygon point was not added or deleted; nothing was changed. */
           topology: {
             maximum: 'A polygon window holds at most {most} points, so no point was added.',
@@ -2491,7 +2561,7 @@ export const en = {
           browser: 'The scopes appear only in the desktop app.',
         },
       },
-      windowsOnly: 'The editing studio runs only on Windows for now. macOS will come later.',
+      notHere: 'The editing studio runs only on Windows and macOS.',
       browser: 'The viewers appear only in the desktop app.',
       opening: 'The project is being opened in the studio.',
       takingOver: 'The project is being taken over from the agent.',
@@ -2565,8 +2635,22 @@ export const en = {
           refused: 'The project could not take these.',
           apple: 'Apple Photos keeps these in a way that cannot be read.',
         },
-        keys: 'Keys: 0 to 5 set the rating, P picks, X rejects, U removes the flag, 6 to 9 set the orange, yellow, green and blue labels, the arrow keys move along the filmstrip, Alt with the arrow keys moves the photos chosen within the album, G shows the LightBox, R turns the crop tool on and off, \\ compares the photo before and after, Ctrl+Shift+C copies its settings, Ctrl+Shift+V pastes them onto the photos chosen, Ctrl+Shift+S syncs them, and Ctrl+Shift+E exports the photos.',
-        crop: 'Drag a corner or a side to crop, and inside the box to move it. Straighten, or Ctrl held, draws a line along the horizon. Enter applies and Esc cancels.',
+        /**
+         * Of a library imported on a Mac, where it is read where it lies and nothing is copied to another computer. A file that the
+         * library keeps outside itself is imported where it lies too, and is left out only where it is not there, or where a folder
+         * on the way to it cannot be read, such as one of another user.
+         */
+        leftOutMac: {
+          icloud: 'These originals are only in iCloud. Download the originals first (in Photos, Settings, iCloud, Download Originals to this Mac), then import the library again.',
+          referenced: 'These files are kept outside the library, and are not where it says they are or are in a folder that cannot be read. Connect the disk that holds them or get permission to read that folder, then import the library again, or locate them and import their folder.',
+        },
+        /**
+         * The key held to move the photos chosen within the album, and the keys of the settings and of the export, are given as
+         * the system writes them: Alt and Ctrl+Shift+C, or ⌥ and ⇧⌘C on a Mac.
+         */
+        keys: (held: string, copy: string, paste: string, sync: string, exported: string) => `Keys: 0 to 5 set the rating, P picks, X rejects, U removes the flag, 6 to 9 set the orange, yellow, green and blue labels, the arrow keys move along the filmstrip, ${held} with the arrow keys moves the photos chosen within the album, G shows the LightBox, R turns the crop tool on and off, \\ compares the photo before and after, ${copy} copies its settings, ${paste} pastes them onto the photos chosen, ${sync} syncs them, and ${exported} exports the photos.`,
+        /** The key held to straighten: Ctrl, or ⌘ on a Mac. */
+        crop: (held: string) => `Drag a corner or a side to crop, and inside the box to move it. Straighten, or ${held} held, draws a line along the horizon. Enter applies and Esc cancels.`,
         compareNeedsView: 'The comparison is drawn by the viewer of the engine, which a browser does not have.',
         draft: 'A draft is shown while a setting changes, and the sharp picture follows.',
         missingLuts: 'These LUTs cannot be read, so the photo is shown without them.',

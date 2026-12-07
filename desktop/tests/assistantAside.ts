@@ -16,6 +16,6 @@ export const noAssistant: AssistantHandle = {
   setUp: async () => {},
   showLog: () => {},
   setWritable: async () => {},
-  setThinking: async () => {},
+  setThinking: async () => false,
   openFolder: async () => {},
 };

@@ -1,5 +1,6 @@
 import { Sheet } from '../Sheet';
 import { useWords } from '../locale';
+import { onMac } from '../system';
 import { isLive, statusKey, type CloseRunsProps } from './runs';
 
 export function CloseRuns({ runs, reason, onCancel, onStopAndContinue }: CloseRunsProps) {
@@ -7,8 +8,9 @@ export function CloseRuns({ runs, reason, onCancel, onStopAndContinue }: CloseRu
   const labels = words.label.workflows;
   const live = runs.filter(run => run.here && isLive(run));
   if (live.length === 0) return null;
-  // Closing may also put the window away in the tray, where the runs go on. The close is called
-  // off first, so that a later one, from the window or from the tray, asks again.
+  // Closing may also put the window away in the tray, which is the menu bar on a Mac, where the runs
+  // go on. The close is called off first, so that a later one, from the window or from the tray,
+  // asks again.
   const bridge = window.columbina;
   const toTray = reason === 'close' && bridge ? () => {
     onCancel();
@@ -24,7 +26,7 @@ export function CloseRuns({ runs, reason, onCancel, onStopAndContinue }: CloseRu
       {reason === 'close' ? labels['Keep Columbina open'] : words.label.cancel}
     </button>
     {toTray && <button type="button" className="btn" data-test="close-runs-tray" onClick={toTray}>
-      {labels['Keep running in the tray']}
+      {onMac() ? labels['Keep running in the menu bar'] : labels['Keep running in the tray']}
     </button>}
     <button type="button" className="btn btn-main" onClick={onStopAndContinue}>
       {reason === 'close' ? labels['Stop them and close'] : labels['Stop them and continue']}

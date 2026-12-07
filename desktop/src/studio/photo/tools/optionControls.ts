@@ -10,6 +10,7 @@
  * a tolerance 0 to 255) and Photoshop's elsewhere (a spacing 1 % to 1000 %, a feather up to 1000 pixels).
  */
 import type { PhotoToolsLabel } from '../../../messages/photoTools';
+import { shortcutOf } from '../../../app/system';
 import type { AnyToolOptions, LiquifyBrush, SelectMode, ToolColour, ToolKind, ToolOptionsPatch } from '../../photoEngine';
 import { LEAST_SIZE, MOST_SIZE, optionOf } from './tools';
 
@@ -31,10 +32,10 @@ export const TOOL_KEYS: Readonly<Partial<Record<ToolKind, string>>> = {
   clone: 'S', liquify: 'Ctrl+Shift+X',
 };
 
-/** The tooltip of a tool: its name, and its key where it has one. */
+/** The tooltip of a tool: its name, and its key where it has one, as the system writes it (⌘T on a Mac). */
 export function toolTitle(name: string, kind: ToolKind): string {
   const key = TOOL_KEYS[kind];
-  return key === undefined ? name : `${name} (${key})`;
+  return key === undefined ? name : `${name} (${shortcutOf(key)})`;
 }
 
 /** How a number of an option is shown: in pixels of the picture, a share as a percentage, or as it is. */

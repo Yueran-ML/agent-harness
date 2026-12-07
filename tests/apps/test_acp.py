@@ -49,7 +49,9 @@ from columbina.workflows.views import (
     RunSummary,
 )
 from support.launch import profile
+from support.links import link_directory
 from support.loop import MODEL, Harness
+from support.spellings import needs_case_ignored
 from support.wires import Far
 from workflows.test_service import Runner
 
@@ -160,6 +162,59 @@ async def test_a_session_is_begun_in_the_directory_that_the_editor_names(
     assert editor.agent().id == made["sessionId"]
     assert editor.agent().spec.cwd == editor.harness.cwd
     assert "those of the profile are used instead" in caplog.text
+
+
+@needs_case_ignored
+async def test_a_session_in_a_directory_written_in_another_case_is_kept_where_its_sessions_are(
+    editor: Editor,
+) -> None:
+    peek_tool(editor.harness)
+    editor.harness.model.add(
+        Reply(calls=(Call(name="peek", arguments={"path": "a.txt"}, call_id="c1"),)),
+        Reply(text="Done."),
+    )
+    cwd = editor.harness.cwd
+    named = cwd.with_name(cwd.name.upper())
+    await editor.far.result("initialize", {"protocolVersion": 1})
+    made = await editor.far.result("session/new", {"cwd": str(named), "mcpServers": []})
+
+    await editor.far.result(
+        "session/prompt",
+        {"sessionId": made["sessionId"], "prompt": [{"type": "text", "text": "Peek."}]},
+    )
+
+    assert editor.agent().spec.cwd == cwd
+    assert [one.id for one in editor.harness.sessions.stored(cwd)] == [made["sessionId"]]
+    (call,) = editor.updates("tool_call")
+    assert call["locations"] == [{"path": str(named / "a.txt")}]
+
+
+async def test_a_place_in_the_directory_is_told_as_the_editor_knows_it_and_another_as_it_is(
+    editor: Editor,
+) -> None:
+    cwd = editor.harness.cwd
+    named = cwd.with_name("linked")
+    link_directory(named, cwd)
+    elsewhere = cwd.parent / "elsewhere.txt"
+    peek_tool(editor.harness)
+    editor.harness.model.add(
+        Reply(calls=(Call(name="peek", arguments={"path": str(cwd / "a.txt")}, call_id="c1"),)),
+        Reply(calls=(Call(name="peek", arguments={"path": str(elsewhere)}, call_id="c2"),)),
+        Reply(text="Done."),
+    )
+    await editor.far.result("initialize", {"protocolVersion": 1})
+    made = await editor.far.result("session/new", {"cwd": str(named), "mcpServers": []})
+
+    await editor.far.result(
+        "session/prompt",
+        {"sessionId": made["sessionId"], "prompt": [{"type": "text", "text": "Peek."}]},
+    )
+
+    assert editor.agent().spec.cwd == cwd
+    inside, outside = editor.updates("tool_call")
+    # The agent names the place as it works there, and the editor knows it by its own name.
+    assert inside["locations"] == [{"path": str(named / "a.txt")}]
+    assert outside["locations"] == [{"path": str(elsewhere)}]
 
 
 @pytest.mark.parametrize("cwd", ["relative", "missing"])

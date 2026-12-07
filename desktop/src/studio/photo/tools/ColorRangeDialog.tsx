@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
+import { keyOf } from '../../../app/keys';
 import { useWords } from '../../../app/locale';
 import type { EngineBridge } from '../../../bridge';
 import { fullCorrector, getAt, patchOf, shownValue, withValue } from '../../color/corrector';
@@ -167,11 +168,11 @@ export function ColorRangeDialog({ bridge, session, photo, control, onClose, onF
     } else if (photo.id !== opened.current.photo) now.current.onClose();
   }, [photo.id, control.chosen]);
 
-  // Escape closes it, wherever the keyboard is, unless what has the keyboard took the key (a menu, a drag of the palette's picker)
-  // or a dialog is open over the page.
+  // Escape closes it, wherever the keyboard is, unless what has the keyboard took the key (a menu, a drag of the palette's picker),
+  // an input method is putting characters together with it, or a dialog is open over the page.
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]') !== null) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || keyOf(event).composing || document.querySelector('dialog[open]') !== null) return;
       event.preventDefault();
       now.current.onClose();
     };

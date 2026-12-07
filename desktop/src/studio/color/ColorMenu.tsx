@@ -1,12 +1,18 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight } from 'lucide-react';
+import { ariaShortcutOf, shortcutOf } from '../../app/system';
+import './ColorMenu.css';
 
 /** An item of a right-click menu: a command, or a submenu (▸) of more items. */
 export interface MenuItem {
   id: string;
   label: string;
-  /** The key that does the same, shown at the right as DaVinci Resolve's menus show it. */
+  /**
+   * The key that does the same, shown at the right as DaVinci Resolve's menus show it. It is given as Windows writes it, and
+   * shown as the system writes it (`shortcutOf`): ⌘ for Ctrl on a Mac, and ⌃ for Control, the Control key itself. A reader is
+   * told it by the names of the keys (`ariaShortcutOf`): Meta+Alt+G on a Mac, Control+Alt+G elsewhere.
+   */
   keys?: string;
   disabled?: boolean;
   /** A check at its left, for a choice of several (a composite mode). */
@@ -61,15 +67,18 @@ function List({ items, label, onClose, onBack, style, anchor, id }: {
   return <div ref={box} id={id} className="color-menu" role="menu" aria-label={label} style={position ?? style} onKeyDown={key}>
     {items.map((item) => {
       const sub = item.items;
+      // The keys as the system writes them, and as a reader is told them.
+      const keys = item.keys === undefined ? undefined : shortcutOf(item.keys);
+      const named = item.keys === undefined ? undefined : ariaShortcutOf(item.keys);
       return <div key={item.id} className="color-menu-entry" role="none" onPointerEnter={() => setOpen(sub ? item.id : null)}>
         <button type="button" role="menuitem" disabled={item.disabled} data-item={item.id}
-          data-test={`menu-${item.id}`} aria-label={item.label} aria-keyshortcuts={item.keys} aria-haspopup={sub ? 'menu' : undefined} aria-expanded={sub ? open === item.id : undefined}
+          data-test={`menu-${item.id}`} aria-label={item.label} aria-keyshortcuts={named} aria-haspopup={sub ? 'menu' : undefined} aria-expanded={sub ? open === item.id : undefined}
           aria-controls={sub && open === item.id ? `${owner}-${item.id}` : undefined}
           data-checked={item.checked || undefined}
           onClick={() => { if (sub) { setOpen(item.id); return; } onClose(); item.run?.(); }}>
           <span className="color-menu-check" aria-hidden="true">{item.checked ? '✓' : ''}</span>
           <span className="color-menu-label">{item.label}</span>
-          {item.keys && <span className="color-menu-keys">{item.keys}</span>}
+          {keys && <span className="color-menu-keys">{keys}</span>}
           {sub && <ChevronRight size={12} aria-hidden="true" />}
         </button>
         {sub && open === item.id && layer && opener && createPortal(<List items={sub} label={item.label} anchor={opener} id={`${owner}-${item.id}`} onClose={onClose} onBack={() => {

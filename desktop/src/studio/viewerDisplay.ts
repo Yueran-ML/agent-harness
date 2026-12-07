@@ -1,6 +1,7 @@
 /**
  * Display HDR On Viewers If Available (Reference Manual 20, p. 244): whether the viewers may show
- * HDR where Windows has HDR on for their monitor. The engine keeps it only while it runs
+ * HDR where Windows has HDR on for their monitor (on macOS, HDR content on a display that shows
+ * extended dynamic range, as the shell tells the engine of it). The engine keeps it only while it runs
  * (`view.display`, PROTOCOL.md, "The view"), and allows HDR until told otherwise; the user's choice
  * is a preference of this computer, not of the project, so it is kept here and sent again each time
  * an engine is opened, also when it was started again.
@@ -80,7 +81,10 @@ export function useViewerHdr(bridge: Pick<EngineBridge, 'call' | 'onEvent'>): Vi
   return { ...state, set };
 }
 
-/** Whether the viewers show SDR because Windows has HDR off on the monitors of all their views (as far as the engine said). */
+/**
+ * Whether the viewers show SDR because Windows has HDR off on the monitors of all their views (on
+ * macOS, because their display shows no extended dynamic range), as far as the engine said.
+ */
 export function hdrOffEverywhere(shows: ViewDisplay | null): boolean {
   const views = [shows?.source, shows?.timeline].filter(view => view != null);
   return views.length > 0 && views.every(view => !view!.hdr_on);

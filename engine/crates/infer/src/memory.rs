@@ -2,8 +2,14 @@
 //! the graphics card's, as the system tells what this process uses of it.
 //!
 //! On Windows the card is asked through DXGI (`IDXGIAdapter3::QueryVideoMemoryInfo` of its
-//! local segment), the calls of this module that the compiler cannot check and the only reason
-//! that it may hold `unsafe`. Elsewhere, or where any call fails, the card says nothing.
+//! local segment). On macOS the memory is the processor's and the card's alike (unified memory),
+//! and `CoreML` keeps what it puts there in this process: what this process uses is its physical
+//! footprint (`ri_phys_footprint` of `proc_pid_rusage`, the ledger that `TASK_VM_INFO` tells as
+//! `phys_footprint` too), and what it may use is that and what the system has available besides,
+//! its free, inactive and purgeable pages (`host_statistics64` with `HOST_VM_INFO64`); the card
+//! is named by the chip of Apple silicon that holds it. Elsewhere, or where any call fails, the
+//! card says nothing, and a model is taken to fit. The calls of the system that the compiler
+//! cannot check are the only reason that this module may hold `unsafe`.
 //!
 //! The card is the adapter that DXGI 1.6 prefers for high performance
 //! (`IDXGIFactory6::EnumAdapterByGpuPreference`), the one that the sessions on the GPU are made
@@ -129,22 +135,127 @@ pub(crate) fn adapter() -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
+/// The unified memory of a Mac, which the sessions on the card take as those on the processor
+/// do: what this process uses of it (its physical footprint), and what it may use (that, and
+/// what the system has available besides); none where a call fails.
+#[cfg(target_os = "macos")]
+pub(crate) fn card() -> Option<CardMemory> {
+    let used = footprint()?;
+    Some(CardMemory {
+        used,
+        budget: used.saturating_add(available()?),
+    })
+}
+
+/// The physical footprint of this process, as `proc_pid_rusage` tells it: what the system
+/// counts against it of memory, compressed pages and those of the graphics card included.
+#[cfg(target_os = "macos")]
+fn footprint() -> Option<u64> {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage_info_v0>::uninit();
+    // SAFETY: the process asks of itself; the answer is written into `usage`, a value of this
+    // frame of the size of the version asked for, which is read only where the call succeeded.
+    #[allow(unsafe_code)]
+    let usage = unsafe {
+        if libc::proc_pid_rusage(
+            libc::getpid(),
+            libc::RUSAGE_INFO_V0,
+            usage.as_mut_ptr().cast(),
+        ) != 0
+        {
+            return None;
+        }
+        usage.assume_init()
+    };
+    Some(usage.ri_phys_footprint)
+}
+
+/// The bytes that the system has available for this process besides what it uses: its free,
+/// inactive and purgeable pages, which it gives without paging anything out, as
+/// `host_statistics64` (`HOST_VM_INFO64`) counts them.
+#[cfg(target_os = "macos")]
+fn available() -> Option<u64> {
+    /// The port of the host, asked once: each asking adds a reference to it.
+    static HOST: std::sync::OnceLock<libc::mach_port_t> = std::sync::OnceLock::new();
+    // SAFETY: the call takes nothing and gives a port of this task. libc marks it deprecated in
+    // favour of `mach2`, which the engine does not have.
+    #[allow(unsafe_code, deprecated)]
+    let host = *HOST.get_or_init(|| unsafe { libc::mach_host_self() });
+    let mut stats = std::mem::MaybeUninit::<libc::vm_statistics64>::zeroed();
+    let mut count = libc::HOST_VM_INFO64_COUNT;
+    // SAFETY: the statistics are written into `stats`, a value of this frame of `count` integers,
+    // which the call lowers to what it wrote; zeroed first, what it did not write is zero, and
+    // it is read only where the call succeeded. The page size is a constant of the system.
+    #[allow(unsafe_code)]
+    let (stats, page) = unsafe {
+        if libc::host_statistics64(
+            host,
+            libc::HOST_VM_INFO64,
+            stats.as_mut_ptr().cast(),
+            &raw mut count,
+        ) != libc::KERN_SUCCESS
+        {
+            return None;
+        }
+        (stats.assume_init(), libc::vm_page_size)
+    };
+    let pages = u64::from(stats.free_count)
+        + u64::from(stats.inactive_count)
+        + u64::from(stats.purgeable_count);
+    Some(pages.saturating_mul(u64::try_from(page).ok()?))
+}
+
 /// Elsewhere the card is not asked.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[allow(
     clippy::unnecessary_wraps,
-    reason = "the card's memory is told on Windows alone; elsewhere it is always none"
+    reason = "the card's memory is told on Windows and macOS alone; elsewhere it is always none"
 )]
 pub(crate) fn card() -> Option<CardMemory> {
     None
 }
 
+/// The chip of Apple silicon whose graphics card `CoreML` runs the sessions on the GPU on, as
+/// `sysctl` names it (`Apple M4`), asked once; none where it cannot be told.
+#[cfg(target_os = "macos")]
+pub(crate) fn adapter() -> Option<String> {
+    static CHIP: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    CHIP.get_or_init(|| {
+        let output = std::process::Command::new("/usr/sbin/sysctl")
+            .args(["-n", "machdep.cpu.brand_string"])
+            .output()
+            .ok()?;
+        let text = String::from_utf8(output.stdout).ok()?;
+        let text = text.trim();
+        (output.status.success() && !text.is_empty()).then(|| text.to_owned())
+    })
+    .clone()
+}
+
 /// Elsewhere the card is not asked.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[allow(
     clippy::unnecessary_wraps,
-    reason = "the card is named on Windows alone; elsewhere it is always none"
+    reason = "the card is named on Windows and macOS alone; elsewhere it is always none"
 )]
 pub(crate) fn adapter() -> Option<String> {
     None
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mac_tells_its_unified_memory_as_what_this_process_uses_and_what_it_may_use() {
+        let footprint = footprint().expect("the footprint of this process");
+        assert!(footprint > 0);
+        assert!(available().expect("the memory available") > 0);
+        let card = card().expect("the unified memory");
+        assert!(card.used > 0);
+        assert!(card.budget >= card.used);
+        assert!(
+            card.budget > card.used,
+            "a Mac that runs the tests has memory available"
+        );
+    }
 }

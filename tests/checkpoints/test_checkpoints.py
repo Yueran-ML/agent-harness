@@ -3,6 +3,7 @@
 import logging
 import os
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -256,7 +257,10 @@ async def test_without_git_nothing_is_kept_and_the_log_says_so_once(
         await turn(agent, "Again.")
 
     assert checkpoints_of(agent.session) == []
-    assert caplog.text.count("git is not on the search path") == 1
+    missing = (
+        "git is not installed" if sys.platform == "darwin" else "git is not on the search path"
+    )
+    assert caplog.text.count(missing) == 1
 
 
 async def test_what_git_cannot_do_is_said(tmp_path: Path) -> None:

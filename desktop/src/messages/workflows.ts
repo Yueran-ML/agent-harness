@@ -104,10 +104,11 @@ const entries = {
   "A saved workflow of this name is there already. Choose Replace to write over it, or give another name.": ["已经有一个同名的已保存工作流。勾选“覆盖同名的”来替换它，或者换个名字。", "同じ名前の保存済みワークフローがすでにあります。「同名のものを置き換える」を選んで上書きするか、別の名前にしてください。"],
   "A name is made of lower-case letters, digits, dots, dashes and underscores, begins with a letter or a digit, and has at most 64 characters.": ["名称只能用小写字母、数字、点、连字符和下划线，以字母或数字开头，最多 64 个字符。", "名前に使えるのは小文字、数字、ピリオド、ハイフン、アンダースコアで、英字か数字で始まり、64 文字までです。"],
   "The script of the run was not saved as a workflow.": ["这次运行的脚本没有另存为工作流。", "この実行のスクリプトはワークフローとして保存されませんでした。"],
-  // The composer and the tray.
+  // The composer and the tray, which is the menu bar on a Mac.
   "Ultracode for this task": ["本任务使用 Ultracode", "このタスクで Ultracode を使用"],
   "Budget of this task": ["本任务的预算", "このタスクの予算"],
   "Keep running in the tray": ["在托盘里继续运行", "トレイで実行を続ける"],
+  "Keep running in the menu bar": ["在菜单栏里继续运行", "メニューバーで実行を続ける"],
   "No workflow has run in this project yet.": ["这个项目里还没有运行过工作流。", "このプロジェクトではまだワークフローを実行していません。"],
   "Choose a run on the left to see its agents.": ["在左边选一次运行，查看它的 Agent。", "左側で実行を選ぶと、そのエージェントが表示されます。"],
   "The run is paused: no agent begins, and the agents at work stop before their next step.": ["运行已暂停：不再开始新的 Agent，正在工作的 Agent 会在下一步之前停下。", "実行は一時停止中です。新しいエージェントは始まらず、作業中のエージェントは次のステップの前に止まります。"],

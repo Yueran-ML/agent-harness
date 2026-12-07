@@ -42,8 +42,8 @@ function shell(first: WorkflowSettingsRead) {
   return bridge;
 }
 
-async function drawn(language = 'en', workspace = workspaceWith()) {
-  render(<Words.Provider value={messagesFor(language)}><WorkflowSettingsPart workspace={workspace} /></Words.Provider>);
+async function drawn(language = 'en', workspace = workspaceWith(), onUnsaved?: (save: (() => Promise<boolean>) | null) => void) {
+  render(<Words.Provider value={messagesFor(language)}><WorkflowSettingsPart workspace={workspace} onUnsaved={onUnsaved} /></Words.Provider>);
   await act(async () => {});
 }
 
@@ -69,6 +69,28 @@ describe('the part of the settings for workflows', () => {
     expect(one('workflow-file').textContent).toBe(FILE);
     expect(one('workflow-settings').textContent)
       .toContain('Columbina reads these settings when it starts, so a change counts from the next start.');
+  });
+
+  it('tells the settings of changes that are not saved, with what saves them, until they are saved', async () => {
+    const bridge = shell({ state: 'none', file: FILE, settings: {} });
+    const told = vi.fn((_save: (() => Promise<boolean>) | null) => {});
+    const unsaved = () => told.mock.calls.at(-1)?.[0] ?? null;
+    await drawn('en', workspaceWith(), told);
+    expect(unsaved()).toBeNull();
+    // A value that cannot be used is not saved, and stays unsaved.
+    write('guideline', 'many');
+    let saved = false;
+    await act(async () => { saved = await unsaved()!(); });
+    expect(saved).toBe(false);
+    expect(bridge.setWorkflowSettings).not.toHaveBeenCalled();
+    expect(marked('workflow-wrong')).toHaveLength(1);
+    expect(unsaved()).not.toBeNull();
+    // What saves them saves the fields as they are now.
+    write('guideline', '6');
+    await act(async () => { saved = await unsaved()!(); });
+    expect(saved).toBe(true);
+    expect(bridge.setWorkflowSettings.mock.calls).toEqual([[{ enabled: true, keyword: true, guideline: 6 }]]);
+    expect(unsaved()).toBeNull();
   });
 
   it('shows what the file holds', async () => {

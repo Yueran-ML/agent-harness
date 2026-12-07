@@ -7,16 +7,25 @@ import os
 import re
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+import columbina.schedules
 from columbina.agent.inbox import INBOX, InboxItem, InboxSplicedEvent
 from columbina.apps.serve import server as server_module
-from columbina.apps.serve.rpc import CANNOT_OPEN, INVALID_PARAMS, NO_SESSION
+from columbina.apps.serve.rpc import (
+    CANNOT_OPEN,
+    INVALID_PARAMS,
+    METHOD_NOT_FOUND,
+    NO_SESSION,
+    SESSION_BUSY,
+)
 from columbina.llm import TextBlock, UserMessage
 from columbina.llm.adapters.scripted import Reply
 from columbina.schedules import SCHEDULE_DONE, Done
+from columbina.schedules.store import Schedule, Schedules, changed, read
 from columbina.session import (
     EventData,
     Listed,
@@ -27,14 +36,18 @@ from columbina.session import (
     TurnStartEvent,
     UserMessageEvent,
     encode_event,
+    now_ms,
 )
 from columbina.session.store import SESSION_FILE
+from support.loop import MODEL
 from support.served import Served
 from support.terminal import until
 
 LOGGER = "columbina.apps.serve.server"
 SECOND = 1_000_000_000
 NO_SESSION_OPEN = (NO_SESSION, "No session is open. session/open opens one.")
+PLAIN = {"title": None, "pinned": False, "archived": False}
+"""What is said of a session that the person has said nothing of."""
 
 
 def said(text: str) -> UserMessageEvent:
@@ -83,9 +96,9 @@ async def test_the_stored_sessions_of_the_directory_are_listed_the_last_used_fir
     # No session has to be open for this.
     assert await served.far.result("session/list") == {
         "sessions": [
-            {"id": "newer", "modified_ms": 3_000_000, "first_input": "Write the notes."},
-            {"id": "silent", "modified_ms": 2_000_000, "first_input": None},
-            {"id": "older", "modified_ms": 1_000_000, "first_input": "Fix the parser."},
+            {"id": "newer", "modified_ms": 3_000_000, "first_input": "Write the notes.", **PLAIN},
+            {"id": "silent", "modified_ms": 2_000_000, "first_input": None, **PLAIN},
+            {"id": "older", "modified_ms": 1_000_000, "first_input": "Fix the parser.", **PLAIN},
         ]
     }
 
@@ -135,6 +148,181 @@ async def test_a_list_that_takes_long_does_not_hold_up_what_is_asked_for_after_i
     assert answer["result"] == {"sessions": []}
 
 
+# What the person says of them
+
+
+async def test_a_session_is_given_a_title_and_without_one_it_is_known_by_its_first_input(
+    served: Served,
+) -> None:
+    await keep(served, "talk", said("Fix the parser."))
+    await served.greeted()
+
+    named = await served.far.result(
+        "session/rename", {"session_id": "talk", "title": "  The parser\n bug "}
+    )
+    listed = await served.far.result("session/list")
+    cleared = await served.far.result("session/rename", {"session_id": "talk", "title": "  "})
+    after_clearing = await served.far.result("session/list")
+
+    assert named == {"session_id": "talk", **PLAIN, "title": "The parser bug"}
+    assert listed["sessions"][0]["title"] == "The parser bug"
+    assert listed["sessions"][0]["first_input"] == "Fix the parser."
+    assert cleared == {"session_id": "talk", **PLAIN}
+    assert after_clearing["sessions"][0]["title"] is None
+
+
+async def test_pinned_sessions_come_first_and_archived_ones_only_when_all_are_asked_for(
+    served: Served,
+) -> None:
+    await keep(served, "old", said("Old."), at=1000)
+    await keep(served, "mid", said("Mid."), at=2000)
+    await keep(served, "new", said("New."), at=3000)
+    await served.greeted()
+
+    pinned = await served.far.result("session/pin", {"session_id": "old", "pinned": True})
+    archived = await served.far.result("session/archive", {"session_id": "mid", "archived": True})
+    shown = await served.far.result("session/list")
+    everything = await served.far.result("session/list", {"all": True})
+    await served.far.result("session/archive", {"session_id": "mid", "archived": False})
+    await served.far.result("session/pin", {"session_id": "old", "pinned": False})
+    again = await served.far.result("session/list")
+
+    assert pinned == {"session_id": "old", **PLAIN, "pinned": True}
+    assert archived == {"session_id": "mid", **PLAIN, "archived": True}
+    assert [row["id"] for row in shown["sessions"]] == ["old", "new"]
+    assert [(row["id"], row["pinned"], row["archived"]) for row in everything["sessions"]] == [
+        ("old", True, False),
+        ("new", False, False),
+        ("mid", False, True),
+    ]
+    assert [row["id"] for row in again["sessions"]] == ["new", "mid", "old"]
+
+
+async def test_what_is_said_of_the_sessions_is_kept_beside_them_and_outlives_the_process(
+    served: Served,
+) -> None:
+    harness = served.harness
+    await keep(served, "talk", said("Fix the parser."))
+    await served.greeted()
+
+    await served.far.result("session/rename", {"session_id": "talk", "title": "Parser"})
+
+    place = harness.sessions.directory(harness.cwd, "talk").parent
+    assert json.loads((place / "_marks.json").read_text(encoding="utf-8")) == {
+        "version": 1,
+        "sessions": {"talk": {"title": "Parser", "pinned": False, "archived": False}},
+    }
+    assert harness.sessions.marks(harness.cwd)["talk"].title == "Parser"
+    # The file lies among the sessions and is no session itself.
+    assert [one.id for one in harness.sessions.stored(harness.cwd)] == ["talk"]
+
+
+async def test_a_file_of_marks_that_cannot_be_read_says_nothing_of_the_sessions(
+    served: Served, caplog: pytest.LogCaptureFixture
+) -> None:
+    harness = served.harness
+    await keep(served, "talk", said("Fix the parser."))
+    place = harness.sessions.directory(harness.cwd, "talk").parent
+    (place / "_marks.json").write_text("{", encoding="utf-8")
+    await served.greeted()
+
+    with caplog.at_level(logging.WARNING, "columbina.session"):
+        listed = await served.far.result("session/list")
+
+    assert listed["sessions"][0] == {
+        "id": "talk",
+        "modified_ms": 1_000_000,
+        "first_input": "Fix the parser.",
+        **PLAIN,
+    }
+    assert "cannot be read, and nothing is said of the sessions" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("method", "params"),
+    [
+        ("session/rename", {"title": "x"}),
+        ("session/pin", {"pinned": True}),
+        ("session/archive", {"archived": True}),
+        ("session/delete", {}),
+    ],
+)
+async def test_a_session_that_is_not_stored_cannot_be_marked_or_deleted(
+    served: Served, method: str, params: dict[str, object]
+) -> None:
+    await served.opened("fresh")
+
+    nowhere = await served.far.refusal(method, {"session_id": "nowhere", **params})
+    wrong = await served.far.refusal(method, {"session_id": "../up", **params})
+
+    assert nowhere == (INVALID_PARAMS, "There is no stored session nowhere.")
+    assert wrong[0] == INVALID_PARAMS
+    assert "is not a usable session id" in wrong[1]
+
+
+async def test_a_title_that_is_too_long_is_refused(served: Served) -> None:
+    await keep(served, "talk", said("Fix the parser."))
+    await served.greeted()
+
+    refused = await served.far.refusal("session/rename", {"session_id": "talk", "title": "x" * 201})
+
+    assert refused == (INVALID_PARAMS, "a title has 200 characters at most.")
+    assert served.harness.sessions.marks(served.harness.cwd) == {}
+
+
+async def test_a_deleted_session_is_gone_with_the_sessions_of_its_subagents_and_its_marks(
+    served: Served,
+) -> None:
+    harness = served.harness
+    await keep(served, "talk", said("Fix the parser."))
+    await keep(served, "other", said("Write the notes."))
+    for child, parent, depth in (("child", "talk", 1), ("grandchild", "child", 2)):
+        session = harness.sessions.create(
+            harness.ctx, harness.cwd, session_id=child, parent=parent, delegation_depth=depth
+        )
+        session.append(said("Look."))
+        await session.flush()
+        session.close()
+    await served.greeted()
+    await served.far.result("session/pin", {"session_id": "talk", "pinned": True})
+    await served.far.result("session/pin", {"session_id": "other", "pinned": True})
+
+    deleted = await served.far.result("session/delete", {"session_id": "talk"})
+    listed = await served.far.result("session/list", {"all": True})
+
+    assert deleted == {"deleted": ["talk", "child", "grandchild"]}
+    for gone in ("talk", "child", "grandchild"):
+        assert not harness.sessions.directory(harness.cwd, gone).exists()
+    assert [row["id"] for row in listed["sessions"]] == ["other"]
+    assert set(harness.sessions.marks(harness.cwd)) == {"other"}
+
+
+async def test_a_session_that_is_open_in_a_conversation_is_not_deleted(served: Served) -> None:
+    harness = served.harness
+    await served.opened("mine")
+    harness.model.add(Reply(text="Done."))
+    await served.far.result("session/prompt", {"text": "Fix the parser."})
+    await harness.agents.live["mine"].when_idle()
+
+    refused = await served.far.refusal("session/delete", {"session_id": "mine"})
+
+    assert refused == (SESSION_BUSY, "The session is open in a conversation.")
+    assert (harness.sessions.directory(harness.cwd, "mine") / SESSION_FILE).exists()
+
+
+async def test_a_session_that_another_process_has_open_is_not_deleted(served: Served) -> None:
+    harness = served.harness
+    await served.opened("mine")
+    theirs = harness.sessions.create(harness.ctx, harness.cwd, session_id="theirs")
+    theirs.append(said("Somebody else is at work here."))
+
+    refused = await served.far.refusal("session/delete", {"session_id": "theirs"})
+
+    assert refused == (SESSION_BUSY, "The session is open in another window.")
+    assert (harness.sessions.directory(harness.cwd, "theirs") / SESSION_FILE).exists()
+    theirs.close()
+
+
 # Opening one
 
 
@@ -172,6 +360,7 @@ async def test_a_session_is_opened_anew_and_where_its_agent_stands_is_told_after
                 "sandbox": None,
                 "approval": None,
                 "spent": None,
+                "unpriced": None,
                 "plan": False,
             },
         }
@@ -683,3 +872,38 @@ async def test_a_task_that_ran_at_its_time_is_told(served: Served) -> None:
     assert served.far.told("schedule.done") == [
         {"id": "t1", "name": "news", "session_id": "s-9", "end": "completed"}
     ]
+
+
+async def test_a_task_is_run_at_once_when_it_is_asked_for_and_its_session_is_named(
+    served: Served, tmp_path: Path
+) -> None:
+    harness = served.harness
+    home = tmp_path / "home"
+    task = {"id": "t1", "name": "news", "cwd": harness.cwd, "prompt": "Sum up the news."}
+    made = Schedule.model_validate({**task, "every": "day", "at": "00:00", "created": now_ms()})
+    changed(home, lambda kept: Schedules(schedules=[made]))
+    await harness.ctx.plugin(
+        columbina.schedules, {"home": str(home), "model": MODEL.model_dump(), "seconds": 3600}
+    )
+    harness.model.add(Reply(text="All quiet."))
+    await served.greeted()
+
+    answer = await served.far.result("schedule/run", {"id": "t1"})
+    await served.far.until(lambda: bool(served.far.told("schedule.done")))
+    again = await served.far.refusal("schedule/run", {"id": "t2"})
+
+    assert answer["session_id"] is not None
+    assert served.far.told("schedule.done") == [
+        {"id": "t1", "name": "news", "session_id": answer["session_id"], "end": "completed"}
+    ]
+    assert read(home).schedules[0].last_session == answer["session_id"]
+    assert again == (INVALID_PARAMS, "There is no task t2.")
+
+
+async def test_a_task_is_not_run_where_nothing_runs_the_tasks(served: Served) -> None:
+    await served.greeted()
+
+    assert await served.far.refusal("schedule/run", {"id": "t1"}) == (
+        METHOD_NOT_FOUND,
+        "Tasks that run at set times are not available in this program.",
+    )

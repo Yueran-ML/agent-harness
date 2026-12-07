@@ -28,6 +28,7 @@ import { RemoveSilenceDialog } from '../src/studio/ai/RemoveSilenceDialog';
 import { CheckerboardDialog } from '../src/studio/ai/CheckerboardDialog';
 import { SubtitlesPanel } from '../src/studio/settings/SubtitlesPanel';
 import { clip, media as interview, timeline } from './timeline-fixture';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 
 // The studio marks what its tests find with `data-test`, as the other tests read it.
@@ -671,5 +672,18 @@ describe('the Subtitles and Transcription panel', () => {
     await settle();
     expect(onProblem).toHaveBeenCalledTimes(1);
     expect(input('subtitles-max-line').value).toBe('60');
+  });
+
+  it('leaves Enter and Escape in a number to an input method that is putting it together', async () => {
+    const { sent } = mount();
+    fireEvent.change(input('subtitles-max-line'), { target: { value: '42' } });
+    fireEvent.keyDown(input('subtitles-max-line'), composing('Enter'));
+    await settle();
+    expect(sent()).toEqual([]);
+    fireEvent.keyDown(input('subtitles-max-line'), composing('Escape'));
+    expect(input('subtitles-max-line').value).toBe('42');
+    fireEvent.keyDown(input('subtitles-max-line'), { key: 'Enter' });
+    await settle();
+    expect(sent()).toEqual([{ ops: [{ op: 'set_project_ai', subtitles: { max_line: 42, min_duration_ms: 3000, max_per_second: 30, lines: 1, gap_frames: 0 } }] }]);
   });
 });

@@ -501,7 +501,16 @@ impl Engine {
         // A pass of the recording of automation (T16) is written as one transaction.
         transport.on_record(passes_written(&state, limits));
         let project_now = {
-            let mut locked = state.try_lock().expect("no one has the state yet");
+            // Waited for, not only tried: what was made above tells of itself from threads of its
+            // own (the queue of renders, the plugins, the refusals of the card), each of which
+            // takes the state for a moment, and one may have it now. Tried again until it is let
+            // go, since this may run where the runtime is (the tests), which no lock is waited in.
+            let mut locked = loop {
+                if let Ok(locked) = state.try_lock() {
+                    break locked;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            };
             locked.transport = Some(transport.clone());
             locked.sidecars = sidecars_of(&state, limits);
             locked.history.snapshot()
@@ -2389,8 +2398,17 @@ async fn dispatch(
                 Err(refused) => Reply::Refused(refused),
             })
         }
+        // What the pointer did over a view, told by the page where no event of the system
+        // reaches the view (macOS): it changes nothing of the view or of a gesture.
+        "view.input" => {
+            let result = engine.viewer.call(kind, method, params).await?;
+            Ok(match connection.queue(rpc::result_line(id, &result)) {
+                Ok(()) => Reply::Queued,
+                Err(refused) => Reply::Refused(refused),
+            })
+        }
         "view.attach" | "view.place" | "view.show" | "view.detach" | "view.display"
-        | "view.viewport" => {
+        | "view.screen" | "view.viewport" => {
             let result = engine.viewer.call(kind, method, params).await?;
             let written: Value = params
                 .and_then(|p| serde_json::from_str(p.get()).ok())

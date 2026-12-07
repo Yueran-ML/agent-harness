@@ -30,8 +30,10 @@
 //!
 //! A process is ended when its plugin is stopped ([`Plugin::stop`]) or let go. Whoever starts
 //! plugins also puts each process into what ends it with the engine however the engine ends
-//! ([`Launch::contain`]: a job of Windows); and a plugin is to end by itself when its stdin
-//! closes, as it does when the engine is gone.
+//! ([`Launch::contain`]: a job of Windows, or what watches it on macOS, where each process is
+//! made the first of a process group of its own while what watches it runs, and the group is
+//! killed whole: [`Launch::prepare`]); and a plugin is to end by itself when its stdin closes, as
+//! it does when the engine is gone.
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -61,6 +63,10 @@ const STOP_WITHIN: Duration = Duration::from_secs(2);
 
 /// What puts a process that was started into what ends it with the engine.
 pub type Contain = Arc<dyn Fn(&Child) + Send + Sync>;
+
+/// What is done to the command of a process before it is started, so that what ends it with the
+/// engine ([`Contain`]) ends what it starts in turn too.
+pub type Prepare = Arc<dyn Fn(&mut Command) + Send + Sync>;
 
 /// What logs: the name of what happened, and what more there is to say of it, an object of
 /// JSON.
@@ -147,6 +153,12 @@ pub struct Launch {
     pub pool: u32,
     /// What puts each of its processes into what ends it with the engine.
     pub contain: Option<Contain>,
+    /// What is done to the command of each of its processes before it is started: on macOS,
+    /// where what [`Launch::contain`] puts it into kills its process group with it, it is made
+    /// the first of a group of its own, which holds what it starts in turn. Where nothing
+    /// prepares it, it is left in the group of whoever started it, so that what ends that group
+    /// ends it too.
+    pub prepare: Option<Prepare>,
     /// What logs.
     pub log: Option<Log>,
 }
@@ -169,6 +181,7 @@ impl Launch {
             backoff: Backoff::default(),
             pool: 3,
             contain: None,
+            prepare: None,
             log: None,
         }
     }
@@ -306,7 +319,8 @@ fn not_greeted(id: &str) -> Hello {
     }
 }
 
-/// A command that shows no window.
+/// A command that shows no window, prepared to end with the engine as the launch says
+/// ([`Launch::prepare`]).
 fn command(launch: &Launch) -> Command {
     let mut command = Command::new(&launch.executable);
     command
@@ -321,6 +335,9 @@ fn command(launch: &Launch) -> Command {
         /// `CREATE_NO_WINDOW`.
         const NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(NO_WINDOW);
+    }
+    if let Some(prepare) = &launch.prepare {
+        prepare(&mut command);
     }
     command
 }
@@ -984,6 +1001,42 @@ mod tests {
             [500, 500, 1000, 2000, 4000, 8000, 16000, 30000, 30000]
         );
         assert_eq!(backoff.after(u32::MAX), Duration::from_secs(30));
+    }
+
+    /// On macOS a process of a plugin is the first of a process group of its own only where it is
+    /// prepared to be ([`Launch::prepare`]), as the engine prepares it where what kills that group
+    /// with the engine runs: one that nothing prepares is left in the group of whoever started
+    /// it, so that what ends that group ends it too.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_process_is_the_first_of_a_group_of_its_own_only_where_it_is_prepared_to_be() {
+        use std::os::unix::process::CommandExt;
+
+        /// The process group of the process `pid`, as `ps` tells it.
+        fn group(pid: u32) -> u32 {
+            let said = Command::new("/bin/ps")
+                .args(["-o", "pgid=", "-p", &pid.to_string()])
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&said.stdout);
+            said.trim().parse().unwrap_or_else(|_| panic!("{said:?}"))
+        }
+        let started = |launch: &Launch| {
+            let mut child = command(launch).spawn().unwrap();
+            let (pid, its) = (child.id(), group(child.id()));
+            let _ = child.kill();
+            let _ = child.wait();
+            (pid, its)
+        };
+        let mut launch = Launch::new("sleeper", PathBuf::from("/bin/sleep"), std::env::temp_dir());
+        launch.args = vec!["30".to_owned()];
+        let (_, its) = started(&launch);
+        assert_eq!(its, group(std::process::id()), "nothing prepares it");
+        launch.prepare = Some(Arc::new(|command: &mut Command| {
+            command.process_group(0);
+        }));
+        let (pid, its) = started(&launch);
+        assert_eq!(its, pid, "it is prepared to be the first of a group");
     }
 
     #[test]

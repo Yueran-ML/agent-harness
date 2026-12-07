@@ -144,6 +144,9 @@ class LlmFailure(Data):
         retry_after_ms: How long the provider asked the caller to wait.
         request_id: The provider's identifier of the request.
         resets_at_ms: When the service takes requests again, in milliseconds since the epoch.
+        errno: On macOS, the number of the error of the system that the connection failed
+            with, where every address that was tried failed with the same one. It is not
+            written down with the rest.
     """
 
     message: str
@@ -152,6 +155,7 @@ class LlmFailure(Data):
     retry_after_ms: int | None = None
     request_id: str | None = None
     resets_at_ms: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    errno: int | None = Field(default=None, exclude=True)
 
 
 NOTHING_ARRIVED = LlmFailure(

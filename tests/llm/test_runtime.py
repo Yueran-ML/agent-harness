@@ -1,8 +1,11 @@
 """The model service: one place where calls are made and failures are normalised."""
 
 import asyncio
+import contextlib
 import logging
-from collections.abc import AsyncIterator
+import sys
+import time
+from collections.abc import AsyncIterator, Callable
 from typing import cast
 
 import pytest
@@ -31,6 +34,7 @@ from columbina.llm import (
     Usage,
     UsageChunk,
     UserMessage,
+    runtime,
 )
 
 REQUEST = LlmRequest(
@@ -427,6 +431,230 @@ async def test_a_stream_that_goes_quiet_times_out_in_a_task_that_survived_a_canc
     finish = await drain_after_surviving_a_cancellation(llm)
 
     assert finish.failure == LlmFailure(message="no chunk arrived for 0.05 seconds", code="TIMEOUT")
+
+
+class SleepingClock:
+    """A clock that goes on while the Mac sleeps, moved on by hand."""
+
+    def __init__(self) -> None:
+        self.seconds = 1000.0
+
+    def __call__(self) -> float:
+        return self.seconds
+
+
+class Waking:
+    """An adapter that sends the first chunk, and the rest once it is told to go on."""
+
+    def __init__(self) -> None:
+        self.waiting = asyncio.Event()
+        self.going = asyncio.Event()
+
+    async def stream(self, request: LlmRequest) -> AsyncIterator[Chunk]:
+        yield HELLO[0]
+        self.waiting.set()
+        await self.going.wait()
+        for chunk in HELLO[1:]:
+            yield chunk
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> SleepingClock:
+    """The clock that goes on while the Mac sleeps, and a look at a wait every few hundredths.
+
+    Only macOS has such a clock, and the tests that play macOS elsewhere are given this one.
+    """
+    clock = SleepingClock()
+    monkeypatch.setattr(runtime, "_time_with_sleep", clock, raising=False)
+    monkeypatch.setattr(runtime, "_LOOK_SECONDS", 0.01)
+    return clock
+
+
+async def slept_through(
+    ctx: Context,
+    clock: SleepingClock,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    seconds: float,
+) -> columbina.llm.LlmCall:
+    """Read a call whose stream goes quiet while the Mac sleeps for some seconds, then goes on."""
+    await ctx.plugin(columbina.llm, {"idle_timeout_seconds": 300})
+    llm = ctx.use(LLM)
+    adapter = Waking()
+    llm.adapters.add(ctx, "fake", adapter)
+    monkeypatch.setattr(sys, "platform", platform)
+    call = llm.call(REQUEST)
+
+    reader = asyncio.ensure_future(read_all(call))
+    await asyncio.wait_for(adapter.waiting.wait(), timeout=1)
+    for _ in range(3):
+        # The Mac is awake through several looks before it sleeps, each a period of 5 seconds.
+        clock.seconds += 5
+        await asyncio.sleep(0.03)
+    clock.seconds += seconds
+    # The clock of the loop stood still while the Mac slept. Some looks go by on it.
+    await asyncio.sleep(0.1)
+    adapter.going.set()
+    await asyncio.wait_for(reader, timeout=1)
+    return call
+
+
+@pytest.mark.parametrize(
+    ("platform", "failure"),
+    [
+        pytest.param(
+            "darwin",
+            LlmFailure(message="no chunk arrived for 300 seconds", code="TIMEOUT"),
+            id="macos",
+        ),
+        pytest.param("linux", None, id="linux"),
+        pytest.param("win32", None, id="windows"),
+    ],
+)
+async def test_the_time_that_the_mac_slept_counts_toward_the_idle_timeout(
+    ctx: Context,
+    clock: SleepingClock,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    failure: LlmFailure | None,
+) -> None:
+    call = await slept_through(ctx, clock, monkeypatch, platform, seconds=400)
+
+    assert call.failure == failure
+    assert call.chunks[0] == HELLO[0]
+
+
+async def test_a_sleep_shorter_than_the_idle_timeout_does_not_end_the_wait(
+    ctx: Context, clock: SleepingClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    call = await slept_through(ctx, clock, monkeypatch, "darwin", seconds=200)
+
+    assert call.finish == Finish(reason="stop")
+    assert call.message == AssistantMessage(content=(TextBlock(text="Hello"),))
+
+
+class Pausing:
+    """An adapter that waits before every chunk but the first, until it is told to go on."""
+
+    def __init__(self) -> None:
+        self.waiting = asyncio.Event()
+        self.going = asyncio.Event()
+
+    async def stream(self, request: LlmRequest) -> AsyncIterator[Chunk]:
+        yield HELLO[0]
+        for chunk in HELLO[1:]:
+            self.waiting.set()
+            await self.going.wait()
+            self.going.clear()
+            yield chunk
+
+
+async def test_each_wait_is_timed_from_its_own_beginning_and_not_from_that_of_the_stream(
+    ctx: Context, clock: SleepingClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await ctx.plugin(columbina.llm, {"idle_timeout_seconds": 300})
+    llm = ctx.use(LLM)
+    adapter = Pausing()
+    llm.adapters.add(ctx, "fake", adapter)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    call = llm.call(REQUEST)
+
+    reader = asyncio.ensure_future(read_all(call))
+    for _ in HELLO[1:]:
+        await asyncio.wait_for(adapter.waiting.wait(), timeout=1)
+        adapter.waiting.clear()
+        # Each wait lasts 200 seconds, the Mac asleep for most of it, and some looks go by.
+        clock.seconds += 200
+        await asyncio.sleep(0.05)
+        adapter.going.set()
+    await asyncio.wait_for(reader, timeout=1)
+
+    # The waits last 1000 seconds together, and none of them the idle timeout of 300.
+    assert call.failure is None
+    assert call.finish == Finish(reason="stop")
+    assert call.message == AssistantMessage(content=(TextBlock(text="Hello"),))
+
+
+def test_a_system_without_a_clock_that_goes_on_in_sleep_is_given_the_clock_of_the_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delattr(time, "clock_gettime", raising=False)
+    before = time.monotonic()
+
+    read = vars(runtime)["_time_with_sleep"]()
+
+    assert before <= read <= time.monotonic()
+
+
+async def test_a_sleep_while_the_reader_holds_a_chunk_is_not_counted_against_the_stream(
+    ctx: Context,
+    clock: SleepingClock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await ctx.plugin(columbina.llm, {"idle_timeout_seconds": 300})
+    llm = ctx.use(LLM)
+    llm.adapters.add(ctx, "fake", Fake(HELLO))
+    monkeypatch.setattr(sys, "platform", "darwin")
+
+    with caplog.at_level(logging.ERROR):
+        async with llm.call(REQUEST) as call:
+            async for chunk in call:
+                if chunk == HELLO[0]:
+                    # The Mac sleeps while the reader is busy with the first chunk.
+                    clock.seconds += 400
+                    await asyncio.sleep(0.1)
+
+    assert call.finish == Finish(reason="stop")
+    assert caplog.records == []
+
+
+def planned(monkeypatch: pytest.MonkeyPatch, delay: float) -> list[asyncio.TimerHandle]:
+    """Gather what the running loop is asked to call after so many seconds from now on."""
+    loop = asyncio.get_running_loop()
+    plan = loop.call_later
+    gathered: list[asyncio.TimerHandle] = []
+
+    def later(
+        seconds: float, callback: Callable[..., object], *args: object
+    ) -> asyncio.TimerHandle:
+        handle = plan(seconds, callback, *args)
+        if seconds == delay:
+            gathered.append(handle)
+        return handle
+
+    monkeypatch.setattr(loop, "call_later", later)
+    return gathered
+
+
+@pytest.mark.parametrize("ending", ["finish", "failure", "cancellation"])
+async def test_no_look_at_a_wait_is_left_planned_once_the_stream_is_over(
+    ctx: Context, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    await ctx.plugin(columbina.llm, {"idle_timeout_seconds": 300})
+    llm = ctx.use(LLM)
+    adapters = {
+        "finish": Fake(HELLO),
+        "failure": Fake(HELLO[:2], then=LlmError(LlmFailure(message="busy", code="SERVER"))),
+        "cancellation": Fake(HELLO[:2], hang=True),
+    }
+    llm.adapters.add(ctx, "fake", adapters[ending])
+    monkeypatch.setattr(runtime, "_time_with_sleep", SleepingClock(), raising=False)
+    monkeypatch.setattr(runtime, "_LOOK_SECONDS", 3600.0)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    looks = planned(monkeypatch, 3600.0)
+    call = llm.call(REQUEST)
+    arrived = asyncio.Event()
+
+    reader = asyncio.ensure_future(read_until(call, HELLO[1], arrived))
+    await asyncio.wait_for(arrived.wait(), timeout=1)
+    if ending == "cancellation":
+        reader.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await asyncio.wait_for(reader, timeout=1)
+
+    assert looks
+    assert all(look.cancelled() for look in looks)
 
 
 async def test_an_adapter_that_cancels_its_own_stream_is_a_failure_after_a_survived_cancellation(

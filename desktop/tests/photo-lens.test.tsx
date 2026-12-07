@@ -22,6 +22,7 @@ import {
   factText, holdsBitmaps, isLensInfo, keptShown, keyedShown, lensStatus, profileChoices, profileKey, profileName, profileOfKey, readShown,
   restingTransform, shownOf, shownText, transformAtRest, turnsMoveBitmaps, withConstrain, withoutUpright, withShown,
 } from '../src/studio/photo/lens';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 
 const all = (name: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(`[data-test="${name}"]`)];
@@ -299,6 +300,23 @@ describe('the Lens section', () => {
     expect(given.calls('transaction.apply')).toHaveLength(before);
   });
 
+  it('leaves Enter and Escape in a value to an input method that is putting a number together', async () => {
+    const given = engine(NOTHING);
+    const lens: PhotoLens = { ...newPhotoLens(), vignetting: 1.5 };
+    mount(given, photoWith('p1', lens));
+    await settle();
+    fireEvent.focus(field('scale'));
+    fireEvent.change(field('scale'), { target: { value: '120' } });
+    fireEvent.keyDown(field('scale'), composing('Enter'));
+    await settle();
+    expect(given.calls('transaction.apply')).toEqual([]);
+    fireEvent.keyDown(field('scale'), composing('Escape'));
+    expect(field('scale').value).toBe('120');
+    fireEvent.keyDown(field('scale'), { key: 'Enter' });
+    await settle();
+    expect(last(given)).toEqual([{ op: 'set_photo_lens', photo: 'p1', lens: { ...lens, transform: { ...lens.transform, scale: 1.2 } } }]);
+  });
+
   it('sets a profile chosen with the rest of the lens as it was, and takes the lens away on Reset', async () => {
     const given = engine(FOUND);
     const lens: PhotoLens = { ...newPhotoLens(), tca: 0.5 };
@@ -485,5 +503,17 @@ describe('the crop tool', () => {
     view.unmount();
     render(<Words.Provider value={en}><CropPanel tool={cropTool(false)} /></Words.Provider>);
     expect(all('crop-moved-hint')).toEqual([]);
+  });
+
+  it('leaves Enter in the sides of a ratio of its own to an input method that is putting a number together', () => {
+    const tool: CropTool = { ...cropTool(false), aspect: 'custom' };
+    render(<Words.Provider value={en}><CropPanel tool={tool} /></Words.Provider>);
+    fireEvent.change(the('crop-ratio-width'), { target: { value: '16' } });
+    fireEvent.keyDown(the('crop-ratio-width'), composing('Enter'));
+    fireEvent.change(the('crop-ratio-height'), { target: { value: '9' } });
+    fireEvent.keyDown(the('crop-ratio-height'), composing('Enter'));
+    expect(tool.setCustom).not.toHaveBeenCalled();
+    fireEvent.keyDown(the('crop-ratio-height'), { key: 'Enter' });
+    expect(tool.setCustom).toHaveBeenCalledWith([16, 9]);
   });
 });

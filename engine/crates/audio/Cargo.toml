@@ -38,6 +38,11 @@ columbina-stretch = { path = "../stretch" }
 # critical priority), and is measured by the time of the processor it took (src/play/thread.rs).
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Threading"] }
 
+[target.'cfg(unix)'.dependencies]
+# Likewise on macOS (the class of service "user-interactive"), and the time of the processor on
+# macOS and Linux (src/play/thread.rs).
+libc.workspace = true
+
 [dev-dependencies]
 # The crate itself with its module `testing`, for the tests in tests/.
 columbina-audio = { path = ".", features = ["testing"] }

@@ -2,7 +2,7 @@
  * The words of the tools of the Photo page (the photo tiers, spec of 2026-11-27 §17.3), in English, Chinese and Japanese: the
  * names of the tools and of their options, the tabs that the layers and the beauty items have on the page, the keys of the tools,
  * and what the viewer says of pixels that cannot be read. Each is said by its English, as the lens corrections are
- * (`messages/lens.ts`); the names of the keys (Ctrl, Shift, Esc, Enter) are not translated.
+ * (`messages/lens.ts`); the names of the keys (Shift, Esc, Enter) are not translated.
  *
  * The catalogues of the interface hold them in two places, as they hold every word: what names something (a label, which ends
  * without a full stop) under `label.studio.photoTools`, and what is a sentence (which ends with one) under
@@ -106,14 +106,6 @@ const entries = {
   'Press Esc to cancel a stroke or to put the tool away, and Enter to apply.': [
     '按 Esc 取消笔画或放下工具，按 Enter 应用。',
     'Esc キーでストロークを取り消すかツールを解除し、Enter キーで適用します。',
-  ],
-  'Press Ctrl+D to deselect, Ctrl+Shift+I to invert the selection and Ctrl+A to select all.': [
-    '按 Ctrl+D 取消选择，按 Ctrl+Shift+I 反选，按 Ctrl+A 全选。',
-    'Ctrl+D で選択を解除し、Ctrl+Shift+I で選択範囲を反転し、Ctrl+A ですべてを選択します。',
-  ],
-  'Press Ctrl+J for a layer via copy, Ctrl+Shift+J for a layer via cut, Ctrl+Shift+C to copy merged and Ctrl+E to merge down.': [
-    '按 Ctrl+J 通过拷贝新建图层，按 Ctrl+Shift+J 通过剪切新建图层，按 Ctrl+Shift+C 合并拷贝，按 Ctrl+E 向下合并。',
-    'Ctrl+J でコピーしたレイヤーを、Ctrl+Shift+J でカットしたレイヤーを作成し、Ctrl+Shift+C で結合してコピーし、Ctrl+E で下のレイヤーと結合します。',
   ],
   'Press D for the default colors.': ['按 D 恢复默认颜色。', 'D キーで初期設定の色に戻します。'],
   'Choose a layer in the Layers panel for this tool.': [

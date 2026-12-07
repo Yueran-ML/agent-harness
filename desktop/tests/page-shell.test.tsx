@@ -12,8 +12,9 @@ import { StatusLine } from '../src/app/StatusLine';
 import type { Listed } from '../src/key/form';
 import { projectEvents } from '../src/state';
 import type { Workspace } from '../src/useWorkspace';
+import { composing } from './composing';
 import {
-  begin, call, end, gitHubWith, likeABrowser, log, modelsWith, reply, result, service, statusOf, user, workspaceWith,
+  begin, call, end, gitHubWith, likeABrowser, log, modelsWith, reply, result, service, standing, statusOf, user, workspaceWith,
   type Written,
 } from './mounted';
 
@@ -427,6 +428,159 @@ describe('the list of tasks', () => {
     act(() => { vi.advanceTimersByTime(1_000); });
     expect(rows()[0].when).toBe('2 min ago');
   });
+
+  describe('what can be done with a stored task', () => {
+    const kept = [
+      { id: 's-1', modified_ms: Date.now() - 60_000, first_input: 'Fix the parser.', title: null, pinned: false, archived: false },
+      { id: 's-2', modified_ms: Date.now() - 3 * 3_600_000, first_input: 'Write the notes.', title: 'Release notes', pinned: true, archived: false },
+    ];
+    const changing = (given: Partial<Workspace> = {}) => workspaceWith({
+      sessions: kept, archivedShown: false, showArchived: vi.fn(async () => {}), renameSession: vi.fn(async () => {}),
+      pinSession: vi.fn(async () => {}), archiveSession: vi.fn(async () => {}), deleteSession: vi.fn(async () => {}), ...given,
+    });
+    const calls = (fn: unknown) => vi.mocked(fn as (...given: unknown[]) => unknown).mock.calls;
+    /** Open the menu of a row by its button, and return it. */
+    const menuOf = (row: number) => {
+      fireEvent.click(marked('task-more')[row]);
+      return one('task-menu');
+    };
+    const items = () => [...one('task-menu').querySelectorAll('button')].map(item => item.textContent);
+
+    it('calls a task by the name that it was given, puts the pinned ones first with a mark, and finds a task by either', () => {
+      drawn(changing());
+      expect(rows().map(row => row.name)).toEqual(['Release notes', 'Fix the parser.']);
+      expect(marked('task-pinned').map(mark => mark.getAttribute('aria-label'))).toEqual(['Pinned']);
+      expect(marked('task')[0].contains(one('task-pinned'))).toBe(true);
+      search('release');
+      expect(rows().map(row => row.name)).toEqual(['Release notes']);
+      // What it began with finds it too.
+      search('write');
+      expect(rows().map(row => row.name)).toEqual(['Release notes']);
+    });
+
+    it('is renamed in its place: Enter keeps the name, Escape leaves it as it was', () => {
+      const workspace = changing();
+      drawn(workspace);
+      menuOf(1);
+      expect(items()).toEqual(['Rename', 'Pin', 'Archive', 'Delete']);
+      fireEvent.click(one('task-menu-rename'));
+      expect(marked('task-menu')).toEqual([]);
+      const field = one('task-rename') as HTMLInputElement;
+      expect([field.value, field.placeholder, field.getAttribute('aria-label')]).toEqual(['', 'Fix the parser.', 'Name of the task']);
+      fireEvent.change(field, { target: { value: 'Parser' } });
+      fireEvent.keyDown(field, { key: 'Escape' });
+      expect(marked('task-rename')).toEqual([]);
+      expect(workspace.renameSession).not.toHaveBeenCalled();
+      menuOf(1);
+      fireEvent.click(one('task-menu-rename'));
+      fireEvent.change(one('task-rename'), { target: { value: 'Parser' } });
+      fireEvent.keyDown(one('task-rename'), { key: 'Enter' });
+      expect(marked('task-rename')).toEqual([]);
+      // A task that has a name begins with it, and an empty one takes it away.
+      menuOf(0);
+      fireEvent.click(one('task-menu-rename'));
+      expect((one('task-rename') as HTMLInputElement).value).toBe('Release notes');
+      fireEvent.change(one('task-rename'), { target: { value: '' } });
+      fireEvent.keyDown(one('task-rename'), { key: 'Enter' });
+      expect(calls(workspace.renameSession)).toEqual([['s-1', 'Parser'], ['s-2', '']]);
+    });
+
+    it('keeps the field of its name, and what is written in it, while an input method takes Enter and Escape', () => {
+      const workspace = changing();
+      drawn(workspace);
+      menuOf(1);
+      fireEvent.click(one('task-menu-rename'));
+      fireEvent.change(one('task-rename'), { target: { value: 'パーサ' } });
+      fireEvent.keyDown(one('task-rename'), composing('Enter'));
+      expect(workspace.renameSession).not.toHaveBeenCalled();
+      fireEvent.keyDown(one('task-rename'), composing('Escape'));
+      expect(marked('task-rename').map(field => (field as HTMLInputElement).value)).toEqual(['パーサ']);
+      fireEvent.keyDown(one('task-rename'), { key: 'Enter' });
+      expect(marked('task-rename')).toEqual([]);
+      expect(calls(workspace.renameSession)).toEqual([['s-1', 'パーサ']]);
+    });
+
+    it('is pinned, unpinned, put away and brought back from its menu, which a right-click opens too', () => {
+      const workspace = changing({ sessions: [...kept, { ...kept[0], id: 's-3', archived: true, first_input: 'Old work.' }] });
+      drawn(workspace);
+      fireEvent.contextMenu(marked('task')[1]);
+      expect(items()).toEqual(['Rename', 'Pin', 'Archive', 'Delete']);
+      fireEvent.click(one('task-menu-pin'));
+      menuOf(0);
+      expect(items()).toEqual(['Rename', 'Unpin', 'Archive', 'Delete']);
+      fireEvent.click(one('task-menu-pin'));
+      menuOf(1);
+      fireEvent.click(one('task-menu-archive'));
+      expect(marked('task-archived').map(mark => mark.getAttribute('aria-label'))).toEqual(['Archived']);
+      menuOf(2);
+      expect(items()).toEqual(['Rename', 'Pin', 'Unarchive', 'Delete']);
+      fireEvent.click(one('task-menu-archive'));
+      expect(calls(workspace.pinSession)).toEqual([['s-1', true], ['s-2', false]]);
+      expect(calls(workspace.archiveSession)).toEqual([['s-1', true], ['s-3', false]]);
+      // The menu closes with Escape and gives back nothing.
+      menuOf(0);
+      fireEvent.keyDown(one('task-menu'), { key: 'Escape' });
+      expect(marked('task-menu')).toEqual([]);
+    });
+
+    it('is deleted only after a question that names it and says that this cannot be undone', async () => {
+      const workspace = changing();
+      drawn(workspace);
+      menuOf(0);
+      fireEvent.click(one('task-menu-delete'));
+      const sheet = document.querySelector('dialog')!;
+      expect(sheet.getAttribute('aria-label')).toBe('Delete the task');
+      expect(one('task-delete-name').textContent).toBe('Release notes');
+      expect(sheet.textContent).toContain('Deleting it cannot be undone.');
+      // It begins at the answer that changes nothing.
+      expect(document.activeElement?.textContent).toBe('Cancel');
+      fireEvent.click(button('Cancel', sheet));
+      expect(document.querySelector('dialog')).toBeNull();
+      expect(workspace.deleteSession).not.toHaveBeenCalled();
+      menuOf(0);
+      fireEvent.click(one('task-menu-delete'));
+      await act(async () => { fireEvent.click(one('task-delete-yes')); });
+      expect(calls(workspace.deleteSession)).toEqual([['s-2']]);
+      expect(document.querySelector('dialog')).toBeNull();
+    });
+
+    it('says what the service said where it refused a change, until the next one', async () => {
+      const workspace = changing({
+        deleteSession: vi.fn(async () => { throw new Error('The session is open in a conversation.'); }),
+      });
+      drawn(workspace);
+      menuOf(1);
+      fireEvent.click(one('task-menu-delete'));
+      await act(async () => { fireEvent.click(one('task-delete-yes')); });
+      expect([...one('task-refused').querySelectorAll('p')].map(line => line.textContent))
+        .toEqual(['The task was not changed.', 'The session is open in a conversation.']);
+      expect(one('task-refused').getAttribute('role')).toBe('alert');
+      menuOf(1);
+      await act(async () => { fireEvent.click(one('task-menu-pin')); });
+      expect(marked('task-refused')).toEqual([]);
+    });
+
+    it('lists the archived tasks from the foot of the list, and offers no change in a replay', () => {
+      const workspace = changing();
+      drawn(workspace);
+      expect(one('show-archived').textContent).toBe('Show archived tasks');
+      expect(one('show-archived').getAttribute('aria-pressed')).toBe('false');
+      fireEvent.click(one('show-archived'));
+      expect(calls(workspace.showArchived)).toEqual([[true]]);
+      cleanup();
+      const showing = changing({ archivedShown: true });
+      drawn(showing);
+      expect(one('show-archived').textContent).toBe('Hide archived tasks');
+      expect(one('show-archived').getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(one('show-archived'));
+      expect(calls(showing.showArchived)).toEqual([[false]]);
+      cleanup();
+      drawn(changing({ mode: 'mock' }));
+      expect([marked('task-more'), marked('show-archived')]).toEqual([[], []]);
+      fireEvent.contextMenu(marked('task')[0]);
+      expect(marked('task-menu')).toEqual([]);
+    });
+  });
 });
 
 describe('the page of a new task', () => {
@@ -442,18 +596,25 @@ describe('the page of a new task', () => {
 
   it('is the way to a project before one is open', () => {
     const recent = [{ name: 'work', path: 'F:\\work' }, { name: 'notes', path: 'D:\\notes' }];
-    const { calls, firstButton } = head(workspaceWith({ hasProject: false, hello: null, status: null, sessionId: null, recent }));
+    const workspace = workspaceWith({ hasProject: false, hello: null, status: null, sessionId: null, recent });
+    const { calls, firstButton } = head(workspace);
     expect(one('start').querySelector('h2')?.textContent).toBe('Open a project to begin');
     // The button is handed to the page, which gives it the keyboard.
     expect(firstButton.current).toBe(one('open-project-start'));
     fireEvent.click(one('open-project-start'));
     expect(counted(calls)).toEqual({ onOpenProject: 1, onOpenRecent: 0, onOpenChat: 0, onPermissions: 0, onSetUp: 0, onOpenPage: 0 });
-    const rows = [...one('recent-projects').querySelectorAll('button')];
+    const rows = [...one('recent-projects').querySelectorAll<HTMLButtonElement>('button.task')];
     expect(rows.map(row => [row.querySelector('.task-name')?.textContent, row.querySelector('.task-when')?.textContent, row.title]))
       .toEqual([['work', 'F:\\work', 'F:\\work'], ['notes', 'D:\\notes', 'D:\\notes']]);
     fireEvent.click(rows[1]);
     expect(calls.onOpenRecent.mock.calls).toEqual([['D:\\notes']]);
     expect(marked('start-may')).toEqual([]);
+    // A project is taken off the list by the button beside it, which opens nothing.
+    const forget = marked('recent-forget');
+    expect(forget.map(button => button.getAttribute('aria-label'))).toEqual(['Remove work from recent projects', 'Remove notes from recent projects']);
+    fireEvent.click(forget[0]);
+    expect(vi.mocked(workspace.forgetRecent).mock.calls).toEqual([['F:\\work']]);
+    expect(calls.onOpenRecent.mock.calls).toHaveLength(1);
   });
 
   it('offers no earlier projects where there were none', () => {
@@ -617,10 +778,13 @@ describe('the settings', () => {
   // The service lists two models, of which the first is in use.
   const deepseekModels = () => modelsWith({ deepseek: { kind: 'listed', models: ['deepseek-flash', 'deepseek-pro'], at: 0 } });
   // The words of this window are English here, whatever language the window for the key is asked for in.
-  const sheet = (workspace: Workspace, part: SettingsPart = 'model', models = deepseekModels()) => <Settings
+  const sheet = (
+    workspace: Workspace, part: SettingsPart = 'model', models = deepseekModels(), more: Partial<Parameters<typeof Settings>[0]> = {},
+  ) => <Settings
     workspace={workspace} part={part} theme="moonveil" size="standard" language="system" shownLanguage="ja" reasoning="none"
     playOpening={false} tellMe music={music} github={gitHubWith()} models={models} updates={updates} checkingUpdates
     skipped={null} notKept={null} themeLibrary={{ themes: [], reload: vi.fn(), put: vi.fn() }} onThemePreview={vi.fn()} {...calls}
+    {...more}
   />;
   const services = () => [...one('services').querySelectorAll('li')].map(row =>
     [...row.children].map(part => part.textContent).join(' | '));
@@ -652,6 +816,23 @@ describe('the settings', () => {
     await act(async () => { fireEvent.click(box()); });
     expect(setLoginItem.mock.calls).toEqual([[true]]);
     expect(box().checked).toBe(true);
+    expect(marked('login-item-approval')).toEqual([]);
+    vi.unstubAllGlobals();
+  });
+
+  it('offer it in the menu bar on macOS, and say where the system waits for the user to allow it', async () => {
+    const loginItem = vi.fn(async (): Promise<unknown> => ({ offered: true, on: false, approval: false }));
+    const setLoginItem = vi.fn(async (on: boolean): Promise<unknown> => ({ offered: true, on, approval: on }));
+    vi.stubGlobal('columbina', { platform: 'darwin', loginItem, setLoginItem });
+    render(sheet(workspaceWith({ hello: able })));
+    await act(async () => {});
+    expect(one('login-item').textContent).toContain('Start Columbina in the menu bar when I log in to this Mac');
+    expect(one('login-item').textContent).toContain('The window opens from its icon in the menu bar or in the Dock.');
+    expect(one('login-item').textContent).not.toContain('Windows');
+    expect(marked('login-item-approval')).toEqual([]);
+    await act(async () => { fireEvent.click(one('login-item-on')); });
+    expect((one('login-item-on') as HTMLInputElement).checked).toBe(true);
+    expect(one('login-item-approval').textContent).toContain('allow Columbina in System Settings, under General, Login Items.');
     vi.unstubAllGlobals();
   });
 
@@ -697,6 +878,90 @@ describe('the settings', () => {
     expect(opened('model')).toEqual(['Model']);
     expect(opened('account')).toEqual(['GitHub account']);
     expect(opened('permissions')).toEqual(['Permissions']);
+    // The keyboard begins in the part that was asked for, so that Tab goes on from there and not from the top.
+    opened('model');
+    const first = seen[0].querySelector(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
+    );
+    expect(first).not.toBeNull();
+    expect(document.activeElement).toBe(first);
+    // The appearance is at the top already.
+    opened('appearance');
+    expect(seen[0].contains(document.activeElement)).toBe(false);
+  });
+
+  it('let the agent of a project use the tools of video, and offer a new start while the service runs without what was chosen', () => {
+    const onChoose = vi.fn();
+    const workspace = workspaceWith();
+    const tools = (on: boolean, now: boolean | null) => ({ videoTools: { on, now, onChoose } });
+    // Where the shell does not say, there is no such part.
+    const { rerender } = render(sheet(workspace));
+    expect(marked('video-tools-setting')).toEqual([]);
+    rerender(sheet(workspace, 'model', deepseekModels(), tools(false, false)));
+    expect(one('video-tools-setting').querySelector('h3')?.textContent).toBe('Video tools');
+    expect(one('video-tools-setting').textContent).toContain('Let the agent use the video tools');
+    expect(one('video-tools-setting').textContent).toContain('A chat never has them.');
+    expect(marked('video-tools-restart')).toEqual([]);
+    fireEvent.click(one('video-tools-on'));
+    expect(onChoose.mock.calls).toEqual([[true]]);
+    rerender(sheet(workspace, 'model', deepseekModels(), tools(true, false)));
+    expect((one('video-tools-on') as HTMLInputElement).checked).toBe(true);
+    expect(one('video-tools-restart').textContent).toContain('The service of the project has them from its next start.');
+    fireEvent.click(button('Start it again', one('video-tools-restart')));
+    expect(workspace.reconnect).toHaveBeenCalledTimes(1);
+    rerender(sheet({ ...workspace, status: atWork }, 'model', deepseekModels(), tools(true, false)));
+    expect(button('Start it again', one('video-tools-restart')).disabled).toBe(true);
+    // Where no service of a project runs, as in a chat, nothing waits for a start.
+    rerender(sheet(workspace, 'model', deepseekModels(), tools(true, null)));
+    expect(marked('video-tools-restart')).toEqual([]);
+  });
+
+  it('list their parts at their side, say which is read, and bring the one chosen to the top', async () => {
+    const seen: Element[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { seen.push(this); };
+    render(sheet(workspaceWith({ hello: able }), 'appearance'));
+    await act(async () => {});
+    const items = () => marked('settings-nav-item');
+    const titles = items().map(item => item.textContent);
+    // Every part that is there, in its order, by the words of its head.
+    expect(titles).toEqual([...document.querySelectorAll('.settings-parts > section.setting > h3')].map(head => head.textContent));
+    expect(titles.slice(0, 3)).toEqual(['Appearance', 'Model', 'GitHub account']);
+    expect(titles.slice(-2)).toEqual(['About', 'Credits and licences']);
+    expect(one('settings-nav').getAttribute('aria-label')).toBe('Sections of the settings');
+    expect(items().map(item => item.getAttribute('aria-current'))).toEqual(titles.map((_, at) => (at === 0 ? 'true' : null)));
+    // Where the sheet is narrow, a list to choose from offers the same.
+    expect([...one('settings-nav-select').querySelectorAll('option')].map(option => option.textContent)).toEqual(titles);
+    expect(one('settings-nav-select').getAttribute('aria-label')).toBe('Sections of the settings');
+
+    // A part chosen at the side comes to the top, and the keyboard goes to its first control.
+    const permissions = titles.indexOf('Permissions');
+    seen.length = 0;
+    fireEvent.click(items()[permissions]);
+    expect(seen.map(part => part.querySelector('h3')?.textContent)).toEqual(['Permissions']);
+    expect(seen[0].contains(document.activeElement)).toBe(true);
+    expect(items()[permissions].getAttribute('aria-current')).toBe('true');
+    expect(items()[0].getAttribute('aria-current')).toBeNull();
+    // One chosen from the narrow list comes to the top too, and the keyboard stays in the list, whose arrows choose at once.
+    const select = one('settings-nav-select') as HTMLSelectElement;
+    select.focus();
+    fireEvent.change(select, { target: { value: '1' } });
+    expect(seen.at(-1)?.querySelector('h3')?.textContent).toBe('Model');
+    expect(document.activeElement).toBe(select);
+    expect(select.value).toBe('1');
+    expect(items()[1].getAttribute('aria-current')).toBe('true');
+  });
+
+  it('say which part is read as the sheet is scrolled', async () => {
+    render(sheet(workspaceWith({ hello: able }), 'appearance'));
+    await act(async () => {});
+    const body = document.querySelector<HTMLElement>('.sheet-body')!;
+    const parts = [...document.querySelectorAll<HTMLElement>('.settings-parts > section.setting')];
+    // The head of the third part stands at the top of the sheet, and the fourth lies below it.
+    const back = standing(element => (element === body ? [100, 600]
+      : parts.includes(element) ? [100 + (parts.indexOf(element) - 2) * 300, 380 + (parts.indexOf(element) - 2) * 300] : null));
+    act(() => { body.dispatchEvent(new Event('scroll')); });
+    expect(marked('settings-nav-item').map(item => item.getAttribute('aria-current'))).toEqual(parts.map((_, at) => (at === 2 ? 'true' : null)));
+    back();
   });
 
   it('are closed by the one button at their foot', () => {
@@ -705,6 +970,50 @@ describe('the settings', () => {
     fireEvent.click(button('Done'));
     expect(calls.onClose).toHaveBeenCalledTimes(1);
     expect(document.querySelector('dialog')?.getAttribute('aria-label')).toBe('Settings');
+  });
+
+  it('ask before they are closed with changes that are not saved, and save them, drop them or stay open', async () => {
+    const FILE = 'C:/Users/me/.columbina/workflows.yml';
+    let now: unknown = { state: 'none', file: FILE, settings: {} };
+    const setWorkflowSettings = vi.fn(async (settings: unknown) => { now = { state: 'kept', file: FILE, settings }; return now; });
+    vi.stubGlobal('columbina', { workflowSettings: vi.fn(async () => now), setWorkflowSettings });
+    render(sheet(workspaceWith({ hello: able })));
+    await act(async () => {});
+    // Nothing changed: Done closes them at once.
+    fireEvent.click(button('Done'));
+    expect(calls.onClose).toHaveBeenCalledTimes(1);
+    fireEvent.change(one('workflow-guideline'), { target: { value: '6' } });
+    // Done asks, beginning at the answer that changes nothing, which leaves them open.
+    fireEvent.click(button('Done'));
+    expect(one('unsaved-ask').textContent).toBe('Some settings were changed and not saved. Closed now, they stay as they were.');
+    expect(document.activeElement).toBe(one('unsaved-keep'));
+    fireEvent.click(one('unsaved-keep'));
+    expect(marked('unsaved-ask')).toEqual([]);
+    // Esc and the cross ask too.
+    act(() => { document.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true })); });
+    expect(marked('unsaved-ask')).toHaveLength(1);
+    fireEvent.click(one('unsaved-keep'));
+    fireEvent.click(document.querySelector('dialog')!.querySelector('[aria-label="Close"]')!);
+    expect(marked('unsaved-ask')).toHaveLength(1);
+    expect(calls.onClose).toHaveBeenCalledTimes(1);
+    // Saved, they are closed.
+    await act(async () => { fireEvent.click(one('unsaved-save')); });
+    expect(setWorkflowSettings.mock.calls).toEqual([[{ enabled: true, keyword: true, guideline: 6 }]]);
+    expect(calls.onClose).toHaveBeenCalledTimes(2);
+    cleanup();
+    // A value that cannot be saved keeps them open, at what is said of it; dropped, the changes are not saved.
+    render(sheet(workspaceWith({ hello: able })));
+    await act(async () => {});
+    fireEvent.change(one('workflow-guideline'), { target: { value: 'many' } });
+    fireEvent.click(button('Done'));
+    await act(async () => { fireEvent.click(one('unsaved-save')); });
+    expect(marked('unsaved-ask')).toEqual([]);
+    expect(marked('workflow-wrong')).toHaveLength(1);
+    expect(calls.onClose).toHaveBeenCalledTimes(2);
+    fireEvent.click(button('Done'));
+    fireEvent.click(one('unsaved-discard'));
+    expect(calls.onClose).toHaveBeenCalledTimes(3);
+    expect(setWorkflowSettings).toHaveBeenCalledTimes(1);
   });
 
   it('offer the themes, the languages and three sizes of type, and say which hold', () => {

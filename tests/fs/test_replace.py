@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 import columbina.fs
+from columbina.files import synced
 from columbina.fs import FS, Access, Fingerprint, Fs, Permit, bound, locate
 from columbina.kernel import Context
 from columbina.session import CORE_EVENTS, Session
@@ -287,7 +288,7 @@ def test_the_new_content_is_whole_before_it_takes_the_place_of_the_old(
 
 def once_ready(monkeypatch: pytest.MonkeyPatch, deed: Any) -> None:
     """Have ``deed`` done when the new content is ready, before it is put in place."""
-    really_sync = os.fsync
+    really_sync = synced
     done: list[bool] = []
 
     def syncing(descriptor: int) -> None:
@@ -296,7 +297,7 @@ def once_ready(monkeypatch: pytest.MonkeyPatch, deed: Any) -> None:
             done.append(True)
             deed()
 
-    monkeypatch.setattr(os, "fsync", syncing)
+    monkeypatch.setattr(bound, "synced", syncing)
 
 
 def test_a_file_that_changes_while_the_new_content_is_made_ready_is_not_replaced(

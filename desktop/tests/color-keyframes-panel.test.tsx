@@ -171,6 +171,20 @@ describe('the Keyframe Editor', () => {
     expect(applied(call)).toHaveLength(5);
   });
 
+  it('names the keys of its tool bar as a Mac writes them', () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    wire({ frame: 45 });
+    const title = (id: string) => document.querySelector<HTMLElement>(`[data-test="${id}"]`)!.title;
+    expect(['kf-add-dynamic', 'kf-add-static', 'kf-delete'].map(title)).toEqual(['Add Dynamic Keyframe (⌘[)', 'Add Static Keyframe (⌘])', 'Delete Keyframe (⌥])']);
+  });
+
+  it('names the keys of its tool bar as Windows writes them, on Windows', () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    wire({ frame: 45 });
+    const title = (id: string) => document.querySelector<HTMLElement>(`[data-test="${id}"]`)!.title;
+    expect(['kf-add-dynamic', 'kf-add-static', 'kf-delete'].map(title)).toEqual(['Add Dynamic Keyframe (Ctrl+[)', 'Add Static Keyframe (Ctrl+])', 'Delete Keyframe (Alt+])']);
+  });
+
   it('takes Ctrl+[, Ctrl+] and Alt+] from the page, and goes to the keyframe before and after with [ and ]', async () => {
     const { call, onSeek, rerender, props } = wire({ frame: 45 });
     press('[', { code: 'BracketLeft', ctrlKey: true });
@@ -230,7 +244,7 @@ describe('the Keyframe Editor', () => {
     fireEvent.contextMenu(lanes(), at(2, 80));
     expect(screen.getByRole('menu', { name: 'Keyframe track menu' })).toBeDefined();
     expect(screen.getAllByRole('menuitem').map(each => [each.getAttribute('aria-label'), each.getAttribute('aria-keyshortcuts')]))
-      .toEqual([['Add Dynamic Keyframe', 'Ctrl+['], ['Add Static Keyframe', 'Ctrl+]'], ['Delete All Keyframes', null]]);
+      .toEqual([['Add Dynamic Keyframe', 'Control+['], ['Add Static Keyframe', 'Control+]'], ['Delete All Keyframes', null]]);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Add Static Keyframe' }));
     await settle();
     expect(applied(call)[3].ops).toEqual(addKeyframes(TARGET, [n2], 20, 'static'));

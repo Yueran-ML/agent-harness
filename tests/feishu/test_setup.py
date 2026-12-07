@@ -25,6 +25,7 @@ from columbina.feishu.setup import (
 )
 from columbina.session.lock import acquire
 from support.fake_feishu import SECRET
+from support.spellings import needs_case_ignored
 from support.vault import Memory
 
 FEISHU = Host("feishu", "https://open.feishu.cn")
@@ -360,6 +361,18 @@ async def test_an_agent_whose_directory_lies_in_the_home_of_the_program_changes_
     assert store.settings(home) == store.Settings(domain="feishu", app_id="cli_a1b2c3d4")
     # It may always be let change nothing.
     assert made_writable(home, False, env) == {"writable": False}
+
+
+@needs_case_ignored
+def test_a_directory_in_the_home_of_the_program_is_known_in_another_case_too(home: Path) -> None:
+    store.keep(home, store.Settings(domain="feishu", app_id="cli_a1b2c3d4"), SECRET, FEISHU)
+    env = {store.ASSISTANT_HOME: str(Path(str(home).upper()) / "assistant")}
+
+    with pytest.raises(FeishuError) as raised:
+        made_writable(home, True, env)
+
+    assert raised.value.code == "FOLDER"
+    assert store.settings(home) == store.Settings(domain="feishu", app_id="cli_a1b2c3d4")
 
 
 def test_a_forgotten_app_is_said_to_be_gone(home: Path) -> None:

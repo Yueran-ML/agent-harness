@@ -136,6 +136,12 @@ describe('the tree of a workflow', () => {
     expect(within(agents[2]).queryByRole('button', { name: 'Skip' })).toBeNull();
   });
 
+  it('counts what an agent read with what came from the cache and was written to it, as the trace of a conversation does', () => {
+    render(<RunTree run={run()} rows={[row('running', { usage: { input_tokens: 100, output_tokens: 1500, cache_read_tokens: 2000, cache_write_tokens: 400 } })]}
+      onSkip={vi.fn()} />);
+    expect(one('workflow-agent').textContent).toContain('2.5K in · 1.5K out');
+  });
+
   it.each(['en', 'zh', 'ja'])('filters running, failed and waiting agents and resets to all in %s', language => {
     const words = messagesFor(language);
     const rows = [row('running'), row('starting'), row('failed'), row('interrupted'), row('waiting'), row('held')];
@@ -220,10 +226,41 @@ describe('the workflows view', () => {
     const props = viewProps(run(), { state: emptyRuns, detail: null });
     const view = render(<Words.Provider value={words}><WorkflowsView {...props} /></Words.Provider>);
     expect(screen.getByText(words.hint.workflows['No workflow has run in this project yet.'])).toBeTruthy();
-    view.rerender(<Words.Provider value={words}><WorkflowsView {...props} state={withListed(emptyRuns, [run()])} /></Words.Provider>);
+    // A run that has ended is not chosen by itself.
+    const ended = run({ status: 'completed', ended_at: 9000 });
+    view.rerender(<Words.Provider value={words}><WorkflowsView {...props} state={withListed(emptyRuns, [ended])} /></Words.Provider>);
     expect(screen.getByText(words.hint.workflows['Choose a run on the left to see its agents.'])).toBeTruthy();
+    expect(props.onOpen).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Review changes/ }));
     expect(props.onOpen).toHaveBeenCalledExactlyOnceWith('run');
+  });
+
+  it('opens on the first run that is under way where none is chosen, once', () => {
+    const values = [run({ run_id: 'done', name: 'Done', started_at: 9000, status: 'completed', ended_at: 9500 }),
+      run({ run_id: 'live', name: 'Live', started_at: 8000 }), run({ run_id: 'older', name: 'Older', started_at: 1000 })];
+    const props = viewProps(values[0], { state: withListed(emptyRuns, values), detail: null });
+    const view = render(<WorkflowsView {...props} />);
+    expect(vi.mocked(props.onOpen).mock.calls).toEqual([['live']]);
+    view.rerender(<WorkflowsView {...props} state={withListed(emptyRuns, values.slice(2))} />);
+    expect(props.onOpen).toHaveBeenCalledTimes(1);
+    cleanup();
+    // A run that is chosen already stays chosen.
+    const chosen = viewProps(values[2], { state: withListed(emptyRuns, values), detail: detail(values[2]) });
+    render(<WorkflowsView {...chosen} />);
+    expect(chosen.onOpen).not.toHaveBeenCalled();
+  });
+
+  it('marks the runs that wait for the user: for a yes to one of their agents, or for more budget', () => {
+    const values = [run({ run_id: 'asks', name: 'Asks', started_at: 9000 }),
+      run({ run_id: 'spent', name: 'Spent', started_at: 8000, status: 'held', held: { why: 'spend', service: null, said: 'The budget is spent.', resets_at: null, code: null } }),
+      run({ run_id: 'rate', name: 'Rate', started_at: 7000, status: 'held', held: { why: 'rate', service: 'deepseek', said: 'Too many requests.', resets_at: 20000, code: null } }),
+      run({ run_id: 'calm', name: 'Calm', started_at: 6000 })];
+    const asking = { requestId: 9, session_id: 'child', call_id: 'c-1', tool: 'bash', summary: 'Run a command.', reason: '', target: 'npm test', standing: null, run_id: 'asks' };
+    render(<WorkflowsView {...viewProps(values[0], { state: withListed(emptyRuns, values), questions: [asking] })} />);
+    const waiting = marked('workflow-task')[0].querySelectorAll('button');
+    expect([...waiting].map(button => [button.querySelector('strong')?.textContent, button.hasAttribute('data-waiting')]))
+      .toEqual([['Asks', true], ['Spent', true], ['Rate', false], ['Calm', false]]);
+    expect(marked('run-waiting').map(mark => mark.textContent)).toEqual([labels['Waiting for you'], labels['Waiting for you']]);
   });
 
   it('groups runs under task titles newest first, with resume relations and known task fallbacks', () => {
@@ -288,10 +325,16 @@ describe('the workflows view', () => {
     expect(props.onOpen).toHaveBeenCalledExactlyOnceWith('run');
     expect(screen.getByRole('region', { name: 'Log' }).textContent).toContain('First log');
     fireEvent.click(screen.getByRole('button', { name: 'Show the script' }));
-    view.rerender(<WorkflowsView {...viewProps(run({ run_id: 'other', log: [] }))} />);
-    expect(screen.queryByRole('region', { name: 'Log' })).toBeNull();
+    view.rerender(<WorkflowsView {...viewProps(run({ run_id: 'other', log: Array.from({ length: 9 }, (_, index) => `Other ${index}`) }))} />);
+    expect(screen.getByRole('region', { name: 'Log' }).textContent).not.toContain('First log');
     expect(screen.queryByText('return "actual script"')).toBeNull();
     expect(screen.getByRole('button', { name: 'Show the whole log' })).toBeTruthy();
+    // A log of eight lines or fewer is shown whole already, and offers nothing more.
+    for (const lines of [[], ['One'], Array.from({ length: 8 }, (_, index) => `Line ${index}`)]) {
+      view.rerender(<WorkflowsView {...viewProps(run({ run_id: `short-${lines.length}`, log: lines }))} />);
+      expect(screen.queryByRole('button', { name: 'Show the whole log' }), String(lines.length)).toBeNull();
+    }
+    expect(screen.queryByRole('region', { name: 'Log' })).not.toBeNull();
   });
 
   it('routes Stop, Pause and Continue to the selected run and retains informational access elsewhere', () => {
@@ -455,6 +498,24 @@ describe('the sheet before leaving running workflows', () => {
     expect(stop).not.toHaveBeenCalled();
   });
 
+  it.each(['en', 'zh', 'ja'])('calls the tray the menu bar on macOS in %s, and the tray on Windows', language => {
+    const said = messagesFor(language).label.workflows;
+    const named = { darwin: said['Keep running in the menu bar'], win32: said['Keep running in the tray'] };
+    for (const [platform, button] of Object.entries(named)) {
+      cleanup();
+      const toTray = vi.fn(async () => {});
+      vi.stubGlobal('columbina', { platform, toTray });
+      render(<Words.Provider value={messagesFor(language)}>
+        <CloseRuns runs={[run()]} reason="close" onCancel={vi.fn()} onStopAndContinue={vi.fn()} />
+      </Words.Provider>);
+      const tray = document.querySelector<HTMLButtonElement>('[data-test="close-runs-tray"]')!;
+      expect(tray.textContent, platform).toBe(button);
+      fireEvent.click(tray);
+      expect(toTray, platform).toHaveBeenCalledOnce();
+    }
+    expect(named.darwin).not.toBe(named.win32);
+  });
+
   it('offers no tray where the page has no shell, nor where it leaves for a project or chat', () => {
     render(<CloseRuns runs={[run()]} reason="close" onCancel={vi.fn()} onStopAndContinue={vi.fn()} />);
     expect(screen.queryByRole('button', { name: labels['Keep running in the tray'] })).toBeNull();
@@ -517,6 +578,16 @@ describe('saved workflows in the workflows view', () => {
     expect(screen.getByText(words.hint.workflows['No workflow has run in this project yet.'])).toBeTruthy();
   });
 
+  it('lets the saved workflows scroll in the view where no workflow has run yet', () => {
+    render(<WorkflowsView {...viewProps(run(), { state: emptyRuns, detail: null })} saved={saved} onRunSaved={vi.fn()} />);
+    const alone = one('workflows-empty');
+    expect(alone.classList.contains('workflow-runs')).toBe(true);
+    expect(alone.contains(one('workflow-saved'))).toBe(true);
+    const css = readFileSync('src/ui/workflows.css', 'utf8');
+    expect(css).toMatch(/^\.workflow-runs \{ overflow: auto;/m);
+    expect(css).toMatch(/^\.workflow-runs\[data-alone\] \{[^}]*height: 100%;[^}]*\}$/m);
+  });
+
   it('shows the list beside the runs and nothing of saved workflows where the frontend gives none', () => {
     const view = render(<WorkflowsView {...viewProps()} saved={saved} />);
     expect(within(one('workflow-saved')).getAllByRole('listitem')).toHaveLength(4);
@@ -533,6 +604,8 @@ describe('saved workflows in the workflows view', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save as workflow' }));
     const form = one('workflow-save-form');
     const name = within(form).getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
+    // The field looks as the other fields of the page do.
+    expect(name.className).toBe('field');
     const save = within(form).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
     expect(name.value).toBe('review');
     expect(within(form).getByRole('alert').textContent).toBe(taken);
@@ -682,9 +755,20 @@ describe('a person controls a run while it runs', () => {
     const rows = [row('done'), row('queued', { session_id: null })];
     render(<WorkflowsView {...viewProps(value, { detail: detail(value, rows) })} agentEvents={agentEvents} locale="en" />);
     expect(screen.getAllByRole('button', { name: 'Open the agent' })).toHaveLength(1);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open the agent' })); });
+    const seen: Element[] = [];
+    const asTheTestsHaveIt = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element, options?: boolean | ScrollIntoViewOptions) {
+      if (typeof options === 'object' && options.block === 'nearest' && this.matches('[data-test="workflow-agent-trace"]')) seen.push(this);
+    };
+    try {
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open the agent' })); });
+    } finally {
+      Element.prototype.scrollIntoView = asTheTestsHaveIt;
+    }
     await act(async () => {});
     const panel = one('workflow-agent-trace');
+    // It opens below the agents, and is brought into sight.
+    expect(seen).toEqual([panel]);
     expect(agentEvents.mock.calls).toEqual([['run', 'done', 0], ['run', 'done', 1]]);
     expect(panel.textContent).toContain('Read the docs.');
     expect(panel.textContent).toContain('Agent done');
@@ -780,6 +864,13 @@ describe('the stylesheet of the workflow view', () => {
     expect(blockOf(readFileSync('src/ui/trace.css', 'utf8'), '.trace-scroll')).toContain('overflow-y: auto;');
     // The buttons of an agent stand together at the end of its line rather than spread along it.
     expect(css).toMatch(/^\.workflow-agent header > button:first-of-type \{ margin-left: auto; \}$/m);
+    // A row is of one height, and nothing in its head wraps: the name keeps some room, and the buttons are cut short before it.
+    expect(css).toMatch(/^\.workflow-agent header \{ flex-wrap: nowrap;/m);
+    expect(css).toMatch(/^\.workflow-agent header > strong \{ flex: 1 1 6em; min-width: 4em;[^}]*text-overflow: ellipsis;[^}]*\}$/m);
+    expect(css).toMatch(/^\.workflow-agent header > button \{[^}]*min-width: 0;[^}]*text-overflow: ellipsis;[^}]*\}$/m);
+    // The form that saves a run and the list of saved workflows have rules of their own.
+    expect(blockOf(css, '.workflow-save-form')).toContain('flex-wrap: wrap;');
+    expect(() => blockOf(css, '.workflow-saved')).not.toThrow();
     expect(css).not.toMatch(/^\.workflow-agent header > button \{[^}]*margin-left/m);
   });
 });

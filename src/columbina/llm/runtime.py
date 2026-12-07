@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncGenerator, AsyncIterator
+import sys
+import time
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from typing import Protocol, Self
 
 from columbina import cancellation
@@ -63,6 +65,83 @@ def _failed(code: str, message: str) -> Finish:
 def _describe(error: BaseException) -> str:
     text = str(error)
     return f"{type(error).__name__}: {text}" if text else type(error).__name__
+
+
+_LOOK_SECONDS = 5.0
+"""How often a wait for a chunk is looked at on macOS, in seconds that the Mac is awake."""
+
+
+def _time_with_sleep() -> float:  # pragma: macos only
+    """Return the seconds of a clock that goes on while the Mac sleeps.
+
+    The clock of the loop, which is that of :func:`time.monotonic`, stands still then. Only
+    macOS reads this clock. Windows has no such clock, and there the one of the loop is given.
+    """
+    read = getattr(time, "clock_gettime", None)
+    which = getattr(time, "CLOCK_MONOTONIC", None)
+    if read is None or which is None:
+        return time.monotonic()
+    return read(which)
+
+
+class _SleepWatch:
+    """Ends a wait that has lasted the idle timeout, counting the time that the Mac slept.
+
+    The watchdog of a wait keeps its time on the clock of the loop, and on macOS that clock
+    stands still while the Mac sleeps. A stream that went quiet before the Mac slept would then
+    be waited for after the Mac wakes as if no time had gone by while it slept. So while a wait
+    goes on, it is looked at every few seconds on a clock that went on while the Mac slept. Once
+    it has lasted the idle timeout, its watchdog is made to expire at once, and the call fails as
+    it does when the watchdog expires by itself.
+
+    A look is planned only while a wait goes on, so a stream whose chunks come quickly costs a
+    reading of the clock for each chunk, and a look every few seconds.
+    """
+
+    __slots__ = ("_clock", "_look", "_seconds", "_since", "_watchdog")
+
+    def __init__(self, seconds: float, clock: Callable[[], float]) -> None:
+        self._seconds = seconds
+        self._clock = clock
+        self._watchdog: asyncio.Timeout | None = None
+        self._since = 0.0
+        self._look: asyncio.TimerHandle | None = None
+
+    def begin(self, watchdog: asyncio.Timeout) -> None:
+        """Watch a wait for a chunk, whose watchdog has been entered."""
+        self._watchdog = watchdog
+        self._since = self._clock()
+        if self._look is None:
+            self._look = asyncio.get_running_loop().call_later(_LOOK_SECONDS, self._looked)
+
+    def end(self) -> None:
+        """Stop watching the wait, which is over."""
+        self._watchdog = None
+
+    def close(self) -> None:
+        """Look no more, for the stream is over."""
+        if self._look is not None:
+            self._look.cancel()
+            self._look = None
+
+    def _looked(self) -> None:
+        """Look at the wait, and end it if it has lasted the idle timeout."""
+        self._look = None
+        watchdog = self._watchdog
+        if watchdog is None or watchdog.expired():
+            return
+        loop = asyncio.get_running_loop()
+        if self._clock() - self._since >= self._seconds:
+            watchdog.reschedule(loop.time())
+        else:
+            self._look = loop.call_later(_LOOK_SECONDS, self._looked)
+
+
+def _sleep_watch(seconds: float) -> _SleepWatch | None:
+    """Return a watch for the waits of a stream on macOS, and ``None`` on other systems."""
+    if sys.platform == "darwin":  # pragma: macos only
+        return _SleepWatch(seconds, _time_with_sleep)
+    return None
 
 
 class LlmCall:
@@ -191,14 +270,17 @@ class LlmCall:
             ending = opened
         else:
             self._source = opened
+            watch = _sleep_watch(self._idle_timeout)
             try:
                 while True:
-                    chunk = await self._next(opened)
+                    chunk = await self._next(opened, watch)
                     if isinstance(chunk, Finish):
                         break
                     self.chunks.append(chunk)
                     yield chunk
             finally:
+                if watch is not None:
+                    watch.close()
                 await self._close_source()
             ending = chunk
         # Only now does the finish count: a reader that was cancelled while the
@@ -222,8 +304,11 @@ class LlmCall:
         except Exception as error:
             return self._failure(error, timed_out=False)
 
-    async def _next(self, source: AsyncIterator[Chunk]) -> Chunk:
-        """Read one chunk. A finish is returned when the stream is over, however it ended."""
+    async def _next(self, source: AsyncIterator[Chunk], watch: _SleepWatch | None) -> Chunk:
+        """Read one chunk. A finish is returned when the stream is over, however it ended.
+
+        The wait is watched with ``watch`` too, if there is one.
+        """
         before = cancellation.requests()
         if before != self._seen:
             # The reader was asked to cancel since the last chunk, perhaps while it was
@@ -233,7 +318,14 @@ class LlmCall:
         watchdog = asyncio.timeout(self._idle_timeout)
         try:
             async with watchdog:
-                chunk = await anext(source)
+                if watch is None:
+                    chunk = await anext(source)
+                else:
+                    watch.begin(watchdog)
+                    try:
+                        chunk = await anext(source)
+                    finally:
+                        watch.end()
         except asyncio.CancelledError:
             if cancellation.requested_since(before):
                 raise

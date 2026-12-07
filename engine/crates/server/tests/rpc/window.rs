@@ -1,10 +1,135 @@
-//! Native messages exercise actual presentation and the real, sequential RPC connection.
+//! Native messages exercise actual presentation and the real, sequential RPC connection. On
+//! Windows they are messages of Windows to the window of the view; on macOS, where the view has no
+//! window, they are what the page tells the view of the pointer over it (`view.input`), and the
+//! messages of Windows name what is told.
 use super::*;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE,
 };
 
+#[cfg(target_os = "macos")]
+const WM_MOUSEMOVE: u32 = 0x0200;
+#[cfg(target_os = "macos")]
+const WM_LBUTTONDOWN: u32 = 0x0201;
+#[cfg(target_os = "macos")]
+const WM_LBUTTONUP: u32 = 0x0202;
+#[cfg(target_os = "macos")]
+const WM_MBUTTONDOWN: u32 = 0x0207;
+#[cfg(target_os = "macos")]
+const WM_MBUTTONUP: u32 = 0x0208;
+
+/// What the view of the timeline is attached to: a window of the test on Windows; on macOS a
+/// handle of no window, as the view is shown by the desktop that hosts its layer.
+struct Host {
+    #[cfg(windows)]
+    parent: parent::Parent,
+}
+
+impl Host {
+    fn open() -> Host {
+        Host {
+            #[cfg(windows)]
+            parent: parent::Parent::open(),
+        }
+    }
+
+    /// The parent that the view is attached to.
+    #[cfg(windows)]
+    fn handle(&self) -> String {
+        self.parent.hwnd.to_string()
+    }
+
+    /// The parent that the view is attached to.
+    #[cfg(target_os = "macos")]
+    #[allow(clippy::unused_self, reason = "the parent of each system, asked alike")]
+    fn handle(&self) -> String {
+        MAC_PARENT.to_owned()
+    }
+
+    /// The window of the view, once it is there.
+    #[cfg(windows)]
+    async fn view(&self, what: &str) -> isize {
+        until_views(&self.parent, what, |views| views.len() == 1).await[0].0
+    }
+
+    /// None on macOS, at once: the page tells the view of its monitor.
+    #[cfg(target_os = "macos")]
+    #[allow(
+        clippy::unused_self,
+        reason = "the view of each system, waited for alike"
+    )]
+    fn view(&self, _what: &str) -> std::future::Ready<isize> {
+        std::future::ready(0)
+    }
+}
+
+/// What the pointer does over the view of the timeline, as the page tells it on macOS
+/// (`view.input`): what a message of Windows says, with the keys held (`MK_LBUTTON` 1, `MK_SHIFT`
+/// 4, `MK_MBUTTON` 16). Gives what the view told of it, as the messages of Windows do.
+#[cfg(target_os = "macos")]
+async fn told(client: &mut Client, message: u32, (x, y): (i32, i32), keys: usize) -> Value {
+    let (kind, button) = match message {
+        WM_MOUSEMOVE => ("move", None),
+        WM_LBUTTONDOWN => ("down", Some("left")),
+        WM_LBUTTONUP => ("up", Some("left")),
+        WM_MBUTTONDOWN => ("down", Some("middle")),
+        WM_MBUTTONUP => ("up", Some("middle")),
+        _ => panic!("no message {message:#x} here"),
+    };
+    let buttons: Vec<&str> = [(1, "left"), (16, "middle")]
+        .into_iter()
+        .filter(|(key, _)| keys & key != 0)
+        .map(|(_, name)| name)
+        .collect();
+    let mut event =
+        json!({"kind": kind, "buttons": buttons, "x": x, "y": y, "shift": keys & 4 != 0});
+    if let Some(button) = button {
+        event["button"] = json!(button);
+    }
+    if kind == "down" {
+        event["clicks"] = json!(1);
+    }
+    client.take_notifications();
+    let answered = client
+        .result(
+            "view.input",
+            Some(json!({"monitor": "timeline", "events": [event]})),
+        )
+        .await;
+    assert_eq!(answered["taken"], true, "{answered}");
+    // What came before the answer is looked at first, then what comes after it.
+    let mut came = client.take_notifications();
+    if let Some(at) = came
+        .iter()
+        .position(|note| note["method"] == "view.pointer")
+    {
+        let pointer = came[at]["params"].clone();
+        client.notifications = came.split_off(at + 1);
+        return pointer;
+    }
+    loop {
+        let note = client.message().await;
+        if note["method"] == "view.pointer" {
+            return note["params"].clone();
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+async fn pointer(client: &mut Client, _window: isize, message: u32, x: i32, y: i32) -> Value {
+    told(
+        client,
+        message,
+        (x, y),
+        usize::from(message != WM_LBUTTONUP),
+    )
+    .await
+}
+
+#[cfg(windows)]
 #[allow(
     unsafe_code,
     reason = "synthetic messages to a test-owned child window"
@@ -70,7 +195,7 @@ async fn native_transform_controls_preserve_left_keys_and_restore_the_whole_list
     for gradient in [false, true] {
         let dir = project_dir();
         let engine = engine(dir.path(), &[]).await;
-        let parent = parent::Parent::open();
+        let parent = Host::open();
         let mut desktop = engine.client("desktop").await;
         let mut binding = fixture(&mut desktop).await;
         let mut all = windows(&project(&mut desktop).await, &binding);
@@ -87,7 +212,9 @@ async fn native_transform_controls_preserve_left_keys_and_restore_the_whole_list
         };
         let changed = desktop.apply(json!([{"op":"set_node","grade":binding["target"],"id":binding["node"],"params":{"windows":all}}])).await;
         binding["revision"] = changed["revision"].clone();
-        desktop.result("view.attach",Some(json!({"monitor":"timeline","parent":parent.hwnd.to_string(),"x":0,"y":0,"width":128,"height":72}))).await;
+        let Some(_) = attach_view(&mut desktop, json!({"monitor":"timeline","parent":parent.handle(),"x":0,"y":0,"width":128,"height":72})).await else {
+        return;
+    };
         desktop
             .result(
                 "transport.load",
@@ -101,7 +228,7 @@ async fn native_transform_controls_preserve_left_keys_and_restore_the_whole_list
             )
             .await;
         let mut bound = desktop.result("window.bind", Some(binding.clone())).await;
-        let window = until_views(&parent, "transform view", |views| views.len() == 1).await[0].0;
+        let window = parent.view("transform view").await;
         ready(&mut desktop, window, &bound["binding"]).await;
         let before = project(&mut desktop).await;
         let all = windows(&before, &binding);
@@ -154,10 +281,17 @@ async fn native_transform_controls_preserve_left_keys_and_restore_the_whole_list
 async fn native_drag_freezes_clicked_playback_frame_survives_hold_and_has_one_undo() {
     let dir = project_dir();
     let engine = engine(dir.path(), &[]).await;
-    let parent = parent::Parent::open();
+    let parent = Host::open();
     let mut desktop = engine.client("desktop").await;
     let binding = fixture(&mut desktop).await;
-    desktop.result("view.attach",Some(json!({"monitor":"timeline","parent":parent.hwnd.to_string(),"x":0,"y":0,"width":128,"height":72}))).await;
+    let Some(_) = attach_view(
+        &mut desktop,
+        json!({"monitor":"timeline","parent":parent.handle(),"x":0,"y":0,"width":128,"height":72}),
+    )
+    .await
+    else {
+        return;
+    };
     desktop
         .result(
             "transport.load",
@@ -165,7 +299,7 @@ async fn native_drag_freezes_clicked_playback_frame_survives_hold_and_has_one_un
         )
         .await;
     let bound = desktop.result("window.bind", Some(binding.clone())).await;
-    let window = until_views(&parent, "window view", |views| views.len() == 1).await[0].0;
+    let window = parent.view("window view").await;
     ready(&mut desktop, window, &bound["binding"]).await;
     let original = project(&mut desktop).await;
     desktop
@@ -240,7 +374,7 @@ async fn native_drag_freezes_clicked_playback_frame_survives_hold_and_has_one_un
 async fn esc_restores_entire_keyed_windows_without_a_new_undo_step() {
     let dir = project_dir();
     let engine = engine(dir.path(), &[]).await;
-    let parent = parent::Parent::open();
+    let parent = Host::open();
     let mut desktop = engine.client("desktop").await;
     let mut binding = fixture(&mut desktop).await;
     let mut all = windows(&project(&mut desktop).await, &binding);
@@ -248,7 +382,14 @@ async fn esc_restores_entire_keyed_windows_without_a_new_undo_step() {
     all[0]["transform"]["tilt"] = json!({"keys":[{"frame":3,"value":50.0,"interp":"linear"},{"frame":25,"value":70.0,"interp":"hold"}]});
     let changed=desktop.apply(json!([{"op":"set_node","grade":binding["target"],"id":binding["node"],"params":{"windows":all}}])).await;
     binding["revision"] = changed["revision"].clone();
-    desktop.result("view.attach",Some(json!({"monitor":"timeline","parent":parent.hwnd.to_string(),"x":0,"y":0,"width":128,"height":72}))).await;
+    let Some(_) = attach_view(
+        &mut desktop,
+        json!({"monitor":"timeline","parent":parent.handle(),"x":0,"y":0,"width":128,"height":72}),
+    )
+    .await
+    else {
+        return;
+    };
     desktop
         .result(
             "transport.load",
@@ -262,7 +403,7 @@ async fn esc_restores_entire_keyed_windows_without_a_new_undo_step() {
         )
         .await;
     let bound = desktop.result("window.bind", Some(binding.clone())).await;
-    let window = until_views(&parent, "window view", |views| views.len() == 1).await[0].0;
+    let window = parent.view("window view").await;
     ready(&mut desktop, window, &bound["binding"]).await;
     let before = project(&mut desktop).await;
     let down = pointer(&mut desktop, window, WM_LBUTTONDOWN, 64, 36).await;
@@ -300,6 +441,7 @@ async fn esc_restores_entire_keyed_windows_without_a_new_undo_step() {
     );
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn native_outline_is_interpolated_while_numeric_movement_writes_the_left_key() {
     // The pixels of the outline are looked at: on a card, not on the software adapter, which
@@ -419,10 +561,17 @@ async fn same_connection_cancel_during_native_presentation_wait_never_revives_ca
 async fn same_connection_end_during_wait(kind: &str) {
     let dir = project_dir();
     let engine = engine(dir.path(), &[]).await;
-    let parent = parent::Parent::open();
+    let parent = Host::open();
     let mut desktop = engine.client("desktop").await;
     let binding = fixture(&mut desktop).await;
-    desktop.result("view.attach", Some(json!({"monitor":"timeline","parent":parent.hwnd.to_string(),"x":0,"y":0,"width":128,"height":72}))).await;
+    let Some(_) = attach_view(
+        &mut desktop,
+        json!({"monitor":"timeline","parent":parent.handle(),"x":0,"y":0,"width":128,"height":72}),
+    )
+    .await
+    else {
+        return;
+    };
     desktop
         .result(
             "transport.load",
@@ -430,7 +579,7 @@ async fn same_connection_end_during_wait(kind: &str) {
         )
         .await;
     let bound = desktop.result("window.bind", Some(binding)).await;
-    let window = until_views(&parent, "window view", |views| views.len() == 1).await[0].0;
+    let window = parent.view("window view").await;
     let deadline = Instant::now() + WAIT;
     loop {
         let event = pointer(&mut desktop, window, WM_MOUSEMOVE, 64, 36).await;
@@ -497,10 +646,17 @@ async fn same_connection_end_during_wait(kind: &str) {
 async fn pure_reference_frame_wipe_has_neither_window_hit_nor_capture() {
     let dir = project_dir();
     let engine = engine(dir.path(), &[]).await;
-    let parent = parent::Parent::open();
+    let parent = Host::open();
     let mut desktop = engine.client("desktop").await;
     let binding = fixture(&mut desktop).await;
-    desktop.result("view.attach",Some(json!({"monitor":"timeline","parent":parent.hwnd.to_string(),"x":0,"y":0,"width":128,"height":72}))).await;
+    let Some(_) = attach_view(
+        &mut desktop,
+        json!({"monitor":"timeline","parent":parent.handle(),"x":0,"y":0,"width":128,"height":72}),
+    )
+    .await
+    else {
+        return;
+    };
     desktop
         .result(
             "transport.load",
@@ -514,7 +670,7 @@ async fn pure_reference_frame_wipe_has_neither_window_hit_nor_capture() {
             Some(json!({"style":"mix","position":1.0,"reference":{"kind":"frame","frame":1}})),
         )
         .await;
-    let window = until_views(&parent, "window view", |views| views.len() == 1).await[0].0;
+    let window = parent.view("window view").await;
     let deadline = Instant::now() + WAIT;
     loop {
         let p = pointer(&mut desktop, window, WM_MOUSEMOVE, 64, 36).await;
@@ -539,6 +695,7 @@ async fn pure_reference_frame_wipe_has_neither_window_hit_nor_capture() {
     assert_eq!(project(&mut desktop).await, before);
 }
 
+#[cfg(windows)]
 #[allow(
     unsafe_code,
     reason = "synthetic middle-button messages to a test-owned child window"
@@ -560,6 +717,12 @@ async fn middle(client: &mut Client, window: isize, message: u32, x: i32, y: i32
             return event["params"].clone();
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+async fn middle(client: &mut Client, _window: isize, message: u32, x: i32, y: i32) -> Value {
+    let keys = if message == WM_MBUTTONDOWN { 16 } else { 0 };
+    told(client, message, (x, y), keys).await
 }
 
 async fn shown(client: &mut Client, window: isize, revision: &Value) {
@@ -585,7 +748,7 @@ fn polygon_points(project: &Value, binding: &Value) -> usize {
 async fn native_polygon_edge_click_inserts_once_and_a_middle_tap_deletes_whole_animation_points() {
     let dir = project_dir();
     let engine = engine(dir.path(), &[]).await;
-    let parent = parent::Parent::open();
+    let parent = Host::open();
     let mut desktop = engine.client("desktop").await;
     let mut binding = fixture(&mut desktop).await;
     let mut all = windows(&project(&mut desktop).await, &binding);
@@ -593,7 +756,14 @@ async fn native_polygon_edge_click_inserts_once_and_a_middle_tap_deletes_whole_a
         {"x":-0.25,"y":-0.25},{"x":0.25,"y":-0.25},{"x":0.25,"y":0.25},{"x":-0.25,"y":0.25}]});
     let changed = desktop.apply(json!([{"op":"set_node","grade":binding["target"],"id":binding["node"],"params":{"windows":all}}])).await;
     binding["revision"] = changed["revision"].clone();
-    desktop.result("view.attach",Some(json!({"monitor":"timeline","parent":parent.hwnd.to_string(),"x":0,"y":0,"width":128,"height":72}))).await;
+    let Some(_) = attach_view(
+        &mut desktop,
+        json!({"monitor":"timeline","parent":parent.handle(),"x":0,"y":0,"width":128,"height":72}),
+    )
+    .await
+    else {
+        return;
+    };
     desktop
         .result(
             "transport.load",
@@ -601,7 +771,7 @@ async fn native_polygon_edge_click_inserts_once_and_a_middle_tap_deletes_whole_a
         )
         .await;
     let bound = desktop.result("window.bind", Some(binding.clone())).await;
-    let window = until_views(&parent, "polygon view", |views| views.len() == 1).await[0].0;
+    let window = parent.view("polygon view").await;
     ready(&mut desktop, window, &bound["binding"]).await;
     // A quick click on the top edge inserts exactly once, whether or not arming finished first.
     let down = pointer(&mut desktop, window, WM_LBUTTONDOWN, 64, 18).await;
@@ -722,17 +892,28 @@ async fn curve_tap(client: &mut Client, window: isize, binding: &Value, at: (i32
 }
 
 #[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "a curve drawn by clicks, closed, inserted into and tapped, on a view of each system"
+)]
 async fn native_curve_clicks_draw_close_insert_on_the_edge_and_middle_taps_keep_two_points() {
     let dir = project_dir();
     let engine = engine(dir.path(), &[]).await;
-    let parent = parent::Parent::open();
+    let parent = Host::open();
     let mut desktop = engine.client("desktop").await;
     let mut binding = fixture(&mut desktop).await;
     let mut all = windows(&project(&mut desktop).await, &binding);
     all[0]["shape"] = json!({"kind":"curve","points":[],"closed":false,"inside":0,"outside":0});
     let changed = desktop.apply(json!([{"op":"set_node","grade":binding["target"],"id":binding["node"],"params":{"windows":all}}])).await;
     binding["revision"] = changed["revision"].clone();
-    desktop.result("view.attach",Some(json!({"monitor":"timeline","parent":parent.hwnd.to_string(),"x":0,"y":0,"width":128,"height":72}))).await;
+    let Some(_) = attach_view(
+        &mut desktop,
+        json!({"monitor":"timeline","parent":parent.handle(),"x":0,"y":0,"width":128,"height":72}),
+    )
+    .await
+    else {
+        return;
+    };
     desktop
         .result(
             "transport.load",
@@ -740,7 +921,7 @@ async fn native_curve_clicks_draw_close_insert_on_the_edge_and_middle_taps_keep_
         )
         .await;
     let bound = desktop.result("window.bind", Some(binding.clone())).await;
-    let window = until_views(&parent, "curve view", |views| views.len() == 1).await[0].0;
+    let window = parent.view("curve view").await;
     ready(&mut desktop, window, &bound["binding"]).await;
     // A click in the viewer draws a corner point where it lands (pixel centres, 72 px high).
     let started = curve_gesture(&mut desktop, window, &bound["binding"], (40, 36), None).await;
@@ -834,14 +1015,21 @@ async fn native_curve_clicks_draw_close_insert_on_the_edge_and_middle_taps_keep_
 async fn native_curve_clicks_draw_in_a_row_on_one_binding_waiting_only_for_each_presented_frame() {
     let dir = project_dir();
     let engine = engine(dir.path(), &[]).await;
-    let parent = parent::Parent::open();
+    let parent = Host::open();
     let mut desktop = engine.client("desktop").await;
     let mut binding = fixture(&mut desktop).await;
     let mut all = windows(&project(&mut desktop).await, &binding);
     all[0]["shape"] = json!({"kind":"curve","points":[],"closed":false,"inside":0,"outside":0});
     let changed = desktop.apply(json!([{"op":"set_node","grade":binding["target"],"id":binding["node"],"params":{"windows":all}}])).await;
     binding["revision"] = changed["revision"].clone();
-    desktop.result("view.attach",Some(json!({"monitor":"timeline","parent":parent.hwnd.to_string(),"x":0,"y":0,"width":128,"height":72}))).await;
+    let Some(_) = attach_view(
+        &mut desktop,
+        json!({"monitor":"timeline","parent":parent.handle(),"x":0,"y":0,"width":128,"height":72}),
+    )
+    .await
+    else {
+        return;
+    };
     desktop
         .result(
             "transport.load",
@@ -850,7 +1038,7 @@ async fn native_curve_clicks_draw_in_a_row_on_one_binding_waiting_only_for_each_
         .await;
     let bound = desktop.result("window.bind", Some(binding.clone())).await;
     let b = bound["binding"].clone();
-    let window = until_views(&parent, "curve row view", |views| views.len() == 1).await[0].0;
+    let window = parent.view("curve row view").await;
     ready(&mut desktop, window, &b).await;
     // A click, a drag, two more clicks, the close, then an insertion on the closing edge.
     let steps = [
@@ -874,6 +1062,7 @@ async fn native_curve_clicks_draw_in_a_row_on_one_binding_waiting_only_for_each_
 }
 
 /// A native left message with the given `MK_*` key bits (Shift is 4) in its WPARAM.
+#[cfg(windows)]
 #[allow(
     unsafe_code,
     reason = "synthetic messages to a test-owned child window"
@@ -901,6 +1090,17 @@ async fn keyed(
             return event["params"].clone();
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+async fn keyed(
+    client: &mut Client,
+    _window: isize,
+    message: u32,
+    at: (i32, i32),
+    keys: usize,
+) -> Value {
+    told(client, message, at, keys).await
 }
 
 /// A native drag from `at` to `to` with `keys` held (`MK_LBUTTON` is 1, `MK_SHIFT` 4), once armed;
@@ -961,7 +1161,7 @@ async fn selection_shown(client: &mut Client, window: isize, revision: &Value, p
 async fn native_shift_band_selects_curve_points_the_box_moves_them_and_backspace_deletes_them() {
     let dir = project_dir();
     let engine = engine(dir.path(), &[]).await;
-    let parent = parent::Parent::open();
+    let parent = Host::open();
     let mut desktop = engine.client("desktop").await;
     let mut binding = fixture(&mut desktop).await;
     let mut all = windows(&project(&mut desktop).await, &binding);
@@ -971,7 +1171,14 @@ async fn native_shift_band_selects_curve_points_the_box_moves_them_and_backspace
         corner(-0.25,-0.25),corner(0.25,-0.25),corner(0.25,0.25),corner(-0.25,0.25)]});
     let changed = desktop.apply(json!([{"op":"set_node","grade":binding["target"],"id":binding["node"],"params":{"windows":all}}])).await;
     binding["revision"] = changed["revision"].clone();
-    desktop.result("view.attach",Some(json!({"monitor":"timeline","parent":parent.hwnd.to_string(),"x":0,"y":0,"width":128,"height":72}))).await;
+    let Some(_) = attach_view(
+        &mut desktop,
+        json!({"monitor":"timeline","parent":parent.handle(),"x":0,"y":0,"width":128,"height":72}),
+    )
+    .await
+    else {
+        return;
+    };
     desktop
         .result(
             "transport.load",
@@ -980,7 +1187,7 @@ async fn native_shift_band_selects_curve_points_the_box_moves_them_and_backspace
         .await;
     let bound = desktop.result("window.bind", Some(binding.clone())).await;
     let b = bound["binding"].clone();
-    let window = until_views(&parent, "multi view", |views| views.len() == 1).await[0].0;
+    let window = parent.view("multi view").await;
     ready(&mut desktop, window, &b).await;
     let square = project(&mut desktop).await;
     // Shift-drag a band about the top anchors (device 46, 18 and 82, 18): pure selection.

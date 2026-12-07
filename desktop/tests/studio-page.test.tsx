@@ -5,13 +5,13 @@
  * settings lie over it.
  */
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App, { conversationKey, STUDIO_ROOMY_PX } from '../src/app/App';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import App, { conversationKey, STUDIO_CROWDED_PX, STUDIO_ROOMY_PX } from '../src/app/App';
 import { openingStorageKey } from '../src/app/opening';
 import type { EngineAnswer, EngineEvent, MigrationReport } from '../src/studio/engine';
 import type { Updates } from '../src/useUpdates';
 import type { Workspace } from '../src/useWorkspace';
-import { gitHubWith, likeABrowser, log, reply, user, workspaceWith } from './mounted';
+import { gitHubWith, likeABrowser, log, reply, statusOf, user, workspaceWith } from './mounted';
 
 const held = vi.hoisted(() => ({ workspace: null as unknown, github: null as unknown, updates: null as unknown }));
 vi.mock('../src/useWorkspace', () => ({ useWorkspace: () => held.workspace }));
@@ -126,9 +126,9 @@ describe('the studio in the page', () => {
     expect(engine.viewShow.mock.calls.at(-1)).toEqual([true, 'source']);
   });
 
-  it('is greyed outside Windows, says why when chosen by mouse or keyboard, and opens nothing', async () => {
-    const said = 'The editing studio runs only on Windows for now. macOS will come later.';
-    for (const platform of ['darwin', 'linux']) {
+  it('is greyed outside Windows and macOS, says why when chosen by mouse or keyboard, and opens nothing', async () => {
+    const said = 'The editing studio runs only on Windows and macOS.';
+    for (const platform of ['linux', 'freebsd']) {
       vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform });
       page(task());
       const way = one('open-studio');
@@ -136,43 +136,47 @@ describe('the studio in the page', () => {
       expect(way.getAttribute('aria-disabled')).toBe('true');
       expect(way.getAttribute('aria-pressed')).toBeNull();
       expect(way.title).toBe(said);
-      expect(marked('studio-windows-only')).toEqual([]);
+      expect(marked('studio-not-here')).toEqual([]);
       fireEvent.click(way);
       await settle();
-      expect(one('studio-windows-only').textContent).toBe(said);
-      expect(way.getAttribute('aria-describedby')).toBe('studio-windows-only');
+      expect(one('studio-not-here').textContent).toBe(said);
+      expect(way.getAttribute('aria-describedby')).toBe('studio-not-here');
       expect(marked('studio')).toEqual([]);
       expect(shell().dataset.studio).toBeUndefined();
       expect(engine.open).not.toHaveBeenCalled();
       expect(engine.viewShow).not.toHaveBeenCalled();
       // The keyboard reaches it, and is told the same; leaving it puts the words away.
       fireEvent.blur(way);
-      expect(marked('studio-windows-only')).toEqual([]);
+      expect(marked('studio-not-here')).toEqual([]);
       way.focus();
       expect(document.activeElement).toBe(way);
       fireEvent.keyDown(way, { key: 'Enter' });
       fireEvent.click(way);
-      expect(one('studio-windows-only').textContent).toBe(said);
+      expect(one('studio-not-here').textContent).toBe(said);
       expect(engine.open).not.toHaveBeenCalled();
       cleanup();
     }
-    // On Windows the way in is the studio's, as ever.
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), engine, platform: 'win32' });
-    page(task());
-    expect(one('open-studio').getAttribute('aria-disabled')).toBeNull();
-    expect(one('open-studio').title).toBe('');
-    fireEvent.click(one('open-studio'));
-    await settle();
-    expect(engine.open).toHaveBeenCalledWith('F:\\work');
-    expect(marked('studio')).toHaveLength(1);
+    // On Windows and macOS the way in is the studio's.
+    for (const platform of ['win32', 'darwin']) {
+      vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform });
+      page(task());
+      expect(one('open-studio').getAttribute('aria-disabled')).toBeNull();
+      expect(one('open-studio').title).toBe('');
+      fireEvent.click(one('open-studio'));
+      await settle();
+      expect(engine.open).toHaveBeenLastCalledWith('F:\\work');
+      expect(marked('studio')).toHaveLength(1);
+      expect(marked('studio-not-here')).toEqual([]);
+      cleanup();
+    }
   });
 
-  it('says outside Windows, in Chinese too, that the studio comes to macOS later', async () => {
-    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'darwin' });
+  it('says outside Windows and macOS, in Chinese too, where the studio runs', async () => {
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'linux' });
     localStorage.setItem('columbina-language', 'zh');
     page(task());
     fireEvent.click(one('open-studio'));
-    expect(one('studio-windows-only').textContent).toBe('剪辑工作室目前只支持 Windows，macOS 之后会加入。');
+    expect(one('studio-not-here').textContent).toBe('剪辑工作室只支持 Windows 和 macOS。');
   });
 
   it('hides the view while the settings lie over it, and as it is left, and keeps the engine open', async () => {
@@ -319,6 +323,99 @@ describe('the studio in the page', () => {
     expect(shell().dataset.conversation).toBe('hidden');
   });
 
+  it('leaves Control+Shift+B to the field of the conversation on macOS, where Control edits the text, and takes ⇧⌘B there', async () => {
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'darwin' });
+    page(task());
+    fireEvent.click(one('open-studio'));
+    await settle();
+    expect(fireEvent.keyDown(one('composer'), { key: 'B', ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(shell().dataset.conversation).toBeUndefined();
+    expect(fireEvent.keyDown(one('composer'), { key: 'B', metaKey: true, shiftKey: true })).toBe(false);
+    expect(shell().dataset.conversation).toBe('hidden');
+    // In the studio, where nothing is written into, Control+Shift+B is the window's.
+    expect(fireEvent.keyDown(one('studio'), { key: 'B', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(shell().dataset.conversation).toBeUndefined();
+  });
+
+  it('takes Control+Shift+B on macOS in a check box, a slider, a list and a field of a colour, which type no text, as it takes Ctrl+Shift+B on Windows', async () => {
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'darwin' });
+    page(task());
+    fireEvent.click(one('open-studio'));
+    await settle();
+    const place = document.body.appendChild(document.createElement('div'));
+    onTestFinished(() => { place.remove(); });
+    const [box, slider, colour] = ['checkbox', 'range', 'color'].map(type => place.appendChild(Object.assign(document.createElement('input'), { type })));
+    const list = place.appendChild(document.createElement('select'));
+    // Each Control+Shift+B hides the conversation or shows it again.
+    expect(fireEvent.keyDown(box, { key: 'B', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(shell().dataset.conversation).toBe('hidden');
+    expect(fireEvent.keyDown(slider, { key: 'B', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(shell().dataset.conversation).toBeUndefined();
+    expect(fireEvent.keyDown(list, { key: 'B', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(shell().dataset.conversation).toBe('hidden');
+    expect(fireEvent.keyDown(colour, { key: 'B', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(shell().dataset.conversation).toBeUndefined();
+  });
+
+  it('takes Ctrl+Shift+B in the field of the conversation too on Windows', async () => {
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), onFullScreen: () => () => {}, engine, platform: 'win32' });
+    page(task());
+    fireEvent.click(one('open-studio'));
+    await settle();
+    expect(fireEvent.keyDown(one('composer'), { key: 'B', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(shell().dataset.conversation).toBe('hidden');
+  });
+
+  it('lets the agent use the tools of video from the head of the conversation beside it, and starts the service again at rest', async () => {
+    const videoTools = vi.fn(async () => ({ on: false, now: false }));
+    const setVideoTools = vi.fn(async (on: boolean) => ({ on, now: false }));
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), engine, videoTools, setVideoTools });
+    const workspace = task();
+    page(workspace);
+    await settle();
+    // Without the studio the head of the conversation has no such button.
+    expect(marked('video-tools')).toEqual([]);
+    fireEvent.click(one('open-studio'));
+    await settle();
+    expect(one('video-tools').getAttribute('aria-pressed')).toBe('false');
+    expect(one('video-tools').getAttribute('aria-label')).toBe('Let the agent use the video tools');
+    expect(one('video-tools').title).toBe('Let the agent use the video tools');
+    await act(async () => { fireEvent.click(one('video-tools')); });
+    expect(setVideoTools.mock.calls).toEqual([[true]]);
+    expect(workspace.reconnect).toHaveBeenCalledTimes(1);
+    // Until the service has started again, the button says that the choice waits for that.
+    expect(one('video-tools').getAttribute('aria-pressed')).toBe('true');
+    expect(one('video-tools').title).toBe('Let the agent use the video tools\nThe service of the project has them from its next start.');
+  });
+
+  it('cuts no turn off for the tools of video: the choice waits for the next start', async () => {
+    const setVideoTools = vi.fn(async (on: boolean) => ({ on, now: false }));
+    vi.stubGlobal('columbina', { setTheme: vi.fn(async () => {}), engine, videoTools: vi.fn(async () => ({ on: false, now: false })), setVideoTools });
+    const workspace = task({ status: statusOf({ status: 'running' }) });
+    page(workspace);
+    fireEvent.click(one('open-studio'));
+    await settle();
+    await act(async () => { fireEvent.click(one('video-tools')); });
+    expect(setVideoTools.mock.calls).toEqual([[true]]);
+    expect(workspace.reconnect).not.toHaveBeenCalled();
+    expect(marked('confirm-leave')).toEqual([]);
+  });
+
+  it('offers the list of tasks in the head of the studio where it and the conversation are both put away', async () => {
+    page(task());
+    fireEvent.click(one('open-studio'));
+    await settle();
+    fireEvent.keyDown(document.body, { key: 'b', ctrlKey: true });
+    expect(marked('sidebar')).toEqual([]);
+    // The conversation has the button while it is shown.
+    expect(marked('studio-show-tasks')).toEqual([]);
+    fireEvent.click(one('toggle-conversation'));
+    expect(shell().dataset.conversation).toBe('hidden');
+    fireEvent.click(one('studio-show-tasks'));
+    expect(marked('sidebar')).toHaveLength(1);
+    expect(marked('studio-show-tasks')).toEqual([]);
+  });
+
   it('puts the conversation away as it opens in a narrow window, whatever was chosen', async () => {
     vi.stubGlobal('innerWidth', STUDIO_ROOMY_PX - 1);
     localStorage.setItem(conversationKey, 'shown');
@@ -329,6 +426,28 @@ describe('the studio in the page', () => {
     // Ctrl+Shift+B does nothing where the studio is not shown.
     fireEvent.click(one('close-studio'));
     expect(fireEvent.keyDown(document.body, { key: 'B', ctrlKey: true, shiftKey: true })).toBe(true);
+  });
+
+  it('puts the list of tasks away where the conversation is shown beside the studio in a crowded window, and lets it come back', async () => {
+    page(task());
+    fireEvent.click(one('open-studio'));
+    await settle();
+    expect(marked('sidebar')).toHaveLength(1);
+    // Made narrower, the window has no room for all three.
+    vi.stubGlobal('innerWidth', STUDIO_CROWDED_PX - 1);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    expect(marked('sidebar')).toEqual([]);
+    expect(shell().dataset.sidebar).toBe('hidden');
+    // Its button brings it back, and it stays until the window changes again.
+    fireEvent.click(document.querySelector<HTMLElement>('.topbar [aria-label="Show the list of tasks"]')!);
+    expect(marked('sidebar')).toHaveLength(1);
+    // With the conversation put away there is room, and nothing is put away.
+    fireEvent.click(one('toggle-conversation'));
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    expect(marked('sidebar')).toHaveLength(1);
+    // Shown again in the crowded window, the conversation takes the place of the tasks.
+    fireEvent.click(one('toggle-conversation'));
+    expect(marked('sidebar')).toEqual([]);
   });
 
   it('gives the field the keyboard again as the studio is left', async () => {

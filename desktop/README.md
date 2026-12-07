@@ -53,22 +53,24 @@ is opened again.
 
 A pet can stand on the desktop, over the other windows, and follow the task: it thinks while
 the model does, reads while a tool runs, waits with you for a yes and waves when a turn is done.
-A click on it brings the window back. Three pets come with the application, the settings show
-and choose one, and a pet of your own is a folder put in the folder that they open. What the
-task is doing is written to a file by the plugin `columbina.pets`, which a pet program of your
-own can read too.
+A click on it brings the window back. On macOS it stands on every desktop, over a window in full
+screen too, such as that of the application, and is not listed in the menu Window. Three pets
+come with the application, the settings show and choose one, and a pet of your own is a folder
+put in the folder that they open. What the task is doing is written to a file by the plugin
+`columbina.pets`, which a pet program of your own can read too.
 
 Files go with a message through the paperclip at the foot of the field, or when they are
-dropped on it: ten at most, of up to 25 MB each. Each is shown with its name and size, and
-for a picture the field says that the model gets the file and does not see it. When the
-message is sent, the shell copies the files into `.columbina/attachments/` of the project,
-into a folder named for the second it was sent at, and the message ends with a line for each
-file that says where it is. A `.gitignore` there keeps them out of git, and in the mode
-`workspace-write` the tools of the agent read them and write nothing there. A message may be
-files alone. A command takes none, and they wait for the next message. Where the files
-cannot be copied, the message is not sent, and it stays in the field with them. Each task
-keeps the files of its message as it keeps its draft. Files are attached where the
-application runs the service itself, and not in a replay.
+dropped on it: ten at most, of up to 25 MB each. A MB is a million bytes on macOS, as the
+Finder counts it, and 1,048,576 bytes elsewhere, as Windows counts it, both in that limit and
+in the sizes that are shown. Each is shown with its name and size, and for a picture the field
+says that the model gets the file and does not see it. When the message is sent, the shell
+copies the files into `.columbina/attachments/` of the project, into a folder named for the
+second it was sent at, and the message ends with a line for each file that says where it is. A
+`.gitignore` there keeps them out of git, and in the mode `workspace-write` the tools of the
+agent read them and write nothing there. A message may be files alone. A command takes none,
+and they wait for the next message. Where the files cannot be copied, the message is not sent,
+and it stays in the field with them. Each task keeps the files of its message as it keeps its
+draft. Files are attached where the application runs the service itself, and not in a replay.
 
 The page of a new task says what the task may do and names the skills that there are.
 A click on a skill writes the command that hands it to the agent into the input field.
@@ -79,31 +81,47 @@ answer was in, and the tokens of all its requests with how many of those that we
 from the cache. Pointed at, it gives the exact numbers, and a click opens the details.
 
 A task can also be shown as its trace, with the switch in the middle of the bar of the window
-or Ctrl+J. Above, its steps stand side by side, one column each: whether input came in for the
-step, how long its request to the model took, and how its calls went, in red where one went
-wrong. A column leads to the step. Below, turn by turn, are what was said, each answer of the
-model with what it took and read and wrote, and each call with its arguments, its result and
-how long it ran, as the program measured it. A call that the end of its turn cut short, or
-did not run, is shown cut short, and what was said while a step ran belongs to the step
-after it, which reads it. Kinds of rows can be left out, what the model thought is shown when it is
-asked for, and a switch shows only what went wrong. A search looks through the rows, Enter goes
-to the next find, and a row opens to show all that it holds, to be copied. Each task keeps the
-view that it was last shown in.
+or Ctrl+J (⌘J on macOS). Above, its steps stand side by side, one column each: whether input
+came in for the step, how long its request to the model took, and how its calls went, in red
+where one went wrong. A column leads to the step. Below, turn by turn, are what was said, each
+answer of the model with what it took and read and wrote, and each call with its arguments,
+its result and how long it ran, as the program measured it. A call that the end of its turn
+cut short, or did not run, is shown cut short, and what was said while a step ran belongs to
+the step after it, which reads it. Kinds of rows can be left out, what the model thought is
+shown when it is asked for, and a switch shows only what went wrong. A search looks through
+the rows, Enter goes to the next find, and a row opens to show all that it holds, to be
+copied. Each task keeps the view that it was last shown in.
 
-| Key | What it does |
-|---|---|
-| Enter | Sends what is written. Shift+Enter starts a new line |
-| `/` | Opens the list of commands. Up and Down choose, Enter or Tab takes one, Esc closes the list |
-| Esc, twice | Stops the turn that is under way |
-| Ctrl+Enter | Says yes, for this once, to what the agent asks. Where it asks nothing, sends what is written, and while a turn runs has it read at once |
-| Ctrl+N | Begins a new task |
-| Ctrl+B | Shows or hides the list of tasks |
-| Ctrl+K | Goes to the input field. On an empty field it opens the list of commands |
-| Ctrl+J | Shows the task that is open as its conversation or as its trace |
-| Ctrl+, | Opens the settings |
+*Workflows*, beside the switch of the views, or Ctrl+Shift+J (⇧⌘J on macOS), shows the
+workflows of the project: the scripts that the agent ran to hand the parts of a task to many
+agents. The runs are listed by the task that ran them, each with its state, how many of its
+agents are done and what it cost. A run that is chosen shows its script, its log, the
+questions it asks and the tree of its agents. An agent that runs can be told something, which
+it reads at its next step; one that waits can be given another prompt; and one can be skipped.
+A run can be saved as a workflow, for the project or for all projects, and the saved
+workflows, with those that come with Columbina, are listed there to be run.
+
+| Key | On macOS | What it does |
+|---|---|---|
+| Enter | Enter | Sends what is written. Shift+Enter (⇧Enter on macOS) starts a new line |
+| `/` | `/` | Opens the list of commands. Up and Down choose, Enter or Tab takes one, Esc closes the list |
+| Esc, twice | Esc, twice | Stops the turn that is under way |
+| Ctrl+Enter | ⌘Enter | Says yes, for this once, to what the agent asks. Where it asks nothing, sends what is written, and while a turn runs has it read at once |
+| Ctrl+N | ⌘N | Begins a new task |
+| Ctrl+B | ⌘B | Shows or hides the list of tasks |
+| Ctrl+Shift+B | ⇧⌘B | Shows or hides the conversation beside the studio, while the studio is open |
+| Ctrl+K | ⌘K | Goes to the input field. On an empty field it opens the list of commands |
+| Ctrl+J | ⌘J | Shows the task that is open as its conversation or as its trace |
+| Ctrl+Shift+J | ⇧⌘J | Shows the workflows of the project, or the conversation again |
+| Ctrl+, | ⌘, | Opens the settings |
 
 On macOS ⌘ is held where the table says Ctrl, and the window writes its shortcuts with ⌘.
-Ctrl does the same there.
+Control does the same there, except where the keyboard types, in a field of text, a text area
+or a text that can be edited, unless it is read only: there ⌃N, ⌃B, ⌃K, ⌃J, ⌃⇧J, ⌃⇧B and ⌃
+with the comma do nothing, and are left to the keys of macOS that edit text, with which ⌃B goes
+back a character, ⌃N goes down a line and ⌃K deletes to the end of the paragraph. With ⌘ they
+work there too. Elsewhere, as in a list to choose from, a slider, a check box, a radio button
+or a field that is read only, Control does what ⌘ does, as Ctrl does on Windows.
 
 While the window is in the background, the system tells of a question that waits and
 of a turn that has ended. The settings switch that off. The first page offers the
@@ -141,24 +159,48 @@ While an assistant in Feishu or in WeCom runs, closing the window puts the appli
 tray, where the assistant goes on answering and nothing in the page is heard. A click on the icon
 of the tray opens the window again, and its menu opens it or quits, which stops the assistants as
 the closing of the window did before. Only one application runs at a time: starting it again shows
-the window of the one that runs. On Windows, a package can start with the system, in the tray,
-which the settings switch on under *Starting*; each assistant starts with it where it ran when
-the application last quit.
+the window of the one that runs. On Windows and on macOS, a package can start with the system, in
+the tray (the menu bar of macOS), which the settings switch on under *Starting*; each assistant
+starts with it where it ran when the application last quit. On Windows the entry is the program
+with `--hidden`. On macOS the application itself is the login item (SMAppService on macOS 13 and
+later) and learns from the system that it was opened at login; where macOS waits for the user to
+allow the item, under General, Login Items in System Settings, the settings say so.
 
 The first start begins with a short film. Any key or a click leaves it, and the starts
 after that go without it unless the settings say that it is to play every time.
 
 ## The editing studio
 
-*Studio* in the side bar opens the editing studio of the project folder, on Windows. It is made
-after DaVinci Resolve, with a Media, a Cut and an Edit page, and its project,
+*Studio* in the side bar opens the editing studio of the project folder, on Windows and macOS. It is made
+after DaVinci Resolve, with a Media, a Cut, an Edit, a Fusion, a Color, a Photo, a Fairlight and
+a Deliver page, and its project,
 `.columbina/studio`, is the one that the agent's video tools edit too. The shell starts
 `columbina-engine` for the folder, which draws the source and timeline viewers in windows of its
-own laid over the page; the page sends its edits to the engine, and never a path to write: an
+own laid over the page (on macOS in layers of its own, which the shell lays over the page through
+`build/view-host`, built by `node scripts/build-view-host.mjs`; the page tells the engine what the
+pointer does over them); the page sends its edits to the engine, and never a path to write: an
 export asks for its file in the save dialog of the system, through the shell. When the studio
 opens a folder, the shell runs `columbina video migrate` in the background, and the page tells
-what came of it. On macOS and Linux the entry is greyed out and says that the studio comes to macOS
-later; the shell starts no engine there.
+what came of it. On Linux the entry is greyed out and says that the studio runs only on Windows
+and macOS; the shell starts no engine there.
+
+The Color page grades each clip on a tree of nodes, with the palettes, Power Windows, tracker,
+LUTs, Gallery and scopes of Resolve, and the Fairlight page mixes the audio tracks of the Edit page
+with faders, buses, sends, effects and automation. The Fusion page builds the composition of a
+clip as a graph of nodes, with its Inspector and Spline Editor, and shows the node chosen and its
+controls on the viewer. On the Edit and Cut pages a multicam clip, made in the media pool from
+clips laid against each other by timecode, In or Out points or sound, shows its angles as a grid
+in the source viewer, and a click chooses one. The Photo page keeps albums of stills, rated,
+flagged and labelled with the keys of Lightroom, and develops each photo in an inspector of its
+own. The Deliver page puts renders of a timeline in a queue that the engine keeps beside the
+project: Add to Render Queue asks for the folder in the dialog of the system, and the page names
+no folder and no file. What the pages edit is undone in the one history of the engine.
+
+The agent of a project edits the same project with its video tools where *Video tools* in the
+settings, or its button in the head of the conversation beside the studio, lets it. The shell
+then starts the service of a project with `COLUMBINA_VIDEO=1`, and never that of a chat. The
+service starts again at once where nothing is under way; while a turn runs or the agent waits
+for a yes, the choice waits for the next start, and the settings offer to start it again.
 
 ## The service of the model, and its key
 
@@ -293,14 +335,44 @@ assistants run side by side, each in a process of its own with a log of its own,
 `columbina-wecom.log`. While either runs, closing the window keeps the application in the tray,
 and quitting stops both.
 
+## The assistant in QQ
+
+The assistant in QQ has its part of the settings below the one in WeCom, with the AppID and the
+AppSecret of its bot. Under it are the groups that the bot was asked in. Each can be given a
+name, which its folder takes, and its memory, what the people of the group asked the assistant to
+remember, is shown with how many of its 4000 characters it holds, and forgotten after a question.
+The shell asks `columbina qq --groups` for the list, and `--name-group`, `--memory` and
+`--forget-memory` for the rest.
+
 ## On Windows and on macOS
 
 The page draws the bar of the window, and leaves room for the buttons of the system. On
 Windows they lie over its right end, in the colours of the theme. On macOS they stand at its
-left end, in the middle of its height, and the bar gives their room back in full screen. A
-sheet of macOS, such as the dialog for a folder or the window for the key, comes down from
-under the bar. The menu of the application there has what copies and pastes, closes the
-window and leaves the application, and nothing that would load the page again.
+left end, in the middle of its height, and the bar gives their room back in full screen.
+
+On Windows the window has no menu, which would take the top of the viewers of the studio, and
+the keys of the menu that it has no more work without it: Ctrl with plus or =, minus and 0
+zooms the page, F11 puts the window in full screen and, from source, Ctrl+R loads the page
+again and Ctrl+Shift+I or F12 shows the tools of the page. The studio keeps Ctrl with plus and
+minus, F11 and F12 for itself where it uses them, as DaVinci Resolve does.
+
+On the keyboard of a Mac the function keys of the studio, such as F2, F4 and F9 to F12, are
+pressed with Fn, unless they are made standard function keys under Keyboard, Keyboard Shortcuts, Function Keys in System
+Settings. macOS takes F11 for Show Desktop, so F11, which replaces a clip in the studio,
+reaches Columbina only once Show Desktop is turned off under Keyboard, Keyboard Shortcuts,
+Mission Control there.
+
+A sheet of macOS, such as the dialog for a folder or the window for the key, comes down from
+under the bar and has no bar of its own: a dialog for files or folders says in its message
+what Windows shows as its title. The menu of the application there has what copies and
+pastes, closes the window and leaves the application, and a menu View that zooms the page with
+⌘ and plus or =, minus and 0, as Ctrl does on Windows, puts the window in full screen with ⌃⌘F
+and, from source, shows the tools of the page with ⌥⌘I. Nothing in it loads the page again.
+The menu speaks the language of the interface, as the tray does, and changes with it at once.
+Each item has the words that macOS has for it, but the one that shows the tools of the page is
+put together from words of macOS, and the name of the application is set apart by a space, as
+in the tray. The items that macOS adds by itself, such as Start Dictation in Edit and the
+services that Services lists, speak the language of the system.
 
 An application that is opened from the Finder is given a short `PATH`, without Homebrew or
 `/usr/local/bin`, and no proxy. So a package asks the login shell of the user once, as a
@@ -312,12 +384,13 @@ application was given goes first. A shell that says nothing within five seconds 
 
 ## The service
 
-A package starts the Python that it brings, in `resources/python`:
-`python -I -B -m columbina serve`. `-I` reads no `PYTHON` variable and no site of the user,
-and puts no folder of the project before the packages of the package. `-B` writes nothing
-into the package, whose modules are all compiled ahead. The environment of the service is
-that of the application, and the commands of the agent inherit it. A package never replays a
-recorded session: where its Python is missing, it says so.
+A package starts the Python that it brings, in `resources/python`
+(`Columbina.app/Contents/Resources/python` on macOS): `python -I -B -m columbina serve`. `-I`
+reads no `PYTHON` variable and no site of the user, and puts no folder of the project before
+the packages of the package. `-B` writes nothing into the package, whose modules are all
+compiled ahead. The environment of the service is that of the application, and the commands
+of the agent inherit it. A package never replays a recorded session: where its Python is
+missing, it says so.
 
 From source, without further settings, the shell replays a recorded session. Two
 environment variables of the shell that starts Electron choose another service process, in
@@ -331,6 +404,12 @@ a package as well.
 ```powershell
 $env:COLUMBINA_SERVICE_EXECUTABLE = 'C:\path\to\python.exe'
 npm run desktop
+```
+
+On macOS:
+
+```console
+COLUMBINA_SERVICE_EXECUTABLE=/path/to/.venv/bin/python npm run desktop
 ```
 
 The service process runs in the folder that the user chose and inherits the environment
@@ -391,12 +470,22 @@ runs on Windows on x64 and on macOS on Apple silicon, and makes the package of t
 that it runs on. The Python is a CPython of python-build-standalone at a fixed version,
 fetched by uv. Columbina is built from the checkout, and what it needs is installed at the
 versions and with the hashes of `uv.lock`. What a service never uses is taken out, and every
-module is compiled ahead. On macOS the application is signed without a certificate, which
-Apple silicon needs, and zipped with its links as they are.
+module is compiled ahead. On macOS the host of the studio's view is built for the package, and
+the application is signed without a certificate, which Apple silicon needs, and zipped with its
+links as they are.
 
 `npm run package:try` tries the package as someone who downloads it has it: the pages and the
 artwork are in it, and its Python runs a task with a scripted model, greets and leaves as the
-window has it do, and writes nothing into the package.
+window has it do, and writes nothing into the package. On macOS the seal of the application holds,
+and the host of the view is signed, built for the processor, and loads.
+
+The package brings the engine of the studio too, built before for release (`cargo build
+--release --locked -p columbina-server --bin columbina-engine` in `engine/`), with the LGPL
+shared build of FFmpeg 9.0 that it is built with, named by `--ffmpeg=` or `FFMPEG_DIR`: on
+Windows that of BtbN, on macOS the one that `.github/scripts/ffmpeg-lgpl-macos.sh --prefix
+<dir>` builds from the source of its release, against which the engine is built with
+`MACOSX_DEPLOYMENT_TARGET=12.0`. `electron/package.mjs` says what else it takes.
+`node scripts/try-engine.mjs` then tries that engine with nothing but the system on PATH.
 
 The workflow `desktop.yml` does both on GitHub, for both systems. A tag such as
 `desktop-v0.1.0`, the version of `package.json`, publishes the two zips as a release.

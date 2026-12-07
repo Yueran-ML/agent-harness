@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { contextClick } from '../clicks';
+import { wheelSteps, wheelTurn } from '../wheel';
 import { clamp, dbToPosition, positionToDb, FADER_GAIN } from './taper';
-import { formatDb, type Modifiers } from './mixerModel';
+import { ctrlHeld, formatDb, type Modifiers } from './mixerModel';
 
 interface Props {
   label: string; value: number; disabled?: boolean; readOnly?: boolean; hasLane?: boolean; valueLabel?: string;
@@ -22,10 +24,15 @@ export function Fader(props: Props) {
   const cap = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; db: number; offset: number; height: number } | null>(null);
   const wheel = useRef<{ value: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  // What the wheel has turned that is no step yet, on macOS (`wheelSteps`).
+  const wheelRest = useRef(0);
   const [editing, setEditing] = useState(false), [text, setText] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const valueButton = useRef<HTMLButtonElement>(null), editorOpener = useRef<HTMLElement | null>(null), wasEditing = useRef(false);
   const inputModifiers = useRef<Modifiers | undefined>(undefined);
+  // Whether the box of the value was left already: by Enter, which saved, or by Escape, which saves nothing. The blur that follows as
+  // the box goes saves nothing more.
+  const settled = useRef(false);
   const cancel = () => { drag.current = null; if (wheel.current) clearTimeout(wheel.current.timer); wheel.current = null; now.current.onCancel(); };
   useEffect(() => { window.addEventListener('blur', cancel); return () => { window.removeEventListener('blur', cancel); cancel(); }; }, []);
   useEffect(() => {
@@ -33,15 +40,23 @@ export function Fader(props: Props) {
     if (!element) return;
     const turn = (event: WheelEvent) => {
       const current = now.current;
-      if (current.disabled || current.readOnly || drag.current || !event.deltaY) return;
+      // On macOS a turn with Shift held, whose steps are fine, is told sideways (`wheelTurn`).
+      const by = wheelTurn(event);
+      if (current.disabled || current.readOnly || drag.current || !by) return;
       // React 19 delegates wheel with passive:true. Only this editable cap consumes scrolling;
       // native passive:false is required to stop its overflow:auto parent moving beneath it.
       event.preventDefault(); event.stopPropagation();
       if (wheel.current && current.isActive?.() === false) { clearTimeout(wheel.current.timer); wheel.current = null; }
+      const steps = wheelSteps(by, event.deltaMode, wheelRest);
+      // A turn that makes no step yet, on macOS, keeps the burst going as the events of one swipe come.
+      if (steps === 0) {
+        if (wheel.current) { clearTimeout(wheel.current.timer); wheel.current.timer = setTimeout(() => { wheel.current = null; now.current.onEnd(); }, 500); }
+        return;
+      }
       if (!wheel.current && !current.onStart(event)) return;
       const previous = wheel.current?.value ?? current.value;
       if (wheel.current) clearTimeout(wheel.current.timer);
-      const next = previous + (event.deltaY < 0 ? 1 : -1) * (event.shiftKey ? .1 : .5);
+      const next = previous + steps * (event.shiftKey ? .1 : .5);
       current.onChange(next);
       wheel.current = { value: next, timer: setTimeout(() => { wheel.current = null; now.current.onEnd(); }, 500) };
     };
@@ -56,7 +71,10 @@ export function Fader(props: Props) {
   const editValue = (opener: HTMLElement, modifiers: Modifiers) => {
     if (disabled || readOnly) return;
     editorOpener.current = opener;
-    inputModifiers.current = modifiers.altKey || modifiers.ctrlKey || modifiers.shiftKey ? { altKey: modifiers.altKey, ctrlKey: modifiers.ctrlKey, shiftKey: modifiers.shiftKey } : undefined;
+    // On a Mac ⌘ is kept as Ctrl, as it is held in its place with a click there.
+    const ctrlKey = ctrlHeld(modifiers);
+    inputModifiers.current = modifiers.altKey || ctrlKey || modifiers.shiftKey ? { altKey: modifiers.altKey, ctrlKey, shiftKey: modifiers.shiftKey } : undefined;
+    settled.current = false;
     setText(formatDb(displayed)); setEditing(true);
   };
   const finish = () => { if (drag.current) { drag.current = null; onEnd(); } };
@@ -74,16 +92,17 @@ export function Fader(props: Props) {
     const parsed = ['-inf', '-∞', '−∞'].includes(text.trim().toLowerCase()) ? -100 : Number(text);
     if (text.trim() && Number.isFinite(parsed)) {
       const base = parsed <= -100 ? -100 : parsed - offset;
+      settled.current = true;
       if (inputModifiers.current) onCommit(clamp(base, ...FADER_GAIN), inputModifiers.current); else onCommit(clamp(base, ...FADER_GAIN));
       setEditing(false);
     }
   };
   return <div className="audio-fader" onKeyDown={event => {
     if (event.target instanceof HTMLInputElement || event.nativeEvent.isComposing || event.keyCode === 229) event.stopPropagation();
-    if (!event.nativeEvent.isComposing && event.keyCode !== 229 && event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); cancel(); setEditing(false); }
+    if (!event.nativeEvent.isComposing && event.keyCode !== 229 && event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); settled.current = true; cancel(); setEditing(false); }
   }}>
     {editing ? <input ref={input} aria-label={props.valueLabel ?? `${label} value`} value={text} onChange={event => setText(event.target.value)}
-      onBlur={() => setEditing(false)} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); save(); } }} />
+      onBlur={() => { if (!settled.current) save(); settled.current = true; setEditing(false); }} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); save(); } }} />
       : <button ref={valueButton} className="audio-fader-value" type="button" aria-label={props.valueLabel ?? `${label} value`} disabled={disabled || readOnly}
         onDoubleClick={event => editValue(event.currentTarget, event)}
         onKeyDown={event => { if (!event.nativeEvent.isComposing && ['Enter', 'F2'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); editValue(event.currentTarget, event); } }}>{formatDb(displayed)}</button>}
@@ -107,7 +126,8 @@ export function Fader(props: Props) {
           if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) && wheel.current) { event.preventDefault(); event.stopPropagation(); clearTimeout(wheel.current.timer); wheel.current = null; onEnd(); }
         }}
         onPointerDown={event => {
-          if (event.button !== 0 || disabled || readOnly) return;
+          // A click with Control on macOS is the right click, which opens the menu of the fader and drags nothing.
+          if (event.button !== 0 || contextClick(event) || disabled || readOnly) return;
           event.preventDefault(); event.stopPropagation(); event.currentTarget.focus();
           const burst = wheel.current, continuing = burst !== null && now.current.isActive?.() !== false;
           if (burst) clearTimeout(burst.timer);

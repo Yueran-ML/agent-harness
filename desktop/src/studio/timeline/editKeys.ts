@@ -1,4 +1,5 @@
-import type { Key } from '../../app/keys';
+import { redoesByY, type Key } from '../../app/keys';
+import { onMac } from '../../app/system';
 import type { Applied, Media, Monitor, Op, Rate, Time, Timeline, Transition } from '../engine';
 import { duration } from './geometry';
 import { editPointAfter, editPointBefore, nearestClipEdge, type ClipStep } from './clipIndex';
@@ -41,12 +42,17 @@ export type EditAction =
 /** Classify first so modified shortcuts cannot fall through to their unmodified tool or fit key. */
 export function editKey(key: Key): EditAction | null {
   if (key.composing || key.repeat && !key.key.startsWith('Arrow')) return null;
-  const value = key.key.length === 1 ? key.key.toLowerCase() : key.key;
+  // With Option a Mac types another sign for a letter (⌥X types ≈, and ⌥⌘L types ¬), so there a letter held with Option is known
+  // by where it lies, as ⌥⌘L links clips and ⌥X clears the marks. Elsewhere a key is known by what it types.
+  const placed = onMac() && key.alt ? /^Key([A-Z])$/.exec(key.code ?? '')?.[1]?.toLowerCase() : undefined;
+  const value = placed ?? (key.key.length === 1 ? key.key.toLowerCase() : key.key);
   const control = key.ctrl || key.meta;
-  if (!key.meta && key.alt && (key.code === 'Equal' || key.code === 'Minus')) {
+  // Ctrl+Alt with plus or minus changes the gain by a decibel, and Alt+Shift by three. On a Mac ⌘ is held in the place of Ctrl
+  // (⌥⌘ with plus or minus), but not with Ctrl besides; elsewhere they stay with Ctrl alone.
+  if ((onMac() || !key.meta) && key.alt && (key.code === 'Equal' || key.code === 'Minus')) {
     const direction = key.code === 'Equal' ? 1 : -1;
-    if (key.ctrl && !key.shift) return { kind: 'gain', delta: direction };
-    if (!key.ctrl && key.shift) return { kind: 'gain', delta: direction > 0 ? 3 : -3 };
+    if (key.ctrl !== key.meta && !key.shift) return { kind: 'gain', delta: direction };
+    if (!control && key.shift) return { kind: 'gain', delta: direction > 0 ? 3 : -3 };
   }
   if (control) {
     // Ctrl+Alt+L links the clips chosen, or unlinks them (Linked Clips, Reference Manual 20, pp. 771, 1097).
@@ -58,6 +64,8 @@ export function editKey(key: Key): EditAction | null {
     if (value === '=' || value === '+') return { kind: 'zoom', direction: 1 };
     if (value === '-' && !key.shift) return { kind: 'zoom', direction: -1 };
     if (value === 'z') return { kind: 'history', method: key.shift ? 'history.redo' : 'history.undo' };
+    // Ctrl+Y redoes as well on Windows and Linux, not on macOS.
+    if (redoesByY(key, value)) return { kind: 'history', method: 'history.redo' };
     if (value === 'l' && key.shift) return { kind: 'linked' };
     if (key.shift) return null;
     if (value === 'b' || value === '\\') return { kind: 'blade' };

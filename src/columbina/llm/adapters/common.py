@@ -23,12 +23,15 @@ it is.
 import asyncio
 import math
 import os
+import socket
+import ssl
+import sys
 import time
 from collections.abc import AsyncIterator
 from datetime import UTC
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, cast
 
 import httpx
 
@@ -58,6 +61,9 @@ MESSAGE_CHARACTERS = 500
 """How much of the text of a failure is kept."""
 ID_CHARACTERS = 200
 """How much of the id of a request is kept."""
+
+_NOT_OF_THE_SYSTEM = (socket.gaierror, socket.herror, ssl.SSLError)
+"""Errors of the kind of the system's own that carry numbers of another library, not its own."""
 
 
 class Keyed(Protocol):
@@ -140,11 +146,40 @@ def failure_of(error: httpx.RequestError | LlmError, secret: str | None) -> LlmF
         failure = error.failure
     else:
         code = "TIMEOUT" if isinstance(error, httpx.TimeoutException) else "TRANSPORT"
-        failure = LlmFailure(message=describe(error), code=code)
+        failure = LlmFailure(message=describe(error), code=code, errno=_errno(error))
     cleaned: dict[str, str] = {"message": _cleaned(failure.message, secret, MESSAGE_CHARACTERS)}
     if failure.request_id is not None:
         cleaned["request_id"] = _cleaned(failure.request_id, secret, ID_CHARACTERS)
     return failure.model_copy(update=cleaned)
+
+
+def _errno(error: BaseException) -> int | None:
+    """Return the number of the error of the system that a connection failed with, on macOS.
+
+    The error of the system lies under the error of httpx: as its cause, as the error that was
+    being handled when it was raised, or in a group, one for each address that was tried. A
+    number is returned only where all of them have the same one.
+    """
+    if sys.platform == "darwin":  # pragma: macos only
+        numbers: set[int] = set()
+        seen: set[int] = set()
+        left: list[BaseException] = [error]
+        while left:
+            one = left.pop()
+            if id(one) in seen:
+                continue
+            seen.add(id(one))
+            if (
+                isinstance(one, OSError)
+                and not isinstance(one, _NOT_OF_THE_SYSTEM)
+                and one.errno is not None
+            ):
+                numbers.add(one.errno)
+            if isinstance(one, BaseExceptionGroup):
+                left.extend(cast("BaseExceptionGroup[BaseException]", one).exceptions)
+            left.extend(under for under in (one.__cause__, one.__context__) if under is not None)
+        return numbers.pop() if len(numbers) == 1 else None
+    return None
 
 
 def _cleaned(text: str, secret: str | None, limit: int) -> str:

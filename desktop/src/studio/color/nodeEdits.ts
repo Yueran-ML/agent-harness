@@ -8,7 +8,8 @@
  * The engine expands the edits (`add_serial` …) into the operations it broadcasts; the editor
  * sends operations itself only where no edit says what it wants (a link, a label, a mixer's inputs).
  */
-import type { Key } from '../../app/keys';
+import { redoesByY, type Key } from '../../app/keys';
+import { onMac } from '../../app/system';
 import {
   emptyGrade, sortLinks, type Clip, type Composite, type Corrector, type Grade, type GradeNode, type KeyInput, type Link, type LinkKind, type NodePos, type Op,
   type PowerWindow, type Target, type Timeline,
@@ -373,12 +374,12 @@ export type NodeCommand =
  * previous and the next node; Ctrl+C and Ctrl+V copy and paste a node; H changes between the
  * selection tool and the hand. Alt+C, Alt+Q, Alt+G and Alt+B add a serial node with a circular, linear,
  * polygonal or Curve window (p. 3187). A letter is known by where it lies, as Alt changes what it types on
- * some layouts.
+ * some layouts. On a Mac ⌘ is held in the place of Ctrl; elsewhere these keys stay with Ctrl alone.
  */
 export function nodeKey(key: Key): NodeCommand | null {
-  if (key.composing || key.meta) return null;
+  if (key.composing || (key.meta && !onMac())) return null;
   const letter = /^Key([A-Z])$/.exec(key.code ?? '')?.[1]?.toLowerCase() ?? (key.key.length === 1 ? key.key.toLowerCase() : '');
-  const only = (ctrl: boolean, alt: boolean, shift: boolean) => key.ctrl === ctrl && key.alt === alt && key.shift === shift;
+  const only = (ctrl: boolean, alt: boolean, shift: boolean) => (key.ctrl || key.meta) === ctrl && key.alt === alt && key.shift === shift;
   if (key.key === 'Home') {
     if (only(false, false, true)) return { kind: 'reset', how: 'node' };
     if (only(true, false, true)) return { kind: 'reset', how: 'keepNodes' };
@@ -429,20 +430,23 @@ export type PageCommand =
 
 /**
  * The keys of the page: Ctrl+Z and Ctrl+Shift+Z undo and redo, in the one history of the engine
- * (as on the Edit page); = and - apply the grade of the clip one or two before (p. 3288); Ctrl+C
- * and Ctrl+V copy and paste whole grades where the thumbnail timeline has the focus (p. 3286).
+ * (as on the Edit page), and Ctrl+Y redoes too except on macOS; = and - apply the grade of the clip one or two before (p. 3288); Ctrl+C
+ * and Ctrl+V copy and paste whole grades where the thumbnail timeline has the focus (p. 3286). On a Mac ⌘ is held in the place
+ * of Ctrl, so that ⌘Z and ⇧⌘Z undo and redo there; elsewhere these keys stay with Ctrl alone.
  */
 export function pageKey(key: Key): PageCommand | null {
-  if (key.composing || key.meta || key.repeat) return null;
+  if (key.composing || key.repeat || (key.meta && !onMac())) return null;
   const letter = /^Key([A-Z])$/.exec(key.code ?? '')?.[1]?.toLowerCase() ?? (key.key.length === 1 ? key.key.toLowerCase() : '');
-  if (key.ctrl && !key.alt) {
+  const ctrl = key.ctrl || key.meta;
+  if (ctrl && !key.alt) {
     if (letter === 'z') return { kind: 'history', method: key.shift ? 'history.redo' : 'history.undo' };
+    if (redoesByY(key, letter)) return { kind: 'history', method: 'history.redo' };
     if (key.shift) return null;
     if (letter === 'c') return { kind: 'copy' };
     if (letter === 'v') return { kind: 'paste' };
     return null;
   }
-  if (key.ctrl || key.alt || key.shift) return null;
+  if (ctrl || key.alt || key.shift) return null;
   if (key.key === '=') return { kind: 'prior', back: 1 };
   if (key.key === '-') return { kind: 'prior', back: 2 };
   return null;

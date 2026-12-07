@@ -35,10 +35,15 @@ names, or create a local, ignored `desktop/assets.local.json`:
 { "assetDirectory": "F:\\path\\to\\columbina-local-assets" }
 ```
 
+On macOS it is a path such as `/Users/you/columbina-local-assets`.
+
 Run `npm run assets:extend` when regenerating the silent, extended video from the
-original; FFmpeg and FFprobe must be on PATH, and the original must lie in such a
-directory. The script writes the result there, to be copied into `desktop/assets/`, and it
-stops if provenance tags are missing or changed. The original
+original. It runs `scripts/extend-intro.mjs` with Node, on Windows and on macOS alike;
+FFmpeg and FFprobe must be on PATH. The original must lie in an artwork directory: the one
+given to the script as its first argument, by its absolute path
+(`npm run assets:extend -- <dir>`), or else the one that `COLUMBINA_ASSET_DIR` or
+`assets.local.json` names. The script writes the result there, to be copied into
+`desktop/assets/`, and it stops if provenance tags are missing or changed. The original
 video is archived outside the repository and is not shipped alongside its derivative.
 
 ## Local background music

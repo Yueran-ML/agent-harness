@@ -229,6 +229,31 @@ describe('the Color page grading photos', () => {
       edit: 'copy_grade', from: { level: 'photo', photo: 'p1' }, to: [{ level: 'photo', photo: 'p2' }, { level: 'photo', photo: 'p3' }], keep_photo_node: true,
     }]]);
   });
+
+  it('goes along the strip by an arrow with ⌘ on a Mac, which holds it in the place of Ctrl, as Ctrl with an arrow goes', async () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    await mountPhotos();
+    await gradePhotos();
+    const strip = document.querySelector<HTMLElement>('[data-test="color-photo-strip"]')!;
+    fireEvent.keyDown(strip, { key: 'Home' }); await settle();
+    fireEvent.keyDown(strip, { key: 'ArrowRight', metaKey: true }); await settle();
+    expect(card('p2').dataset.current).toBeDefined();
+    fireEvent.keyDown(strip, { key: 'ArrowLeft', ctrlKey: true }); await settle();
+    expect(card('p1').dataset.current).toBeDefined();
+  });
+
+  it('takes no arrow of the strip with the Windows key held on Windows, with Ctrl or without', async () => {
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    await mountPhotos();
+    await gradePhotos();
+    const strip = document.querySelector<HTMLElement>('[data-test="color-photo-strip"]')!;
+    fireEvent.keyDown(strip, { key: 'Home' }); await settle();
+    fireEvent.keyDown(strip, { key: 'ArrowRight', metaKey: true }); await settle();
+    fireEvent.keyDown(strip, { key: 'End', ctrlKey: true, metaKey: true }); await settle();
+    expect(card('p1').dataset.current).toBeDefined();
+    fireEvent.keyDown(strip, { key: 'ArrowRight', ctrlKey: true }); await settle();
+    expect(card('p2').dataset.current).toBeDefined();
+  });
 });
 
 describe('the viewer of a photo', () => {

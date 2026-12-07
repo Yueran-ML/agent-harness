@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { contextClick } from '../clicks';
 import { SILENCE_TEXT, type Range, type Row, type Shown, type WordRow } from './model';
 import type { TranscriptWords } from './words';
 
@@ -86,7 +87,8 @@ export function TranscriptText({
     box.current?.querySelector<HTMLElement>(`[data-at="${shownFirst}"]`)?.scrollIntoView?.({ block: 'nearest' });
   }, [shownFirst, current?.last]);
   const press = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
+    // On a Mac the left button pressed with Control is the right one, which opens the menu: it neither chooses a word nor moves the playhead.
+    if (event.button !== 0 || contextClick(event)) return;
     const at = placeOf(event.target);
     if (at === null) return;
     const up = () => { window.removeEventListener('mouseup', up); release.current(); };

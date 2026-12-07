@@ -167,7 +167,7 @@ patch:
           file: ${COLUMBINA_PET_STATE:-}
       # Tools that edit video by what is said in it, with the ffmpeg of the system: given where
       # COLUMBINA_VIDEO is 1. COLUMBINA_WHISPER_MODEL names a directory with a model of
-      # faster-whisper to transcribe with. Windows only, for now: elsewhere the tools are not
+      # faster-whisper to transcribe with. On Windows and macOS: elsewhere the tools are not
       # offered, and the model is told why.
       - id: video
         plugin: columbina.video

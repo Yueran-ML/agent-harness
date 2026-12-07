@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Download, Ellipsis, Plus, Upload } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import type { EngineBridge } from '../../bridge';
+import { PortalMenu } from '../audio/PortalMenu';
 import {
   callEngine, currentLook, presetIsLive, setPhotoPresetAmount, type Media, type Photo, type PhotoPreset,
 } from '../engine';
@@ -44,27 +45,17 @@ export function usePhotoPresets(bridge: Pick<EngineBridge, 'call' | 'onEvent'>, 
   return presets;
 }
 
-/** A menu of the actions of a preset, under its card: the arrows go along it, and Escape closes it. */
-function PresetMenu({ label, items, onClose }: { label: string; items: { id: string; label: string; run: () => void }[]; onClose: () => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { box.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); }, []);
-  const key = (event: KeyboardEvent) => {
-    const all = [...(box.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
-    const at = all.indexOf(document.activeElement as HTMLElement);
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      all[(at + (event.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-    }
-  };
-  return <div ref={box} className="photo-preset-menu" role="menu" aria-label={label} onKeyDown={key} data-test="preset-menu"
-    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onClose(); }}>
+/**
+ * A menu of the actions of a preset, under its "…" (`anchor`): laid over the window, as the list of the cards clips what overflows
+ * it. The arrows go along it, and Escape, a choice or a press elsewhere puts it away; a press of the "…" is left to the "…".
+ */
+function PresetMenu({ anchor, label, items, onClose }: {
+  anchor: { current: HTMLElement | null }; label: string; items: { id: string; label: string; run: () => void }[]; onClose: () => void;
+}) {
+  return <PortalMenu anchor={anchor} label={label} onClose={onClose} className="photo-preset-menu" test="preset-menu">
     {items.map(item => <button key={item.id} type="button" role="menuitem" onClick={() => { onClose(); item.run(); }}
       data-test={`preset-${item.id}`}>{item.label}</button>)}
-  </div>;
+  </PortalMenu>;
 }
 
 /**
@@ -98,6 +89,8 @@ export function PresetsPanel({ bridge, session, revision, language, photo, pictu
   const presets = usePhotoPresets(bridge, session);
   const [filter, setFilter] = useState<PresetFilter>('all');
   const [menu, setMenu] = useState<string | null>(null);
+  // The "…" of the card whose menu is open, which the menu lies under.
+  const opener = useRef<HTMLElement | null>(null);
   const [saving, setSaving] = useState<{ name: string; sliders: boolean; grade: boolean } | null>(null);
   const [renaming, setRenaming] = useState<{ preset: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState<PhotoPreset | null>(null);
@@ -244,11 +237,12 @@ export function PresetsPanel({ bridge, session, revision, language, photo, pictu
         <span className="photo-preset-name">{name}</span>
       </button>
       <button type="button" className="icon-btn photo-preset-more" aria-label={`${labels.more}: ${name}`} title={labels.more}
-        aria-haspopup="menu" aria-expanded={menu === preset.id} onClick={() => setMenu(open => (open === preset.id ? null : preset.id))}
+        aria-haspopup="menu" aria-expanded={menu === preset.id}
+        onClick={(event) => { opener.current = event.currentTarget; setMenu(open => (open === preset.id ? null : preset.id)); }}
         data-test="preset-more">
         <Ellipsis size={14} aria-hidden="true" />
       </button>
-      {menu === preset.id && <PresetMenu label={`${labels.more}: ${name}`} items={items} onClose={() => setMenu(null)} />}
+      {menu === preset.id && <PresetMenu anchor={opener} label={`${labels.more}: ${name}`} items={items} onClose={() => setMenu(null)} />}
     </li>;
   };
 

@@ -130,10 +130,20 @@ export interface DroppedInput {
   text: string;
 }
 
+/**
+ * Something that waits to be read, with what the service knows it by: the event that put it in
+ * its queue (`seq`), and its place among what that event added (`index`). A queue that a test or
+ * an older log makes up may hold entries without them.
+ */
+export interface QueuedEntry extends InboxEntry {
+  seq?: number;
+  index?: number;
+}
+
 export interface Projection {
   items: ConversationItem[];
   turns: TurnRecord[];
-  queues: { 'next-turn': InboxEntry[]; 'next-step': InboxEntry[] };
+  queues: { 'next-turn': QueuedEntry[]; 'next-step': QueuedEntry[] };
   /** In the order in which it was dropped. */
   dropped: DroppedInput[];
   usage: Usage;
@@ -428,14 +438,31 @@ export function projectEvents(events: readonly SessionEvent[], gone = false): Pr
         const queue = data.queue;
         if (queue !== 'next-turn' && queue !== 'next-step') break;
         const removed = Math.max(0, Math.trunc(number(data.removed)));
-        const added = Array.isArray(data.added) ? data.added.map(value => {
+        const added: QueuedEntry[] = Array.isArray(data.added) ? data.added.map((value, index) => {
           const entry = record(value);
-          return { message: messageOf(entry.message), source: string(entry.source) };
+          return { message: messageOf(entry.message), source: string(entry.source), seq: event.seq, index };
         }) : [];
         for (const entry of projection.queues[queue].slice(0, removed)) {
           taken.push({ seq: event.seq, source: entry.source, text: messageText(entry.message) });
         }
         projection.queues[queue] = projection.queues[queue].slice(removed).concat(added);
+        break;
+      }
+      case 'agent/inbox/edited': {
+        // What waits was reworded, or taken back by the person who said it. It was not read: it
+        // is taken out of its queue, or stands where it stood with the same id.
+        const queue = data.queue;
+        if (queue !== 'next-turn' && queue !== 'next-step') break;
+        const waiting = projection.queues[queue];
+        const at = typeof data.at === 'number' && Number.isInteger(data.at) ? data.at : -1;
+        if (at < 0 || at >= waiting.length) break;
+        if (data.item === null) {
+          projection.queues[queue] = [...waiting.slice(0, at), ...waiting.slice(at + 1)];
+        } else if (data.item !== null && typeof data.item === 'object') {
+          const entry = record(data.item);
+          projection.queues[queue] = waiting.map((one, place) => (place === at
+            ? { ...one, message: messageOf(entry.message), source: string(entry.source) } : one));
+        }
         break;
       }
       case 'request/header': {

@@ -1,6 +1,8 @@
 import { useContext, useRef, type PointerEvent } from 'react';
 import { Pipette, RotateCcw } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { onMac, shortcutOf } from '../../app/system';
+import { contextClick } from '../clicks';
 import {
   BAR_FEEL, BOUNDS, SETTING_FEEL, WHEEL_FEEL, chromaOf, fit, rgbOfChroma, ringChroma, withoutColor, type Bounds,
 } from './corrector';
@@ -124,7 +126,8 @@ function WheelHead({ title, picker, disabled, onReset, edit }: { title: string; 
  * numbers and the labels beneath them (pp. 3061–3064):
  *
  * - dragged anywhere in the ring, the indicator moves by as much as the pointer, as a trackball
- *   does; with Shift it jumps to the pointer and follows it; with Ctrl the drag is the master wheel's;
+ *   does; with Shift it jumps to the pointer and follows it; with Ctrl (⌘ on a Mac, where Control with the button is the right
+ *   one) the drag is the master wheel's;
  * - a double click in the ring takes the colour away and leaves the master;
  * - the button at its upper right resets the colour and the master, as does a double click on the
  *   labels beneath the numbers;
@@ -161,12 +164,13 @@ function Wheel({ wheel, edit, title, picker }: { wheel: WheelSpec; edit: NodeEdi
     return balanceEdits(wheel, start, px * edge - cb, py * edge - cr);
   };
   const down = (event: PointerEvent<HTMLDivElement>) => {
-    if (disabled || event.button !== 0) return;
+    if (disabled || event.button !== 0 || contextClick(event)) return;
     event.preventDefault();
     const start = valuesOf(edit, wheel);
-    gesture.current = { start, master: event.ctrlKey };
+    const ctrl = event.ctrlKey || (event.metaKey && onMac());
+    gesture.current = { start, master: ctrl };
     drag.down(event, 0);
-    if (event.shiftKey && !event.ctrlKey) {
+    if (event.shiftKey && !ctrl) {
       const edits = jump(event, start);
       drag.last = 1;
       set(edits, false);
@@ -336,7 +340,7 @@ export function PrimariesPalette({ edit, mode, onMode, onAuto, status }: {
         : <Wheel key={name} wheel={WHEELS[name]} edit={edit} title={names[name]} picker={mode === 'wheels' ? pickerOf(name) : undefined} />))}
     </div>
     <div className="color-palette-foot">
-      <button type="button" className="btn color-auto" disabled={!edit.enabled || edit.pending()} aria-label={labels.auto} title={`${labels.auto} (Alt+Shift+C)`}
+      <button type="button" className="btn color-auto" disabled={!edit.enabled || edit.pending()} aria-label={labels.auto} title={`${labels.auto} (${shortcutOf('Alt+Shift+C')})`}
         onClick={onAuto} data-test="auto-color">A</button>
       <Settings settings={BOTTOM} edit={edit} row="bottom" />
     </div>

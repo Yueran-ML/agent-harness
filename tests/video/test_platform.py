@@ -1,4 +1,4 @@
-"""The editing studio runs on Windows only, for now; elsewhere it says so instead of failing."""
+"""The editing studio runs on Windows and macOS; elsewhere it says so instead of failing."""
 
 import argparse
 import json
@@ -15,9 +15,14 @@ from columbina.agent import RUNTIME_FACTS, Agent, Facts
 from columbina.apps import video_command
 from columbina.kernel import Context
 from columbina.tools import TOOLS
-from columbina.video.engine import NOT_FOUND, ONLY_WINDOWS
+from columbina.video.engine import NOT_FOUND, NOT_HERE
 
-ELSEWHERE = ["darwin", "linux"]
+HERE = ["win32", "darwin"]
+"""Where the studio runs: their packages bring the engine."""
+
+ELSEWHERE = ["linux"]
+
+VIDEO_TOOLS = {"video_info", "video_edit", "video_render", "video_apply", "video_loudness"}
 
 
 def parsed(*argv: str) -> argparse.Namespace:
@@ -32,16 +37,14 @@ def told(ctx: Context) -> dict[str, str]:
     return facts.lines
 
 
-async def test_on_windows_the_tools_are_offered(
-    ctx: Context, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("platform", HERE)
+async def test_on_windows_and_macos_the_tools_are_offered(
+    ctx: Context, monkeypatch: pytest.MonkeyPatch, platform: str
 ) -> None:
-    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "platform", platform)
     await ctx.plugin(columbina.tools)
     await ctx.plugin(columbina.video, {"enabled": True})
-    offered = ctx.use(TOOLS).registry
-    assert {"video_info", "video_edit", "video_render", "video_apply", "video_loudness"} <= set(
-        offered
-    )
+    assert set(ctx.use(TOOLS).registry) >= VIDEO_TOOLS
     assert "video editing" not in told(ctx)
 
 
@@ -57,16 +60,16 @@ async def test_elsewhere_no_tool_is_offered_and_the_model_is_told_why(
     with caplog.at_level(logging.WARNING, logger="columbina.video"):
         await ctx.plugin(columbina.video, {"enabled": True})
     assert not [name for name in ctx.use(TOOLS).registry if name.startswith("video_")]
-    fact = told(ctx)["video editing"]
-    assert "currently needs Windows" in fact
-    assert "macOS support will come later" in fact
-    assert caplog.messages == [f"columbina: {ONLY_WINDOWS}"]
+    assert told(ctx)["video editing"] == (
+        "not here: video editing currently needs Windows or macOS; there are no video tools"
+    )
+    assert caplog.messages == [f"columbina: {NOT_HERE}"]
 
 
 async def test_a_plugin_that_is_not_enabled_says_nothing_anywhere(
     ctx: Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "platform", "linux")
     await ctx.plugin(columbina.tools)
     await ctx.plugin(columbina.video, {"enabled": False})
     assert "video editing" not in told(ctx)
@@ -82,32 +85,31 @@ async def test_a_plugin_that_is_not_enabled_says_nothing_anywhere(
         ("migrate", "--workspace", "."),
     ],
 )
-def test_elsewhere_every_command_says_windows_is_needed(
+def test_elsewhere_every_command_says_windows_or_macos_is_needed(
     monkeypatch: pytest.MonkeyPatch, platform: str, argv: tuple[str, ...]
 ) -> None:
     monkeypatch.setattr(sys, "platform", platform)
     said: list[str] = []
     assert video_command.run(parsed(*argv), said.append) == 2
-    assert said == [
-        "columbina: video editing currently needs Windows; macOS support will come later"
-    ]
+    assert said == ["columbina: video editing currently needs Windows or macOS"]
 
 
 @pytest.mark.parametrize("what", ["engine", "migrate"])
 def test_elsewhere_a_command_that_answers_in_json_says_it_in_json(
     monkeypatch: pytest.MonkeyPatch, what: str
 ) -> None:
-    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "platform", "linux")
     said: list[str] = []
     argv = ("--project", "film") if what == "engine" else ("--workspace", ".")
     assert video_command.run(parsed(what, *argv, "--json"), said.append) == 2
-    assert [json.loads(line) for line in said] == [{"error": ONLY_WINDOWS}]
+    assert [json.loads(line) for line in said] == [{"error": NOT_HERE}]
 
 
-def test_on_windows_a_command_goes_on_to_look_for_the_engine(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("platform", HERE)
+def test_on_windows_and_macos_a_command_goes_on_to_look_for_the_engine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str
 ) -> None:
-    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("COLUMBINA_ENGINE", raising=False)
     monkeypatch.setenv("PATH", "")

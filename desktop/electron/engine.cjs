@@ -7,7 +7,7 @@
 // `view.attach` may take long.
 const { spawn } = require('node:child_process');
 const net = require('node:net');
-const { createWriteStream, mkdirSync, readFileSync, realpathSync } = require('node:fs');
+const { createWriteStream, lstatSync, mkdirSync, readFileSync, realpathSync } = require('node:fs');
 const path = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
 
@@ -44,6 +44,12 @@ const EXIT_CANNOT_START = 2;
 const EXIT_HELD = 3;
 /** The exit code of a program of Windows that misses a library it was linked with. */
 const LIBRARIES_MISSING = 0xC0000135;
+/**
+ * What the loader of macOS (dyld) writes on stderr of a program that misses a library it was linked with, by the name that
+ * it was linked with, before it ends the program by a signal (SIGABRT): the program has no exit code then. The name is the
+ * rest of its line, which is read line by line: that of a build for development is a whole path, which may hold blanks.
+ */
+const NOT_LOADED = /\bLibrary not loaded: (.+)/;
 
 /** The addresses at which an engine listens: a pipe of this machine, or a socket of this user. */
 const PIPE = /^\\\\\.\\pipe\\columbina-engine-[0-9a-f]{16}$/;
@@ -55,27 +61,40 @@ function failure(message, code = null, data = undefined) {
 }
 
 /**
- * The directory in which an engine makes its sockets on Unix, as it chooses it from the
- * environment that it was started with.
- */
-function socketsOf(env, uid) {
-  const runtime = env.XDG_RUNTIME_DIR;
-  if (runtime && path.posix.isAbsolute(runtime)) return path.posix.join(runtime, 'columbina');
-  const temporary = env.TMPDIR;
-  const base = temporary && path.posix.isAbsolute(temporary) ? temporary : '/tmp';
-  return path.posix.join(base, `columbina-${uid}`);
-}
-
-/**
  * Whether an address is one at which an engine listens, and none other: a project, and its
  * `engine.lock`, may come from anywhere. On Windows a pipe of this machine of the engine's name,
- * never a pipe of another machine, to which Windows would sign in; elsewhere a socket of that name
- * in the directory of this user where the engine makes its sockets.
+ * never a pipe of another machine, to which Windows would sign in. Elsewhere a socket of that name
+ * in a directory that an engine makes its sockets in, of the name that it gives one
+ * (`columbina-<uid>` of this user, or `columbina`), which is this user's, is no link, and no other
+ * user may open, as the engine takes it. Where that directory is follows the environment that the
+ * engine was started with (`TMPDIR`, `XDG_RUNTIME_DIR`), which need not be this one's: an engine
+ * that cron or `env -i` started makes its sockets in `/tmp`, and the desktop's in the `TMPDIR` of
+ * the session of macOS. The socket is this user's too, and no link, or it is not there yet:
+ * `engine.lock` may name an address at which nobody listens yet. This looks at the disk.
  */
 function engineAt(address, rules) {
   if (typeof address !== 'string') return false;
   if (rules.platform === 'win32') return PIPE.test(address);
-  return SOCKET.test(path.posix.basename(address)) && path.posix.dirname(address) === socketsOf(rules.env, rules.uid);
+  // The entries are looked at by paths without the slashes that may end them, as a path that ends with one names what a link
+  // there leads to: the directory of `/tmp/columbina-501//<hash>.sock` is `/tmp/columbina-501/` to `dirname`.
+  const socket = address.replace(/\/+$/, '');
+  if (!path.posix.isAbsolute(socket) || !SOCKET.test(path.posix.basename(socket))) return false;
+  const directory = path.posix.dirname(socket).replace(/\/+$/, '');
+  if (!['columbina', `columbina-${rules.uid}`].includes(path.posix.basename(directory))) return false;
+  try {
+    // A directory, not a link to one, of this user, that the group and others cannot open.
+    const made = lstatSync(directory);
+    if (!made.isDirectory() || made.uid !== rules.uid || (made.mode & 0o077) !== 0) return false;
+  } catch {
+    return false;
+  }
+  try {
+    // A socket, not a link to one, of this user.
+    const there = lstatSync(socket);
+    return there.isSocket() && there.uid === rules.uid;
+  } catch (error) {
+    return error?.code === 'ENOENT';
+  }
 }
 
 /** The address that `engine.lock` of a project names, if it names one at which an engine listens. */
@@ -89,10 +108,16 @@ function locked(project, rules) {
 /** Wait the moment after which an address that did not answer is looked up again: 50 to 100 ms. */
 const moment = () => new Promise((resolve) => { setTimeout(resolve, 50 + Math.floor(Math.random() * 51)); });
 
-/** Whether two paths name one directory, as the system finds them. */
+/**
+ * Whether two paths name one directory, as the system finds them. Windows takes two names that differ in the case of their
+ * letters for one; so does macOS, unless its volume was formatted otherwise, and it takes the composed and the decomposed
+ * forms of a letter for one too. Its own realpath gives each name as the disk keeps it, as the engine says its project,
+ * where that of Node keeps a name as it was asked for.
+ */
 function sameDirectory(one, other, platform) {
   try {
     const key = (folder) => {
+      if (platform === 'darwin') return realpathSync.native(folder);
       const found = realpathSync(folder);
       return platform === 'win32' ? found.toLowerCase() : found;
     };
@@ -241,8 +266,12 @@ function stopChild(started, kill) {
   return Promise.race([started.closed, given]).finally(() => timers.forEach((timer) => clearTimeout(timer)));
 }
 
-/** What an engine that ended before it listened said of why: held by another, or not started. */
-function endedWith(program, code, tail) {
+/**
+ * What an engine that ended before it listened said of why: held by another, or not started. One that was ended by a
+ * signal (`signal`, with no `code`) is told of by the signal, and by the library that the loader of macOS could not load
+ * where that was why.
+ */
+function endedWith(program, code, tail, signal = null) {
   for (const line of [...tail].reverse()) {
     let said = null;
     try { said = JSON.parse(line); } catch { continue; }
@@ -250,6 +279,12 @@ function endedWith(program, code, tail) {
     if (code === EXIT_HELD && said.held !== null && typeof said.held === 'object') return { kind: 'held', address: said.held.address };
     if (code === EXIT_HELD && said.contended === true) return { kind: 'contended', address: null };
     if (code === EXIT_CANNOT_START && typeof said.error === 'string') throw failure(said.error);
+  }
+  if (code === null && typeof signal === 'string') {
+    let why = `The engine program ${program} was ended by the signal ${signal} before it listened`;
+    const library = tail.map((line) => NOT_LOADED.exec(line)?.[1]).find((name) => name !== undefined);
+    if (library !== undefined) why += `: the library ${library} that it was linked with could not be loaded`;
+    throw failure(`${why}.`);
   }
   const shown = code !== null && code > 0xFFFF ? `0x${(code >>> 0).toString(16).toUpperCase().padStart(8, '0')}` : String(code);
   let why = `The engine program ${program} ended with exit code ${shown} before it listened`;
@@ -368,12 +403,12 @@ function start(options, rules) {
       settle(resolve, { kind: 'listening', address, pid: Number.isInteger(told.pid) ? told.pid : child.pid, started });
     });
     child.once('error', (error) => settle(reject, failure(`The engine program ${program} could not be started: ${error.message}`)));
-    started.closed.then(({ code }) => {
+    started.closed.then(({ code, signal }) => {
       if (settled) return;
       const last = errors.end();
       if ((rest + last).trim()) tail.push((rest + last).trim().slice(0, TAIL_LINE_CHARS));
       try {
-        const ended = endedWith(program, code, tail);
+        const ended = endedWith(program, code, tail, signal);
         settle(resolve, { ...ended, address: engineAt(ended.address, rules) ? ended.address : null });
       } catch (error) {
         settle(reject, error);
@@ -500,7 +535,7 @@ async function sessionAt(socket, address, started, options, rules, takeOver = fa
  * Throws where no engine could be started or reached, with what the engine said where it said why.
  */
 async function openEngine(options) {
-  const rules = { platform: process.platform, env: options.env ?? {}, uid: typeof process.getuid === 'function' ? process.getuid() : 0 };
+  const rules = { platform: process.platform, uid: typeof process.getuid === 'function' ? process.getuid() : 0 };
   let why = 'no engine answered';
   let until = Date.now() + OPEN_MS;
   // A headless engine is asked once to yield the project to an engine of this application.

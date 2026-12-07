@@ -861,17 +861,22 @@ async fn albums_are_the_projects_own_and_powergrade_albums_are_shared_between_pr
     let error = a.error("still.grab", None).await;
     assert_eq!(error["code"], -32601, "{error}");
 
-    #[cfg(windows)]
+    // A gallery that is a junction (on Windows) or a link (elsewhere) to another folder.
     {
         let three = project_dir();
         let elsewhere = project_dir();
-        let made = std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(three.path().join("gallery"))
-            .arg(elsewhere.path())
-            .output()
-            .unwrap();
-        assert!(made.status.success(), "{made:?}");
+        #[cfg(windows)]
+        {
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(three.path().join("gallery"))
+                .arg(elsewhere.path())
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(elsewhere.path(), three.path().join("gallery")).unwrap();
         let third = engine_with(three.path(), power.path(), &["--headless"]).await;
         let mut c = third.client("agent").await;
         let error = c.error("gallery.list", None).await;
@@ -880,7 +885,10 @@ async fn albums_are_the_projects_own_and_powergrade_albums_are_shared_between_pr
         assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
         drop(c);
         drop(third);
+        #[cfg(windows)]
         std::fs::remove_dir(three.path().join("gallery")).unwrap();
+        #[cfg(unix)]
+        std::fs::remove_file(three.path().join("gallery")).unwrap();
     }
 }
 

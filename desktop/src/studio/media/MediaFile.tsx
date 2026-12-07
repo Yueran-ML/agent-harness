@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EngineBridge } from '../../bridge';
+import { onMac } from '../../app/system';
 import type { ChannelMap, Media, Op } from '../engine';
 import { useFairlightText } from '../fairlight/words';
 import { common } from '../inspector/common';
@@ -143,6 +144,6 @@ export function MediaFile({ media, bridge, session, onApply }: {
     <NumberField label={t('Channel Level')} name="media-channel-level" value={level} fallback={0} min={-100} max={24} digits={1}
       scrub={.1} slider={{ min: -100, max: 24, step: .1 }} unit="dB" disabled={disabled || selected.length === 0}
       onCommit={value => void save((row, index) => selected.includes(index) ? { ...row, level_db: value } : row)} />
-    <p className="caption">{t('Ctrl or Shift-click channels to set their level together.')}</p>
+    <p className="caption">{t(onMac() ? '⌘ or Shift-click channels to set their level together.' : 'Ctrl or Shift-click channels to set their level together.')}</p>
   </section>;
 }

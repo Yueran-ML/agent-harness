@@ -1,6 +1,7 @@
 """``columbina worktrees``: the worktrees of the tasks of a project, from the command line."""
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -86,7 +87,12 @@ def test_what_the_command_line_cannot_do_is_said(
 
     monkeypatch.setattr(programs, "found", nowhere)
     assert main(["worktrees", "list", *where]) == 2
-    assert capsys.readouterr().out == "columbina: git is not on the search path\n"
+    missing = (
+        "git is not installed: run xcode-select --install, or install git"
+        if sys.platform == "darwin"
+        else "git is not on the search path"
+    )
+    assert capsys.readouterr().out == f"columbina: {missing}\n"
 
 
 def test_legacy_worktree_can_be_merged_only_into_an_explicit_checkout_from_cli(

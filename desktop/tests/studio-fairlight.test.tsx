@@ -173,6 +173,8 @@ it('Studio opens Fairlight on Windows and stops polling when switching back to E
     viewRect: vi.fn(async () => {}), viewShow: vi.fn(async () => {}), close: vi.fn(async () => {}) } as unknown as EngineBridge;
   const copy = new ProjectCopy(bridge);
   const drawn = render(<Studio cwd="F:/film" engine={{ bridge, copy, native: false }} language="en" onClose={() => {}} />); await settle();
+  // The page of sound has an icon of sound, not the Edit page's film.
+  expect(screen.getByRole('tab', { name: 'Fairlight' }).querySelector('svg.lucide-audio-lines')).not.toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: 'Fairlight' })); await settle();
   expect(document.querySelector('[data-test="fairlight-page"]')).not.toBeNull();
   const mock = bridge.call as ReturnType<typeof vi.fn>;
@@ -279,6 +281,24 @@ it('maps a visible audio track move to the final full track index and uses ADC a
   fireEvent.click(screen.getByLabelText('ADC Audio 1'));
   expect(edit).toHaveBeenCalledWith([{ op: 'set_track_audio', timeline: 't1', track: 'a1', patch: { adc: false } }]);
 });
+it('adds a track of the index to those chosen by Ctrl or by ⌘ with a click on a Mac, and takes it away again', () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  render(<IndexTracks timeline={song()} hidden={[]} onHidden={() => {}} onSelect={() => {}} onEdit={() => {}} />);
+  const chosen = () => [...document.querySelectorAll('[data-index-track][aria-selected="true"]')].map(row => row.getAttribute('data-index-track'));
+  fireEvent.click(screen.getByRole('button', { name: 'a1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'a2' }), { metaKey: true }); expect(chosen()).toEqual(['a1', 'a2']);
+  fireEvent.click(screen.getByRole('button', { name: 'a3' }), { ctrlKey: true }); expect(chosen()).toEqual(['a1', 'a2', 'a3']);
+  fireEvent.click(screen.getByRole('button', { name: 'a1' }), { metaKey: true }); expect(chosen()).toEqual(['a2', 'a3']);
+  fireEvent.click(screen.getByRole('button', { name: 'a3' })); expect(chosen()).toEqual(['a3']);
+});
+it('chooses only the track of the index clicked with the Windows key on Windows, as without it, and adds one by Ctrl', () => {
+  vi.stubGlobal('columbina', { platform: 'win32' });
+  render(<IndexTracks timeline={song()} hidden={[]} onHidden={() => {}} onSelect={() => {}} onEdit={() => {}} />);
+  const chosen = () => [...document.querySelectorAll('[data-index-track][aria-selected="true"]')].map(row => row.getAttribute('data-index-track'));
+  fireEvent.click(screen.getByRole('button', { name: 'a1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'a2' }), { metaKey: true }); expect(chosen()).toEqual(['a2']);
+  fireEvent.click(screen.getByRole('button', { name: 'a3' }), { ctrlKey: true }); expect(chosen()).toEqual(['a2', 'a3']);
+});
 it('captures a reference in page state and applies Level Matcher through the real method', async () => {
   const bridge = engine();
   render(<Matcher bridge={bridge} session={1} timeline={song()} revision={7} clips={['sound1', 'sound2']} />);
@@ -371,6 +391,31 @@ it('shows the native cinema viewer from every entry when the embedded viewer is 
     expect(document.querySelector('.fairlight-small-viewer')).toBeNull();
     expect(screen.getByRole('button', { name: /^Viewer$/ }).getAttribute('aria-pressed')).toBe('false');
     expect(bridge.viewShow).toHaveBeenLastCalledWith(false, 'timeline');
+  }
+});
+it('opens the cinema viewer by ⌘F, as a Mac holds Ctrl+F, and leaves ⌃⌘F to the full screen of the window', async () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  mountLayout(); await settle();
+  expect(fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true, metaKey: true })).toBe(true);
+  expect(document.querySelector('.fairlight-cinema')).toBeNull();
+  expect(fireEvent.keyDown(document.body, { key: 'f', metaKey: true })).toBe(false);
+  expect(document.querySelector('.fairlight-cinema')).not.toBeNull();
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  expect(document.querySelector('.fairlight-cinema')).toBeNull();
+  // The Control key with F opens it on a Mac too.
+  expect(fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })).toBe(false);
+  expect(document.querySelector('.fairlight-cinema')).not.toBeNull();
+});
+it('opens the cinema viewer by Ctrl+F alone on Windows and Linux, and not with the Windows key held', async () => {
+  for (const platform of ['win32', 'linux']) {
+    vi.stubGlobal('columbina', { platform });
+    mountLayout(); await settle();
+    expect(fireEvent.keyDown(document.body, { key: 'f', metaKey: true })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true, metaKey: true })).toBe(true);
+    expect(document.querySelector('.fairlight-cinema')).toBeNull();
+    expect(fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true })).toBe(false);
+    expect(document.querySelector('.fairlight-cinema')).not.toBeNull();
+    cleanup();
   }
 });
 
@@ -507,4 +552,35 @@ it('does not accept a pending capture after switching timelines, and displays th
   fireEvent.click(screen.getByRole('menuitem', { name: 'Capture Level Profile' })); await settle();
   bridge.tell({ job: 'audio-1', state: 'done', method: 'audio.level_profile', ...capturedProfile, source: { timeline: 't2', clip: 'sound1', revision: 7 }, profile: { version: 1, level_db: -24.123, basis: 'mean' } }); await settle();
   expect(screen.getByText(/Mean level profile/)).toBeTruthy();
+});
+
+it('lays the cinema viewer over the whole window, out of the studio\'s box, and offers the Viewer only while the meters show', async () => {
+  mountLayout(true); await settle();
+  fireEvent.click(screen.getByRole('button', { name: 'Cinema viewer' }));
+  const cinema = document.querySelector<HTMLElement>('.fairlight-cinema')!;
+  // Fixed to the window, not to the studio, whose container query makes it the box of what is fixed within it.
+  expect(cinema.parentElement).toBe(document.body);
+  expect(cinema.hasAttribute('data-studio-portal')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Exit cinema' }));
+  expect(document.querySelector('.fairlight-cinema')).toBeNull();
+  // The small viewer lies in the row of the meters: without them there is nothing for Viewer to show.
+  expect((screen.getByRole('button', { name: /^Viewer$/ }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Meters' }));
+  expect((screen.getByRole('button', { name: /^Viewer$/ }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('names the clips that Analyze Audio Level measured as the timeline does, not by their ids', async () => {
+  const { bridge } = mountLayout(true); await settle();
+  const sound = document.querySelector('[data-clip="sound1"]')!;
+  fireEvent.pointerDown(sound, { button: 0, clientX: 300, clientY: 80 });
+  fireEvent.pointerUp(sound, { button: 0, clientX: 300, clientY: 80 });
+  fireEvent.contextMenu(sound, { clientX: 100, clientY: 100 });
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Analyze Audio Level' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Analyze' })); await settle();
+  bridge.tell({ job: 'audio-1', state: 'done', method: 'audio.analyze', standard: 'ebu_r128', level: -23, results: [{
+    target: { clip: 'sound1' }, integrated: -23, range: 3, momentary_max: -20, short_term_max: -21, true_peak: -1, sample_peak: -1.2, seconds: 4, verdict: 'within',
+  }] });
+  await settle();
+  const row = screen.getByRole('dialog', { name: 'Analyze Audio Level' }).querySelector('tbody th')!;
+  expect(row.textContent).toBe(media.name);
 });

@@ -35,10 +35,8 @@ NOBODY_TO_ASK = (
     "The call was not allowed: No rule allows this command, and nothing holds it here. "
     "Nobody is here who could be asked, so it was not done."
 )
-RUN_BY = {
-    "powershell": "the tool powershell, which is Windows PowerShell 5.1 and not bash",
-    "bash": "the tool bash",
-}
+RUN_BY = shell.HERE.fact
+"""Who runs commands on this machine, as the model is told: on a Mac, with the tools of BSD."""
 
 
 def call(name: str, **arguments: object) -> dict[str, Any]:
@@ -126,12 +124,12 @@ def test_the_model_is_offered_the_tools_of_the_base_program(program: Program) ->
     assert program.offered() == [
         "web_fetch",
         "web_search",
-        "lsp",
         "read",
         "write",
         "edit",
         "glob",
         "grep",
+        "lsp",
         "github_repos",
         "github_read",
         "github_checks",
@@ -373,12 +371,12 @@ def test_without_the_permissions_and_the_shell_tool_the_other_tools_are_there(
     assert program.offered() == [
         "web_fetch",
         "web_search",
-        "lsp",
         "read",
         "write",
         "edit",
         "glob",
         "grep",
+        "lsp",
         "github_repos",
         "github_read",
         "github_checks",
@@ -444,7 +442,7 @@ def test_the_model_is_told_where_it_runs_and_what_it_may_do(program: Program) ->
         "ask.\n"
         "commands are held: not at all. A command can do whatever the user of this machine can "
         "do.\n"
-        f"commands are run by: {RUN_BY[shell.NAME]}\n"
+        f"commands are run by: {RUN_BY}\n"
         "sandbox mode: workspace-write. Files in the working directory can be written, except "
         "in .git and .columbina. Studio video tools may manage .columbina/studio, and edit/write "
         "may change its story/t<N>.md files. Outside the working directory no file can be read or "

@@ -17,7 +17,9 @@ it was greeted, ``die`` ends when it is asked something, ``long`` and
 ``headless`` write a header that is too long or has no length once greeted,
 ``garbage`` writes what is no message when a file is shown,
 ``refuse`` answers every question with an error, ``mute`` does not answer the
-greeting, and ``nothing`` answers every question with nothing.
+greeting, ``nothing`` answers every question with nothing, and ``lower`` names
+a file in small letters, as a server may that takes a name in another case for
+the same name where the disk does.
 """
 
 import json
@@ -73,7 +75,10 @@ def diagnostics(uri: str, text: str) -> None:
             {
                 "jsonrpc": "2.0",
                 "method": "textDocument/publishDiagnostics",
-                "params": {"uri": windows_like(uri), "diagnostics": found},
+                "params": {
+                    "uri": windows_like(uri).lower() if MODE == "lower" else windows_like(uri),
+                    "diagnostics": found,
+                },
             }
         )
         time.sleep(0.05)

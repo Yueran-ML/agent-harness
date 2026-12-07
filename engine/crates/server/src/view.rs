@@ -17,12 +17,16 @@
 //!
 //! Whether the views may show HDR, where Windows has it on for their monitor ("Display HDR On
 //! Viewers If Available", RM20 p244), is a setting of the viewer, for both monitors, allowed
-//! unless `view.display` says otherwise; each view attached since is given it.
+//! unless `view.display` says otherwise; each view attached since is given it. On macOS, where
+//! the engine cannot read the screen of the desktop's window, the desktop tells what it says of
+//! its extended dynamic range (`view.screen`), which is kept and given in the same way.
 //!
 //! A view takes the pointer while a connection of the desktop asks it to (`view.pointer`), for a
 //! tool of the page that is used on the picture; what the pointer does there is told to that
 //! connection alone, as `view.pointer` notifications ([`pointer`](mod@pointer)), and given whole
-//! to the tap of a tool of the engine bound to it ([`Tap`], [`Viewer::tap`]).
+//! to the tap of a tool of the engine bound to it ([`Tap`], [`Viewer::tap`]). On macOS no event
+//! of the system reaches the view: the page tells it what the pointer does over it (`view.input`),
+//! once told that the view takes the pointer (`view.pointer_taken`).
 //!
 //! A page of the desktop may have the view of the timeline monitor draw lines and dots over its
 //! picture (`view.overlay`): the motion path of a clip on the Edit page. They are that
@@ -39,7 +43,8 @@ use std::sync::{Arc, PoisonError};
 use columbina_compose::ShaderCompiler;
 use columbina_view::marks::{DotKind, Dots, Marks};
 use columbina_view::{
-    Cursor, Event, Gpu, Navigation, Output, RawParent, Rect, View, ViewError, Viewport,
+    Button, Cursor, Edr, Event, Gpu, Input, Navigation, Output, Pen, PointerKind, RawParent, Rect,
+    View, ViewError, Viewport,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
@@ -100,6 +105,8 @@ pub struct Viewer {
     busy: Mutex<()>,
     /// Whether the views may show HDR.
     hdr: AtomicBool,
+    /// What the desktop last told of the extended dynamic range of the screen of its window.
+    screen: std::sync::Mutex<Option<ScreenEdr>>,
     /// Who is told what the pointer does on each view, while one takes it.
     pointers: Pointers,
     pub frames: crate::presentation::Registry,
@@ -245,12 +252,214 @@ impl From<CursorName> for Cursor {
     }
 }
 
+/// The params of `view.input`: what the pointer did over the view of a monitor, oldest first.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Told {
+    monitor: Monitor,
+    events: Vec<ToldEvent>,
+}
+
+/// What the pointer did, as `view.input` tells it, and as `view.pointer` tells it back.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the keys held, as the page tells them"
+)]
+struct ToldEvent {
+    kind: KindName,
+    #[serde(default)]
+    button: Option<ButtonName>,
+    #[serde(default)]
+    buttons: Vec<ButtonName>,
+    x: i32,
+    y: i32,
+    #[serde(default)]
+    delta: i16,
+    #[serde(default)]
+    clicks: u8,
+    #[serde(default)]
+    shift: bool,
+    #[serde(default)]
+    ctrl: bool,
+    #[serde(default)]
+    alt: bool,
+    #[serde(default)]
+    pen: Option<ToldPen>,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum KindName {
+    Down,
+    Move,
+    Wheel,
+    Up,
+    Cancel,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ButtonName {
+    Left,
+    Right,
+    Middle,
+}
+
+impl From<ButtonName> for Button {
+    fn from(name: ButtonName) -> Button {
+        match name {
+            ButtonName::Left => Button::Left,
+            ButtonName::Right => Button::Right,
+            ButtonName::Middle => Button::Middle,
+        }
+    }
+}
+
+/// What a pen told of itself, as `view.input` tells it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToldPen {
+    pressure: f32,
+    #[serde(default)]
+    tilt: [f32; 2],
+    #[serde(default)]
+    eraser: bool,
+    #[serde(default)]
+    barrel: bool,
+}
+
+impl ToldEvent {
+    /// What the view is told of it; a fault where it is not what the pointer can do.
+    fn input(&self) -> Result<Input, Fault> {
+        let kind = match self.kind {
+            KindName::Down => PointerKind::Down,
+            KindName::Move => PointerKind::Move,
+            KindName::Wheel => PointerKind::Wheel,
+            KindName::Up => PointerKind::Up,
+            KindName::Cancel => PointerKind::Cancel,
+        };
+        let pressed = matches!(self.kind, KindName::Down | KindName::Up);
+        if pressed != self.button.is_some() {
+            return Err(Fault::params(
+                "view.input names the button of a down or an up, and of nothing else",
+            ));
+        }
+        let pen = self
+            .pen
+            .as_ref()
+            .map(|pen| {
+                let tilted = pen
+                    .tilt
+                    .iter()
+                    .all(|tilt| tilt.is_finite() && tilt.abs() <= 90.0);
+                if !(0.0..=1.0).contains(&pen.pressure) || !tilted {
+                    return Err(Fault::params(
+                        "the pressure of a pen is from 0 to 1, and its tilt from -90 to 90 \
+                         degrees each way",
+                    ));
+                }
+                Ok(Pen {
+                    pressure: pen.pressure,
+                    tilt: pen.tilt,
+                    eraser: pen.eraser,
+                    barrel: pen.barrel,
+                })
+            })
+            .transpose()?;
+        let bit = |name: &ButtonName| match name {
+            ButtonName::Left => 1,
+            ButtonName::Right => 2,
+            ButtonName::Middle => 4,
+        };
+        Ok(Input {
+            kind,
+            button: self.button.map(Button::from),
+            buttons: self.buttons.iter().fold(0, |held, name| held | bit(name)),
+            window: (self.x, self.y),
+            delta: self.delta,
+            clicks: self.clicks,
+            shift: self.shift,
+            ctrl: self.ctrl,
+            alt: self.alt,
+            pen,
+        })
+    }
+}
+
 /// The params of `view.display`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DisplayParams {
     #[serde(default)]
     hdr: Option<bool>,
+}
+
+/// The params of `view.screen`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(
+    clippy::option_option,
+    reason = "a screen left out, null and given are told apart"
+)]
+struct ScreenParams {
+    /// Left out, what is kept is asked for; null, the window is on no screen.
+    #[serde(default, deserialize_with = "told_screen")]
+    edr: Option<Option<ScreenEdr>>,
+}
+
+/// A screen that is written, even as `null`, as some: so that a window on no screen is told
+/// from a question.
+#[allow(
+    clippy::option_option,
+    reason = "a screen left out and null are told apart"
+)]
+fn told_screen<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<ScreenEdr>>, D::Error> {
+    Option::<ScreenEdr>::deserialize(deserializer).map(Some)
+}
+
+/// What the screen of the desktop's window says of its extended dynamic range, as `NSScreen`
+/// has it and `view.screen` tells it: multiples of its white of SDR.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ScreenEdr {
+    current: f64,
+    potential: f64,
+    reference: f64,
+}
+
+impl ScreenEdr {
+    /// The most that a screen is taken to say: far beyond any.
+    const MOST: f64 = 10_000.0;
+
+    /// Refused where a value is below 0 or beyond [`Self::MOST`].
+    fn checked(self) -> Result<ScreenEdr, Fault> {
+        let whole = |value: f64| (0.0..=Self::MOST).contains(&value);
+        if whole(self.current) && whole(self.potential) && whole(self.reference) {
+            Ok(self)
+        } else {
+            Err(Fault::params(format!(
+                "what view.screen tells of a screen is numbers from 0 to {}: {self:?}",
+                Self::MOST
+            )))
+        }
+    }
+
+    /// As the view takes it.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "multiples of a white, within ScreenEdr::MOST"
+    )]
+    fn edr(self) -> Edr {
+        Edr {
+            current: self.current as f32,
+            potential: self.potential as f32,
+            reference: self.reference as f32,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -348,8 +557,12 @@ const PLACE: &str =
     r#"{"monitor":"source"|"timeline", "x": 0, "y": 0, "width": 640, "height": 360}"#;
 const SHOW: &str = r#"{"monitor":"source"|"timeline", "shown": true | false}"#;
 const DISPLAY: &str = r#"{"hdr"?: true | false}"#;
+const SCREEN: &str = r#"{"edr"?: {"current": 1.0, "potential": 16.0, "reference": 0.0} | null}"#;
 const VIEWPORT: &str = "query {monitor}; absolute {monitor,mode:fit|scale,...}; navigation {monitor,operation:prepare|zoom|pan|scale|fit,instance,...}; see PROTOCOL.md";
 const POINTER: &str = r#"{"monitor":"source"|"timeline", "on": true | false, "cursor"?: "arrow" | "crosshair" | "move" | "resize_ew" | "resize_ns" | "none"}"#;
+const INPUT: &str = r#"{"monitor":"source"|"timeline", "events": [{"kind": "down" | "move" | "wheel" | "up" | "cancel", "button"?: "left" | "right" | "middle", "buttons"?: ["left", ...], "x": 0, "y": 0, "delta"?: 120, "clicks"?: 1, "shift"?: false, "ctrl"?: false, "alt"?: false, "pen"?: {"pressure": 1.0, "tilt"?: [0, 0], "eraser"?: false, "barrel"?: false}}, ...]}"#;
+/// How many events `view.input` tells at most at once.
+pub const INPUT_MOST: usize = 256;
 const OVERLAY: &str = r#"{"monitor":"timeline", "overlay"?: {"canvas": [1920, 1080], "lines"?: [[[x, y], ...], ...], "dots"?: [{"kind": "tick" | "key" | "active" | "current", "at": [[x, y], ...]}, ...]} | null}"#;
 
 /// The most points that the lines and the dots of an overlay have together.
@@ -480,12 +693,14 @@ impl Drawn {
 }
 
 impl Viewer {
-    #[cfg(test)]
+    // For the tests of the ownership of the view, which have a window of Windows to put it in, or
+    // on macOS a context of Core Animation of its own.
+    #[cfg(all(test, any(windows, target_os = "macos")))]
     pub async fn test_busy(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.busy.lock().await
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, any(windows, target_os = "macos")))]
     pub fn test_pointer_owner(&self, monitor: Monitor) -> Option<u64> {
         self.pointers.owner(monitor)
     }
@@ -508,6 +723,7 @@ impl Viewer {
             _subscription: subscription,
             busy: Mutex::new(()),
             hdr: AtomicBool::new(true),
+            screen: std::sync::Mutex::new(None),
             pointers: Pointers::new(frames.clone()),
             frames,
             next_instance: AtomicU64::new(0),
@@ -729,12 +945,61 @@ impl Viewer {
                 let params: DisplayParams = rpc::params(method, DISPLAY, params)?;
                 Ok(self.display(params.hdr).await)
             }
+            "view.screen" => {
+                let params: ScreenParams = rpc::params(method, SCREEN, params)?;
+                self.screen(params.edr).await
+            }
             "view.viewport" => self.viewport(rpc::params(method, VIEWPORT, params)?).await,
+            "view.input" => self.input(&rpc::params(method, INPUT, params)?),
             _ => Err(Fault::new(
                 rpc::METHOD_NOT_FOUND,
                 format!("there is no method {method}"),
             )),
         }
+    }
+
+    /// `view.input`: what the pointer did over the view of a monitor, as the page that the view
+    /// lies over saw it, where the page tells it ([`columbina_view::pointer::FROM_PAGE`]). It is
+    /// not ordered with the methods that change the view (it waits for none of them): it is told
+    /// as it comes, as the window of a view tells it elsewhere.
+    fn input(&self, told: &Told) -> Result<serde_json::Value, Fault> {
+        if told.events.len() > INPUT_MOST {
+            return Err(Fault::params(format!(
+                "view.input tells at most {INPUT_MOST} events at once"
+            )));
+        }
+        let inputs = told
+            .events
+            .iter()
+            .map(ToldEvent::input)
+            .collect::<Result<Vec<_>, _>>()?;
+        if !columbina_view::pointer::FROM_PAGE {
+            return Err(Fault::new(
+                rpc::VIEW_FAILED,
+                "the view reads the pointer from its own window on this system: it is not told",
+            )
+            .with_data(json!({ "reason": "unsupported" })));
+        }
+        let slot = self.slots[told.monitor.index()]
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let Some(view) = slot.as_ref() else {
+            return Err(Fault::new(rpc::VIEW_FAILED, "no view is attached")
+                .with_data(json!({ "reason": "no_view", "monitor": told.monitor })));
+        };
+        let mut reported = 0;
+        for input in &inputs {
+            // A view that was let go with its window is let go by the next method that changes
+            // the view, in its order.
+            if view.input(input).map_err(|error| fault(&error))? {
+                reported += 1;
+            }
+        }
+        Ok(json!({
+            "monitor": told.monitor,
+            "taken": view.pointer().is_some(),
+            "told": reported,
+        }))
     }
 
     async fn viewport(&self, params: ViewportParams) -> Result<serde_json::Value, Fault> {
@@ -844,7 +1109,7 @@ impl Viewer {
         answer["instance"] = json!(view.instance);
         answer["geometry"] = json!({"surface":shown.surface,"picture":shown.picture});
         if intention.is_none() {
-            if let Some(buttons) = columbina_view::pointer::held_buttons() {
+            if let Some(buttons) = view.held_buttons() {
                 answer["buttons"] = json!([(1, "left"), (2, "right"), (4, "middle")]
                     .into_iter()
                     .filter(|(bit, _)| buttons & bit != 0)
@@ -877,6 +1142,35 @@ impl Viewer {
         result
     }
 
+    /// `view.screen`: keep what the screen of the desktop's window says of its extended dynamic
+    /// range, where `edr` is given (null: the window is on no screen), and give it to each view,
+    /// now and attached since; the desktop reads it on macOS, where the views take their monitor
+    /// from it. It says what is kept.
+    #[allow(
+        clippy::option_option,
+        reason = "a screen left out, null and given are told apart"
+    )]
+    async fn screen(&self, edr: Option<Option<ScreenEdr>>) -> Result<serde_json::Value, Fault> {
+        let _busy = self.busy.lock().await;
+        if let Some(edr) = edr {
+            let told = edr.map(ScreenEdr::checked).transpose()?;
+            let before = std::mem::replace(
+                &mut *self.screen.lock().unwrap_or_else(PoisonError::into_inner),
+                told,
+            );
+            if before != told {
+                log("view_screen", &json!({ "edr": told }));
+            }
+            for slot in &self.slots {
+                if let Some(view) = slot.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+                    view.tell_screen(told.map(ScreenEdr::edr));
+                }
+            }
+        }
+        let kept = *self.screen.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(json!({ "edr": kept }))
+    }
+
     /// `view.attach`: make the view, in place of the one there was.
     async fn attach(&self, attach: Attach) -> Result<serde_json::Value, Fault> {
         let parent = RawParent::from_decimal(&attach.parent).ok_or_else(|| {
@@ -906,12 +1200,19 @@ impl Viewer {
             &self.frames,
         );
         let hdr = self.hdr.load(Ordering::SeqCst);
+        // It is on the screen that the desktop last told of, from its first frame.
+        let screen = self
+            .screen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .map(ScreenEdr::edr);
         let made = tokio::task::spawn_blocking(move || {
             let gpu = graphics
                 .gpu()
                 .map_err(|error| ViewError::Gpu(error.to_string()))?;
             let compiler = gpu.shader_compiler().map(ShaderCompiler::name);
-            View::attach_with_hdr(parent, rect, gpu, reporter, hdr).map(|view| (view, compiler))
+            View::attach_on_screen(parent, rect, gpu, reporter, hdr, screen)
+                .map(|view| (view, compiler))
         })
         .await
         .map_err(|error| {
@@ -937,12 +1238,15 @@ impl Viewer {
         if let Some(cursor) = self.pointers.cursor(attach.monitor) {
             let _ = view.take_pointer(Some(cursor));
         }
-        let result =
+        let mut result =
             json!({ "adapter": view.adapter(), "backend": view.backend(), "compiler": compiler });
-        log(
-            "view_attached",
-            &json!({"monitor":attach.monitor, "adapter":view.adapter(), "backend":view.backend(), "compiler":compiler}),
-        );
+        let mut attached = json!({"monitor":attach.monitor, "adapter":view.adapter(), "backend":view.backend(), "compiler":compiler});
+        // On macOS the desktop shows the view by hosting its context of Core Animation.
+        if let Some(context) = view.ca_context() {
+            result["ca_context"] = json!(context);
+            attached["ca_context"] = json!(context);
+        }
+        log("view_attached", &attached);
         // Preparation above leaves the old view, settings and owner intact on failure.
         // A candidate reporter cannot route pointer events before its instance is activated.
         let old = slot
@@ -1186,6 +1490,86 @@ mod tests {
         let asked: TakePointer =
             serde_json::from_value(json!({"monitor": "timeline", "on": true})).unwrap();
         assert_eq!(Cursor::from(asked.cursor), Cursor::Arrow);
+        // Written back by the name that it is asked for by (`view.pointer_taken`).
+        for name in [
+            "arrow",
+            "crosshair",
+            "move",
+            "resize_ew",
+            "resize_ns",
+            "none",
+        ] {
+            let named: CursorName = serde_json::from_value(json!(name)).unwrap();
+            assert_eq!(Cursor::from(named).name(), name);
+        }
+    }
+
+    /// What `view.input` tells the view of `event`, or why not.
+    fn told(event: serde_json::Value) -> Result<Input, String> {
+        let event: ToldEvent = serde_json::from_value(event).map_err(|error| error.to_string())?;
+        event.input().map_err(|fault| fault.message)
+    }
+
+    #[test]
+    fn what_the_page_tells_of_the_pointer_is_what_the_pointer_can_do() {
+        let down = told(json!({
+            "kind": "down", "button": "left", "buttons": ["left", "middle"], "x": -3, "y": 7,
+            "clicks": 2, "shift": true, "alt": true,
+        }))
+        .unwrap();
+        assert_eq!(down.kind, PointerKind::Down);
+        assert_eq!(down.button, Some(Button::Left));
+        assert_eq!(down.buttons, 5);
+        assert_eq!(down.window, (-3, 7));
+        assert_eq!(
+            (down.clicks, down.shift, down.ctrl, down.alt),
+            (2, true, false, true)
+        );
+        assert_eq!(down.pen, None);
+        let wheel = told(json!({"kind": "wheel", "x": 0, "y": 0, "delta": -360})).unwrap();
+        assert_eq!(
+            (wheel.kind, wheel.delta, wheel.buttons),
+            (PointerKind::Wheel, -360, 0)
+        );
+        let pen = told(json!({
+            "kind": "move", "buttons": ["left"], "x": 1, "y": 2,
+            "pen": {"pressure": 0.5, "tilt": [-90, 45.5], "eraser": true},
+        }))
+        .unwrap();
+        assert_eq!(
+            pen.pen,
+            Some(Pen {
+                pressure: 0.5,
+                tilt: [-90.0, 45.5],
+                eraser: true,
+                barrel: false
+            })
+        );
+        // A press or a release names its button, and nothing else does.
+        for wrong in [
+            json!({"kind": "down", "x": 0, "y": 0}),
+            json!({"kind": "up", "x": 0, "y": 0}),
+            json!({"kind": "move", "button": "left", "x": 0, "y": 0}),
+            json!({"kind": "cancel", "button": "right", "x": 0, "y": 0}),
+        ] {
+            assert!(
+                told(wrong.clone()).unwrap_err().contains("button"),
+                "{wrong}"
+            );
+        }
+        // A pen presses from 0 to 1, and leans at most a right angle.
+        for pen in [
+            json!({"pressure": 1.5}),
+            json!({"pressure": -0.1}),
+            json!({"pressure": 1, "tilt": [91, 0]}),
+        ] {
+            let error = told(json!({"kind": "move", "x": 0, "y": 0, "pen": pen})).unwrap_err();
+            assert!(error.contains("pressure"), "{error}");
+        }
+        // What no event says, and a kind that is none.
+        assert!(told(json!({"kind": "move", "x": 0, "y": 0, "z": 1})).is_err());
+        assert!(told(json!({"kind": "hover", "x": 0, "y": 0})).is_err());
+        assert!(told(json!({"kind": "move", "x": 0.5, "y": 0})).is_err());
     }
 
     #[test]

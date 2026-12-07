@@ -43,6 +43,8 @@ const entries = {
   'Channel Level': ['声道电平', 'チャンネルレベル'], 'Selected channel level': ['所选声道电平', '選択チャンネルのレベル'],
   'Mixed values': ['多个不同值', '複数の値'],
   'Ctrl or Shift-click channels to set their level together.': ['按 Ctrl 或 Shift 单击声道，可统一调整所选声道电平。', 'Ctrl または Shift を押しながらチャンネルをクリックすると、選択したチャンネルのレベルをまとめて調整できます。'],
+  // On a Mac, where Control with a click is the right button.
+  '⌘ or Shift-click channels to set their level together.': ['按 ⌘ 或 Shift 单击声道，可统一调整所选声道电平。', '⌘ または Shift を押しながらチャンネルをクリックすると、選択したチャンネルのレベルをまとめて調整できます。'],
   'Multiple Clips': ['多个片段', '複数のクリップ'], 'Automatic mix': ['自动混音', '自動ミックス'], 'Custom mapping': ['自定义映射', 'カスタムマッピング'],
   'Mix to mono': ['合成单声道', 'モノにミックス'], 'Apply channel mapping': ['应用声道映射', 'チャンネルマッピングを適用'], 'Restore automatic mix': ['恢复自动混音', '自動ミックスに戻す'],
   'Choose a source for each output channel. Unassigned channels are silent.': ['为每个输出声道选择来源。未分配的声道静音。', '各出力チャンネルのソースを選択します。未割り当てのチャンネルは無音です。'],

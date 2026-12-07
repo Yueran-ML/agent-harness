@@ -1,18 +1,23 @@
 """Running a program within limits: its output, its time, and what is left of it afterwards."""
 
 import asyncio
+import contextlib
+import errno
 import logging
 import os
 import signal
 import subprocess
 import sys
+import threading
 import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from columbina import process
+from columbina import process, reaper
 from columbina.process import Completed, HeadTail, cleaned
 from support.processes import alive, end, gone, python
 
@@ -68,13 +73,21 @@ async def told(note: Path, within: float = 20.0) -> int:
 
 
 def unstoppable(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make stopping what a program started do nothing, as if it had got away."""
+    """Make stopping what a program started do nothing, as if it had got away.
+
+    The reaper of macOS is told of no program either: it would kill what is left of the group
+    of a program as the program ends.
+    """
 
     def stop(self: object) -> None:
         pass
 
+    def watch(leader: int) -> None:
+        pass
+
     tree: Any = vars(process)["_Tree"]
     monkeypatch.setattr(tree, "stop", stop)
+    monkeypatch.setattr(reaper, "watch", watch)
 
 
 def patient(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -827,6 +840,518 @@ async def test_a_caller_cancelled_again_while_a_run_winds_down_is_not_held_up(
     assert await gone(program)
 
 
+# What is left of a program when this process ends first
+
+
+ON_MACOS = pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has a reaper")
+
+REAPER = str(Path(vars(reaper)["__file__"]).resolve())
+"""The file that the reaper runs, by which it is told apart from other programs."""
+
+LEAVES_A_GROUP = 'echo $$ > "$0"; sleep 60 & sleep 60'
+"""A command of the shell that writes down which process leads its group, and stays.
+
+Two sleeps stay with it in its group. The file to write to is given after the command.
+"""
+
+HOLDS_A_GROUP = """
+import asyncio, sys, threading
+from pathlib import Path
+from columbina import process, reaper
+
+command, note, watched = sys.argv[1:]
+really_watch = reaper.watch
+
+
+def watch(leader):
+    really_watch(leader)
+    Path(watched).write_text(f"{leader}\\n")
+
+
+reaper.watch = watch
+
+
+def runs():
+    asyncio.run(
+        process.run(["/bin/sh", "-c", command, note], cwd=Path(note).parent, timeout_seconds=120)
+    )
+
+
+threading.Thread(target=runs, daemon=True).start()
+sys.stdin.read()
+"""
+"""Runs a command of the shell, and ends as usual once its input closes, while the command runs.
+
+It writes down which program the reaper was told of, once it was, so that a test does not end
+it before that.
+"""
+
+
+def hosted(*arguments: str) -> "subprocess.Popen[bytes]":
+    """Start a program that holds a command, in a session of its own, as the desktop does."""
+    return subprocess.Popen(
+        python(HOLDS_A_GROUP, *arguments), stdin=subprocess.PIPE, start_new_session=True
+    )
+
+
+def listed(*columns: str) -> list[list[str]]:
+    """Return a few columns of every process of the machine, the last of them whole."""
+    shown = subprocess.run(
+        ["/bin/ps", "-ww", "-A", "-o", ",".join(f"{column}=" for column in columns)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    rows = (line.split(None, len(columns) - 1) for line in shown.stdout.splitlines())
+    return [row for row in rows if len(row) == len(columns)]
+
+
+def members(group: int) -> list[int]:
+    """Return the processes that are in a process group."""
+    return [int(pid) for pid, pgid in listed("pid", "pgid") if int(pgid) == group]
+
+
+async def grouped(group: int, size: int) -> list[int]:
+    """Wait until a process group has ``size`` processes, and return which they are."""
+    deadline = time.monotonic() + 20
+    while len(found := members(group)) < size:
+        assert time.monotonic() < deadline, f"the group {group} did not come to {size} processes"
+        await asyncio.sleep(0.05)
+    return found
+
+
+def reapers_of(parent: int) -> list[int]:
+    """Return the reapers that a process has started and that run."""
+    return [
+        int(pid)
+        for pid, ppid, command in listed("pid", "ppid", "command")
+        if int(ppid) == parent and REAPER in command
+    ]
+
+
+async def ended(program: "subprocess.Popen[bytes]") -> int:
+    """Wait until a program that a test started has ended, and return its exit code."""
+    deadline = time.monotonic() + 20
+    while (code := program.poll()) is None:
+        assert time.monotonic() < deadline, "the program did not end"
+        await asyncio.sleep(0.05)
+    return code
+
+
+def cleared(pids: list[int]) -> None:
+    """End those processes of a test that are still there, which only a failure leaves."""
+    for pid in pids:
+        if alive(pid):
+            end(pid)
+
+
+@ON_MACOS
+@pytest.mark.parametrize("way", ["killed", "ended"])
+async def test_nothing_that_a_program_started_outlives_the_process_that_ran_it(
+    way: str, tmp_path: Path
+) -> None:
+    assert sys.platform == "darwin"
+    note = tmp_path / "leader"
+    watched = tmp_path / "watched"
+    host = hosted(LEAVES_A_GROUP, str(note), str(watched))
+    assert host.stdin is not None
+    seen: list[int] = []
+    try:
+        leader = await told(note)
+        seen += await grouped(leader, 3)
+        assert await told(watched) == leader
+        reapers = reapers_of(host.pid)
+        seen += reapers
+        assert len(reapers) == 1
+
+        if way == "killed":
+            # As the desktop kills a service that does not stop in time: its whole group at once.
+            os.killpg(host.pid, signal.SIGKILL)
+        else:
+            host.stdin.close()
+
+        assert await ended(host) == (-signal.SIGKILL if way == "killed" else 0)
+        for pid in seen:
+            assert await gone(pid), f"the process {pid} outlived the one that ran the command"
+    finally:
+        cleared(seen)
+        host.stdin.close()
+        host.kill()
+        host.wait()
+
+
+@pytest.fixture
+def reaping(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """A reaper of the test's own, in place of the one of this process, ended after the test.
+
+    It ends as it does when this process ends: its input closes.
+    """
+    reapers: Any = vars(reaper)["_Reapers"](vars(reaper)["_PROGRAM"])
+    monkeypatch.setattr(reaper, "_REAPERS", reapers)
+    yield reapers
+    running = reapers._running
+    if running is not None:
+        running.stdin.close()
+        running.wait(timeout=20)
+
+
+class Leader:
+    """A program of the shell that leads a process group of its own, with a sleep it started there.
+
+    Args:
+        stays: Whether it stays with the sleep. One that does not stay has ended and been
+            waited for when it is made, so that its number names no process any more.
+    """
+
+    def __init__(self, *, stays: bool) -> None:
+        script = "sleep 60 & echo $!; wait" if stays else "sleep 60 & echo $!"
+        self._program = subprocess.Popen(
+            ["/bin/sh", "-c", script], stdout=subprocess.PIPE, start_new_session=True
+        )
+        assert self._program.stdout is not None
+        self.pid = self._program.pid
+        self.started = int(self._program.stdout.readline())
+        if not stays:
+            self._program.wait()
+
+    def kill(self) -> None:
+        """Kill the program alone, which leaves the sleep in its group."""
+        self._program.kill()
+
+    def end(self) -> None:
+        """End whatever is left of it."""
+        cleared([self.started])
+        self._program.kill()
+        self._program.wait()
+        assert self._program.stdout is not None
+        self._program.stdout.close()
+
+
+@pytest.fixture
+def leaders() -> Iterator[Callable[..., Leader]]:
+    """Starts programs that lead groups, and ends after the test what is left of them."""
+    started: list[Leader] = []
+
+    def one(*, stays: bool) -> Leader:
+        started.append(Leader(stays=stays))
+        return started[-1]
+
+    yield one
+    for leader in started:
+        leader.end()
+
+
+@ON_MACOS
+async def test_a_program_that_ends_takes_nothing_else_with_it(tmp_path: Path, reaping: Any) -> None:
+    beside = Leader(stays=True)
+    note = tmp_path / "leader"
+    running = asyncio.ensure_future(
+        process.run(["/bin/sh", "-c", LEAVES_A_GROUP, str(note)], cwd=tmp_path, timeout_seconds=60)
+    )
+    try:
+        members = await grouped(await told(note), 3)
+
+        done = await process.run(
+            ["/bin/sh", "-c", "sleep 60 & echo $!"], cwd=tmp_path, timeout_seconds=60
+        )
+
+        assert done.exit_code == 0
+        assert await gone(int(done.output))
+        # Long enough for a reaper to have killed what it should not.
+        await asyncio.sleep(0.5)
+        there = [*members, beside.pid, beside.started, reaping._running.pid]
+        assert [pid for pid in there if not alive(pid)] == []
+        assert not running.done()
+    finally:
+        running.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await running
+        beside.end()
+
+
+@ON_MACOS
+async def test_a_group_whose_program_has_ended_is_killed_once_the_reaper_hears_of_it(
+    reaping: Any, leaders: Callable[..., Leader]
+) -> None:
+    ended = leaders(stays=False)
+
+    reaping.watch(ended.pid)
+
+    assert await gone(ended.started)
+
+
+@ON_MACOS
+async def test_what_is_left_of_a_group_is_killed_as_the_program_that_leads_it_ends(
+    reaping: Any, leaders: Callable[..., Leader]
+) -> None:
+    running = leaders(stays=True)
+    ended = leaders(stays=False)
+    # The reaper hears of the two in this order. So once it has killed what the second left,
+    # it watches the first.
+    reaping.watch(running.pid)
+    reaping.watch(ended.pid)
+    assert await gone(ended.started)
+    assert alive(running.started)
+
+    running.kill()
+
+    assert await gone(running.started)
+
+
+@ON_MACOS
+async def test_the_groups_that_are_watched_are_killed_once_the_input_of_the_reaper_closes(
+    reaping: Any, leaders: Callable[..., Leader]
+) -> None:
+    running = leaders(stays=True)
+    reaping.watch(running.pid)
+
+    reaping._running.stdin.close()
+
+    assert await gone(running.started)
+    assert await gone(running.pid)
+    assert await gone(reaping._running.pid)
+
+
+@ON_MACOS
+async def test_a_reaper_that_has_gone_is_started_again(
+    reaping: Any, leaders: Callable[..., Leader], caplog: pytest.LogCaptureFixture
+) -> None:
+    # Once it has killed what a program left behind, the reaper has said that it runs. Killed
+    # before that, it would count as one that could not be started.
+    ended = leaders(stays=False)
+    reaping.watch(ended.pid)
+    assert await gone(ended.started)
+    first = reaping._running
+    first.kill()
+    assert await gone(first.pid)
+    running = leaders(stays=True)
+
+    with caplog.at_level(logging.WARNING, logger="columbina.reaper"):
+        reaping.watch(running.pid)
+        running.kill()
+
+        assert await gone(running.started)
+    assert reaping._running.pid != first.pid
+    assert caplog.records == []
+
+
+@ON_MACOS
+async def test_a_reaper_that_cannot_be_told_of_a_program_even_once_more_is_given_up(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reaping: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def refused(running: object, line: bytes) -> bool:
+        return False
+
+    monkeypatch.setattr(reaper, "_told", refused)
+
+    with caplog.at_level(logging.WARNING, logger="columbina.reaper"):
+        first = await process.run(python("print('one')"), cwd=tmp_path, timeout_seconds=60)
+        second = await process.run(python("print('two')"), cwd=tmp_path, timeout_seconds=60)
+
+    assert (first.exit_code, first.output, second.exit_code, second.output) == (
+        0,
+        "one\n",
+        0,
+        "two\n",
+    )
+    (record,) = [record for record in caplog.records if record.name == "columbina.reaper"]
+    assert record.getMessage().endswith("the reaper could not be told of a command")
+    # Both that were started were let go of, and none is started again.
+    assert reaping._running is None
+
+
+@ON_MACOS
+def test_the_reaper_holds_nothing_of_this_process(
+    reaping: Any, leaders: Callable[..., Leader]
+) -> None:
+    assert sys.platform == "darwin"
+    reaping.watch(leaders(stays=True).pid)
+    pid = reaping._running.pid
+
+    shown = subprocess.run(
+        ["/usr/sbin/lsof", "-a", "-p", str(pid), "-d", "cwd,0,1,2", "-F", "ftn"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    # Each open file comes as lines of fields: f its descriptor, t its kind, n its name.
+    opened: dict[str, tuple[str, str]] = {}
+    descriptor = kind = ""
+    for line in shown.stdout.splitlines():
+        field, value = line[:1], line[1:]
+        if field == "f":
+            descriptor = value
+        elif field == "t":
+            kind = value
+        elif field == "n":
+            opened[descriptor] = (kind, value)
+    assert opened["cwd"] == ("DIR", "/")
+    assert opened["0"][0] == opened["1"][0] == "PIPE"
+    assert opened["2"] == ("CHR", "/dev/null")
+    # It leads a session of its own: killing the group of this process leaves it be.
+    assert os.getsid(pid) == os.getpgid(pid) == pid
+
+
+async def warned(caplog: pytest.LogCaptureFixture) -> None:
+    """Wait until a failure of the reaper has been written down."""
+    deadline = time.monotonic() + 20
+    while not any(record.name == "columbina.reaper" for record in caplog.records):
+        assert time.monotonic() < deadline, "no failure of the reaper was written down"
+        await asyncio.sleep(0.05)
+
+
+@ON_MACOS
+@pytest.mark.parametrize(
+    ("code", "why"),
+    [
+        (None, "no reaper could be started"),
+        ("time.sleep(0.1)\n", "the reaper ended before it said that it runs"),
+        ("print('reaping, or so', flush=True)\ntime.sleep(60)\n", "not that it runs"),
+        ("time.sleep(60)\n", "the reaper did not say within 1 seconds that it runs"),
+    ],
+    ids=["missing", "silent and gone", "says another thing", "silent"],
+)
+async def test_where_no_reaper_runs_programs_run_all_the_same(
+    code: str | None,
+    why: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    notes = tmp_path / "started"
+    says_who = "import os, sys, time\nopen(sys.argv[1], 'a').write(f'{os.getpid()}\\n')\n"
+    program = [str(tmp_path / "missing")] if code is None else python(says_who + code, str(notes))
+    monkeypatch.setattr(reaper, "_REAPERS", vars(reaper)["_Reapers"](program))
+    monkeypatch.setattr(reaper, "_READY_SECONDS", 1.0)
+
+    def started() -> list[int]:
+        return [int(pid) for pid in notes.read_text().split()] if notes.exists() else []
+
+    with caplog.at_level(logging.WARNING, logger="columbina.reaper"):
+        first = await process.run(python("print('one')"), cwd=tmp_path, timeout_seconds=60)
+        await warned(caplog)
+        before = started()
+        second = await process.run(python("print('two')"), cwd=tmp_path, timeout_seconds=60)
+
+    assert (first.exit_code, first.output, second.exit_code, second.output) == (
+        0,
+        "one\n",
+        0,
+        "two\n",
+    )
+    (record,) = [record for record in caplog.records if record.name == "columbina.reaper"]
+    assert record.levelno == logging.WARNING
+    assert record.getMessage().startswith(
+        "a command that runs when this process is killed goes on, with what it started: "
+    )
+    assert why in record.getMessage()
+    # None is started again, and what was started is not left running.
+    assert started() == before
+    for pid in before:
+        assert await gone(pid)
+
+
+@ON_MACOS
+async def test_where_python_does_not_know_its_own_program_programs_run_all_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Python may not know where its own program is, and then it names none.
+    unknown: Any = (None, "-I", "-S", "-B", REAPER)
+    monkeypatch.setattr(reaper, "_REAPERS", vars(reaper)["_Reapers"](unknown))
+
+    with caplog.at_level(logging.WARNING, logger="columbina.reaper"):
+        done = await process.run(python("print('one')"), cwd=tmp_path, timeout_seconds=60)
+
+    assert (done.exit_code, done.output) == (0, "one\n")
+    (record,) = [record for record in caplog.records if record.name == "columbina.reaper"]
+    assert "no reaper could be started" in record.getMessage()
+
+
+@ON_MACOS
+async def test_a_reaper_that_no_thread_can_wait_for_is_let_go(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    class Unstartable(threading.Thread):
+        def start(self) -> None:
+            raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(
+        reaper, "threading", SimpleNamespace(Lock=threading.Lock, Thread=Unstartable)
+    )
+    monkeypatch.setattr(reaper, "_REAPERS", vars(reaper)["_Reapers"](python(SLEEPER)))
+    began = time.monotonic()
+
+    with caplog.at_level(logging.WARNING, logger="columbina.reaper"):
+        done = await process.run(python("print('one')"), cwd=tmp_path, timeout_seconds=60)
+
+    assert (done.exit_code, done.output) == (0, "one\n")
+    # What was started in its place was killed and waited for, not waited for until it ended.
+    assert time.monotonic() - began < 20
+    (record,) = [record for record in caplog.records if record.name == "columbina.reaper"]
+    assert "the reaper could not be looked after: can't start new thread" in record.getMessage()
+
+
+@pytest.mark.parametrize(
+    ("line", "leader"),
+    [
+        (b"+4242\n", 4242),
+        (b"+4242", 4242),
+        (b"+2\n", 2),
+        (b"+2147483647\n", 2147483647),
+        (b"+2147483648\n", None),
+        (b"+1\n", None),
+        (b"+0\n", None),
+        (b"+-5\n", None),
+        (b"+ 7\n", None),
+        (b"+\n", None),
+        (b"4242\n", None),
+        (b"-4242\n", None),
+        (b"+42a\n", None),
+        (b"\n", None),
+    ],
+)
+def test_a_line_tells_of_a_program_by_its_number_after_a_plus(
+    line: bytes, leader: int | None
+) -> None:
+    read: Callable[[bytes], int | None] = vars(reaper)["_leader"]
+
+    assert read(line) == leader
+
+
+def test_a_group_is_killed_only_for_a_program_that_is_watched() -> None:
+    watched: Any = vars(reaper)["_Watched"]()
+
+    assert [watched.told(line) for line in (b"+100\n", b"+200\n", b"+300\n", b"+x\n")] == [
+        100,
+        200,
+        300,
+        None,
+    ]
+    assert watched.left() == [100, 200, 300]
+
+    # Ended, or ended before the system was asked: what is left of the group is killed now.
+    assert watched.ended(100, 0)
+    assert watched.ended(200, errno.ESRCH)
+    # Not to be watched for some other reason: it may run on, and is left alone.
+    assert not watched.ended(300, errno.EPERM)
+    # None of them is watched any more, so the groups of none are killed as the reaper ends:
+    # their numbers may have gone to other programs by then.
+    assert watched.left() == []
+
+
+@pytest.mark.skipif(
+    sys.platform == "darwin", reason="on macOS the reaper would be told of this very process"
+)
+def test_elsewhere_than_on_macos_a_program_is_watched_by_nothing() -> None:
+    reaper.watch(os.getpid())
+
+    assert "_REAPERS" not in vars(reaper)
+
+
 # What a caller does before its program is stopped
 
 
@@ -1147,7 +1672,6 @@ if sys.platform == "win32":
     import ctypes
     import functools
     import itertools
-    from collections.abc import Callable, Iterator
 
     from columbina.descent import descended
 

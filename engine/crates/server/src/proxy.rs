@@ -96,7 +96,8 @@ pub struct Setup {
     /// For the tests (`--proxy-readrate <R>`): the media is read no faster than R times as it
     /// plays (`-readrate`), so that a proxy takes long to make, or makes no progress.
     pub readrate: Option<String>,
-    /// For the tests (`--proxy-encoder nvenc|prores`): only the recipes of this encoder.
+    /// For the tests (`--proxy-encoder nvenc|videotoolbox|prores`): only the recipes of this
+    /// encoder.
     pub encoder: Option<Encoder>,
     /// How long an `ffmpeg` may go without writing a frame (`--proxy-watchdog <S>`, for the
     /// tests; [`WATCHDOG`] unless given).
@@ -124,20 +125,25 @@ impl Default for Setup {
 pub enum Encoder {
     /// HEVC by NVENC.
     Nvenc,
+    /// HEVC by VideoToolbox, on the graphics of a Mac.
+    VideoToolbox,
     /// `ProRes` 422 Proxy.
     Prores,
 }
 
 impl Encoder {
-    /// The encoder that `--proxy-encoder` names: `nvenc` or `prores`.
+    /// The encoder that `--proxy-encoder` names: `nvenc`, `videotoolbox` or `prores`.
     ///
     /// # Errors
     /// It names none.
     pub fn parse(text: &str) -> Result<Encoder, String> {
         match text {
             "nvenc" => Ok(Encoder::Nvenc),
+            "videotoolbox" => Ok(Encoder::VideoToolbox),
             "prores" => Ok(Encoder::Prores),
-            _ => Err(format!("--proxy-encoder takes nvenc or prores, not {text}")),
+            _ => Err(format!(
+                "--proxy-encoder takes nvenc, videotoolbox or prores, not {text}"
+            )),
         }
     }
 }
@@ -539,6 +545,9 @@ struct Inner {
     encoders: Mutex<Option<String>>,
     /// Whether NVENC itself failed: it is not tried again.
     nvenc_failed: AtomicBool,
+    /// Whether the encoder of VideoToolbox could make no compression session
+    /// ([`videotoolbox_itself_failed`]): it is not tried again.
+    videotoolbox_failed: AtomicBool,
     /// Why the proxy of each file (by its digest) could not be made, as `failed.json` keeps it.
     failures: Mutex<BTreeMap<String, String>>,
     /// Whether work done unasked may be done now ([`crate::background`]): proxies that no
@@ -677,6 +686,7 @@ impl Proxies {
                 thread: Mutex::new(None),
                 encoders: Mutex::new(None),
                 nvenc_failed: AtomicBool::new(false),
+                videotoolbox_failed: AtomicBool::new(false),
                 failures: Mutex::new(failures),
                 permit: Mutex::new(None),
                 raws: Mutex::default(),
@@ -1115,6 +1125,9 @@ enum Recipe {
     Cuda,
     /// Decoded and scaled on the processor, encoded by NVENC.
     Nvenc,
+    /// Decoded by VideoToolbox on the graphics of a Mac (on the processor where it does not
+    /// decode the picture), scaled on the processor, encoded by VideoToolbox.
+    VideoToolbox,
     /// Decoded and scaled on the processor, encoded in `ProRes` 422 Proxy.
     Prores,
 }
@@ -1124,6 +1137,7 @@ impl Recipe {
         match self {
             Recipe::Cuda => "hevc_nvenc (cuda)",
             Recipe::Nvenc => "hevc_nvenc",
+            Recipe::VideoToolbox => "hevc_videotoolbox",
             Recipe::Prores => "prores_ks",
         }
     }
@@ -1171,6 +1185,11 @@ fn arguments(
                 .map(|&arg| arg.to_owned()),
         );
     }
+    // The frames of VideoToolbox come back to the processor, where they are scaled: a picture
+    // that it does not decode (MPEG-2, HEVC of 4:4:4) is decoded there by ffmpeg itself.
+    if recipe == Recipe::VideoToolbox {
+        args.extend(["-hwaccel".to_owned(), "videotoolbox".to_owned()]);
+    }
     args.push("-i".into());
     args.push(format!("file:{}", job.source.to_string_lossy()));
     // The picture alone, each frame of it with its timestamp, in its time base.
@@ -1190,13 +1209,13 @@ fn arguments(
         "demux".into(),
     ]);
     let same = (width, height) == (job.video.width, job.video.height);
-    let nvenc_format = if ten { "p010le" } else { "nv12" };
+    let hevc_format = if ten { "p010le" } else { "nv12" };
     match recipe {
         Recipe::Cuda => {
             args.push("-vf".into());
-            args.push(format!("scale_cuda={width}:{height}:format={nvenc_format}"));
+            args.push(format!("scale_cuda={width}:{height}:format={hevc_format}"));
         }
-        Recipe::Nvenc | Recipe::Prores => {
+        Recipe::Nvenc | Recipe::VideoToolbox | Recipe::Prores => {
             let mut filters = Vec::new();
             if !same {
                 filters.push(format!("scale={width}:{height}:flags=bicubic"));
@@ -1215,7 +1234,7 @@ fn arguments(
                 if recipe == Recipe::Prores {
                     "yuv422p10le"
                 } else {
-                    nvenc_format
+                    hevc_format
                 }
                 .into(),
             );
@@ -1264,21 +1283,58 @@ fn codec(recipe: Recipe, ten: bool) -> &'static [&'static str] {
             "-cq",
             "22",
         ],
+        // `-g 1` is intra frames only; a constant quality of 0 to 100 (`-q:v`).
+        Recipe::VideoToolbox if ten => &[
+            "-c:v",
+            "hevc_videotoolbox",
+            "-profile:v",
+            "main10",
+            "-g",
+            "1",
+            "-bf",
+            "0",
+            "-q:v",
+            "65",
+        ],
+        Recipe::VideoToolbox => &[
+            "-c:v",
+            "hevc_videotoolbox",
+            "-profile:v",
+            "main",
+            "-g",
+            "1",
+            "-bf",
+            "0",
+            "-q:v",
+            "65",
+        ],
         Recipe::Prores => &["-c:v", "prores_ks", "-profile:v", "0"],
     }
 }
 
-/// The recipes to try, in order, with what `ffmpeg -encoders` says; only those of `only`, where
-/// it is given.
-fn recipes(encoders: &str, nvenc_failed: bool, only: Option<Encoder>) -> Vec<Recipe> {
+/// The recipes to try, in order, with what `ffmpeg -encoders` says, but NVENC where it failed
+/// itself before (`nvenc_failed`) and VideoToolbox where its encoder could make no session
+/// before (`videotoolbox_failed`); only those of `only`, where it is given. A card of NVIDIA
+/// first, else VideoToolbox (the `ffmpeg` of macOS has it, and no other has), then `ProRes` on
+/// the processor.
+fn recipes(
+    encoders: &str,
+    nvenc_failed: bool,
+    videotoolbox_failed: bool,
+    only: Option<Encoder>,
+) -> Vec<Recipe> {
     let mut recipes = Vec::new();
     let nvenc = only.is_none_or(|only| only == Encoder::Nvenc);
+    let videotoolbox = only.is_none_or(|only| only == Encoder::VideoToolbox);
     let prores = only.is_none_or(|only| only == Encoder::Prores);
     if nvenc && encoders.contains(" hevc_nvenc ") && !nvenc_failed {
         if cfg!(any(windows, target_os = "linux")) {
             recipes.push(Recipe::Cuda);
         }
         recipes.push(Recipe::Nvenc);
+    }
+    if videotoolbox && encoders.contains(" hevc_videotoolbox ") && !videotoolbox_failed {
+        recipes.push(Recipe::VideoToolbox);
     }
     if prores && encoders.contains(" prores_ks ") {
         recipes.push(Recipe::Prores);
@@ -1299,6 +1355,14 @@ fn command(ffmpeg: &Path) -> Command {
         const BELOW_NORMAL: u32 = 0x0000_4000;
         command.creation_flags(NO_WINDOW | BELOW_NORMAL);
     }
+    command
+}
+
+/// A command of `ffmpeg` as [`command`] makes it, for a process that is to end with the engine
+/// ([`contain`]): prepared for that before it is started ([`prepare_to_end_with_engine`]).
+fn contained_command(ffmpeg: &Path) -> Command {
+    let mut command = command(ffmpeg);
+    prepare_to_end_with_engine(&mut command);
     command
 }
 
@@ -1506,11 +1570,12 @@ fn encode(
     let recipes = recipes(
         &encoders,
         inner.nvenc_failed.load(Ordering::Acquire),
+        inner.videotoolbox_failed.load(Ordering::Acquire),
         inner.setup.encoder,
     );
     if recipes.is_empty() {
         return Err(Failure::now(format!(
-            "{} has neither hevc_nvenc nor prores_ks to make proxies with",
+            "{} has none of hevc_nvenc, hevc_videotoolbox and prores_ks to make proxies with",
             ffmpeg.display()
         )));
     }
@@ -1557,12 +1622,7 @@ fn encode(
                 Err(message) => message,
             },
             Ran::Failed(message) => {
-                // NVENC itself failed (no card, no session): it is not tried again. A proxy
-                // that is not right, or a failure of decoding, is the file's.
-                let lower = message.to_lowercase();
-                if recipe == Recipe::Nvenc && lower.contains("nvenc") {
-                    inner.nvenc_failed.store(true, Ordering::Release);
-                }
+                remember(inner, recipe, &message);
                 message
             }
             Ran::Stuck => {
@@ -1589,6 +1649,20 @@ fn encode(
         remember: !why.iter().any(|why| transient(why)),
         message: format!("the proxy cannot be made: {}", why.join("; ")),
     })
+}
+
+/// Remember what a run of `ffmpeg` by `recipe` that failed, saying `message`, tells of the encoder
+/// of the recipe itself, so that it is not tried again: NVENC where it failed itself (no card, no
+/// session), which its message names, and the encoder of VideoToolbox where it could make no
+/// session (no encoder of HEVC on the graphics, [`videotoolbox_itself_failed`]). A proxy that is
+/// not right, or a failure of decoding, is the file's, and nothing is remembered of it.
+fn remember(inner: &Inner, recipe: Recipe, message: &str) {
+    if recipe == Recipe::Nvenc && message.to_lowercase().contains("nvenc") {
+        inner.nvenc_failed.store(true, Ordering::Release);
+    }
+    if recipe == Recipe::VideoToolbox && videotoolbox_itself_failed(message) {
+        inner.videotoolbox_failed.store(true, Ordering::Release);
+    }
 }
 
 /// Read what a child says on stderr on a thread of its own, so that it never waits to write it,
@@ -1690,7 +1764,7 @@ fn run_ffmpeg(
     slot: &Arc<Mutex<Option<Child>>>,
     progress: &mut f64,
 ) -> Ran {
-    let spawned = command(ffmpeg)
+    let spawned = contained_command(ffmpeg)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1758,17 +1832,58 @@ fn run_ffmpeg(
     }
 }
 
-/// The line of what `ffmpeg` said on stderr that says why it failed: the last, unless NVENC
-/// itself said why (its lines begin `[hevc_nvenc @`), as it does where there is no card or no
-/// driver of NVIDIA, and the last line then says only that nothing was written. That line names
-/// NVENC, so that it is not tried again.
+/// The line of what `ffmpeg` said on stderr that says why it failed: the last, unless the
+/// encoder itself said why, and the last line then says only that nothing was written. NVENC
+/// says so where there is no card or no driver of NVIDIA (its lines begin `[hevc_nvenc @`), and
+/// that line names NVENC, so that it is not tried again; the encoder of VideoToolbox says so
+/// where it could make no compression session ([`no_session`]).
 fn cause(said: &str) -> &str {
     let mut lines = said.lines().map(str::trim).filter(|line| !line.is_empty());
     lines
         .clone()
-        .find(|line| line.starts_with("[hevc_nvenc @"))
+        .find(|line| line.starts_with("[hevc_nvenc @") || no_session(line).is_some())
         .or_else(|| lines.next_back())
         .unwrap_or("it said nothing")
+}
+
+/// What the encoder of VideoToolbox says, in a line of its own (`[hevc_videotoolbox @`), where it
+/// could make no compression session, whatever kept it from one: a Mac whose graphics have no
+/// encoder of HEVC (a virtual machine), or a service of the system that cannot be reached. FFmpeg
+/// says it nowhere else, and never of a picture that cannot be decoded.
+const NO_SESSION: &str = "cannot create compression session";
+
+/// The status that VideoToolbox gives where its encoder is busy for now
+/// (`kVTVideoEncoderNotAvailableNowErr`): a Mac whose encoder says so has one.
+const VIDEOTOOLBOX_BUSY: &str = "-12915";
+
+/// The status that the encoder of VideoToolbox could make no compression session with, as
+/// `-12908`, where `line` is the line of what `ffmpeg` said in which it says so ([`NO_SESSION`]);
+/// None for any other line. The status is empty where the line gives none.
+fn no_session(line: &str) -> Option<String> {
+    if !line.starts_with("[hevc_videotoolbox @") {
+        return None;
+    }
+    let line = line.to_lowercase();
+    let (_, status) = line.split_once(NO_SESSION)?;
+    Some(
+        status
+            .trim_start_matches([':', ' '])
+            .chars()
+            .take_while(|c| *c == '-' || c.is_ascii_digit())
+            .collect(),
+    )
+}
+
+/// Whether the encoder of VideoToolbox itself failed, in a run that failed with `message` (which
+/// holds the line of [`cause`]): it could make no compression session, as on a Mac whose
+/// graphics have no encoder of HEVC, and it did not say that it was busy for now
+/// ([`VIDEOTOOLBOX_BUSY`]). A picture that cannot be decoded, on the graphics or by the
+/// processor, is said by the decoder in other lines, and is never taken for it.
+fn videotoolbox_itself_failed(message: &str) -> bool {
+    message
+        .find("[hevc_videotoolbox @")
+        .and_then(|at| no_session(&message[at..]))
+        .is_some_and(|status| status != VIDEOTOOLBOX_BUSY)
 }
 
 /// Check a proxy that was made: its first and last frames are numbered as those of the media,
@@ -1814,9 +1929,9 @@ fn checked_proxy(part: &Path, job: &Job) -> Result<(u32, u32, String, Option<u64
     Ok((video.width, video.height, video.codec, counted))
 }
 
-/// Put `ffmpeg` in a job of the system that ends with the engine, so that it does not go on if
-/// the engine is killed. Only on Windows; elsewhere it ends when it is done, and the next
-/// engine deletes what it left.
+/// Have `ffmpeg` end with the engine, so that it does not go on if the engine is killed
+/// ([`end_with_engine`]), and run it at a low priority on Unix. Where nothing ends it with the
+/// engine, it ends when it is done, and the next engine deletes what it left.
 fn contain(child: &Child) {
     end_with_engine(child);
     #[cfg(unix)]
@@ -1827,11 +1942,33 @@ fn contain(child: &Child) {
     }
 }
 
-/// Put a process that the engine started in the job of the system that ends with the engine,
-/// however the engine ends: the `ffmpeg` of a proxy, and the processes of plugins
-/// (`crate::plugins`). Only on Windows; elsewhere nothing is done.
+/// Prepare the command of a process that is to end with the engine ([`end_with_engine`]) before
+/// it is started: on macOS, where the reaper of the engine runs (`crate::reaper::ready`), it is
+/// made the first of a process group of its own, which the reaper kills whole, so that what the
+/// process starts in turn ends with it. Where the reaper does not run, the process is left in
+/// the process group of the engine, so that what ends that group, as Ctrl+C in a terminal, ends
+/// it too. Elsewhere nothing is done: on Windows the job of [`end_with_engine`] holds what the
+/// process starts as well.
+pub fn prepare_to_end_with_engine(command: &mut Command) {
+    #[cfg(target_os = "macos")]
+    if crate::reaper::ready() {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = command;
+}
+
+/// Have a process that the engine started end with the engine, however the engine ends: the
+/// `ffmpeg` of a proxy, and the processes of plugins (`crate::plugins`). On Windows it is put in
+/// a job of the system that ends with the engine; on macOS the reaper of the engine watches it,
+/// and kills it with the process group that it was started as the first of where the reaper ran
+/// as it was started ([`prepare_to_end_with_engine`], `crate::reaper`). Elsewhere nothing is
+/// done.
 pub fn end_with_engine(child: &Child) {
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    crate::reaper::watch(child);
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = child;
     #[cfg(windows)]
     {
@@ -1898,6 +2035,26 @@ mod tests {
             mirror: false,
             color: None,
         }
+    }
+
+    /// Where the reaper of the engine does not run, an `ffmpeg` that is to end with the engine is
+    /// left in the process group of the engine, so that what ends that group, as Ctrl+C in a
+    /// terminal, ends it too: it is the first of a group of its own only where the reaper runs
+    /// to kill that group. A test of the engine is no reaper, so none runs here.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_ffmpeg_is_left_in_the_group_of_the_engine_where_no_reaper_runs() {
+        use rustix::process::{getpgid, Pid};
+
+        assert!(!crate::reaper::ready(), "a test of the engine is no reaper");
+        let mut child = contained_command(Path::new("/bin/sleep"))
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let group = getpgid(Some(Pid::from_child(&child)));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(group.unwrap(), getpgid(None).unwrap());
     }
 
     #[test]
@@ -1983,30 +2140,65 @@ mod tests {
     }
 
     #[test]
-    fn the_recipes_are_nvenc_then_prores() {
+    fn the_recipes_are_nvenc_or_videotoolbox_then_prores() {
         let both = " V....D hevc_nvenc  NVIDIA\n VFS... prores_ks  Apple\n";
         let cuda: &[Recipe] = if cfg!(any(windows, target_os = "linux")) {
             &[Recipe::Cuda, Recipe::Nvenc, Recipe::Prores]
         } else {
             &[Recipe::Nvenc, Recipe::Prores]
         };
-        assert_eq!(recipes(both, false, None), cuda);
-        assert_eq!(recipes(both, true, None), [Recipe::Prores]);
+        assert_eq!(recipes(both, false, false, None), cuda);
+        assert_eq!(recipes(both, true, false, None), [Recipe::Prores]);
         assert_eq!(
-            recipes(both, false, Some(Encoder::Prores)),
+            recipes(both, false, false, Some(Encoder::Prores)),
             [Recipe::Prores]
         );
         assert_eq!(
-            recipes(both, false, Some(Encoder::Nvenc)),
+            recipes(both, false, false, Some(Encoder::Nvenc)),
             cuda[..cuda.len() - 1]
         );
         assert_eq!(
-            recipes(" VFS... prores_ks  Apple\n", false, None),
+            recipes(" VFS... prores_ks  Apple\n", false, false, None),
             [Recipe::Prores]
         );
-        assert_eq!(recipes("", false, None), []);
+        assert_eq!(recipes("", false, false, None), []);
+        // The ffmpeg of macOS has VideoToolbox, which comes before ProRes there; that NVENC
+        // failed is nothing to it.
+        let mac = " V....D hevc_videotoolbox  VideoToolbox\n VFS... prores_ks  Apple\n";
+        for nvenc_failed in [false, true] {
+            assert_eq!(
+                recipes(mac, nvenc_failed, false, None),
+                [Recipe::VideoToolbox, Recipe::Prores]
+            );
+        }
+        assert_eq!(
+            recipes(mac, false, false, Some(Encoder::VideoToolbox)),
+            [Recipe::VideoToolbox]
+        );
+        assert_eq!(
+            recipes(mac, false, false, Some(Encoder::Prores)),
+            [Recipe::Prores]
+        );
+        assert_eq!(recipes(mac, false, false, Some(Encoder::Nvenc)), []);
+        assert_eq!(recipes(both, false, false, Some(Encoder::VideoToolbox)), []);
         assert_eq!(Encoder::parse("prores"), Ok(Encoder::Prores));
+        assert_eq!(Encoder::parse("videotoolbox"), Ok(Encoder::VideoToolbox));
         assert!(Encoder::parse("x264").is_err());
+    }
+
+    #[test]
+    fn videotoolbox_whose_encoder_could_make_no_session_is_not_tried_again() {
+        let mac = " V....D hevc_videotoolbox  VideoToolbox\n VFS... prores_ks  Apple\n";
+        for nvenc_failed in [false, true] {
+            assert_eq!(recipes(mac, nvenc_failed, true, None), [Recipe::Prores]);
+        }
+        assert_eq!(recipes(mac, false, true, Some(Encoder::VideoToolbox)), []);
+        // That VideoToolbox failed is nothing to NVENC.
+        let both = " V....D hevc_nvenc  NVIDIA\n VFS... prores_ks  Apple\n";
+        assert_eq!(
+            recipes(both, false, true, None),
+            recipes(both, false, false, None)
+        );
     }
 
     #[test]
@@ -2039,6 +2231,17 @@ mod tests {
             assert!(text.contains(wanted), "{wanted}: {text}");
         }
         assert!(!text.contains("-readrate"));
+        // VideoToolbox decodes, and gives the frames to the processor to be scaled: intra frames
+        // of HEVC, in Main 10 of a picture of more than 8 bits, as NVENC makes them.
+        let text = arguments(Recipe::VideoToolbox, &job, 2, Path::new("/p.part"), None).join(" ");
+        for wanted in [
+            "-hwaccel videotoolbox -i file:/media/a b.mp4",
+            "-vf scale=1920:1080:flags=bicubic -pix_fmt p010le",
+            "-c:v hevc_videotoolbox -profile:v main10 -g 1 -bf 0 -q:v 65",
+        ] {
+            assert!(text.contains(wanted), "{wanted}: {text}");
+        }
+        assert!(!text.contains("-hwaccel_output_format"), "{text}");
         let eight = Job {
             video: video(640, 360, 8, "h264"),
             ..job
@@ -2055,6 +2258,12 @@ mod tests {
         let text = arguments(Recipe::Prores, &eight, 0, Path::new("/p.part"), None).join(" ");
         assert!(
             text.contains("-pix_fmt yuv422p10le -c:v prores_ks -profile:v 0"),
+            "{text}"
+        );
+        let text = arguments(Recipe::VideoToolbox, &eight, 0, Path::new("/p.part"), None).join(" ");
+        assert!(!text.contains("-vf"), "{text}");
+        assert!(
+            text.contains("-pix_fmt nv12 -c:v hevc_videotoolbox -profile:v main -g 1"),
             "{text}"
         );
     }
@@ -2451,22 +2660,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// What the `ffmpeg` of FFmpeg 8.1 says where there is no card of NVIDIA: its last line does
+    /// not name NVENC.
+    pub(super) const NO_CARD: [&str; 5] = [
+        "[hevc_nvenc @ 01] dl_fn->cuda_dl->cuInit(0) failed -> CUDA_ERROR_NO_DEVICE: no \
+         CUDA-capable device is detected",
+        "[vost#0:0/hevc_nvenc @ 02] [enc:hevc_nvenc @ 03] Error while opening encoder - maybe \
+         incorrect parameters such as bit_rate, rate, width or height.",
+        "[vf#0:0 @ 04] Error sending frames to consumers: Unknown error occurred",
+        "[vost#0:0/hevc_nvenc @ 02] [enc:hevc_nvenc @ 03] Could not open encoder before EOF",
+        "[out#0/mov @ 05] Nothing was written into output file, because at least one of its \
+         streams received no packets.",
+    ];
+
     #[test]
     fn nvenc_that_cannot_start_is_named_as_why_ffmpeg_failed() {
-        // What the ffmpeg of FFmpeg 8.1 says where there is no card of NVIDIA: its last line
-        // does not name NVENC.
-        let said = [
-            "[hevc_nvenc @ 01] dl_fn->cuda_dl->cuInit(0) failed -> CUDA_ERROR_NO_DEVICE: no \
-             CUDA-capable device is detected",
-            "[vost#0:0/hevc_nvenc @ 02] [enc:hevc_nvenc @ 03] Error while opening encoder - maybe \
-             incorrect parameters such as bit_rate, rate, width or height.",
-            "[vf#0:0 @ 04] Error sending frames to consumers: Unknown error occurred",
-            "[vost#0:0/hevc_nvenc @ 02] [enc:hevc_nvenc @ 03] Could not open encoder before EOF",
-            "[out#0/mov @ 05] Nothing was written into output file, because at least one of its \
-             streams received no packets.",
-            "",
-        ]
-        .join("\n");
+        let said = format!("{}\n", NO_CARD.join("\n"));
         assert!(
             cause(&said).starts_with("[hevc_nvenc @ 01] dl_fn->cuda_dl->cuInit(0) failed"),
             "{}",
@@ -2476,6 +2685,206 @@ mod tests {
         let said = "[in#0 @ 0] Error opening input: Invalid data found\nError opening x.mp4.\n\n";
         assert_eq!(cause(said), "Error opening x.mp4.");
         assert_eq!(cause(" \n"), "it said nothing");
+    }
+
+    /// What the `ffmpeg` of FFmpeg 9.0.3 said on a Mac with an Apple M3 as it made the proxy of a
+    /// file of H.264 by the recipe of VideoToolbox, kept by a sandbox from the service of the
+    /// system that runs the encoder (as a Mac whose graphics have no encoder of HEVC keeps it):
+    /// the encoder could make no compression session, and the last line says only that nothing
+    /// was written.
+    pub(super) const NO_ENCODER: [&str; 10] = [
+        "[hevc_videotoolbox @ 0x7874c78a80] Cannot create compression session: -12903",
+        "[hevc_videotoolbox @ 0x7874c78a80] Try -allow_sw 1. The hardware encoder may be busy, or \
+         not supported.",
+        "[vost#0:0/hevc_videotoolbox @ 0x7875044300] [enc:hevc_videotoolbox @ 0x7874c20460] Error \
+         while opening encoder - maybe incorrect parameters such as bit_rate, rate, width or \
+         height.",
+        "[vf#0:0 @ 0x7874d4c000] Error sending frames to consumers: Generic error in an external \
+         library",
+        "[vf#0:0 @ 0x7874d4c000] Task finished with error code: -542398533 (Generic error in an \
+         external library)",
+        "[vf#0:0 @ 0x7874d4c000] Terminating thread with return code -542398533 (Generic error in \
+         an external library)",
+        "[vost#0:0/hevc_videotoolbox @ 0x7875044300] [enc:hevc_videotoolbox @ 0x7874c20460] Could \
+         not open encoder before EOF",
+        "[vost#0:0/hevc_videotoolbox @ 0x7875044300] Task finished with error code: -22 (Invalid \
+         argument)",
+        "[vost#0:0/hevc_videotoolbox @ 0x7875044300] Terminating thread with return code -22 \
+         (Invalid argument)",
+        "[out#0/mov @ 0x7874c50240] Nothing was written into output file, because at least one of \
+         its streams received no packets.",
+    ];
+
+    /// What it said of a file of H.264 whose frames were damaged, decoded by VideoToolbox on the
+    /// graphics: the last 5 lines of 144.
+    const DAMAGED: [&str; 5] = [
+        "[h264 @ 0x77d6c78700] No frame decoded?",
+        "[vist#0:0/h264 @ 0x77d700c300] [dec:h264 @ 0x77d7018280] Decoding error: Generic error in \
+         an external library",
+        "[vist#0:0/h264 @ 0x77d700c300] [dec:h264 @ 0x77d7018280] Decode error rate 1 exceeds \
+         maximum 0.666667",
+        "[vist#0:0/h264 @ 0x77d700c300] [dec:h264 @ 0x77d7018280] Task finished with error code: \
+         -1145393733 (Error number -1145393733 occurred)",
+        "[vist#0:0/h264 @ 0x77d700c300] [dec:h264 @ 0x77d7018280] Terminating thread with return \
+         code -1145393733 (Error number -1145393733 occurred)",
+    ];
+
+    /// What it said of a file of HEVC of 10 bits whose frames were damaged, where a sandbox kept
+    /// it from the decoder of VideoToolbox and the processor decoded it: the first line of 105, in
+    /// which the decoder names VideoToolbox, and the last 3.
+    const DAMAGED_ON_THE_PROCESSOR: [&str; 4] = [
+        "[hevc @ 0x7570c5d180] Failed setup for format videotoolbox_vld: hwaccel initialisation \
+         returned error.",
+        "[vist#0:0/hevc @ 0x757100c300] [dec:hevc @ 0x7570c34500] Decode error rate 0.675676 \
+         exceeds maximum 0.666667",
+        "[vist#0:0/hevc @ 0x757100c300] [dec:hevc @ 0x7570c34500] Task finished with error code: \
+         -1145393733 (Error number -1145393733 occurred)",
+        "[vist#0:0/hevc @ 0x757100c300] [dec:hevc @ 0x7570c34500] Terminating thread with return \
+         code -1145393733 (Error number -1145393733 occurred)",
+    ];
+
+    /// What it said of a file of H.264 cut short, which cannot be opened (its path put as
+    /// `/media/cut.mp4`).
+    const CUT: [&str; 4] = [
+        "[in#0 @ 0x7964c40000] moov atom not found",
+        "[in#0 @ 0x7965018140] Error opening input: Invalid data found when processing input",
+        "Error opening input file file:/media/cut.mp4.",
+        "Error opening input files: Invalid data found when processing input",
+    ];
+
+    #[test]
+    fn videotoolbox_that_can_make_no_session_is_told_apart_from_a_picture_that_cannot_be_decoded() {
+        // As `run_ffmpeg` says why ffmpeg failed.
+        let message = |status: u8, said: &[&str]| {
+            format!(
+                "ffmpeg ended with exit status: {status}: {}",
+                cause(&said.join("\n"))
+            )
+        };
+        let no_encoder = message(187, &NO_ENCODER);
+        assert_eq!(
+            no_encoder,
+            "ffmpeg ended with exit status: 187: [hevc_videotoolbox @ 0x7874c78a80] Cannot create \
+             compression session: -12903"
+        );
+        assert!(videotoolbox_itself_failed(&no_encoder));
+        // A picture that cannot be decoded, on the graphics or by the processor, or a file that
+        // cannot be opened, is the file's: its last line says why, and VideoToolbox is tried
+        // again.
+        for (status, said) in [
+            (69, &DAMAGED[..]),
+            (69, &DAMAGED_ON_THE_PROCESSOR[..]),
+            (183, &CUT[..]),
+        ] {
+            let failed = message(status, said);
+            assert!(failed.ends_with(said[said.len() - 1]), "{failed}");
+            assert!(!videotoolbox_itself_failed(&failed), "{failed}");
+        }
+        // An encoder that VideoToolbox cannot find (`kVTCouldNotFindVideoEncoderErr`) is taken
+        // for it too; one that is busy for now is not.
+        assert!(videotoolbox_itself_failed(
+            &no_encoder.replace("-12903", "-12908")
+        ));
+        assert!(!videotoolbox_itself_failed(
+            &no_encoder.replace("-12903", "-12915")
+        ));
+        // Nor is what else the encoder says (on a run that may fail for another reason), what
+        // the decoder says of VideoToolbox, or what NVENC says.
+        for line in [
+            "[hevc_videotoolbox @ 0x7622c40a80] Error setting profile/level property: -12902. \
+             Output will be encoded using a supported profile/level combination.",
+            DAMAGED_ON_THE_PROCESSOR[0],
+            "[hevc_nvenc @ 01] dl_fn->cuda_dl->cuInit(0) failed -> CUDA_ERROR_NO_DEVICE: no \
+             CUDA-capable device is detected",
+        ] {
+            assert_eq!(no_session(line), None, "{line}");
+            let failed = format!("ffmpeg ended with exit status: 1: {line}");
+            assert!(!videotoolbox_itself_failed(&failed), "{failed}");
+        }
+    }
+
+    #[test]
+    fn a_run_that_failed_is_remembered_of_its_encoder_only_where_the_encoder_itself_failed() {
+        // As `run_ffmpeg` says why ffmpeg failed.
+        let message = |status: u8, said: &[&str]| {
+            format!(
+                "ffmpeg ended with exit status: {status}: {}",
+                cause(&said.join("\n"))
+            )
+        };
+        let no_encoder = message(187, &NO_ENCODER);
+        // What the ffmpeg of FFmpeg 8.1 says where there is no card of NVIDIA, as
+        // `nvenc_that_cannot_start_is_named_as_why_ffmpeg_failed` has it.
+        let no_card = message(
+            1,
+            &[
+                "[hevc_nvenc @ 01] dl_fn->cuda_dl->cuInit(0) failed -> CUDA_ERROR_NO_DEVICE: no \
+                 CUDA-capable device is detected",
+                "[out#0/mov @ 05] Nothing was written into output file, because at least one of \
+                 its streams received no packets.",
+            ],
+        );
+        let cut = message(183, &CUT);
+        // (the recipe, what its run said, whether NVENC is remembered, and VideoToolbox)
+        let table = [
+            // The encoder of VideoToolbox could make no session, or found no encoder: it is not
+            // tried again.
+            (Recipe::VideoToolbox, no_encoder.clone(), false, true),
+            (
+                Recipe::VideoToolbox,
+                no_encoder.replace("-12903", "-12908"),
+                false,
+                true,
+            ),
+            // One that is busy for now, a picture that cannot be decoded and a file that cannot
+            // be opened are not its own failures.
+            (
+                Recipe::VideoToolbox,
+                no_encoder.replace("-12903", "-12915"),
+                false,
+                false,
+            ),
+            (Recipe::VideoToolbox, message(69, &DAMAGED), false, false),
+            (
+                Recipe::VideoToolbox,
+                message(69, &DAMAGED_ON_THE_PROCESSOR),
+                false,
+                false,
+            ),
+            (Recipe::VideoToolbox, cut.clone(), false, false),
+            (Recipe::VideoToolbox, no_card.clone(), false, false),
+            // What the run of another recipe says is nothing to VideoToolbox.
+            (Recipe::Prores, no_encoder.clone(), false, false),
+            (Recipe::Nvenc, no_encoder, false, false),
+            // NVENC, by its own recipe, whose message names it in any letter case.
+            (Recipe::Nvenc, no_card.clone(), true, false),
+            (
+                Recipe::Nvenc,
+                "ffmpeg ended with exit code: 1: OpenEncodeSessionEx failed: no NVENC capable \
+                 devices found"
+                    .to_owned(),
+                true,
+                false,
+            ),
+            (Recipe::Nvenc, cut, false, false),
+            // Not by the recipe that decodes on the card with CUDA, nor by another.
+            (Recipe::Cuda, no_card.clone(), false, false),
+            (Recipe::Prores, no_card, false, false),
+        ];
+        for (recipe, message, nvenc, videotoolbox) in table {
+            let dir = tempfile::tempdir().unwrap();
+            let proxies = Proxies::new(&Setup::default(), dir.path());
+            let inner = proxies.inner.as_ref().unwrap();
+            remember(inner, recipe, &message);
+            assert_eq!(
+                (
+                    inner.nvenc_failed.load(Ordering::Acquire),
+                    inner.videotoolbox_failed.load(Ordering::Acquire)
+                ),
+                (nvenc, videotoolbox),
+                "{recipe:?}: {message}"
+            );
+        }
     }
 
     #[test]

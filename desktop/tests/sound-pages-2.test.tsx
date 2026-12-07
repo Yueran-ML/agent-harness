@@ -30,6 +30,7 @@ import type { AiModels } from '../src/studio/photoEngine';
 import type { Change } from '../src/studio/timeline/commands';
 import type { DialogueProfile, VideoJobResult } from '../src/studio/videoAiEngine';
 import type { BeatsRef } from '../src/studio/videoAiModel';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 import { clip, media as interview, timeline } from './timeline-fixture';
 
@@ -573,6 +574,17 @@ describe('the AI Music Editor of the inspector', () => {
     await settle();
     expect(vi.mocked(handle.ask).mock.calls).toEqual([[{ kind: 'music_edit', timeline: 't1', clip: 'c1', length: 300 }, 7]]);
     expect(one('music-editor-job-stage').textContent).toBe('Queued');
+  });
+
+  it('leaves Enter and Escape in the length to an input method that is putting a timecode together', () => {
+    editorOf(projectOf([music()]), 'c1');
+    fireEvent.change(one('music-editor-length'), { target: { value: '1200' } });
+    fireEvent.keyDown(one('music-editor-length'), composing('Enter'));
+    expect(control('music-editor-length').value).toBe('1200');
+    fireEvent.keyDown(one('music-editor-length'), composing('Escape'));
+    expect(control('music-editor-length').value).toBe('1200');
+    fireEvent.keyDown(one('music-editor-length'), { key: 'Enter' });
+    expect(control('music-editor-length').value).toBe('00:00:12:00');
   });
 
   it('puts another version in the place of the one applied by taking its step back while it is the latest, and none once the project changed', async () => {

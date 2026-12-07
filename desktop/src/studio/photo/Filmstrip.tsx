@@ -1,5 +1,6 @@
 import { useEffect, useRef, type DragEvent } from 'react';
 import { useWords } from '../../app/locale';
+import { onMac } from '../../app/system';
 import type { Media, Photo } from '../engine';
 import { StripSpace, useStrip, type StripSize } from '../strip';
 import { draggedPhotos, PHOTO_DRAG, pictureOf } from './library';
@@ -38,7 +39,9 @@ export function Filmstrip({ photos, media, thumbnails, chosen, current, session,
     const element = list.current;
     if (!element) return undefined;
     const wheel = (event: WheelEvent) => {
-      const by = event.deltaY !== 0 ? event.deltaY : -event.deltaX;
+      // A turn down goes right. On macOS a sideways swipe that scrolls right, and a turn of the wheel down with Shift, are told
+      // with `deltaX` above zero, and go right as well; elsewhere a turn told sideways goes the other way, as it always has.
+      const by = event.deltaY !== 0 ? event.deltaY : onMac() ? event.deltaX : -event.deltaX;
       if (by === 0) return;
       event.preventDefault();
       element.scrollLeft += by;

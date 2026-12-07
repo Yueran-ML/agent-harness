@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { useWords } from '../../app/locale';
+import { onMac } from '../../app/system';
 import type { Media, Photo } from '../engine';
 import { StripSpace, useStrip, type StripSize } from '../strip';
 import { pictureOf } from '../photo/library';
@@ -40,7 +41,9 @@ export function PhotoStrip({ photos, media, thumbnails, chosen, current, session
     const element = list.current;
     if (!element) return undefined;
     const wheel = (event: WheelEvent) => {
-      const by = event.deltaY !== 0 ? event.deltaY : -event.deltaX;
+      // A turn down goes right. On macOS a sideways swipe that scrolls right, and a turn of the wheel down with Shift, are told
+      // with `deltaX` above zero, and go right as well; elsewhere a turn told sideways goes the other way, as it always has.
+      const by = event.deltaY !== 0 ? event.deltaY : onMac() ? event.deltaX : -event.deltaX;
       if (by === 0) return;
       event.preventDefault();
       element.scrollLeft += by;
@@ -61,8 +64,9 @@ export function PhotoStrip({ photos, media, thumbnails, chosen, current, session
     const card = list.current?.querySelector<HTMLElement>(`[data-photo="${photo}"]`);
     if (card) { focusing.current = null; card.focus(); }
   });
+  // The arrows, Home and End go from photo to photo whether Ctrl is held or not, and on a Mac whether ⌘ is, held in its place there.
   const keys = (event: KeyboardEvent<HTMLOListElement>) => {
-    if (photos.length === 0 || event.altKey || event.metaKey) return;
+    if (photos.length === 0 || event.altKey || (event.metaKey && !onMac())) return;
     const at = photos.findIndex(photo => photo.id === current);
     const to = event.key === 'ArrowRight' ? Math.min(photos.length - 1, at + 1) : event.key === 'ArrowLeft' ? Math.max(0, at - 1)
       : event.key === 'Home' ? 0 : event.key === 'End' ? photos.length - 1 : -1;

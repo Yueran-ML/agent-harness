@@ -351,6 +351,7 @@ describe('what the Photo page works out', () => {
     expect(photoKey(key({ key: 'ArrowLeft', shift: true }))).toEqual({ kind: 'step', by: -1, extend: true });
     expect(photoKey(key({ key: 'End' }))).toEqual({ kind: 'end', last: true, extend: false });
     expect(photoKey(key({ key: 'z', ctrl: true, shift: true }))).toEqual({ kind: 'history', method: 'history.redo' });
+    expect(photoKey(key({ key: 'y', ctrl: true, code: 'KeyY' }))).toEqual({ kind: 'history', method: 'history.redo' });
     expect(photoKey(key({ key: 'a', ctrl: true }))).toEqual({ kind: 'all' });
     expect(photoKey(key({ key: 'g' }))).toEqual({ kind: 'lightbox' });
     // Ctrl+B, Ctrl+N and Ctrl+K are the window's; a key held down rates once; an input method's key is its own.
@@ -360,6 +361,34 @@ describe('what the Photo page works out', () => {
     expect(photoKey(key({ key: 'p', alt: true }))).toBeNull();
   });
 
+  it('takes ⌘ for Ctrl on a Mac, which holds it in its place, and leaves ⌘B, ⌘N, ⌘K and the keys of the system to the window', () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    expect(photoKey(key({ key: 'z', meta: true, code: 'KeyZ' }))).toEqual({ kind: 'history', method: 'history.undo' });
+    expect(photoKey(key({ key: 'z', meta: true, shift: true, code: 'KeyZ' }))).toEqual({ kind: 'history', method: 'history.redo' });
+    expect(photoKey(key({ key: 'a', meta: true, code: 'KeyA' }))).toEqual({ kind: 'all' });
+    expect(['c', 'v', 's', 'e'].map(each => photoKey(key({ key: each, meta: true, shift: true, code: `Key${each.toUpperCase()}` })))).toEqual(
+      ['copySettings', 'pasteSettings', 'syncSettings', 'export'].map(kind => ({ kind })));
+    // ⌘Y does not redo on a Mac; ⌘ with a letter of Lightroom's or a digit is no flag and no rating.
+    for (const each of ['b', 'n', 'k', 'j', 'y', 'p', 'x', 'h', 'm', 'w', 'q']) expect(photoKey(key({ key: each, meta: true, code: `Key${each.toUpperCase()}` }))).toBeNull();
+    expect(photoKey(key({ key: '3', meta: true, code: 'Digit3' }))).toBeNull();
+    expect(photoKey(key({ key: 'Backspace', meta: true }))).toBeNull();
+    // A tool that takes ⌘A takes it before the page.
+    expect(photoKey(key({ key: 'a', meta: true, code: 'KeyA' }), each => each.meta && each.key === 'a')).toBeNull();
+  });
+
+  it('takes no key with the Windows key held on Windows, with Ctrl, with Shift or alone, as no tool is asked about it', () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    const asked = vi.fn(() => false);
+    for (const fields of [{ meta: true }, { meta: true, ctrl: true }, { meta: true, shift: true }, { meta: true, ctrl: true, shift: true }]) {
+      for (const each of ['z', 'y', 'a', 'c', 'v', 's', 'e', 'p', 'x', 'u', 'g', '3', '0', 'Backspace', 'Delete', 'ArrowLeft']) {
+        expect(photoKey(key({ key: each, ...fields }), asked)).toBeNull();
+      }
+    }
+    expect(asked).not.toHaveBeenCalled();
+    expect(photoKey(key({ key: 'z', ctrl: true, code: 'KeyZ' }))).toEqual({ kind: 'history', method: 'history.undo' });
+    expect(photoKey(key({ key: 'y', ctrl: true, code: 'KeyY' }))).toEqual({ kind: 'history', method: 'history.redo' });
+  });
+
   it('measures a photo as its frame has it, and a file as Windows does', () => {
     expect(photoSize(PHOTOS[0], MEDIA[0])).toEqual({ width: 6000, height: 4000 });
     const turned = { ...PHOTOS[0], versions: [{ ...newLook('Version 1'), frame: { ...newLook('').frame, turns: 1 } }] };
@@ -367,11 +396,19 @@ describe('what the Photo page works out', () => {
     const cropped = { ...PHOTOS[0], versions: [{ ...newLook('Version 1'), frame: { ...newLook('').frame, crop: { x: 10, y: 10, width: 1999.6, height: 1000.4 } } }] };
     expect(photoSize(cropped, MEDIA[0])).toEqual({ width: 2000, height: 1000 });
     expect([512, 2048, 3 * 1024 * 1024, 5 * 1024 ** 3].map(fileSize)).toEqual(['512 B', '2.0 KB', '3.0 MB', '5.0 GB']);
+    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    expect([1000, 5_000_000].map(fileSize)).toEqual(['1000 B', '4.8 MB']);
+  });
+
+  it('measures a file on a Mac as the Finder does, in units of 1000', () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    expect([512, 999, 1000, 2048, 5_000_000, 3 * 1024 * 1024, 5 * 1024 ** 3].map(fileSize))
+      .toEqual(['512 B', '999 B', '1.0 KB', '2.0 KB', '5.0 MB', '3.1 MB', '5.4 GB']);
   });
 });
 
 describe('the Photo page among the pages', () => {
-  it('lies after Color in the bar of pages, with an icon, on Windows only, and is mounted only while it is shown', async () => {
+  it('lies after Color in the bar of pages, with an icon, on Windows and macOS only, and is mounted only while it is shown', async () => {
     const engine = fakeEngine(projectOf());
     render(<Studio cwd="F:/photos" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
     await settle();
@@ -386,6 +423,8 @@ describe('the Photo page among the pages', () => {
     fireEvent.click(tabs[0]);
     expect(marked('photo-page')).toEqual([]);
     (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    expect(studioPages()).toContain('photo');
+    (window as { columbina?: unknown }).columbina = { platform: 'linux' };
     expect(studioPages()).not.toContain('photo');
   });
 });
@@ -562,6 +601,32 @@ describe('the stills and the photos', () => {
     drag(card('p2'), row('Evening'));
     await settle();
     expect(last(engine.bridge)).toEqual([{ op: 'put_photos', album: 'l7', photos: ['p2'] }]);
+  });
+
+  it('chooses every still by ⌘A on a Mac, which holds it in the place of Ctrl+A, and one more by a ⌘-click', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    await mount();
+    const chosen = () => marked('still').filter(each => each.getAttribute('aria-selected') === 'true').map(each => each.dataset.media);
+    fireEvent.click(stillRow('m2'));
+    fireEvent.click(stillRow('m4'), { metaKey: true });
+    expect(chosen()).toEqual(['m2', 'm4']);
+    expect(fireEvent.keyDown(stillRow('m4'), { key: 'a', code: 'KeyA', metaKey: true })).toBe(false);
+    expect(chosen()).toEqual(['m1', 'm2', 'm3', 'm4']);
+  });
+
+  it('chooses no still by the Windows key and A on Windows, or by the Windows key and an arrow, but one more by a click with it as before', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    await mount();
+    const chosen = () => marked('still').filter(each => each.getAttribute('aria-selected') === 'true').map(each => each.dataset.media);
+    fireEvent.click(stillRow('m2'));
+    fireEvent.click(stillRow('m4'), { metaKey: true });
+    expect(chosen()).toEqual(['m2', 'm4']);
+    expect(fireEvent.keyDown(stillRow('m4'), { key: 'a', code: 'KeyA', metaKey: true })).toBe(true);
+    expect(fireEvent.keyDown(stillRow('m4'), { key: 'a', code: 'KeyA', ctrlKey: true, metaKey: true })).toBe(true);
+    expect(fireEvent.keyDown(stillRow('m4'), { key: 'ArrowUp', code: 'ArrowUp', metaKey: true })).toBe(true);
+    expect(chosen()).toEqual(['m2', 'm4']);
+    expect(fireEvent.keyDown(stillRow('m4'), { key: 'a', code: 'KeyA', ctrlKey: true })).toBe(false);
+    expect(chosen()).toEqual(['m1', 'm2', 'm3', 'm4']);
   });
 
   it('imports photos by the import of the media pool, and the stills among the files become photos of the album shown', async () => {
@@ -1344,6 +1409,24 @@ describe('the keys of the Photo page', () => {
     expect(shown()).toEqual(['p2', 'p3']);
   });
 
+  it('are written in the button that takes the photos out as the system writes them, ⌫ on a Mac, where Backspace takes them out too, and Delete on Windows', async () => {
+    const labels = en.label.studio.photoPage;
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    const engine = await mount();
+    expect(button('remove-photos').title).toBe(`${labels.removePhotos} (⌫)`);
+    fireEvent.click(row('Trip'));
+    expect(button('remove-photos').title).toBe(`${labels.removeFromAlbum} (⌫)`);
+    press('Backspace');
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'take_photos', album: 'l5', photos: ['p1'] }]);
+    cleanup();
+    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    await mount();
+    expect(button('remove-photos').title).toBe(`${labels.removePhotos} (Delete)`);
+    fireEvent.click(row('Trip'));
+    expect(button('remove-photos').title).toBe(`${labels.removeFromAlbum} (Delete)`);
+  });
+
   it('are not taken while a name is written, nor from a field', async () => {
     const engine = await mount();
     fireEvent.click(one('album-new'));
@@ -1758,6 +1841,25 @@ describe('the order of the photos of an album', () => {
     expect(shown()).toEqual(['p2', 'p1', 'p3']);
   });
 
+  it('writes the keys that move the photos as the system does, Alt+← on Windows and ⌥← on a Mac, in the buttons and in the list of keys', async () => {
+    const labels = en.label.studio.photoPage;
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    await mount(inOrder());
+    expect([button('move-earlier').title, button('move-later').title]).toEqual([`${labels.moveEarlier} (⌥←)`, `${labels.moveLater} (⌥→)`]);
+    const keys = document.querySelector<HTMLElement>('.photo-keys')!.title;
+    expect(keys).toContain('the arrow keys move along the filmstrip, ⌥ with the arrow keys moves the photos chosen within the album');
+    expect(keys).toContain('⇧⌘C copies its settings');
+    expect(keys).not.toMatch(/Alt|Ctrl/);
+    cleanup();
+    (window as { columbina?: unknown }).columbina = { platform: 'win32' };
+    await mount(inOrder());
+    expect([button('move-earlier').title, button('move-later').title]).toEqual([`${labels.moveEarlier} (Alt+←)`, `${labels.moveLater} (Alt+→)`]);
+    expect(document.querySelector<HTMLElement>('.photo-keys')!.title).toContain('Alt with the arrow keys moves the photos chosen within the album');
+    // Each language takes the key that is held as the system writes it.
+    expect(zhCN.hint.studio.photoPage.keys('⌥', '⇧⌘C', '⇧⌘V', '⇧⌘S', '⇧⌘E')).toContain('，⌥ 加方向键在相册内移动选中的照片，');
+    expect(ja.hint.studio.photoPage.keys('⌥', '⇧⌘C', '⇧⌘V', '⇧⌘S', '⇧⌘E')).toContain('、⌥ と矢印キーで選んだ写真をアルバム内で移動し、');
+  });
+
   it('moves photos dragged on the filmstrip of an album before the photo that they are let go on, or to its end', async () => {
     const engine = await mount(inOrder());
     fireEvent.click(row('Trip'));
@@ -1913,6 +2015,23 @@ describe('the import of photos', () => {
     // Six were left out and four are listed.
     expect(one('left-out-more').textContent).toBe('+2');
     expect(one('import-notes').textContent).toContain('2 bursts');
+  });
+
+  it('says on a Mac what to do of what it left out there, with nothing copied to another computer', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    const shell = await withImports();
+    fireEvent.click(one('import-library'));
+    fireEvent.click(one('import-start'));
+    await settle();
+    await shell.finish({ ok: true, result: IMPORTED });
+    const said = en.hint.studio.photoPage;
+    const why = marked('left-out').map(each => each.querySelector('[data-test="left-out-why"]')!.textContent);
+    expect(why).toEqual([said.leftOutMac.icloud, said.leftOutMac.referenced, said.leftOut.not_still]);
+    expect(said.leftOutMac.icloud).toMatch(/Download Originals to this Mac.*import the library again/);
+    // A file kept outside the library is imported where it lies: one is left out only where it is not there, or where a folder
+    // on the way to it cannot be read.
+    expect(said.leftOutMac.referenced).toMatch(/not where it says they are or are in a folder that cannot be read.*get permission to read that folder, then import the library again, or locate them and import their folder/);
+    expect(why.join(' ')).not.toMatch(/copy|this computer/);
   });
 
   it('keeps saying how far an import has come while another page is shown, and what it did or why it failed once the page is shown again', async () => {

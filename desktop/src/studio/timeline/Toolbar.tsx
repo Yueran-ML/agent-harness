@@ -1,6 +1,7 @@
 import { memo, type Dispatch, type SetStateAction } from 'react';
 import { LocateFixed, Maximize2, Minus, Plus, MousePointer2, Scissors, Magnet, Link, Spline, UnfoldHorizontal } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { shortcutOf } from '../../app/system';
 import type { Tool } from './interact';
 
 /**
@@ -32,10 +33,10 @@ export const Toolbar = memo(function Toolbar({ name, tool, snapping, linked, fol
     {([['select', 'A', MousePointer2], ['trim', 'T', UnfoldHorizontal], ['blade', 'B', Scissors]] as const).map(([each, key, Icon]) => <button key={each} type="button" className="icon-btn"
       aria-label={labels[each]} title={`${labels[each]} (${key})`} aria-pressed={tool === each} onClick={() => onTool(each)}><Icon size={14} /></button>)}
     <button type="button" className="icon-btn" aria-label={labels.snap} title={`${labels.snap} (N)`} aria-pressed={snapping} onClick={() => onSnapping(value => !value)}><Magnet size={14} /></button>
-    <button type="button" className="icon-btn" aria-label={labels.linked} title={`${labels.linked} (Ctrl+Shift+L)`} aria-pressed={linked} onClick={() => onLinked(value => !value)}><Link size={14} /></button>
-    <button type="button" className="icon-btn" aria-label={labels.zoomOut} title={`${labels.zoomOut} (Ctrl+−)`} onClick={() => onZoom(0.8)}><Minus size={14} /></button>
-    <button type="button" className="icon-btn" aria-label={labels.zoomIn} title={`${labels.zoomIn} (Ctrl++)`} onClick={() => onZoom(1.25)}><Plus size={14} /></button>
-    <button type="button" className="icon-btn" aria-label={labels.fit} title={`${labels.fit} (Shift+Z)`} onClick={onFit}><Maximize2 size={14} /></button>
+    <button type="button" className="icon-btn" aria-label={labels.linked} title={`${labels.linked} (${shortcutOf('Ctrl+Shift+L')})`} aria-pressed={linked} onClick={() => onLinked(value => !value)}><Link size={14} /></button>
+    <button type="button" className="icon-btn" aria-label={labels.zoomOut} title={`${labels.zoomOut} (${shortcutOf('Ctrl+−')})`} onClick={() => onZoom(0.8)}><Minus size={14} /></button>
+    <button type="button" className="icon-btn" aria-label={labels.zoomIn} title={`${labels.zoomIn} (${shortcutOf('Ctrl++')})`} onClick={() => onZoom(1.25)}><Plus size={14} /></button>
+    <button type="button" className="icon-btn" aria-label={labels.fit} title={`${labels.fit} (${shortcutOf('Shift+Z')})`} onClick={onFit}><Maximize2 size={14} /></button>
     {!hideFollow && <button type="button" className="icon-btn" aria-label={labels.follow} title={labels.follow} aria-pressed={follow} onClick={() => onFollow(value => !value)}><LocateFixed size={14} /></button>}
     {onCurves && <button type="button" className="icon-btn" aria-label={words.label.studio.curves.title} title={words.label.studio.curves.title} aria-pressed={curves}
       onClick={onCurves} data-test="toggle-curves"><Spline size={14} /></button>}

@@ -40,7 +40,8 @@ from columbina.session import (
     UserMessageEvent,
 )
 from columbina.session.store import SESSION_FILE, workspace_key
-from support.launch import profile, stored
+from support.launch import profile, stored, with_notes
+from support.spellings import needs_case_ignored
 
 ANSWERS: tuple[dict[str, Any], ...] = (
     {"text": "The file says the answer is 42."},
@@ -161,6 +162,84 @@ def test_the_working_directory_is_the_current_one_unless_another_is_named(
     assert out.startswith("here  ")
 
 
+@needs_case_ignored
+def test_the_sessions_of_a_directory_are_listed_however_the_case_of_its_name_is_written(
+    home: Path, work: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    written(home, work, "here", TurnStartEvent(turn=1), said("Fix the parser."))
+
+    code, out, _ = looked("list", "--cwd", str(work).upper(), capsys=capsys)
+
+    assert code == 0
+    assert out.startswith("here  ")
+
+
+@needs_case_ignored
+def test_a_session_in_a_directory_written_in_another_case_is_kept_where_its_sessions_are(
+    home: Path, work: Path, tmp_path: Path
+) -> None:
+    chosen = profile(tmp_path, ANSWERS[0])
+    task = "What does notes.txt say?"
+
+    assert main(["run", task, "--profile", chosen, "--cwd", str(work).upper()]) == 0
+
+    assert len(list((home / "sessions" / workspace_key(work)).iterdir())) == 1
+
+
+@needs_case_ignored
+def test_a_session_in_a_directory_of_a_profile_in_another_case_is_kept_where_its_sessions_are(
+    home: Path, work: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("WHERE", str(work).upper())
+    there = {
+        "id": "frontend",
+        "config": {"model": {"provider": "deepseek", "model": "deepseek-flash"}, "cwd": "${WHERE}"},
+    }
+    chosen = profile(tmp_path, ANSWERS[0], extra=[there])
+    task = "What does notes.txt say?"
+
+    assert main(["run", task, "--profile", chosen]) == 0
+
+    assert len(list((home / "sessions" / workspace_key(work)).iterdir())) == 1
+
+
+@needs_case_ignored
+def test_a_directory_of_a_profile_in_another_case_keeps_the_dollar_signs_of_its_name(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The name on the disk holds two dollar signs, which a profile would read as one.
+    work = with_notes(tmp_path / "Work$$1")
+    monkeypatch.setenv("WHERE", str(work).upper())
+    there = {
+        "id": "frontend",
+        "config": {"model": {"provider": "deepseek", "model": "deepseek-flash"}, "cwd": "${WHERE}"},
+    }
+    chosen = profile(tmp_path, ANSWERS[0], extra=[there])
+    task = "What does notes.txt say?"
+
+    assert main(["run", task, "--profile", chosen]) == 0
+
+    assert len(list((home / "sessions" / workspace_key(work)).iterdir())) == 1
+
+
+@pytest.mark.parametrize("name", ["Work$$1", "Work${1", "Work${COLUMBINA_HOME}"])
+@pytest.mark.parametrize("named", [True, False], ids=["named", "started-in"])
+def test_a_session_in_a_directory_whose_name_holds_a_dollar_sign_is_kept_where_its_sessions_are(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, named: bool
+) -> None:
+    # Each dollar sign in these names is a dollar sign, and no variable of the environment.
+    work = with_notes(tmp_path / name)
+    chosen = profile(tmp_path, ANSWERS[0])
+    task = "What does notes.txt say?"
+    if not named:
+        monkeypatch.chdir(work)
+    where = ["--cwd", str(work)] if named else []
+
+    assert main(["run", task, "--profile", chosen, *where]) == 0
+
+    assert len(list((home / "sessions" / workspace_key(work)).iterdir())) == 1
+
+
 # Showing
 
 
@@ -184,6 +263,27 @@ def test_a_session_that_an_agent_left_is_told_turn_by_turn(
         "> And twice that?\n"
         "That is 84.\n"
     )
+
+
+@pytest.mark.parametrize(
+    "task", ["Print ${HOME} for me.", "Replace ${user.name} in app.js.", "Print $$ for me."]
+)
+def test_a_task_is_stored_as_it_was_written_whatever_dollar_signs_it_holds(
+    home: Path, work: Path, tmp_path: Path, task: str
+) -> None:
+    # Each dollar sign in these tasks is a dollar sign, and no variable of the environment.
+    chosen = profile(tmp_path, ANSWERS[0])
+
+    code = main(["run", task, "--profile", chosen, "--cwd", str(work), "--session-id", "s-1"])
+
+    assert code == 0
+    asked = [
+        block.text
+        for event in stored(home, work).events
+        if isinstance(event.data, UserMessageEvent) and event.data.source == "user"
+        for block in event.data.message.content
+    ]
+    assert asked == [task]
 
 
 def ran(call_id: str, took: int, *, failed: bool = False) -> ToolResultEvent:

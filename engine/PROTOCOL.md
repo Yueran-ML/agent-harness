@@ -102,10 +102,19 @@ columbina-engine --project <DIR> [--headless] [--idle-seconds <N>] [--no-proxies
   source monitor then plays on `null`). Frames that the capture could not keep up with are left
   out and counted (`audio_capture_dropped`, below).
 
-- The engine reads media with libav (FFmpeg's libraries, an LGPL shared build), which it finds
-  beside itself or on `PATH`: on Windows `avcodec-63.dll`, `avformat-63.dll`, `avutil-61.dll`,
-  `swscale-10.dll` (and `swresample-7.dll`, which they may use). Without them it cannot start
-  (on Windows it ends at once with `0xc0000135`).
+- The engine reads media with libav (FFmpeg's libraries, an LGPL shared build). On Windows it
+  finds them beside itself or on `PATH`: `avcodec-63.dll`, `avformat-63.dll`, `avutil-61.dll`,
+  `swscale-10.dll` (and `swresample-7.dll`, which they may use). On macOS they are
+  `libavcodec.63.dylib`, `libavformat.63.dylib`, `libavutil.61.dylib`, `libswscale.10.dylib` and
+  `libswresample.7.dylib`, loaded by the names that the engine was linked with, never looked for
+  on `PATH`: in the package of the application, beside the engine (`@loader_path/<name>`, as
+  `desktop/electron/engine-bundle.mjs` names them); in a build for development, at the absolute
+  paths of the build of FFmpeg that it was linked with. The desktop sets no `DYLD_*`. The Python
+  client (`columbina.video.engine`) puts the `lib` of `FFMPEG_DIR`, where that is set and holds
+  one, first in the `DYLD_FALLBACK_LIBRARY_PATH` of an engine that it starts, where dyld looks
+  last, for a library that is not where the engine names it (a build of FFmpeg moved since).
+  Without them it cannot start (on Windows it ends at once with `0xc0000135`; on macOS dyld
+  writes `Library not loaded` on stderr and ends it at once with SIGABRT).
 - To make proxies (below), an engine that is not `--headless` runs the `ffmpeg` of the same LGPL
   build, the first of: the file that `COLUMBINA_PROXY_FFMPEG` names, if it is an **absolute**
   path (one that is not is not taken, and is logged); `ffmpeg.exe` (`ffmpeg` elsewhere) **beside
@@ -239,14 +248,16 @@ Before `hello`, every other request is refused with `-32600`.
 | `media.make_proxy` | `{"media": "m1"}` | `{}` (see Proxies) |
 | `media.thumbnail` | `{"media": "m1", "frame": 50, "height": 90}` (`frame` optional) | `{"width": 160, "height": 90, "png": "<base64>"}` |
 | `media.waveform` | `{"media": "m1", "stream"?: 1}`, or `{"media":"m1","mix":[{"stream":1,"channel":0},{"stream":1,"channel":1}]}`, or `{"media":"m1","remix":2}`; each with `"from"?: 0, "to"?: 6000` (bins, both or neither) | `{"rate": 100, "channels": 2, "peaks": "<base64>"}`, with `"from"` and `"to"` where they were asked, or `{"pending": true}`; `mix` returns 1 channel |
-| `view.attach` | `{"monitor":"source" \| "timeline", "parent": "<handle>", "x": x, "y": y, "width": w, "height": h}` | `{"adapter": "<name>", "backend": "Dx12", "compiler": "dxc" \| "fxc" \| "auto" \| null}` |
+| `view.attach` | `{"monitor":"source" \| "timeline", "parent": "<handle>", "x": x, "y": y, "width": w, "height": h}` | `{"adapter": "<name>", "backend": "Dx12" \| "Metal", "compiler": "dxc" \| "fxc" \| "auto" \| null}`, and on macOS `"ca_context": n`, the number of the context of Core Animation that the desktop hosts (The view, On macOS) |
 | `view.place` | `{"monitor":"source" \| "timeline", "x": x, "y": y, "width": w, "height": h}` | `{}` |
 | `view.viewport` | `{"monitor": m}` to query; `{"monitor": m, "mode": "fit"}` or `{"monitor": m, "mode": "scale", "scale": 1.0, "center": {"x": 0.5, "y": 0.5}}` to set | The requested setting: `{"monitor", "mode"}` or `{"monitor", "mode", "scale", "center"}` |
 | `view.show` | `{"monitor":"source" \| "timeline", "shown": true \| false}` | `{}` |
 | `view.detach` | `{"monitor":"source" \| "timeline"}` | `{"detached": true \| false}` |
 | `view.display` | `{"hdr"?: true \| false}` | `{"hdr": true, "source": {"hdr_on": true, "hdr_shown": true, "peak_nits": 400.0, "sdr_white_nits": 148.0} \| null, "timeline": ... \| null}` (see The view) |
+| `view.screen` | `{"edr"?: {"current": 1.0, "potential": 16.0, "reference": 0.0} \| null}` | `{"edr": {...} \| null}`, what is kept: on macOS, what the screen of the desktop's window says of its extended dynamic range (see The view) |
 | `view.sample` | `{"monitor": m}` or `{"timeline": "t1", "frame": n}` or `{"photo": "p1"}`, `"x": 960.5, "y": 540.5, "size"?: 1, "grade"?: target, "node"?: "n1", "clip"?: "c1"`; with a timeline and a frame, `"fusion"?: {"clip": "c1", "node"?: "n4"}` | `{"frame", "x", "y", "size", "width", "height", "region", "rgb": [r, g, b], "node"?: {"grade", "node", "input", "output", "key"}, "fusion"?: {...}}`; of a photo `"photo"` in place of `"frame"` (see Samples and the pointer, Drawing photos) |
 | `view.pointer` | `{"monitor": m, "on": true \| false, "cursor"?: "arrow" \| "crosshair" \| "move" \| "resize_ew" \| "resize_ns" \| "none"}` | `{"monitor", "on", "cursor"}`, then `view.pointer` notifications (see Samples and the pointer) |
+| `view.input` | `{"monitor": m, "events": [{"kind": "down" \| "move" \| "wheel" \| "up" \| "cancel", "button"?, "buttons"?: ["left", ...], "x", "y", "delta"?, "clicks"?, "shift"?, "ctrl"?, "alt"?, "pen"?: {"pressure", "tilt"?, "eraser"?, "barrel"?}}, ...]}`, at most 256 events | `{"monitor", "taken": true \| false, "told": n}`: on macOS, what the pointer did over the view, as the page saw it; elsewhere `-32003` `unsupported` (see Samples and the pointer, On macOS) |
 | `view.overlay` | `{"monitor": "timeline", "overlay": {"canvas": [w, h], "lines"?: [[[x, y], ...], ...], "dots"?: [{"kind": "tick" \| "key" \| "active" \| "current", "at": [[x, y], ...]}, ...], "shade"?: [x, y, w, h]} \| null}` to draw or to clear; `{"monitor": "timeline"}` to ask | `{"monitor": "timeline", "lines": n, "dots": m, "shade"?: true}`: how many lines and dots the view draws over its picture from now on, and whether it shades it (see Marks over the picture) |
 | `window.bind` | `{monitor:"timeline",revision,timeline,target,clip?,node,selected,visible,outline,tool}` | `{binding,sequence}`; existing Window controls of every shape (see Circular and Gradient Window controls, Linear and Polygon Window controls, Curve Window controls) |
 | `window.input` | `{binding,kind:"down"\|"move"\|"up"\|"cancel"\|"delete"\|"clear_points"\|"delete_points",event?,capture?}` | Down returns `arming` immediately; `window.state` reports the asynchronous result. `delete` names a native middle-button down and answers `{binding,phase:"deleted",selected,point,revision}`; `clear_points` and `delete_points` (Esc and Backspace on a Curve's point selection) answer `{binding,phase:"cleared",cleared}` and `{binding,phase:"deleted",selected,points,revision}` (see Curve Window controls) |
@@ -785,9 +796,10 @@ itself; a client only sees them, and may turn their use off (`transport.proxies`
   the desktop's engine opens the project. Media of the same file as other media (the same
   digest, and the same facts: the digest reads only the size and the first and last 64 KiB) is
   given that media's proxy, which is not made twice.
-- **What.** HEVC of intra frames only, made by NVENC (on an NVIDIA card; else ProRes 422 Proxy),
-  at most 1920 pixels on its long edge, its shape kept; every frame of the media, with its
-  timestamp, so that frame `n` of the proxy is frame `n` of the media (the frames of the proxy
+- **What.** HEVC of intra frames only, made by NVENC (on an NVIDIA card) or by VideoToolbox (on
+  a Mac, decoded on its graphics where it decodes the picture), else ProRes 422 Proxy on the
+  processor, at most 1920 pixels on its long edge, its shape kept; every frame of the media, with
+  its timestamp, so that frame `n` of the proxy is frame `n` of the media (the frames of the proxy
   are numbered at the rate of the media, whatever its container says); no sound (the sound is
   always read from the media). Before it is set, it is checked: its first and last 8 frames are
   numbered as those of the media, it has as many frames as the media where the media's index
@@ -810,9 +822,13 @@ itself; a client only sees them, and may turn their use off (`transport.proxies`
   **removed** is not made: the one being made is stopped, its `.part` deleted, and it is told
   `failed` with the message that the media was removed; and so is the one being made when the
   engine ends (without a notification), to be made again by the next engine. An `ffmpeg` that
-  writes no frame for 60 s is stopped, and its proxy `failed`. On Windows the `ffmpeg` of an
-  engine that is killed ends with it (a job object of the system); elsewhere it ends once it is
-  done.
+  writes no frame for 60 s is stopped, and its proxy `failed`. The `ffmpeg` of an engine that is
+  killed ends with it: on Windows a job object of the system ends it, and on macOS the reaper of
+  the engine (the program of the engine again, started with `--reaper` alone); elsewhere it ends
+  once it is done. On macOS the engine waits for the reaper to say that it runs before it starts
+  `ffmpeg` in a process group of its own; where no reaper can be started (logged once,
+  `reaper_failed`), `ffmpeg` is left in the process group of the engine, as on Linux, and ends
+  with that group or once it is done.
 - **What could not be made** by any encoder (each failed, or made a proxy that is not numbered as
   the media) is remembered by the digest of the file in `cache/proxies/failed.json`, and not tried
   again, at an import or a start (it is told `failed`, with the message that it failed before),
@@ -1818,10 +1834,11 @@ of picture that it has not).
 
 The engine draws the picture of the viewer itself, with the graphics card, into a native child
 window that it makes inside the desktop's window, over the rectangle that the page keeps for
-the viewer (`crates/view`). No frame crosses between the processes; the page never sees the
+the viewer (`crates/view`); on macOS into a layer of its own that the desktop's window hosts
+(below, On macOS). No frame crosses between the processes; the page never sees the
 picture.
 
-- **Monitors.** Every `view.*` request but `view.display` must name `monitor: "source"` or
+- **Monitors.** Every `view.*` request but `view.display` and `view.screen` must name `monitor: "source"` or
   `"timeline"`. There is one independent native window for each monitor. Missing, null or other
   monitor values are refused (`-32602`); protocol 2 does not default to the source monitor.
 - **Who sends them.** Only the desktop (`hello` with `"client": "desktop"`) may call `view.*`;
@@ -1836,7 +1853,9 @@ picture.
   pointer).
 - **`parent`** is the native handle of the window, written in **decimal**, as a string: on
   Windows the `HWND` of `BrowserWindow.getNativeWindowHandle()` (a Buffer of 8 bytes: read it
-  with `readBigUInt64LE()` and send its `toString()`; a signed reading is taken too).
+  with `readBigUInt64LE()` and send its `toString()`; a signed reading is taken too). On macOS
+  the same Buffer holds the `NSView *` of the window's content, of Electron's process: the
+  engine only checks that it is given, and shows nothing there itself.
 - **Rectangles** are in **device pixels** (physical pixels of the screen, not CSS pixels),
   relative to the top left corner of the parent's **client area** (the window without its frame
   and title bar). From the page: `getBoundingClientRect()` of the viewer's element, times
@@ -1895,7 +1914,9 @@ picture.
     has left the pending slot and is still being drawn. A submitted clear is not a picture.
     An optional instance must match. This lets keyboard/header actions work before any mouse move.
     On Windows, prepare also returns `buttons:["left"|"right"|"middle",...]`, one current
-    logical-button snapshot; unsupported platforms omit it (absence is not a release).
+    logical-button snapshot; on macOS, those that the page last told (`view.input`) while the
+    view takes the pointer, and none while it does not; other platforms omit it (absence is not
+    a release).
   - `{monitor,instance,operation:"zoom",factor,at?:{x,y}}` multiplies the latest requested
     scale. `at` is a device coordinate (native integer pointer coordinates plus 0.5); when omitted
     it is the surface centre. Fit starts with the smaller surface/picture ratio and finds its
@@ -1970,6 +1991,30 @@ picture.
     allowed, an SDR picture is drawn exactly as before, bit for bit.
   - The setting has no other effect: the scopes, `transport.frame_digest` and exports read the
     picture before it is shown, and are the same either way.
+  - **On macOS** the engine cannot read the screen (below, On macOS): it takes the monitor from
+    `view.screen`, and `hdr_on` says whether the screen shows extended dynamic range (EDR) at
+    all. A screen says no nits, only multiples of its white of SDR, which is taken as 100 nits (as
+    Apple's reference modes of HDR video set it, and as Core Animation shows PQ): `sdr_white_nits`
+    is 100, and `peak_nits` 100 times its headroom, that of its reference mode where it is in one,
+    else that of now. The surface is of half floats in extended linear sRGB as on Windows, but its
+    1.0 is the white of SDR, so a picture of SDR looks as it does in SDR; and it is asked for only
+    while the content is HDR (EDR costs the screen power): `hdr_shown` is false for SDR content.
+- **`view.screen`** tells what the screen of the desktop's window says of its extended dynamic
+  range, as `NSScreen` has it on the main thread of the desktop's process (which the engine,
+  running no AppKit, cannot read): `current`, how bright a colour may be shown now
+  (`maximumExtendedDynamicRangeColorComponentValue`, 1 until a layer on the screen asks for EDR,
+  then as much as the brightness leaves), `potential`, the most on that screen
+  (`maximumPotentialExtendedDynamicRangeColorComponentValue`, 1 where it shows no EDR), and
+  `reference`, that of the reference mode that the screen is set to
+  (`maximumReferenceExtendedDynamicRangeColorComponentValue`, 0 outside one), each a multiple of
+  its white of SDR from 0 to 10000; `null` for a window on no screen. As the setting of
+  `view.display`, it is the engine's, kept until it ends, given to each view at once and to each
+  view attached since, from its first frame; without `edr` it changes nothing. Either way it says
+  what is kept. The Electron main process sends it once a view is shown and again whenever it
+  changes, looking at the screen once a second while a view is shown (the window moved to another
+  screen, the brightness or the mode changed, or a layer asked for EDR): so the headroom that a
+  layer gains once it asks for EDR is followed within a second. It is logged as `view_screen`.
+  Elsewhere it is kept and not used: the engine reads the monitor itself.
 - **Failures.** A view whose window was destroyed with its parent (the window closed) is let
   go: `view.place` and `view.show` are then answered `-32003` with `reason: "gone"`, and the
   desktop attaches again to its new window. If drawing a frame takes more than 1 s (the card
@@ -2014,13 +2059,30 @@ picture.
 - **Not tested yet** (phase 0): the border of the window dragged by the user (Windows' modal
   loop of sizing), the window moved to a monitor of another DPI, fullscreen, sleep and resume,
   and a device lost for real (it is lost on purpose in a test).
-- **On macOS the view is not available yet**: `view.attach` is answered at once with `-32003`
-  and `reason: "unsupported"`, and the desktop must show the preview another way there. A view
-  made by the engine cannot be put in Electron's window as on Windows: the handle Electron gives
-  is an `NSView *` of Electron's process, and AppKit would have to be served by the engine's
-  main thread. Another way (a layer of the engine shown in Electron's window with
-  `CALayerHost`, or the pictures handed over as `IOSurface`s) is to be settled before the
-  desktop is built for macOS.
+- **On macOS** (phase 0 of the port) the engine makes no window: AppKit would have to be served
+  by its main thread, and the handle is of another process. It draws into a `CAMetalLayer` in a
+  context of Core Animation of its own (`CAContext`), and `view.attach` answers that context's
+  number as `ca_context`. The Electron main process shows it: over its page it lays a
+  `CALayerHost` whose `contextId` is that number (one host for each monitor), at the top left
+  corner of the window's content, in a layer whose coordinates go down (an `NSView` that is
+  flipped and whose `hitTest:` answers nil, so that the page keeps every click), above the
+  page's own layers, and scaled by `1 / backingScaleFactor`, set again when the window changes
+  its scale: so a unit of the engine's is a pixel of the screen, and rectangles stay in device
+  pixels as on Windows. `CAContext` and `CALayerHost` are private classes of QuartzCore, those
+  with which Chromium shows the pictures of its GPU process in its own windows; a system without
+  them is answered `unsupported`. `view.place` and `view.show` move and hide the layer in the
+  engine, and a frame that hangs hides it, as on Windows: the desktop has nothing to do for
+  them, nor for each frame. A view attached again has another number, which the desktop hosts
+  in place of the old; once a view is detached its host shows nothing. `view_ready` says
+  `dpi_awareness` as not applicable. No event of the system reaches the view: the page tells it
+  what the pointer does over it (see Samples and the pointer, On macOS). HDR is shown in extended
+  dynamic range, as the desktop tells of the screen (`view.screen`, above). The layer declares
+  the colour space of what is drawn in it, from which Core Animation matches the colours to
+  those of the display: sRGB in SDR, and extended linear sRGB in HDR. So SDR is not shown more
+  saturated on a display of a wider gamut (Display P3, as that of a Mac). On Windows the swap
+  chain is declared in the same sRGB (`DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709`), and Windows
+  matches it to the display only where it manages the display's colours (HDR on, or its
+  automatic colour management); elsewhere the values are sent to the display as they are.
 
 | `-32003` `reason` | when |
 |---|---|
@@ -2028,7 +2090,7 @@ picture.
 | `gone` | the view's window was destroyed with its parent; the view is let go |
 | `window` | the window of the view could not be made |
 | `gpu` | no graphics card can draw in the window |
-| `unsupported` | views are not made on this system (macOS, for now) |
+| `unsupported` | views are not made on this system (neither Windows nor macOS), or a macOS without `CAContext` and `CALayerHost` |
 | `failed` | the engine failed to make the view |
 
 A `parent` that is not a window, or not a handle in decimal, is refused with `-32602` and
@@ -2149,6 +2211,38 @@ window point. Still-held buttons retain their pending release until a native Up 
 snapshot; no Down or Cancel is invented and old capture is never reacquired. Physical state
 updates are accepted before the desktop owner's activation reply, with the usual session,
 instance and event ordering; gesture dispatch still requires the active owner/binding.
+
+**On macOS** no event of the system reaches the view: its layer lies over the page, and the page
+keeps every click (The view, On macOS). So the page tells the view what the pointer does over it,
+and the view tells it back as above. The connection that the pointer of a view is told to is told
+**`view.pointer_taken`** `{"monitor", "on": true, "cursor"}` each time the view takes the pointer
+for it, with the cursor to show over the viewer, and `{"monitor", "on": false, "cursor": null}`
+once the view no longer takes it for it (let go, or taken for another connection), before the
+answer to the `view.pointer`, `window.bind` or `photo.tool` that changed it. A view attached again
+in place of one takes the pointer as the one before did, and nothing is told. While the view takes
+the pointer, the page shows that cursor over the viewer, keeps what the pointer does there from
+the rest of the page, and tells it to the view:
+
+**`view.input`** `{"monitor": m, "events": [...]}` tells at most 256 events, oldest first, each
+`{"kind", "button"?, "buttons"?, "x", "y", "delta"?, "clicks"?, "shift"?, "ctrl"?, "alt"?,
+"pen"?}` as `view.pointer` tells it back, but for these: `x` and `y` are where it is in the view,
+in whole device pixels from its top left corner (`window` of `view.pointer`); `button` is given
+for a `down` and an `up`, and for nothing else (`-32602` otherwise); `delta` is in units of 120 a
+detent; `clicks` is 2 for the press that makes a double click and 1 for another (the page counts
+them, and the second, fourth, ... press of a run of clicks is a double click, as on Windows); and
+`pen` is what a pen or a finger told (`pressure` from 0 to 1, `tilt` from -90 to 90 each way;
+`-32602` otherwise). The view follows them as its window follows the mouse on Windows: a `down`
+captures the pointer until the last button is released (the page captures it too, so that a drag
+goes on beyond the view), an `up` of a button pressed elsewhere is not the view's and is not told,
+a `cancel` (the page lost the pointer) ends a drag with nothing held and is nothing without one,
+and `middle_moved` is the view's own. Where the view lets the pointer go while a button is held
+and takes it again, the release of that button is told once: as it comes, or, where it came while
+the view did not take the pointer, as an `up` before the next event told. Events told while the
+view does not take the pointer are passed over. The answer is `{"monitor", "taken", "told"}`:
+whether the view takes the pointer, and how many of the events were told. Only the desktop may
+call it (`-32600`), and only with a view attached (`-32003` `no_view`); it is not ordered with the
+methods that change the view. Elsewhere the view reads the pointer from its window, and
+`view.input` is refused (`-32003` `unsupported`).
 
 Pointer notifications additionally carry `instance`, `presentation`, and `snapshot`.
 `instance` is an engine-local, increasing native attachment number; reattaching creates a
@@ -4657,13 +4751,15 @@ The selections, the removal and Super Resolution by AI, the analysis of faces an
 AI features of video (see Video AI) run
 models with ONNX Runtime in the engine (`crates/infer`), loaded as a library when it is first
 wanted: the runtime of the processor that the app ships (`onnxruntime/onnxruntime.dll` beside
-the engine), or that of DirectML for the graphics card, which is downloaded when it is asked for.
+the engine), or that of DirectML for the graphics card, which is downloaded when it is asked for
+(on macOS the runtime of the processor runs the card too: see On macOS below).
 The device wanted is kept for the user, and takes the next start where another runtime is loaded
 already.
 The engine starts as ever with no runtime: what needs one says why it cannot run, and `ai.models`
 tells it. The models, and the licence files that go with each, are downloaded when a feature first
 needs them, by the desktop's main process, from the hosts that the registry names, each file
-checked by its SHA-256, into the user's folder of AI (`%LOCALAPPDATA%\Columbina` on Windows,
+checked by its SHA-256, into the user's folder of AI (`%LOCALAPPDATA%\Columbina` on Windows;
+elsewhere `ai` in the user's folder of Columbina, `$COLUMBINA_HOME/ai`, else `~/.columbina/ai`;
 `COLUMBINA_AI_HOME` for tests), or taken in by hand; the engine has no client of the web, and only
 names files and paths. An entry of the registry that holds a file of no SHA-256 cannot be
 downloaded (its state is `unpinned`), only imported.
@@ -4758,6 +4854,32 @@ model runs on the processor; see The device of a model above); `detail` says it 
 paths and versions concerned. `memory.models` is what the models loaded are estimated to take,
 `memory.card` what this engine uses of the memory of the graphics card and what the system lets
 it use, where the system tells it.
+
+**On macOS.** The runtime of the processor is `onnxruntime/libonnxruntime.dylib` beside the
+engine, and it runs the graphics card too: the sessions on the card are made with its `CoreML` (as
+an ML program, on the card and the processor of the chip, never on its neural engine), where
+Windows loads the runtime of DirectML. Nothing is downloaded for the card, and the registry has no
+runtime for it, so `runtimes` is empty. `gpu.installed` is whether the library of the processor is
+there, and `gpu.version` is its version; a library that is not there is told `no_runtime` and
+never `gpu_missing`, and `gpu_failed` is where `CoreML` could not run a model, which then runs on
+the processor. `runtime.adapter` is the chip of Apple silicon (`Apple M4`). The memory of the
+processor and of the card are one (unified memory), and `CoreML` keeps what it puts there:
+`memory.card` is that memory, `used` the physical footprint of the engine and `budget` that and
+what the system has available besides (its free, inactive and purgeable pages). Before the first
+session of a model on the card, idle sessions of other models are let go as on Windows; where it
+does not fit even then, every idle session is let go and the model stays on the card, since on
+the processor it would take as much of the same memory, so `vram` is never the `problem`. The free
+space of a volume that the caches keep to (`cache.status`'s `volume_free` among them) counts what
+APFS would purge besides what `statvfs` counts, as the Finder does. What `CoreML`
+compiles of a session on the card is kept in `coreml` of the folder of AI, in a folder of its own
+for each file, each version of the file (by its SHA-256 and those of the files beside it that it
+reads) and of the runtime, and each set of dimensions that a session fixes, so that a model is
+compiled once and not at every start; what was kept of a file as it was before is deleted as the
+file is next used, and all that was kept of it as it is removed (`ai.remove`). Where what is kept
+cannot be used, the session is made without it, and compiled as it is made: `gpu_failed` is told
+only where no session can be made on the card without it either. Where a session could be made
+only without it, the engine says why on its standard error, and the next sessions of that file,
+as it is and with those dimensions, are made without it at once until the engine starts again.
 
 **Changes.** `ai.configure` keeps the device in `ai.json` of the folder of AI (`{"device": "gpu"}`)
 and answers `"restart": true` where a library of the other device is loaded in this engine already
@@ -6885,7 +7007,8 @@ while the output has no clock yet or the mixer has not started. With them come
 `audio_underruns` (reads of a clip whose sound was not read ahead yet, since the monitor first
 played), `audio_swaps` (graphs of the mix swapped in as the project changed, likewise),
 `audio_late_swaps` (graphs that were ready after their sample and were built again),
-`audio_mix_priority` (`"ProAudio"`, `"TimeCritical"` or `"Normal"`: what the thread of the mix
+`audio_mix_priority` (`"ProAudio"` or `"TimeCritical"` on Windows, `"UserInteractive"` on macOS,
+`"Normal"` where the system gave none: what the thread of the mix
 was given by the system) and `audio_capture_dropped` (frames that a `capture` output left out).
 These fields are absent after pause and are only for audio/picture regression checks.
 
@@ -10306,11 +10429,14 @@ them:
   `.columbina` in the user's home). A folder of the library that is not there is listed with
   `"exists": false`.
 - `luts` are the `.cube` files (the extension in any case) under each root, by root, then by
-  name (code points). `name` is the path from the root, with `/` between folders, which is what
-  a corrector's `lut` names it by; `root` is the index of its root; `size` is in bytes; and
-  `modified_us` is when it was last written, in microseconds since 1970 (UTC), or `null`.
-  `shadowed` is `true` where a root before it has a file of the same name (compared as the
-  system compares names, without case on Windows): a node of that name reads that file instead.
+  name (code points). A file whose name begins with `._` is none of them, on every system: it
+  is the AppleDouble file that macOS writes beside a file, with its extension, on a volume that
+  keeps no extended attributes (exFAT, FAT32, some network shares). `name` is the path from the
+  root, with `/` between folders, which is what a corrector's `lut` names it by; `root` is the
+  index of its root; `size` is in bytes; and `modified_us` is when it was last written, in
+  microseconds since 1970 (UTC), or `null`. `shadowed` is `true` where a root before it has a
+  file of the same name (compared as the file system compares names: without case on Windows,
+  and on macOS as it comes): a node of that name reads that file instead.
 - `kind` is what tables the file has: `"1d"`, `"3d"`, or `"shaper+3d"` (a 1D shaper before the
   cube, as Resolve writes them); `null` where it cannot be told. `status` is whether it parses
   as the engine reads it when it grades: `"ok"`; `"error"`, with `message` saying why (`line N:
@@ -10647,7 +10773,8 @@ every frame it writes. The tags are said by the file (`colr`), by the stream (th
 and HEVC) and by every frame given to the encoder, so that the header of each frame of ProRes
 says them too. The mastering display is said by the file (`mdcv`) and, of HEVC, by the stream
 (an SEI), whichever encoder writes it (NVENC, Quick Sync, AMF): every frame given to the encoder
-carries it. The light of the content is known once the last frame is written, so the file alone
+carries it. VideoToolbox (macOS), whose encoder of libav writes no such SEI, has the engine put
+it into each key frame once it is encoded, with the light of the content where that is given. The light of the content is known once the last frame is written, so the file alone
 says it (`clli`), unless it is given or measured before the first frame (`hdr.light` of
 `render.start`, see The HDR of an export). An output of HDR is written in 10 bits (HEVC Main 10, or ProRes); H.264,
 which is written in 8, is refused for it (`render.start`, `-32602` with `{"reason":
@@ -10753,6 +10880,7 @@ real ids. For example:
 | `photo_presets.changed` | `{}`: the presets of the Photo page were changed; call `photo_presets.list` again (see Presets of the Photo page) |
 | `audio_presets.changed` | `{}`: the audio presets were changed; call `audio_presets.list` again (see Audio user presets) |
 | `view.pointer` | `{"monitor", "kind": "down" \| "move" \| "wheel" \| "up" \| "cancel", "button", "buttons", "delta", "clicks", "middle_moved", "x", "y", "inside", "window": {"x", "y"}, "shift", "ctrl", "alt", "pen": {"pressure", "tilt", "eraser", "barrel"} \| null}`: what the pointer did on a view that takes it, to the connection that asked only (see Samples and the pointer) |
+| `view.pointer_taken` | `{"monitor", "on": true \| false, "cursor": "arrow" \| "crosshair" \| "move" \| "resize_ew" \| "resize_ns" \| "none" \| null}`: on macOS only, to the connection that the pointer of a view is told to, as the view takes the pointer for it (with the cursor to show) and as it no longer does (see Samples and the pointer, On macOS) |
 | `window.state` | `{binding,capture,sequence,phase,reason,selected,event,revision,keys,selected_points}`: owner-only arming, armed, refused and ended states (see Circular and Gradient Window controls) |
 | `window.unbound` | `{binding,sequence,revision,reason:"project_changed"}`: original-owner-only retirement when a project change invalidates the binding, even without capture |
 | `window.points` | `{binding,sequence,revision,selected_points:[]}`: owner-only, when a project change drops the selected Curve's point selection (see Curve Window controls) |
@@ -11057,8 +11185,10 @@ with `state` equal to `done`, `failed`, or `cancelled`. `encoder` is present onc
 the name of the libavcodec encoder (`h264_nvenc`, `hevc_amf`, `prores_ks`). ProRes is written
 by FFmpeg's encoder, not by Apple's, and each frame of it says so: its creator is `Lavc`.
 `fallback` is `true` where the film was not written by an encoder of the graphics card as it
-was asked: Media Foundation wrote it (`encoder` is `h264_mf` or `hevc_mf`), or ProRes was
-written in the place of the codec asked for; `message` says which, and why.
+was asked: Media Foundation wrote it on Windows (`encoder` is `h264_mf` or `hevc_mf`), or
+VideoToolbox allowed the processor on macOS (`encoder` is `h264_videotoolbox` or
+`hevc_videotoolbox`, as the graphics names it), or ProRes was written in the place of the codec
+asked for; `message` says which, and why.
 `message` explains a failure, a codec fallback, or a graphics device that was lost and made
 again. `path` reports the actual destination.
 The project revision and undo history are not changed by an export.
@@ -11091,10 +11221,18 @@ bits, at a quality of its own scale (80, 65 and 50 of 100 for `high`, `medium` a
 a mean of 0.15, 0.10 and 0.06 bits a pixel said beside it, which a transform that sets no rate
 by quality goes by) or at the `bitrate` asked for, with the `keyframe_interval` asked for; it has no B-frames and
 takes no `profile`. Before a film is given to it, it is given one frame of the size to see that
-it encodes it. Where that does not open either (a picture of 10 bits, a system without it), the
+it encodes it. On macOS it writes it with VideoToolbox allowed the processor (`h264_videotoolbox`
+and `hevc_videotoolbox` opened again with `allow_sw`): Apple's encoders on the processor where
+the graphics does not take the picture (H.264 wider than its encoder takes, a Mac without the
+encoder, as a virtual machine may be), into the file asked for, as the graphics writes it (its bits, its
+`profile`, its B-frames, the `bitrate` asked for), but that H.264 there has no constant quality
+and is written at a mean of 0.15, 0.10 and 0.06 bits a pixel for `high`, `medium` and `small`,
+and HEVC there keeps the mean of a `bitrate` and not its `max`.
+Where that does not open either (on Windows a picture of 10 bits, a system without it), the
 engine tries ProRes in a `.mov`, reports that change, and checks the new destination against
 the same overwrite rules. Either way `fallback` is `true` and `message` says what wrote the
-film. An `encoder` asked for by name is no fallback, and has none.
+film. An `encoder` asked for by name is no fallback, and has none: `h264_videotoolbox` and
+`hevc_videotoolbox` name the graphics.
 
 **What models make.** An export draws what models make of the pictures of its clips as the
 monitor draws it once it is made (Speed Warp's in-betweens, the morphs of Smooth Cuts with Speed
@@ -11170,7 +11308,7 @@ are refused.
 | `bitrate` | `{"average", "max"?}`, bits a second, of `h264` and `hevc`: the rate is set by a mean of bits (100000 to 800000000) with a most (`max`, no less than the mean, to 1600000000; one and a half times the mean where it is left out), in the encoder's mode of a varying rate (NVENC `vbr`, Quick Sync VBR, AMF `vbr_peak`), and `quality` then chooses nothing of the rate. | a constant quality, by `quality` |
 | `keyframe_interval` | the most frames from a key frame to the next, 1 to 6000, of `h264` and `hevc` | about 2 s of frames |
 | `b_frames` | the most B-frames between two frames that are not, 0 to 7, of `h264` and `hevc`. Asked (above 0) of an encoder that has none, it is refused with `{"reason": "b_frames", "encoder"}` before anything is written: the `encoder` named, where it has none at all (`hevc_amf`) or opens on this machine without them and not with them; or, with none named, every encoder of the codec that opens here | as the encoder has it |
-| `encoder` | the encoder, by the name that libavcodec has for it (as `render.progress` tells it): `h264_nvenc`, `h264_qsv`, `h264_amf`, `hevc_nvenc`, `hevc_qsv`, `hevc_amf`, `prores_ks`, `av1_nvenc`, `av1_qsv`, `av1_amf`, `libsvtav1`, `dnxhd`, and on Windows `h264_mf`, `hevc_mf` (and `h264_videotoolbox`, `hevc_videotoolbox` on macOS). Only that one is tried: where it does not open, the export fails and nothing else is written in its place. | the first that opens for the picture itself (NVENC, Quick Sync, AMF, and then Media Foundation on Windows): each is opened once for its size, its bits and what else is asked of it, and that it opened is kept |
+| `encoder` | the encoder, by the name that libavcodec has for it (as `render.progress` tells it): `h264_nvenc`, `h264_qsv`, `h264_amf`, `hevc_nvenc`, `hevc_qsv`, `hevc_amf`, `prores_ks`, `av1_nvenc`, `av1_qsv`, `av1_amf`, `libsvtav1`, `dnxhd`, and on Windows `h264_mf`, `hevc_mf` (and `h264_videotoolbox`, `hevc_videotoolbox` on macOS). Only that one is tried: where it does not open, the export fails and nothing else is written in its place. | the first that opens for the picture itself (NVENC, Quick Sync, AMF, and then Media Foundation on Windows; VideoToolbox, and then VideoToolbox allowed the processor on macOS): each is opened once for its size, its bits and what else is asked of it, and that it opened is kept |
 | `start_timecode` | the timecode of the first frame of the file, `HH:MM:SS:FF` (hours to 23, the frame one of the second of the timeline), or `HH:MM:SS;FF` to drop frames, at 29.97 and 59.94 frames a second alone, where the numbers that are dropped do not exist and are refused: the first two of each minute (four at 59.94) but of every tenth, so `00:01:00;00` is none and `00:01:00;02` and `00:10:00;00` are. The file says it by a timecode track (`tmcd`). | the timecode that the timeline starts at (see The timecode that a timeline starts at), where it is not `00:00:00:00` and is a timecode at the rate of the film too; else the file says no timecode |
 | `rate` | `{"num", "den"}`, the frames a second of the film, as the project writes a rate, from 1 to 240: the film lasts as long as the range does (it is no change of speed), and frame *n* of it shows the timeline at the time *n* / rate. It has as many frames as last as long as the range, to the nearest, one at the least; `frames` of `render.progress` counts those. The sound is that of the range, untouched: each frame of the film takes the sound of its own time, and the last the rest. `start_timecode`, the cues of subtitles that the film holds (`embedded`) and what is burned in are counted in frames of the film (drop-frame where its rate, 29.97 or 59.94, has it); SRT and WebVTT beside the film say times, which are the same. The rate of the timeline itself, however it is written (`50/2` for `25/1`), converts nothing. An `.mxf` takes its own rates alone (`{"reason": "frame_rate"}`). | the rate of the timeline |
 | `rate_conversion` | how a frame of a film of another rate is made, as the Retime Process of a clip: `nearest` (the frame of the timeline nearest its time, a half counted up), `blend` (Frame Blend: the frame at or before its time and the one after, mixed by how far the time lies beyond the first) or `flow` (Optical Flow: the two moved along the motion between them, then mixed). `blend` and `flow` go by the path that shows a retimed clip between two pictures of its media: each layer of media is shown between the picture that its clip shows at the first frame and the one that it shows at the next, mixed as the media has them, before its grade; a layer whose clip is not there at the next frame, or shows the same picture there (a still, a freeze), a clip that is itself retimed by Frame Blend or Optical Flow, a title and a colour are as they are at the first frame, as the transform, crop, opacity, composition and grade of every layer are. It goes with `rate` (`{"reason": "frame_rate"}` without). | `nearest` |
@@ -11848,16 +11986,18 @@ the Photo page are: `%COLUMBINA_HOME%\render-presets`, else `%USERPROFILE%\.colu
 (`~/.columbina/render-presets`), or the folder that `COLUMBINA_RENDER_PRESETS` names. Each is a
 file of its own, `<id>.json`: the preset as above without `id`, `builtin`, `group` and
 `official`, with `"format": "columbina.render_preset"` and `"version": 1`. Its id is the name of
-its file: the name that it was first saved under, made safe as the name of a file, and numbered
-(` (2)`) where a file of that name is there; it stays when the preset is renamed. A file is
-written whole (beside itself, then put in its place). Each file is checked as it is read, as a
-preset is checked when it is saved; one that is no preset (not JSON, of another format or
-version, or of settings that cannot be) is listed in `unusable` with why, and the others are
-listed all the same; asked for by its id, it is refused with `-32002` and
-`{"reason":"render_presets","path","message"}`. No project names a preset: a job of the queue
-keeps the settings that a preset gave it, and its name to read, so a preset renamed or removed
-changes no job. A change of the library tells every client `render.presets.changed` `{}` before
-it is answered; `export` and `apply` change nothing.
+its file: the name that it was first saved under, made safe as the name of a file (`._` at its
+start made `__`), and numbered (` (2)`) where a file of that name is there; it stays when the
+preset is renamed. A file is written whole (beside itself, then put in its place). Each file is
+checked as it is read, as a preset is checked when it is saved; one that is no preset (not JSON,
+of another format or version, or of settings that cannot be) is listed in `unusable` with why,
+and the others are listed all the same; asked for by its id, it is refused with `-32002` and
+`{"reason":"render_presets","path","message"}`. A file whose name begins with `._` is not listed
+at all, on every system: it is the AppleDouble file that macOS writes beside a file, with its
+extension, on a volume that keeps no extended attributes (exFAT, FAT32, some network shares).
+No project names a preset: a job of the queue keeps the settings that a preset gave it, and its
+name to read, so a preset renamed or removed changes no job. A change of the library tells every
+client `render.presets.changed` `{}` before it is answered; `export` and `apply` change nothing.
 
 **Refusals.** A preset that is not there is `-32602` and `missing`. One of the studio's is not
 saved over, renamed or removed (`-32001`, `builtin`: save a copy of it). A name that a preset
@@ -12428,15 +12568,18 @@ project whose colour is not managed it is made Rec.709 Gamma 2.4, what is above 
 a source of the id `cinema-dng` and the name `CinemaDNG (LibRaw)`. A clip is a folder of DNG
 files whose names are one prefix, a number and `.dng` (any case), from the least number to the
 most; the media's `path` is its first frame, `facts.video.codec` is `cinemadng` and `read_by`
-`cinema-dng`. A number between the first and the last that no file has is a gap, shown as the
-frame before it (`said.metadata` of `raw.get` tells them: `missing_count`, and `missing_frames`
-the first five runs, `3-4, 9`; `media.import` tells them in `gaps`); a sequence of which more
-than half is missing, or of more than ten million frames (the missing ones among them),
-a single DNG (a photograph, refused with `unsupported`), a folder of more than one sequence, and
-a DNG behind other than a Bayer pattern of red, green and blue (X-Trans), of three colours a
-pixel, of floats, or whose samples are compressed as lossy JPEG, Deflate, JPEG XL or VC-5 (the
-engine's LibRaw has no libjpeg or zlib) are refused (`unsupported`); uncompressed DNGs and those
-of lossless JPEG are read. Its rate is the `FrameRate` of its first frame (or the `rate` given
+`cinema-dng`. A file whose name begins with `._` is no frame and no WAV of a clip, on every system:
+it is the AppleDouble file that macOS writes beside a file, with its extension, on a volume that
+keeps no extended attributes (exFAT, FAT32, some network shares), and one that is named itself is
+refused (`unsupported`). A number between the first and the last that no file has is a gap, shown
+as the frame before it (`said.metadata` of `raw.get` tells them: `missing_count`, and
+`missing_frames` the first five runs, `3-4, 9`; `media.import` tells them in `gaps`); a sequence of
+which more than half is missing, or of more than ten million frames (the missing ones among them),
+a single DNG (a photograph, refused with `unsupported`), a folder of more than one sequence, and a
+DNG behind other than a Bayer pattern of red, green and blue (X-Trans), of three colours a pixel,
+of floats, or whose samples are compressed as lossy JPEG, Deflate, JPEG XL or VC-5 (the engine's
+LibRaw has no libjpeg or zlib) are refused (`unsupported`); uncompressed DNGs and those of lossless
+JPEG are read. Its rate is the `FrameRate` of its first frame (or the `rate` given
 to `media.import`, see `needs_rate`), its timecode the first of its `TimeCodes`, its reel its
 `ReelName` or else the name of its folder; it has no sidecar and no proxy. Its sound is the WAV
 that the camera writes beside its frames: in their folder, the one whose name is the prefix of
@@ -12795,7 +12938,12 @@ the plugin, with no window, and with three pipes:
   it logs 256 KiB of it at most.
 
 A plugin is one process that serves every clip that is open in it. On Windows the engine puts
-it into a job of the system that ends with the engine.
+it into a job of the system that ends with the engine, and what the plugin starts in turn is in
+the job too. On macOS the engine starts it as the first of a process group of its own, which what
+it starts in turn is of unless that leaves it; the reaper of the engine kills the group once the
+engine is gone, and what is left of the group as soon as the plugin process has ended. The
+engine starts a plugin so only where the reaper runs: where none can be started, the plugin is
+left in the process group of the engine, which Ctrl+C in a terminal ends with it.
 
 ### Messages
 
@@ -13052,4 +13200,6 @@ Nothing that a plugin writes is trusted.
   row, 30 s at most, and forgotten once a request is answered. Until then every request of its
   clips fails at once, saying why. A plugin whose greeting is not right is not started again.
 - **Ending.** The engine ends every plugin as it ends (`bye`, then its stdin closed, then the
-  process ended); on Windows a plugin whose engine was killed is ended by the system.
+  process ended). A plugin whose engine was killed ends with it: on Windows a job of the system
+  ends it, and on macOS the reaper of the engine where it runs, each with what the plugin started
+  (above); elsewhere, and where no reaper runs, it is to end by itself as its stdin closes.

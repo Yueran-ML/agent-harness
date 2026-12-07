@@ -33,6 +33,14 @@
 // engine where electron/engine-bundle.mjs finds them (locateLensfun(), locateOrt()), are written by
 // writeLensfunNotices() and writeOrtNotices(): their licence files, copied unchanged from the
 // checkout of Lensfun and the zip of ONNX Runtime, and what of them is brought.
+//
+// The FFmpeg of the package of macOS is built from the tarball of its release by
+// .github/scripts/ffmpeg-lgpl-macos.sh: FFMPEG_MACOS_VERSION, FFMPEG_MACOS_SOURCE and
+// FFMPEG_MACOS_SHA256 below are what its notices name, and FFMPEG_MACOS_LIBRARIES the libraries of
+// others that the script links into it, written by ffmpegMacNotice();
+// tests/engine-bundle-macos.test.ts holds them to that script. THIRD_PARTY_ENGINE.md has a few
+// passages for one system only, which forSystem() keeps in the package of that system alone
+// (shippedText() also drops the comments for those who keep the repository).
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -64,7 +72,7 @@ const OVERRIDES = new Map([
  * OpenColorIO, which the crate columbina-ocio links statically into the engine, and the libraries
  * linked with it: those of engine/crates/ocio/build.rs (`library` is its name there, `prefixes` the
  * beginnings of the names of its files there). They are built by engine/crates/ocio/ci/build-ocio.ps1
- * from the release of OpenColorIO, whose CMake fetches the others at the versions that it
+ * on Windows, and by build-ocio.sh beside it on macOS, from the release of OpenColorIO, whose CMake fetches the others at the versions that it
  * recommends (share/cmake/modules/FindExtPackages.cmake, OCIO_INSTALL_EXT_PACKAGES=ALL), at the tags
  * and commits below. Their license files, in licenses/ocio/<name>/, are copied unchanged from the
  * sources of that build, besides two notices taken from the head of a source file that is compiled
@@ -119,7 +127,7 @@ export const OCIO_PARTS = [
 export function locateOcio({ args = process.argv.slice(2), env = process.env } = {}) {
   const given = args.find((one) => one.startsWith('--ocio='))?.slice('--ocio='.length) ?? (env.OCIO_DIR || undefined);
   if (!given) {
-    throw new Error(`There is no OpenColorIO named, whose notices go with the engine: name the folder that the engine was built with (its OCIO_DIR) by OCIO_DIR or --ocio=. It is made by engine/crates/ocio/ci/build-ocio.ps1, OpenColorIO ${OCIO_VERSION}.`);
+    throw new Error(`There is no OpenColorIO named, whose notices go with the engine: name the folder that the engine was built with (its OCIO_DIR) by OCIO_DIR or --ocio=. It is made by engine/crates/ocio/ci/build-ocio.ps1 on Windows and build-ocio.sh beside it on macOS, OpenColorIO ${OCIO_VERSION}.`);
   }
   const folder = path.resolve(given);
   const versionFile = path.join(folder, 'lib', 'cmake', 'OpenColorIO', 'OpenColorIOConfigVersion.cmake');
@@ -158,6 +166,97 @@ export async function writeOcioNotices({ out, from = OCIO_LICENSES }) {
     ...rows,
     '',
   ].join('\n');
+}
+
+/**
+ * The FFmpeg of the package of macOS, which .github/scripts/ffmpeg-lgpl-macos.sh builds from the
+ * tarball of its release, checked against its SHA-256: an LGPL shared build that links nothing but
+ * macOS. electron/engine-bundle.mjs checks that the ffmpeg it brings says this version.
+ */
+export const FFMPEG_MACOS_VERSION = '9.0.3';
+export const FFMPEG_MACOS_SHA256 = 'ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da';
+export const FFMPEG_MACOS_SOURCE = `https://ffmpeg.org/releases/ffmpeg-${FFMPEG_MACOS_VERSION}.tar.xz`;
+export const FFMPEG_MACOS_SCRIPT = '.github/scripts/ffmpeg-lgpl-macos.sh';
+
+/**
+ * The libraries of others that ffmpeg-lgpl-macos.sh builds as static libraries, each from the tarball of its release checked
+ * against its SHA-256, and links into the libraries of FFmpeg, as the LGPL build of Windows links them: `key` is the prefix of
+ * their lines in the script, `option` the option of configure that enables each, `files` its license files, which the script
+ * puts into share/licenses/<name>/ of its prefix and the packaging into licenses/FFmpeg/<name>/.
+ * tests/engine-bundle-macos.test.ts holds them to that script.
+ */
+export const FFMPEG_MACOS_LIBRARIES = [
+  {
+    name: 'dav1d', key: 'dav1d', option: '--enable-libdav1d', use: 'decodes AV1', version: '1.5.3',
+    source: 'https://downloads.videolan.org/pub/videolan/dav1d/1.5.3/dav1d-1.5.3.tar.xz',
+    sha256: '732010aa5ef461fa93355ed2c6c5fedb48ddc4b74e697eaabe8907eaeb943011',
+    license: 'BSD 2-Clause', files: ['COPYING'],
+  },
+  {
+    name: 'SVT-AV1', key: 'svtav1', option: '--enable-libsvtav1', use: 'encodes AV1', version: '4.1.0',
+    source: 'https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.1.0/SVT-AV1-v4.1.0.tar.gz',
+    sha256: '6c4c0c44ff0ba3d136d6f57f3a707f9de8e9c866f50f809c1d22a43f0d8c9583',
+    license: 'BSD 3-Clause Clear and BSD 2-Clause, with the Alliance for Open Media Patent License 1.0',
+    files: ['LICENSE.md', 'LICENSE-BSD2.md', 'PATENTS.md'],
+  },
+  {
+    name: 'Opus', key: 'opus', option: '--enable-libopus', use: 'encodes Opus', version: '1.6.1',
+    source: 'https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz',
+    sha256: '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1',
+    license: 'BSD 3-Clause', files: ['COPYING'],
+  },
+  {
+    name: 'LAME', key: 'lame', option: '--enable-libmp3lame', use: 'encodes MP3', version: '3.100',
+    source: 'https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz',
+    sha256: 'ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e',
+    license: 'LGPL version 2 or later', files: ['COPYING', 'LICENSE'],
+  },
+];
+
+/** The notice of the FFmpeg of the package of macOS that only the build can tell: its version, its source, how it was configured. */
+export function ffmpegMacNotice(versionLine, options) {
+  return [
+    '## This build of FFmpeg',
+    '',
+    `\`ffmpeg -version\` of the files in this folder says: \`${versionLine.trim()}\``,
+    '',
+    `- The source of FFmpeg that it is built from is the tarball of its release ${FFMPEG_MACOS_VERSION},`,
+    `  ${FFMPEG_MACOS_SOURCE} (SHA-256 \`${FFMPEG_MACOS_SHA256}\`),`,
+    `  whose files are those of the tag \`n${FFMPEG_MACOS_VERSION}\`: https://github.com/FFmpeg/FFmpeg/tree/n${FFMPEG_MACOS_VERSION}`,
+    '  (the same as https://git.ffmpeg.org/ffmpeg.git). No file of it is changed.',
+    `- It is built by \`${FFMPEG_MACOS_SCRIPT}\` of Columbina's repository, which checks the tarball`,
+    '  against that SHA-256, as a shared build that links no library but those of macOS itself and the',
+    '  libraries below. The install names of its libraries are then changed to `@loader_path/<name>`, so',
+    '  that each finds the others beside it.',
+    '- The libraries of others linked into it are built by the same script as static libraries, each from',
+    '  the tarball of its release, checked against its SHA-256, unchanged. None is a file of its own in',
+    '  this folder. Their license files are copied unchanged into `licenses/FFmpeg/<name>/`.',
+    '',
+    '| Library | Version | What it does | License | Source (SHA-256) | License files |',
+    '| --- | --- | --- | --- | --- | --- |',
+    ...FFMPEG_MACOS_LIBRARIES.map((one) => `| ${one.name} | ${one.version} | ${one.use} (\`${one.option}\`) | ${one.license} | ${one.source} (\`${one.sha256}\`) | ${one.files.map((file) => `\`licenses/FFmpeg/${one.name}/${file}\``).join(', ')} |`),
+    '',
+    '- It is configured (`ffmpeg -hide_banner -buildconf`) with:',
+    '',
+    '```',
+    ...options,
+    '```',
+    '',
+  ].join('\n');
+}
+
+/**
+ * A text of the repository (THIRD_PARTY_ENGINE.md) as the package of one system ships it: what
+ * lies between the lines `<!-- darwin -->` and `<!-- /darwin -->` (or win32, or linux) is kept,
+ * without those lines, for that system, and left out for the others.
+ */
+export function forSystem(text, platform) {
+  return text.replace(/^<!-- (win32|darwin|linux) -->\r?\n([\s\S]*?)^<!-- \/\1 -->\r?\n?/gm, (_, system, kept) => (system === platform ? kept : ''));
+}
+
+/** A notice of the repository as the package of a system ships it: for that system, without what is written in <!-- --> for those who keep the repository. */
+export function shippedText(text, platform) {
+  return forSystem(text, platform).replace(/<!--[\s\S]*?-->\s*/g, '');
 }
 
 /**
@@ -255,18 +354,21 @@ export async function writeLensfunNotices({ out, licence, files, revision }) {
  * ONNX Runtime (https://onnxruntime.ai), copyright (c) Microsoft Corporation, under the MIT License:
  * the onnxruntime.dll of its official build for the processor on Windows x64, which the package
  * brings in resources/engine/onnxruntime/ and the engine loads when a model first runs
- * (engine/crates/infer). Its LICENSE and its ThirdPartyNotices.txt, of the same zip or NuGet
- * package, are shipped unchanged in licenses/ONNXRuntime/.
+ * (engine/crates/infer); on macOS the libonnxruntime.dylib of its official build for Apple silicon,
+ * which runs the graphics card too, with CoreML. Its LICENSE and its ThirdPartyNotices.txt, of the
+ * same zip, NuGet package or tgz, are shipped unchanged in licenses/ONNXRuntime/.
  */
 export const ORT_SOURCE = 'https://github.com/microsoft/onnxruntime';
 
 /**
  * Copy the LICENSE and the ThirdPartyNotices.txt of ONNX Runtime (`ort.licences`: their names and
- * the files they are copied from, as electron/engine-bundle.mjs found them with locateOrt()) into
- * <out>/licenses/ONNXRuntime/, and answer the Markdown that says which build is brought, and what
- * it loads that Windows does not bring (`ort.needs`).
+ * the files they are copied from, as electron/engine-bundle.mjs found them with locateOrt(), or
+ * locateMacOrt() on macOS) into <out>/licenses/ONNXRuntime/, and answer the Markdown that says which
+ * build is brought: on Windows what it loads that Windows does not bring (`ort.needs`), on macOS what
+ * was changed of it and the oldest macOS that it runs on (`ort.minos`) where that is later than the
+ * application's.
  */
-export async function writeOrtNotices({ out, ort }) {
+export async function writeOrtNotices({ out, ort, platform = 'win32', least = [12, 0] }) {
   const folder = path.join(out, 'licenses', 'ONNXRuntime');
   await rm(folder, { recursive: true, force: true });
   await mkdir(folder, { recursive: true });
@@ -279,6 +381,27 @@ export async function writeOrtNotices({ out, ort }) {
     ...(runtime.length > 0 ? [`${runtime.join(', ')} ${runtime.length === 1 ? 'is' : 'are'} of the Visual C++ Redistributable of Microsoft.`] : []),
     '',
   ];
+  const table = [
+    '| Library | Version | License | Source | License files |',
+    '| --- | --- | --- | --- | --- |',
+    `| ONNX Runtime | ${ort.version} | MIT | ${ORT_SOURCE}, tag v${ort.version} | ${ort.licences.map(([name]) => `\`licenses/ONNXRuntime/${name}\``).join(', ')} |`,
+    '',
+  ];
+  if (platform === 'darwin') {
+    // `least`: the oldest macOS that the application runs on (MACOS_LEAST of electron/engine-bundle.mjs).
+    const later = Boolean(ort.minos) && (ort.minos[0] > least[0] || (ort.minos[0] === least[0] && ort.minos[1] > least[1]));
+    return [
+      `\`onnxruntime/libonnxruntime.dylib\` is ONNX Runtime ${ort.version}, Microsoft's build for macOS on Apple silicon of its`,
+      `release (${ORT_SOURCE}/releases/tag/v${ort.version}) as \`onnxruntime-osx-arm64-${ort.version}.tgz\` (\`lib/libonnxruntime.${ort.version}.dylib\`)`,
+      `or its NuGet package \`Microsoft.ML.OnnxRuntime\` ${ort.version} (\`runtimes/osx-arm64/native/libonnxruntime.dylib\`) brings it.`,
+      'It runs the models on the processor and, with CoreML, on the graphics card. Its',
+      'install name is made `@loader_path/libonnxruntime.dylib` and it is signed again, ad hoc; nothing else of it is changed. Its',
+      'licence and the notices of the software of others that it holds are copied unchanged into `licenses/ONNXRuntime/`.',
+      '',
+      ...(later ? [`It runs on macOS ${ort.minos.join('.')} and later: on an older macOS the models do not run, and the engine says why.`, ''] : []),
+      ...table,
+    ].join('\n');
+  }
   return [
     `\`onnxruntime/onnxruntime.dll\` is ONNX Runtime ${ort.version} for the processor, Microsoft's build for Windows x64`,
     `of its release (${ORT_SOURCE}/releases/tag/v${ort.version}) as \`onnxruntime-win-x64-${ort.version}.zip\` or the NuGet`,
@@ -286,10 +409,7 @@ export async function writeOrtNotices({ out, ort }) {
     'software of others that it holds are copied unchanged into `licenses/ONNXRuntime/`.',
     '',
     ...needs,
-    '| Library | Version | License | Source | License files |',
-    '| --- | --- | --- | --- | --- |',
-    `| ONNX Runtime | ${ort.version} | MIT | ${ORT_SOURCE}, tag v${ort.version} | ${ort.licences.map(([name]) => `\`licenses/ONNXRuntime/${name}\``).join(', ')} |`,
-    '',
+    ...table,
   ].join('\n');
 }
 

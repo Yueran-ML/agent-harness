@@ -232,15 +232,19 @@ def _seen(session: Session, written_at: int) -> bool:
     """Tell whether the model still sees the call that wrote the list.
 
     The call stands in the reply that came last before the list was written.
-    The model sees the call for as long as it sees that reply.
+    The model sees the call for as long as it sees that reply. A list that was
+    written before any reply was not yet put out of sight by a summary.
     """
     events = session.events
     reply = next(
-        seq
-        for seq in range(written_at - 1, -1, -1)
-        if isinstance(events[seq].data, AssistantMessageEvent)
+        (
+            seq
+            for seq in range(written_at - 1, -1, -1)
+            if isinstance(events[seq].data, AssistantMessageEvent)
+        ),
+        None,
     )
-    return reply in session.surface
+    return reply is None or reply in session.surface
 
 
 async def _remembered(agent: Agent) -> str | None:

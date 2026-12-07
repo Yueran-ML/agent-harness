@@ -1,6 +1,6 @@
 import { ArrowDownToLine, Blend, Layers, ListEnd, Moon, Replace, SquareStack, type LucideIcon } from 'lucide-react';
 import { useWords } from '../../app/locale';
-import { shortcut } from '../../app/system';
+import { shortcutOf } from '../../app/system';
 import type { EditAction } from '../timeline/editKeys';
 
 type Button = { id: string; action: EditAction; Icon: LucideIcon; key?: string; source: boolean };
@@ -41,7 +41,7 @@ export function EditButtons({ onAction, timeline, source }: {
   const button = ({ id, action, Icon, key, source: needsSource }: Button) => {
     const label = labels[id as keyof typeof labels];
     const hint = id === 'dissolve' || id === 'dipBlack' ? hints.transition : hints[id as keyof typeof hints];
-    const does = key ? `${hint} (${key === 'Ctrl+T' ? shortcut('T') : key})` : hint;
+    const does = key ? `${hint} (${shortcutOf(key)})` : hint;
     // What keeps it from being pressed now, where something does.
     const why = !timeline ? hints.noTimeline : needsSource && !source ? hints.noSource : null;
     const disabled = why !== null;

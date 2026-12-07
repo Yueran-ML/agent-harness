@@ -14,6 +14,11 @@
 //! notification is made, moves not merged, for as long as the sink is that one. The tap belongs
 //! to the sink, not to the monitor: once the sink is replaced, stopped or forgotten, the tap is
 //! told that it lost the pointer, and the tool is unbound.
+//!
+//! Where the page tells the view what the pointer does over it (on macOS,
+//! [`columbina_view::pointer::FROM_PAGE`]), the connection that the pointer is told to is also told
+//! when the view takes the pointer for it and when it no longer does (`view.pointer_taken`): the
+//! page then hands on what the pointer does over the viewer (`view.input`) and shows the cursor.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -82,6 +87,23 @@ fn lose(taps: impl IntoIterator<Item = Tap>) {
     }
 }
 
+/// Tell `sender` whether the view of `monitor` takes the pointer for it now, with `cursor`, or no
+/// longer does (none), where the page tells the view what the pointer does over it.
+fn tell_taken(sender: &queue::Sender, monitor: Monitor, cursor: Option<Cursor>) {
+    if !columbina_view::pointer::FROM_PAGE {
+        return;
+    }
+    let line = rpc::notification_line(
+        "view.pointer_taken",
+        &json!({
+            "monitor": monitor,
+            "on": cursor.is_some(),
+            "cursor": cursor.map(Cursor::name),
+        }),
+    );
+    let _ = sender.push(line);
+}
+
 impl Pointers {
     pub fn owner(&self, monitor: Monitor) -> Option<u64> {
         self.sinks().sinks[monitor.index()]
@@ -133,20 +155,26 @@ impl Pointers {
         cursor: Option<Cursor>,
     ) {
         self.0.frames.stop_input(monitor);
+        let cursor = cursor.unwrap_or_default();
         let lost = {
             let mut sinks = self.sinks();
             let started = sinks.sinks.iter().flatten().any(|sink| sink.started);
-            sinks.sinks[monitor.index()]
-                .replace(Sink {
-                    connection,
-                    sender,
-                    cursor: cursor.unwrap_or_default(),
-                    queued: None,
-                    held: None,
-                    started,
-                    tap: None,
-                })
-                .and_then(|sink| sink.tap)
+            tell_taken(&sender, monitor, Some(cursor));
+            let replaced = sinks.sinks[monitor.index()].replace(Sink {
+                connection,
+                sender,
+                cursor,
+                queued: None,
+                held: None,
+                started,
+                tap: None,
+            });
+            replaced.and_then(|sink| {
+                if sink.connection != connection {
+                    tell_taken(&sink.sender, monitor, None);
+                }
+                sink.tap
+            })
         };
         lose(lost);
     }
@@ -154,9 +182,10 @@ impl Pointers {
     /// Tell no one what the pointer does on the view of `monitor`; a tap on its sink has lost the
     /// pointer.
     pub fn stop(&self, monitor: Monitor) {
-        let lost = self.sinks().sinks[monitor.index()]
-            .take()
-            .and_then(|sink| sink.tap);
+        let lost = self.sinks().sinks[monitor.index()].take().and_then(|sink| {
+            tell_taken(&sink.sender, monitor, None);
+            sink.tap
+        });
         self.0.frames.stop_input(monitor);
         lose(lost);
     }
@@ -391,14 +420,85 @@ mod tests {
         }
     }
 
+    /// The pointers told, but whether the view takes the pointer ([`taken`] has that).
     fn read(receiver: &mut queue::Receiver) -> Vec<serde_json::Value> {
         let mut read = Vec::new();
         while let Some(line) = receiver.try_recv() {
             let value: serde_json::Value = serde_json::from_slice(line.as_ref()).unwrap();
+            if value["method"] == "view.pointer_taken" {
+                continue;
+            }
             assert_eq!(value["method"], "view.pointer");
             read.push(value["params"].clone());
         }
         read
+    }
+
+    /// What was told of whether the view takes the pointer, and nothing else.
+    fn taken(receiver: &mut queue::Receiver) -> Vec<serde_json::Value> {
+        let mut taken = Vec::new();
+        while let Some(line) = receiver.try_recv() {
+            let value: serde_json::Value = serde_json::from_slice(line.as_ref()).unwrap();
+            assert_eq!(value["method"], "view.pointer_taken");
+            taken.push(value["params"].clone());
+        }
+        taken
+    }
+
+    #[test]
+    fn where_the_page_tells_the_pointer_its_owner_is_told_when_the_view_takes_it() {
+        let limits = queue::Limits {
+            messages: 100,
+            bytes: 1 << 20,
+        };
+        let (first, mut first_told) = queue::queue(limits);
+        let (second, mut second_told) = queue::queue(limits);
+        let pointers = Pointers::new(crate::presentation::Registry::default());
+        let on = |cursor: &str| json!({"monitor": "timeline", "on": true, "cursor": cursor});
+        let off = json!({"monitor": "timeline", "on": false, "cursor": null});
+        let told = |first: &mut queue::Receiver, second: &mut queue::Receiver| {
+            (taken(first), taken(second))
+        };
+        let nothing = Vec::<serde_json::Value>::new;
+        pointers.tell(Monitor::Timeline, 7, first.clone(), Some(Cursor::Crosshair));
+        let expected = if columbina_view::pointer::FROM_PAGE {
+            (vec![on("crosshair")], nothing())
+        } else {
+            (nothing(), nothing())
+        };
+        assert_eq!(told(&mut first_told, &mut second_told), expected);
+        // Its cursor changed for the same connection: told the new one, and nothing else.
+        pointers.tell(Monitor::Timeline, 7, first.clone(), None);
+        let expected = if columbina_view::pointer::FROM_PAGE {
+            (vec![on("arrow")], nothing())
+        } else {
+            (nothing(), nothing())
+        };
+        assert_eq!(told(&mut first_told, &mut second_told), expected);
+        // Taken for another connection: the one before is told that it is no longer its own.
+        pointers.tell(Monitor::Timeline, 8, second.clone(), Some(Cursor::None));
+        let expected = if columbina_view::pointer::FROM_PAGE {
+            (vec![off.clone()], vec![on("none")])
+        } else {
+            (nothing(), nothing())
+        };
+        assert_eq!(told(&mut first_told, &mut second_told), expected);
+        // Let go.
+        pointers.stop(Monitor::Timeline);
+        let expected = if columbina_view::pointer::FROM_PAGE {
+            (nothing(), vec![off])
+        } else {
+            (nothing(), nothing())
+        };
+        assert_eq!(told(&mut first_told, &mut second_told), expected);
+        // A connection that ended is told nothing.
+        pointers.tell(Monitor::Timeline, 8, second, None);
+        taken(&mut second_told);
+        assert_eq!(pointers.forget(8), vec![Monitor::Timeline]);
+        assert_eq!(
+            told(&mut first_told, &mut second_told),
+            (nothing(), nothing())
+        );
     }
 
     #[test]

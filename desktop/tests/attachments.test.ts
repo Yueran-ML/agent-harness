@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  added, ATTACHMENTS_MOST, Attachments, attachedOf, isPicture, keptOf, sizeOf, withAttachments, type Attachment,
+  added, ATTACHMENTS_MOST, Attachments, attachedOf, isPicture, keptOf, keptPicturesOf, sizeOf, withAttachments, type Attachment,
 } from '../src/app/attachments';
 
 const file = (id: string, name = `${id}.md`, size = 100): Attachment => ({ id, name, size });
@@ -77,10 +78,21 @@ describe('the files of a message', () => {
 });
 
 describe('a size', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
   it('is written in bytes, kilobytes and megabytes, as a person reads it', () => {
     expect([0, 900, 1023, 1024, 1500, 12 * 1024, 1024 * 1024 - 1].map(sizeOf)).toEqual(['0 B', '900 B', '1023 B', '1 KB', '1 KB', '12 KB', '1024 KB']);
     expect([1024 * 1024, 3.44 * 1024 * 1024, 9.96 * 1024 * 1024, 10 * 1024 * 1024, 25 * 1024 * 1024].map(sizeOf))
       .toEqual(['1.0 MB', '3.4 MB', '10.0 MB', '10 MB', '25 MB']);
+  });
+
+  it('is counted in kilobytes of 1024 on Windows, and of 1000 on a Mac, as the Finder counts them', () => {
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    expect([1000, 2048, 5_000_000, 25 * 1024 * 1024].map(sizeOf)).toEqual(['1000 B', '2 KB', '4.8 MB', '25 MB']);
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    expect([999, 1000, 2048, 12_000].map(sizeOf)).toEqual(['999 B', '1 KB', '2 KB', '12 KB']);
+    // The largest file that goes with a message on a Mac is 25 MB as the Finder counts them, as the shell takes it.
+    expect([1_000_000, 3_440_000, 5_000_000, 25_000_000].map(sizeOf)).toEqual(['1.0 MB', '3.4 MB', '5.0 MB', '25 MB']);
   });
 });
 
@@ -106,5 +118,22 @@ describe('a message with files', () => {
 
   it('is the list alone where nothing was written', () => {
     expect(withAttachments(' \n ', '附件：', kept.slice(0, 1))).toBe('附件：\n- .columbina/attachments/20261016-153012/notes.md');
+  });
+});
+
+describe('the pictures that went with a message', () => {
+  const headings = ['Attached files:', '附件：', '添付ファイル：'];
+  const kept = ['.columbina/attachments/20261016-153012/notes.md', '.columbina/attachments/20261016-153012/shot.PNG', '.columbina/attachments/20261016-153012/b.webp'];
+
+  it('are read from the list at the end of the message, in any language that it was sent in', () => {
+    expect(keptPicturesOf(withAttachments('Look at these.', 'Attached files:', kept), headings)).toEqual(kept.slice(1));
+    expect(keptPicturesOf(withAttachments('', '附件：', kept), headings)).toEqual(kept.slice(1));
+  });
+
+  it('are none where the message has no such list, or a list of something else', () => {
+    expect(keptPicturesOf('Attached files: none, as it happens.', headings)).toEqual([]);
+    expect(keptPicturesOf('Attached files:\n- shot.png', headings)).toEqual([]);
+    expect(keptPicturesOf('Attached files:\n- .columbina/attachments/1/shot.png\nAnd then this.', headings)).toEqual([]);
+    expect(keptPicturesOf('Attached files:', headings)).toEqual([]);
   });
 });

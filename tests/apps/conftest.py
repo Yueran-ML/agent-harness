@@ -9,6 +9,7 @@ from columbina.apps.setup import IN_THE_WAY
 from columbina.feishu.store import ASSISTANT_HOME
 from columbina.llm.services import KEY_OF_ONES_OWN, PRESETS
 from columbina.wecom.store import ASSISTANT_HOME as WECOM_HOME
+from support.launch import with_notes
 
 
 @pytest.fixture(autouse=True)
@@ -48,7 +49,4 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 def work(tmp_path: Path) -> Path:
     """A working directory with one file in it."""
-    directory = tmp_path / "work"
-    directory.mkdir()
-    (directory / "notes.txt").write_text("The answer is 42.\n", encoding="utf-8")
-    return directory
+    return with_notes(tmp_path / "work")

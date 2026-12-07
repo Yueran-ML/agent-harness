@@ -6,8 +6,10 @@
 //! In the folder of the frames, the WAV whose name, without its extension, is the prefix of the
 //! frames, without the separator that ends it (frames `A001_C002_0101XY_000123.dng`, sound
 //! `A001_C002_0101XY.wav`); else the only WAV there; else none ([`wav_of`]). Extensions and the
-//! name are compared whatever their case. A WAV that is there and cannot be read as sound leaves
-//! the clip without sound: its picture is not refused for it.
+//! name are compared whatever their case. A file whose name begins with `._` is no WAV of them:
+//! it is the `AppleDouble` file that macOS writes beside a WAV on a volume that keeps no
+//! extended attributes ([`crate::is_apple_double`]). A WAV that is there and cannot be read as
+//! sound leaves the clip without sound: its picture is not refused for it.
 //!
 //! # Where it starts
 //!
@@ -132,8 +134,9 @@ pub fn chosen<'a>(prefix: &str, names: &'a [String]) -> Option<&'a str> {
     None
 }
 
-/// The WAV beside the frames of a sequence ([`chosen`] among the WAVs of its folder); none where
-/// there is none, or the folder cannot be listed. This blocks.
+/// The WAV beside the frames of a sequence ([`chosen`] among the WAVs of its folder, its
+/// `AppleDouble` files left out); none where there is none, or the folder cannot be listed.
+/// This blocks.
 #[must_use]
 pub fn wav_of(sequence: &Sequence) -> Option<PathBuf> {
     let listed = if sequence.folder.as_os_str().is_empty() {
@@ -146,7 +149,7 @@ pub fn wav_of(sequence: &Sequence) -> Option<PathBuf> {
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
-        .filter(|name| is_wav(name))
+        .filter(|name| is_wav(name) && !crate::is_apple_double(name))
         .collect();
     names.sort();
     chosen(&sequence.prefix, &names).map(|name| sequence.folder.join(name))

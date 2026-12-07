@@ -1746,6 +1746,12 @@ mod tests {
 
     #[test]
     fn a_change_of_speed_while_it_plays_is_heard_in_the_same_session_and_told_where() {
+        // Played in real time, which a Mac that is a virtual machine (the runners of GitHub's
+        // macOS) does not do: the host takes its processors for longer than the sound is ahead.
+        if columbina_media::virtual_machine() {
+            eprintln!("not tried on a Mac that is a virtual machine, which plays late");
+            return;
+        }
         let Some(project) = a_tone_of_two_seconds() else {
             return;
         };

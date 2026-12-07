@@ -24,6 +24,7 @@ import {
 import { setNodeLut } from '../src/studio/color/luts';
 import { newWindow } from '../src/studio/color/windowEdits';
 import { clip, media } from './timeline-fixture';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 
 const settle = () => act(async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); });
@@ -306,6 +307,23 @@ describe('the keys of the node editor', () => {
     expect(screen.queryByRole('textbox', { name: 'Node label' })).toBeNull();
     expect(sent(bridge)).toHaveLength(1);
   });
+
+  it('leave Enter and Escape in the field of a label to an input method that is putting it together', async () => {
+    const { bridge } = await mount();
+    bridge.call.mockClear();
+    fireEvent.contextMenu(nodeOf('n1'), { clientX: 200, clientY: 60 });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change Label' }));
+    const field = () => screen.queryByRole('textbox', { name: 'Node label' }) as HTMLInputElement | null;
+    fireEvent.change(field()!, { target: { value: '肌' } });
+    fireEvent.keyDown(field()!, composing('Enter'));
+    await settle();
+    expect(sent(bridge)).toEqual([]);
+    fireEvent.keyDown(field()!, composing('Escape'));
+    expect(field()?.value).toBe('肌');
+    fireEvent.keyDown(field()!, { key: 'Enter' });
+    await settle();
+    expect(sent(bridge)).toEqual([[{ op: 'set_node', grade: C1, id: 'n1', label: '肌' }]]);
+  });
 });
 
 describe('links', () => {
@@ -585,6 +603,25 @@ describe('the menus', () => {
     ]);
   });
 
+  it('of a node write the key of Delete Node with ⌦ on macOS, where the key marked delete is Backspace, which deletes no node', async () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    await mount();
+    fireEvent.contextMenu(nodeOf('n4'), { clientX: 200, clientY: 60 });
+    const item = screen.getByRole('menuitem', { name: 'Delete Node' });
+    expect(item.querySelector('.color-menu-keys')?.textContent).toBe('⌦');
+    // A reader is told the key by its name, as the events of the keyboard name it.
+    expect(item.getAttribute('aria-keyshortcuts')).toBe('Delete');
+  });
+
+  it('of a node write the key of Delete Node as Windows writes it on Windows', async () => {
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    await mount();
+    fireEvent.contextMenu(nodeOf('n4'), { clientX: 200, clientY: 60 });
+    const item = screen.getByRole('menuitem', { name: 'Delete Node' });
+    expect(item.querySelector('.color-menu-keys')?.textContent).toBe('Delete');
+    expect(item.getAttribute('aria-keyshortcuts')).toBe('Delete');
+  });
+
   it('of a mixer add an input, morph it, and choose a composite mode', async () => {
     const mixed: Grade = { nodes: [corrector('a'), corrector('b'), layer('m')], links: [link('source', 'a'), link('source', 'b'), link('a', 'm'), link('b', 'm', 1), link('m', 'output')] };
     const { bridge } = await mount({ timeline: timelineOf(mixed) });
@@ -709,20 +746,23 @@ describe('refusals and the history', () => {
 });
 
 describe('the Color page on other systems', () => {
-  it('is not there on macOS, so no key of the node editor sends anything', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+  it('is not there on Linux, so no key of the node editor sends anything', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'linux' };
     const engine = fakeEngine();
     render(<Studio cwd="F:/film" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
     await settle();
+    // The bar of pages has no Color page to choose.
+    expect([...document.querySelectorAll<HTMLElement>('.studio-pages [role="tab"]')].map(tab => tab.dataset.test)).toEqual(['page-media', 'page-cut', 'page-edit']);
     expect(document.querySelector('[data-test="node-editor"]')).toBeNull();
     letter('s', { altKey: true }); letter('z', { ctrlKey: true }); await settle();
     expect(calls(engine.bridge, 'transaction.apply')).toEqual([]);
-    expect(calls(engine.bridge, 'history.undo')).toEqual([]);
+    // Ctrl+Z takes a step back once, on the Media page the studio opens at, and not a second time in a node editor.
+    expect(calls(engine.bridge, 'history.undo')).toHaveLength(1);
   });
 });
 
 describe('the rules of the node editor', () => {
-  const k = (value: string, fields: Partial<{ shift: boolean; ctrl: boolean; alt: boolean; code: string; repeat: boolean }> = {}) => ({
+  const k = (value: string, fields: Partial<{ shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; code: string; repeat: boolean }> = {}) => ({
     key: value, shift: false, ctrl: false, alt: false, meta: false, repeat: false, composing: false, ...fields,
   });
   it('read each key of p. 3318 and its neighbours by where it lies', () => {
@@ -754,8 +794,39 @@ describe('the rules of the node editor', () => {
     expect(table.map(([pressed]) => nodeKey(pressed))).toEqual(table.map(([, command]) => command));
     expect(pageKey(k('z', { ctrl: true, code: 'KeyZ' }))).toEqual({ kind: 'history', method: 'history.undo' });
     expect(pageKey(k('Z', { ctrl: true, shift: true, code: 'KeyZ' }))).toEqual({ kind: 'history', method: 'history.redo' });
+    expect(pageKey(k('y', { ctrl: true, code: 'KeyY' }))).toEqual({ kind: 'history', method: 'history.redo' });
+    expect(pageKey(k('Y', { ctrl: true, shift: true, code: 'KeyY' }))).toBeNull();
     expect(pageKey(k('='))).toEqual({ kind: 'prior', back: 1 });
     expect(pageKey(k('-'))).toEqual({ kind: 'prior', back: 2 });
+  });
+
+  it('take ⌘ for Ctrl on a Mac, which holds it in its place, and leave ⌘H and ⌘Y to the system', () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    expect(nodeKey(k('d', { meta: true, code: 'KeyD' }))).toEqual({ kind: 'enable' });
+    expect(nodeKey(k('c', { meta: true, code: 'KeyC' }))).toEqual({ kind: 'copy' });
+    expect(nodeKey(k('v', { meta: true, code: 'KeyV' }))).toEqual({ kind: 'paste' });
+    expect(nodeKey(k('Home', { meta: true, shift: true }))).toEqual({ kind: 'reset', how: 'keepNodes' });
+    expect(nodeKey(k('Home', { meta: true }))).toEqual({ kind: 'reset', how: 'all' });
+    expect(nodeKey(k('h', { meta: true, code: 'KeyH' }))).toBeNull();
+    expect(nodeKey(k('Delete', { meta: true }))).toBeNull();
+    expect(pageKey(k('z', { meta: true, code: 'KeyZ' }))).toEqual({ kind: 'history', method: 'history.undo' });
+    expect(pageKey(k('Z', { meta: true, shift: true, code: 'KeyZ' }))).toEqual({ kind: 'history', method: 'history.redo' });
+    expect(pageKey(k('c', { meta: true, code: 'KeyC' }))).toEqual({ kind: 'copy' });
+    expect(pageKey(k('v', { meta: true, code: 'KeyV' }))).toEqual({ kind: 'paste' });
+    expect(pageKey(k('y', { meta: true, code: 'KeyY' }))).toBeNull();
+    expect(pageKey(k('=', { meta: true }))).toBeNull();
+  });
+
+  it('take no key with the Windows key held on Windows, with Ctrl, with Alt, with Shift or alone', () => {
+    vi.stubGlobal('columbina', { platform: 'win32' });
+    for (const fields of [{ meta: true }, { meta: true, ctrl: true }, { meta: true, alt: true }, { meta: true, shift: true }]) {
+      for (const [value, code] of [['d', 'KeyD'], ['c', 'KeyC'], ['v', 'KeyV'], ['s', 'KeyS'], ['e', 'KeyE'], ['z', 'KeyZ'], ['y', 'KeyY'], ['Home', 'Home'], ['Delete', 'Delete'], ['=', 'Equal']]) {
+        expect(nodeKey(k(value, { ...fields, code }))).toBeNull();
+        expect(pageKey(k(value, { ...fields, code }))).toBeNull();
+      }
+    }
+    expect(nodeKey(k('d', { ctrl: true, code: 'KeyD' }))).toEqual({ kind: 'enable' });
+    expect(pageKey(k('y', { ctrl: true, code: 'KeyY' }))).toEqual({ kind: 'history', method: 'history.redo' });
   });
 
   it('work each command out from the grade', () => {

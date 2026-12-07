@@ -33,6 +33,7 @@ function ShareSetting({ id, label, value, onCommit, test }: {
       <input id={id} className="field project-nits" type="number" min={0} max={1} step={0.01} value={typed ?? String(value)}
         onChange={event => setTyped(event.target.value)} onBlur={commit}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === 'Enter') { event.preventDefault(); commit(); }
           else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setTyped(null); }
         }} data-test={test} />

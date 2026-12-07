@@ -265,8 +265,9 @@ async fn the_plugins_of_an_engine_that_ends_are_ended_with_it() {
 }
 
 /// The plugin here does not end by itself, when it is told to or when its stdin closes: only
-/// the job of the system that it was put in ends it.
-#[cfg(windows)]
+/// what ends it with the engine does, the job of the system that it was put in on Windows, and
+/// the reaper of the engine on macOS.
+#[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
 async fn the_plugin_of_an_engine_that_is_killed_ends_with_it() {
     let plugins = tempfile::tempdir().unwrap();
@@ -279,7 +280,7 @@ async fn the_plugin_of_an_engine_that_is_killed_ends_with_it() {
         .await;
     assert_eq!(listed(&started, "fake-raw")["state"], "running");
     grows(&fake.join("beat")).await;
-    // Killed, as by the task manager: it has no time to stop its plugins.
+    // Killed, as by the task manager or the Activity Monitor: it has no time to stop its plugins.
     engine.child.start_kill().unwrap();
     let _ = engine.child.wait().await;
     assert!(
@@ -287,4 +288,50 @@ async fn the_plugin_of_an_engine_that_is_killed_ends_with_it() {
         "the plugin goes on: {}",
         engine.stderr()
     );
+}
+
+/// What a plugin starts in turn ends with it on macOS too, however the engine ends: each process
+/// of a plugin is the first of a process group of its own, and the reaper of the engine kills
+/// that group whole, as the plugin is ended by the engine and as the engine is killed. (On
+/// Windows the job of the system that the plugin is in holds what it starts as well.) The
+/// plugin here lingers, so that the engine that ends kills it itself.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn what_a_plugin_starts_ends_with_it_however_the_engine_ends() {
+    for killed in [false, true] {
+        let plugins = tempfile::tempdir().unwrap();
+        let fake = install(
+            plugins.path(),
+            &["--linger", "--heartbeat", "beat", "--helper", "helped"],
+        );
+        let dir = project_dir();
+        let mut engine = engine_with(dir.path(), plugins.path()).await;
+        let mut desktop = engine.client("desktop").await;
+        let started = desktop
+            .result("plugins.list", Some(json!({"start": true})))
+            .await;
+        assert_eq!(listed(&started, "fake-raw")["state"], "running");
+        grows(&fake.join("beat")).await;
+        grows(&fake.join("helped")).await;
+        let stderr = std::sync::Arc::clone(&engine.stderr);
+        if killed {
+            engine.child.start_kill().unwrap();
+            let _ = engine.child.wait().await;
+        } else {
+            drop(desktop);
+            drop(engine.child.stdin.take());
+            assert_eq!(engine.ended().await, 0);
+        }
+        for (file, what) in [
+            ("beat", "the plugin"),
+            ("helped", "what the plugin started"),
+        ] {
+            assert!(
+                stops_growing(&fake.join(file)).await,
+                "{what} goes on after the engine was {}: {}",
+                if killed { "killed" } else { "ended" },
+                stderr.lock().unwrap()
+            );
+        }
+    }
 }

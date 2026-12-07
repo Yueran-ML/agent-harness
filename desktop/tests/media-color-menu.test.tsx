@@ -129,11 +129,18 @@ describe('the menu of the media pool', () => {
     expect(screen.getByRole('alert').textContent).toContain('摄影机 RAW 媒体的色彩空间由摄影机决定，不能手动设置。');
   });
 
-  it('is not offered outside Windows', async () => {
-    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+  it('is not offered outside Windows and macOS', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'linux' };
     await mount(projectOf({ color: rcm() }));
     fireEvent.contextMenu(item('m1'), { clientX: 40, clientY: 40 });
     expect(screen.queryByRole('menu', { name: 'Media menu' })).toBeNull();
+  });
+
+  it('is offered on macOS as on Windows', async () => {
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    await mount(projectOf({ color: rcm() }));
+    fireEvent.contextMenu(item('m1'), { clientX: 40, clientY: 40 });
+    expect(screen.queryByRole('menu', { name: 'Media menu' })).not.toBeNull();
   });
 });
 

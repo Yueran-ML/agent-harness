@@ -1156,6 +1156,392 @@ async fn the_pointer_on_a_view_is_told_only_while_it_is_asked_for() {
     assert_eq!(pointer_events(&mut desktop), Vec::<Value>::new());
 }
 
+/// On macOS the page tells the view what the pointer does over it (`view.input`), once told that
+/// the view takes it (`view.pointer_taken`); the view reports it as the window of a view reports
+/// it on Windows (`the_pointer_on_a_view_is_told_only_while_it_is_asked_for`).
+#[cfg(target_os = "macos")]
+#[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the pointer, from asked for to let go"
+)]
+async fn the_pointer_that_the_page_tells_is_told_only_while_it_is_asked_for() {
+    if columbina_compose::gpu_for_tests().is_none() {
+        return;
+    }
+    let dir = project_dir();
+    let engine = engine(dir.path(), &["--no-proxies", "--sound", "null"]).await;
+    let mut desktop = engine.client("desktop").await;
+    let mut agent = engine.client("agent").await;
+    desktop
+        .result("view.display", Some(json!({"hdr": false})))
+        .await;
+    // A view of 256 × 144 for a timeline of 128 × 72: two pixels of the view to one. The parent
+    // is a handle of the desktop's process, which the engine only checks to be one of macOS.
+    let attach = json!({"monitor": "timeline", "parent": "105553116270592", "x": 0, "y": 0, "width": 256, "height": 144});
+    let attached = desktop.call("view.attach", Some(attach)).await;
+    if let Some(error) = attached.get("error") {
+        assert!(
+            error["data"]["reason"] == "window"
+                && std::env::var("COLUMBINA_REQUIRE_WINDOW_SERVER").as_deref() != Ok("1"),
+            "{error}"
+        );
+        eprintln!("skipped: no context of Core Animation: {error}");
+        return;
+    }
+    assert!(
+        attached["result"]["ca_context"].as_u64().is_some(),
+        "{attached}"
+    );
+    timeline(&mut desktop, bars(), true).await;
+    let notified = |client: &mut Client, method: &str| -> Vec<Value> {
+        let (wanted, rest): (Vec<Value>, Vec<Value>) = std::mem::take(&mut client.notifications)
+            .into_iter()
+            .partition(|message| message["method"] == method);
+        client.notifications = rest;
+        wanted
+            .into_iter()
+            .map(|message| message["params"].clone())
+            .collect()
+    };
+    let told = |events: Value| json!({"monitor": "timeline", "events": events});
+    let press = |kind: &str, button: &str, buttons: &[&str], x: i32| json!({"kind": kind, "button": button, "buttons": buttons, "x": x, "y": 40});
+    let motion =
+        |buttons: &[&str], x: i32| json!({"kind": "move", "buttons": buttons, "x": x, "y": 40});
+    // Wait until a frame is shown, so that a point is found on it.
+    let deadline = Instant::now() + super::WAIT;
+    while desktop
+        .result("transport.state", Some(json!({"monitor": "timeline"})))
+        .await["shown"]
+        .is_null()
+    {
+        assert!(Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // Not asked for: passed over, and nothing is told.
+    let passed = desktop
+        .result(
+            "view.input",
+            Some(told(json!([
+                press("down", "left", &["left"], 20),
+                press("up", "left", &[], 20)
+            ]))),
+        )
+        .await;
+    assert_eq!(
+        passed,
+        json!({"monitor": "timeline", "taken": false, "told": 0})
+    );
+    changes_for(&mut desktop, Duration::from_millis(300)).await;
+    assert_eq!(notified(&mut desktop, "view.pointer"), Vec::<Value>::new());
+    // Told by the desktop only, and as the pointer can do it.
+    let error = agent
+        .error("view.input", Some(told(json!([motion(&[], 1)]))))
+        .await;
+    assert_eq!(error["code"], -32600, "{error}");
+    let error = desktop
+        .error(
+            "view.input",
+            Some(told(json!([{"kind": "down", "x": 1, "y": 1}]))),
+        )
+        .await;
+    assert_eq!(error["code"], -32602, "{error}");
+    let many: Vec<Value> = (0..257).map(|x| motion(&[], x)).collect();
+    let error = desktop.error("view.input", Some(told(json!(many)))).await;
+    assert_eq!(error["code"], -32602, "{error}");
+
+    // Asked for: the desktop is told that the view takes it, with its cursor, before the answer.
+    let taken = desktop
+        .result(
+            "view.pointer",
+            Some(json!({"monitor": "timeline", "on": true, "cursor": "crosshair"})),
+        )
+        .await;
+    assert_eq!(
+        taken,
+        json!({"monitor": "timeline", "on": true, "cursor": "crosshair"})
+    );
+    assert_eq!(
+        notified(&mut desktop, "view.pointer_taken"),
+        [json!({"monitor": "timeline", "on": true, "cursor": "crosshair"})]
+    );
+    // A press with Shift, a drag, a release.
+    let mut drag = vec![
+        json!({"kind": "down", "button": "left", "buttons": ["left"], "x": 20, "y": 40, "clicks": 1, "shift": true}),
+    ];
+    drag.extend([30, 40, 50, 60].map(|x| motion(&["left"], x)));
+    drag.push(press("up", "left", &[], 64));
+    let answered = desktop.result("view.input", Some(told(json!(drag)))).await;
+    assert_eq!(
+        answered,
+        json!({"monitor": "timeline", "taken": true, "told": 6})
+    );
+    let deadline = Instant::now() + super::WAIT;
+    let mut pointers = Vec::new();
+    while pointers
+        .last()
+        .is_none_or(|last: &Value| last["kind"] != "up")
+    {
+        changes_for(&mut desktop, Duration::from_millis(50)).await;
+        pointers.extend(notified(&mut desktop, "view.pointer"));
+        assert!(Instant::now() < deadline, "{pointers:?}");
+    }
+    assert_eq!(pointers[0]["kind"], "down", "{pointers:?}");
+    assert_eq!(pointers[0]["button"], "left");
+    assert_eq!(pointers[0]["clicks"], 1);
+    assert_eq!(pointers[0]["shift"], true);
+    assert_eq!(pointers[0]["ctrl"], false);
+    assert_eq!(
+        (pointers[0]["x"].as_f64(), pointers[0]["y"].as_f64()),
+        (Some(10.25), Some(20.25)),
+        "{pointers:?}"
+    );
+    assert_eq!(pointers[0]["window"], json!({"x": 20, "y": 40}));
+    assert_eq!(pointers[0]["inside"], true);
+    let moves: Vec<&Value> = pointers
+        .iter()
+        .filter(|params| params["kind"] == "move")
+        .collect();
+    assert!(!moves.is_empty() && moves.len() <= 4, "{pointers:?}");
+    assert_eq!(
+        moves.last().unwrap()["x"].as_f64(),
+        Some(30.25),
+        "the last move is always told: {pointers:?}"
+    );
+    let up = pointers.last().unwrap();
+    assert_eq!(
+        (up["x"].as_f64(), up["buttons"].clone()),
+        (Some(32.25), json!([]))
+    );
+    assert!(agent
+        .take_notifications()
+        .iter()
+        .all(|message| message["method"] != "view.pointer"));
+
+    // A double click, of each button, as the page counts its presses.
+    for name in ["left", "right", "middle"] {
+        let mut clicks = Vec::new();
+        for count in [1, 2] {
+            clicks.push(json!({"kind": "down", "button": name, "buttons": [name], "x": 20, "y": 40, "clicks": count}));
+            clicks.push(press("up", name, &[], 20));
+        }
+        desktop
+            .result("view.input", Some(told(json!(clicks))))
+            .await;
+        changes_for(&mut desktop, Duration::from_millis(100)).await;
+        let clicked = notified(&mut desktop, "view.pointer");
+        assert_eq!(
+            clicked
+                .iter()
+                .map(|p| p["kind"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["down", "up", "down", "up"]
+        );
+        assert_eq!(clicked[0]["clicks"], 1);
+        assert_eq!(clicked[2]["clicks"], 2);
+        assert_eq!(clicked[2]["button"], name);
+    }
+    // The middle button says whether its gesture moved, even back where it began.
+    desktop
+        .result(
+            "view.input",
+            Some(told(json!([
+                press("down", "middle", &["middle"], 20),
+                motion(&["middle"], 30),
+                motion(&["middle"], 20),
+                press("up", "middle", &[], 20),
+            ]))),
+        )
+        .await;
+    changes_for(&mut desktop, Duration::from_millis(100)).await;
+    let middle = notified(&mut desktop, "view.pointer");
+    assert_eq!(middle.first().unwrap()["middle_moved"], false);
+    assert_eq!(middle.last().unwrap()["middle_moved"], true);
+    // The wheel, beyond the view, with its keys.
+    for delta in [30_i16, -30, 120, -120] {
+        desktop
+            .result(
+                "view.input",
+                Some(told(json!([{"kind": "wheel", "x": -7, "y": -3, "delta": delta, "shift": true, "ctrl": true}]))),
+            )
+            .await;
+        changes_for(&mut desktop, Duration::from_millis(100)).await;
+        let wheel = notified(&mut desktop, "view.pointer");
+        assert_eq!(wheel.len(), 1);
+        assert_eq!(wheel[0]["kind"], "wheel");
+        assert_eq!(wheel[0]["delta"], delta);
+        assert_eq!(wheel[0]["window"], json!({"x":-7,"y":-3}));
+        assert_eq!(wheel[0]["inside"], false);
+        assert_eq!(wheel[0]["shift"], true);
+        assert_eq!(wheel[0]["ctrl"], true);
+    }
+    // A pen: what it told, at each place.
+    desktop
+        .result(
+            "view.input",
+            Some(told(json!([
+                {"kind": "down", "button": "left", "buttons": ["left"], "x": 20, "y": 40, "clicks": 1,
+                    "pen": {"pressure": 0.25, "tilt": [-30, 45], "eraser": true}},
+                {"kind": "up", "button": "left", "x": 20, "y": 40,
+                    "pen": {"pressure": 0, "tilt": [0, 0]}},
+            ]))),
+        )
+        .await;
+    changes_for(&mut desktop, Duration::from_millis(100)).await;
+    let pen = notified(&mut desktop, "view.pointer");
+    assert_eq!(
+        pen[0]["pen"],
+        json!({"pressure": 0.25, "tilt": [-30.0, 45.0], "eraser": true, "barrel": false})
+    );
+    assert_eq!(pen[1]["kind"], "up");
+
+    // Let go and taken again while a button is held: its release is told once, whether it came
+    // while the view took the pointer again or while it did not (then with the next thing told).
+    for (button, up_while_off) in [
+        ("middle", false),
+        ("left", false),
+        ("middle", true),
+        ("left", true),
+    ] {
+        desktop
+            .result(
+                "view.input",
+                Some(told(json!([press("down", button, &[button], 20)]))),
+            )
+            .await;
+        changes_for(&mut desktop, Duration::from_millis(100)).await;
+        let pressed = notified(&mut desktop, "view.pointer");
+        assert_eq!(pressed.len(), 1, "{pressed:?}");
+        assert_eq!(pressed[0]["kind"], "down");
+        for on in [false, true] {
+            desktop
+                .result(
+                    "view.pointer",
+                    Some(json!({"monitor":"timeline","on":on,"cursor":"arrow"})),
+                )
+                .await;
+            if !on && up_while_off {
+                let passed = desktop
+                    .result(
+                        "view.input",
+                        Some(told(json!([press("up", button, &[], 20)]))),
+                    )
+                    .await;
+                assert_eq!(passed["told"], 0);
+            }
+        }
+        assert_eq!(
+            notified(&mut desktop, "view.pointer_taken"),
+            [
+                json!({"monitor": "timeline", "on": false, "cursor": null}),
+                json!({"monitor": "timeline", "on": true, "cursor": "arrow"})
+            ]
+        );
+        let next = if up_while_off {
+            motion(&[], 21)
+        } else {
+            press("up", button, &[], 20)
+        };
+        desktop
+            .result("view.input", Some(told(json!([next]))))
+            .await;
+        changes_for(&mut desktop, Duration::from_millis(100)).await;
+        let released = notified(&mut desktop, "view.pointer");
+        assert_eq!(released[0]["kind"], "up", "{button}: {released:?}");
+        assert_eq!(released[0]["button"], button);
+        assert_eq!(released[0]["buttons"], json!([]));
+        assert_eq!(released[0]["clicks"], 0);
+        assert_eq!(
+            released.len(),
+            if up_while_off { 2 } else { 1 },
+            "{released:?}"
+        );
+        // The release is told once; one told again is not the view's.
+        desktop
+            .result(
+                "view.input",
+                Some(told(json!([press("up", button, &[], 20)]))),
+            )
+            .await;
+        changes_for(&mut desktop, Duration::from_millis(100)).await;
+        assert_eq!(notified(&mut desktop, "view.pointer"), Vec::<Value>::new());
+    }
+
+    // What the page last told is held, for a gesture of the viewer's own to begin from.
+    desktop
+        .result(
+            "view.input",
+            Some(told(json!([press("down", "middle", &["middle"], 20)]))),
+        )
+        .await;
+    let prepared = desktop
+        .result(
+            "view.viewport",
+            Some(json!({"monitor":"timeline","operation":"prepare"})),
+        )
+        .await;
+    assert_eq!(prepared["buttons"], json!(["middle"]));
+    desktop
+        .result(
+            "view.input",
+            Some(told(json!([press("up", "middle", &[], 20)]))),
+        )
+        .await;
+    let prepared = desktop
+        .result(
+            "view.viewport",
+            Some(json!({"monitor":"timeline","operation":"prepare"})),
+        )
+        .await;
+    assert_eq!(prepared["buttons"], json!([]));
+    changes_for(&mut desktop, Duration::from_millis(100)).await;
+    assert_eq!(
+        notified(&mut desktop, "view.pointer")
+            .iter()
+            .map(|p| p["kind"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["down", "up"]
+    );
+
+    // Let go: the desktop is told, and nothing more is told of the pointer.
+    let off = desktop
+        .result(
+            "view.pointer",
+            Some(json!({"monitor": "timeline", "on": false})),
+        )
+        .await;
+    assert_eq!(
+        off,
+        json!({"monitor": "timeline", "on": false, "cursor": null})
+    );
+    changes_for(&mut desktop, Duration::from_millis(100)).await;
+    assert_eq!(
+        notified(&mut desktop, "view.pointer_taken"),
+        [json!({"monitor": "timeline", "on": false, "cursor": null})]
+    );
+    let passed = desktop
+        .result(
+            "view.input",
+            Some(told(json!([
+                press("down", "left", &["left"], 20),
+                press("up", "left", &[], 20),
+                {"kind": "wheel", "x": 20, "y": 40, "delta": 120}
+            ]))),
+        )
+        .await;
+    assert_eq!(passed["told"], 0);
+    let prepared = desktop
+        .result(
+            "view.viewport",
+            Some(json!({"monitor":"timeline","operation":"prepare"})),
+        )
+        .await;
+    assert!(prepared.get("buttons").is_none(), "{prepared}");
+    changes_for(&mut desktop, Duration::from_millis(300)).await;
+    assert_eq!(notified(&mut desktop, "view.pointer"), Vec::<Value>::new());
+}
+
 #[tokio::test]
 async fn a_blur_dragged_in_its_palette_is_drawn_and_is_one_step_to_undo() {
     if columbina_compose::gpu_for_tests().is_none() {

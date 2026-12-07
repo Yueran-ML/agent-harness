@@ -26,7 +26,7 @@ const the = (name: string, root: ParentNode = document) => {
 };
 const settle = () => act(async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); });
 beforeEach(() => { likeABrowser(); localStorage.clear(); });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); delete document.body.dataset.overlay; localStorage.clear(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete document.body.dataset.overlay; localStorage.clear(); });
 
 describe('what the dialog chooses', () => {
   it('begins as JPEG of 90 in sRGB at its own size, keeps what it chose, and reads back only what is one', () => {
@@ -295,5 +295,21 @@ describe('the status of the export in the bar', () => {
     expect(given.bridge.reveal).toHaveBeenCalledWith('render-3');
     fireEvent.click(the('export-dismiss'));
     expect(all('export-status')).toHaveLength(0);
+  });
+
+  it.each([
+    ['macOS', 'darwin', '/Users/me/Exports/beach.jpg', 'Show in Finder'],
+    ['Windows', 'win32', 'C:\\Exports\\beach.jpg', 'Show folder'],
+  ] as const)('names the button that shows the folder of the photos as %s names it', async (_system, platform, written, said) => {
+    vi.stubGlobal('columbina', { platform });
+    const given = shell();
+    const exports = new PhotoExports(given.bridge as never);
+    render(<PhotoExportStatus exports={exports} mediaById={new Map([['m1', media('m1', 'beach.jpg')]])} photos={photos} />);
+    await act(async () => { await exports.start(exportAsked(['p1'], defaultChoices(), 'en'), 1); });
+    given.progress({ state: 'done', frame: 1, frames: 1, fps: 1, failed: 0, files: [{ photo: 'p1', path: written, width: 600, height: 400 }] });
+    expect(the('export-reveal').textContent).toBe(said);
+    fireEvent.click(the('export-reveal'));
+    await settle();
+    expect(given.bridge.reveal).toHaveBeenCalledWith('render-3');
   });
 });

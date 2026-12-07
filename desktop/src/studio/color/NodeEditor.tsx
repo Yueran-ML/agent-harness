@@ -3,6 +3,8 @@ import { Hand, MousePointer2, X } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
 import { editingAllowed, inStudio } from '../keys';
+import { contextClick } from '../clicks';
+import { pinchZoom, stepFactor, wheelSteps, wheelTurn } from '../wheel';
 import type { Grade, GradeNode, Link, LinkKind, LutLibrary, Target } from '../engine';
 import type { GradeLevel } from './clips';
 import { ColorMenu, type Menu, type MenuItem } from './ColorMenu';
@@ -427,17 +429,25 @@ export function NodeEditor({ grade: real, defaultNode = null, level, levels, onL
     return () => window.removeEventListener('keydown', down, true);
   }, [perform]);
 
-  // The wheel zooms about the pointer (the manual does not say; the interaction reference, §2.1).
+  // What the wheel has turned that is no step of the zoom yet, on macOS (`wheelSteps`).
+  const wheelRest = useRef(0);
+  // The wheel zooms about the pointer (the manual does not say; the interaction reference, §2.1). On macOS a turn with Shift
+  // held is told sideways, and a step is taken for each detent that a swipe adds up to.
   useEffect(() => {
     const element = canvas.current;
     if (!element) return undefined;
     const wheel = (event: WheelEvent) => {
-      if (event.deltaY === 0 || now.current.base === null) return;
+      const by = wheelTurn(event);
+      if (by === 0 || now.current.base === null) return;
       event.preventDefault();
+      // A pinch of a trackpad on macOS zooms as far as the fingers spread, and is no step (`pinchZoom`).
+      const pinch = pinchZoom(event);
+      const steps = pinch === null ? wheelSteps(by, event.deltaMode, wheelRest) : 0;
+      if (pinch === null && steps === 0) return;
       const box = element.getBoundingClientRect();
       const scale = now.current.zoom;
       const graph = { x: (event.clientX - box.left + element.scrollLeft) / scale, y: (event.clientY - box.top + element.scrollTop) / scale };
-      setZoom(scale * (event.deltaY < 0 ? 1.1 : 1 / 1.1), { client: { x: event.clientX, y: event.clientY }, graph });
+      setZoom(scale * (pinch ?? stepFactor(steps, 1.1, 1 / 1.1)), { client: { x: event.clientX, y: event.clientY }, graph });
     };
     element.addEventListener('wheel', wheel, { passive: false });
     return () => element.removeEventListener('wheel', wheel);
@@ -465,6 +475,8 @@ export function NodeEditor({ grade: real, defaultNode = null, level, levels, onL
     if (layoutNow === null || target === null || grade === null) return;
     const element = event.target as Element;
     if (element.closest('.color-label-field')) return;
+    // A click with Control on macOS is the right click: it opens the menu of the editor, and pans, chooses and drags nothing.
+    if (contextClick(event)) return;
     if (event.button === 1 || (event.button === 0 && tool === 'pan')) {
       event.preventDefault();
       drag.current = { kind: 'pan', x: event.clientX, y: event.clientY, left: canvas.current!.scrollLeft, top: canvas.current!.scrollTop };
@@ -802,6 +814,7 @@ export function NodeEditor({ grade: real, defaultNode = null, level, levels, onL
           style={{ left: labelNode.x * zoom, top: Math.max(0, (labelNode.y - 24) * zoom), width: NODE_WIDTH * zoom }} value={labelling.value}
           onChange={event => setLabelling({ ...labelling, value: event.target.value })}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === 'Enter') { event.preventDefault(); commitLabel(); }
             else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); now.current.labelling = null; setLabelling(null); }
           }}

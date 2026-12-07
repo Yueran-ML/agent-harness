@@ -3,23 +3,28 @@
 // system that it was put together on, so each package is made on its own system.
 //
 // Before this: `npm run build`, and `node scripts/prepare-python.mjs`. `npm run package` does all three.
-// On Windows the engine of the studio comes along too, with the LGPL FFmpeg that it is built with
-// (see engine-bundle.mjs): its build is engine/target/release, or --engine-build=<dir>, and the
+// The engine of the studio comes along too, with the LGPL FFmpeg that it is built with (see
+// engine-bundle.mjs): its build is engine/target/release, or --engine-build=<dir>, and the
 // FFmpeg is --ffmpeg=<dir>, else COLUMBINA_FFMPEG_LGPL, else FFMPEG_DIR, as in
-// `npm run package -- --ffmpeg=F:\toolchain\ffmpeg-lgpl-9.0`. Beside it go dxcompiler.dll and
-// dxil.dll of Microsoft's DXC, of the Windows SDK installed, else of --dxc=<dir> or COLUMBINA_DXC
-// (--dxc=none for none: the engine then compiles its shaders with FXC). The OpenColorIO that the
-// engine is linked with is named by OCIO_DIR, as for its build, or --ocio=<dir>: its notices go
-// with it; so does the licence of LibRaw, from the source that LIBRAW_DIR names, as for its build, or
-// --libraw=<dir>. The database of Lensfun goes into resources/lensfun from the checkout of Lensfun
-// that --lensfun=<dir> or COLUMBINA_LENSFUN_DB names, and ONNX Runtime 1.32.0 for the processor into
-// resources/engine/onnxruntime from the folder that --ort=<dir> or COLUMBINA_ORT names (--lensfun=none
-// and --ort=none package without them), as in `npm run package -- --lensfun=<checkout> --ort=none`;
-// each argument of this program is passed on to engine-bundle.mjs as it is. On macOS it is left
-// out, for now.
+// `npm run package -- --ffmpeg=F:\toolchain\ffmpeg-lgpl-9.0`: on Windows the LGPL shared build of
+// BtbN, on macOS the one that .github/scripts/ffmpeg-lgpl-macos.sh makes. On Windows, beside it go
+// dxcompiler.dll and dxil.dll of Microsoft's DXC, of the Windows SDK installed, else of --dxc=<dir>
+// or COLUMBINA_DXC (--dxc=none for none: the engine then compiles its shaders with FXC). The
+// OpenColorIO that the engine is linked with is named by OCIO_DIR, as for its build, or
+// --ocio=<dir>: its notices go with it; so does the licence of LibRaw, from the source that
+// LIBRAW_DIR names, as for its build, or --libraw=<dir>. The database of Lensfun goes into
+// resources/lensfun from the checkout of Lensfun that --lensfun=<dir> or COLUMBINA_LENSFUN_DB
+// names, and ONNX Runtime 1.32.0 for the processor into resources/engine/onnxruntime from the
+// folder that --ort=<dir> or COLUMBINA_ORT names (--lensfun=none and --ort=none package without
+// them), as in `npm run package -- --lensfun=<checkout> --ort=none`; each argument of this program
+// is passed on to engine-bundle.mjs as it is. On macOS that ONNX Runtime is the library of the tgz
+// of its release for Apple silicon, or of its NuGet package, which runs the graphics card too; the package of macOS brings
+// besides the host of the studio's view (build/view-host, which scripts/build-view-host.mjs builds
+// here), and the files of code of its engine, of its ONNX Runtime and of that host are signed with
+// the application.
 import { packager } from '@electron/packager';
 import { spawnSync } from 'node:child_process';
-import { cp, readdir, readFile, realpath, rm, stat } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkPackageAssets } from '../scripts/check-package-assets.mjs';
@@ -33,6 +38,15 @@ const system = systems[process.platform];
 if (!system || process.arch !== system.arch) {
   throw new Error(`Packages are made on Windows x64 and on macOS on Apple silicon, and this is ${process.platform} ${process.arch}.`);
 }
+// From macOS 15 the system asks the user before the application, or a program that it starts such as its Python, reaches a
+// computer on the local network, and shows there why it does. In English this is in Info.plist; in Japanese and in Chinese it is
+// in the folders of those languages that Electron brings, ja.lproj and zh_CN.lproj, which macOS takes for them.
+const localNetworkUse = {
+  en: 'Columbina uses the local network to reach the services that you set up there, '
+    + 'such as a model service or a proxy on another computer.',
+  ja: 'ローカルネットワーク上に設定したサービス（別のコンピューターで動くモデルのサービスやプロキシなど）に接続するために使います。',
+  zh_CN: '用于连接你在局域网里设置的服务，例如另一台电脑上的模型服务或代理。',
+};
 
 const desktop = await realpath(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const output = path.join(desktop, 'release');
@@ -62,6 +76,9 @@ function run(program, args, options = {}) {
   if (result.status !== 0) throw new Error(`${program} ended with ${result.status ?? result.signal}.`);
 }
 
+// On macOS the window shows the engine's view through a module of its own: it is built for this package.
+if (process.platform === 'darwin') run(process.execPath, [path.join(desktop, 'scripts', 'build-view-host.mjs')]);
+
 // The icon of the system, made from the dove.
 if (process.platform === 'win32') {
   run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(desktop, 'electron', 'create-icon.ps1')]);
@@ -77,6 +94,8 @@ const runtimeFiles = new Set([
   '/electron/themes.cjs', '/electron/models.cjs',
   '/electron/mock-service.mjs', '/electron/icon.ico', '/src',
   '/src/replay.shared.js', '/src/mock-fixture.js',
+  // The host of the view on macOS, and nothing else of build (the Python goes in below).
+  ...(process.platform === 'darwin' ? ['/build', '/build/view-host', '/build/view-host/view_host.node'] : []),
 ]);
 console.log(`Packaging the application in ${folder}`);
 await packager({
@@ -85,6 +104,8 @@ await packager({
   appVersion: manifest.version, buildVersion: manifest.version,
   icon: path.join(desktop, 'electron', system.icon),
   appBundleId: 'dev.columbina.desktop', appCategoryType: 'public.app-category.developer-tools',
+  // Merged into the Info.plist of the application, and not into those of its helpers.
+  ...(process.platform === 'darwin' ? { extendInfo: { NSLocalNetworkUsageDescription: localNetworkUse.en } } : {}),
   win32metadata: { CompanyName: 'Columbina', FileDescription: 'Columbina agent workspace', ProductName: 'Columbina' },
   asar: false, prune: false, overwrite: true,
   ignore: (entry) => entry !== '' && entry !== '/dist' && !entry.startsWith('/dist/') && !runtimeFiles.has(entry),
@@ -96,13 +117,27 @@ const application = process.platform === 'darwin' ? path.join(folder, 'Columbina
 const resources = process.platform === 'darwin' ? path.join(application, 'Contents', 'Resources') : path.join(folder, 'resources');
 await cp(python, path.join(resources, 'python'), { recursive: true, verbatimSymlinks: true });
 // The engine of the studio, its libraries and their notices, in resources/engine.
-await bundleEngine({ resources, desktop, located: engine });
+const bundled = await bundleEngine({ resources, desktop, located: engine });
+// Why the application reaches the local network, in Japanese and in Chinese, as a strings file of UTF-8 in each folder of the
+// language (JSON writes a quote and a backslash in a string as such a file does).
+if (process.platform === 'darwin') {
+  for (const language of ['ja', 'zh_CN']) {
+    const localized = path.join(resources, `${language}.lproj`);
+    await mkdir(localized, { recursive: true });
+    await writeFile(path.join(localized, 'InfoPlist.strings'), `NSLocalNetworkUsageDescription = ${JSON.stringify(localNetworkUse[language])};\n`, 'utf8');
+  }
+}
 
 const zipped = path.join(output, `Columbina-${manifest.version}-${system.named}.zip`);
 await rm(zipped, { force: true });
 if (process.platform === 'darwin') {
   // The packager changed what Electron had signed. A signature of its own, made without a
-  // certificate, lets Apple silicon start it; the seal covers the Python as well.
+  // certificate, lets Apple silicon start it; the seal covers the Python as well. The files of
+  // code of the engine are signed first, with the same signature: --deep signs the code of
+  // Contents/Frameworks and Contents/MacOS, and not what lies in Contents/Resources; nor is the
+  // host of the view, which lies there too.
+  for (const file of bundled.code ?? []) run('codesign', ['--force', '--sign', '-', path.join(bundled.folder, file)]);
+  run('codesign', ['--force', '--sign', '-', path.join(resources, 'app', 'build', 'view-host', 'view_host.node')]);
   run('codesign', ['--force', '--deep', '--sign', '-', application]);
   run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', application]);
   // ditto keeps the links of the frameworks, and what macOS keeps beside a file.

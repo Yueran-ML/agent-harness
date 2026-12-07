@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -43,6 +44,7 @@ from columbina.video.engine import (
 from support import fake_engine
 from support.fake_engine import LIMIT, served
 from support.media import made, real_engine
+from support.sockets import listening_at
 
 FAKE = Path(fake_engine.__file__)
 ADD = edits.add_timeline("Cut", edits.Rate(num=25, den=1), id="$t")
@@ -1705,6 +1707,39 @@ async def test_an_engine_without_its_libraries_is_said_to_lack_them(
         await attached(tmp_path / "film")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGABRT, a signal of Unix")
+@pytest.mark.parametrize(
+    ("mode", "said"),
+    [
+        (
+            "unloaded",
+            r"exit code -6 before it listened: dyld could not load @loader_path/libavutil\.61\."
+            r"dylib \(tried: '.+/libavutil\.61\.dylib' \(no such file\)\); the libraries of FF",
+        ),
+        # A panic, say: nothing is said of libraries.
+        ("abort", "exit code -6 before it listened$"),
+    ],
+)
+async def test_an_engine_that_dyld_could_not_load_is_said_to_lack_a_library_and_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, said: str
+) -> None:
+    as_program(monkeypatch, mode)
+
+    with pytest.raises(EngineError, match=said) as failed:
+        await attached(tmp_path / "film")
+
+    assert (failed.value.code, failed.value.data) == (UNSTARTED, {"exit_code": -6})
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGABRT, a signal of Unix")
+def test_what_dyld_said_of_a_library_is_told_as_far_as_it_was_logged() -> None:
+    # As dyld of macOS 11 and before says it, with no number, and cut short before the reason.
+    logged = [b'{"event": "not dyld"}', b"dyld: Library not loaded: @rpath/libavutil.61.dylib"]
+
+    with pytest.raises(EngineError, match=r"could not load @rpath/libavutil\.61\.dylib; the li"):
+        engine._ended("e", -6, logged)  # pyright: ignore[reportPrivateUsage]
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="a job of Windows")
 async def test_an_engine_that_cannot_leave_the_job_of_this_program_stays_in_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1809,6 +1844,111 @@ def test_what_the_engine_is_started_with_and_where_it_listens(tmp_path: Path) ->
     assert found == [None, None, None, None, None, None, good, None, None]
     assert engine._argv("e", tmp_path, None) == ["e", "--project", str(tmp_path), "--headless"]  # pyright: ignore[reportPrivateUsage]
     assert engine._argv("e", tmp_path, 2)[-2:] == ["--idle-seconds", "2"]  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="sockets of Unix")
+def test_a_socket_is_taken_only_in_a_directory_of_this_user_that_no_other_may_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert sys.platform != "win32"
+    uid = os.geteuid()
+    name = f"{os.urandom(8).hex()}.sock"
+
+    def directory(*parts: str, mode: int = 0o700) -> Path:
+        made = tmp_path.joinpath(*parts)
+        made.mkdir(parents=True)
+        made.chmod(mode)
+        return made
+
+    temporary = directory("temporary", f"columbina-{uid}")
+    runtime = directory("runtime", "columbina")
+    opened = directory("opened", f"columbina-{uid}", mode=0o755)
+    anothers = directory("another", f"columbina-{uid + 1}")
+    linked = directory("linked") / f"columbina-{uid}"
+    linked.symlink_to(temporary, target_is_directory=True)
+    lock = tmp_path / "engine.lock"
+
+    def found(address: str) -> str | None:
+        lock.write_text(json.dumps({"address": address}), encoding="utf-8")
+        return engine._locked(tmp_path)  # pyright: ignore[reportPrivateUsage]
+
+    taken = [found(str(place / name)) for place in (temporary, runtime, opened, anothers, linked)]
+    monkeypatch.chdir(temporary.parent)
+    relative = found(f"columbina-{uid}/{name}")
+    nowhere = found(f"/tmp/no\0where/columbina-{uid}/{name}")
+    # As another user would find it: the directory is of their name, but it is not theirs.
+    monkeypatch.setattr(os, "geteuid", lambda: uid + 1)
+    not_theirs = found(str(anothers / name))
+
+    assert taken == [str(temporary / name), str(runtime / name), None, None, None]
+    assert (relative, nowhere, not_theirs) == (None, None, None)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="sockets of Unix")
+def test_what_is_at_an_address_is_taken_only_if_it_is_a_socket_of_this_user_or_nothing_yet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert sys.platform != "win32"
+    uid = os.geteuid()
+    # As a project may bring it: a directory of the name of an engine's, this user's.
+    sockets = tmp_path / "film" / f"columbina-{uid}"
+    sockets.mkdir(parents=True)
+    sockets.chmod(0o700)
+    elsewhere = tmp_path / "elsewhere.sock"
+
+    def address() -> Path:
+        return sockets / f"{os.urandom(8).hex()}.sock"
+
+    listening, nothing, linked, plain = address(), address(), address(), address()
+    for place in (listening, elsewhere):
+        listening_at(place).close()
+    linked.symlink_to(elsewhere)
+    plain.write_bytes(b"")
+    lock = tmp_path / "engine.lock"
+
+    def found(where: Path) -> str | None:
+        lock.write_text(json.dumps({"address": str(where)}), encoding="utf-8")
+        return engine._locked(tmp_path)  # pyright: ignore[reportPrivateUsage]
+
+    taken = [found(where) for where in (listening, nothing, linked, plain)]
+    # As the socket would be found were it another user's, in a directory of this user.
+    lstat = Path.lstat
+
+    def anothers(path: Path) -> os.stat_result:
+        status = lstat(path)
+        if path != listening:
+            return status
+        return os.stat_result((*status[:4], uid + 1, *status[5:10]))
+
+    monkeypatch.setattr(Path, "lstat", anothers)
+    not_ours = found(listening)
+
+    assert taken == [str(listening), str(nothing), None, None]
+    assert not_ours is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="sockets of Unix")
+async def test_an_engine_started_in_another_environment_is_reached_where_it_listens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The desktop's engine makes its sockets in the TMPDIR of the session of macOS, which a
+    # client run by cron, or by env -i, has not: it would look for them in /tmp.
+    monkeypatch.setattr(engine, "_TRIES", 1)
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    with tempfile.TemporaryDirectory(dir="/tmp") as desktops:
+        monkeypatch.setenv("TMPDIR", desktops)
+        address = fake_engine.address_of()
+        monkeypatch.delenv("TMPDIR")
+        async with served(tmp_path / "film", address=address):
+            # Were an engine started here, it would say so.
+            as_program(monkeypatch, "error")
+            locked = await attached(tmp_path / "film")
+            (tmp_path / "film" / "engine.lock").unlink()
+            as_program(monkeypatch, "held", address)
+            held = await attached(tmp_path / "film")
+
+            assert locked.hello["pid"] == held.hello["pid"] == os.getpid()
+            await asyncio.gather(locked.aclose(), held.aclose())
 
 
 def test_the_engine_program_is_never_taken_from_a_working_directory(

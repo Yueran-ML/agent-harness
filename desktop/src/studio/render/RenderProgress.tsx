@@ -1,6 +1,7 @@
 import { FolderOpen, X } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { useWords } from '../../app/locale';
+import { onMac } from '../../app/system';
 import { sentenceOf } from '../../key/form';
 import { fileName } from '../timecode';
 import { VIDEO_AI_STAGES } from '../../messages/videoAi';
@@ -28,8 +29,9 @@ export function ExportProgress({ renders }: { renders: Renders }) {
  * How the export of the window goes, in a strip at the top of the studio: it lies over nothing, so
  * the user goes on editing while it runs (the engine renders the timeline as it was when it began).
  * While it runs it shows how far it is, how fast, and with which encoder, and it can be cancelled;
- * once it is done, the file can be shown in its folder; where it failed, it says why, in the words
- * of the engine; where the computer had no encoder for H.264 or HEVC, that ProRes was written instead.
+ * once it is done, the file can be shown in its folder, in the Finder on a Mac; where it failed, it says why, in the words
+ * of the engine; where the computer had no encoder for H.264 or HEVC, that ProRes was written instead; and where the graphics
+ * card had none for the film, that Windows or macOS encoded it, by the name of the encoder that wrote it.
  */
 export function RenderProgress({ job, onCancel, onReveal, onDismiss }: {
   job: RenderJob;
@@ -75,12 +77,14 @@ export function RenderProgress({ job, onCancel, onReveal, onDismiss }: {
       </>}
       {detail && <p className="caption" lang="en" title={detail} data-test="render-detail">{detail}</p>}
       {fellBack(job) && <p className="caption" data-test="render-fallback">{hints.fallback}</p>}
-      {encodedBySystem(job) && <p className="caption" data-test="render-fallback-system">{hints.fallbackSystem}</p>}
+      {encodedBySystem(job) && <p className="caption" data-test="render-fallback-system">
+        {job.encoder?.endsWith('_videotoolbox') ? hints.fallbackSystemMac : hints.fallbackSystem}
+      </p>}
       {unrevealed && <p className="caption" lang="en">{job.path}</p>}
     </div>
     {going && <button type="button" className="btn btn-quiet" disabled={job.state === 'cancelling'} onClick={onCancel} data-test="render-cancel">{words.label.cancel}</button>}
     {job.state === 'done' && <button type="button" className="btn btn-quiet" onClick={() => void onReveal().then(shown => setUnrevealed(!shown), () => setUnrevealed(true))}
-      data-test="render-reveal"><FolderOpen size={14} aria-hidden="true" />{labels.reveal}</button>}
+      data-test="render-reveal"><FolderOpen size={14} aria-hidden="true" />{onMac() ? labels.revealMac : labels.reveal}</button>}
     {!going && <button type="button" className="icon-btn" onClick={onDismiss} aria-label={words.label.close} title={words.label.close} data-test="render-dismiss">
       <X size={14} />
     </button>}

@@ -6,6 +6,7 @@ import { ApprovalCard } from '../src/app/ApprovalCard';
 import { Composer } from '../src/app/Composer';
 import { projectEvents } from '../src/state';
 import type { PendingApproval, Workspace } from '../src/useWorkspace';
+import { composing } from './composing';
 import { likeABrowser, modelsWith, statusOf, workspaceWith } from './mounted';
 
 beforeEach(likeABrowser);
@@ -544,6 +545,21 @@ describe('the field', () => {
     expect(workspace.cancel).toHaveBeenCalledTimes(2);
   });
 
+  it('names the keys of a new line and of sending at once as the system writes them: ⇧Enter and ⌘Enter on macOS', () => {
+    const named = { darwin: ['⇧Enter', '⌘Enter'], win32: ['Shift+Enter', 'Ctrl+Enter'], linux: ['Shift+Enter', 'Ctrl+Enter'] };
+    for (const [platform, [newLine, sendNow]] of Object.entries(named)) {
+      cleanup();
+      vi.stubGlobal('columbina', { platform });
+      const idle = render(<Held workspace={workspaceWith()} sent={taken()} />);
+      expect(hint(), platform).toBe(`Enter sends. ${newLine} starts a new line. A slash opens the commands.`);
+      idle.unmount();
+      render(<Held workspace={workspaceWith({ status: atWork })} sent={taken()} />);
+      const running = `What you send with ${sendNow} is read at once, and with Enter at the next step. Esc, pressed twice, stops the turn.`;
+      expect(hint(), platform).toBe(running);
+      expect(one('composer-hint').title, platform).toBe(running);
+    }
+  });
+
   it('says that the turn is being stopped, and takes no Esc for stopping it again', () => {
     const workspace = workspaceWith({ status: atWork, cancelling: true });
     render(<Held workspace={workspace} sent={taken()} />);
@@ -639,6 +655,117 @@ describe('the field', () => {
     cleanup();
     render(<Held workspace={workspaceWith()} sent={taken()} />);
     expect(marked('queue')).toEqual([]);
+  });
+
+  describe('what waits, and what can be done with it', () => {
+    const entry = (words: string, source: string, seq?: number) => ({
+      source, message: { role: 'user', content: [{ type: 'text', text: words }] }, ...(seq === undefined ? {} : { seq, index: 0 }),
+    });
+    const queued = (given: Partial<Workspace> = {}) => workspaceWith({
+      status: atWork,
+      projection: {
+        ...projectEvents([], false),
+        queues: { 'next-turn': [entry('Then run the tests.', 'user', 4)], 'next-step': [entry('Mind the build.', 'steer', 6)] },
+      },
+      unqueue: vi.fn(async () => 'Then run the tests.'),
+      requeue: vi.fn(async () => true),
+      prompt: vi.fn(async () => true),
+      ...given,
+    });
+    const calls = (fn: unknown) => vi.mocked(fn as (...given: unknown[]) => unknown).mock.calls;
+    const tool = (row: number, name: string) => marked('queued')[row].querySelector<HTMLButtonElement>(`[data-test="${name}"]`);
+
+    it('is taken back into an empty field, and stays out of one that has something in it', async () => {
+      const workspace = queued();
+      render(<Held workspace={workspace} sent={taken()} />);
+      expect(tool(0, 'queue-withdraw')?.getAttribute('aria-label')).toBe('Withdraw');
+      await act(async () => { fireEvent.click(tool(0, 'queue-withdraw')!); });
+      expect(calls(workspace.unqueue)).toEqual([[4, 0]]);
+      expect(box().value).toBe('Then run the tests.');
+      write('Something else.');
+      await act(async () => { fireEvent.click(tool(1, 'queue-withdraw')!); });
+      expect(calls(workspace.unqueue)).toEqual([[4, 0], [6, 0]]);
+      expect(box().value).toBe('Something else.');
+    });
+
+    it('is reworded in its place: Enter keeps the words, Escape leaves them', async () => {
+      const workspace = queued();
+      render(<Held workspace={workspace} sent={taken()} />);
+      fireEvent.click(tool(1, 'queue-reword')!);
+      const field = one('queue-edit') as HTMLInputElement;
+      expect([field.value, field.getAttribute('aria-label')]).toEqual(['Mind the build.', 'The waiting message']);
+      fireEvent.keyDown(field, { key: 'Escape' });
+      expect(marked('queue-edit')).toEqual([]);
+      fireEvent.click(tool(1, 'queue-reword')!);
+      fireEvent.change(one('queue-edit'), { target: { value: 'Mind the whole build.' } });
+      await act(async () => { fireEvent.keyDown(one('queue-edit'), { key: 'Enter' }); });
+      expect(marked('queue-edit')).toEqual([]);
+      // Words that are no different, or none, are not sent.
+      fireEvent.click(tool(0, 'queue-reword')!);
+      await act(async () => { fireEvent.keyDown(one('queue-edit'), { key: 'Enter' }); });
+      fireEvent.click(tool(0, 'queue-reword')!);
+      fireEvent.change(one('queue-edit'), { target: { value: '  ' } });
+      await act(async () => { fireEvent.keyDown(one('queue-edit'), { key: 'Enter' }); });
+      expect(calls(workspace.requeue)).toEqual([[6, 0, 'Mind the whole build.']]);
+    });
+
+    it('keeps the field of its words, and what is written in it, while an input method takes Escape and Enter', async () => {
+      const workspace = queued();
+      render(<Held workspace={workspace} sent={taken()} />);
+      fireEvent.click(tool(1, 'queue-reword')!);
+      fireEvent.change(one('queue-edit'), { target: { value: 'ビルドに注意' } });
+      fireEvent.keyDown(one('queue-edit'), composing('Escape'));
+      expect(marked('queue-edit').map(field => (field as HTMLInputElement).value)).toEqual(['ビルドに注意']);
+      await act(async () => { fireEvent.keyDown(one('queue-edit'), composing('Enter')); });
+      expect(calls(workspace.requeue)).toEqual([]);
+      await act(async () => { fireEvent.keyDown(one('queue-edit'), { key: 'Enter' }); });
+      expect(marked('queue-edit')).toEqual([]);
+      expect(calls(workspace.requeue)).toEqual([[6, 0, 'ビルドに注意']]);
+    });
+
+    it('is read at once where it waits for the next turn, as what is sent with Ctrl+Enter is', async () => {
+      const workspace = queued();
+      render(<Held workspace={workspace} sent={taken()} />);
+      // What steers the turn is read at its next step already.
+      expect([tool(0, 'queue-send-now'), tool(1, 'queue-send-now')].map(button => button !== null)).toEqual([true, false]);
+      expect(tool(0, 'queue-send-now')?.getAttribute('title')).toBe('Columbina reads it at once, and the step at work is cut short.');
+      await act(async () => { fireEvent.click(tool(0, 'queue-send-now')!); });
+      expect(calls(workspace.unqueue)).toEqual([[4, 0]]);
+      expect(calls(workspace.prompt)).toEqual([['Then run the tests.', true]]);
+      expect(box().value).toBe('');
+    });
+
+    it('says nothing of what was taken meanwhile, gives back what could not be sent, and says what failed', async () => {
+      const gone = queued({ unqueue: vi.fn(async () => null) });
+      render(<Held workspace={gone} sent={taken()} />);
+      await act(async () => { fireEvent.click(tool(0, 'queue-send-now')!); });
+      await act(async () => { fireEvent.click(tool(0, 'queue-withdraw')!); });
+      expect([gone.prompt, gone.fail].map(fn => calls(fn).length)).toEqual([0, 0]);
+      expect(box().value).toBe('');
+      cleanup();
+      const refused = queued({ prompt: vi.fn(async () => false) });
+      render(<Held workspace={refused} sent={taken()} first="And the docs." />);
+      await act(async () => { fireEvent.click(tool(0, 'queue-send-now')!); });
+      expect(box().value).toBe('Then run the tests.\nAnd the docs.');
+      cleanup();
+      const broken = queued({ requeue: vi.fn(async () => { throw new Error('There is nothing in the text to give to the agent.'); }) });
+      render(<Held workspace={broken} sent={taken()} />);
+      fireEvent.click(tool(1, 'queue-reword')!);
+      fireEvent.change(one('queue-edit'), { target: { value: 'Mind it.' } });
+      await act(async () => { fireEvent.keyDown(one('queue-edit'), { key: 'Enter' }); });
+      expect(calls(broken.fail).map(([problem]) => (problem as Error).message)).toEqual(['There is nothing in the text to give to the agent.']);
+    });
+
+    it('offers nothing to do while the field cannot be used, nor for what the service gave no id', () => {
+      render(<Held workspace={queued({ connected: false })} sent={taken()} />);
+      expect(marked('queued')).toHaveLength(2);
+      expect(document.querySelectorAll('.queue-tools')).toHaveLength(0);
+      cleanup();
+      render(<Held workspace={queued({
+        projection: { ...projectEvents([], false), queues: { 'next-turn': [entry('Then run the tests.', 'user')], 'next-step': [] } },
+      })} sent={taken()} />);
+      expect(document.querySelectorAll('.queue-tools')).toHaveLength(0);
+    });
   });
 
   it('is as high as what is written in it, up to a limit, and scrolls only from there on', () => {

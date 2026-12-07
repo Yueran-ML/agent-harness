@@ -426,7 +426,8 @@ export function TraceView({ workspace, locale }: { workspace: TraceSource; local
           spellCheck={false}
           onChange={event => setTyped(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Enter') {
               event.preventDefault();
               setSought(typed);
               toFound(event.shiftKey ? -1 : 1, typed);

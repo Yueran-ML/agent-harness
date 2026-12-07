@@ -8,6 +8,8 @@ does for the desktop application. The protocol is another one, and so is this fr
 
 * ``initialize`` says which version of the protocol is spoken, and what this side can do.
 * ``session/new`` begins a session in the directory that the editor names. Several may be open.
+  A session is kept under the path that the disk gives the directory, as one of ``columbina run``
+  is, and the editor is told of the places in it under the path that it named.
 * ``session/prompt`` gives the agent of a session what the person wrote, and is answered when
   the turn is over, with why it ended.
 * ``session/cancel`` stops the turn of a session. Its prompt is answered with ``cancelled``.
@@ -89,6 +91,7 @@ from columbina.session import (
     TurnEndEvent,
     UserMessageEvent,
 )
+from columbina.spelling import real
 from columbina.tools import TOOLS
 from columbina.workflows.events import WORKFLOW_UPDATE, RunUpdate
 from columbina.workflows.service import WORKFLOWS
@@ -217,14 +220,30 @@ class _Held:
 
     Attributes:
         agent: The agent of the session.
+        named: The directory of the session as the editor named it. The agent works in it as
+            the disk spells it, every link on the way followed.
         prompted: The prompt that is being answered, if one is.
         cancelled: Whether the editor stopped that prompt.
     """
 
     agent: Agent
+    named: Path
     prompted: "asyncio.Future[str] | None" = None
     cancelled: bool = False
     calls: set[str] = field(default_factory=set[str])
+
+    def told(self, path: Path) -> Path:
+        """Return where a path that a call of the agent names leads, as the editor knows the place.
+
+        A place in the directory of the session is told from the directory as the editor named
+        it, and any other place as it is.
+        """
+        cwd = self.agent.spec.cwd
+        whole = path if path.is_absolute() else cwd / path
+        try:
+            return self.named / whole.relative_to(cwd)
+        except ValueError:
+            return whole
 
 
 def _what_is_wrong(error: ValidationError) -> str:
@@ -519,12 +538,15 @@ class Server:
         )
 
     async def _new(self, params: _New, id: Id) -> str:
-        cwd = Path(params.cwd)
-        if not cwd.is_absolute() or not await asyncio.to_thread(cwd.is_dir):
+        named = Path(params.cwd)
+        if not named.is_absolute() or not await asyncio.to_thread(named.is_dir):
             raise RpcError(
                 INVALID_PARAMS,
                 f"The directory {params.cwd!r} is not an absolute path of a directory.",
             )
+        # Its sessions are kept under its path, as ``columbina run`` resolves it: a directory
+        # that the editor writes in another case than the disk finds the same sessions.
+        cwd = await asyncio.to_thread(real, named)
         if params.mcp_servers:
             logger.info("the editor names MCP servers, and those of the profile are used instead")
         spec = AgentSpec(
@@ -534,7 +556,7 @@ class Server:
             agent = await self._agents.create(self._ctx, spec)
         except (SessionError, AgentError) as error:
             raise RpcError(INTERNAL_ERROR, f"The session cannot be begun: {error}.") from None
-        self._held[agent.id] = held = _Held(agent)
+        self._held[agent.id] = held = _Held(agent, named)
         self._listen(held)
         workflows = self._ctx.get(WORKFLOWS)
         if workflows is not None:
@@ -629,9 +651,7 @@ class Server:
                 cast("dict[str, object]", given).get("path"), str
             ):
                 where = Path(cast("dict[str, str]", given)["path"])
-                call["locations"] = [
-                    {"path": str(where if where.is_absolute() else agent.spec.cwd / where)}
-                ]
+                call["locations"] = [{"path": str(held.told(where))}]
             self._update(agent, call)
         elif isinstance(data, ToolResultEvent) and data.message.call_id in held.calls:
             held.calls.discard(data.message.call_id)

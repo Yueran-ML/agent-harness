@@ -1,5 +1,8 @@
 import { keyOf, type Key } from '../../app/keys';
 import { editingAllowed } from '../keys';
+import { onMac, shortcutOf } from '../../app/system';
+import { contextClick } from '../clicks';
+import { stepFactor, wheelSteps, wheelTurn } from '../wheel';
 import { useFailureText, useFairlightText } from './words';
 import { useTrackGroups } from './TrackGroups';
 import { useCallback, useEffect, useMemo, useRef, useImperativeHandle, useState, type ComponentProps, type SetStateAction } from 'react';
@@ -51,6 +54,8 @@ export function FairlightTimeline({ view, update, meters, onTracksSelect, ...pro
   const headerDetail = useCallback((track: Track) => <HeaderDetail track={track} meters={meters} />, [meters]);
   const lockedHeights = useMemo(() => Object.keys(view.heightLocks), [view.heightLocks]);
   const section = useRef<HTMLElement>(null);
+  // What the wheel has turned that is no step of the height of the waveforms yet, on macOS (`wheelSteps`).
+  const waveformRest = useRef(0);
   const plain = (key: Key) => !key.ctrl && !key.alt && !key.shift && !key.meta;
   const ctrlAlt = (key: Key) => (key.ctrl || key.meta) && key.alt && !key.shift;
   /**
@@ -74,7 +79,11 @@ export function FairlightTimeline({ view, update, meters, onTracksSelect, ...pro
       return chosen.length > 0;
     }
     if (key.key === 'ArrowUp' || key.key === 'ArrowDown') return choice.move(section.current, key.key === 'ArrowUp' ? -1 : 1);
-    if (key.key.toLowerCase() === 'e') {
+    // With Option a Mac types another sign for a letter, or begins an accent (⌥E is the acute accent, and ⌥⌘E is told as ´ or
+    // as a dead key), so there a letter held with Option is known by where it lies, as the keys of the Edit page are (`editKey`).
+    // Elsewhere a key is known by what it types.
+    const placed = onMac() && key.alt ? /^Key([A-Z])$/.exec(key.code ?? '')?.[1]?.toLowerCase() : undefined;
+    if ((placed ?? key.key.toLowerCase()) === 'e') {
       if (view.smartZoom) {
         const back = view.smartZoom;
         update(old => ({ smartZoom: null, timelineViewport: { ...old.timelineViewport, ...back } }));
@@ -191,12 +200,20 @@ export function FairlightTimeline({ view, update, meters, onTracksSelect, ...pro
     : clip.media && <Thumbnail media={clip.media} cache={thumbnails} />, [view.waveform, view.trackWaveform, thumbnails]);
   return <section ref={section} className="fairlight-timeline" data-view={view.automation ? 'automation' : 'clips'}
     data-full-waveforms={view.fullWaveforms || undefined} data-waveform-borders={view.waveformBorders || undefined}
-    onPointerDownCapture={choice.pointerDown} onPointerOverCapture={choice.pointerOver} onPointerUpCapture={choice.pointerUp}
+    // A click with Control on macOS is the right click: it opens the menu of the track, as the right click does, and toggles no
+    // track in the choice.
+    onPointerDownCapture={event => { if (!contextClick(event)) choice.pointerDown(event); }} onPointerOverCapture={choice.pointerOver} onPointerUpCapture={choice.pointerUp}
     onKeyDownCapture={event=>{
     if(event.target instanceof Element && event.target.closest('.automation-decoration'))return;
     const key=keyOf(event);if(editingAllowed(event.target,key)&&pageKey(key)){event.preventDefault();event.stopPropagation();}
   }} onWheelCapture={event => {
-    if (event.ctrlKey && event.altKey) { event.preventDefault(); event.stopPropagation(); update({ waveform: Math.max(1, Math.min(16, view.waveform * (event.deltaY < 0 ? 1.25 : .8))) }); }
+    // Ctrl+Alt with the wheel makes the waveforms taller or shorter, ⌥⌘ on a Mac: by a step for each event, and on macOS for each
+    // detent that a swipe adds up to (`wheelSteps`).
+    if ((event.ctrlKey || (event.metaKey && onMac())) && event.altKey) {
+      event.preventDefault(); event.stopPropagation();
+      const steps = wheelSteps(wheelTurn(event), event.deltaMode, waveformRest);
+      if (steps !== 0) update({ waveform: Math.max(1, Math.min(16, view.waveform * stepFactor(steps, 1.25, .8))) });
+    }
   }}>
     <div className="fairlight-timeline-options"><label><input type="checkbox" checked={view.video} onChange={event => update({ video: event.target.checked })} />{t('Video tracks')}</label>
       <label><input type="checkbox" checked={view.gainLine} onChange={event => update({ gainLine: event.target.checked })} />{t('Show Clip Gain Line')}</label>
@@ -212,7 +229,7 @@ export function FairlightTimeline({ view, update, meters, onTracksSelect, ...pro
       <label>{t('Timeline Scrolling')}<select aria-label={t('Timeline Scrolling')} value={view.scrolling} onChange={event => update({ scrolling: event.target.value as TimelineScrolling })}>
         <option value="fixed">{t('Fixed Playhead')}</option><option value="page">{t('Page Scrolling')}</option><option value="none">{t('No Scrolling')}</option>
       </select></label>
-      <button type="button" title={`${t('Razor')} (Ctrl+B)`} disabled={!props.timeline} onClick={razor}>{t('Razor')}</button>
+      <button type="button" title={`${t('Razor')} (${shortcutOf('Ctrl+B')})`} disabled={!props.timeline} onClick={razor}>{t('Razor')}</button>
       <button type="button" aria-pressed={view.automation} disabled={!view.automation} onClick={toggle}>{t('Automation view (F4)')}</button>
     </div>
     {problem&&<p role="alert">{problem}</p>}

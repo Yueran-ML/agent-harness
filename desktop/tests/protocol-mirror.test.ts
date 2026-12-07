@@ -64,6 +64,9 @@ const OF_THE_MAIN_PROCESS = [
   'timeline.export', 'timeline.import',
   // An AI model imported from a file chosen in the dialog of the system: the page never names the file.
   'ai.import',
+  // What the screen of the window says of its extended dynamic range on macOS, which the main process reads with AppKit: the
+  // engine runs none, and the page never sees the screen.
+  'view.screen',
 ];
 
 /** Methods that the desktop does not call, and why. */

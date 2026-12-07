@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { runInNewContext } from 'node:vm';
+import { runInContext, runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import { languages } from '../src/app/locale';
 import { languageFor } from '../src/i18n';
@@ -51,10 +51,19 @@ interface System {
   locale?: string;
   /** What the application was started with besides its program. */
   argv?: string[];
-  /** What happens to the application after its script ran and before it is ready, such as a second start. */
-  beforeReady?: (app: EventEmitter) => void;
+  /** On macOS, what the system says of the login item once it is on: enabled, unless it waits for the user to allow it. */
+  loginStatus?: 'enabled' | 'requires-approval';
+  /** On macOS, whether the system opened the application at login. */
+  openedAtLogin?: boolean;
+  /**
+   * What happens to the application after its script ran and before it is ready, such as a second start. It is given the
+   * application, and a way to run code in the scope of the shell, where a test can change what the script holds.
+   */
+  beforeReady?: (app: EventEmitter, inShell: (code: string) => unknown) => void;
   /** The files in the folder of the themes when the shell starts, by their names, and what they hold. */
   themes?: Record<string, string>;
+  /** Modules beside those of the shell, by the names that it requires them by, such as the host of the view on macOS. */
+  modules?: Record<string, unknown>;
 }
 
 /** What a login shell writes by itself, before it says its PATH. */
@@ -114,11 +123,17 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     requestSingleInstanceLock: vi.fn(() => system.alone ?? true),
     getLocale: vi.fn(() => system.locale ?? 'en-US'),
     setLoginItemSettings: vi.fn((settings: { openAtLogin: boolean }) => { loginItem.openAtLogin = settings.openAtLogin; }),
-    getLoginItemSettings: vi.fn((_asked?: unknown) => ({ openAtLogin: loginItem.openAtLogin })),
-    setName: vi.fn(), setAppUserModelId: vi.fn(), isPackaged: system.packaged ?? false,
+    // As macOS 13 says it: an item that waits for approval does not open at login yet.
+    getLoginItemSettings: vi.fn((_asked?: unknown) => {
+      const status = loginItem.openAtLogin ? system.loginStatus ?? 'enabled' : 'not-registered';
+      return { openAtLogin: status === 'enabled', status, wasOpenedAtLogin: system.openedAtLogin === true };
+    }),
+    // The name of the application, that of Electron until the shell gives it its own (`app.setName`).
+    name: 'Electron',
+    setName: vi.fn((name: string) => { app.name = name; }), setAppUserModelId: vi.fn(), isPackaged: system.packaged ?? false,
     getVersion: () => system.version ?? '0.1.2',
     dock: { setIcon: vi.fn() },
-    whenReady: () => { system.beforeReady?.(app); return Promise.resolve(); }, quit: vi.fn(),
+    whenReady: () => { system.beforeReady?.(app, inShell); return Promise.resolve(); }, quit: vi.fn(),
     getPath: vi.fn((name: string) => {
       if (name === 'documents') throw new Error('Documents must never be used as a project.');
       return path.resolve(`/columbina-test/${name}`);
@@ -169,8 +184,11 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     showInactive = vi.fn();
     position: [number, number] = [0, 0];
     getPosition = () => this.position;
+    getBounds = () => ({ x: this.position[0], y: this.position[1], width: 1380, height: 920 });
     setPosition = vi.fn((x: number, y: number) => { this.position = [x, y]; });
     removeMenu = vi.fn();
+    setVisibleOnAllWorkspaces = vi.fn();
+    excludedFromShownWindowsMenu = false;
     fullScreen = false;
     isFullScreen = () => this.fullScreen;
     setFullScreen = vi.fn((full: boolean) => { this.fullScreen = full; });
@@ -293,7 +311,23 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     queueMicrotask(() => child.emit('spawn'));
     return child;
   });
-  const realpathSync = vi.fn((value: string) => path.resolve(value));
+  // The realpath of Node, and that of the system, which gives a name as the disk keeps it: here as it was asked for, unless
+  // a test says otherwise.
+  const realpathSync = Object.assign(vi.fn((value: string) => path.resolve(value)), {
+    native: vi.fn((value: string) => path.resolve(value)),
+  });
+  // What the system tells of a path without following it where it is a link: a socket where an engine listens, a link where a
+  // test says where one leads, a file where a test says one lies, and a folder by every other path that is not gone. What is
+  // there is the user's, whom the shell knows as 0, as it is given no `getuid`; a folder only the user may open.
+  const lstatSync = vi.fn((value: string) => {
+    if (gone.has(path.resolve(value))) throw missing(value);
+    const kind = engines.servers.has(value) ? 'socket'
+      : leads.has(path.resolve(value)) ? 'link' : plainFiles.has(path.resolve(value)) ? 'file' : 'folder';
+    return {
+      uid: 0, mode: { socket: 0o140755, link: 0o120755, file: 0o100644, folder: 0o040700 }[kind],
+      isDirectory: () => kind === 'folder', isFile: () => kind === 'file', isSymbolicLink: () => kind === 'link', isSocket: () => kind === 'socket',
+    };
+  });
   const mkdirSync = vi.fn();
   const readMusic = vi.fn().mockResolvedValue(Buffer.from([1, 2, 3]));
   const file = {
@@ -360,7 +394,11 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     setContextMenu = vi.fn();
     constructor(public image: unknown) { super(); trays.push(this); }
   }
-  const pictures = { createFromPath: vi.fn((file: string) => ({ file, resize: vi.fn((size: unknown) => ({ file, size })) })) };
+  // A picture, as the shell resizes it and gives it more sizes for other displays.
+  const pictures = { createFromPath: vi.fn((file: string) => ({ file, resize: vi.fn((size: unknown) => {
+    const representations: unknown[] = [];
+    return { file, size, representations, addRepresentation: (one: unknown) => { representations.push(one); }, toPNG: () => Buffer.from(JSON.stringify({ file, size })) };
+  }) })) };
   // The network, which answers nothing unless a test says what, and the sessions of their own that
   // the shell asks it through, by the names of their partitions.
   const net = { fetch: vi.fn(async (_address: string, _init?: any): Promise<any> => { throw new Error('No network in the tests.'); }) };
@@ -391,7 +429,13 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   };
   // Where the pointer is on the screen.
   const pointer = { x: 0, y: 0 };
-  const screen = { getCursorScreenPoint: vi.fn(() => ({ ...pointer })) };
+  // The work area of the screen that a window is on: the screen less its task bar.
+  const workArea = { x: 0, y: 0, width: 1920, height: 1040 };
+  const screen = {
+    getCursorScreenPoint: vi.fn(() => ({ ...pointer })),
+    workArea,
+    getDisplayMatching: vi.fn((_bounds: { x: number; y: number; width: number; height: number }) => ({ workArea: { ...workArea } })),
+  };
   // What the windows say without waiting for an answer, by the channel.
   const listeners = new Map<string, (...args: any[]) => any>();
   const modules: Record<string, unknown> = {
@@ -420,6 +464,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
         if (gone.has(path.resolve(value))) throw missing(value);
         return { isDirectory: () => value.endsWith('.asar') || !plainFiles.has(path.resolve(value)) };
       },
+      lstatSync,
       readFileSync: (file: string) => {
         const text = files.get(path.resolve(file));
         if (text === undefined) throw missing(file);
@@ -447,6 +492,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     'node:url': { pathToFileURL, fileURLToPath },
     'node:string_decoder': { StringDecoder },
     './pets.cjs': pets,
+    ...system.modules,
   };
   const shellProcess = { platform, env, execPath: 'Columbina.exe', resourcesPath: resources, argv: ['Columbina.exe', ...(system.argv ?? [])], pid: 4242, kill };
   modules['node:net'] = engines.net;
@@ -496,6 +542,15 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   const modelRequests: { filter: RequestFilter | null } = { filter: null };
   // The room that the system says is free on the volume of the folder of AI (`statfs`), in bytes: a terabyte unless a test says.
   const modelRoom = { free: 1024 ** 4 };
+  // On macOS, what osascript writes when it is asked how much room the volume has for what the user sets out to keep, and
+  // whether it fails, as it does unless a test says otherwise.
+  const modelOsascript = { out: '', failed: true };
+  const modelProcesses = {
+    execFile: vi.fn((_program: string, _args: string[], _options: { timeout?: number }, done: (error: Error | null, out: string, err: string) => void) => {
+      const { out, failed } = modelOsascript;
+      queueMicrotask(() => done(failed ? Object.assign(new Error('Command failed: osascript'), { code: 1 }) : null, out, ''));
+    }),
+  };
   const modelSession = {
     fromPartition: vi.fn((name: string) => {
       partitions.push(name);
@@ -535,21 +590,25 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     })),
   };
   const modelModules: Record<string, unknown> = {
-    electron: { session: modelSession }, 'node:crypto': { createHash }, 'node:fs': modelStreams, 'node:fs/promises': modelFiles, 'node:path': path,
+    electron: { session: modelSession }, 'node:child_process': modelProcesses, 'node:crypto': { createHash }, 'node:fs': modelStreams,
+    'node:fs/promises': modelFiles, 'node:path': path,
   };
   const modelsModule = { exports: {} as Record<string, unknown> };
   runInNewContext(modelsSource, {
     require: (name: string) => { if (!(name in modelModules)) throw new Error(`Unexpected module: ${name}`); return modelModules[name]; },
-    module: modelsModule, exports: modelsModule.exports, URL, AbortController, Date,
+    module: modelsModule, exports: modelsModule.exports, URL, AbortController, Date, process: shellProcess,
   }, { filename: modelsPath });
   modules['./models.cjs'] = modelsModule.exports;
-  runInNewContext(source, {
+  const shellScope = {
     require: (name: string) => { if (!(name in modules)) throw new Error(`Unexpected module: ${name}`); return modules[name]; },
     __dirname: path.dirname(mainPath),
     process: shellProcess,
     // The clock of the tests, so that a test that sets it sets it for the shell too.
     URL, setTimeout, clearTimeout, Date, AbortSignal, AbortController, ...clock,
-  }, { filename: mainPath });
+  };
+  // Run code in the scope of the shell, where it reads what the script of the shell holds, such as its words, or changes it.
+  const inShell = (code: string): unknown => runInContext(code, shellScope);
+  runInNewContext(source, shellScope, { filename: mainPath });
   await Promise.resolve();
   // A second application of Columbina makes no window, and nothing calls it.
   const event = window ? { sender: window.webContents, senderFrame: window.webContents.mainFrame } : { sender: null, senderFrame: null };
@@ -587,8 +646,8 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     partitions, trays, pictures,
     setups, setup, keyWindow, asKeyWindow, feishuWindow, asFeishuWindow, wecomWindow, asWecomWindow, menu, logins, signIns, bots,
     lineReaders, engines, migrations, themeDisk, themeFs, themeWatches,
-    modelDisk, modelStreams, modelFiles, modelRequests, modelRoom, models: modelsModule.exports,
-    live: () => live, peakLive: () => peakLive,
+    modelDisk, modelStreams, modelFiles, modelRequests, modelRoom, modelOsascript, modelProcesses, models: modelsModule.exports,
+    live: () => live, peakLive: () => peakLive, inShell,
   };
 }
 
@@ -610,7 +669,9 @@ describe('Electron project and process boundary', () => {
       await shell.invoke('select-folder', ...asked);
       const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
       expect(over).toBe(shell.window);
-      expect(options.properties).toEqual(['openDirectory']);
+      expect(options.properties).toEqual(['openDirectory', 'createDirectory']);
+      // Windows shows the title in the bar of the dialog, and nothing else.
+      expect(options).not.toHaveProperty('message');
       return options.title as string;
     };
     expect(await titled({ language: 'en' })).toBe('Choose a project folder');
@@ -630,6 +691,22 @@ describe('Electron project and process boundary', () => {
     expect(await titled()).toBe('Choose a project folder');
   });
 
+  it('asks on macOS for a folder, where a new one can be made, and for files in sheets that say in their message what they ask for', async () => {
+    const shell = await shellHarness(undefined, {}, { platform: 'darwin' });
+    await shell.invoke('select-folder', { language: 'ja' });
+    const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    // A sheet comes down from the bar of the window, and has no bar of its own to show the title in.
+    expect(options).toEqual({ title: 'プロジェクトフォルダーを選択', message: 'プロジェクトフォルダーを選択', properties: ['openDirectory', 'createDirectory'] });
+    await shell.invoke('choose-attachments', { language: 'en' });
+    expect(shell.dialog.showOpenDialog.mock.calls.at(-1)).toEqual([
+      shell.window, { title: 'Choose files to attach', message: 'Choose files to attach', properties: ['openFile', 'multiSelections'] },
+    ]);
+    // A folder that was chosen there is started as on Windows.
+    const cwd = await shell.select('/selected-project');
+    await expect(shell.invoke('start', { cwd })).resolves.toEqual({ mode: 'mock', cwd });
+  });
+
   it('starts only a directory approved by the native dialog and keeps that service for invalid requests', async () => {
     const shell = await shellHarness();
     const cwd = await shell.select('/selected-project');
@@ -647,6 +724,100 @@ describe('Electron project and process boundary', () => {
     shell.realpathSync.mockImplementation((value: string) => value === cwd ? path.resolve('/outside-project') : path.resolve(value));
     await expect(shell.invoke('start', { cwd })).rejects.toThrow('native folder dialog');
     expect(shell.spawn).not.toHaveBeenCalled();
+  });
+
+  it('takes on macOS a folder for the one that was chosen whatever the case of its letters and the form of its accents', async () => {
+    const shell = await shellHarness(undefined, {}, { platform: 'darwin' });
+    // The volume takes either name for the folder, and the realpath of the system gives each name as the disk keeps it.
+    const onDisk = ['/Projects', '/Projects/Caf\u00e9'].map(kept => path.resolve(kept));
+    const loosely = (value: string) => path.resolve(value).normalize('NFC').toLowerCase();
+    shell.realpathSync.native.mockImplementation((value: string) => onDisk.find(kept => loosely(kept) === loosely(value)) ?? path.resolve(value));
+    // Chosen as the disk keeps it, its é one letter; named again as a task at set times was typed, an e with an accent after it.
+    const chosen = await shell.select('/Projects/Caf\u00e9');
+    const typed = path.resolve('/projects/cafe\u0301');
+    await expect(shell.invoke('start', { cwd: typed })).resolves.toEqual({ mode: 'mock', cwd: typed });
+    // It is one project among the recent ones, which is opened again, chosen again and taken off the list by either name.
+    expect(shell.invoke('open-recent', typed)).toBe(chosen);
+    await shell.select(typed);
+    expect(shell.invoke('recent-projects')).toEqual([{ path: typed, name: 'cafe\u0301' }]);
+    shell.invoke('forget-recent', chosen);
+    expect(shell.invoke('recent-projects')).toEqual([]);
+    await shell.invoke('stop');
+    // Windows takes the case of the letters alone for one folder, as its volumes do.
+    const windows = await shellHarness();
+    await windows.select('/Projects/Caf\u00e9');
+    await expect(windows.invoke('start', { cwd: path.resolve('/projects/caf\u00e9') })).resolves.toMatchObject({ mode: 'mock' });
+    await expect(windows.invoke('start', { cwd: path.resolve('/Projects/Cafe\u0301') })).rejects.toThrow('native folder dialog');
+    await windows.invoke('stop');
+  });
+
+  it('takes on macOS two folders whose names differ in the case of their letters for two where their volume tells the cases apart', async () => {
+    const shell = await shellHarness(undefined, {}, { platform: 'darwin' });
+    // Both are there, on a volume that was formatted to tell the cases apart: the realpath of the system gives each name as it is.
+    const chosen = await shell.select('/Vol/Proj');
+    const other = path.resolve('/Vol/proj');
+    await expect(shell.invoke('start', { cwd: other })).rejects.toThrow('native folder dialog');
+    expect(() => shell.invoke('open-recent', other)).toThrow('That folder is not among the recent projects.');
+    await expect(shell.invoke('start', { cwd: chosen })).resolves.toEqual({ mode: 'mock', cwd: chosen });
+    // Each is a project of its own among the recent ones, and taking one off the list leaves the other there.
+    await shell.select(other);
+    expect(shell.invoke('recent-projects')).toEqual([{ path: other, name: 'proj' }, { path: chosen, name: 'Proj' }]);
+    shell.invoke('forget-recent', other);
+    expect(shell.invoke('recent-projects')).toEqual([{ path: chosen, name: 'Proj' }]);
+    await shell.invoke('stop');
+  });
+
+  it('asks the disk on macOS how it spells each recent project once, and not again for every other that it is compared with', async () => {
+    const recent = Array.from({ length: 8 }, (_unused, at) => path.resolve(`/Projects/p${at}`));
+    const shell = await shellHarness(JSON.stringify({ recent }), {}, { platform: 'darwin' });
+    // The realpath of the system is asked once for each folder that is spelled as the disk keeps it.
+    const spelled = () => shell.realpathSync.native.mock.calls.length;
+    // The eight recent projects are read at the start, and each is spelled once.
+    expect(spelled()).toBe(8);
+    expect(shell.invoke('recent-projects')).toEqual(recent.map(folder => ({ path: folder, name: path.basename(folder) })));
+    // A folder that is taken off the list is spelled once, and so is each of the eight.
+    shell.realpathSync.native.mockClear();
+    shell.invoke('forget-recent', recent[7]);
+    expect(spelled()).toBe(1 + 8);
+    // The last of the seven that are left is opened again: it is spelled, each of the seven that it is looked for among, the
+    // folder that it leads to, and each of the seven again as it is put first.
+    shell.realpathSync.native.mockClear();
+    expect(shell.invoke('open-recent', recent[6])).toBe(recent[6]);
+    expect(spelled()).toBe(1 + 7 + 1 + 7);
+    // A folder that is chosen in the dialog is spelled once, and each of the seven once as it is put first.
+    shell.realpathSync.native.mockClear();
+    const chosen = await shell.select('/Projects/new');
+    expect(spelled()).toBe(1 + 7);
+    expect(shell.invoke('recent-projects').map((each: { path: string }) => each.path)).toEqual([chosen, recent[6], ...recent.slice(0, 6)]);
+  });
+
+  it('tells the page whether two paths name one folder as the disk of a Mac spells them, and refuses what is not two strings', async () => {
+    const shell = await shellHarness(undefined, {}, { platform: 'darwin' });
+    // On a volume that tells the cases of the letters apart, the realpath of the system gives each name as it is: two folders.
+    expect(shell.invoke('same-folder', path.resolve('/Vol/Proj'), path.resolve('/Vol/proj'))).toBe(false);
+    expect(shell.invoke('same-folder', path.resolve('/Vol/Proj'), `${path.resolve('/Vol/Proj')}${path.sep}`)).toBe(true);
+    // On one that takes them for one, it gives each name as the disk keeps it, whatever the case and the form of its accents.
+    const onDisk = ['/Projects', '/Projects/Café'].map(kept => path.resolve(kept));
+    const loosely = (value: string) => path.resolve(value).normalize('NFC').toLowerCase();
+    shell.realpathSync.native.mockImplementation((value: string) => onDisk.find(kept => loosely(kept) === loosely(value)) ?? path.resolve(value));
+    expect(shell.invoke('same-folder', path.resolve('/Projects/Café'), path.resolve('/projects/café'))).toBe(true);
+    expect(shell.invoke('same-folder', path.resolve('/Projects/Café'), path.resolve('/Projects/Cafe'))).toBe(false);
+    for (const given of [[path.resolve('/Vol/Proj')], [path.resolve('/Vol/Proj'), 7], [null, path.resolve('/Vol/Proj')], [{ path: '/Vol/Proj' }, '/Vol/Proj']]) {
+      expect(() => shell.invoke('same-folder', ...given), JSON.stringify(given)).toThrow('Those are no two folders to compare.');
+    }
+    expect(() => shell.handlers.get('columbina:same-folder')!(shell.unrelated, '/Vol/Proj', '/Vol/Proj')).toThrow('IPC sender');
+    // Windows takes the case of the letters alone for one folder, as its volumes do.
+    const windows = await shellHarness();
+    expect(windows.invoke('same-folder', path.resolve('/Work/Film'), path.resolve('/work/film'))).toBe(true);
+    expect(windows.invoke('same-folder', path.resolve('/Work/Film'), path.resolve('/Work/Films'))).toBe(false);
+    // Elsewhere than on macOS the paths are compared as they are written: a separator at the end or another slash makes
+    // another path, as the case of a letter does on Linux. The page asks `sameFolder` of `work.ts` there, and not the shell.
+    expect(windows.invoke('same-folder', 'C:\\Work\\Film', 'C:\\Work\\Film\\')).toBe(false);
+    expect(windows.invoke('same-folder', 'C:\\Work\\Film', 'C:/Work/Film')).toBe(false);
+    const linux = await shellHarness(undefined, {}, { platform: 'linux' });
+    expect(linux.invoke('same-folder', '/work/film', '/work/film')).toBe(true);
+    expect(linux.invoke('same-folder', '/work/film', '/Work/Film')).toBe(false);
+    expect(linux.invoke('same-folder', '/work/film', '/work/film/')).toBe(false);
   });
 
   it('serializes overlapping starts and stops so every child is accounted for', async () => {
@@ -710,6 +881,34 @@ describe('Electron project and process boundary', () => {
     expect(other.spawn.mock.calls.at(-1)![1]).toEqual(['replay.py']);
   });
 
+  it('gives the agent of a project the tools of video where the user let it, from the next start, and never a chat', async () => {
+    const shell = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python });
+    const env = () => shell.spawn.mock.calls.at(-1)![2].env;
+    const project = await shell.select('/selected-project');
+    expect(shell.invoke('video-tools')).toEqual({ on: false, now: null });
+    await shell.invoke('start', { cwd: project });
+    expect(env().COLUMBINA_VIDEO).toBeUndefined();
+    expect(shell.invoke('video-tools')).toEqual({ on: false, now: false });
+    // Turned on, it is kept, and the service that runs is still the one without them.
+    expect(shell.invoke('set-video-tools', true)).toEqual({ on: true, now: false });
+    expect(shell.preferences().videoTools).toBe(true);
+    await shell.invoke('start', { cwd: project });
+    expect(env().COLUMBINA_VIDEO).toBe('1');
+    expect(shell.invoke('video-tools')).toEqual({ on: true, now: true });
+    // A chat has no tools of video, whatever was chosen.
+    await shell.invoke('start-chat');
+    expect(env().COLUMBINA_VIDEO).toBeUndefined();
+    expect(shell.invoke('video-tools')).toEqual({ on: true, now: null });
+    // Only a yes is a yes.
+    expect(shell.invoke('set-video-tools', 'yes')).toEqual({ on: false, now: null });
+    expect(shell.preferences().videoTools).toBe(false);
+    expect(() => shell.handlers.get('columbina:set-video-tools')!(shell.unrelated, true)).toThrow('IPC sender');
+    expect(shell.preferences().videoTools).toBe(false);
+    // What was kept holds at the next start of the application, as far as it is a yes.
+    expect((await shellHarness(JSON.stringify({ videoTools: true }))).invoke('video-tools')).toEqual({ on: true, now: null });
+    expect((await shellHarness(JSON.stringify({ videoTools: 'true' }))).invoke('video-tools')).toEqual({ on: false, now: null });
+  });
+
   it('finishes closing as soon as the renderer stops the service', async () => {
     const shell = await shellHarness();
     await shell.invoke('start', { cwd: await shell.select('/selected-project') });
@@ -720,6 +919,20 @@ describe('Electron project and process boundary', () => {
     await shell.invoke('stop');
     expect(shell.window.destroy).toHaveBeenCalledOnce();
     expect(shell.live()).toBe(0);
+  });
+
+  it('finishes quitting on macOS as soon as the renderer stops the service, where the system logs out or shuts down as where ⌘Q is pressed', async () => {
+    const shell = await shellHarness(undefined, {}, { platform: 'darwin' });
+    await shell.invoke('start', { cwd: await shell.select('/selected-project') });
+    // macOS asks the application to quit before it logs out or shuts down: Electron says so first, as for ⌘Q.
+    const leaving = { preventDefault: vi.fn() };
+    shell.app.emit('before-quit', leaving);
+    expect(leaving.preventDefault).toHaveBeenCalledOnce();
+    expect(shell.sent.at(-1)?.[0]).toBe('columbina:shutdown');
+    await shell.invoke('stop');
+    expect(shell.window.destroy).toHaveBeenCalledOnce();
+    expect(shell.live()).toBe(0);
+    expect(shell.app.quit).toHaveBeenCalledOnce();
   });
 });
 
@@ -1072,13 +1285,197 @@ describe('the window on each system', () => {
     expect(blockOf(bar, ".window[data-native='darwin'][data-full-screen] .titlebar")).toContain('padding-left: var(--s4);');
   });
 
-  it('gives macOS a menu that copies and pastes, closes and leaves, and has nothing that reloads the page', async () => {
+  /**
+   * The menus that Electron 41 makes on macOS for the roles appMenu, fileMenu, editMenu and windowMenu, as
+   * `lib/browser/api/menu-item-roles.ts` in the framework of `node_modules/electron` has them. An item with a role takes its
+   * key from the role there: ⌘H hides the application, ⌥⌘H the others and ⌘Q quits it, ⌘W closes the window, ⌘Z undoes,
+   * ⇧⌘Z redoes, ⌘X, ⌘C, ⌘V and ⌥⇧⌘V cut, copy and paste, ⌘A selects all and ⌘M minimizes.
+   */
+  const ELECTRON_MENUS: Record<string, unknown[]> = {
+    appMenu: [
+      { role: 'about' }, { type: 'separator' }, { role: 'services' }, { type: 'separator' },
+      { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
+    ],
+    fileMenu: [{ role: 'close' }],
+    editMenu: [
+      { role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
+      { role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }, { type: 'separator' },
+      {
+        label: 'Substitutions',
+        submenu: [
+          { role: 'showSubstitutions' }, { type: 'separator' }, { role: 'toggleSmartQuotes' }, { role: 'toggleSmartDashes' },
+          { role: 'toggleTextReplacement' },
+        ],
+      },
+      { label: 'Speech', submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] },
+    ],
+    windowMenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }],
+  };
+  /**
+   * The labels of the menu of macOS in each language that the interface speaks, menu by menu, with a dash for a separator.
+   * The English ones are those that Electron gives the roles itself, and the others are the words of macOS in that language,
+   * the switch of the full screen as AVKit words it. Only the switch of the tools of the page is put together from them.
+   */
+  const MENU_LABELS: Record<string, unknown[]> = {
+    en: [
+      ['Columbina', ['About Columbina', '-', 'Services', '-', 'Hide Columbina', 'Hide Others', 'Show All', '-', 'Quit Columbina']],
+      ['File', ['Close Window']],
+      ['Edit', [
+        'Undo', 'Redo', '-', 'Cut', 'Copy', 'Paste', 'Paste and Match Style', 'Delete', 'Select All', '-',
+        ['Substitutions', ['Show Substitutions', '-', 'Smart Quotes', 'Smart Dashes', 'Text Replacement']],
+        ['Speech', ['Start Speaking', 'Stop Speaking']],
+      ]],
+      ['View', ['Actual Size', 'Zoom In', 'Zoom In', 'Zoom Out', '-', 'Toggle Full Screen', '-', 'Toggle Developer Tools']],
+      ['Window', ['Minimize', 'Zoom', '-', 'Bring All to Front']],
+    ],
+    'zh-CN': [
+      ['Columbina', ['关于 Columbina', '-', '服务', '-', '隐藏 Columbina', '隐藏其他', '全部显示', '-', '退出 Columbina']],
+      ['文件', ['关闭窗口']],
+      ['编辑', [
+        '撤销', '重做', '-', '剪切', '拷贝', '粘贴', '粘贴并匹配样式', '删除', '全选', '-',
+        ['替换', ['显示替换', '-', '智能引号', '智能破折号', '文本替换']],
+        ['语音', ['开始朗读', '停止朗读']],
+      ]],
+      ['显示', ['实际大小', '放大', '放大', '缩小', '-', '切换全屏幕', '-', '切换开发者工具']],
+      ['窗口', ['最小化', '缩放', '-', '前置全部窗口']],
+    ],
+    ja: [
+      ['Columbina', ['Columbina について', '-', 'サービス', '-', 'Columbina を非表示', 'ほかを非表示', 'すべてを表示', '-', 'Columbina を終了']],
+      ['ファイル', ['ウインドウを閉じる']],
+      ['編集', [
+        '取り消す', 'やり直す', '-', 'カット', 'コピー', 'ペースト', 'ペーストしてスタイルを合わせる', '削除', 'すべてを選択', '-',
+        ['自動置換', ['自動置換を表示', '-', 'スマート引用符', 'スマートダッシュ記号', 'テキストの置換']],
+        ['スピーチ', ['読み上げを開始', '読み上げを停止']],
+      ]],
+      ['表示', ['実際のサイズ', '拡大', '拡大', '縮小', '-', 'フルスクリーンを切り替える', '-', 'デベロッパツールを切り替える']],
+      ['ウインドウ', ['しまう', '拡大/縮小', '-', 'すべてを手前に移動']],
+    ],
+  };
+  /** The labels of the items of a menu, as `MENU_LABELS` writes them. */
+  const labelsOf = (items: any[]): unknown[] =>
+    items.map(item => (item.type === 'separator' ? '-' : item.submenu ? [item.label, labelsOf(item.submenu)] : item.label));
+  /** The menu of the application that the shell gave macOS last, as it was made. */
+  const applicationMenuOf = (made: Awaited<ReturnType<typeof shellHarness>>) =>
+    made.menu.setApplicationMenu.mock.calls.at(-1)![0].template as any[];
+
+  it('gives macOS a menu that copies and pastes, closes and leaves, zooms the page, and has nothing that reloads it', async () => {
     const shell = await shellHarness(undefined, {}, { platform: 'darwin' });
     expect(shell.menu.buildFromTemplate).toHaveBeenCalledOnce();
-    expect(shell.menu.buildFromTemplate.mock.calls[0][0]).toEqual([
-      { role: 'appMenu' }, { role: 'fileMenu' }, { role: 'editMenu' }, { role: 'windowMenu' },
-    ]);
+    const template = shell.menu.buildFromTemplate.mock.calls[0][0] as any[];
+    // Each menu has a label in the language of the system, English here, and those that Electron makes keep their roles.
+    expect(template.map(menu => menu.label)).toEqual(['Columbina', 'File', 'Edit', 'View', 'Window']);
+    expect(template.map(menu => menu.role)).toEqual(['appMenu', 'fileMenu', 'editMenu', undefined, 'windowMenu']);
     expect(shell.menu.setApplicationMenu).toHaveBeenCalledWith(shell.menu.buildFromTemplate.mock.results[0].value);
+    // The menu View does what the keys of the menu that the window has no more do on Windows.
+    const view = (made: typeof shell) => (made.menu.buildFromTemplate.mock.calls[0][0] as any[])[3].submenu as any[];
+    const keys = (made: typeof shell) => view(made).map(item => item.accelerator ?? item.role ?? item.type);
+    expect(keys(shell)).toEqual([
+      'CommandOrControl+0', 'CommandOrControl+Plus', 'CommandOrControl+=', 'CommandOrControl+-', 'separator', 'togglefullscreen',
+      'separator', 'Alt+CommandOrControl+I',
+    ]);
+    // Electron hands a click the item and the window in front, if there is one.
+    const clickIn = (focused: unknown, accelerator: string) => {
+      const item = view(shell).find(each => each.accelerator === accelerator);
+      item.click(item, focused);
+    };
+    const click = (accelerator: string) => clickIn(shell.window, accelerator);
+    const page = shell.window.webContents;
+    // As on Windows, where the keys came to the main window alone, another window in front zooms nothing.
+    clickIn(undefined, 'CommandOrControl+Plus');
+    clickIn({ id: 2 }, 'CommandOrControl+Plus');
+    expect(page.setZoomLevel).not.toHaveBeenCalled();
+    click('CommandOrControl+Plus');
+    // ⌘= zooms in as well, as Ctrl with = does on Windows, and is not shown beside ⌘+.
+    expect(view(shell)[2]).toMatchObject({ visible: false, acceleratorWorksWhenHidden: true });
+    click('CommandOrControl+=');
+    expect(page.setZoomLevel.mock.calls).toEqual([[0.5], [1]]);
+    // The page measures the viewer again: the pixels of the screen that it covers changed.
+    const measured = () => shell.sent.filter(([channel]) => channel === 'columbina:engine-event').map(([, value]) => value);
+    expect(measured()).toEqual([{ kind: 'measure', session: null }, { kind: 'measure', session: null }]);
+    click('CommandOrControl+-');
+    click('CommandOrControl+0');
+    expect(page.setZoomLevel.mock.calls.slice(2)).toEqual([[0.5], [0]]);
+    expect(measured()).toHaveLength(4);
+    click('Alt+CommandOrControl+I');
+    expect(page.toggleDevTools).toHaveBeenCalledOnce();
+    // Nothing in it loads the page again, and a package does not show the tools of its page either.
+    expect(JSON.stringify(template)).not.toMatch(/reload/i);
+    expect(page.reload).not.toHaveBeenCalled();
+    const packaged = await shellHarness(undefined, {}, { platform: 'darwin', packaged: true });
+    expect(keys(packaged)).toEqual(keys(shell).slice(0, 6));
+  });
+
+  it('keeps in the menu of macOS every item, separator and key of the menus that Electron makes, each with a label of its own', async () => {
+    // An item without its label, as Electron makes the menus.
+    const unlabelled = (items: any[]): unknown[] =>
+      items.map(({ label: _label, ...item }) => (item.submenu ? { ...item, submenu: unlabelled(item.submenu) } : item));
+    // Whether every item but a separator, and every menu, has a label: none is left to Electron, which speaks English alone.
+    const labelled = (items: any[]): boolean => items.every(item => item.type === 'separator'
+      || (typeof item.label === 'string' && item.label !== '' && (item.submenu === undefined || labelled(item.submenu))));
+    for (const locale of ['en-US', 'zh-CN', 'ja-JP']) {
+      const shell = await shellHarness(undefined, {}, { platform: 'darwin', locale });
+      const template = applicationMenuOf(shell);
+      expect(template.filter(menu => menu.role !== undefined).map(menu => menu.role)).toEqual(Object.keys(ELECTRON_MENUS));
+      // Each item keeps its role and names no key of its own, so that it has the key that Electron gives its role.
+      for (const menu of template.filter(each => each.role !== undefined)) {
+        expect(unlabelled(menu.submenu), `${menu.role} in ${locale}`).toEqual(unlabelled(ELECTRON_MENUS[menu.role]));
+      }
+      expect(labelled(template), locale).toBe(true);
+    }
+    // In English each item has the label that Electron gives its role, so that nothing changes for an English menu.
+    expect(labelsOf(applicationMenuOf(await shellHarness(undefined, {}, { platform: 'darwin' })))).toEqual(MENU_LABELS.en);
+  });
+
+  it('speaks in the menu of macOS the language that the page said last, or that of the system, and speaks another at once', async () => {
+    // What the page said last holds at the start, whatever the system speaks.
+    const kept = await shellHarness(JSON.stringify({ language: 'zh-CN' }), {}, { platform: 'darwin', locale: 'ja-JP' });
+    expect(labelsOf(applicationMenuOf(kept))).toEqual(MENU_LABELS['zh-CN']);
+    // Before the page has said one, the menu speaks the language of the system.
+    const japanese = await shellHarness(undefined, {}, { platform: 'darwin', locale: 'ja-JP' });
+    expect(labelsOf(applicationMenuOf(japanese))).toEqual(MENU_LABELS.ja);
+    // The page says another, and the menu is made again in it, as the menu of the tray is.
+    await kept.invoke('set-language', 'ja');
+    expect(kept.menu.setApplicationMenu).toHaveBeenCalledTimes(2);
+    expect(labelsOf(applicationMenuOf(kept))).toEqual(MENU_LABELS.ja);
+    await kept.invoke('set-language', 'en');
+    expect(labelsOf(applicationMenuOf(kept))).toEqual(MENU_LABELS.en);
+    // The menu View made again zooms the window in front as the first did.
+    const zoomIn = applicationMenuOf(kept)[3].submenu.find((item: any) => item.accelerator === 'CommandOrControl+Plus');
+    zoomIn.click(zoomIn, kept.window);
+    expect(kept.window.webContents.setZoomLevel).toHaveBeenCalledWith(0.5);
+    // A language that the shell does not speak changes nothing.
+    await expect((async () => kept.invoke('set-language', 'fr'))()).rejects.toThrow('Unknown language of the page');
+    expect(kept.menu.setApplicationMenu).toHaveBeenCalledTimes(3);
+    // Windows and Linux have no menu of the application, whatever the page says.
+    for (const platform of ['win32', 'linux'] as const) {
+      const elsewhere = await shellHarness(undefined, {}, { platform, locale: 'zh-CN' });
+      await elsewhere.invoke('set-language', 'ja');
+      expect(elsewhere.menu.setApplicationMenu, platform).not.toHaveBeenCalled();
+    }
+  });
+
+  it('has words for the menu of macOS in every language that the tray speaks, with the same items as in English', async () => {
+    const shell = await shellHarness(undefined, {}, { platform: 'darwin' });
+    // The words of the tray and those of the menu, as the script of the shell holds them, by language.
+    const tray = shell.inShell('WORDS') as Record<string, unknown>;
+    const menu = shell.inShell('MENU_WORDS') as Record<string, Record<string, unknown>>;
+    expect(Object.keys(menu).sort()).toEqual(Object.keys(tray).sort());
+    // Each item of the menu has its words in each language, as text, or as a function of the name of the application.
+    const items = (language: string) => Object.fromEntries(Object.entries(menu[language]).map(([item, words]) => [item, typeof words]));
+    for (const language of Object.keys(tray)) expect(items(language), language).toEqual(items('en'));
+  });
+
+  it('makes the menu of macOS in English where it has no words for the language of the tray, and opens the window', async () => {
+    // As where the words of a language were given to the tray alone: the menu has none for Japanese, which the system speaks.
+    const forgotten = (_app: EventEmitter, inShell: (code: string) => unknown) => { inShell('delete MENU_WORDS.ja'); };
+    const shell = await shellHarness(undefined, {}, { platform: 'darwin', locale: 'ja-JP', beforeReady: forgotten });
+    expect(shell.window).toBeDefined();
+    expect(labelsOf(applicationMenuOf(shell))).toEqual(MENU_LABELS.en);
+    // The page says that language, and the menu is made again in English, while the tray speaks the language still.
+    await shell.invoke('set-language', 'ja');
+    expect(shell.menu.setApplicationMenu).toHaveBeenCalledTimes(2);
+    expect(labelsOf(applicationMenuOf(shell))).toEqual(MENU_LABELS.en);
+    expect(shell.inShell('trayWords().quit')).toBe('Columbina を終了');
   });
 
   it('gives the Dock the dove in development, where a package has its own icon', async () => {
@@ -1522,7 +1919,7 @@ describe('what the shell keeps from one start to the next', () => {
     expect(shell.preferences()).toEqual({
       theme: 'moonwhite', recent: [], githubSkipped: false, feishuOn: false, feishuLanguage: null,
       wecomOn: false, wecomLanguage: null, qqOn: false, qqLanguage: null, language: null,
-      petOn: false, pet: 'builtin/moon', petAt: null,
+      petOn: false, pet: 'builtin/moon', petAt: null, videoTools: false,
     });
     expect(() => shell.invoke('set-theme', 'frostlight')).toThrow('Unknown application theme.');
     expect(shell.preferences().theme).toBe('moonwhite');
@@ -1632,6 +2029,21 @@ describe('what the shell keeps from one start to the next', () => {
     await expect(shell.invoke('start', { cwd: folder('a') })).rejects.toThrow('native folder dialog');
   });
 
+  it('refuses on macOS a kept folder that a link has taken the place of, though the disk spells the names on its way', async () => {
+    const shell = await shellHarness(JSON.stringify({ recent: [folder('a')] }), {}, { platform: 'darwin' });
+    // The folder that was chosen is now a link to another, which the realpath of Node and that of the system both follow.
+    shell.leads.set(folder('a'), folder('moved'));
+    const followed = (value: string) => shell.leads.get(path.resolve(value)) ?? path.resolve(value);
+    shell.realpathSync.mockImplementation(followed);
+    shell.realpathSync.native.mockImplementation(followed);
+    expect(() => shell.invoke('open-recent', folder('a'))).toThrow('That folder leads somewhere else than when it was chosen.');
+    await expect(shell.invoke('start', { cwd: folder('a') })).rejects.toThrow('native folder dialog');
+    expect(shell.spawn).not.toHaveBeenCalled();
+    // Where the link is gone and the folder is there again, it is opened.
+    shell.leads.delete(folder('a'));
+    expect(shell.invoke('open-recent', folder('a'))).toBe(folder('a'));
+  });
+
   it('refuses a kept folder that is gone', async () => {
     const shell = await shellHarness(JSON.stringify({ recent: [folder('a')] }));
     shell.gone.add(folder('a'));
@@ -1639,9 +2051,21 @@ describe('what the shell keeps from one start to the next', () => {
     await expect(shell.invoke('start', { cwd: folder('a') })).rejects.toThrow('native folder dialog');
   });
 
+  it('takes a folder off the list, and nothing of the folder itself', async () => {
+    const shell = await shellHarness(JSON.stringify({ recent: [folder('a'), folder('b')] }));
+    shell.invoke('forget-recent', folder('a'));
+    expect(shell.preferences().recent).toEqual([folder('b')]);
+    expect(shell.invoke('recent-projects')).toEqual([{ path: folder('b'), name: 'b' }]);
+    expect(() => shell.invoke('open-recent', folder('a'))).toThrow('That folder is not among the recent projects.');
+    // What is not on the list, or is no folder, changes nothing.
+    for (const asked of [folder('elsewhere'), '', undefined, 7]) shell.invoke('forget-recent', asked);
+    expect(shell.preferences().recent).toEqual([folder('b')]);
+    expect(shell.spawn).not.toHaveBeenCalled();
+  });
+
   it('keeps and tells for its own window only', async () => {
     const shell = await shellHarness(JSON.stringify({ recent: [folder('a')] }));
-    for (const method of ['recent-projects', 'open-recent']) {
+    for (const method of ['recent-projects', 'open-recent', 'forget-recent']) {
       expect(() => shell.handlers.get(`columbina:${method}`)!(shell.unrelated, folder('a'))).toThrow('IPC sender');
     }
     await expect(shell.invoke('start', { cwd: folder('a') })).rejects.toThrow('native folder dialog');
@@ -2012,6 +2436,40 @@ describe('the window for the key', () => {
     await expect(forgetting).resolves.toEqual(forgotten);
   });
 
+  it('stays open while something is stored or deleted, so that the main window hears of it', async () => {
+    const { shell, closed } = await told();
+    const closing = () => {
+      const event = { preventDefault: vi.fn() };
+      shell.keyWindow().emit('close', event);
+      return event.preventDefault;
+    };
+    const storing = shell.asKeyWindow('store', { service: 'deepseek', model: 'deepseek-flash', api_key: KEY });
+    await settled();
+    expect(closing()).toHaveBeenCalledOnce();
+    answer(shell.setups.at(-1)!, { stored: { name: 'deepseek', model: 'deepseek-flash' }, key_in: 'keyring' });
+    await storing;
+    expect(closing()).not.toHaveBeenCalled();
+    const forgetting = shell.asKeyWindow('forget', 'deepseek');
+    await settled();
+    expect(closing()).toHaveBeenCalledOnce();
+    answer(shell.setups.at(-1)!, { forgotten: null });
+    await forgetting;
+    expect(closing()).not.toHaveBeenCalled();
+    shell.keyWindow().close();
+    await expect(closed).resolves.toEqual({ changed: true });
+  });
+
+  it('is no taller than the work area of the screen that the main window is on', async () => {
+    const tall = await opened();
+    expect(tall.shell.keyWindow().options.height).toBe(680);
+    const low = await shellHarness(undefined, real);
+    low.screen.workArea.height = 600;
+    void low.invoke('set-up-service', {});
+    await Promise.resolve();
+    expect(low.keyWindow().options.height).toBe(600);
+    expect(low.screen.getDisplayMatching).toHaveBeenLastCalledWith(low.window.getBounds());
+  });
+
   it('deletes nothing for a service that it was not told of, or before it was told of any', async () => {
     const first = await opened();
     await expect((async () => first.shell.asKeyWindow('forget', 'deepseek'))()).rejects.toThrow('not among');
@@ -2293,6 +2751,16 @@ describe('files that go with a message', () => {
     ]);
   });
 
+  it('take on a Mac a file up to 25 MB as the Finder counts them, of a million bytes each', async () => {
+    const shell = await shellHarness(undefined, {}, { platform: 'darwin' });
+    const told = await choose(shell, put(shell, 'film.mp4', 25_000_001), put(shell, 'windows.bin', MOST), put(shell, 'exactly.bin', 25_000_000));
+    expect(told.attached.map(each => [each.name, each.size])).toEqual([['exactly.bin', 25_000_000]]);
+    expect(told.refused).toEqual([{ name: 'film.mp4', why: 'tooBig' }, { name: 'windows.bin', why: 'tooBig' }]);
+    // A picture that is pasted is held to the same size.
+    await expect((async () => shell.invoke('attach-pasted', [{ type: 'image/png', bytes: new ArrayBuffer(25_000_001) }]))())
+      .rejects.toThrow('of no size that is');
+  });
+
   it('take the files that were dropped, as the preload names them, and nothing that names none', async () => {
     const { shell } = await working();
     const notes = put(shell, 'notes.md');
@@ -2407,6 +2875,39 @@ describe('files that go with a message', () => {
     expect(await shell.invoke('keep-attachments', [two])).toMatchObject({ kept: [expect.stringMatching(/two\.md$/)] });
   });
 
+  it('show the page a picture as an address of its own data, the one held by its id and the one kept by where its message names it', async () => {
+    const { shell, cwd } = await working();
+    const told = await choose(shell, put(shell, 'shot.png'), put(shell, 'notes.md'), put(shell, 'scan.tiff'));
+    const [shot, notes, scan] = told.attached.map(each => each.id);
+    expect(await shell.invoke('attachment-picture', shot)).toBe('data:image/png;base64,AQID');
+    expect(shell.disk.open).toHaveBeenLastCalledWith(at('shot.png'), 'r');
+    const opened = shell.disk.open.mock.calls.length;
+    // What is no picture, or of a kind that the page cannot show, or not held, is not read.
+    for (const given of [notes, scan, 'attachment-999', 7, undefined]) expect(await shell.invoke('attachment-picture', given)).toBeNull();
+    expect(shell.disk.open).toHaveBeenCalledTimes(opened);
+    const where = '.columbina/attachments/20261016-153012/shot (2).JPG';
+    expect(await shell.invoke('kept-picture', where)).toBe('data:image/jpeg;base64,AQID');
+    expect(shell.disk.open).toHaveBeenLastCalledWith(kept(cwd, '20261016-153012', 'shot (2).JPG'), 'r');
+    for (const given of [
+      '.columbina/attachments/../secret.png', '.columbina/attachments/20261016-153012/../../x.png', '.columbina/other/1/x.png',
+      '.columbina/attachments/x.png', '.columbina/attachments/1/2/x.png', 'C:/x/.columbina/attachments/1/x.png',
+      '.columbina/attachments/1/notes.md', 7, undefined,
+    ]) expect(await shell.invoke('kept-picture', given), String(given)).toBeNull();
+    expect(shell.disk.open).toHaveBeenCalledTimes(opened + 1);
+    // A link there that leads out of the folder is not followed.
+    shell.disk.realpath.mockImplementation(async (value: string) => (value.endsWith('.png') ? path.resolve('/elsewhere/x.png') : path.resolve(value)));
+    expect(await shell.invoke('kept-picture', '.columbina/attachments/1/x.png')).toBeNull();
+    shell.disk.realpath.mockImplementation(async (value: string) => path.resolve(value));
+    // A picture that is too large, or not there, is not shown.
+    shell.file.stat.mockResolvedValueOnce({ isFile: () => true, size: 8 * 1024 * 1024 + 1 });
+    expect(await shell.invoke('kept-picture', where)).toBeNull();
+    shell.disk.open.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+    expect(await shell.invoke('attachment-picture', shot)).toBeNull();
+    // Without a project of the service, nothing of a project is read.
+    await shell.invoke('stop');
+    expect(await shell.invoke('kept-picture', where)).toBeNull();
+  });
+
   it('answer none of this to anything but the page of the application', async () => {
     const { shell } = await working();
     const notes = put(shell, 'notes.md');
@@ -2416,6 +2917,8 @@ describe('files that go with a message', () => {
     await expect(from('attach-paths', [notes])).rejects.toThrow('IPC sender');
     await expect(from('forget-attachments', [told.attached[0].id])).rejects.toThrow('IPC sender');
     await expect(from('keep-attachments', [told.attached[0].id])).rejects.toThrow('IPC sender');
+    await expect(from('attachment-picture', told.attached[0].id)).rejects.toThrow('IPC sender');
+    await expect(from('kept-picture', '.columbina/attachments/1/x.png')).rejects.toThrow('IPC sender');
     expect(shell.dialog.showOpenDialog).toHaveBeenCalledTimes(2);
     expect(shell.disk.copyFile).not.toHaveBeenCalled();
     // The file is still held: nothing that was asked from elsewhere let go of it.
@@ -2449,6 +2952,38 @@ describe('tasks at set times, worktrees, the groups of QQ and pasted pictures', 
     expect(program(shell)).toEqual(['schedules', 'add', '--name=n', `--cwd=${cwd}`, '--prompt=p', '--every=day', '--json']);
     await shell.invoke('schedules', { what: 'disable', id: 'a1b2' });
     expect(program(shell)).toEqual(['schedules', 'disable', 'a1b2', '--json']);
+    // A task is edited by its id, with every value of the form again.
+    await shell.invoke('schedules', { what: 'edit', id: 'a1b2', task: { name: 'n', cwd, prompt: 'p', every: 'hour', at: ':05', missed: 'run' } });
+    expect(program(shell)).toEqual([
+      'schedules', 'edit', 'a1b2', '--name=n', `--cwd=${cwd}`, '--prompt=p', '--every=hour', '--at=:05', '--missed=run', '--json',
+    ]);
+  });
+
+  it('lets the folder of a task that is listed be opened as a project, and its task be changed there', async () => {
+    const shell = await answering();
+    const folder = path.resolve('/work/scheduled');
+    await expect(shell.invoke('start', { cwd: folder })).rejects.toThrow('native folder dialog');
+    shell.setup.answer = () => ({
+      out: `${JSON.stringify({ schedules: [{ id: 't1', cwd: folder }, { id: 't2', cwd: 'relative' }, { id: 't3' }, 'nothing'] })}\n`, code: 0,
+    });
+    await shell.invoke('schedules', { what: 'list' });
+    shell.setup.answer = () => ({ out: '{}\n', code: 0 });
+    await shell.invoke('schedules', { what: 'edit', id: 't1', task: { name: 'n', cwd: folder, prompt: 'p', every: 'day', at: '09:00' } });
+    expect(program(shell)).toEqual(['schedules', 'edit', 't1', '--name=n', `--cwd=${folder}`, '--prompt=p', '--every=day', '--at=09:00', '--json']);
+    await expect(shell.invoke('start', { cwd: folder })).resolves.toMatchObject({ cwd: folder });
+  });
+
+  it('asks the disk on macOS how it spells the folder of several tasks once, however many of them run there', async () => {
+    const shell = await shellHarness(undefined, real, { platform: 'darwin' });
+    const folder = path.resolve('/work/scheduled');
+    const other = path.resolve('/work/other');
+    const schedules = [{ id: 't1', cwd: folder }, { id: 't2', cwd: other }, { id: 't3', cwd: folder }, { id: 't4', cwd: folder }];
+    shell.setup.answer = () => ({ out: `${JSON.stringify({ schedules })}\n`, code: 0 });
+    await shell.invoke('schedules', { what: 'list' });
+    expect(shell.realpathSync.native.mock.calls.map(([asked]) => asked)).toEqual([folder, other]);
+    // Both may be opened as projects all the same.
+    await expect(shell.invoke('start', { cwd: other })).resolves.toMatchObject({ cwd: other });
+    await expect(shell.invoke('start', { cwd: folder })).resolves.toMatchObject({ cwd: folder });
   });
 
   it('adds no task in a folder that was not chosen, or that is no task at all', async () => {
@@ -2461,6 +2996,8 @@ describe('tasks at set times, worktrees, the groups of QQ and pasted pictures', 
       { what: 'add', task: { name: 'n', cwd, prompt: 'a\u0007b', every: 'day' } },
       { what: 'add', task: { name: 'n', cwd, prompt: 'p', every: 'fortnight' } },
       { what: 'remove', id: '--all' },
+      { what: 'edit', id: '--all', task: { name: 'n', cwd, prompt: 'p', every: 'day' } },
+      { what: 'edit', task: { name: 'n', cwd, prompt: 'p', every: 'day' } },
       { what: 'run', id: 'a1' },
       undefined,
     ]) {
@@ -2562,6 +3099,41 @@ describe('tasks at set times, worktrees, the groups of QQ and pasted pictures', 
     ]) {
       await expect((async () => shell.invoke('attach-pasted', given))(), String(given)).rejects.toThrow();
     }
+  });
+
+  it('clears the pasted pictures at the start, and removes each once the page lets go of it and it is not being copied', async () => {
+    const shell = await shellHarness(undefined, real);
+    const folder = path.resolve('/columbina-test/temp/columbina-pasted');
+    // No message holds what was pasted before the application started.
+    expect(shell.disk.rm).toHaveBeenCalledWith(folder, { recursive: true, force: true });
+    const cwd = await shell.select('/work/project');
+    await shell.invoke('start', { cwd });
+    const bytes = new Uint8Array([137, 80, 78, 71]).buffer;
+    const told = await shell.invoke('attach-pasted', [{ type: 'image/png', bytes }, { type: 'image/png', bytes }]) as { attached: { id: string; name: string }[] };
+    const [one, two] = told.attached;
+    const written = (name: string) => path.join(folder, name);
+    expect(shell.drive.has(written(one.name))).toBe(true);
+    // A file of the user's that was dropped is never removed.
+    const notes = path.resolve('/home/me/notes.md');
+    shell.drive.set(notes, { size: 100 });
+    const dropped = (await shell.invoke('attach-paths', [notes]) as { attached: { id: string }[] }).attached[0];
+    shell.disk.rm.mockClear();
+    await shell.invoke('forget-attachments', [one.id, dropped.id]);
+    expect(shell.disk.rm.mock.calls).toEqual([[written(one.name), { force: true }]]);
+    expect(shell.drive.has(written(one.name))).toBe(false);
+    expect(shell.drive.has(notes)).toBe(true);
+    // Let go of while it is copied into the project, a picture stays until the copy is done.
+    let copied!: () => void;
+    const copying = new Promise<void>((resolve) => { copied = resolve; });
+    const copy = shell.disk.copyFile.getMockImplementation()!;
+    shell.disk.copyFile.mockImplementationOnce(async (from: string, to: string, mode?: number) => { await copying; return copy(from, to, mode); });
+    const keeping = shell.invoke('keep-attachments', [two.id]) as Promise<{ kept: string[] }>;
+    await vi.waitFor(() => expect(shell.disk.copyFile).toHaveBeenCalled());
+    await shell.invoke('forget-attachments', [two.id]);
+    expect(shell.drive.has(written(two.name))).toBe(true);
+    copied();
+    expect((await keeping).kept).toEqual([expect.stringContaining(two.name)]);
+    expect(shell.drive.has(written(two.name))).toBe(false);
   });
 });
 
@@ -3288,7 +3860,7 @@ describe('the assistant in Feishu', () => {
       const { shell } = await opened();
       const window = shell.feishuWindow();
       expect(shell.windows).toHaveLength(2);
-      expect(window.options).toMatchObject({ parent: shell.window, modal: true, resizable: false });
+      expect(window.options).toMatchObject({ parent: shell.window, modal: true, resizable: false, height: 720 });
       expect(window.options.webPreferences).toEqual({
         preload: path.join(path.dirname(mainPath), 'feishu-preload.cjs'),
         contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
@@ -3347,6 +3919,14 @@ describe('the assistant in Feishu', () => {
       expect(JSON.parse(shell.setups.at(-1)!.input!)).toEqual({});
       // No secret goes onto a command line.
       expect(shell.setups.flatMap(each => each.args).join(' ')).not.toContain('made up');
+    });
+
+    it('is no taller than the work area of the screen that the main window is on', async () => {
+      const shell = await withApp();
+      shell.screen.workArea.height = 640;
+      void shell.invoke('set-up-feishu', { language: 'en' });
+      await Promise.resolve();
+      expect(shell.feishuWindow().options.height).toBe(640);
     });
 
     it('stops the assistant that runs while the app is stored, and starts it again then', async () => {
@@ -3764,7 +4344,12 @@ describe('the tray, the start with the system, and one application at a time', (
     await shell.invoke('feishu-start');
     shell.window.emit('close', { preventDefault: vi.fn() });
     expect(shell.pictures.createFromPath).toHaveBeenCalledWith(path.resolve(path.dirname(mainPath), '../dist/columbina-icon.png'));
-    expect(shell.trays[0].image).toEqual({ file: path.resolve(path.dirname(mainPath), '../dist/columbina-icon.png'), size: { width: 16, height: 16 } });
+    // 16 points, at 1× and at 2× for a display of Retina.
+    const file = path.resolve(path.dirname(mainPath), '../dist/columbina-icon.png');
+    expect(shell.trays[0].image).toMatchObject({ file, size: { width: 16, height: 16, quality: 'best' } });
+    expect(shell.trays[0].image.representations).toEqual([
+      { scaleFactor: 2, width: 32, height: 32, buffer: Buffer.from(JSON.stringify({ file, size: { width: 32, height: 32, quality: 'best' } })) },
+    ]);
     // A click on its icon in the Dock brings the window back.
     shell.app.emit('activate');
     expect(shell.window.show).toHaveBeenCalledOnce();
@@ -3845,18 +4430,49 @@ describe('the tray, the start with the system, and one application at a time', (
 
   it('starts with the system in the tray where it is a package on Windows', async () => {
     const shell = await withApp({ packaged: true });
-    expect(shell.invoke('login-item')).toEqual({ offered: true, on: false });
-    expect(shell.invoke('set-login-item', true)).toEqual({ offered: true, on: true });
+    expect(shell.invoke('login-item')).toEqual({ offered: true, on: false, approval: false });
+    expect(shell.invoke('set-login-item', true)).toEqual({ offered: true, on: true, approval: false });
     expect(shell.app.setLoginItemSettings).toHaveBeenLastCalledWith({ openAtLogin: true, path: 'Columbina.exe', args: ['--hidden'] });
     expect(shell.app.getLoginItemSettings).toHaveBeenLastCalledWith({ path: 'Columbina.exe', args: ['--hidden'] });
-    expect(shell.invoke('set-login-item', false)).toEqual({ offered: true, on: false });
+    expect(shell.invoke('set-login-item', false)).toEqual({ offered: true, on: false, approval: false });
     await expect((async () => shell.invoke('set-login-item', 'yes'))()).rejects.toThrow('on or off');
     // Not from the checkout, nor on another system.
-    for (const system of [{}, { packaged: true, platform: 'darwin' as const }]) {
+    for (const system of [{}, { platform: 'darwin' as const }, { packaged: true, platform: 'linux' as const }]) {
       const other = await withApp(system);
-      expect(other.invoke('login-item')).toEqual({ offered: false, on: false });
+      expect(other.invoke('login-item')).toEqual({ offered: false, on: false, approval: false });
       await expect((async () => other.invoke('set-login-item', true))()).rejects.toThrow('does not start with the system');
       expect(other.app.setLoginItemSettings).not.toHaveBeenCalled();
+    }
+  });
+
+  it('starts with the system in the menu bar where it is a package on macOS, as the application itself', async () => {
+    const shell = await withApp({ packaged: true, platform: 'darwin' });
+    expect(shell.invoke('login-item')).toEqual({ offered: true, on: false, approval: false });
+    expect(shell.invoke('set-login-item', true)).toEqual({ offered: true, on: true, approval: false });
+    // The item is the application, opened with no arguments: no program, and nothing to tell it by.
+    expect(shell.app.setLoginItemSettings).toHaveBeenLastCalledWith({ openAtLogin: true });
+    expect(shell.app.getLoginItemSettings).toHaveBeenLastCalledWith({});
+    expect(shell.invoke('set-login-item', false)).toEqual({ offered: true, on: false, approval: false });
+  });
+
+  it('says on macOS that the item is on and waits for the user to allow it', async () => {
+    const shell = await withApp({ packaged: true, platform: 'darwin', loginStatus: 'requires-approval' });
+    expect(shell.invoke('set-login-item', true)).toEqual({ offered: true, on: true, approval: true });
+    expect(shell.invoke('login-item')).toEqual({ offered: true, on: true, approval: true });
+    // Turned off, it waits for nothing.
+    expect(shell.invoke('set-login-item', false)).toEqual({ offered: true, on: false, approval: false });
+  });
+
+  it('waits in the menu bar where macOS opened it at login, and shows its window where it was opened otherwise', async () => {
+    const shell = await withApp({ packaged: true, platform: 'darwin', openedAtLogin: true });
+    expect(shell.window.options.show).toBe(false);
+    expect(shell.trays).toHaveLength(1);
+    expect(shell.window.webContents.setAudioMuted).toHaveBeenLastCalledWith(true);
+    // Opened by the user; or from the checkout, which is no login item, whatever the system says.
+    for (const system of [{ packaged: true, platform: 'darwin' as const }, { platform: 'darwin' as const, openedAtLogin: true }]) {
+      const shown = await withApp(system);
+      expect(shown.window.options.show).toBe(true);
+      expect(shown.trays).toEqual([]);
     }
   });
 
@@ -3945,6 +4561,20 @@ describe('the pet', () => {
     expect(pet.show).not.toHaveBeenCalled();
     expect(pet.webContents.setWindowOpenHandler).toHaveBeenCalled();
     expect((await shellHarness()).petWindow()).toBeUndefined();
+  });
+
+  it('stands on macOS on every desktop, over the main window in full screen too, and is not listed in the menu Window', async () => {
+    const mac = await shellHarness(JSON.stringify({ petOn: true }), {}, { platform: 'darwin' });
+    const pet = mac.petWindow();
+    // And the Dock stays, which Electron would hide for it.
+    expect(pet.setVisibleOnAllWorkspaces.mock.calls).toEqual([[true, { visibleOnFullScreen: true, skipTransformProcessType: true }]]);
+    expect(pet.excludedFromShownWindowsMenu).toBe(true);
+    expect(mac.window.setVisibleOnAllWorkspaces).not.toHaveBeenCalled();
+    expect(mac.window.excludedFromShownWindowsMenu).toBe(false);
+    // Windows keeps it over the windows of its desktop, as it did.
+    const windows = (await shellHarness(JSON.stringify({ petOn: true }))).petWindow();
+    expect(windows.setVisibleOnAllWorkspaces).not.toHaveBeenCalled();
+    expect(windows.excludedFromShownWindowsMenu).toBe(false);
   });
 
   it('keeps what was chosen of it as far as it can be, and nothing else', async () => {
@@ -4558,6 +5188,38 @@ describe('the engine of the studio', () => {
     expect(main.written.filter(request => request.method === 'render.cancel')).toHaveLength(1);
   });
 
+  it('on macOS takes two names for one file as its volumes do, whatever their case and the form of their letters, before an export replaces anything', async () => {
+    const shell = await shellHarness(undefined, {}, { platform: 'darwin' });
+    shell.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+    await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    server.answers.set('render.start', () => ({ result: { job: 'render-1' } }));
+    const exports = path.resolve('/exports');
+    const film = { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: ['S1'] };
+    // Whether the export replaces what is there; or the file beside it that it is refused for.
+    const render = async (leaf: string, listing: string[], options: Record<string, unknown> = film) => {
+      shell.listed.set(exports, listing);
+      shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: path.join(exports, leaf) });
+      const answer = await shell.invoke('engine-render', options);
+      return answer.ok ? main.written.at(-1)!.params.replace : `${answer.error.data.reason} ${path.basename(answer.error.data.path)}`;
+    };
+    expect(await render('Film.mp4', ['Film.mp4', 'other.srt'])).toBe(true);
+    expect(await render('Film.mp4', ['Film.mp4', 'FILM.srt'])).toBe('exists FILM.srt');
+    expect(await render('Film.mp4', ['Film.mp4', 'film.mp4.PART'])).toBe('part_exists film.mp4.PART');
+    // \u304c composed, as the dialog gives it, and decomposed, as a file may keep it: one name on macOS.
+    expect(await render('\u304c.mp4', ['\u304c.mp4', '\u304b\u3099.srt'])).toBe('exists \u304b\u3099.srt');
+    // A film of each clip that is there under another case is asked of, as on Windows.
+    const films = ['Cut_001.mov', 'Cut_002.mov'].map(leaf => path.join(exports, leaf));
+    server.answers.set('render.files', () => ({ result: { files: films, revision: 1 } }));
+    const clips = { ...film, codec: 'prores', subtitle_tracks: [], mode: 'clips', clips: { tracks: ['V1'], handles: 0, name: '{clip}_{index}' } };
+    shell.listed.set(exports, ['cut_002.MOV']);
+    shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: path.join(exports, 'Cut.mov') });
+    shell.dialog.showMessageBox.mockResolvedValueOnce({ response: 1 });
+    expect(await shell.invoke('engine-render', clips)).toEqual({ ok: true, result: { cancelled: true } });
+    expect(shell.dialog.showMessageBox.mock.calls.at(-1)![1].detail).toBe('Cut_002.mov');
+  });
+
   it('hands the engine the picture, the subtitles and what is burned in of an export as the page asks for them, each checked', async () => {
     const shell = await shellHarness();
     await openIn(shell);
@@ -4921,6 +5583,29 @@ describe('the engine of the studio', () => {
         .toMatchObject({ ok: false, error: { message: 'There is no program of the service here to import photos with.' } });
       expect(replay.migrations).toEqual([]);
     });
+
+    it('on macOS choose a library as a file of its kind, the package that it is there, and a folder as a folder', async () => {
+      const shell = await shellHarness(undefined, service, { platform: 'darwin' });
+      shell.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+      const { cwd } = await openIn(shell);
+      const { answer, run } = await started(shell, 'engine-import-apple-library', { language: 'en' }, library);
+      // The dialog of macOS lets no package be chosen as a folder: Photos keeps its own library in the Pictures folder.
+      expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1]).toEqual({
+        title: 'Choose an Apple Photos library to import', message: 'Choose an Apple Photos library to import',
+        defaultPath: path.resolve('/columbina-test/pictures'), properties: ['openFile'],
+        filters: [{ name: 'Apple Photos libraries', extensions: ['photoslibrary'] }],
+      });
+      expect(run.args).toEqual(['-m', 'columbina', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--json']);
+      const imported = { photos: 1, already: 0, videos: 0, albums: 0, steps: 1, left_out: [], left_out_count: 0, notes: [], notes_count: 0 };
+      written(run, JSON.stringify({ imported }));
+      await closed(run);
+      expect(await answer).toEqual({ ok: true, result: imported });
+      const other = await started(shell, 'engine-import-photo-folder', { language: 'zh-CN' }, folder);
+      expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1]).toEqual({ title: '选择要导入的照片文件夹', message: '选择要导入的照片文件夹', properties: ['openDirectory'] });
+      written(other.run, JSON.stringify({ imported }));
+      await closed(other.run);
+      expect(await other.answer).toEqual({ ok: true, result: imported });
+    });
   });
 
   describe('and the old projects of its folder', () => {
@@ -5051,7 +5736,7 @@ describe('the engine of the studio', () => {
       expect(shell.migrations).toHaveLength(3);
     });
 
-    it('are not looked at without a service to look with, nor outside Windows', async () => {
+    it('are not looked at without a service to look with, nor where the studio does not run', async () => {
       // In development without a service, the shell replays: there is no program to migrate with.
       const replay = await shellHarness();
       await openIn(replay);
@@ -5061,13 +5746,17 @@ describe('the engine of the studio', () => {
       lost.absent.add(path.join(resources, 'python', 'python.exe'));
       await expect(openIn(lost)).resolves.toMatchObject({ answer: { session: 1 } });
       expect(lost.migrations).toEqual([]);
-      for (const platform of ['darwin', 'linux'] as const) {
-        const elsewhere = await shellHarness(undefined, service, { platform });
-        const cwd = await elsewhere.select('/film');
-        await expect(elsewhere.invoke('engine-open', { cwd })).rejects.toThrow('only on Windows');
-        await settledAll();
-        expect(elsewhere.migrations).toEqual([]);
-      }
+      // On macOS they are looked at as on Windows.
+      const mac = await shellHarness(undefined, service, { platform: 'darwin' });
+      mac.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+      await openIn(mac);
+      expect(mac.migrations).toHaveLength(1);
+      expect(mac.migrations[0].args).toContain('migrate');
+      const elsewhere = await shellHarness(undefined, service, { platform: 'linux' });
+      const cwd = await elsewhere.select('/film');
+      await expect(elsewhere.invoke('engine-open', { cwd })).rejects.toThrow('only on Windows and macOS');
+      await settledAll();
+      expect(elsewhere.migrations).toEqual([]);
     });
   });
 
@@ -5134,6 +5823,28 @@ describe('the engine of the studio', () => {
     server.answers.set('luts.list', () => ({ result: { roots: [{ place: 'library', path: library, exists: true }], luts: [], truncated: false } }));
     shell.system.openPath.mockResolvedValueOnce('No application opens folders.');
     await expect(shell.invoke('engine-open-lut-folder', { path: library })).rejects.toThrow('No application opens folders.');
+  });
+
+  it('on macOS opens no root of LUTs that is a package, which the Finder would open as a file, nor one that leads to one', async () => {
+    const shell = await shellHarness(undefined, {}, { platform: 'darwin' });
+    shell.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+    await openIn(shell);
+    const [main] = connections(shell);
+    const project = path.resolve('/film/.columbina/studio');
+    const library = path.resolve('/Users/me/.columbina/luts');
+    const bundle = path.resolve('/Users/me/LUTs');
+    // The root of the project is a link that the project holds, to an application; the last root holds what a bundle holds.
+    shell.leads.set(project, path.resolve('/film/Grade.app'));
+    shell.gone.add(path.join(library, 'Contents', 'Info.plist'));
+    shell.engines.servers.get(main.address)!.answers.set('luts.list', () => ({ result: { roots: [
+      { place: 'project', path: project, exists: true }, { place: 'library', path: library, exists: true },
+      { place: 'library', path: bundle, exists: true },
+    ], luts: [], truncated: false } }));
+    expect(await shell.invoke('engine-open-lut-folder', { path: project })).toBe(false);
+    expect(await shell.invoke('engine-open-lut-folder', { path: bundle })).toBe(false);
+    expect(shell.system.openPath).not.toHaveBeenCalled();
+    expect(await shell.invoke('engine-open-lut-folder', { path: library })).toBe(true);
+    expect(shell.system.openPath.mock.calls).toEqual([[library]]);
   });
 
   it('refuses a transaction of the page that says whether media is a still picture, or sets the size, turn or mirror of its picture', async () => {
@@ -5431,6 +6142,8 @@ describe('the engine of the studio', () => {
       'transport.pause', 'transport.seek', 'transport.step', 'transport.state', 'transport.proxies',
       'timeline.duration', 'media.thumbnail', 'media.waveform', 'scopes.statistics', 'scopes.subscribe', 'scopes.set', 'scopes.unsubscribe',
       'view.sample', 'view.pointer', 'window.bind', 'window.input', 'window.unbind',
+      // What the pointer does over the viewer, which the page tells the view on macOS.
+      'view.input',
       // The motion path that the Edit page draws in the timeline viewer (phase 4, T6).
       'view.overlay',
       // The Gallery and the comparisons of the viewer (T26, T27).
@@ -5472,7 +6185,7 @@ describe('the engine of the studio', () => {
         // The preview of HDR Vivid takes only what the method takes: a timeline and a frame, and no monitor.
         : method === 'render.hdr.preview' ? { timeline: 't1', frame: 3 } : { frame: 3, monitor: 'source' };
       expect(await shell.invoke('engine-call', { method, params })).toEqual({ ok: true, result: {} });
-      expect((method === 'scopes.statistics' ? view : main).written.at(-1)).toMatchObject({ method, params });
+      expect((method === 'scopes.statistics' || method === 'view.input' ? view : main).written.at(-1)).toMatchObject({ method, params });
     }
     const sent = main.written.length + view.written.length;
     for (const method of ['render.start', 'render.files', 'view.attach', 'view.detach', 'media.import', 'still.import', 'still.export', 'grade.export_lut',
@@ -5854,6 +6567,34 @@ describe('the engine of the studio', () => {
     for (const job of ['job-1', 'job-2', 'job-3', 'job-4']) expect(await shell.invoke('engine-queue-reveal', { job }), job).toBe(true);
     expect(shell.system.openPath.mock.calls).toEqual([[folder], [folder], [folder], [folder]]);
     expect(shell.system.showItemInFolder).not.toHaveBeenCalled();
+  });
+
+  it('on macOS opens for a job of the queue no package, which the Finder opens as a file, and shows one where it lies', async () => {
+    const shell = await shellHarness(undefined, {}, { platform: 'darwin' });
+    shell.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+    await openIn(shell);
+    const [main] = connections(shell);
+    // Applications by their extension, of either case, and one by what it holds, which has none; a library of Photos; and a
+    // link that leads to an application. Each of them is a folder on the disk.
+    const packages = ['Holiday.app', 'Holiday.APP', 'Holiday', 'Mine.photoslibrary', 'Renders'].map(name => path.resolve('/exports', name));
+    shell.leads.set(packages[4], path.resolve('/Applications/Calculator.app'));
+    // A folder whose name has a dot and that holds no bundle is no package: it is opened, as on Windows.
+    const dated = path.resolve('/exports/Holiday 2026.12.06');
+    shell.gone.add(path.join(dated, 'Contents', 'Info.plist'));
+    shell.engines.servers.get(main.address)!.answers.set('render.queue.list', () => ({ result: { running: false, serial: 1, jobs: [...packages, dated].flatMap((output, at) => [
+      { id: `clips-${at}`, kind: 'timeline', status: 'done', settings: { mode: 'clips' }, output },
+      { id: `photos-${at}`, kind: 'photos', status: 'done', settings: {}, output, result: { path: output } },
+    ]) } }));
+    for (const [at, output] of packages.entries()) {
+      shell.system.showItemInFolder.mockClear();
+      // Of clips nothing is shown, as where a file stands in their place; of photos the package is shown where it lies.
+      expect(await shell.invoke('engine-queue-reveal', { job: `clips-${at}` }), output).toBe(false);
+      expect(await shell.invoke('engine-queue-reveal', { job: `photos-${at}` }), output).toBe(true);
+      expect(shell.system.showItemInFolder.mock.calls, output).toEqual([[output]]);
+    }
+    expect(shell.system.openPath).not.toHaveBeenCalled();
+    for (const job of [`clips-${packages.length}`, `photos-${packages.length}`]) expect(await shell.invoke('engine-queue-reveal', { job }), job).toBe(true);
+    expect(shell.system.openPath.mock.calls).toEqual([[dated], [dated]]);
   });
 
   it('imports render presets only from a file chosen in the dialog, and exports them where Save As says', async () => {
@@ -6522,6 +7263,46 @@ describe('the engine of the studio', () => {
     expect(main.written.length).toBe(asked);
   });
 
+  it('opens on macOS the packages of AVCHD and BDMV as folders in the dialogs that import media and stills, and not where a timeline is chosen', async () => {
+    const mac = await shellHarness(undefined, {}, { platform: 'darwin' });
+    mac.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+    await openIn(mac);
+    const [main] = connections(mac);
+    const server = mac.engines.servers.get(main.address)!;
+    server.answers.set('media.import', params => ({ result: { revision: 1, added: params.paths.map((_: string, at: number) => `m${at + 1}`), next_id: 2 } }));
+    server.answers.set('still.import', params => ({ result: { added: params.paths.map((_: string, at: number) => ({ id: `s${at + 1}` })) } }));
+    // macOS takes the folder of AVCHD on a card for a package, which its dialog shows as one file unless it is told to open it.
+    const clip = path.resolve('/Volumes/CARD/PRIVATE/AVCHD/BDMV/STREAM/00000.MTS');
+    mac.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [clip] });
+    expect(await mac.invoke('engine-import', { language: 'en' })).toEqual({ ok: true, result: { revision: 1, added: ['m1'], next_id: 2 } });
+    expect(main.written.at(-1)).toMatchObject({ method: 'media.import', params: { paths: [clip] } });
+    expect(mac.dialog.showOpenDialog.mock.calls.at(-1)![1]).toEqual({
+      title: 'Choose media to import', message: 'Choose media to import', properties: ['openFile', 'multiSelections', 'treatPackageAsDirectory'],
+      filters: [{ name: 'Video, audio and pictures', extensions: expect.arrayContaining(['mts', 'm2ts']) }, { name: 'All files', extensions: ['*'] }],
+    });
+    // A still is chosen in a package as a clip is, such as a library of Final Cut Pro.
+    const still = path.resolve('/Movies/Holiday.fcpbundle/Day 1/Original Media/Frame.tif');
+    mac.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [still] });
+    expect(await mac.invoke('engine-still-import', { language: 'en' })).toEqual({ ok: true, result: { added: [{ id: 's1' }] } });
+    expect(main.written.at(-1)).toMatchObject({ method: 'still.import', params: { paths: [still] } });
+    expect(mac.dialog.showOpenDialog.mock.calls.at(-1)![1].properties).toEqual(['openFile', 'multiSelections', 'treatPackageAsDirectory']);
+    // A timeline of FCPXML in a package (`.fcpxmld`) is chosen whole, as a file is.
+    expect(await mac.invoke('engine-choose-timeline', { language: 'en' })).toEqual({ ok: true, result: null });
+    expect(mac.dialog.showOpenDialog.mock.calls.at(-1)![1].properties).toEqual(['openFile']);
+    // Windows has no packages, and its dialogs are as they were; Linux opens no studio, and no dialog for it.
+    const windows = await shellHarness();
+    await openIn(windows);
+    for (const name of ['engine-import', 'engine-still-import']) {
+      expect(await windows.invoke(name, { language: 'en' })).toEqual({ ok: true, result: null });
+      expect(windows.dialog.showOpenDialog.mock.calls.at(-1)![1].properties, name).toEqual(['openFile', 'multiSelections']);
+    }
+    const linux = await shellHarness(undefined, {}, { platform: 'linux' });
+    for (const name of ['engine-import', 'engine-still-import']) {
+      await expect(Promise.resolve().then(() => linux.invoke(name, { language: 'en' })), name).rejects.toThrow('only on Windows and macOS');
+    }
+    expect(linux.dialog.showOpenDialog).not.toHaveBeenCalled();
+  });
+
   it('imports the chosen files into a bin and passes an engine refusal back without retrying in Master', async () => {
     const shell = await shellHarness();
     await openIn(shell);
@@ -6668,13 +7449,14 @@ describe('the engine of the studio', () => {
     expect(view.written.at(-1)).toMatchObject({ params: { x: 5, y: 5 } });
   });
 
-  it('starts no engine outside Windows, refuses every request for one, and keeps the menu of macOS', async () => {
-    for (const platform of ['darwin', 'linux'] as const) {
-      const elsewhere = await shellHarness(undefined, {}, { platform });
-      if (platform === 'darwin') expect(elsewhere.window.removeMenu).not.toHaveBeenCalled();
+  it('starts no engine outside Windows and macOS, refuses every request for one, and keeps the menu of macOS', async () => {
+    const mac = await shellHarness(undefined, {}, { platform: 'darwin' });
+    expect(mac.window.removeMenu).not.toHaveBeenCalled();
+    {
+      const elsewhere = await shellHarness(undefined, {}, { platform: 'linux' });
       elsewhere.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
       const cwd = await elsewhere.select('/film');
-      await expect(elsewhere.invoke('engine-open', { cwd })).rejects.toThrow('only on Windows for now. macOS will come later.');
+      await expect(elsewhere.invoke('engine-open', { cwd })).rejects.toThrow('The editing studio runs only on Windows and macOS.');
       for (const [name, asked] of [
         ['engine-call', { method: 'project.get' }],
         ['engine-import', {}],
@@ -6688,7 +7470,7 @@ describe('the engine of the studio', () => {
         ['engine-view-rect', { monitor: 'source', x: 0, y: 0, width: 400, height: 180 }],
         ['engine-view-show', { monitor: 'source', shown: true }],
       ] as const) {
-        await expect(Promise.resolve().then(() => elsewhere.invoke(name, asked))).rejects.toThrow('only on Windows for now');
+        await expect(Promise.resolve().then(() => elsewhere.invoke(name, asked))).rejects.toThrow('only on Windows and macOS');
       }
       await settledAll();
       expect(elsewhere.engines.children).toEqual([]);
@@ -6703,6 +7485,130 @@ describe('the engine of the studio', () => {
     expect(windows.window.removeMenu).toHaveBeenCalledOnce();
     await expect(openIn(windows)).resolves.toMatchObject({ answer: { session: 1, owned: true } });
     expect(windows.engines.children).toHaveLength(1);
+  });
+
+  it('opens the studio on macOS, and shows its view there by the number of its context', async () => {
+    // The host of native/view-host lays the engine's layer over the page.
+    const host = { host: vi.fn(), unhost: vi.fn() };
+    const hostPath = path.resolve(path.dirname(mainPath), '../build/view-host/view_host.node');
+    const shell = await shellHarness(undefined, {}, { platform: 'darwin', modules: { [hostPath]: host } });
+    shell.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+    await openIn(shell);
+    const [, view] = connections(shell);
+    shell.engines.servers.get(view.address)!.answers.set('view.attach', () => ({
+      result: { adapter: 'Apple M4', backend: 'Metal', compiler: null, ca_context: 4242 },
+    }));
+    await shell.invoke('engine-view-rect', { monitor: 'source', x: 10, y: 20, width: 640, height: 360 });
+    await settledAll();
+    // It is hosted in the window whose handle the engine was given.
+    expect(host.host).toHaveBeenCalledOnce();
+    const [handle, monitor, context] = host.host.mock.calls[0];
+    const attach = view.written.find(request => request.method === 'view.attach');
+    expect([(handle as Buffer).readBigUInt64LE(0).toString(), monitor, context]).toEqual([attach?.params.parent, 'source', 4242]);
+    expect(told(shell).at(-1)).toEqual({ kind: 'attached', session: 1, monitor: 'source', adapter: 'Apple M4', backend: 'Metal' });
+    // The views of an engine that is closed are gone with it: nothing is hosted any more.
+    await shell.invoke('engine-close');
+    expect(host.unhost.mock.calls.map(([, which]) => which)).toEqual(['source', 'timeline']);
+
+    // Without the host the view cannot be seen: the page is told why, and how it comes back, in place of a missing module.
+    for (const packaged of [false, true]) {
+      const without = await shellHarness(undefined, {}, { platform: 'darwin', packaged, modules: { [hostPath]: host } });
+      without.absent.add(hostPath);
+      without.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+      await openIn(without);
+      const [, seen] = connections(without);
+      without.engines.servers.get(seen.address)!.answers.set('view.attach', () => ({
+        result: { adapter: 'Apple M4', backend: 'Metal', compiler: null, ca_context: 4242 },
+      }));
+      await without.invoke('engine-view-rect', { monitor: 'source', x: 10, y: 20, width: 640, height: 360 });
+      await settledAll();
+      expect(told(without).at(-1)).toEqual({
+        kind: 'error', session: 1, monitor: 'source', code: null, data: null,
+        message: packaged
+          ? 'The view could not be shown in the window: the host of the view is missing from this installation; install Columbina again'
+          : 'The view could not be shown in the window: the host of the view is not built; run `node scripts/build-view-host.mjs` in desktop',
+      });
+    }
+    expect(host.host).toHaveBeenCalledOnce();
+  });
+
+  it('on macOS tells the engine what the screen of the window says of its extended dynamic range, as it changes', async () => {
+    // What the screen says, as the host of the views reads it of the window (NSScreen).
+    let said: { current: number; potential: number; reference: number } | null = { current: 1, potential: 16, reference: 0 };
+    const host = { host: vi.fn(), unhost: vi.fn(), screen: vi.fn(() => said) };
+    const hostPath = path.resolve(path.dirname(mainPath), '../build/view-host/view_host.node');
+    const shell = await shellHarness(undefined, {}, { platform: 'darwin', modules: { [hostPath]: host } });
+    shell.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+    await openIn(shell);
+    const [, view] = connections(shell);
+    shell.engines.servers.get(view.address)!.answers.set('view.attach', () => ({
+      result: { adapter: 'Apple M4', backend: 'Metal', compiler: null, ca_context: 4242 },
+    }));
+    const screens = () => view.written.filter(request => request.method === 'view.screen').map(request => request.params);
+    await shell.invoke('engine-view-rect', { monitor: 'source', x: 10, y: 20, width: 640, height: 360 });
+    await settledAll();
+    // Read of the window that the view is hosted in, and told once the view is shown.
+    const [handle] = host.screen.mock.calls[0] as unknown as [Buffer];
+    expect(handle).toBe(host.host.mock.calls[0][0]);
+    expect(view.methods().slice(-2)).toEqual(['view.attach', 'view.screen']);
+    expect(screens()).toEqual([{ edr: { current: 1, potential: 16, reference: 0 } }]);
+    // Looked at once a second: told again only as it changes, to a hundredth.
+    shell.again(1000);
+    await settledAll();
+    expect(screens()).toHaveLength(1);
+    said = { current: 3.2000000476837158, potential: 16, reference: 0 };
+    shell.again(1000);
+    await settledAll();
+    expect(screens().at(-1)).toEqual({ edr: { current: 3.2, potential: 16, reference: 0 } });
+    // A window on no screen, then on one of SDR.
+    said = null;
+    shell.again(1000);
+    await settledAll();
+    expect(screens().at(-1)).toEqual({ edr: null });
+    said = { current: 1, potential: 1, reference: 0 };
+    shell.again(1000);
+    await settledAll();
+    expect(screens()).toHaveLength(4);
+    // A screen that cannot be read is told nothing of.
+    host.screen.mockImplementationOnce(() => { throw new Error('The handle is not of a view of this process.'); });
+    shell.again(1000);
+    await settledAll();
+    expect(screens()).toHaveLength(4);
+    // Once the engine is closed, the screen is looked at no more.
+    await shell.invoke('engine-close');
+    shell.again(1000);
+    const looked = host.screen.mock.calls.length;
+    shell.again(1000);
+    expect(host.screen.mock.calls.length).toBe(looked);
+    expect([...shell.repeated.values()].some(one => one.ms === 1000)).toBe(false);
+
+    // On Windows the engine reads the monitor itself: nothing is told of it.
+    const windows = await shellHarness();
+    await openIn(windows);
+    const [, seen] = connections(windows);
+    await windows.invoke('engine-view-rect', { monitor: 'source', x: 10, y: 20, width: 640, height: 360 });
+    await settledAll();
+    expect(seen.methods()).toContain('view.attach');
+    expect(seen.methods()).not.toContain('view.screen');
+  });
+
+  it('in a package of macOS tells its service of the engine that it brings, and opens the studio with it', async () => {
+    const brought = path.join(resources, 'engine', 'columbina-engine');
+    const mac = await shellHarness(undefined, { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }, { platform: 'darwin', packaged: true });
+    const cwd = await mac.select('/film');
+    await mac.invoke('start', { cwd });
+    // The agent edits video with it: the service is told where it lies in the package.
+    expect(mac.spawn.mock.calls.at(-1)![2].env.COLUMBINA_ENGINE).toBe(brought);
+    mac.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+    await expect(mac.invoke('engine-open', { cwd })).resolves.toMatchObject({ session: 1, owned: true });
+    await settledAll();
+    expect(mac.engines.children).toHaveLength(1);
+    expect(mac.engines.children[0].program).toBe(brought);
+    // A package without it tells the service of none.
+    const without = await shellHarness(undefined, { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }, { platform: 'darwin', packaged: true });
+    without.absent.add(brought);
+    await without.invoke('start', { cwd: await without.select('/film') });
+    expect(without.spawn.mock.calls.at(-1)![2].env).not.toHaveProperty('COLUMBINA_ENGINE');
   });
 
   it('reaches the engine of an agent that has the project open, and says that it has no view', async () => {
@@ -6738,6 +7644,51 @@ describe('the engine of the studio', () => {
     none.absent.add(builtEngine().replace(`${path.sep}release${path.sep}`, `${path.sep}debug${path.sep}`));
     await expect(none.invoke('engine-open', { cwd: await none.select('/film') })).rejects.toThrow('There is no engine program');
     expect(relative.engines.children).toEqual([]);
+  });
+
+  it('tells the page what the pointer over the viewer does over the connection of the view, and a page loaded again which view takes it', async () => {
+    const shell = await shellHarness();
+    const { cwd } = await openIn(shell);
+    const [main, view] = connections(shell);
+    const server = shell.engines.servers.values().next().value!;
+    // What the pointer did goes on the connection of the view: a drag follows the hand while the
+    // main connection answers a long request.
+    const input = { monitor: 'timeline', events: [{ kind: 'move', buttons: [], x: 1, y: 2, shift: false, ctrl: false, alt: false }] };
+    expect(await shell.invoke('engine-call', { method: 'view.input', params: input, expectedSession: 1 })).toEqual({ ok: true, result: {} });
+    expect(view.written.at(-1)).toMatchObject({ method: 'view.input', params: input });
+    expect(main.methods()).not.toContain('view.input');
+    // Not of a session that is no longer open.
+    expect(await shell.invoke('engine-call', { method: 'view.input', params: input, expectedSession: 7 }))
+      .toMatchObject({ ok: false, error: { data: { reason: 'stale_session' } } });
+    const taken = (events: any[]) => events.filter(event => event.kind === 'notification' && event.method === 'view.pointer_taken');
+    server.notify('view.pointer_taken', { monitor: 'timeline', on: true, cursor: 'crosshair' });
+    server.notify('view.pointer_taken', { monitor: 'source', on: true, cursor: 'move' });
+    server.notify('view.pointer_taken', { monitor: 'source', on: false, cursor: null });
+    await settledAll();
+    expect(taken(told(shell))).toHaveLength(3);
+    // A page loaded again is told which view takes the pointer as it opens the project again.
+    loadedAgain(shell);
+    let before = told(shell).length;
+    await shell.invoke('engine-open', { cwd });
+    expect(taken(told(shell).slice(before))).toEqual([
+      { kind: 'notification', session: 1, method: 'view.pointer_taken', params: { monitor: 'timeline', on: true, cursor: 'crosshair' } },
+    ]);
+    // Let go, it is told no more.
+    server.notify('view.pointer_taken', { monitor: 'timeline', on: false, cursor: null });
+    await settledAll();
+    loadedAgain(shell);
+    before = told(shell).length;
+    await shell.invoke('engine-open', { cwd });
+    expect(taken(told(shell).slice(before))).toEqual([]);
+    // Nor of an engine that ended.
+    server.notify('view.pointer_taken', { monitor: 'timeline', on: true, cursor: 'arrow' });
+    await settledAll();
+    shell.engines.children[0].end(1);
+    await settledAll();
+    before = told(shell).length;
+    await shell.invoke('engine-open', { cwd });
+    await settledAll();
+    expect(taken(told(shell).slice(before))).toEqual([]);
   });
 
   it('tells the page that the engine ended, and opens it again when it is asked', async () => {
@@ -6812,7 +7763,8 @@ describe('the engine of the studio', () => {
     expect(child.options.env.Path).toBe(`${path.join(ffmpeg, 'bin')}${path.delimiter}C:\\Windows`);
     expect(child.options.env).not.toHaveProperty('PATH');
     // In development the ffmpeg of that build makes the proxies (a release engine looks only beside itself)...
-    const ffmpegProgram = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+    // The shell of the harness is on Windows, whatever system runs the tests.
+    const ffmpegProgram = 'ffmpeg.exe';
     expect(child.options.env.COLUMBINA_PROXY_FFMPEG).toBe(path.join(ffmpeg, 'bin', ffmpegProgram));
     // ...unless another is named.
     const other = path.resolve('/tools/ffmpeg.exe');
@@ -7266,7 +8218,60 @@ describe('the engine of the studio', () => {
     expect(shell.system.openPath.mock.calls.length).toBe(opened);
   });
 
-  it('answers the calls of the AI models of its own window alone, of a model named by its id, and only on Windows', async () => {
+  it('on macOS downloads into the folder of AI that the engine finds there, ~/.columbina/ai or that of COLUMBINA_HOME, and imports models alone', async () => {
+    const home = path.resolve('/columbina-test/home');
+    /** A shell of macOS with the studio open, whose engine lists the files of MODNet in `folder`. */
+    const macShell = async (env: Record<string, string>, folder: string) => {
+      const shell = await shellHarness(undefined, env, { platform: 'darwin' });
+      shell.engines.starts.push({ listen: '/tmp/columbina-0/0123456789abcdef.sock' });
+      await openIn(shell);
+      const [main] = connections(shell);
+      const server = shell.engines.servers.get(main.address)!;
+      const place = path.join(folder, 'models', 'modnet', '1', 'modnet.onnx');
+      const model = { ...modelFile('modnet.onnx', weights), path: place, part: `${place}.part` };
+      server.answers.set('ai.models', () => ({ result: listingOf([model]) }));
+      server.answers.set('ai.verify', () => ({ result: { state: 'installed' } }));
+      serving(shell, { [model.urls[0]]: weights });
+      return { shell, model };
+    };
+    // The local application data of Windows is no folder of macOS: the engine keeps its models in the home folder.
+    const atHome = await macShell({ HOME: home, LOCALAPPDATA: localData }, path.join(home, '.columbina', 'ai'));
+    expect(await atHome.shell.invoke('models-download', { model: 'modnet' })).toEqual({ ok: true, result: { state: 'installed' } });
+    expect(atHome.shell.modelDisk.get(atHome.model.path)).toEqual(Buffer.from(weights));
+    const named = path.resolve('/columbina-test/elsewhere/columbina');
+    const elsewhere = await macShell({ HOME: home, COLUMBINA_HOME: named }, path.join(named, 'ai'));
+    expect(await elsewhere.shell.invoke('models-download', { model: 'modnet' })).toMatchObject({ ok: true });
+    // Files that the engine would keep in the folder of Windows lie outside that of macOS, and nothing is fetched of them.
+    const windowsPlace = await macShell({ HOME: home }, aiFolder);
+    expect(await windowsPlace.shell.invoke('models-download', { model: 'modnet' }))
+      .toMatchObject({ ok: false, error: { data: { reason: 'path', file: 'modnet.onnx' } } });
+    expect(windowsPlace.shell.net.fetch).not.toHaveBeenCalled();
+    // With no home folder named there is no folder of AI, and nothing is asked of the engine.
+    const homeless = await macShell({}, path.join(home, '.columbina', 'ai'));
+    expect(await homeless.shell.invoke('models-download', { model: 'modnet' })).toMatchObject({ ok: false, error: { data: { reason: 'folder' } } });
+    // The dialog of an import offers the models: no runtime of the graphics card is imported on macOS.
+    atHome.shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    expect(await atHome.shell.invoke('models-import', { model: 'modnet' })).toEqual({ ok: true, result: null });
+    expect(atHome.shell.dialog.showOpenDialog.mock.calls.at(-1)![1].filters[0].extensions).toEqual(['onnx']);
+  });
+
+  it('finds the folder of AI as the engine does on each system, and only by whole paths', async () => {
+    const shell = await shellHarness();
+    const aiRoot = (env: Record<string, string>, platform: string) => (shell.models.aiRoot as (env: object, platform: string) => string | null)(env, platform);
+    const whole = (...parts: string[]) => path.resolve('/', ...parts);
+    expect(aiRoot({ COLUMBINA_AI_HOME: whole('ai'), LOCALAPPDATA: whole('local'), HOME: whole('home') }, 'darwin')).toBe(whole('ai'));
+    expect(aiRoot({ LOCALAPPDATA: whole('local'), USERPROFILE: whole('user') }, 'win32')).toBe(path.join(whole('local'), 'Columbina'));
+    expect(aiRoot({ USERPROFILE: whole('user'), HOME: whole('home') }, 'win32')).toBe(path.join(whole('user'), '.columbina', 'ai'));
+    expect(aiRoot({ LOCALAPPDATA: whole('local'), HOME: whole('home') }, 'darwin')).toBe(path.join(whole('home'), '.columbina', 'ai'));
+    expect(aiRoot({ COLUMBINA_HOME: whole('columbina'), HOME: whole('home') }, 'darwin')).toBe(path.join(whole('columbina'), 'ai'));
+    expect(aiRoot({ COLUMBINA_HOME: '', HOME: whole('home') }, 'linux')).toBe(path.join(whole('home'), '.columbina', 'ai'));
+    // A relative path would be the engine's own, as it runs in a folder that the shell does not know.
+    expect(aiRoot({ COLUMBINA_AI_HOME: 'ai', HOME: 'home' }, 'darwin')).toBeNull();
+    expect(aiRoot({ USERPROFILE: whole('user') }, 'darwin')).toBeNull();
+    expect(aiRoot({}, 'win32')).toBeNull();
+  });
+
+  it('answers the calls of the AI models of its own window alone, of a model named by its id, and only on Windows and macOS', async () => {
     const shell = await shellHarness(undefined, { LOCALAPPDATA: localData });
     for (const name of ['models-download', 'models-cancel', 'models-import', 'models-licence']) {
       await expect(Promise.resolve().then(() => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, { model: 'modnet' }))).rejects.toThrow('IPC sender');
@@ -7281,9 +8286,13 @@ describe('the engine of the studio', () => {
     }
     expect(shell.net.fetch).not.toHaveBeenCalled();
     expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+    // On macOS they are answered as on Windows: without a project open, there is no engine to say what a model is.
     const mac = await shellHarness(undefined, { LOCALAPPDATA: localData }, { platform: 'darwin' });
+    expect(await mac.invoke('models-download', { model: 'modnet' })).toMatchObject({ ok: false });
+    expect(await mac.invoke('models-cancel', { model: 'modnet' })).toBe(false);
+    const linux = await shellHarness(undefined, { LOCALAPPDATA: localData }, { platform: 'linux' });
     for (const name of ['models-download', 'models-cancel', 'models-import', 'models-licence']) {
-      await expect(Promise.resolve().then(() => mac.invoke(name, { model: 'modnet' }))).rejects.toThrow('only on Windows for now');
+      await expect(Promise.resolve().then(() => linux.invoke(name, { model: 'modnet' }))).rejects.toThrow('only on Windows and macOS');
     }
   });
 
@@ -7461,6 +8470,67 @@ describe('the engine of the studio', () => {
     const large = [cpuGraph, { ...gpuGraph, size: 50 * GIB }, { ...gpuData, size: 50 * GIB }, encoderLicence];
     expect(await downloadOf(devices, listingOf(large), 'cpu')).toEqual({ state: 'installed' });
     await expect(downloadOf(devices, listingOf(large), 'gpu')).rejects.toMatchObject({ reason: 'disk_space' });
+  });
+
+  it('on macOS counts the room for what the user sets out to keep, as Finder does, where statfs leaves out what APFS can purge', async () => {
+    // A model of 20 GiB, of which nothing is on the disk yet, and whose files the network does not have.
+    const large = { ...modelFile('modnet.onnx', weights), size: 20 * GIB };
+    const mac = await shellHarness(undefined, { LOCALAPPDATA: localData }, { platform: 'darwin' });
+    serving(mac, {});
+    mac.modelRoom.free = 10 * GIB;
+    Object.assign(mac.modelOsascript, { out: `${30 * GIB}\n`, failed: false });
+    // The folder of AI is not there yet: osascript is asked of the folder above it, as statfs is.
+    mac.modelFiles.statfs.mockImplementationOnce(async () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); });
+    // The 20 GiB and 1 GiB to spare fit in the 30 GiB that macOS has for them: the files are asked for, and none comes.
+    await expect(downloadOf(mac, listingOf([large]))).rejects.toMatchObject({ reason: 'http' });
+    expect(fetched(mac)).toEqual(large.urls);
+    expect(mac.modelProcesses.execFile).toHaveBeenCalledTimes(1);
+    const [program, args, options] = mac.modelProcesses.execFile.mock.calls[0];
+    expect(program).toBe('/usr/bin/osascript');
+    // The folder is given to the script as its argument, and is never written into it.
+    expect(args).toEqual(['-l', 'JavaScript', '-e', expect.any(String), localData]);
+    expect(args[3]).toContain('NSURLVolumeAvailableCapacityForImportantUsageKey');
+    expect(args[3]).not.toContain(localData);
+    expect(options.timeout).toBeGreaterThan(0);
+    expect(options.timeout).toBeLessThanOrEqual(10_000);
+    // A model that does not fit in that room either is refused, and the refusal says that room.
+    await expect(downloadOf(mac, listingOf([{ ...large, size: 40 * GIB }]))).rejects.toMatchObject({
+      reason: 'disk_space', message: `modnet needs ${40 * GIB} bytes on the disk and 1 GiB to spare, and ${30 * GIB} bytes are free.`,
+    });
+    // Where it fits in what statfs counts, nothing more is asked.
+    mac.modelProcesses.execFile.mockClear();
+    mac.modelRoom.free = 1024 ** 4;
+    await expect(downloadOf(mac, listingOf([large]))).rejects.toMatchObject({ reason: 'http' });
+    expect(mac.modelProcesses.execFile).not.toHaveBeenCalled();
+  });
+
+  it('counts the room of statfs alone where osascript says no whole number of bytes, and on Windows and Linux starts no program', async () => {
+    const large = { ...modelFile('modnet.onnx', weights), size: 20 * GIB };
+    const refusal = {
+      reason: 'disk_space', message: `modnet needs ${20 * GIB} bytes on the disk and 1 GiB to spare, and ${10 * GIB} bytes are free.`,
+    };
+    const mac = await shellHarness(undefined, { LOCALAPPDATA: localData }, { platform: 'darwin' });
+    mac.modelRoom.free = 10 * GIB;
+    // osascript fails or is stopped when its time is up, whatever it wrote, or it writes nothing, or no whole number of bytes.
+    const said = [
+      { out: '', failed: true }, { out: `${30 * GIB}\n`, failed: true }, { out: '', failed: false }, { out: 'missing value\n', failed: false },
+      { out: '-1\n', failed: false }, { out: '3.2e10\n', failed: false }, { out: `${2 ** 53}\n`, failed: false },
+    ];
+    for (const [at, each] of said.entries()) {
+      Object.assign(mac.modelOsascript, each);
+      await expect(downloadOf(mac, listingOf([large])), JSON.stringify(each)).rejects.toMatchObject(refusal);
+      expect(mac.modelProcesses.execFile).toHaveBeenCalledTimes(at + 1);
+    }
+    expect(mac.net.fetch).not.toHaveBeenCalled();
+    // On Windows and on Linux statfs counts alone, whatever osascript would say, and no program is started.
+    for (const platform of ['win32', 'linux'] as const) {
+      const other = await shellHarness(undefined, { LOCALAPPDATA: localData }, { platform });
+      other.modelRoom.free = 10 * GIB;
+      Object.assign(other.modelOsascript, { out: `${30 * GIB}\n`, failed: false });
+      await expect(downloadOf(other, listingOf([large])), platform).rejects.toMatchObject(refusal);
+      expect(other.modelProcesses.execFile).not.toHaveBeenCalled();
+      expect(other.net.fetch).not.toHaveBeenCalled();
+    }
   });
 });
 

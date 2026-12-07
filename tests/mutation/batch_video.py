@@ -1,6 +1,6 @@
 """Mutants of the editing of video, of the worktrees of tasks and of the Agent Client Protocol."""
 
-from mutation.mutants import MutantSet, mutant, on_windows
+from mutation.mutants import MutantSet, mutant, on_macos, on_windows
 
 MEDIA = "src/columbina/video/media.py"
 PROJECT = "src/columbina/video/project.py"
@@ -15,6 +15,7 @@ EDITING = "src/columbina/video/editing.py"
 VIDEO_PLUGIN = "src/columbina/video/__init__.py"
 ENGINE = "src/columbina/video/engine.py"
 VIDEO_COMMAND = "src/columbina/apps/video_command.py"
+APPLE_FOLDER = "src/columbina/video/apple_photos/folder.py"
 WORKTREES = "src/columbina/worktrees.py"
 ISOLATION = "src/columbina/workflows/isolation.py"
 WALK = "src/columbina/fs/walk.py"
@@ -283,8 +284,14 @@ _ENGINE = (
     mutant(
         "video editing is taken to run on every platform",
         ENGINE,
-        "    return None if sys.platform in STUDIO_PLATFORMS else ONLY_WINDOWS",
+        "    return None if sys.platform in STUDIO_PLATFORMS else NOT_HERE",
         "    return None",
+    ),
+    mutant(
+        "macOS is taken for a platform where no engine runs",
+        ENGINE,
+        'STUDIO_PLATFORMS = frozenset({"win32", "darwin"})',
+        'STUDIO_PLATFORMS = frozenset({"win32"})',
     ),
 )
 _EDITS = (
@@ -470,8 +477,8 @@ _VIDEO_PLUGIN = (
     mutant(
         "the tools are offered where the engine does not run",
         VIDEO_PLUGIN,
-        "    if missing is not None:\n        # The engine is built",
-        "    if False:\n        # The engine is built",
+        "    if missing is not None:\n        # No engine runs on this platform",
+        "    if False:\n        # No engine runs on this platform",
     ),
     mutant(
         "the model is not told why there are no video tools",
@@ -488,10 +495,19 @@ _VIDEO_COMMAND = (
         "    if False:\n        # Before any engine",
     ),
     mutant(
-        "a command that answers in JSON says it needs Windows in words",
+        "a command that answers in JSON says where it runs in words",
         VIDEO_COMMAND,
         'json.dumps({"error": missing})\n            if getattr(args, "json", False)',
         'json.dumps({"error": missing})\n            if False',
+    ),
+)
+
+_APPLE_FOLDER = (
+    mutant(
+        "what macOS writes beside the pictures of a card is planned as pictures",
+        APPLE_FOLDER,
+        '        if name.startswith("._"):\n',
+        "        if False:\n",
     ),
 )
 
@@ -522,8 +538,41 @@ _WORKTREES = (
     mutant(
         "a copy ignores free space on its actual destination filesystem",
         WORKTREES,
-        "            if _copy_free(output, target.parent) - len(chunk) < minimum:\n",
+        "            if _copy_free(output, target.parent, needed, kept) - len(chunk) < minimum:\n",
         "            if False:\n",
+    ),
+    on_macos(
+        mutant(
+            "the space that macOS would purge is not free for copies",
+            WORKTREES,
+            "                return max(free, important)\n",
+            "                return free\n",
+        )
+    ),
+    on_macos(
+        mutant(
+            "macOS is asked what it would purge where statvfs counts enough",
+            WORKTREES,
+            "        if free < needed:\n            important = _important(directory)\n",
+            "        if True:\n            important = _important(directory)\n",
+        )
+    ),
+    on_macos(
+        mutant(
+            "a piece of a copy counts on macOS only what statvfs counts",
+            WORKTREES,
+            "            if free < needed:\n                device = ",
+            "            if False:\n                device = ",
+        )
+    ),
+    on_macos(
+        mutant(
+            "a piece of a copy asks the volume where its file was",
+            WORKTREES,
+            "                found = _room(Path(os.fsdecode(where.split(bytes(1), 1)[0])).parent,"
+            " free, needed)\n",
+            "                found = _room(directory, free, needed)\n",
+        )
     ),
     mutant(
         "a child directory is released before its entries are used",
@@ -749,6 +798,18 @@ _ACP = (
         '            if not isinstance(resource.get("text"), str):',
         "            if False:",
     ),
+    mutant(
+        "a place outside the directory of a session stops a call from being told",
+        ACP,
+        "        except ValueError:\n            return whole\n",
+        "        except KeyError:\n            return whole\n",
+    ),
+    mutant(
+        "a place in the directory of a session is told as the agent names it",
+        ACP,
+        "            return self.named / whole.relative_to(cwd)\n",
+        "            return cwd / whole.relative_to(cwd)\n",
+    ),
 )
 
 VIDEO_SETS: dict[str, MutantSet] = {
@@ -768,6 +829,7 @@ VIDEO_SETS: dict[str, MutantSet] = {
             *_ENGINE,
             *_VIDEO_PLUGIN,
             *_VIDEO_COMMAND,
+            *_APPLE_FOLDER,
         ),
     ),
     "worktrees": MutantSet(

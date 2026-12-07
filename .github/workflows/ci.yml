@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         # The agent runs on all three. The studio of video, whose engine is built for Windows
-        # only for now, is tested by the jobs below.
+        # and macOS only for now, is tested by the jobs below.
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.11", "3.12"]
     steps:
@@ -79,14 +79,25 @@ jobs:
           uv run --no-project python tests/support/failed.py --annotations junit.xml
 
   # The page of the desktop application (desktop/): its types, and its tests as the author runs
-  # them, in jsdom. The tests that time how long the page takes to draw (the project "perf",
-  # *.perf.test.tsx) are left out: the runner shares its processor, and a frame of 60 Hz is no
-  # measure there. Nothing of the engine is built: the tests that read what the engine wrote read
-  # its data files, which are in the checkout.
+  # them, in jsdom, on Windows and on macOS, since some tests of the packaging run only on the
+  # system that they are of. The tests that time how long the page takes to draw (the project
+  # "perf", *.perf.test.tsx) are left out: the runner shares its processor, and a frame of 60 Hz
+  # is no measure there. Nothing of the engine is built: the tests that read what the engine wrote
+  # read its data files, which are in the checkout. On macOS the host of the studio's view
+  # (native/view-host/view_host.m), which otherwise only the packaging builds, is built as the
+  # packaging builds it, every warning an error.
   desktop:
-    name: Desktop / Windows
-    runs-on: windows-latest
+    name: Desktop / ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
     defaults:
       run:
         shell: bash
@@ -106,13 +117,17 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
+      - name: The host of the view
+        if: runner.os == 'macOS'
+        run: node scripts/build-view-host.mjs
+
       - name: Test
         run: npx vitest run --project unit
 
   # The engine of video (engine/), in Rust, against FFmpeg 9.0: see .github/scripts/ffmpeg.sh for
-  # where it comes from. The studio is made for Windows first, and its engine is built and tested
-  # only there for now. cargo runs in engine/, so that its rust-toolchain.toml holds. There
-  # is no graphics card, only the software adapter of the system (WARP): the tests that draw
+  # where it comes from. The studio is made for Windows first; the job engine-macos below takes
+  # the same steps on macOS. cargo runs in engine/, so that its rust-toolchain.toml holds. The
+  # runner has no graphics card, only the software adapter of the system (WARP): the tests that draw
   # run on it, but for those that hold a card to the numbers of the processor or to the bit,
   # which pass themselves over there (card_for_tests; COLUMBINA_REQUIRE_GPU is not set). Those
   # that need a desktop or a device of sound are ignored, and not run. The runner shares its
@@ -260,8 +275,9 @@ jobs:
       - name: Install
         run: uv sync --locked
 
-      # FFMPEG_DIR, whose bin the tests put at the end of PATH; and a full ffmpeg first on PATH,
-      # with ffprobe beside it, to make the films.
+      # FFMPEG_DIR, whose bin the client of Python (_environment of src/columbina/video/engine.py)
+      # puts first on PATH of the engine that it starts, so that the DLLs of that build are the
+      # ones loaded; and a full ffmpeg first on PATH, with ffprobe beside it, to make the films.
       - name: FFmpeg 9.0
         run: bash .github/scripts/ffmpeg.sh
 
@@ -273,6 +289,330 @@ jobs:
       - name: The engine
         run: |
           program="$(cygpath -w "$RUNNER_TEMP/engine/columbina-engine.exe")"
+          echo "COLUMBINA_ENGINE=$program" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: uv run pytest --junitxml=junit.xml tests/video/test_engine.py tests/apps/test_video_command.py
+        env:
+          COLUMBINA_REQUIRE_ENGINE: "1"
+          COLUMBINA_REQUIRE_FFMPEG: "1"
+
+      - name: What failed
+        if: failure()
+        run: |
+          uv run --no-project python tests/support/failed.py junit.xml >> "$GITHUB_STEP_SUMMARY"
+          uv run --no-project python tests/support/failed.py --annotations junit.xml
+
+  # The engine on macOS on Apple silicon: the checks of the job of Windows above, its documentation
+  # among them, and the build for release that the job engine-python-macos takes, made for the
+  # oldest macOS that the application runs on, as desktop.yml makes the engine of the package. Its
+  # dependencies are built here from their sources and kept in the cache, and built again only
+  # when what they are made from changes. FFmpeg 9.0.3 is built twice from the tarball of its
+  # release by .github/scripts/build-ffmpeg.sh: the LGPL shared build that the engine is linked
+  # against, whose ffmpeg makes the proxies, and a static GPL build, whose ffmpeg makes the media of
+  # the tests (COLUMBINA_FFMPEG). That ffmpeg has to be of the version of the libav linked, since it
+  # also decodes the frames that the decoders of libav are compared with (DNxHR is decoded otherwise
+  # by 8.1 than by 9.0), and it needs libaom, which the AVIF of the tests of photos are made with.
+  # The runner sets CI: there the test of sixteen tracks at eight times measures and does not
+  # judge. .github/scripts/engine-macos.sh takes the same steps, in the same order, on a Mac.
+  engine-macos:
+    name: Engine / macOS
+    runs-on: macos-latest
+    # The 150 minutes of Windows, and the time to build FFmpeg and OpenColorIO when the cache has
+    # none of them.
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: "1"
+      # The lines of a backtrace, and no more, as on Windows: the tests link in the memory of the
+      # runner.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      FFMPEG_VERSION: "9.0.3"
+      # The OpenColorIO that columbina-ocio links, as engine/crates/ocio/ci/build-ocio.sh knows it.
+      OCIO_VERSION: "2.6.0"
+      # As on Windows, lcms2-sys compiles its own Little CMS, and links none that pkg-config finds.
+      LCMS2_STATIC: "1"
+      # The formulae of the image of the runner, not the newest of the hour: the versions that the
+      # builds of FFmpeg link, and with them the key of their cache, change only with the image.
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      # The libraries that the two builds of FFmpeg link: there whether the builds are made now or
+      # come from the cache.
+      - name: Libraries of Homebrew
+        run: brew install --quiet pkgconf xz dav1d svt-av1 opus lame x264 x265 aom libvpx
+
+      # The key is made of what build-ffmpeg.sh says the builds depend on: the source, the script,
+      # the compiler and the versions of the formulae that they link. No folder on the way to
+      # ffmpeg is named ffmpeg: a test of the server finds ffprobe by putting ffprobe for every
+      # ffmpeg in the path of COLUMBINA_FFMPEG.
+      - name: FFmpeg, its key in the cache
+        id: ffmpeg
+        run: |
+          recipe="$(for license in lgpl gpl; do
+            bash ../.github/scripts/build-ffmpeg.sh --license "$license" --version "$FFMPEG_VERSION" --recipe
+          done)"
+          echo "$recipe"
+          hash="$(shasum -a 256 <<< "$recipe" | cut -c 1-16)"
+          echo "key=libav-$FFMPEG_VERSION-$ImageOS-$hash" >> "$GITHUB_OUTPUT"
+          echo "LIBAV=$RUNNER_TEMP/libav-$FFMPEG_VERSION" >> "$GITHUB_ENV"
+
+      - name: FFmpeg from the cache
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.LIBAV }}
+          key: ${{ steps.ffmpeg.outputs.key }}
+
+      - name: FFmpeg, built when the cache has none
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: |
+          for license in lgpl gpl; do
+            bash ../.github/scripts/build-ffmpeg.sh --license "$license" --version "$FFMPEG_VERSION" \
+              --prefix "$LIBAV/$license" --work-dir "$RUNNER_TEMP/ffmpeg-build"
+          done
+          # The source and the objects, which nothing after this takes, off the disk of the runner.
+          rm -rf "$RUNNER_TEMP/ffmpeg-build"
+
+      # Saved at once, so that a run whose tests fail does not build it again.
+      - name: FFmpeg into the cache
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.LIBAV }}
+          key: ${{ steps.ffmpeg.outputs.key }}
+
+      # pkg-config finds the LGPL build, and the engine and its tests load its libraries by their
+      # install names. The engine takes the ffmpeg of its proxies from COLUMBINA_PROXY_FFMPEG,
+      # since FFMPEG_DIR, where it looks otherwise, is not set on macOS. The GPL build makes the
+      # media of the tests, and comes first on PATH for the tests that run `ffmpeg` by its name.
+      # Each ffmpeg says its version, which it can only if the libraries that it links are there.
+      - name: FFmpeg for the steps that follow
+        run: |
+          echo "PKG_CONFIG_PATH=$LIBAV/lgpl/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "COLUMBINA_PROXY_FFMPEG=$LIBAV/lgpl/bin/ffmpeg" >> "$GITHUB_ENV"
+          echo "COLUMBINA_FFMPEG=$LIBAV/gpl/bin/ffmpeg" >> "$GITHUB_ENV"
+          echo "$LIBAV/gpl/bin" >> "$GITHUB_PATH"
+          "$LIBAV/lgpl/bin/ffmpeg" -hide_banner -version | sed -n 1p
+          "$LIBAV/gpl/bin/ffmpeg" -hide_banner -version | sed -n 1p
+
+      # OpenColorIO, which columbina-ocio links statically from OCIO_DIR, built by
+      # engine/crates/ocio/ci/build-ocio.sh, the recipe of build-ocio.ps1 for macOS, and kept in
+      # the cache. It is built again only when its version, the script, the image of the runner or
+      # the version of Xcode changes.
+      - name: OpenColorIO, its key in the cache
+        id: ocio
+        env:
+          RECIPE: ${{ hashFiles('engine/crates/ocio/ci/build-ocio.sh') }}
+        run: |
+          xcode="$(xcodebuild -version | awk 'NR == 1 { print $2 }')"
+          echo "key=ocio-$OCIO_VERSION-$ImageOS-xcode$xcode-$RECIPE" >> "$GITHUB_OUTPUT"
+          echo "OCIO_DIR=$RUNNER_TEMP/ocio-$OCIO_VERSION" >> "$GITHUB_ENV"
+
+      - name: OpenColorIO from the cache
+        id: ocio-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.OCIO_DIR }}
+          key: ${{ steps.ocio.outputs.key }}
+
+      # The source tarball of the release, checked against its SHA-256, and the dependencies that
+      # OCIO's CMake fetches by their tags.
+      - name: OpenColorIO, built when the cache has none
+        if: steps.ocio-cache.outputs.cache-hit != 'true'
+        run: |
+          bash ./crates/ocio/ci/build-ocio.sh --version "$OCIO_VERSION" --prefix "$OCIO_DIR" --work-dir "$RUNNER_TEMP/ocio-build"
+          rm -rf "$RUNNER_TEMP/ocio-build"
+
+      - name: OpenColorIO into the cache
+        if: steps.ocio-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.OCIO_DIR }}
+          key: ${{ steps.ocio.outputs.key }}
+
+      # The source of LibRaw, which columbina-libraw compiles into the engine from LIBRAW_DIR, as
+      # .github/scripts/libraw.sh fetches and checks it, kept in the cache so that libraw.org is not
+      # asked on every run. The version is the one that libraw.sh fetches.
+      - name: LibRaw, its key in the cache
+        id: libraw
+        env:
+          RECIPE: ${{ hashFiles('.github/scripts/libraw.sh') }}
+        run: |
+          version="$(awk -F= '$1 == "version" { print $2; exit }' ../.github/scripts/libraw.sh)"
+          echo "key=libraw-$version-$RECIPE" >> "$GITHUB_OUTPUT"
+          echo "LIBRAW_DIR=$RUNNER_TEMP/libraw/LibRaw-$version" >> "$GITHUB_ENV"
+
+      - name: LibRaw from the cache
+        id: libraw-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.LIBRAW_DIR }}
+          key: ${{ steps.libraw.outputs.key }}
+
+      - name: LibRaw, fetched when the cache has none
+        if: steps.libraw-cache.outputs.cache-hit != 'true'
+        run: bash ../.github/scripts/libraw.sh
+
+      - name: LibRaw into the cache
+        if: steps.libraw-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.LIBRAW_DIR }}
+          key: ${{ steps.libraw.outputs.key }}
+
+      # The toolchain of rust-toolchain.toml, with clippy and rustfmt. A rustup older than 1.28
+      # installs it with `rustup show`. bindgen takes the libclang of Xcode.
+      - name: Rust
+        run: |
+          rustup toolchain install || rustup show
+          rustc --version
+          cargo clippy --version
+
+      # Kept also when a test fails, so that the next run does not build the dependencies again:
+      # the cache has those of Cargo.lock, and nothing of the crates of engine/.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine -> target
+          cache-on-failure: true
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      # One test at a time, as on Windows: the tests also measure playback and use the decoders of
+      # the system. The runner has a session at the screen, so the tests of the views have to make
+      # their contexts of Core Animation, and do not pass themselves over without one. As on
+      # Windows, COLUMBINA_REQUIRE_GPU is not set: on macOS it asks for a graphics card that Metal
+      # draws on, and for the encoders of VideoToolbox in its hardware (REQUIRED of
+      # crates/media/tests/encode.rs), which the virtual machine of a hosted runner need not have.
+      - name: Test
+        run: cargo test --workspace --locked --no-fail-fast -- --test-threads=1
+        env:
+          COLUMBINA_REQUIRE_FFMPEG: "1"
+          COLUMBINA_REQUIRE_WINDOW_SERVER: "1"
+
+      # Here the documentation also takes in what is of macOS alone, such as the reaper of the
+      # engine (crates/server/src/reaper.rs), whose links Windows never checks.
+      - name: Documentation
+        run: cargo doc --workspace --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+      # For macOS 12, as desktop.yml builds the engine of the package. Only this build is made for
+      # it: the builds of FFmpeg, whose recipes, and so whose key in the cache, name the oldest
+      # macOS that they are for, stay as they are, and so do the tests above.
+      - name: Build for release
+        run: cargo build --release --locked --package columbina-server --bin columbina-engine
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine-macOS
+          path: engine/target/release/columbina-engine
+          if-no-files-found: error
+          retention-days: 7
+
+  # The tests of Python that start the engine itself, as on Windows, with the release build of the
+  # job engine-macos and the builds of FFmpeg that it was built and tested with: those of its
+  # cache, under the same key, or, where the cache has none of them, built here as they are there.
+  # The engine loads the libraries of the LGPL build by their install names, and FFMPEG_DIR names
+  # that build to the tests too.
+  engine-python-macos:
+    name: Python with the engine / macOS
+    needs: engine-macos
+    runs-on: macos-latest
+    # The 30 minutes of Windows, and the time to build FFmpeg when the cache has none of it.
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      FFMPEG_VERSION: "9.0.3"
+      # As in the job engine-macos, so that the key of the builds of FFmpeg comes out the same here.
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: uv sync --locked
+
+      # The libraries that the two builds of FFmpeg link, as in the job engine-macos.
+      - name: Libraries of Homebrew
+        run: brew install --quiet pkgconf xz dav1d svt-av1 opus lame x264 x265 aom libvpx
+
+      - name: FFmpeg, its key in the cache
+        id: ffmpeg
+        run: |
+          recipe="$(for license in lgpl gpl; do
+            bash .github/scripts/build-ffmpeg.sh --license "$license" --version "$FFMPEG_VERSION" --recipe
+          done)"
+          echo "$recipe"
+          hash="$(shasum -a 256 <<< "$recipe" | cut -c 1-16)"
+          echo "key=libav-$FFMPEG_VERSION-$ImageOS-$hash" >> "$GITHUB_OUTPUT"
+          echo "LIBAV=$RUNNER_TEMP/libav-$FFMPEG_VERSION" >> "$GITHUB_ENV"
+
+      - name: FFmpeg from the cache
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.LIBAV }}
+          key: ${{ steps.ffmpeg.outputs.key }}
+
+      - name: FFmpeg, built when the cache has none
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: |
+          for license in lgpl gpl; do
+            bash .github/scripts/build-ffmpeg.sh --license "$license" --version "$FFMPEG_VERSION" \
+              --prefix "$LIBAV/$license" --work-dir "$RUNNER_TEMP/ffmpeg-build"
+          done
+          rm -rf "$RUNNER_TEMP/ffmpeg-build"
+
+      - name: FFmpeg into the cache
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.LIBAV }}
+          key: ${{ steps.ffmpeg.outputs.key }}
+
+      # FFMPEG_DIR, whose lib the client of Python (_environment of src/columbina/video/engine.py)
+      # puts first in DYLD_FALLBACK_LIBRARY_PATH of the engine that it starts. dyld looks there only
+      # for a library that is not where its install name says, a whole path in the lib of the
+      # build: a build that was moved after it was made is found there. And the GPL build first on
+      # PATH, with ffprobe beside its ffmpeg, to make the films.
+      - name: FFmpeg for the steps that follow
+        run: |
+          echo "FFMPEG_DIR=$LIBAV/lgpl" >> "$GITHUB_ENV"
+          echo "$LIBAV/gpl/bin" >> "$GITHUB_PATH"
+          "$LIBAV/lgpl/bin/ffmpeg" -hide_banner -version | sed -n 1p
+          "$LIBAV/gpl/bin/ffmpeg" -hide_banner -version | sed -n 1p
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-macOS
+          path: ${{ runner.temp }}/engine
+
+      # An artifact keeps no modes of its files: the engine is made a program again.
+      - name: The engine
+        run: |
+          program="$RUNNER_TEMP/engine/columbina-engine"
+          chmod +x "$program"
           echo "COLUMBINA_ENGINE=$program" >> "$GITHUB_ENV"
 
       - name: Test

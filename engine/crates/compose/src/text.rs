@@ -14,11 +14,13 @@
 //! takes no more memory than a picture of 4K.
 //!
 //! The fonts are the system's: the family that a style names, or, where it names none, the
-//! sans-serif family of the system (Segoe UI on Windows); letters that a font does not have are
-//! taken from the fonts that cosmic-text falls back to for their script (`Microsoft YaHei UI` for
-//! Chinese, Yu Gothic for Japanese, on Windows). No font is bundled. The fonts of the system are
-//! read once for the process, on a thread of its own as the first compositor is made
-//! ([`warm_up`]), since that takes a moment.
+//! sans-serif family of the system (Segoe UI on Windows, Helvetica on macOS, as the browsers there
+//! take it); letters that a font does not have are taken from the fonts that cosmic-text falls
+//! back to for their script (`Microsoft YaHei UI` for Chinese, Yu Gothic for Japanese, on Windows;
+//! `PingFang SC` and Hiragino Sans on macOS). No font is bundled. cosmic-text's own sans-serif,
+//! Open Sans, is on neither system: a text in it would be drawn in whatever font it fell back
+//! to. The fonts of the system are read once for the process, on a thread of its own as the
+//! first compositor is made ([`warm_up`]), since that takes a moment.
 //!
 //! A title may have a stroke about its letters, a shadow of them, a box behind them and runs of
 //! its text drawn otherwise than the rest ([`Dress`]): one that has any of them is laid out and
@@ -195,6 +197,8 @@ fn fonts() -> &'static Mutex<Fonts> {
         let mut system = FontSystem::new();
         if cfg!(windows) {
             system.db_mut().set_sans_serif_family("Segoe UI");
+        } else if cfg!(target_os = "macos") {
+            system.db_mut().set_sans_serif_family("Helvetica");
         }
         Mutex::new(Fonts {
             system,

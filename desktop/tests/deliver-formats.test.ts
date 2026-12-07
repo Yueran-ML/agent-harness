@@ -102,7 +102,12 @@ describe('the files and the codecs of the Deliver page', () => {
       for (const name of ENCODERS[codec]) expect(name.startsWith(codec === 'dnxhr' ? 'dnxhd' : codec === 'av1' ? 'av1' : codec) || name === 'libsvtav1', name).toBe(true);
     }
     expect(encodersOf('h264', 'win32')).toEqual(['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_mf']);
-    expect(encodersOf('hevc', 'darwin')).toEqual(['hevc_nvenc', 'hevc_qsv', 'hevc_amf', 'hevc_videotoolbox']);
+    expect(encodersOf('av1', 'win32')).toEqual(['av1_nvenc', 'av1_qsv', 'av1_amf', 'libsvtav1']);
+    // A Mac has no card of NVIDIA, Intel or AMD that the engine encodes with: VideoToolbox, and SVT-AV1 for AV1.
+    expect(encodersOf('h264', 'darwin')).toEqual(['h264_videotoolbox']);
+    expect(encodersOf('hevc', 'darwin')).toEqual(['hevc_videotoolbox']);
+    expect(encodersOf('av1', 'darwin')).toEqual(['libsvtav1']);
+    expect(encodersOf('prores', 'darwin')).toEqual(['prores_ks']);
     expect(encodersOf('hevc', 'linux')).toEqual(['hevc_nvenc', 'hevc_qsv', 'hevc_amf']);
     expect(encodersOf('prores', 'win32')).toEqual(['prores_ks']);
   });

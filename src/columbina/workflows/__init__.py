@@ -25,6 +25,7 @@ from columbina.llm import LLM
 from columbina.permissions import PERMISSIONS
 from columbina.session import SESSIONS
 from columbina.skills import SKILLS
+from columbina.spelling import real
 from columbina.subagents import SUBAGENTS
 from columbina.tools import TOOLS, ToolFailure
 
@@ -153,7 +154,8 @@ class _Composition:
             return False
         try:
             path = locate(access.cwd, access.where.written).path
-            relative = path.relative_to(self.store.home.resolve())
+            # The places of the store are spelled as the disk spells them, as the path is.
+            relative = path.relative_to(real(self.store.home))
             if len(relative.parts) < 2:
                 return False
             owner = self.workflows.owner(access.session)
@@ -163,7 +165,7 @@ class _Composition:
                 record = owner.run.record
                 cwd, parent, owner_id = Path(record.cwd), record.parent_session, record.id
             run_id = relative.parts[1]
-            if not path.is_relative_to(self.store.files(cwd, run_id).directory.resolve()):
+            if not path.is_relative_to(real(self.store.files(cwd, run_id).directory)):
                 return False
             return self.store.owns(cwd, run_id, parent, owner_run_id=owner_id)
         except (OSError, RuntimeError, ValueError, ToolFailure, RunStoreError):

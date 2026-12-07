@@ -20,6 +20,7 @@
  * The frames are those that the keys of the grade count (`keyClockOf`), not frames of a timeline.
  */
 import type { Key } from '../../app/keys';
+import { onMac } from '../../app/system';
 import type { Corrector, CurveKnot, Grade, GradeNode, Interp, Keyframe, NodeKind, Op, Param, Target } from '../engine';
 import { deleteKeys, insertKey, spliceOf } from '../keyframes/curveGeometry';
 import { valueAt } from '../keyframes/value';
@@ -441,17 +442,19 @@ export type KeyframeCommand = { kind: 'add'; key: KeyKind } | { kind: 'delete' }
  * The keys of keyframes on the Color page, as DaVinci Resolve has them on Windows: Ctrl+[ adds a
  * dynamic keyframe and Ctrl+] a static one (pp. 3384–3385), Alt+] deletes the keyframe at the
  * playhead (p. 3392), and [ and ] go to the keyframe before and after (p. 1114). A bracket is
- * known by where it lies, as Alt changes what it types on some layouts.
+ * known by where it lies, as Alt changes what it types on some layouts. On a Mac ⌘ is held in the
+ * place of Ctrl, so that ⌘[ and ⌘] add the keyframes there; elsewhere they stay with Ctrl alone.
  */
 export function keyframeKey(key: Key): KeyframeCommand | null {
-  if (key.composing || key.meta || key.shift) return null;
+  if (key.composing || (key.meta && !onMac()) || key.shift) return null;
   const left = key.code === 'BracketLeft' || key.key === '[';
   const right = key.code === 'BracketRight' || key.key === ']';
   if (!left && !right) return null;
-  if (!key.ctrl && !key.alt) return { kind: 'step', direction: left ? -1 : 1 };
+  const ctrl = key.ctrl || key.meta;
+  if (!ctrl && !key.alt) return { kind: 'step', direction: left ? -1 : 1 };
   if (key.repeat) return null;
-  if (key.ctrl && !key.alt) return { kind: 'add', key: left ? 'dynamic' : 'static' };
-  return !key.ctrl && right ? { kind: 'delete' } : null;
+  if (ctrl && !key.alt) return { kind: 'add', key: left ? 'dynamic' : 'static' };
+  return !ctrl && right ? { kind: 'delete' } : null;
 }
 
 // --- Auto-Keyframe (p. 3383).

@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { Link2, Pipette, RotateCcw } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { contextClick } from '../clicks';
 import type { CurveKnot, CurvePoint } from '../engine';
 import {
   BOUNDS, HSL_CURVES, SETTING_FEEL, VECTORS, addPoint, addVector, curveAt, defaultAnchors, editedPoints, isHueCurve, movePoint, outRange, removePoint,
@@ -90,7 +91,8 @@ function CurveEditor({ drawn, kind, name, pointName, disabled, chosen, onChoose,
     return found;
   };
   const down = (event: PointerEvent<HTMLDivElement>) => {
-    if (disabled || event.button !== 0) return;
+    // On a Mac the left button pressed with Control is the right one, which takes a point away: it neither adds one nor drags.
+    if (disabled || event.button !== 0 || contextClick(event)) return;
     event.preventDefault();
     const hit = near(event);
     let now: CurvePoint[] = [...active.points];

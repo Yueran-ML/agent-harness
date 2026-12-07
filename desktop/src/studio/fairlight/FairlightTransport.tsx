@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRightToLine, FastForward, Play, Repeat, Rewind, Square, Volume2, VolumeX } from 'lucide-react';
 import type { EngineBridge } from '../../bridge';
 import { keyOf } from '../../app/keys';
+import { shortcutOf } from '../../app/system';
 import { callEngine, type MonitorOutput } from '../engine';
 import { editingAllowed, FASTEST, inStudio } from '../keys';
 import type { MonitorControls } from '../useMonitor';
@@ -175,6 +176,7 @@ export function FairlightTransport({ bridge, session, monitor, marks, onMark, on
         : <input ref={field} className="fairlight-big-timecode mono" aria-label={t('Go To Timecode')} value={entry} placeholder={timecode(frame, rate)}
           onChange={event => setEntry(event.target.value)} onBlur={() => setEntry(null)}
           onKeyDown={event => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === 'Enter') { event.preventDefault(); go(); }
             else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setEntry(null); }
           }} />}
@@ -186,16 +188,16 @@ export function FairlightTransport({ bridge, session, monitor, marks, onMark, on
         {marks.in !== null && marks.out !== null && marks.out > marks.in ? durationCode(marks.out - marks.in, rate) : '--:--:--:--'}</output>
     </div>
     <div className="fairlight-transport-buttons">
-      <button type="button" className="icon-btn" disabled={!loaded} aria-label={t('Fast Reverse')} title={`${t('Fast Reverse')} (Shift+J: −8×)`}
+      <button type="button" className="icon-btn" disabled={!loaded} aria-label={t('Fast Reverse')} title={`${t('Fast Reverse')} (${shortcutOf('Shift+J')}: −8×)`}
         aria-pressed={shownSpeed !== null && shownSpeed < 0} onClick={() => fast(-1)}><Rewind size={15} /></button>
       <button type="button" className="icon-btn" disabled={!loaded} aria-label={t('Stop')} title={`${t('Stop')} (K)`} onClick={stop}><Square size={14} /></button>
       <button type="button" className="icon-btn" disabled={!loaded} aria-label={t('Play')} title={`${t('Play')} (L)`}
         aria-pressed={state?.playing === true && state.speed === 1 && shuttle === null} onClick={play}><Play size={15} /></button>
-      <button type="button" className="icon-btn" disabled={!loaded} aria-label={t('Fast Forward')} title={`${t('Fast Forward')} (Shift+L: 8×)`}
+      <button type="button" className="icon-btn" disabled={!loaded} aria-label={t('Fast Forward')} title={`${t('Fast Forward')} (${shortcutOf('Shift+L')}: 8×)`}
         aria-pressed={shownSpeed !== null && shownSpeed > 1} onClick={() => fast(1)}><FastForward size={15} /></button>
-      <button type="button" className="icon-btn" disabled={!loaded} aria-label={t('Loop')} title={`${t('Loop')} (Ctrl+/)`} aria-pressed={looping}
+      <button type="button" className="icon-btn" disabled={!loaded} aria-label={t('Loop')} title={`${t('Loop')} (${shortcutOf('Ctrl+/')})`} aria-pressed={looping}
         onClick={toggleLoop}><Repeat size={15} /></button>
-      <button type="button" className="icon-btn" disabled={!loaded || range === null} aria-label={t('Play In to Out')} title={`${t('Play In to Out')} (Alt+/)`}
+      <button type="button" className="icon-btn" disabled={!loaded || range === null} aria-label={t('Play In to Out')} title={`${t('Play In to Out')} (${shortcutOf('Alt+/')})`}
         aria-pressed={state?.range !== undefined} onClick={playRange}><ArrowRightToLine size={15} /></button>
       {shownSpeed !== null && <span className="fairlight-shuttle mono" data-test="shuttle">{`${shownSpeed < 0 ? '−' : ''}${Math.abs(shownSpeed)}×`}</span>}
     </div>

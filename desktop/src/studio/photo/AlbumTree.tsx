@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
+import { shortcutOf } from '../../app/system';
 import { albumParent, MOST_ALBUM_DEPTH, type Applied, type Op, type PhotoAlbum } from '../engine';
 import { draggedMedia, MEDIA_DRAG } from '../media/drag';
 import { NameField } from '../media/NameField';
@@ -168,13 +169,13 @@ export function AlbumTree({ albums, selected, session, onSelect, onEdit, onDropS
           onClick={rename} data-test="album-rename"><Pencil size={13} /></button>
         <button type="button" className="icon-btn" aria-label={labels.remove} title={labels.remove} disabled={chosen === null}
           onClick={askDelete} data-test="album-delete"><Trash2 size={13} /></button>
-        <button type="button" className="icon-btn" aria-label={labels.moveUp} title={`${labels.moveUp} (Alt+↑)`} disabled={moves.up === null}
+        <button type="button" className="icon-btn" aria-label={labels.moveUp} title={`${labels.moveUp} (${shortcutOf('Alt+↑')})`} disabled={moves.up === null}
           onClick={() => move('up')} data-test="album-up"><ArrowUp size={13} /></button>
-        <button type="button" className="icon-btn" aria-label={labels.moveDown} title={`${labels.moveDown} (Alt+↓)`} disabled={moves.down === null}
+        <button type="button" className="icon-btn" aria-label={labels.moveDown} title={`${labels.moveDown} (${shortcutOf('Alt+↓')})`} disabled={moves.down === null}
           onClick={() => move('down')} data-test="album-down"><ArrowDown size={13} /></button>
-        <button type="button" className="icon-btn" aria-label={labels.moveOut} title={`${labels.moveOut} (Alt+←)`} disabled={moves.out === null}
+        <button type="button" className="icon-btn" aria-label={labels.moveOut} title={`${labels.moveOut} (${shortcutOf('Alt+←')})`} disabled={moves.out === null}
           onClick={() => move('out')} data-test="album-out"><IndentDecrease size={13} /></button>
-        <button type="button" className="icon-btn" aria-label={labels.moveIn} title={`${labels.moveIn} (Alt+→)`} disabled={moves.in === null}
+        <button type="button" className="icon-btn" aria-label={labels.moveIn} title={`${labels.moveIn} (${shortcutOf('Alt+→')})`} disabled={moves.in === null}
           onClick={() => move('in')} data-test="album-in"><IndentIncrease size={13} /></button>
       </div>
     </header>

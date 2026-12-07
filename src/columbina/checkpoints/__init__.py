@@ -11,7 +11,8 @@ repository of the project, if there is one, is not touched: none of its
 branches, its index or its stash. What the project ignores with its
 ``.gitignore`` is not kept, and neither is what is named in
 :data:`EXCLUDED`, nor what lies in a repository inside the working directory.
-Without git on the search path nothing is kept, and the log says so once.
+Without git on the search path nothing is kept, and the log says so once. On
+macOS a git without the Command Line Tools or Xcode behind it is no git.
 git is not taken from the working directory, nor from what lies in it.
 
 **When.** Before the first step of every turn of a conversation, and before
@@ -31,6 +32,7 @@ database or a service, is not undone by this.
 
 import logging
 import os
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -178,6 +180,11 @@ class Checkpoints:
         # A program that lies in the working directory could be put there by what runs there.
         git = self._find([work])
         if git is None:
+            if sys.platform == "darwin":  # pragma: macos only
+                raise CheckpointError(
+                    "git is not installed, so no files are kept: run xcode-select --install, "
+                    "or install git"
+                )
             raise CheckpointError("git is not on the search path, so no files are kept")
         return _Place(git, self._config.home / workspace_key(work), work)
 

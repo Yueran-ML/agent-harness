@@ -16,12 +16,12 @@ This module knows these two ways of going into a root, and nothing of what
 is found there.
 """
 
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
 from columbina.fs import bound
+from columbina.spelling import real
 
 __all__ = ["LINK", "NOWHERE", "Root", "RootError", "followed", "listed", "opened", "target"]
 
@@ -53,14 +53,16 @@ class Root:
 
 
 def followed(path: Path) -> Path:
-    """Return where a path leads, with every link followed.
+    """Return where a path leads, with every link followed, spelled as the disk spells it.
+
+    That is how :func:`columbina.fs.locate` spells a path too, so the two can be compared.
 
     Raises:
         OSError: Nothing is there, or the links on the way go in a circle.
     """
     # Not ``Path.resolve``: before Python 3.13 it answers a circle of links with an error
     # that is no ``OSError``, and nobody who reads files is ready for that one.
-    return Path(os.path.realpath(path, strict=True))
+    return real(path, strict=True)
 
 
 def _taken_as_it_lies(root: Root, path: Path) -> None:

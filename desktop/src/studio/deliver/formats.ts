@@ -66,9 +66,15 @@ export const ENCODERS: Readonly<Record<RenderCodec, readonly string[]>> = {
 /** The encoders of the systems that are not this one: the page offers those of its own. */
 const OF_WINDOWS = ['h264_mf', 'hevc_mf'];
 const OF_MACOS = ['h264_videotoolbox', 'hevc_videotoolbox'];
-/** The encoders of a codec that the page offers on a system (`win32`, `darwin`, `linux`, as Node names it). */
+/** The encoders of the graphics cards of NVIDIA, Intel and AMD, which the engine never tries on a Mac. */
+const OF_CARDS = /_(nvenc|qsv|amf)$/;
+/**
+ * The encoders of a codec that the page offers on a system (`win32`, `darwin`, `linux`, as Node names it), as the engine tries
+ * them there: on macOS VideoToolbox for H.264 and HEVC, and SVT-AV1 for AV1.
+ */
 export function encodersOf(codec: RenderCodec, platform: string): string[] {
-  return ENCODERS[codec].filter(name => (platform === 'win32' || !OF_WINDOWS.includes(name)) && (platform === 'darwin' || !OF_MACOS.includes(name)));
+  return ENCODERS[codec].filter(name => (platform === 'win32' || !OF_WINDOWS.includes(name))
+    && (platform === 'darwin' ? !OF_CARDS.test(name) : !OF_MACOS.includes(name)));
 }
 
 /**

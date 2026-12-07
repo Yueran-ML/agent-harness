@@ -133,3 +133,51 @@ describe('the Camera Raw panel of the Project Settings', () => {
     });
   });
 });
+
+describe('the line beneath the panels of the Project Settings', () => {
+  it('says that Save makes the changes only on the panels that wait for Save, not on the render cache or the AI models', async () => {
+    // The calls of the cache and of the models are refused: what they show is not what is checked here.
+    const call = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
+      if (method === 'plugins.list') return { ok: true, result: listing([]) };
+      if (method === 'luts.list') return { ok: true, result: { roots: [], luts: [], truncated: false } };
+      if (method === 'cache.status' || method === 'video.cache' || method === 'ai.models') throw new Error(`${method} is not answered here`);
+      return { ok: true, result: {} };
+    });
+    const bridge = { call, onEvent: () => () => {} } as unknown as Pick<EngineBridge, 'call' | 'onEvent'>;
+    render(<RawStatusContext.Provider value={{ states: new Map(), refresh: () => {} }}>
+      <ProjectSettings bridge={bridge} project={project} onClose={() => {}} />
+    </RawStatusContext.Provider>);
+    await settle();
+    const applied = 'Changes are made when you click Save, as one step that can be undone. Alt+click Save to keep this window open.';
+    const shown = async (panel: string) => {
+      fireEvent.click(screen.getByTestId(`settings-panel-${panel}`));
+      await settle();
+      return screen.queryByTestId('settings-applied')?.textContent ?? null;
+    };
+    expect(await shown('color')).toBe(applied);
+    expect(await shown('general')).toBe(applied);
+    expect(await shown('raw')).toBe(applied);
+    expect(await shown('cache')).toBeNull();
+    expect(await shown('ai')).toBeNull();
+    expect(await shown('color')).toBe(applied);
+  });
+
+  it('names the key that keeps the window open as the system writes it: ⌥ on macOS, Alt elsewhere', async () => {
+    const named = { darwin: '⌥-click', win32: 'Alt+click', linux: 'Alt+click' };
+    try {
+      for (const [platform, click] of Object.entries(named)) {
+        cleanup();
+        vi.stubGlobal('columbina', { platform });
+        settingsWith([]);
+        await settle();
+        fireEvent.click(screen.getByTestId('settings-panel-color'));
+        await settle();
+        const applied = `Changes are made when you click Save, as one step that can be undone. ${click} Save to keep this window open.`;
+        expect(screen.getByTestId('settings-applied').textContent, platform).toBe(applied);
+        expect(screen.getByTestId('settings-save').title, platform).toBe(applied);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

@@ -8,7 +8,8 @@ from typing import Any
 import pytest
 
 from columbina.apps.launcher import main
-from columbina.schedules.store import FILE, Schedule, Schedules, changed
+from columbina.schedules.store import FILE, Schedule, Schedules, changed, read
+from support.spellings import needs_case_ignored
 
 MONDAY_9 = round(datetime.datetime(2026, 10, 26, 9, 0).astimezone().timestamp() * 1000)
 
@@ -47,6 +48,21 @@ def test_tasks_are_added_listed_and_changed_from_the_command_line(
     assert capsys.readouterr().out == f"Removed {key}.\n"
     assert main(["schedules", "list", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["schedules"] == []
+
+
+@needs_case_ignored
+def test_a_task_works_in_its_directory_as_the_disk_spells_it(
+    home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del home
+    shouted = str(tmp_path).upper()
+
+    assert main(
+        ["schedules", "add", "--name", "news", "--cwd", shouted, "--prompt", "Sum up.",
+         "--every", "day", "--at", "09:00", "--json"]
+    ) == 0  # fmt: skip
+
+    assert json.loads(capsys.readouterr().out)["cwd"] == str(tmp_path)
 
 
 def test_what_the_command_line_cannot_do_is_said(
@@ -105,3 +121,65 @@ def test_a_task_is_added_for_a_person_and_others_are_left_as_they_are(
         for one in json.loads(capsys.readouterr().out.splitlines()[-1])["schedules"]
     }
     assert kept == {other: True, key: False}
+
+
+def test_a_task_is_changed_in_what_is_given_and_keeps_the_rest(
+    home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    changed(
+        home,
+        lambda schedules: Schedules(
+            schedules=[
+                task(id="t1", created=MONDAY_9, last=MONDAY_9, last_end="completed"),
+                task(id="t2", name="other"),
+            ]
+        ),
+    )
+
+    assert main(["schedules", "edit", "t1", "--prompt", "Sum up the weather.", "--json"]) == 0
+    worded = json.loads(capsys.readouterr().out)
+    assert main(
+        ["schedules", "edit", "t1", "--every", "minutes", "--minutes", "30", "--enabled", "false"]
+    ) == 0  # fmt: skip
+    said = capsys.readouterr().out
+    assert main(["schedules", "list", "--json"]) == 0
+    kept = json.loads(capsys.readouterr().out)["schedules"]
+
+    assert (worded["prompt"], worded["every"], worded["at"]) == (
+        "Sum up the weather.",
+        "day",
+        "09:00",
+    )
+    # The times did not change, so they count as they did.
+    assert worded["created"] == MONDAY_9
+    assert said == "Changed t1: news, every 30 minutes.\n"
+    edited = kept[0]
+    assert (edited["every"], edited["minutes"], edited["at"], edited["enabled"]) == (
+        "minutes",
+        30,
+        None,
+        False,
+    )
+    assert (edited["prompt"], edited["last"], edited["last_end"]) == (
+        "Sum up the weather.",
+        MONDAY_9,
+        "completed",
+    )
+    # They did now, and count from the change.
+    assert edited["created"] > MONDAY_9
+    assert kept[1] == task(id="t2", name="other").model_dump(mode="json")
+
+
+def test_a_change_that_a_task_cannot_take_is_refused_and_changes_nothing(
+    home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    changed(home, lambda schedules: Schedules(schedules=[task(id="t1")]))
+
+    assert main(["schedules", "edit", "t1", "--every", "week", "--at", "09:00", "--json"]) == 2
+    refused = json.loads(capsys.readouterr().out)["error"]
+    assert main(["schedules", "edit", "none", "--name", "x"]) == 2
+    missing = capsys.readouterr().out
+
+    assert "on which day" in refused
+    assert "there is no task none" in missing
+    assert [one.model_dump() for one in read(home).schedules] == [task(id="t1").model_dump()]

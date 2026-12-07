@@ -4,10 +4,12 @@
 //! - [`Runtime::new`] loads nothing: the engine starts as ever with no library of ONNX Runtime,
 //!   and [`Runtime::state`] says why models cannot run.
 //! - [`Runtime::environment`] loads the library of the device wanted the first time it is asked
-//!   for: for the GPU, `DirectML.dll` first (`ort::util::preload_dylib`, since the library of ONNX
-//!   Runtime beside it would not find it), then that library; the GPU falls back to the CPU
-//!   library where its own is missing or fails, and the state says so. A library is probed for
-//!   its version before it is loaded (`ort::util::probe`), and one older than 1.24 is refused.
+//!   for: for the GPU on Windows, `DirectML.dll` first (`ort::util::preload_dylib`, since the
+//!   library of ONNX Runtime beside it would not find it), then that library; on macOS the CPU
+//!   library itself, whose `CoreML` runs the card ([`GPU_IN_CPU_LIBRARY`]). The GPU falls back
+//!   to the CPU library where its own is missing or fails, and the state says so. A library is
+//!   probed for its version before it is loaded (`ort::util::probe`), and one older than 1.24 is
+//!   refused.
 //!   No other call of `ort` comes before it: any would load `onnxruntime.dll` from the system's
 //!   path and panic where there is none. A panic of the loading, or of a run, is caught and
 //!   told. The environment sends no telemetry.
@@ -24,8 +26,13 @@
 //! - Before the first session of a model is made on the card, its memory is asked: the idle
 //!   sessions of other models are let go, least recently used first, where that makes the model
 //!   fit; where nothing does, the model runs on the processor and the state says why (`vram`).
+//!   On macOS the card's memory is the processor's ([`SHARED_MEMORY`]): there the idle sessions
+//!   are let go all the same, and the model stays on the card.
 //!   Sessions that no one used for five minutes are let go ([`Runtime::trim`]).
 //! - A session may fix dimensions of its file ([`Runtime::run_with`]): one session for each set.
+//!   On macOS what `CoreML` compiles of a session on the card is kept on disk, for each version
+//!   of the file and of the library and each set of dimensions, so that it is compiled once and
+//!   not at every start (`crate::compiled`).
 //! - The files that a model's code reads (data, vocabularies, configurations) are given checked
 //!   ([`Runtime::data_file`]); a decoder is run step by step ([`Runtime::stepper`]).
 
@@ -64,6 +71,19 @@ pub const DEFAULT_VRAM: u64 = 512 << 20;
 /// The bytes on the graphics card that are kept free beside what a model is taken to need.
 pub const VRAM_MARGIN: u64 = 512 << 20;
 
+/// Whether the memory of the graphics card is the processor's too, as the unified memory of
+/// Apple silicon is (macOS). A model that does not fit there would take as much on the
+/// processor, and `CoreML` runs it faster on the card: letting go of idle sessions frees memory,
+/// but sending the model to the processor would free none. So where it is shared a model that
+/// does not fit stays on the card, once every idle session is let go.
+pub const SHARED_MEMORY: bool = cfg!(target_os = "macos");
+
+/// Whether the graphics card is run by the library of the CPU runtime, and not by a GPU runtime
+/// of its own downloaded on demand: on macOS, where Microsoft's builds of ONNX Runtime hold
+/// `CoreML`, the GPU is that library with `CoreML` (`session::CARD_PROVIDER`); on Windows it is
+/// the GPU runtime of the registry, ONNX Runtime with `DirectML`.
+pub const GPU_IN_CPU_LIBRARY: bool = cfg!(target_os = "macos");
+
 /// The library of ONNX Runtime in the GPU runtime's folder.
 pub const GPU_LIBRARY: &str = "onnxruntime.dll";
 
@@ -98,7 +118,8 @@ pub enum Device {
     /// The processor, with the library of ONNX Runtime shipped beside the engine.
     #[default]
     Cpu,
-    /// The graphics card through `DirectML`, with the GPU runtime downloaded on demand.
+    /// The graphics card: through `DirectML`, with the GPU runtime downloaded on demand, on
+    /// Windows; through `CoreML`, with the library of the CPU runtime, on macOS.
     Gpu,
 }
 
@@ -186,9 +207,11 @@ pub struct CpuRuntime {
 /// The GPU runtime.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct GpuRuntime {
-    /// Whether its libraries are there and checked.
+    /// Whether its libraries are there and checked: on macOS, whether the library of the CPU
+    /// runtime is there ([`GPU_IN_CPU_LIBRARY`]).
     pub installed: bool,
-    /// The version that the registry names.
+    /// The version that the registry names; on macOS that of the library of the CPU runtime,
+    /// where it could be probed.
     pub version: Option<String>,
 }
 
@@ -209,6 +232,11 @@ pub struct Runtime {
     /// while its sessions are there.
     crowded: Mutex<Option<(String, String)>>,
     notes: Mutex<VecDeque<String>>,
+    /// The folders of what `CoreML` compiles that no session could be made with, where one was
+    /// then made without: the sessions of each are made without it until the engine starts
+    /// again ([`made_compiled`]).
+    #[cfg(target_os = "macos")]
+    unkept: Mutex<std::collections::BTreeSet<PathBuf>>,
 }
 
 impl fmt::Debug for Runtime {
@@ -244,6 +272,8 @@ impl Runtime {
             failure: Mutex::default(),
             crowded: Mutex::default(),
             notes: Mutex::default(),
+            #[cfg(target_os = "macos")]
+            unkept: Mutex::default(),
         }
     }
 
@@ -308,7 +338,11 @@ impl Runtime {
         });
         let gpu = GpuRuntime {
             installed: self.gpu_libraries().is_ok(),
-            version: self.registry.gpu().map(|entry| entry.version.clone()),
+            version: if GPU_IN_CPU_LIBRARY {
+                cpu_minor.map(version_text)
+            } else {
+                self.registry.gpu().map(|entry| entry.version.clone())
+            },
         };
         // A library taken for the process with no environment made on it: nothing runs until
         // the engine restarts.
@@ -320,10 +354,14 @@ impl Runtime {
         let cpu_usable = cpu_minor.is_some_and(|minor| minor >= NEEDED_MINOR);
         // A GPU runtime that failed to load in this process is not what models would run on:
         // they fall back to the CPU's (one that was missing is tried again once it is installed).
+        // On macOS the GPU's library is the CPU's, which must load as well.
         let gpu_failed = lock(&self.fallback)
             .as_ref()
             .is_some_and(|(reason, _)| *reason == problem::GPU_FAILED);
-        let gpu_usable = wanted == Device::Gpu && gpu.installed && !gpu_failed;
+        let gpu_usable = wanted == Device::Gpu
+            && gpu.installed
+            && !gpu_failed
+            && (cpu_usable || !GPU_IN_CPU_LIBRARY);
         let (available, device) = match (&loaded, stuck) {
             (Some(loaded), _) => (true, loaded.device),
             (None, Some(device)) => (false, device),
@@ -394,6 +432,9 @@ impl Runtime {
         }
         let cpu_trouble = self.cpu_trouble(state.cpu.as_ref(), cpu_minor).or(failed);
         match wanted {
+            // On macOS the GPU's library is the CPU's: what keeps it from loading keeps the card
+            // from running too.
+            Device::Gpu if state.gpu.installed && GPU_IN_CPU_LIBRARY => cpu_trouble.or(fallback),
             // The GPU's runtime is there: nothing runs only where it failed, and the CPU's too.
             Device::Gpu if state.gpu.installed => {
                 fallback.map(|gpu_trouble| cpu_trouble.unwrap_or(gpu_trouble))
@@ -476,11 +517,13 @@ impl Runtime {
         let (library, directml) = self
             .gpu_libraries()
             .map_err(|error| (problem::GPU_MISSING, error))?;
-        guarded(|| {
-            ort::util::preload_dylib(directml.as_path())
-                .map_err(|error| InferError::Load(format!("{} ({error})", directml.display())))
-        })
-        .map_err(|error| (problem::GPU_FAILED, error))?;
+        if let Some(directml) = directml {
+            guarded(|| {
+                ort::util::preload_dylib(directml.as_path())
+                    .map_err(|error| InferError::Load(format!("{} ({error})", directml.display())))
+            })
+            .map_err(|error| (problem::GPU_FAILED, error))?;
+        }
         self.load(process, &library, Device::Gpu)
             .map_err(|error| (problem::GPU_FAILED, error))
     }
@@ -581,9 +624,16 @@ impl Runtime {
             .and_then(|probed| probed.minor)
     }
 
-    /// The libraries of the GPU runtime, ONNX Runtime's and `DirectML`'s, where both are there
-    /// and checked.
-    fn gpu_libraries(&self) -> Result<(PathBuf, PathBuf), InferError> {
+    /// The libraries of the GPU: those of the GPU runtime, ONNX Runtime's and `DirectML`'s (to be
+    /// loaded first), where both are there and checked; on macOS the library of the CPU runtime,
+    /// where it is there, and nothing to load before it ([`GPU_IN_CPU_LIBRARY`]).
+    fn gpu_libraries(&self) -> Result<(PathBuf, Option<PathBuf>), InferError> {
+        if GPU_IN_CPU_LIBRARY {
+            return match self.paths.cpu_library() {
+                Some(library) if library.is_file() => Ok((library.to_owned(), None)),
+                _ => Err(InferError::Missing(self.no_cpu_library())),
+            };
+        }
         let entry = self
             .registry
             .gpu()
@@ -596,7 +646,7 @@ impl Runtime {
                 .map(|file| file.path.clone())
         };
         match (present(GPU_LIBRARY), present(DIRECTML_LIBRARY)) {
-            (Some(library), Some(directml)) => Ok((library, directml)),
+            (Some(library), Some(directml)) => Ok((library, Some(directml))),
             _ => Err(InferError::Missing(entry.title.clone())),
         }
     }
@@ -604,8 +654,8 @@ impl Runtime {
     /// The session of graph (or file) `graph` of a model for the device of the model, made once
     /// (its file checked first, the runtime loaded where it is not) and kept: on the CPU with
     /// the threads of its physical cores (at most 8) and every optimisation of the graph; on the
-    /// GPU with `DirectML`, which falls back to the CPU where it cannot start (the state says
-    /// so).
+    /// GPU with `DirectML` (`CoreML` on macOS), which falls back to the CPU where it cannot start
+    /// (the state says so).
     ///
     /// # Errors
     /// [`InferError::Missing`] where the model or the file is not in the registry or not on this
@@ -909,6 +959,10 @@ impl Runtime {
         let folder = self.paths.entry_folder(kind, entry);
         for file in &entry.files {
             let path = folder.join(&file.name);
+            #[cfg(target_os = "macos")]
+            if kind == Kind::Model {
+                crate::compiled::forget(self.paths.root(), &path);
+            }
             remove_if_there(&path)?;
             remove_if_there(&Paths::part(&path))?;
         }
@@ -1039,8 +1093,8 @@ impl Runtime {
     }
 
     /// Make the session of `file` (of graph `graph`) of `entry` for `device` with `dims` fixed,
-    /// and keep it: where `DirectML` cannot make it, the CPU's file of the graph is made on the
-    /// CPU, and the state says why.
+    /// and keep it: where `DirectML` (`CoreML` on macOS) cannot make it, the CPU's file of the
+    /// graph is made on the CPU, and the state says why.
     fn made<'a>(
         &self,
         environment: &Environment,
@@ -1054,11 +1108,12 @@ impl Runtime {
         let key = session::key(&entry.id, &file.name, dims);
         let path = self.paths.file(Kind::Model, entry, &file.name);
         let (made, device, file, key) =
-            match guarded(|| session::make(environment, device, &path, &key.2)) {
+            match guarded(|| self.make(environment, entry, file, device, &path, &key.2)) {
                 Ok(made) => (made, device, file, key),
                 Err(error) if device == Device::Gpu => {
                     let detail = format!(
-                        "DirectML could not run {} ({error}): it runs on the CPU",
+                        "{} could not run {} ({error}): it runs on the CPU",
+                        session::CARD_PROVIDER,
                         entry.id
                     );
                     *lock(&self.fallback) = Some((problem::GPU_FAILED, detail));
@@ -1067,7 +1122,8 @@ impl Runtime {
                     let path = self.paths.file(Kind::Model, entry, &file.name);
                     self.check(entry, file, &path)?;
                     let key = session::key(&entry.id, &file.name, dims);
-                    let made = guarded(|| session::make(environment, Device::Cpu, &path, &key.2))?;
+                    let made =
+                        guarded(|| session::make(environment, Device::Cpu, &path, &key.2, None))?;
                     (made, Device::Cpu, file, key)
                 }
                 Err(error) => return Err(error),
@@ -1083,10 +1139,95 @@ impl Runtime {
         })
     }
 
+    /// The session of `file` of `entry`, at `path`, for `device` with `dims` fixed: on the card,
+    /// with what `CoreML` compiles of it kept and read the next time ([`made_compiled`]). Where
+    /// what is kept could not be used and the session was made without it, why is noted.
+    #[cfg(target_os = "macos")]
+    fn make(
+        &self,
+        environment: &Environment,
+        entry: &Entry,
+        file: &File,
+        device: Device,
+        path: &Path,
+        dims: &[(String, i64)],
+    ) -> Result<Session, InferError> {
+        if device == Device::Gpu {
+            if let Some(compiled) = self.compiled(entry, file, path, dims) {
+                let (made, unkept) = made_compiled(&compiled, &self.unkept, |folder| {
+                    session::make(environment, Device::Gpu, path, dims, folder)
+                })?;
+                if let Some(error) = unkept {
+                    self.note(format!(
+                        "{}/{}: what {} compiles of it cannot be kept ({error}), so it is compiled \
+                         at every start",
+                        entry.id,
+                        file.name,
+                        session::CARD_PROVIDER
+                    ));
+                }
+                return Ok(made);
+            }
+        }
+        session::make(environment, device, path, dims, None)
+    }
+
+    /// The session of the file at `path`, for `device` with `dims` fixed: nothing that the card
+    /// compiles is kept here.
+    #[cfg(not(target_os = "macos"))]
+    #[allow(
+        clippy::unused_self,
+        reason = "the shape of macOS, where what the card compiles is kept by the runtime's paths"
+    )]
+    fn make(
+        &self,
+        environment: &Environment,
+        _entry: &Entry,
+        _file: &File,
+        device: Device,
+        path: &Path,
+        dims: &[(String, i64)],
+    ) -> Result<Session, InferError> {
+        session::make(environment, device, path, dims, None)
+    }
+
+    /// Where what `CoreML` compiles of the session of `file` of `entry`, at `path`, with `dims`
+    /// fixed is kept: by the file's canonical path, by what it and the files that it reads
+    /// beside it are (their SHA-256, as they were checked before it is made, so not hashed
+    /// again) and by the library loaded, and by the dimensions. None where a file cannot be
+    /// read: the session is then made without it.
+    #[cfg(target_os = "macos")]
+    fn compiled(
+        &self,
+        entry: &Entry,
+        file: &File,
+        path: &Path,
+        dims: &[(String, i64)],
+    ) -> Option<crate::compiled::Compiled> {
+        let mut digests = vec![(file.name.clone(), self.checks.sha256(path).ok()?)];
+        for name in &file.with {
+            let beside = self.paths.file(Kind::Model, entry, name);
+            digests.push((name.clone(), self.checks.sha256(&beside).ok()?));
+        }
+        let library = lock(&PROCESS)
+            .taken
+            .as_ref()
+            .map(|taken| taken.library.clone());
+        Some(crate::compiled::Compiled::of(
+            self.paths.root(),
+            path,
+            &digests,
+            library.as_deref(),
+            dims,
+        ))
+    }
+
     /// The device that a new session of `entry`, wanted on `device`, is made on: the processor
     /// where it is wanted there; the card where the model has a session there already, or where
     /// the card's memory takes it (the idle sessions of other models let go, least recently
-    /// used first, where that makes it fit); else the processor, which the state then tells.
+    /// used first, where that makes it fit), or where that memory is the processor's too
+    /// ([`SHARED_MEMORY`], every idle session let go); else the processor, which the state then
+    /// tells.
     fn admitted(&self, entry: &Entry, device: Device) -> Device {
         if device == Device::Cpu || self.sessions.models_on(Device::Gpu).contains(&entry.id) {
             return device;
@@ -1095,9 +1236,9 @@ impl Runtime {
         let residents = self.sessions.on_card(&entry.id, |model| {
             self.registry.model(model).map_or(DEFAULT_VRAM, vram_of)
         });
-        match admit(need, memory::card(), &residents) {
+        match admit(need, memory::card(), &residents, SHARED_MEMORY) {
             Admission::Fits => Device::Gpu,
-            Admission::Unload(models) => {
+            Admission::Unload(models) | Admission::Anyway(models) => {
                 for model in &models {
                     self.sessions.unload_from_card(model);
                 }
@@ -1262,6 +1403,10 @@ pub(crate) enum Admission {
     Fits,
     /// It fits once the sessions of these models are let go, least recently used first.
     Unload(Vec<String>),
+    /// It does not fit even once the sessions of these models, every idle one, are let go; but
+    /// the card's memory is the processor's too, where it would take as much: it runs on the
+    /// card all the same.
+    Anyway(Vec<String>),
     /// It does not fit even then: it runs on the processor.
     Processor,
 }
@@ -1269,9 +1414,15 @@ pub(crate) enum Admission {
 /// Whether a model that needs `need` bytes fits on the card whose memory is `card`, the models
 /// `residents` on it: as it is; else once the sessions of the residents that no one holds are let
 /// go, least recently used first, until it fits (each frees what it is estimated to take); else
-/// not at all, and then none is let go. Where the card's memory cannot be read it is taken to
-/// fit.
-pub(crate) fn admit(need: u64, card: Option<CardMemory>, residents: &[Resident]) -> Admission {
+/// not at all, and then none is let go, unless the card's memory is the processor's too
+/// (`shared`), where every idle one is let go and it stays on the card. Where the card's memory
+/// cannot be read it is taken to fit.
+pub(crate) fn admit(
+    need: u64,
+    card: Option<CardMemory>,
+    residents: &[Resident],
+    shared: bool,
+) -> Admission {
     let Some(card) = card else {
         return Admission::Fits;
     };
@@ -1289,7 +1440,11 @@ pub(crate) fn admit(need: u64, card: Option<CardMemory>, residents: &[Resident])
             return Admission::Unload(unload);
         }
     }
-    Admission::Processor
+    if shared {
+        Admission::Anyway(unload)
+    } else {
+        Admission::Processor
+    }
 }
 
 /// The device of the library loaded in this process, where one is.
@@ -1317,11 +1472,17 @@ fn reason_of_load(error: &InferError) -> &'static str {
 
 /// Why a library that is there could not be probed: it is not one of ONNX Runtime, or a library
 /// that it needs (the Visual C++ runtime, which the official builds take from the system) is not
-/// on this computer.
+/// on this computer; on macOS, or it is made for another processor or a later macOS, which the
+/// loader of the system refuses.
 fn not_loadable(library: &Path) -> String {
+    let why = if cfg!(target_os = "macos") {
+        "it is not one, or not one that this Mac runs (made for another processor, or for a later \
+         macOS)"
+    } else {
+        "it is not one, or a library that it needs (such as the Visual C++ runtime) is missing"
+    };
     format!(
-        "{} does not load as a library of ONNX Runtime: it is not one, or a library that it \
-         needs (such as the Visual C++ runtime) is missing",
+        "{} does not load as a library of ONNX Runtime: {why}",
         library.display()
     )
 }
@@ -1334,6 +1495,50 @@ fn device_name(device: Device) -> &'static str {
     match device {
         Device::Cpu => "CPU",
         Device::Gpu => "GPU",
+    }
+}
+
+/// The session that `make` makes of a model's file on the card of a Mac, given the folder of
+/// `compiled` for `CoreML` to keep what it compiles in: read from there where a session was made
+/// with it before, else compiled into it. What was compiled before and can no longer be read (as
+/// after an update of the system) is compiled again, once. Where what is kept cannot be used (the
+/// folder cannot be made ready, or no session can be made with it, `make` failing or panicking),
+/// the session is made without it (`make` is given no folder), and compiled as it is made: what
+/// is kept never sends a model that runs on the card to the processor.
+///
+/// A folder that no session could be made with, where one was then made without it, is put in
+/// `unkept`, and is not given again: the next sessions of it are made without it at once, and
+/// not compiled twice. The session is given with why it could not be made with the folder,
+/// where it was not.
+#[cfg(target_os = "macos")]
+fn made_compiled<T>(
+    compiled: &crate::compiled::Compiled,
+    unkept: &Mutex<std::collections::BTreeSet<PathBuf>>,
+    mut make: impl FnMut(Option<&Path>) -> Result<T, InferError>,
+) -> Result<(T, Option<InferError>), InferError> {
+    let folder = compiled.folder();
+    let given = folder.to_str().is_some() && !lock(unkept).contains(&folder);
+    let prepared = given.then(|| compiled.prepare().ok()).flatten();
+    let Some(mut prepared) = prepared else {
+        return make(None).map(|session| (session, None));
+    };
+    // A panic of a session made with the folder is caught as its failure, so that the session is
+    // made without it as well. It is told as a failure of the model, not as one of loading ONNX
+    // Runtime, which was loaded before any session was made.
+    let mut with_folder = caught(|| make(Some(&folder)), InferError::Run);
+    if with_folder.is_err() && prepared.done() && prepared.renew().is_ok() {
+        with_folder = caught(|| make(Some(&folder)), InferError::Run);
+    }
+    // The folder is deleted, and the folder of the file let go, before the session is made
+    // without it.
+    prepared.made(with_folder.is_ok());
+    match with_folder {
+        Ok(session) => Ok((session, None)),
+        Err(error) => {
+            let session = make(None)?;
+            lock(unkept).insert(folder);
+            Ok((session, Some(error)))
+        }
     }
 }
 
@@ -1387,5 +1592,257 @@ fn remove_if_there(path: &Path) -> Result<(), InferError> {
     match std::fs::remove_file(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
         _ => Ok(()),
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    use super::made_compiled;
+    use crate::compiled::{Compiled, FOLDER};
+    use crate::InferError;
+
+    /// What is kept of the session of a model's file in the data root `ai` under `dir`, with the
+    /// dimensions `dims` fixed, the file written there.
+    fn compiled_with(dir: &Path, dims: &[(String, i64)]) -> Compiled {
+        let root = dir.join("ai");
+        let model = root.join("models/fake/1/model.onnx");
+        std::fs::create_dir_all(model.parent().unwrap()).unwrap();
+        std::fs::write(&model, b"a model").unwrap();
+        let digests = [("model.onnx".to_owned(), "aa".to_owned())];
+        Compiled::of(&root, &model, &digests, None, dims)
+    }
+
+    /// What is kept of the session of a model's file with no dimension fixed.
+    fn compiled(dir: &Path) -> Compiled {
+        compiled_with(dir, &[])
+    }
+
+    /// The folders that no session could be made with, none at first.
+    fn unkept() -> Mutex<BTreeSet<PathBuf>> {
+        Mutex::default()
+    }
+
+    #[test]
+    fn a_session_that_cannot_be_compiled_into_the_folder_is_made_without_it_and_tells_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let compiled = compiled(dir.path());
+        let folder = compiled.folder();
+        let unkept = unkept();
+        let mut given = Vec::new();
+        let made = made_compiled(&compiled, &unkept, |kept| {
+            given.push((kept.map(Path::to_owned), folder.exists()));
+            match kept {
+                Some(_) => Err(InferError::Io("the folder cannot be written".to_owned())),
+                None => Ok("made without the folder"),
+            }
+        });
+        // Why the session could not be made with the folder is given with the session.
+        assert_eq!(
+            made,
+            Ok((
+                "made without the folder",
+                Some(InferError::Io("the folder cannot be written".to_owned()))
+            ))
+        );
+        // The folder made ready for the first session is deleted before the second is made.
+        assert_eq!(given, [(Some(folder.clone()), true), (None, false)]);
+        assert!(!folder.exists());
+        assert!(unkept.lock().unwrap().contains(&folder));
+        // Nothing is taken as compiled: the next engine compiles into the folder again.
+        assert!(!compiled.prepare().unwrap().done());
+    }
+
+    #[test]
+    fn a_folder_that_no_session_could_be_made_with_is_not_given_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let compiled = compiled(dir.path());
+        let folder = compiled.folder();
+        let unkept = unkept();
+        let mut given = Vec::new();
+        let mut make_session = |kept: Option<&Path>| {
+            given.push(kept.map(Path::to_owned));
+            match kept {
+                Some(_) => Err(InferError::Io("the folder cannot be written".to_owned())),
+                None => Ok("made without the folder"),
+            }
+        };
+        assert!(made_compiled(&compiled, &unkept, &mut make_session).is_ok());
+        // The next session is made without the folder at once: it is compiled once, not twice,
+        // and the folder is not made again.
+        assert_eq!(
+            made_compiled(&compiled, &unkept, &mut make_session),
+            Ok(("made without the folder", None))
+        );
+        assert_eq!(given, [Some(folder.clone()), None, None]);
+        assert!(!folder.exists());
+        // The folder of a session of the file with other dimensions fixed is given still.
+        let wide = compiled_with(dir.path(), &[("width".to_owned(), 768)]);
+        let mut given = Vec::new();
+        let made = made_compiled(&wide, &unkept, |kept| {
+            given.push(kept.map(Path::to_owned));
+            Ok("made with the folder")
+        });
+        assert_eq!(made, Ok(("made with the folder", None)));
+        assert_eq!(given, [Some(wide.folder())]);
+    }
+
+    #[test]
+    fn a_session_that_panics_as_it_is_made_with_the_folder_is_made_without_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let compiled = compiled(dir.path());
+        let folder = compiled.folder();
+        let unkept = unkept();
+        let mut given = Vec::new();
+        let made = made_compiled(&compiled, &unkept, |kept| {
+            given.push(kept.map(Path::to_owned));
+            match kept {
+                Some(_) => panic!("the folder cannot be written"),
+                None => Ok("made without the folder"),
+            }
+        });
+        // The panic is caught as the failure of the session made with the folder, which is
+        // then made without it on the card, and not sent to the processor. It is told as a
+        // failure of the model: ONNX Runtime was loaded by then.
+        assert_eq!(
+            made,
+            Ok((
+                "made without the folder",
+                Some(InferError::Run(
+                    "ONNX Runtime panicked: the folder cannot be written".to_owned()
+                ))
+            ))
+        );
+        assert_eq!(given, [Some(folder.clone()), None]);
+        assert!(!folder.exists());
+        assert!(unkept.lock().unwrap().contains(&folder));
+    }
+
+    #[test]
+    fn a_session_that_panics_as_it_is_compiled_again_is_made_without_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let compiled = compiled(dir.path());
+        let folder = compiled.folder();
+        let model = folder.join("model.mlmodelc");
+        let prepared = compiled.prepare().unwrap();
+        std::fs::write(&model, b"compiled by an earlier system").unwrap();
+        prepared.made(true);
+        let unkept = unkept();
+        let mut given = Vec::new();
+        let made = made_compiled(&compiled, &unkept, |kept| {
+            given.push((kept.map(Path::to_owned), model.exists()));
+            match kept {
+                Some(_) if model.exists() => Err(InferError::Run("it cannot be read".to_owned())),
+                Some(_) => panic!("the folder cannot be written"),
+                None => Ok("made without the folder"),
+            }
+        });
+        // The panic of the second session made with the folder, once what was compiled before is
+        // deleted, is caught as its failure as the panic of the first is.
+        assert_eq!(
+            made,
+            Ok((
+                "made without the folder",
+                Some(InferError::Run(
+                    "ONNX Runtime panicked: the folder cannot be written".to_owned()
+                ))
+            ))
+        );
+        assert_eq!(
+            given,
+            [
+                (Some(folder.clone()), true),
+                (Some(folder.clone()), false),
+                (None, false)
+            ]
+        );
+        assert!(!folder.exists());
+        assert!(unkept.lock().unwrap().contains(&folder));
+        // Nothing is taken as compiled: the next engine compiles into the folder again.
+        assert!(!compiled.prepare().unwrap().done());
+    }
+
+    #[test]
+    fn what_was_compiled_and_can_no_longer_be_read_is_compiled_again_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let compiled = compiled(dir.path());
+        let folder = compiled.folder();
+        let model = folder.join("model.mlmodelc");
+        let prepared = compiled.prepare().unwrap();
+        std::fs::write(&model, b"compiled by an earlier system").unwrap();
+        prepared.made(true);
+        let unkept = unkept();
+        let mut given = Vec::new();
+        let made = made_compiled(&compiled, &unkept, |kept| {
+            given.push((kept.map(Path::to_owned), model.exists()));
+            match kept {
+                Some(_) if model.exists() => Err(InferError::Run("it cannot be read".to_owned())),
+                Some(kept) => {
+                    std::fs::write(kept.join("model.mlmodelc"), b"compiled again").unwrap();
+                    Ok("compiled again")
+                }
+                None => Ok("made without the folder"),
+            }
+        });
+        assert_eq!(made, Ok(("compiled again", None)));
+        // What was compiled before is deleted before the second session is made with the folder.
+        assert_eq!(
+            given,
+            [(Some(folder.clone()), true), (Some(folder.clone()), false)]
+        );
+        assert!(compiled.prepare().unwrap().done());
+        assert_eq!(std::fs::read(&model).unwrap(), b"compiled again");
+        assert!(unkept.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_session_that_cannot_be_made_at_all_fails_as_it_failed_without_the_folder() {
+        // A folder that nothing was compiled into is given once; one that a session was made
+        // with is given twice, renewed in between. The session is then made without it.
+        for (done, tries) in [(false, 1), (true, 2)] {
+            let dir = tempfile::tempdir().unwrap();
+            let compiled = compiled(dir.path());
+            let folder = compiled.folder();
+            if done {
+                compiled.prepare().unwrap().made(true);
+            }
+            let unkept = unkept();
+            let mut given = Vec::new();
+            let made: Result<((), _), InferError> = made_compiled(&compiled, &unkept, |kept| {
+                given.push(kept.map(Path::to_owned));
+                Err(InferError::Run(format!("attempt {}", given.len())))
+            });
+            let mut expected = vec![Some(folder.clone()); tries];
+            expected.push(None);
+            assert_eq!(given, expected, "{done}");
+            assert_eq!(made, Err(InferError::Run(format!("attempt {}", tries + 1))));
+            assert!(!folder.exists());
+            // A model that the card cannot run at all says nothing of the folder: the next
+            // session is given it again.
+            assert!(unkept.lock().unwrap().is_empty(), "{done}");
+        }
+    }
+
+    #[test]
+    fn a_session_is_made_without_the_folder_where_it_cannot_be_made_ready() {
+        let dir = tempfile::tempdir().unwrap();
+        let compiled = compiled(dir.path());
+        // `<ai>/coreml` is a link to another folder, so that the folder cannot be made ready.
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, dir.path().join("ai").join(FOLDER)).unwrap();
+        let unkept = unkept();
+        let mut given = Vec::new();
+        let made = made_compiled(&compiled, &unkept, |kept| {
+            given.push(kept.map(Path::to_owned));
+            Ok("made without the folder")
+        });
+        assert_eq!(made, Ok(("made without the folder", None)));
+        assert_eq!(given, [None]);
+        assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
+        assert!(unkept.lock().unwrap().is_empty());
     }
 }

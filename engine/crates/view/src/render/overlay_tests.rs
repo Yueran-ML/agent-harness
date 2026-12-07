@@ -121,10 +121,12 @@ fn window_overlay_uses_actual_output_sdr_white_independently_of_hdr_content() {
         Output::Hdr {
             peak_nits: 400.0,
             sdr_white_nits: 240.0,
+            unit_nits: crate::display::SCRGB_WHITE_NITS,
         },
         Output::Hdr {
             peak_nits: 1000.0,
             sdr_white_nits: 80.0,
+            unit_nits: crate::display::SCRGB_WHITE_NITS,
         },
     ] {
         let mut painter = Painter::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba16Float);

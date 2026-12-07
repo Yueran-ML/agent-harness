@@ -335,7 +335,8 @@ fn graded_scene() -> Scene {
 /// before they came in, to the bit: kept in `tests/golden/graded.rgba16f` (written with
 /// `COLUMBINA_WRITE_GOLDEN=1` by the compositor of `26c4e96`, on the card of the machine that
 /// wrote it, an NVIDIA one, by Direct3D 12 and FXC; and written again once Lum Mix took the
-/// master ring as one move of Y, R, G and B, which its Y-only Lift changes).
+/// master ring as one move of Y, R, G and B, which its Y-only Lift changes). By another API than
+/// Direct3D 12, it is that frame within a code of 8 bits.
 #[test]
 fn a_frame_graded_without_neighbourhoods_is_drawn_as_it_was_to_the_bit() {
     let Some(gpu) = card_for_tests() else { return };
@@ -352,14 +353,28 @@ fn a_frame_graded_without_neighbourhoods_is_drawn_as_it_was_to_the_bit() {
     }
     let kept = std::fs::read(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
     assert_eq!(kept.len(), bytes.len());
+    // To the bit by Direct3D 12, as it was written. By another API, whose compiler of shaders
+    // rounds otherwise, each within a code of 8 bits: by Metal, on an Apple card, 5944 of them
+    // differ, by 0.002 at most.
+    let exact = gpu.backend() == "Dx12";
+    let within = 1.0 / 256.0;
     let off = kept
         .as_chunks::<2>()
         .0
         .iter()
         .zip(&values)
-        .filter(|(was, is)| u16::from_le_bytes(**was) != **is)
+        .filter(|(was, is)| {
+            let (was, is) = (u16::from_le_bytes(**was), **is);
+            was != is && (exact || (half_value(was) - half_value(is)).abs() > within)
+        })
         .count();
-    assert_eq!(off, 0, "{off} half floats of {} differ", values.len());
+    assert_eq!(
+        off,
+        0,
+        "{off} half floats of {} differ by {}",
+        values.len(),
+        if exact { "a bit" } else { "more than 1/256" }
+    );
     assert_eq!(gpu.uncaught_errors(), (0, None));
 }
 

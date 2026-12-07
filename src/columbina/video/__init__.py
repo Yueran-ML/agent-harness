@@ -3,8 +3,8 @@
 A batch of timeline edits is one undo step. Analysis and editable story files live beside
 that project. Media paths and export destinations go through the file seam.
 
-The engine runs on Windows only, for now; macOS comes later. Elsewhere the tools are not offered,
-and the model is told why among the facts of the run.
+The engine runs on Windows and macOS. Elsewhere the tools are not offered, and the model is told
+why among the facts of the run.
 """
 
 import asyncio
@@ -2482,8 +2482,8 @@ def apply(ctx: Context, config: Config) -> None:
         return
     missing = unsupported()
     if missing is not None:
-        # The engine is built for Windows only, for now. Tools that could only say so are not
-        # offered; the model is told why, for whoever asks it to edit a film.
+        # No engine runs on this platform. Tools that could only say so are not offered; the
+        # model is told why, for whoever asks it to edit a film.
         logger.warning("columbina: %s", missing)
 
         def facts(gathered: Facts) -> None:

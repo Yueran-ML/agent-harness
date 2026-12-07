@@ -232,7 +232,21 @@ columbina login github
   editor such as Zed.
 - **Video.** With `COLUMBINA_VIDEO=1` the agent cuts a film by what is said in it, adds
   subtitles from the speech, grades it on the nodes of the Color page, matches its shots and
-  exports it, on the same timeline as the editing studio below.
+  exports it, on the same timeline as the editing studio below. In the desktop application the
+  switch *Video tools* in the settings, or its button in the head of the conversation beside the
+  studio, gives these tools to the agent of a project; a chat never has them.
+
+### Workflows
+
+A workflow is a script that hands the parts of a task to many agents and gathers what they
+return. The agent writes one and runs it with its tool `workflow`, or runs a saved one: a file
+of Markdown in `.columbina/workflows` of the project, one kept for all projects, or one of those
+that come with Columbina, `review`, `research`, `judge` and `migrate`. In the desktop
+application, *Workflows* in the bar of the window, or Ctrl+Shift+J (⇧⌘J on macOS), lists the
+runs of the project by task, with how far each has come and what it cost. A run shows its
+script, its log and the tree of its agents: an agent that runs can be told something, one that
+waits can be given another prompt, one can be skipped, and the run can be saved as a workflow.
+The saved workflows are listed there too, and run with a click.
 
 ### The editing studio
 
@@ -242,7 +256,20 @@ video, audio and subtitle tracks, an inspector, transitions, titles and changes 
 Resolve's keys and mouse gestures. It plays timelines in real time on the graphics card, and
 exports H.264, HEVC or ProRes with SRT subtitles beside the film. The agent edits and grades the
 same timeline with its video tools, and the person and the agent undo each other's steps in one
-history. Films that the agent cut before are made timelines when the studio opens.
+history. Films that the agent cut before are made timelines when the studio opens. Its pages
+are Media, Cut, Edit, Fusion, Color, Photo, Fairlight and Deliver.
+
+Clips of several cameras become a multicam clip in the media pool, their angles laid against each
+other by timecode, by their In or Out points, or by their sound. On the Edit and Cut pages the
+source viewer then shows the angles of the multicam clip under the playhead in a grid of up to
+3 × 3 (4 × 4 where the setting allows it), and a click on an angle chooses it for that clip,
+picture and sound, the picture alone or the sound alone.
+
+The Fusion page builds the composition of one clip as a graph of nodes, as Resolve's Fusion page
+does: MediaIn and MediaOut, Merge, Transform, Background, rectangle, ellipse and polygon masks,
+Blur, Mosaic, Delta Keyer, Text+, Tracker and Planar Tracker. The node editor lies under the
+viewer, the Inspector at the right and the Spline Editor beneath. The node chosen has its
+controls on the picture, and a tracker follows its patterns from the playhead.
 
 The Fairlight page works on the same audio tracks as Edit. Clip volume and pan have keyframes;
 fade handles, crossfades, channel mapping and Normalize Audio Levels share the same controls
@@ -251,7 +278,7 @@ insert effects, with user presets and live meters. Automation lanes can be drawn
 and follow timeline edits. Loudness analysis and the `video_loudness` and `video_duck` tools
 use the engine's mix and the same undo history. Platform loudness presets such as YouTube and
 Spotify are working targets, not official delivery requirements. Fairlight, like the rest of
-the editing studio, runs on Windows.
+the editing studio, runs on Windows and macOS.
 
 The Color page grades as Resolve does. Each clip has a tree of nodes, serial, parallel and layer
 nodes, outside nodes and key mixers among them, and a group of clips and the timeline have
@@ -273,11 +300,31 @@ Colour management follows Resolve's Project Settings. A new project is graded in
 not managed, as in Resolve; DaVinci YRGB Color Managed, ACEScct and ACEScc are chosen there,
 their transforms those of OpenColorIO and its ACES configs, and the input colour space, the LUTs
 and the Inverse DRT of each clip are set in the media pool. The viewer shows HDR on a display
-for which Windows has HDR on, and an export to an HDR output space (HLG or PQ) is written in 10
-bits and tagged as HDR.
+for which Windows has HDR on, and on a Mac shows an HDR picture in extended dynamic range (EDR)
+on a display that has it; an export to an HDR output space (HLG or PQ) is written in 10 bits and
+tagged as HDR.
 
-The studio runs on Windows only for now; macOS will have it later. On macOS and Linux its entry
-is greyed out and says why, and the rest of Columbina runs there as usual.
+The Photo page is laid out as the Photo page of Resolve 21: the albums and stills of the project
+at the left, the viewer or the LightBox in the middle, an inspector with the tabs Raw, Photo,
+Beauty, Effects and File at the right, and the filmstrip of the album at the foot. Its keys are
+those of the Library of Lightroom, for ratings, flags and colour labels. A photo is cropped and
+straightened on the viewer and compared with its file or another version; the settings of one
+photo are copied, pasted or synced onto others, and the photos chosen are exported into a folder.
+What the page changes is undone in the one history of the studio.
+
+The Deliver page renders a timeline, as Resolve's does: the render settings at the left, the
+viewer in the middle and the render queue, kept beside the project, at the right. A film is
+H.264, HEVC, AV1, ProRes or DNxHR in MP4, MOV or MXF, and the sound alone goes into WAV, M4A,
+FLAC, MP3 or Opus. The settings take another frame rate, the buses of the mix, a loudness
+standard, subtitles beside the film, inside it or burned into the picture, a watermark and a line
+of data, and a range from an In to an Out point. A preset keeps the settings that belong to no
+one timeline.
+
+The studio runs on Windows and macOS. On Linux its entry is greyed out and says why, and the
+rest of Columbina runs there as usual. The agent's video tools and `columbina video` use the same
+engine as the studio: each package brings its own (`resources/engine` on Windows,
+`Columbina.app/Contents/Resources/engine` on macOS), and in development the desktop application
+finds one built from `engine/` of the repository, or the one that `COLUMBINA_ENGINE` names.
 
 ### An assistant in Feishu
 
@@ -288,9 +335,10 @@ commands and changes none of your files: what you send it is kept in a folder of
 `~/Columbina/feishu`, and you may let it change the files in that folder. In the desktop
 application it is set up under *Settings*, *Assistant in Feishu*, which also lists what to do in
 the developer console of Feishu. While it runs, closing the window keeps the application in the
-tray, and on Windows the application can start in the tray when you sign in. At the command
-line, `columbina feishu --setup` takes the app and `columbina feishu` runs the assistant. The
-package of its connection comes with `pip install "columbina[feishu]"`.
+tray (the menu bar of macOS), and the application can start there when you sign in to Windows or
+log in to your Mac; macOS may want you to allow it first, in System Settings under General,
+Login Items. At the command line, `columbina feishu --setup` takes the app and `columbina feishu`
+runs the assistant. The package of its connection comes with `pip install "columbina[feishu]"`.
 
 ### An assistant in WeCom
 
@@ -311,9 +359,12 @@ group. In a group it only reads, and only the files of the folder that the group
 Columbina can chat in [QQ](https://q.qq.com) too, through a bot of your own whose events come by
 WebSocket. In a chat of your own it answers you alone; put it in a group, and it answers whoever
 mentions it there, in a conversation for each group. It answers quickly with a fast model that
-thinks not at all, changes no file and runs no command, and is given none of your own
-instructions. In a group it uses no tool at all. It is set up under *Settings*, *Assistant in
-QQ*, with the AppID and the AppSecret of the bot. At the command line, `columbina qq --setup`
+thinks not at all, changes none of your files and runs no command, and is given none of your own
+instructions. In a group its one tool is `remember`: whoever writes there may ask it to remember
+something, and it writes that down in the memory of the group, a file in the folder of the group
+under `~/Columbina/qq/groups`, which holds 4000 characters and is read to it as each turn begins. It is
+set up under *Settings*, *Assistant in QQ*, with the AppID and the AppSecret of the bot; there
+each group is given a name, and its memory is read or forgotten. At the command line, `columbina qq --setup`
 takes the bot and `columbina qq` runs the assistant. What it needs comes with
 `pip install "columbina[qq]"`.
 

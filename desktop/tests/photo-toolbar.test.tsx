@@ -38,6 +38,7 @@ import { ToolBar } from '../src/studio/photo/tools/ToolBar';
 import { ToolOptions } from '../src/studio/photo/tools/ToolOptions';
 import { DEFAULT_OPTIONS, MASK_HARDNESS, TOOL_KINDS, toolKey } from '../src/studio/photo/tools/tools';
 import { usePhotoTool } from '../src/studio/photo/tools/usePhotoTool';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 
 beforeEach(() => { likeABrowser(); });
@@ -375,6 +376,23 @@ describe('the tool bar and the options bar', () => {
     ]);
   });
 
+  it('leave Enter and Escape in an option typed to an input method that is putting a number together', async () => {
+    const given = fakeBridge();
+    render(<Page bridge={given.bridge} layer="y1" />);
+    fireEvent.click(one('tool-wand'));
+    await settle();
+    const tolerance = one('tool-option-tolerance-box') as HTMLInputElement;
+    fireEvent.change(tolerance, { target: { value: '50' } });
+    fireEvent.keyDown(tolerance, composing('Enter'));
+    await settle();
+    expect(calls(given.call, 'photo.tool.set')).toEqual([]);
+    fireEvent.keyDown(tolerance, composing('Escape'));
+    expect(tolerance.value).toBe('50');
+    fireEvent.keyDown(tolerance, { key: 'Enter' });
+    await settle();
+    expect(calls(given.call, 'photo.tool.set')).toEqual([{ binding: 1, options: { tolerance: 50 } }]);
+  });
+
   it('bind the brush again on the mask of the layer chosen with the Pixels / Mask switch, which the marquee has not', async () => {
     const given = fakeBridge();
     render(<Page bridge={given.bridge} layer="y1" />);
@@ -504,7 +522,7 @@ describe('the Select menu', () => {
     const given = fakeBridge();
     render(<Page bridge={given.bridge} layer="y1" />);
     fireEvent.click(one('select-menu'));
-    expect(one('menu-select-all').getAttribute('aria-keyshortcuts')).toBe('Ctrl+A');
+    expect(one('menu-select-all').getAttribute('aria-keyshortcuts')).toBe('Control+A');
     fireEvent.click(one('menu-select-all'));
     fireEvent.click(one('select-menu'));
     fireEvent.click(one('menu-select-none'));
@@ -609,6 +627,28 @@ describe('the Select menu', () => {
     expect(calls(given.call, 'photo.tool').at(-1)).toEqual({ photo: 'p1', tool: { kind: 'wand', options: DEFAULT_OPTIONS.wand } });
     // The tool took the pointer as it was bound: the dialog does not take it from it as it goes.
     expect(calls(given.call, 'view.pointer').at(-1)).toEqual({ monitor: 'timeline', on: true, cursor: 'crosshair' });
+    expect(calls(given.call, 'photo.select')).toEqual([]);
+  });
+
+  it('keeps Color Range open while an input method takes Escape, in a number of the dialog or anywhere on the page', async () => {
+    const given = fakeBridge();
+    render(<Page bridge={given.bridge} />);
+    fireEvent.click(one('select-menu'));
+    fireEvent.click(one('menu-select-range'));
+    await settle();
+    const number = one('color-range').querySelector<HTMLInputElement>('.color-number-box')!;
+    fireEvent.doubleClick(number);
+    fireEvent.change(number, { target: { value: '12' } });
+    fireEvent.keyDown(number, composing('Escape'));
+    await settle();
+    expect(marked('color-range')).toHaveLength(1);
+    expect([number.readOnly, number.value]).toEqual([false, '12']);
+    act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { ...composing('Escape'), bubbles: true, cancelable: true })); });
+    await settle();
+    expect(marked('color-range')).toHaveLength(1);
+    act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+    await settle();
+    expect(marked('color-range')).toEqual([]);
     expect(calls(given.call, 'photo.select')).toEqual([]);
   });
 });

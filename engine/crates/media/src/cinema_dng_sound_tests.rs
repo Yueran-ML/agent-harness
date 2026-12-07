@@ -149,6 +149,26 @@ fn the_wav_beside_the_frames_is_found_by_its_stem_or_alone_and_not_among_two_oth
 }
 
 #[test]
+fn the_file_that_macos_writes_beside_the_only_wav_is_no_second_wav() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = write_sequence(dir.path(), &[1, 2, 3]);
+    write_wav(&dir.path().join("take.wav"), 48000, &ramp(48000), None);
+    let sequence = Sequence::of_path(dir.path()).unwrap().unwrap();
+    let alone = wav_of(&sequence);
+    assert_eq!(alone, Some(dir.path().join("take.wav")));
+    // A volume of exFAT that a Mac wrote the WAV to holds one beside it.
+    super::super::tests::write_apple_double(&dir.path().join("._take.wav"));
+    assert_eq!(wav_of(&sequence), alone);
+    // The media is heard as it was: the WAV to the end of its third frame.
+    let raw = probe(&first, None).unwrap();
+    assert_eq!(
+        raw.metadata.get("sound_file").map(String::as_str),
+        Some("take.wav")
+    );
+    assert_eq!(raw.sound.map(|sound| sound.frames), Some(6000));
+}
+
+#[test]
 fn the_wav_is_placed_by_the_clocks_only_where_they_lie_within_a_second() {
     let rate = Rate { num: 24, den: 1 };
     let timecode = Some(Timecode {

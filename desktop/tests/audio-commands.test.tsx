@@ -10,6 +10,7 @@ import type { EngineBridge } from '../src/bridge';
 import type { EngineEvent, Timeline } from '../src/studio/engine';
 import type { MonitorControls } from '../src/studio/useMonitor';
 import { Words } from '../src/app/locale';
+import { onMac } from '../src/app/system';
 import { en } from '../src/messages/en';
 import { zhCN } from '../src/messages/zh-CN';
 import { ja } from '../src/messages/ja';
@@ -32,10 +33,12 @@ function setup(page: 'Edit' | 'Fairlight' = 'Edit', words = en) {
   return { props, view, draw, call, monitor };
 }
 function selectClips(ids: string[]) {
+  // A click with Control is the right click on a Mac, so there ⌘ adds a clip to the selection, held in the place of Ctrl.
+  const more = onMac() ? 'metaKey' : 'ctrlKey';
   for (const [index, id] of ids.entries()) {
     const element = document.querySelector('[data-clip="' + id + '"]')!;
-    fireEvent.pointerDown(element, { button: 0, ctrlKey: index > 0, clientX: 250, clientY: 30, pointerId: 1 });
-    fireEvent.pointerUp(element, { button: 0, ctrlKey: index > 0, clientX: 250, clientY: 30, pointerId: 1 });
+    fireEvent.pointerDown(element, { button: 0, [more]: index > 0, clientX: 250, clientY: 30, pointerId: 1 });
+    fireEvent.pointerUp(element, { button: 0, [more]: index > 0, clientX: 250, clientY: 30, pointerId: 1 });
   }
 }
 const transactions = (app: ReturnType<typeof setup>) => app.call.mock.calls.filter(([m]) => m === 'transaction.apply').map(([, p]) => p);
@@ -101,6 +104,19 @@ it.each(['Edit', 'Fairlight'] as const)('%s sends the same gain edit from keys a
   fireEvent.click(screen.getByRole('button', { name: 'Audio' })); fireEvent.click(screen.getByRole('menuitem', { name: /Increase Audio Level 1 dB/ })); await settle();
   expect(transactions(app)).toHaveLength(2); expect(transactions(app)[1]).toEqual(transactions(app)[0]);
 });
+it.each(['Edit', 'Fairlight'] as const)('%s sends the same gain edit for ⌥⌘ with plus on a Mac, which holds ⌘ in the place of Ctrl', async page => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  const app = setup(page); await settle(); selectClips(['sound1', 'sound2']);
+  fireEvent.keyDown(document.querySelector('.timeline')!, { ...gainKey, key: '≠', ctrlKey: false, metaKey: true }); await settle();
+  expect(transactions(app)).toEqual([{ revision: 7, ops: [{ edit: 'nudge_clip_gain', timeline: 't1', clips: ['sound1', 'sound2'], delta_db: 1, linked: false }] }]);
+});
+it.each(['Edit', 'Fairlight'] as const)('%s sends no gain edit on Windows for the Windows key with Alt and plus, with Ctrl or without', async page => {
+  vi.stubGlobal('columbina', { platform: 'win32' });
+  const app = setup(page); await settle(); selectClips(['sound1', 'sound2']);
+  fireEvent.keyDown(document.querySelector('.timeline')!, { ...gainKey, key: '≠', ctrlKey: false, metaKey: true });
+  fireEvent.keyDown(document.querySelector('.timeline')!, { ...gainKey, metaKey: true }); await settle();
+  expect(transactions(app)).toEqual([]);
+});
 it.each(['Edit', 'Fairlight'] as const)('%s routes all four gain menu items and keys identically with keyed linked audio', async page => {
   const app = setup(page); app.props.selected = context().timeline!; app.view.rerender(app.draw()); await settle(); selectClips(['sound']);
   const before = JSON.stringify(app.props.selected);
@@ -157,6 +173,26 @@ it('classifies gain by physical code and exact modifiers, preserving zoom and tr
   expect(editKey({ ...key, alt: false, key: '=' })).toEqual({ kind: 'zoom', direction: 1 });
   expect(editKey({ ...key, ctrl: false, shift: true, code: 'Digit1', key: '!' })).toEqual({ kind: 'lock', tracks: 'video', number: 1 });
   expect(editKey({ ...key, ctrl: false, alt: false, shift: true, key: 'T' })).toEqual({ kind: 'audio-transition' });
+});
+it('changes the gain by a decibel with ⌥⌘ and plus or minus on a Mac, as with Ctrl+Alt, since ⌘ is held in the place of Ctrl there', () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  const key = { key: '≠', code: 'Equal', ctrl: false, alt: true, shift: false, meta: true, repeat: false, composing: false };
+  expect(editKey(key)).toEqual({ kind: 'gain', delta: 1 });
+  expect(editKey({ ...key, key: '–', code: 'Minus' })).toEqual({ kind: 'gain', delta: -1 });
+  // Shift with ⌘ changes no gain, as Shift with Ctrl changes none, and neither does ⌘ with Ctrl besides.
+  expect(editKey({ ...key, shift: true })).toBeNull();
+  expect(editKey({ ...key, ctrl: true, meta: false, shift: true })).toBeNull();
+  expect(editKey({ ...key, ctrl: true })).toBeNull();
+});
+it('changes no gain on Windows with the Windows key, Alt and plus or minus, with Ctrl or without', () => {
+  vi.stubGlobal('columbina', { platform: 'win32' });
+  const key = { key: '=', code: 'Equal', ctrl: false, alt: true, shift: false, meta: true, repeat: false, composing: false };
+  expect(editKey(key)).toBeNull();
+  expect(editKey({ ...key, key: '-', code: 'Minus' })).toBeNull();
+  expect(editKey({ ...key, ctrl: true })).toBeNull();
+  expect(editKey({ ...key, shift: true })).toBeNull();
+  // Ctrl+Alt with plus changes the gain there.
+  expect(editKey({ ...key, ctrl: true, meta: false })).toEqual({ kind: 'gain', delta: 1 });
 });
 function context(): EditContext {
   const song = timeline([clip('video', 0, 50, { link: 'linked' }), clip('video2', 50, 50)]);

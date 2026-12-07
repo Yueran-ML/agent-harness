@@ -14,6 +14,7 @@ import {
 import { addKey, CLIP_SETTINGS, hasKeys, hasSetting, keyTimes, paramOf, putValue, settingsOf } from '../src/studio/inspector/clipKeys';
 import { Inspector } from '../src/studio/inspector/Inspector';
 import { clip, media } from './timeline-fixture';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 
 beforeEach(() => { likeABrowser(); vi.stubGlobal('PointerEvent', MouseEvent); });
@@ -241,6 +242,18 @@ describe('the bar over the text of a title', () => {
       [setSource(style([{ from: 0, to: 5, bold: true, font: 'Georgia' }, { from: 5, to: 11, bold: true }]))],
       [setSource(style([{ ...bold, to: 2 }, { ...bold, from: 4 }]))],
     ]);
+  });
+
+  it('leaves Enter and Escape in the share of the size to an input method that is putting it together', async () => {
+    const call = mount([title()]);
+    choose(0, 5);
+    fireEvent.change(control('scale'), { target: { value: '1.5' } });
+    fireEvent.keyDown(control('scale'), composing('Enter')); await settle();
+    expect(sent(call)).toEqual([]);
+    fireEvent.keyDown(control('scale'), composing('Escape'));
+    expect(control('scale').value).toBe('1.5');
+    fireEvent.keyDown(control('scale'), { key: 'Enter' }); await settle();
+    expect(sent(call)).toEqual([[setSource({ ...PLAIN, spans: [{ from: 0, to: 5, scale: 1.5 }] })]]);
   });
 
   it('shows what the characters chosen say: their colour, share and family where all of them say the same', () => {

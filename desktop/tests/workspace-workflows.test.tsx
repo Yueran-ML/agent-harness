@@ -57,7 +57,7 @@ const run = (given: Partial<WorkflowRun> = {}): WorkflowRun => ({
   counts: { queued: 0, running: 1, waiting: 0, held: 0, done: 0, failed: 0, skipped: 0, stopped: 0, cached: 0, interrupted: 0 },
   agents: 1, usage, spent: { USD: 1 }, unpriced: [], chain_spent: { USD: 1 }, task_spent: { USD: 1 },
   task_caps: { USD: 40 }, fallback: { limit: 1000000, chain_used: 5, task_used: 5, unknown: false },
-  caps: { USD: 20 }, budget: { total: 5000, spent: 5 }, log: ['Starting review'], here: true,
+  caps: { USD: 20 }, budget: { total: 5000, spent: 5 }, log: ['Starting review', ...Array.from({ length: 8 }, (_, index) => `Step ${index + 1}`)], here: true,
   resumed_from: null, resumed_by: null, script: 'script.py', ...given,
 });
 const agent = (given: Partial<WorkflowAgent> = {}): WorkflowAgent => ({
@@ -916,7 +916,7 @@ describe('workflow controls through the actual page', () => {
     const service = await openedApp();
     fireEvent.click(marked('view-workflows'));
     expect(marked('view-workflows').getAttribute('aria-pressed')).toBe('true');
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Review changes\s*Running/ })));
+    // The run that is under way is chosen by itself, where none was.
     await settled();
     expect(service.of('workflow/get')).toEqual([{ run_id: 'wr-1' }]);
     expect(service.of('workflow/watch').at(-1)).toEqual({ run_ids: ['wr-1'] });
@@ -943,18 +943,26 @@ describe('workflow controls through the actual page', () => {
     expect(marked('view-workflows').getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('offers workflows in an empty task and makes no workflow RPC to an old service', async () => {
+  it('offers workflows in an empty task, and neither the view nor its key to an old service', async () => {
     const service = new Service();
     service.events = [];
-    service.greeting = { ...hello, features: [] };
+    service.runs = [];
     await openedApp(service);
     fireEvent.click(marked('view-workflows'));
     expect(screen.getByText('No workflow has run in this project yet.')).toBeDefined();
-    expect(service.asked.some(one => one.method.startsWith('workflow/'))).toBe(false);
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true, shiftKey: true, repeat: true });
     expect(marked('view-workflows').getAttribute('aria-pressed')).toBe('true');
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true, shiftKey: true, altKey: true });
     expect(marked('view-workflows').getAttribute('aria-pressed')).toBe('true');
+    cleanup();
+    const old = new Service();
+    old.events = [];
+    old.greeting = { ...hello, features: [] };
+    await openedApp(old);
+    expect(document.querySelector('[data-test="view-workflows"]')).toBeNull();
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true, shiftKey: true });
+    expect(screen.queryByText('No workflow has run in this project yet.')).toBeNull();
+    expect(old.asked.some(one => one.method.startsWith('workflow/'))).toBe(false);
   });
 
   it('reopens finished agents from fresh details instead of keeping the last running rows', async () => {

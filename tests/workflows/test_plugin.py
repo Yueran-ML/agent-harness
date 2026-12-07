@@ -70,6 +70,7 @@ from columbina.workflows.run import Run
 from columbina.workflows.types import AgentOrder, AgentResult, AgentRunner, RunContext, RunSource
 from support.links import link_directory, unlink_directory
 from support.loop import Harness, idle
+from support.spellings import needs_case_ignored
 from support.thinking import Thinking
 from support.workflows import FakeRunner, script
 from workflows.test_records import sample
@@ -762,6 +763,19 @@ async def test_a_conversation_reads_the_files_of_its_own_runs_and_of_no_other_ru
     finally:
         unlink_directory(files.directory / "out")
         unlink_directory(files.directory / "across")
+
+
+@needs_case_ignored
+async def test_a_conversation_reads_the_files_of_its_runs_whatever_case_the_home_is_written_in(
+    harness: Harness,
+) -> None:
+    await plugins(harness, *SECURITY, read)
+    (harness.cwd.parent / "Runs").mkdir()
+    _, service = await loaded(harness, home=harness.cwd.parent / "RUNS")
+    own = await harness.agent(session_id="parent")
+    files = artifact(RunStore(service.config.home), harness.cwd, own.id)
+
+    assert await code_of(harness, own.session, "read", path=str(files.script)) is None
 
 
 @pytest.mark.parametrize("rule", [None, "deny"])

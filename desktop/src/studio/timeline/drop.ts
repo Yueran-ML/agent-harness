@@ -1,3 +1,4 @@
+import { onMac } from '../../app/system';
 import type { Media, Rate, Timeline } from '../engine';
 import type { Edit, Targets, Transaction } from './commands';
 
@@ -25,6 +26,18 @@ export function dropMode(keys: { ctrlKey: boolean; metaKey: boolean; shiftKey: b
   const control = keys.ctrlKey || keys.metaKey;
   if (control && keys.shiftKey) return { insert: true, picture: true, sound: true };
   return { insert: false, picture: !keys.shiftKey, sound: !keys.altKey || keys.shiftKey };
+}
+
+/**
+ * The effect that a drag over a track asks for, by what the drag allows (its `effectAllowed`). A Mac lets a drag do only what the
+ * keys held allow, a link with Control, a copy with Option and a move with ⌘, and it refuses a drop that asks for another; so there
+ * a drag asks for a copy where it allows one, and else for a move or a link, the keys of the drop being read as it is let go. Elsewhere
+ * a drag asks for a copy, whatever is held.
+ */
+export function dropEffectOf(allowed: string): 'copy' | 'move' | 'link' {
+  if (!onMac() || !allowed || /copy|all|uninitialized/i.test(allowed)) return 'copy';
+  if (/move/i.test(allowed)) return 'move';
+  return /link/i.test(allowed) ? 'link' : 'copy';
 }
 
 /**

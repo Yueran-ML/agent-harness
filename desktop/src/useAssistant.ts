@@ -183,15 +183,17 @@ export function useAssistant(kind: Kind, language: string) {
   }, [kind, doing, refresh]);
 
   /** Choose the model of the assistant and how hard it thinks. One that runs starts again for it. */
-  const setThinking = useCallback(async (asked: Thinking) => {
+  /** Keep the model and the thinking of the assistant. Says whether they were kept. */
+  const setThinking = useCallback(async (asked: Thinking): Promise<boolean> => {
     const shell = shellFor(kind);
-    if (!shell) return;
-    await doing('changing', 'thinking', async () => {
+    if (!shell) return false;
+    const done = await doing('changing', 'thinking', async () => {
       const answer = await shell.thinking(asked);
       const error = (answer as { error?: unknown } | null)?.error;
       if (typeof error === 'string') throw new Error(error);
     });
     await refresh();
+    return done;
   }, [kind, doing, refresh]);
 
   /** Open the folder of the assistant, as the program names it. */

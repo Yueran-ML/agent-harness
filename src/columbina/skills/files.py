@@ -10,6 +10,11 @@ Other files may lie beside it, and the text may point to them. ::
         SKILL.md
         codenames.txt
 
+A system may leave files of its own there too: Finder a ``.DS_Store`` in a
+folder that it shows, and macOS a file whose name begins with ``._`` beside
+each file whose attributes the disk cannot keep. Those are no part of the
+skill (:func:`left_by_the_system`).
+
 Skills are looked for in several places, the roots, in a fixed order. A
 directory in a root is a skill if it holds a ``SKILL.md``. The name of the
 directory is the name of the skill, and the file has to say the same name.
@@ -55,6 +60,7 @@ __all__ = [
     "Skill",
     "SkillError",
     "body",
+    "left_by_the_system",
     "merged",
     "parsed",
     "roots",
@@ -160,6 +166,17 @@ def _meant(key: object) -> str | None:
     letters = key.lower().replace("-", "").replace("_", "").replace("invok", "invoc")
     meant = _MEANT.get(letters)
     return None if key == meant else meant
+
+
+def left_by_the_system(path: Path) -> bool:
+    """Tell whether a file in the directory of a skill is one that the system left for itself.
+
+    Finder leaves a ``.DS_Store`` in a folder that it has shown, and macOS a file whose name
+    begins with ``._`` beside a file whose attributes the disk cannot keep. Whoever deletes the
+    skill deletes them with it, on every system: a folder that a Mac has been at may be opened
+    anywhere. A directory of such a name is not taken for one of them.
+    """
+    return (path.name == ".DS_Store" or path.name.startswith("._")) and path.is_file()
 
 
 def parsed(content: bytes, directory: str) -> tuple[str, bool, bool, str]:

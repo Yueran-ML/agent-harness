@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import BinaryIO, Literal, cast
 
 from pydantic import JsonValue, ValidationError
+
+from columbina.files import synced
 
 from .records import DiskRecord, UsageRecord, WorktreeLine
 from .types import Outcome, RunStatus
@@ -140,7 +141,7 @@ class JournalFile:
         """Sync in a worker and retain its file until even cancelled syncing finishes."""
         try:
             descriptor = self._output.fileno()
-            worker = asyncio.create_task(asyncio.to_thread(os.fsync, descriptor))
+            worker = asyncio.create_task(asyncio.to_thread(synced, descriptor))
             cancelled = False
             while not worker.done():
                 try:

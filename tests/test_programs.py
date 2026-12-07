@@ -10,6 +10,7 @@ import pytest
 
 from columbina import programs
 from support.links import link_directory, link_file
+from support.spellings import needs_case_ignored
 
 WINDOWS = sys.platform == "win32"
 NAME = "tool"
@@ -400,17 +401,16 @@ def test_what_a_link_of_windows_says_it_leads_to_is_read_as_a_plain_path(
     assert to_plain(read) == plain
 
 
-if sys.platform == "win32":
+@needs_case_ignored
+def test_a_working_directory_is_the_same_however_the_case_of_its_name_is_written(
+    root: Path,
+) -> None:
+    program_in(root / "Repository" / "bin")
+    shouting = str(root / "Repository" / "bin").upper()
 
-    def test_on_windows_a_working_directory_is_the_same_however_its_name_is_written(
-        root: Path,
-    ) -> None:
-        program_in(root / "Repository" / "bin")
-        shouting = str(root / "Repository" / "bin").upper()
-
-        assert found(shouting, [root / "repository"]) is None
-        assert found(shouting, [Path(str(root / "Repository").upper())]) is None
-        assert found(shouting) == str(Path(shouting) / PROGRAM)
+    assert found(shouting, [root / "repository"]) is None
+    assert found(shouting, [Path(str(root / "Repository").upper())]) is None
+    assert found(shouting) == str(Path(shouting) / PROGRAM)
 
 
 def test_a_directory_with_the_name_of_the_program_is_no_program(root: Path) -> None:
@@ -431,3 +431,98 @@ if sys.platform != "win32":
         program_in(root / "tools").chmod(0o644)
 
         assert found(search(root / "tools")) is None
+
+
+if sys.platform == "darwin":
+    # These look at the git that every Mac has, /usr/bin/git.
+
+    def developer_directory(root: Path, *, with_git: bool) -> Path:
+        """A developer directory such as the Command Line Tools make, with or without git."""
+        directory = root / "developer"
+        (directory / "usr" / "bin").mkdir(parents=True)
+        if with_git:
+            git = directory / "usr" / "bin" / "git"
+            git.write_bytes(b"")
+            git.chmod(0o755)
+        return directory
+
+    def selecting(root: Path, line: str) -> str:
+        """A program that stands in for xcode-select: it runs one line of the shell."""
+        select = root / "xcode-select"
+        select.write_text(f"#!/bin/sh\n{line}\n", encoding="utf-8")
+        select.chmod(0o755)
+        return str(select)
+
+    def test_the_git_of_a_mac_without_a_developer_directory_is_no_git(
+        root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("DEVELOPER_DIR", str(root / "missing"))
+
+        assert programs.found("git", "/usr/bin") is None
+
+    def test_the_git_of_a_mac_with_a_git_in_the_developer_directory_is_kept(
+        root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("DEVELOPER_DIR", str(developer_directory(root, with_git=True)))
+
+        assert programs.found("git", "/usr/bin") == "/usr/bin/git"
+
+    def test_the_git_of_a_mac_with_a_developer_directory_without_git_is_no_git(
+        root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("DEVELOPER_DIR", str(developer_directory(root, with_git=False)))
+
+        assert programs.found("git", "/usr/bin") is None
+
+    def test_a_link_to_the_git_of_a_mac_without_git_behind_it_is_no_git(
+        root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("DEVELOPER_DIR", str(root / "missing"))
+        (root / "links").mkdir()
+        (root / "links" / "git").symlink_to("/usr/bin/git")
+
+        assert programs.found("git", search(root / "links")) is None
+
+    def test_the_search_goes_on_past_the_git_of_a_mac_without_git_behind_it(
+        root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("DEVELOPER_DIR", str(root / "missing"))
+        brewed = root / "brew" / "git"
+        brewed.parent.mkdir()
+        brewed.write_bytes(b"")
+        brewed.chmod(0o755)
+
+        assert programs.found("git", search("/usr/bin", root / "brew")) == str(brewed)
+
+    def test_without_developer_dir_the_directory_is_the_one_that_xcode_select_names(
+        root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("DEVELOPER_DIR", raising=False)
+        directory = developer_directory(root, with_git=True)
+        monkeypatch.setattr(programs, "_SELECT", selecting(root, f"echo '{directory}'"))
+
+        assert programs.found("git", "/usr/bin") == "/usr/bin/git"
+
+    def test_without_developer_dir_a_git_is_no_git_where_xcode_select_names_none(
+        root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("DEVELOPER_DIR", raising=False)
+        monkeypatch.setattr(programs, "_SELECT", selecting(root, "exit 2"))
+
+        assert programs.found("git", "/usr/bin") is None
+
+    def test_a_program_of_another_name_is_not_asked_about_a_developer_directory(
+        root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # /usr/bin/python3 is the same file as the git of a Mac.
+        monkeypatch.setenv("DEVELOPER_DIR", str(root / "missing"))
+
+        assert programs.found("python3", "/usr/bin") == "/usr/bin/python3"
+
+    def test_elsewhere_than_on_a_mac_the_git_of_usr_bin_is_kept_as_it_is(
+        root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("DEVELOPER_DIR", str(root / "missing"))
+        monkeypatch.setattr(sys, "platform", "linux")
+
+        assert programs.found("git", "/usr/bin") == "/usr/bin/git"

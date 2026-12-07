@@ -110,12 +110,14 @@ export function KeyApp() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.isComposing && !storing) {
         event.preventDefault();
-        void window.columbinaKey?.close();
+        // Esc while the deletion of a key is asked about goes back to the form, as its button does.
+        if (forgetting === 'asking') setForgetting(null);
+        else void window.columbinaKey?.close();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [storing]);
+  }, [storing, forgetting]);
 
   const close = () => void window.columbinaKey?.close();
   /** Have what was checked, and a check that is under way, say nothing any more. */
@@ -173,7 +175,7 @@ export function KeyApp() {
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (form === null || listed === null || storing || !complete(form)) return;
+    if (form === null || listed === null || storing || !complete(form) || blankInside(form.key)) return;
     setStoring(true);
     setAnswer(null);
     try {

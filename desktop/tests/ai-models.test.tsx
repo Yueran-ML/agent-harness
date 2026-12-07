@@ -158,6 +158,22 @@ describe('the AI models panel', () => {
     expect((screen.getByTestId('ai-device') as HTMLSelectElement).value).toBe('gpu');
   });
 
+  it('on macOS, where the runtime of the processor runs the graphics card and none is listed to download, says only what is missing', async () => {
+    const shown = listing();
+    const runtime = {
+      ...shown.runtime, available: false, device: null, wanted: 'gpu', cpu: null, problem: 'no_runtime',
+      detail: 'there is no ONNX Runtime at /Applications/Columbina.app/Contents/Resources/engine/onnxruntime/libonnxruntime.dylib',
+    } as AiListed['runtime'];
+    panelWith({ ...shown, runtime, runtimes: [] });
+    await settle();
+    expect(screen.getByTestId('ai-runtime-problem').textContent).toContain('The runtime for the processor is not in this installation of Columbina.');
+    expect(screen.getByTestId('ai-runtime-detail').textContent).toContain('libonnxruntime.dylib');
+    // Nothing of the graphics card is to be downloaded: no hint says so, and no runtime is listed.
+    expect(screen.queryByTestId('ai-gpu-missing')).toBeNull();
+    expect(screen.queryByTestId('ai-runtime-onnxruntime-directml')).toBeNull();
+    expect((screen.getByTestId('ai-device') as HTMLSelectElement).value).toBe('gpu');
+  });
+
   it('shows a problem of the runtime that it has no words for as the engine tells it', async () => {
     const shown = listing();
     panelWith({ ...shown, runtime: { ...shown.runtime, problem: 'a problem of tomorrow' } });
@@ -317,6 +333,34 @@ describe('the AI models panel', () => {
     expect(sizeText(512 * 1024)).toBe('512 KB');
     expect(sizeText(224 * MIB)).toBe('224.0 MB');
     expect(sizeText(3 * 1024 * MIB)).toBe('3.00 GB');
+  });
+
+  it('calls the memory of the card unified memory on macOS, where the processor and the graphics card share it', async () => {
+    vi.stubGlobal('columbina', { platform: 'darwin' });
+    try {
+      const shown = listing();
+      panelWith({ ...shown, runtime: { ...shown.runtime, memory: { models: 0, card: { used: 1000 * 1000 * 1000, budget: 8 * 1000 * 1000 * 1000 } } } });
+      await settle();
+      const card = screen.getByTestId('ai-card');
+      expect(card.textContent).toContain('Unified memory');
+      expect(card.textContent).not.toContain('graphics card');
+      expect(card.textContent).toContain('1.00 GB / 8.00 GB');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('says a count of bytes as the system counts them: in units of 1000 on macOS, as the Finder does, and of 1024 on Windows', () => {
+    const said = (platform: string) => {
+      vi.stubGlobal('columbina', { platform });
+      try {
+        return [sizeText(512 * 1024), sizeText(224 * MIB), sizeText(3 * 1024 * MIB)];
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    };
+    expect(said('win32')).toEqual(['512 KB', '224.0 MB', '3.00 GB']);
+    expect(said('darwin')).toEqual(['524 KB', '234.9 MB', '3.22 GB']);
   });
 });
 
@@ -486,5 +530,21 @@ describe('the Project Settings window', () => {
     // A shell without the calls of the downloads, as a browser, offers none of them.
     expect(within(rowOf('birefnet_lite')).queryByTestId('ai-download')).toBeNull();
     expect(within(rowOf('birefnet_lite')).queryByTestId('ai-import')).toBeNull();
+  });
+
+  it('opened for a model, scrolls the AI models to that model once they are listed, and only once', async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this); };
+    const opened = render(<ProjectSettings bridge={bridge} project={project} onClose={() => {}} initialPanel="ai" initialModel="migan" />);
+    await settle();
+    expect(scrolled).toEqual([rowOf('migan')]);
+    opened.rerender(<ProjectSettings bridge={bridge} project={project} onClose={() => {}} initialPanel="ai" initialModel="migan" />);
+    await settle();
+    expect(scrolled).toHaveLength(1);
+    opened.unmount();
+    // A model that the list does not name scrolls to nothing.
+    render(<ProjectSettings bridge={bridge} project={project} onClose={() => {}} initialPanel="ai" initialModel="no_such_model" />);
+    await settle();
+    expect(scrolled).toHaveLength(1);
   });
 });

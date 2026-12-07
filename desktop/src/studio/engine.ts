@@ -2352,7 +2352,10 @@ export interface RawGot {
     specs: PluginSetting[]; camera: CameraRaw; sidecar: CameraRaw | null; metadata: Record<string, string>;
   } | null;
 }
-/** What a view shows, as `view.display` tells it: whether Windows has HDR on for its monitor, and whether it shows HDR. */
+/**
+ * What a view shows, as `view.display` tells it: whether Windows has HDR on for its monitor (on macOS, whether its display shows
+ * extended dynamic range, its white of SDR taken as 100 nits), and whether it shows HDR.
+ */
 export interface ViewShows { hdr_on: boolean; hdr_shown: boolean; peak_nits: number | null; sdr_white_nits: number | null }
 /** The answer of `view.display` (Display HDR On Viewers If Available, p. 244), for each monitor that has a view. */
 export interface ViewDisplay { hdr: boolean; source: ViewShows | null; timeline: ViewShows | null }
@@ -2850,7 +2853,10 @@ export interface RenderProgress {
   files?: PhotoExported[];
   /** The encoder of libavcodec, once one is open, such as `h264_nvenc` or `prores_ks`. */
   encoder?: string;
-  /** Whether the film was not written by an encoder of the graphics card as it was asked: Windows (Media Foundation) wrote it, or ProRes in its place. */
+  /**
+   * Whether the film was not written by an encoder of the graphics card as it was asked: Windows (Media Foundation) wrote it,
+   * macOS wrote it on the processor (VideoToolbox, whose encoder keeps its name), or ProRes in its place.
+   */
   fallback?: boolean;
   /** Why it failed, that it fell back to ProRes, or that the graphics device was made again. */
   message?: string;
@@ -3135,6 +3141,8 @@ export interface PageMethods {
   'scopes.unsubscribe': Record<string, never>;
   'view.sample': ViewSample;
   'view.pointer': { monitor: Monitor; on: boolean; cursor: PointerCursor | null };
+  /** On macOS: what the pointer did over the view, as the page saw it; whether the view takes the pointer, and how many were told. */
+  'view.input': { monitor: Monitor; taken: boolean; told: number };
   'view.overlay': { monitor: 'timeline'; lines: number; dots: number; shade?: true };
   'window.bind': { binding: number; sequence: number };
   'window.input': WindowState;
@@ -3301,6 +3309,8 @@ export interface EngineNotifications {
   /** The presets of the Photo page of this user were changed: list them again. */
   'photo_presets.changed': Record<string, never>;
   'view.pointer': ViewPointer;
+  /** On macOS, to the connection that the pointer is told to: the view takes it for it, with that cursor, or no longer does. */
+  'view.pointer_taken': ViewPointerTaken;
   'window.state': WindowState;
   'window.unbound': WindowUnbound;
   'window.points': WindowPointsDropped;
@@ -3532,6 +3542,40 @@ export interface ViewSample {
 
 /** The cursor that a view that takes the pointer shows: `none` hides the system's, where a tool of the engine draws its own ring. */
 export type PointerCursor = 'arrow' | 'crosshair' | 'move' | 'resize_ew' | 'resize_ns' | 'none';
+const POINTER_CURSORS: readonly PointerCursor[] = ['arrow', 'crosshair', 'move', 'resize_ew', 'resize_ns', 'none'];
+
+/**
+ * The notification `view.pointer_taken`, on macOS only: the view of the monitor takes the pointer
+ * for this connection (`on`), showing `cursor`, or no longer does. While it does, the page tells
+ * it what the pointer does over the viewer (`view.input`), as no event of the system reaches it.
+ */
+export interface ViewPointerTaken {
+  monitor: Monitor;
+  on: boolean;
+  cursor: PointerCursor | null;
+}
+
+/** A button of the mouse, as the engine names it. */
+export type PointerButton = 'left' | 'right' | 'middle';
+
+/**
+ * What the pointer did over the view, as the page tells it on macOS (`view.input`): `x` and `y`
+ * are whole device pixels of the view from its top left corner; `delta` is in units of 120 a
+ * detent; `clicks` is 2 for the press that makes a double click.
+ */
+export interface ViewInputEvent {
+  kind: 'down' | 'move' | 'wheel' | 'up' | 'cancel';
+  button?: PointerButton;
+  buttons: PointerButton[];
+  x: number;
+  y: number;
+  delta?: number;
+  clicks?: number;
+  shift: boolean;
+  ctrl: boolean;
+  alt: boolean;
+  pen?: { pressure: number; tilt: [number, number]; eraser: boolean; barrel: boolean };
+}
 
 /**
  * The notification `view.pointer`: what the pointer did on a view that takes it (`view.pointer`
@@ -3640,6 +3684,16 @@ export interface ViewOverlay {
   dots: { kind: OverlayDot; at: OverlayPoint[] }[];
   /** A rectangle of the picture, left, top, width and height, outside which the picture is darkened (the crop box). */
   shade?: [x: number, y: number, width: number, height: number] | null;
+}
+
+/** Whether the view of a monitor takes the pointer, where an event of the engine tells it, with the session that it is of. */
+export function viewPointerTakenOf(event: EngineEvent): (ViewPointerTaken & { session: number }) | null {
+  if (event.kind !== 'notification' || event.method !== 'view.pointer_taken' || event.params === null || typeof event.params !== 'object') return null;
+  const told = event.params as Partial<ViewPointerTaken>;
+  if ((told.monitor !== 'source' && told.monitor !== 'timeline') || typeof told.on !== 'boolean') return null;
+  // A cursor that the page does not know is shown as the arrow.
+  const cursor = POINTER_CURSORS.find(known => known === told.cursor) ?? 'arrow';
+  return { monitor: told.monitor, on: told.on, cursor: told.on ? cursor : null, session: event.session };
 }
 
 /** The pointer on a view, where an event of the engine tells it. */

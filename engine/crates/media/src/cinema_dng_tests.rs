@@ -36,6 +36,15 @@ fn write_sequence(folder: &Path, dng: &Dng, numbers: &[u64]) -> PathBuf {
     folder.join(format!("clip_{:06}.dng", numbers[0]))
 }
 
+/// Write at `path` what stands for an `AppleDouble` file of macOS in the tests: 4096 bytes that
+/// look random, the same at every run.
+pub(super) fn write_apple_double(path: &Path) {
+    let bytes: Vec<u8> = (0..128_u32)
+        .flat_map(|block| Sha256::digest(block.to_le_bytes()))
+        .collect();
+    std::fs::write(path, bytes).unwrap();
+}
+
 #[test]
 fn a_name_of_a_frame_is_split_into_its_prefix_its_number_and_its_extension() {
     assert_eq!(
@@ -139,6 +148,40 @@ fn a_folder_is_its_one_sequence_and_one_of_two_sequences_is_refused_and_one_of_n
     // A folder of no sequence is no sequence, and no media either.
     let empty = tempfile::tempdir().unwrap();
     assert_eq!(Sequence::of_path(empty.path()).unwrap(), None);
+}
+
+#[test]
+fn the_files_that_macos_writes_beside_the_frames_of_a_folder_are_no_sequence_of_their_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = write_sequence(dir.path(), &frame(), &[1, 2, 3]);
+    let alone = Sequence::of_path(dir.path()).unwrap();
+    assert!(alone.is_some());
+    // A volume of exFAT that a Mac wrote the frames to holds one beside each of them.
+    for number in [1, 2, 3] {
+        write_apple_double(&dir.path().join(format!("._clip_{number:06}.dng")));
+    }
+    assert_eq!(Sequence::of_path(dir.path()).unwrap(), alone);
+    assert_eq!(Sequence::of_path(&first).unwrap(), alone);
+}
+
+#[test]
+fn the_file_that_macos_writes_beside_a_frame_is_no_frame_where_it_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    write_sequence(dir.path(), &frame(), &[1, 2, 3]);
+    for number in [1, 2, 3] {
+        write_apple_double(&dir.path().join(format!("._clip_{number:06}.dng")));
+    }
+    let named = dir.path().join("._clip_000002.dng");
+    assert_eq!(Sequence::of_path(&named).unwrap(), None);
+    // As media, it is refused as none of CinemaDNG, and not as a frame that cannot be read.
+    let error = probe(&named, None).unwrap_err();
+    assert_eq!(error.reason(), "unsupported");
+    assert!(
+        error
+            .to_string()
+            .contains("it is not a frame or a folder of CinemaDNG"),
+        "{error}"
+    );
 }
 
 #[test]

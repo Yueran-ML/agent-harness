@@ -40,6 +40,7 @@ from columbina.fs import FS, Access
 from columbina.kernel import Context
 from columbina.session import Session
 from columbina.session.store import workspace_key
+from columbina.spelling import real
 from columbina.spill import SPILL, Saved
 
 __all__ = ["FOLD_AT", "Config", "Fold", "Local", "apply", "name", "sweep"]
@@ -217,8 +218,9 @@ class Local:
         """Tell whether an access reads what was saved for its working directory."""
         if access.kind != "read":
             return False
-        # The place is asked for anew each time: it may not have been there a moment ago.
-        directory = Path(os.path.realpath(self.directory(access.cwd)))
+        # The place is asked for anew each time: it may not have been there a moment ago. It is
+        # spelled as the disk spells it, as the path of the access is.
+        directory = real(self.directory(access.cwd))
         return directory == access.where.path or directory in access.where.path.parents
 
 

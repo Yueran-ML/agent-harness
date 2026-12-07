@@ -20,7 +20,7 @@ const soundOf = (audio) => {
 const PLACE = ['anchor', 'x', 'y', 'size', 'opacity'];
 const deliverOf = (options) => {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) return {};
-  const deliver = fieldsOf(options, ['profile', 'alpha', 'size', 'bitrate', 'keyframe_interval', 'b_frames', 'encoder', 'start_timecode', 'rate', 'rate_conversion',
+  const deliver = fieldsOf(options, ['profile', 'alpha', 'size', 'bitrate', 'keyframe_interval', 'b_frames', 'encoder', 'start_timecode', 'use_render_cache', 'rate', 'rate_conversion',
     'subtitle_formats', 'burn_in', 'mode', 'clips', 'hdr']);
   const inner = (field, fields) => { if (deliver[field] !== undefined) deliver[field] = fieldsOf(deliver[field], fields); };
   inner('size', ['width', 'height', 'scaling']);
@@ -105,6 +105,9 @@ contextBridge.exposeInMainWorld('columbina', {
   notify: (message) => ipcRenderer.invoke('columbina:notify', { title: message?.title, body: message?.body }),
   recentProjects: () => ipcRenderer.invoke('columbina:recent-projects'),
   openRecent: (folder) => ipcRenderer.invoke('columbina:open-recent', folder),
+  forgetRecent: (folder) => ipcRenderer.invoke('columbina:forget-recent', typeof folder === 'string' ? folder : ''),
+  // Whether two paths name one folder: on macOS only the disk can say it, and the shell asks it. What is no string is refused there.
+  sameFolder: (one, other) => ipcRenderer.invoke('columbina:same-folder', one, other),
   services: () => ipcRenderer.invoke('columbina:services'),
   listModels: (service) => ipcRenderer.invoke('columbina:models', service),
   balance: (service) => ipcRenderer.invoke('columbina:balance', service),
@@ -135,6 +138,8 @@ contextBridge.exposeInMainWorld('columbina', {
   qqGroups: (asked) => ipcRenderer.invoke('columbina:qq-groups', { what: asked?.what, id: asked?.id, name: asked?.name }),
   forgetAttachments: (ids) => ipcRenderer.invoke('columbina:forget-attachments', idsOf(ids)),
   keepAttachments: (ids) => ipcRenderer.invoke('columbina:keep-attachments', idsOf(ids)),
+  attachmentPicture: (id) => ipcRenderer.invoke('columbina:attachment-picture', typeof id === 'string' ? id : ''),
+  keptPicture: (where) => ipcRenderer.invoke('columbina:kept-picture', typeof where === 'string' ? where : ''),
   setUpService: (asked) => ipcRenderer.invoke('columbina:set-up-service', { service: asked?.service, language: asked?.language }),
   openExternal: (url) => ipcRenderer.invoke('columbina:open-external', url),
   about: () => ipcRenderer.invoke('columbina:about'),
@@ -178,6 +183,9 @@ contextBridge.exposeInMainWorld('columbina', {
   setPet: (asked) => ipcRenderer.invoke('columbina:set-pet', { on: asked?.on, chosen: asked?.chosen }),
   openPetsFolder: () => ipcRenderer.invoke('columbina:open-pets-folder'),
   onPet: (callback) => subscribe('columbina:pet', callback),
+  // Whether the agent of a project may use the tools of video and photo. Only a yes turns them on.
+  videoTools: () => ipcRenderer.invoke('columbina:video-tools'),
+  setVideoTools: (on) => ipcRenderer.invoke('columbina:set-video-tools', on === true),
   // The settings of workflows. The shell checks all of what the page hands over, and refuses any other key.
   workflowSettings: () => ipcRenderer.invoke('columbina:workflow-settings'),
   setWorkflowSettings: (settings) => ipcRenderer.invoke('columbina:set-workflow-settings', settings),
@@ -223,7 +231,7 @@ contextBridge.exposeInMainWorld('columbina', {
     }),
     exportTimeline: (asked) => ipcRenderer.invoke('columbina:engine-export-timeline', {
       language: asked?.language, timeline: asked?.timeline, format: asked?.format, track: asked?.track, cdl: asked?.cdl, luts: asked?.luts,
-      name: asked?.name,
+      name: asked?.name, flatten: asked?.flatten,
     }),
     // Photos: written into a folder that the shell asks for in the dialog of the system, as `photo.export` takes them; the page names
     // no folder.

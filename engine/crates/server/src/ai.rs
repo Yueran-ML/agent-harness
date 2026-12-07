@@ -604,9 +604,16 @@ mod tests {
         assert_eq!(told["wanted"], "cpu");
         assert_eq!(told["loaded"], Value::Null);
         assert_eq!(told["cpu"], Value::Null);
+        // The version of the GPU runtime that the registry names; on macOS, where the card runs
+        // with the CPU's library, that of this library, which is not there.
+        let gpu_version = if cfg!(target_os = "macos") {
+            Value::Null
+        } else {
+            json!("1.24.4")
+        };
         assert_eq!(
             told["gpu"],
-            json!({"installed": false, "version": "1.24.4"})
+            json!({"installed": false, "version": gpu_version})
         );
         assert_eq!(told["problem"], "no_runtime");
         assert_eq!(told["memory"]["models"], 0);

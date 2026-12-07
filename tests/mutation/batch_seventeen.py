@@ -6,7 +6,7 @@ that ``mutate.py`` and ``test_mutants.py`` find them under their names like
 any other.
 """
 
-from mutation.mutants import MutantSet, mutant, on_windows
+from mutation.mutants import MutantSet, mutant, on_macos, on_windows
 
 REPEATS = "src/columbina/guard/repeats.py"
 WEB_FETCH = "src/columbina/web/fetch.py"
@@ -17,6 +17,7 @@ WEB_TOOLS = "src/columbina/web/__init__.py"
 SEARCH_KEY_COMMAND = "src/columbina/apps/search_key.py"
 JSON_SCHEMA = "src/columbina/json_schema.py"
 HEADLESS = "src/columbina/apps/headless.py"
+LAUNCHER = "src/columbina/apps/launcher.py"
 CONTEXT_COMMAND = "src/columbina/commands/context.py"
 COMPACT_COMMAND = "src/columbina/commands/compact.py"
 BASIC_COMPACTION = "src/columbina/compaction/basic/__init__.py"
@@ -473,6 +474,12 @@ _JSON_SCHEMA = (
         '    if schema is None or reason != "completed":\n        return {}\n',
         "    if schema is None:\n        return {}\n",
     ),
+    mutant(
+        "a dollar sign in the path of the schema is read as a variable",
+        LAUNCHER,
+        '                    config["output_schema"] = schema.replace("$", "$$")\n',
+        '                    config["output_schema"] = schema\n',
+    ),
 )
 
 
@@ -856,6 +863,14 @@ _LSP = (
         "    if _DRIVE.match(written):\n        written = written[1:]\n",
         "",
     ),
+    on_macos(
+        mutant(
+            "on macOS an address that a server writes is not spelled as the disk spells it",
+            LSP_CLIENT,
+            "    return os.path.normcase(spelled(Path(os.path.normpath(path_of(uri)))))\n",
+            "    return os.path.normcase(Path(os.path.normpath(path_of(uri))))\n",
+        )
+    ),
     mutant(
         "an answer that is an error is taken for an answer",
         LSP_CLIENT,
@@ -983,14 +998,20 @@ _PLAN = (
     mutant(
         "a conversation that never planned is told to plan",
         PLAN,
-        "        if last is None:\n            return None\n        return PLANNING",
-        "        if last is None:\n            return PLANNING\n        return PLANNING",
+        "                return None if answered else LEFT\n        return None\n",
+        "                return None if answered else LEFT\n        return PLANNING\n",
     ),
     mutant(
         "the model is told the mode the wrong way round",
         PLAN,
-        "        return PLANNING if last.on else LEFT",
-        "        return LEFT if last.on else PLANNING",
+        "                if event.data.on:",
+        "                if not event.data.on:",
+    ),
+    mutant(
+        "the end of plan mode is told again after the model answered",
+        PLAN,
+        "                return None if answered else LEFT",
+        "                return LEFT",
     ),
     mutant(
         "the model of plan mode is asked after the plan",

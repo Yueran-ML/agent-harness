@@ -268,6 +268,11 @@ async fn the_sound_of_camera_raw_is_taken_in_drawn_and_exported_as_its_plugin_re
 
 #[tokio::test]
 async fn the_sound_of_camera_raw_is_heard_in_the_mix_of_its_timeline_as_it_plays() {
+    if !crate::plays_in_real_time(
+        "the_sound_of_camera_raw_is_heard_in_the_mix_of_its_timeline_as_it_plays",
+    ) {
+        return;
+    }
     if columbina_compose::gpu_for_tests().is_none() {
         assert_ne!(
             std::env::var("COLUMBINA_REQUIRE_GPU").as_deref(),

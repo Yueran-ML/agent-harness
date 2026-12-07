@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { keyOf } from '../app/keys';
 import { Words } from '../app/locale';
+import { onMac } from '../app/system';
 import { messagesFor } from '../i18n';
 import { applyTheme, lookOf } from '../themes';
 import type { PageMethod } from '../studio/engine';
@@ -52,11 +53,11 @@ export function ScopesApp() {
     return next;
   }), []);
   const close = useCallback(() => { void shell?.close(); }, [shell]);
-  // Ctrl+Shift+W closes it, as it opened it (Workspace › Video Scopes › On/Off).
+  // Ctrl+Shift+W closes it, as it opened it (Workspace › Video Scopes › On/Off): on a Mac ⇧⌘W, where ⌘ is held in the place of Ctrl.
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       const key = keyOf(event);
-      if (key.repeat || !key.ctrl || !key.shift || key.alt || key.meta) return;
+      if (key.repeat || (key.meta && !onMac()) || !(key.ctrl || key.meta) || !key.shift || key.alt) return;
       if (key.code !== 'KeyW' && key.key.toLowerCase() !== 'w') return;
       event.preventDefault();
       close();

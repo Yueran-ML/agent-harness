@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import unquote, urlsplit
 
+from columbina.spelling import spelled
+
 __all__ = ["Diagnostic", "LspError", "Server", "path_of", "uri_of"]
 
 logger = logging.getLogger("columbina.lsp")
@@ -60,8 +62,14 @@ def path_of(uri: str) -> Path:
 
 
 def _same(uri: str) -> str:
-    """Return what two addresses of the same file have in common, however they are written."""
-    return os.path.normcase(os.path.normpath(path_of(uri)))
+    """Return what two addresses of the same file have in common, however they are written.
+
+    A server may name a file as the disk spells it, where it was told it in another case or with
+    an accent stored another way. On macOS the names of the path are spelled as the disk spells
+    them, see :mod:`columbina.spelling`, which asks the disk; a name that is not there is kept as
+    it is written.
+    """
+    return os.path.normcase(spelled(Path(os.path.normpath(path_of(uri)))))
 
 
 @dataclass(frozen=True, slots=True)

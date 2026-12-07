@@ -30,6 +30,7 @@ from columbina.session.store import (
     read_session,
     workspace_key,
 )
+from support.syncs import FULL, watched
 
 KINDS: dict[str, type[EventData]] = {kind.event_type: kind for kind in CORE_EVENTS}
 HEADER = SessionHeader(id="s-1", created_at=1000, cwd="/work")
@@ -90,23 +91,30 @@ def test_an_event_is_in_the_file_as_soon_as_it_is_written(tmp_path: Path) -> Non
     file.close()
 
 
+@pytest.mark.parametrize(
+    ("platform", "asked"),
+    [
+        pytest.param("darwin", [("fcntl", FULL)], id="macos"),
+        pytest.param("linux", [("fsync", None)], id="linux"),
+        pytest.param("win32", [("fsync", None)], id="windows"),
+    ],
+)
 async def test_a_barrier_syncs_the_file_to_the_disk(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    asked: list[tuple[str, int | None]],
 ) -> None:
-    synced: list[int] = []
-    real = os.fsync
-
-    def fsync(descriptor: int) -> None:
-        synced.append(descriptor)
-        real(descriptor)
-
-    monkeypatch.setattr(os, "fsync", fsync)
     file = SessionFile.create(tmp_path / "s-1", HEADER)
     file.write(EVENTS[0])
+    syncs = watched(monkeypatch, platform)
 
     await file.flush()
 
-    assert len(synced) == 1
+    # On macOS the disk is asked to put what its cache holds on the medium too.
+    assert [(one.how, one.command) for one in syncs] == asked
+    stored = (tmp_path / "s-1" / SESSION_FILE).stat()
+    assert all(os.path.samestat(os.fstat(one.descriptor), stored) for one in syncs)
     file.close()
 
 
@@ -357,7 +365,7 @@ async def test_a_barrier_that_fails_spoils_the_file_for_good(
     def broken(descriptor: int) -> None:
         raise OSError(5, "Input/output error")
 
-    monkeypatch.setattr(os, "fsync", broken)
+    monkeypatch.setattr("columbina.session.store.synced", broken)
     with pytest.raises(SessionStoreError, match=r"cannot be synced to the disk: .*Input/output"):
         await file.flush()
     monkeypatch.undo()
@@ -395,7 +403,10 @@ def test_two_workspaces_have_two_keys(tmp_path: Path) -> None:
     assert workspace_key(tmp_path / "a b") != workspace_key(tmp_path / "a-b")
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="paths ignore case on Windows only")
+@pytest.mark.skipif(
+    sys.platform != "win32",
+    reason="only on Windows does the key ignore case: macOS spells a path as the disk does first",
+)
 def test_on_windows_the_case_of_a_path_does_not_change_its_key(tmp_path: Path) -> None:
     assert workspace_key(str(tmp_path).upper()) == workspace_key(str(tmp_path).lower())
 

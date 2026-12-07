@@ -25,7 +25,7 @@ function setup() {
   return { song, call, select, context, ui };
 }
 beforeEach(() => { likeABrowser(); localStorage.clear(); });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 it('creates locally with all controls, edits members and defaults, saves once and restores focus', async () => {
   const { ui, call } = setup(); render(ui());
   const create = screen.getByRole('button', { name: 'Create Group' }); create.focus(); fireEvent.click(create);
@@ -82,6 +82,23 @@ it('only numpad shortcuts operate groups, including virtual All without initial 
   expect(call.mock.calls[1].slice(0, 2)).toMatchObject(['transaction.apply', { ops: [{ op: 'add_track_group', group: { all_tracks: true, active: true } }] }]);
   expect(groupTracks(song, allGroup(song))).toEqual(['A1', 'A2', 'A3']);
   expect(screen.queryByRole('button', { name: 'Delete Group All Group' })).toBeNull();
+});
+it('takes ⌘ for Ctrl with the numeric keypad on a Mac, which holds it in its place', async () => {
+  vi.stubGlobal('columbina', { platform: 'darwin' });
+  const { ui, call } = setup(); render(ui());
+  fireEvent.keyDown(document.body, { code: 'Digit1', metaKey: true }); expect(call).not.toHaveBeenCalled();
+  fireEvent.keyDown(document.body, { code: 'Numpad1', metaKey: true }); await settle();
+  expect(call.mock.calls[0].slice(0, 2)).toMatchObject(['transaction.apply', { ops: [{ op: 'set_track_group', id: 'TG1', patch: { active: false } }] }]);
+  fireEvent.keyDown(document.body, { code: 'Numpad0', metaKey: true }); await settle();
+  expect(call.mock.calls[1].slice(0, 2)).toMatchObject(['transaction.apply', { ops: [{ op: 'set_timeline_audio', patch: { groups_bypassed: true } }] }]);
+});
+it('takes no key of the numeric keypad with the Windows key held on Windows, with Ctrl or without', async () => {
+  vi.stubGlobal('columbina', { platform: 'win32' });
+  const { ui, call } = setup(); render(ui());
+  for (const code of ['Numpad1', 'Numpad0', 'NumpadMultiply']) {
+    fireEvent.keyDown(document.body, { code, metaKey: true }); fireEvent.keyDown(document.body, { code, ctrlKey: true, metaKey: true });
+  }
+  await settle(); expect(call).not.toHaveBeenCalled();
 });
 it('a real double click renames without two toggle writes, while a single click toggles after the click window', async () => {
   vi.useFakeTimers(); const { ui, call } = setup(); render(ui()); const name = screen.getByRole('button', { name: 'Voices' });

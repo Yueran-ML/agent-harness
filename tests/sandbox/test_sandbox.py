@@ -33,6 +33,7 @@ from support.git_repos import GIT, apart, git, needs_git
 from support.links import link_directory, link_file
 from support.names import short_name
 from support.sandboxes import Holding
+from support.spellings import needs_case_ignored
 
 MODES: tuple[Mode, ...] = ("read-only", "workspace-write", "danger-full-access")
 KINDS: tuple[Kind, ...] = ("read", "write")
@@ -458,6 +459,22 @@ def test_a_protected_name_that_leads_out_of_the_working_directory_protects_what_
 
     assert refusal is not None
     assert refusal.code == "PROTECTED"
+
+
+@needs_case_ignored
+def test_what_a_protected_name_leads_to_is_protected_in_whatever_case_the_link_writes_it(
+    seam: tuple[Fs, Sandbox, Session], work: Path, tmp_path: Path
+) -> None:
+    fs, sandbox, session = seam
+    sandbox.set_mode(session, "workspace-write")
+    (tmp_path / "Elsewhere").mkdir()
+    link_directory(work / ".git", tmp_path / "ELSEWHERE")
+
+    for written in (".git/config", str(tmp_path / "Elsewhere" / "config")):
+        refusal = fs.judge(Access(session, work, locate(work, written), "write", "probe"))
+
+        assert refusal is not None, written
+        assert refusal.code == "PROTECTED", written
 
 
 def test_a_change_of_the_mode_counts_from_the_next_access_on(

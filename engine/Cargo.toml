@@ -69,6 +69,26 @@ windows = { version = "=0.62.2", features = [
     "Win32_UI_Input_Pointer",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# The layer of the view on macOS (crates/view): a CAMetalLayer in a context of Core Animation of
+# the engine's own, which the desktop shows in its window, and the colour space that it declares
+# of what is drawn in it (`CGColorSpace`, its name read by the tests as a `CFString`). The versions
+# that the lock already has, as wgpu brings them for Metal.
+objc2 = "=0.6.5"
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSDictionary"] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFCGTypes", "CFString"] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGColor", "CGColorSpace"] }
+objc2-quartz-core = { version = "=0.3.2", default-features = false, features = [
+    "std",
+    "CALayer",
+    "CAMetalLayer",
+    "CATransaction",
+    "CATransform3D",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+] }
+# The class of service of the thread of the mix on macOS, and the time of the processor that it
+# took on macOS and Linux (crates/audio). The version that the lock already has.
+libc = "=0.2.191"
 # The XML of the files that are exchanged with other editors, read (crates/interchange): a tree
 # of the whole text, with no dependency of its own. The version that the lock already has, for
 # the fonts of Linux.

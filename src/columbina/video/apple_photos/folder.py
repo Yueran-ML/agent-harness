@@ -15,7 +15,11 @@ in a folder is read so (P8, step 1 of the plan), folder by folder, its folders w
   keywords, title, caption and place.
 - **Everything else** that is a picture is a plain photo, and a movie that is no live part a
   video, added as media. Other files are passed over, and so are folders whose names begin
-  with a dot.
+  with a dot. So are the files whose names begin with ``._``. macOS writes one beside a file
+  that has attributes of its own where the disk cannot keep them, as on a card or a stick of
+  exFAT or FAT and on some shares of the network. It is named after the file, ending and all
+  (``._IMG_1234.HEIC``), and it holds those attributes, never a picture. A card that a Mac
+  wrote to brings them to Windows as well.
 - **Albums**, where they are asked for: the folder becomes an album of its name, and each
   folder within it that holds photos an album inside the album of the folder that it is in.
 """
@@ -152,6 +156,9 @@ def _plan(
     movies: list[Path] = []
     sidecars: dict[str, Path] = {}
     for name in names:
+        if name.startswith("._"):
+            # What macOS wrote beside a file on a disk without attributes, see the module.
+            continue
         path = folder / name
         ending = path.suffix.casefold()
         if ending in PICTURES:

@@ -11,7 +11,7 @@ import type { PhotoJobs } from '../jobs/useJobs';
 import type { PhotoTool } from '../tools/usePhotoTool';
 import {
   allFacesOps, BEAUTY_ROWS, beautyOf, BLEMISH_NAMES, BLEMISHES, blemishesOps, faceGlassesOps, faceNumber, faceOffOps, faceOwnOps,
-  isDeformation, molesOps, ownOf, personOf, personOps, protectOps, resetOps, RESHAPE_ROWS, reshapeOf, restoreOps, sliderSent, sliderValue,
+  isDeformation, molesOps, ownOf, personOf, personOps, protectOps, resetOps, RESHAPE_ROWS, reshapeOf, restoreOps, sliderDefault, sliderSent, sliderValue,
   STYLE_NAMES, styleOf, STYLES, strengthOps, type FaceSource, type ItemRow, type SliderContext, type SliderId,
 } from './beauty';
 import { FacesList } from './FacesList';
@@ -130,10 +130,11 @@ function useFaceSource(bridge: Pick<EngineBridge, 'call'>, session: number, phot
 }
 
 /**
- * A slider of the Beauty tab: its name (with the mark of a deformation), its value as a slider of 0 to 100 shows it, and its track,
- * whose drag, or run of keys, is one step to undo. A hint under it says what the engine found of it.
+ * A slider of the Beauty tab: its name (with the mark of a deformation), which a double click puts back to its default, its value as
+ * a slider of 0 to 100 shows it, and its track, whose drag, or run of keys, is one step to undo. A hint under it says what the engine
+ * found of it.
  */
-function BeautySlider({ slider, label, least, most, value, disabled, deformation, hint, onStart, onMove, onEnd }: {
+function BeautySlider({ slider, label, least, most, value, disabled, deformation, hint, onStart, onMove, onEnd, onReset }: {
   slider: SliderId; label: string; least: number; most: number;
   /** The share that it is at. */
   value: number;
@@ -141,12 +142,13 @@ function BeautySlider({ slider, label, least, most, value, disabled, deformation
   /** The mark of a deformation, or none. */
   deformation: string | null;
   hint: string | null;
-  onStart: () => void; onMove: (value: number) => void; onEnd: () => void;
+  onStart: () => void; onMove: (value: number) => void; onEnd: () => void; onReset: () => void;
 }) {
   const id = useId();
   const shown = Math.round(value * 100);
   return <div className="photo-beauty-slider" data-slider={slider} data-disabled={disabled || undefined} data-test={`beauty-${slider}`}>
-    <label className="photo-beauty-slider-name" htmlFor={id}>
+    <label className="photo-beauty-slider-name" htmlFor={id}
+      onDoubleClick={(event) => { event.preventDefault(); if (!disabled) onReset(); }}>
       <span>{label}</span>
       {deformation !== null && <span className="photo-beauty-deformation" data-test="beauty-deformation-mark">{deformation}</span>}
     </label>
@@ -266,6 +268,14 @@ export function BeautyTab({ bridge, session, revision, photo, look, onApply, onP
   };
   const shownValue = (slider: SliderId) => (dragged !== null && dragged.slider === slider ? dragged.value
     : sliderValue(version, slider, ownFace));
+  // A double click on a slider's name puts it back to its default, one step; where the layer is not there yet it is there already.
+  const reset = (slider: SliderId) => {
+    const at = now.current;
+    const value = sliderDefault(slider);
+    if (held.current !== null || at.photoId === null || shownValue(slider) === value) return;
+    const sent = sliderSent(at.photoId, at.version, slider, value, at.context);
+    if (sent !== null && !sent.added) void at.onApply(sent.ops);
+  };
 
   if (photo === null) {
     return <div className="photo-beauty" data-test="beauty-tab">
@@ -301,12 +311,16 @@ export function BeautyTab({ bridge, session, revision, photo, look, onApply, onP
     if (band === undefined) return analysed ? said['The legs of a person are not found in this photo.'] : null;
     return stretched > 0 ? said['Another person is stretched with the legs.'] : null;
   };
+  // The items of the faces (every one of the beauty layer, and the eyes, the face and the chin of the reshape) do nothing where no
+  // face is found, or the faces are not detected yet.
+  const faceless = !analysed || faces.length === 0;
   const itemSlider = (row: ItemRow) => {
     const legsLost = row.layer === 'reshape' && row.value === 'legs' && band === undefined;
+    const ofFaces = row.layer === 'beauty' || row.own !== null;
     return <BeautySlider key={row.id} slider={row.id} label={labels[row.label]} least={row.least} most={row.most} value={shownValue(row.id)}
-      disabled={(row.layer === 'beauty' ? beautyLocked : reshapeLocked) || legsLost}
+      disabled={(row.layer === 'beauty' ? beautyLocked : reshapeLocked) || legsLost || (ofFaces && faceless)}
       deformation={isDeformation(row) ? labels.Deformation : null} hint={hintOf(row)}
-      onStart={() => { start(row.id); }} onMove={value => move(row.id, value)} onEnd={end} />;
+      onStart={() => { start(row.id); }} onMove={value => move(row.id, value)} onEnd={end} onReset={() => reset(row.id)} />;
   };
 
   // Show mesh and Erase: the page's tool, bound on the photo shown.
@@ -338,7 +352,7 @@ export function BeautyTab({ bridge, session, revision, photo, look, onApply, onP
       </div>
       <BeautySlider slider="strength" label={labels.Strength} least={0} most={1} value={shownValue('strength')}
         disabled={strengthOps(on, version, 1).length === 0} deformation={null} hint={null}
-        onStart={() => { start('strength'); }} onMove={value => move('strength', value)} onEnd={end} />
+        onStart={() => { start('strength'); }} onMove={value => move('strength', value)} onEnd={end} onReset={() => reset('strength')} />
     </section>
 
     <section className="photo-beauty-group" aria-labelledby={`${id}-items`} data-test="beauty-items">

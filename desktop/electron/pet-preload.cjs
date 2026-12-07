@@ -6,6 +6,8 @@ const subscribe = (channel, callback) => {
   return () => ipcRenderer.removeListener(channel, listener);
 };
 contextBridge.exposeInMainWorld('columbinaPet', {
+  // A press of the left button with Control is the right click on a Mac, and the page goes by the system.
+  platform: process.platform,
   ready: () => ipcRenderer.invoke('columbina-pet:ready'),
   onShown: (callback) => subscribe('columbina-pet:shown', callback),
   onSheet: (callback) => subscribe('columbina-pet:sheet', callback),

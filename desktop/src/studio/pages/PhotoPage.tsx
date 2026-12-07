@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
+import { deletingKey, shortcutOf } from '../../app/system';
 import { Sheet } from '../../app/Sheet';
 import type { EngineBridge } from '../../bridge';
 import type { Messages } from '../../messages/en';
@@ -108,7 +109,7 @@ interface Props {
    */
   onOpenInColor?: (photo: string, album: string | null, layer?: string) => void;
   /** Open the Project Settings on one of their panels: the AI models, where a job fails for a model that is not installed. */
-  onOpenSettings?: (panel: SettingsPanel) => void;
+  onOpenSettings?: (panel: SettingsPanel, model?: string) => void;
 }
 
 /**
@@ -143,6 +144,7 @@ function PhotoSession({
   const labels = words.label.studio.photoPage;
   const said = words.hint.studio.photoPage;
   const keysHint = useId();
+  const keysSaid = said.keys(shortcutOf('Alt'), shortcutOf('Ctrl+Shift+C'), shortcutOf('Ctrl+Shift+V'), shortcutOf('Ctrl+Shift+S'), shortcutOf('Ctrl+Shift+E'));
   const root = useRef<HTMLDivElement>(null);
   const [album, setAlbum] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
@@ -572,15 +574,15 @@ function PhotoSession({
       <PhotoMenu photo={currentPhoto?.id ?? null} picture={currentPicture} jobs={jobs} />
       <span className="photo-tool-group" role="group" aria-label={settingsLabels.copyTitle}>
         <button type="button" className="photo-tool" disabled={currentPhoto === null} aria-label={settingsLabels.copy}
-          title={`${settingsLabels.copy} (Ctrl+Shift+C)`} onClick={() => run.current({ kind: 'copySettings' })} data-test="settings-copy">
+          title={`${settingsLabels.copy} (${shortcutOf('Ctrl+Shift+C')})`} onClick={() => run.current({ kind: 'copySettings' })} data-test="settings-copy">
           <Copy size={14} aria-hidden="true" />
         </button>
         <button type="button" className="photo-tool" disabled={copied === null || targets.length === 0} aria-label={settingsLabels.paste}
-          title={`${settingsLabels.paste} (Ctrl+Shift+V)`} onClick={paste} data-test="settings-paste">
+          title={`${settingsLabels.paste} (${shortcutOf('Ctrl+Shift+V')})`} onClick={paste} data-test="settings-paste">
           <ClipboardPaste size={14} aria-hidden="true" />
         </button>
         <button type="button" className="photo-tool" disabled={!canSync} aria-label={settingsLabels.sync}
-          title={`${settingsLabels.sync} (Ctrl+Shift+S)`} onClick={() => run.current({ kind: 'syncSettings' })} data-test="settings-sync">
+          title={`${settingsLabels.sync} (${shortcutOf('Ctrl+Shift+S')})`} onClick={() => run.current({ kind: 'syncSettings' })} data-test="settings-sync">
           <RefreshCw size={14} aria-hidden="true" />
         </button>
         <button type="button" className="photo-tool" disabled={targets.length === 0} aria-label={settingsLabels.reset} title={settingsLabels.reset}
@@ -589,20 +591,20 @@ function PhotoSession({
         </button>
       </span>
       {bridge.exportPhotos !== undefined && <button type="button" className="photo-tool" disabled={!canExport}
-        title={`${labels.export.open} (Ctrl+Shift+E)`} onClick={() => run.current({ kind: 'export' })} data-test="export-open">
+        title={`${labels.export.open} (${shortcutOf('Ctrl+Shift+E')})`} onClick={() => run.current({ kind: 'export' })} data-test="export-open">
         <ImageDown size={14} aria-hidden="true" /><span>{labels.export.open}</span>
       </button>}
       <button type="button" className="photo-tool" disabled={!canMove('earlier')} aria-label={labels.moveEarlier}
-        title={`${labels.moveEarlier} (Alt+←)`} onClick={() => reorder('earlier')} data-test="move-earlier">
+        title={`${labels.moveEarlier} (${shortcutOf('Alt+←')})`} onClick={() => reorder('earlier')} data-test="move-earlier">
         <ArrowLeft size={14} aria-hidden="true" />
       </button>
       <button type="button" className="photo-tool" disabled={!canMove('later')} aria-label={labels.moveLater}
-        title={`${labels.moveLater} (Alt+→)`} onClick={() => reorder('later')} data-test="move-later">
+        title={`${labels.moveLater} (${shortcutOf('Alt+→')})`} onClick={() => reorder('later')} data-test="move-later">
         <ArrowRight size={14} aria-hidden="true" />
       </button>
-      <span className="photo-keys" title={said.keys} aria-hidden="true"><Keyboard size={14} /></span>
-      <p id={keysHint} className="sr-only">{said.keys}</p>
-      <button type="button" className="photo-tool" disabled={targets.length === 0} title={`${removeWords} (Delete)`}
+      <span className="photo-keys" title={keysSaid} aria-hidden="true"><Keyboard size={14} /></span>
+      <p id={keysHint} className="sr-only">{keysSaid}</p>
+      <button type="button" className="photo-tool" disabled={targets.length === 0} title={`${removeWords} (${shortcutOf(deletingKey())})`}
         onClick={() => remove(targets.map(photo => photo.id))} data-test="remove-photos">
         <ImageMinus size={14} aria-hidden="true" /><span>{removeWords}</span>
       </button>
@@ -651,7 +653,8 @@ function PhotoSession({
           cropping={croppingNow} onCrop={() => run.current({ kind: 'crop' })} cropPanel={croppingNow ? <CropPanel tool={crop} /> : rangePanel}
           comparing={{ ...comparing, before }} onCompare={setComparing}
           status={status !== null && status.photo === current ? status : null} toolBar={toolBar} toolOptions={toolOptions} />}
-      <JobBar jobs={jobs.jobs} onCancel={jobs.cancel} onDismiss={jobs.dismiss} />
+      <JobBar jobs={jobs.jobs} bridge={bridge} session={session} onCancel={jobs.cancel} onDismiss={jobs.dismiss}
+        onModels={onOpenSettings === undefined ? undefined : model => onOpenSettings('ai', model)} />
     </section>
     <PhotoInspector tab={tab} onTab={setTab} bridge={bridge} session={session} revision={revision} look={currentLook} photo={currentPhoto}
       media={currentMedia} picture={currentPicture} mediaById={mediaById} chosen={targets} reader={reader} onEdit={send} onApply={apply}

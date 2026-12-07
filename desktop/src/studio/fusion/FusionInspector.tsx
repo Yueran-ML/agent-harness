@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Eraser, Minus, Plus, Target, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
+import { shortcutOf } from '../../app/system';
 import type { EngineBridge } from '../../bridge';
 import type { Menu, MenuItem } from '../color/ColorMenu';
 import { CoveringMenu } from '../color/CoveringMenu';
@@ -642,7 +643,7 @@ export function FusionInspector({ bridge, session, revision, timeline, clip, med
           onClick={() => void commit(build((found, keyFrameNow, where) => setPlanar(where, found, { reference: keyFrameNow })))}>
           {settings.setReference}</button>
       </div>
-      <p className="caption" data-test="planar-region">{said.planarRegion}</p>
+      <p className="caption" data-test="planar-region">{said.planarRegion(shortcutOf('Alt'))}</p>
       {params.operation === 'corner_pin' && <>
         <h3 className="inspector-section">{labels.planarTabs.cornerPin}</h3>
         {CORNERS.flatMap(corner => [cornerNumber(corner, 'x', cornerNames[corner][0]), cornerNumber(corner, 'y', cornerNames[corner][1])])}

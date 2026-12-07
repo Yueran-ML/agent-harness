@@ -14,6 +14,8 @@ export interface ScopesWindowContext {
 
 /** What the floating window of the video scopes can ask of the shell. It can ask nothing else of the system. */
 export interface ScopesBridge {
+  /** The system that the application runs on, as Node names it: `win32`, `darwin` or `linux`, as the main window is told it. */
+  platform: string;
   context(): Promise<ScopesWindowContext>;
   onContext(listener: (context: ScopesWindowContext) => void): () => void;
   /** `scopes.subscribe`, `scopes.set` and `scopes.unsubscribe` of its own scopes. */

@@ -503,9 +503,15 @@
   gap: var(--s1);
   padding: var(--s1) var(--s2) 0;
   border-bottom: 1px solid var(--line);
+  /* Tabs whose names are longer than the panel is wide (in Japanese, the five of the inspector) are scrolled sideways. */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
 }
 
 .photo-tabs [role='tab'] {
+  flex: none;
+  white-space: nowrap;
   height: 30px;
   padding: 0 var(--s2);
   border-radius: var(--r1) var(--r1) 0 0;
@@ -1202,11 +1208,11 @@ textarea.photo-text {
 }
 
 .photo-preset-menu {
-  position: absolute;
-  z-index: 2;
-  right: 0;
-  top: 100%;
+  /* Laid over the window (`PortalMenu`), by the "…" of its card: the list of the cards clips what overflows it. */
+  position: fixed;
+  z-index: 82;
   min-width: 140px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   padding: var(--s1);

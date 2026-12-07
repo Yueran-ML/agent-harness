@@ -65,6 +65,7 @@ from columbina.sandbox.base import (
 )
 from columbina.sandbox.docker import Docker, DockerConfig, absent
 from columbina.session import SESSIONS, EventData, Projection, Session, SessionEvent
+from columbina.spelling import real
 
 __all__ = [
     "PROTECTED",
@@ -188,7 +189,8 @@ def _protected(access: Access) -> str | None:
         if part.casefold() in PROTECTED:
             return part
     for name in PROTECTED:
-        led = Path(os.path.realpath((root or where.root) / name))
+        # Spelled as the disk spells it, as the path is, whatever case a link writes it in.
+        led = real((root or where.root) / name)
         if led == where.path or led in where.path.parents:
             return name
     return None

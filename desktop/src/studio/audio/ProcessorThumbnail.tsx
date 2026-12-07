@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { contextClick } from '../clicks';
 import type { Dynamics, Equalizer } from '../engine';
 import { CoveringMenu } from '../color/CoveringMenu';
 import type { Menu } from '../color/ColorMenu';
@@ -33,7 +34,8 @@ export function ProcessorThumbnail({ name, module, on, disabled, context, settin
   return <><button type="button" className="processor-thumbnail" aria-label={`${module === 'eq' ? 'EQ' : t('Dynamics')} ${name}`} aria-pressed={openOnClick ? undefined : on}
     data-automation-state={enableTarget ? automation?.status(enableTarget) ?? undefined : undefined}
     onContextMenu={event => { event.preventDefault(); event.stopPropagation(); if (timer.current) clearTimeout(timer.current); timer.current = null;
-      const saved = pastedProcessor(module, settings), modifiers = { altKey: event.altKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey };
+      // On a Mac Control with the left button makes the right click, so it is no key held with the paste; ⌘ there is held as Ctrl.
+      const saved = pastedProcessor(module, settings), modifiers = { altKey: event.altKey, ctrlKey: event.ctrlKey && !contextClick(event), shiftKey: event.shiftKey, metaKey: event.metaKey };
       setMenu({ x: event.clientX, y: event.clientY, label: `${module === 'eq' ? 'EQ' : t('Dynamics')} ${name}`, items: [
         { id: 'copy-processor', label: t('Copy'), run: () => copyProcessor(module, settings) },
         { id: 'paste-processor', label: t('Paste'), disabled: disabled || !saved, run: () => { if (saved) onPaste(saved, modifiers); } },
@@ -46,7 +48,7 @@ export function ProcessorThumbnail({ name, module, on, disabled, context, settin
       if (openOnClick) { onOpen(); return; }
       if (disabled) return;
       if (event.detail > 1) { timer.current = null; return; }
-      const modifiers = { altKey: event.altKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey };
+      const modifiers = { altKey: event.altKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, metaKey: event.metaKey };
       if (event.detail === 0) onToggle(modifiers);
       // Leave the usual Windows double-click interval for the second click to cancel this write.
       else timer.current = setTimeout(() => {

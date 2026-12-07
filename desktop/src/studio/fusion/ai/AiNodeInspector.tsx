@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Crosshair, Eraser, RefreshCw, Scan } from 'lucide-react';
 import { useWords } from '../../../app/locale';
+import { onMac } from '../../../app/system';
 import type { EngineBridge } from '../../../bridge';
 import type { Messages } from '../../../messages/en';
 import { refusalSentence } from '../../ai/reasons';
@@ -401,7 +402,9 @@ function MagicMaskSettings({ node, common, bridge, timeline, clip, source, frame
   const set = (patch: Record<string, unknown>) => void send(found => (found.kind === 'magic_mask' ? patch : null));
   return <>
     <h3 className="inspector-section">{labels['Tracking']}</h3>
-    <p className="caption" data-test="fusion-ai-strokes-hint">{said['Draw strokes over what to pick on the picture below. Blue strokes add to the mask and red ones take from it, as do strokes drawn with Alt held.']}</p>
+    <p className="caption" data-test="fusion-ai-strokes-hint">{said[onMac()
+      ? 'Draw strokes over what to pick on the picture below. Blue strokes add to the mask and red ones take from it, as do strokes drawn with ⌥ held.'
+      : 'Draw strokes over what to pick on the picture below. Blue strokes add to the mask and red ones take from it, as do strokes drawn with Alt held.']}</p>
     <StrokePad bridge={bridge} media={source?.id ?? null} frame={at} aspect={aspect} clicks={clicksAt(objects, at)} adds={mode === 'add'} locked={locked}
       common={common} onStroke={stroked} />
     {problem !== null && <p className="caption" role="alert" data-test="fusion-ai-problem">{problem}</p>}

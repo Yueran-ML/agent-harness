@@ -12,6 +12,7 @@ import { en } from '../src/messages/en';
 import { zhCN } from '../src/messages/zh-CN';
 import { emptyGrade, newPhoto, presetMix, type AppliedPreset, type Grade, type GradeNode, type Photo } from '../src/studio/engine';
 import { FINE, HISTOGRAM_BINS, HISTOGRAM_MS, keptValue, keyed, PhotoTab, sliderText } from '../src/studio/photo/PhotoTab';
+import { composing } from './composing';
 import { likeABrowser } from './mounted';
 
 const all = (name: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(`[data-test="${name}"]`)];
@@ -223,6 +224,22 @@ describe('the Photo tab', () => {
     await settle();
     expect(given.calls('transaction.apply')).toHaveLength(count);
     expect(field('blacks').value).toBe('0');
+  });
+
+  it('leaves Enter and Escape in the field of a slider to an input method that is putting a number together', async () => {
+    const given = engine();
+    mount(given, photoWith('p1', emptyGrade()));
+    await settle();
+    fireEvent.focus(field('whites'));
+    fireEvent.change(field('whites'), { target: { value: '+20' } });
+    fireEvent.keyDown(field('whites'), composing('Enter'));
+    await settle();
+    expect(given.calls('transaction.apply')).toEqual([]);
+    fireEvent.keyDown(field('whites'), composing('Escape'));
+    expect(field('whites').value).toBe('+20');
+    fireEvent.keyDown(field('whites'), { key: 'Enter' });
+    await settle();
+    expect(given.calls('transaction.apply').at(-1)!.ops).toEqual([{ edit: 'set_photo_basic', photo: 'p1', settings: { whites: 20 } }]);
   });
 
   it('marks the sliders that the last preset set while it is as it left them', async () => {

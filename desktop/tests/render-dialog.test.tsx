@@ -363,6 +363,18 @@ describe('the progress of the export', () => {
     expect(one('render-progress')!.dataset.state).toBe('done');
   });
 
+  it('names where the file is shown as the system does: in the Finder on macOS, in its folder on Windows', async () => {
+    for (const [platform, reveal] of [['darwin', 'Show in Finder'], ['win32', 'Show in folder']]) {
+      cleanup();
+      vi.stubGlobal('columbina', { platform });
+      const { progress, bridge } = await started();
+      progress({ state: 'done', frame: 200, encoder: 'hevc_nvenc', path: 'F:\\out\\Main.mp4' });
+      expect(one('render-reveal')!.textContent, platform).toBe(reveal);
+      fireEvent.click(one('render-reveal')!); await settle();
+      expect(bridge.reveal, platform).toHaveBeenCalledWith('render-1');
+    }
+  });
+
   it('says that ProRes was written where the computer has no encoder for H.264 or HEVC', async () => {
     const { progress } = await started();
     progress({ state: 'done', frame: 200, encoder: 'prores_ks', path: 'F:\\out\\Main.mov', message: 'no hardware H.264 encoder; wrote ProRes' });
@@ -373,10 +385,15 @@ describe('the progress of the export', () => {
     expect(one('render-fallback-system')).toBeNull();
     expect(encodedBySystem({ state: 'done', encoder: 'h264_mf', fallback: true })).toBe(true);
     expect(encodedBySystem({ state: 'done', encoder: 'hevc_mf', fallback: true })).toBe(true);
+    // VideoToolbox on the processor of a Mac keeps the name of the encoder of the graphics: the fallback says which it was.
+    expect(encodedBySystem({ state: 'done', encoder: 'h264_videotoolbox', fallback: true })).toBe(true);
+    expect(encodedBySystem({ state: 'done', encoder: 'hevc_videotoolbox', fallback: true })).toBe(true);
     // Asked for by its name it is no fallback; nor is a film still running, or one of the card.
     expect(encodedBySystem({ state: 'done', encoder: 'h264_mf', fallback: false })).toBe(false);
     expect(encodedBySystem({ state: 'running', encoder: 'h264_mf', fallback: true })).toBe(false);
     expect(encodedBySystem({ state: 'done', encoder: 'h264_nvenc', fallback: false })).toBe(false);
+    expect(encodedBySystem({ state: 'done', encoder: 'hevc_videotoolbox', fallback: false })).toBe(false);
+    expect(encodedBySystem({ state: 'running', encoder: 'h264_videotoolbox', fallback: true })).toBe(false);
     expect(encodedBySystem({ state: 'done', encoder: null, fallback: true })).toBe(false);
     expect(fellBack({ state: 'running', codec: 'h264', encoder: 'prores_ks' })).toBe(false);
   });
@@ -390,6 +407,36 @@ describe('the progress of the export', () => {
     // The file is the one asked for: nothing says ProRes.
     expect(one('render-fallback')).toBeNull();
     expect(one('render-progress')!.textContent).toContain('Main.mp4');
+  });
+
+  it('says that macOS encoded the film on the processor where the graphics of the Mac cannot encode it', async () => {
+    const { progress } = await started();
+    progress({ state: 'running', frame: 20, encoder: 'hevc_videotoolbox', fallback: true });
+    expect(one('render-fallback-system')).toBeNull();
+    progress({ state: 'done', frame: 200, encoder: 'hevc_videotoolbox', path: '/Users/me/Movies/Main.mp4' });
+    expect(one('render-fallback-system')!.textContent).toBe('The graphics of this Mac cannot encode this film, so macOS encoded it on the processor (VideoToolbox). That is slower, and the file is in the format you asked for.');
+    expect(one('render-fallback')).toBeNull();
+    // The encoder of the graphics of the Mac wrote it as it was asked: nothing is said.
+    cleanup();
+    const card = await started();
+    card.progress({ state: 'done', frame: 200, encoder: 'hevc_videotoolbox', path: '/Users/me/Movies/Main.mp4' });
+    expect(one('render-progress')!.dataset.state).toBe('done');
+    expect(one('render-fallback-system')).toBeNull();
+  });
+
+  it('says in Chinese which system encoded the film, by the encoder that wrote it', async () => {
+    const engine = await mount('Edit', zhCN);
+    openExport(); await settle();
+    await exportTo();
+    engine.progress({ state: 'done', frame: 200, encoder: 'h264_videotoolbox', fallback: true, path: '/Users/me/Movies/Main.mp4' });
+    expect(one('render-fallback-system')!.textContent).toBe(zhCN.hint.studio.render.fallbackSystemMac);
+    expect(zhCN.hint.studio.render.fallbackSystemMac).toContain('macOS');
+    cleanup();
+    const other = await mount('Edit', zhCN);
+    openExport(); await settle();
+    await exportTo();
+    other.progress({ state: 'done', frame: 200, encoder: 'h264_mf', fallback: true, path: 'F:\\out\\Main.mp4' });
+    expect(one('render-fallback-system')!.textContent).toBe(zhCN.hint.studio.render.fallbackSystem);
   });
 
   it('says why it failed, in the words of the engine', async () => {

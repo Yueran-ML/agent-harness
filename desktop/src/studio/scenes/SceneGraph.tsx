@@ -3,6 +3,8 @@ import {
   columnsOf, columnsPath, cutsPath, foundAt, frameAtShare, GRAPH_HEIGHT, GRAPH_WIDTH, roundThreshold, valueAt, xOfFrame, type Probabilities, type Run,
 } from './model';
 import type { SceneWords } from './words';
+import { contextClick } from '../clicks';
+import { wheelSteps } from '../wheel';
 
 /** The In and Out of the window (its own, for Prune), each a frame of the media, or none. */
 export interface SceneMarks { in: number | null; out: number | null }
@@ -62,6 +64,8 @@ export function SceneGraph({ found, count, cuts, cutSet, threshold, frame, start
   const { labels } = words;
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<'seek' | 'threshold' | null>(null);
+  // What the wheel has turned that is no step of the scroll yet, on macOS (`wheelSteps`).
+  const wheelRest = useRef(0);
   const columns = useMemo(() => columnsOf(found, start, span, cutSet), [found, start, span, cutSet]);
   const below = useMemo(() => columnsPath(columns), [columns]);
   const detected = useMemo(() => cutsPath(cuts.filter(cut => foundAt(found.values, cut, threshold)), start, span, cut => valueAt(found.values, cut)),
@@ -99,7 +103,7 @@ export function SceneGraph({ found, count, cuts, cutSet, threshold, frame, start
   return <div className="scene-graph-side">
     <div ref={box} className="scene-graph" role="group" aria-label={labels['Probability of a cut']} data-start={start} data-span={span}
       onPointerDown={(event) => {
-        if (event.button !== 0) return;
+        if (event.button !== 0 || contextClick(event)) return;
         drag.current = 'seek';
         capture(event);
         follow(event);
@@ -110,7 +114,9 @@ export function SceneGraph({ found, count, cuts, cutSet, threshold, frame, start
       onWheel={(event) => {
         const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
         if (delta === 0 || span >= count) return;
-        onScroll(start + Math.sign(delta) * Math.max(1, Math.round(span / 10)));
+        // A tenth of the frames shown for each event, and on macOS for each detent that a swipe adds up to (`wheelSteps`).
+        const steps = wheelSteps(delta, event.deltaMode, wheelRest);
+        if (steps !== 0) onScroll(start - steps * Math.max(1, Math.round(span / 10)));
       }}
       data-test="scene-graph">
       {marked && markRight > markLeft && <span className="scene-graph-marked" style={{ left: percent(markLeft), width: percent(markRight - markLeft) }}
@@ -125,7 +131,7 @@ export function SceneGraph({ found, count, cuts, cutSet, threshold, frame, start
       <div className="scene-graph-threshold" role="slider" tabIndex={0} aria-label={labels['Cut threshold']} aria-orientation="vertical"
         aria-valuemin={0} aria-valuemax={1} aria-valuenow={threshold} aria-valuetext={threshold.toFixed(2)} style={{ top: percent(1 - threshold) }}
         onPointerDown={(event) => {
-          if (event.button !== 0) return;
+          if (event.button !== 0 || contextClick(event)) return;
           event.stopPropagation();
           drag.current = 'threshold';
           capture(event);

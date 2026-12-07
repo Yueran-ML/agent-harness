@@ -309,6 +309,14 @@ export interface ColumbinaBridge {
   videoTools(): Promise<VideoTools>;
   /** Let the agent of a project use the tools of video and photo from the next start of the service, or not. It answers as `videoTools`. */
   setVideoTools(on: boolean): Promise<VideoTools>;
+  /**
+   * Whether the engine brings the DirectX Shader Compiler (on Windows), what the user chose of its terms (null: not asked yet),
+   * and the terms to show. Until they are accepted, engines compile their shaders with FXC. A choice counts from the next start
+   * of an engine.
+   */
+  dxc(): Promise<DxcTerms>;
+  /** Accept or decline the terms of the DirectX Shader Compiler. Anything but `accepted` declines. It answers as `dxc`. */
+  setDxc(choice: DxcChoice): Promise<DxcTerms>;
   /** The settings of workflows, as their file holds them. The service reads the file when it starts. */
   workflowSettings(): Promise<WorkflowSettingsRead>;
   /**
@@ -575,6 +583,16 @@ export interface PetChoices {
   pets: PetChoice[];
   folder: string;
   stateFile: string;
+}
+
+/** What the user chose of the terms of the DirectX Shader Compiler. */
+export type DxcChoice = 'accepted' | 'declined';
+
+/** The DirectX Shader Compiler that the engine brings, what the user chose of its terms, and the terms (Markdown). */
+export interface DxcTerms {
+  brought: boolean;
+  choice: DxcChoice | null;
+  terms: string | null;
 }
 
 /** Whether the agent of a project may use the tools of video and photo, and whether the service that runs now was started so. */

@@ -13,6 +13,11 @@ const { StringDecoder } = require('node:string_decoder');
 
 const PROTOCOL = 2;
 /**
+ * The least `features` that an engine must tell in `hello` for this application to use it (PROTOCOL.md, `hello`).
+ * An engine that tells none, one built before 0.2.0, is of features 0.
+ */
+const FEATURES = 1;
+/**
  * How long an engine is given to say where it listens, in milliseconds; and again after each step that it says it
  * has made in reading the project (`project_recovery` with a `progress` that grew), up to `RECOVERY_MOST_MS` in all.
  */
@@ -236,6 +241,22 @@ function wireOf(socket, { notified, gone }) {
       socket.destroy();
     },
   };
+}
+
+/**
+ * Refuse an engine older than this application needs, saying both versions; `version` is this application's. Such an
+ * engine is not tried again: an older program does not become newer while it is waited for.
+ */
+function checkFeatures(hello, version) {
+  const features = hello?.features === undefined ? 0 : hello.features;
+  if (Number.isSafeInteger(features) && features >= FEATURES) return;
+  const engine = typeof hello?.engine === 'string' && hello.engine ? hello.engine : 'of an unknown version';
+  const told = Number.isSafeInteger(features) ? `features ${features}` : `features ${JSON.stringify(features)}`;
+  const error = failure(
+    `The engine ${engine} is older than this application ${version ?? 'of an unknown version'} (it tells ${told}, and the application needs ${FEATURES}). `
+    + 'Update the engine with the application, or build engine/ of the repository again.',
+  );
+  throw Object.assign(error, { older: true });
 }
 
 /** Say hello as the desktop, and check that the engine there has this project open. */
@@ -483,6 +504,8 @@ async function sessionAt(socket, address, started, options, rules, takeOver = fa
         return null;
       }
     }
+    // After the yield: a headless engine that is older is asked to yield all the same, and one of this application started.
+    checkFeatures(hello, options.version);
     const other = await connectTo(address);
     if (!other) throw failure(`The engine did not answer a second connection at ${address}.`);
     // Every connection that said hello is told of every change: the main one hands them on.
@@ -570,6 +593,7 @@ async function openEngine(options) {
         until = Date.now() + OPEN_MS;
         continue;
       } catch (error) {
+        if (error.older) throw error;
         why = error.message;
         await moment();
         continue;
@@ -581,4 +605,4 @@ async function openEngine(options) {
   throw failure(`No engine for the project ${options.project} could be reached: ${why}.`);
 }
 
-module.exports = { openEngine, engineAt, PROTOCOL };
+module.exports = { openEngine, engineAt, PROTOCOL, FEATURES };

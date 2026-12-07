@@ -656,6 +656,8 @@ class Fake:
         self.noise: list[bytes] = []
         self.project_dir: str | None = None
         self.headless: bool | None = True
+        # What hello tells of `features`; None leaves it out, as an engine before 0.2.0 did.
+        self.features: int | None = 1
         self.asked: list[str] = []
         self.edits: list[dict[str, Any]] = []
         self.clamped: list[int] = []
@@ -802,6 +804,8 @@ class Fake:
         }
         if self.headless is not None:
             said["headless"] = self.headless
+        if self.features is not None:
+            said["features"] = self.features
         return said
 
     def automation_playback(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:

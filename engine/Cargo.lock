@@ -284,7 +284,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-ai"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "columbina-model",
  "realfft",
@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-audio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "columbina-audio",
  "columbina-model",
@@ -314,7 +314,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-cache"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "columbina-model",
  "crc32fast",
@@ -327,7 +327,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-compose"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "columbina-lut",
  "columbina-media",
@@ -342,7 +342,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-infer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "columbina-pixels",
  "libc",
@@ -360,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-interchange"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "columbina-model",
  "flate2",
@@ -371,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-libraw"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cc",
  "columbina-raw",
@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-lut"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pollster",
  "proptest",
@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-media"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "columbina-libraw",
  "columbina-model",
@@ -416,7 +416,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "columbina-model",
  "columbina-track",
@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-ocio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cc",
  "columbina-lut",
@@ -442,7 +442,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-pixels"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "half",
@@ -455,7 +455,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-raw"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "columbina-compose",
  "columbina-model",
@@ -466,14 +466,14 @@ dependencies = [
 
 [[package]]
 name = "columbina-retouch"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "columbina-pixels",
 ]
 
 [[package]]
 name = "columbina-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "columbina-ai",
@@ -513,7 +513,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "columbina-model",
  "columbina-store",
@@ -527,7 +527,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-stretch"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cc",
  "columbina-stretch",
@@ -536,7 +536,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-sync"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "columbina-model",
  "realfft",
@@ -548,7 +548,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-track"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "serde",
@@ -558,7 +558,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-view"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "columbina-compose",
  "columbina-media",
@@ -577,7 +577,7 @@ dependencies = [
 
 [[package]]
 name = "columbina-warp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "columbina-pixels",
 ]

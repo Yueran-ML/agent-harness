@@ -1,7 +1,9 @@
 """What the editing of video asks of ffmpeg and ffprobe, and how it asks.
 
 **The programs.** ffmpeg and ffprobe are programs of the system, not of this
-package. ffmpeg is looked for on the search path the way
+package, or those that the desktop application brings beside its engine, in
+the folder that ``COLUMBINA_FFMPEG_DIR`` names: those are taken first, where
+both are there. Otherwise ffmpeg is looked for on the search path the way
 :mod:`columbina.programs` looks for a program: not in the directory that this
 program was started in, and on no way that leads through a working
 directory. ffprobe is the one beside it, and no other: the two come from one
@@ -33,6 +35,7 @@ from columbina import process, programs
 from columbina.data import Data
 
 __all__ = [
+    "BUNDLED",
     "DEMUXERS",
     "GUARDS",
     "AudioFacts",
@@ -66,6 +69,16 @@ _INSTALL = (
     "Install ffmpeg: on Windows with `winget install Gyan.FFmpeg`, on macOS with "
     "`brew install ffmpeg`, on Linux with the ffmpeg package of the distribution"
 )
+
+BUNDLED = "COLUMBINA_FFMPEG_DIR"
+"""The variable that names the folder of the ffmpeg and the ffprobe that the desktop application
+brings beside its engine. Both are taken from there before any on the search path."""
+
+_BUNDLED_MISSING = (
+    "Update the desktop application to one that brings both, or install ffmpeg 6.0 or newer "
+    "with its ffprobe yourself and put it on the search path"
+)
+"""What is said to do where the desktop application named its folder: not :data:`_INSTALL`."""
 
 
 class MediaUnavailableError(Exception):
@@ -591,24 +604,49 @@ async def silences(
     return silences_in(written, duration_us)
 
 
+def _bundled() -> Path | None:
+    """Return the folder that :data:`BUNDLED` names, or ``None`` where it names no whole path."""
+    named = os.environ.get(BUNDLED, "")
+    if not named or os.pathsep in named or not Path(named).is_absolute():
+        return None
+    return Path(named)
+
+
 def _found(search: str, outside: Sequence[Path]) -> tuple[str, str, tuple[Path, ...]]:
     """Return ffmpeg, the ffprobe beside it, and the directories that their ways must not touch.
 
+    Those of the folder that :data:`BUNDLED` names come first, where both are there. An older
+    desktop application brings ffmpeg alone: the search path is looked at then, as without it.
     This blocks.
 
     Raises:
         MediaUnavailableError: There is no ffmpeg, or no ffprobe beside it.
     """
+    apart = tuple(Path(os.path.realpath(place)) for place in outside)
+    bundled = _bundled()
+    if bundled is not None:
+        ffmpeg = programs.found("ffmpeg", str(bundled), outside)
+        beside = None if ffmpeg is None else programs.found("ffprobe", str(bundled), outside)
+        if ffmpeg is not None and beside is not None:
+            return ffmpeg, beside, apart
+    # Where the desktop application named its folder, the ffmpeg of the system is not the first
+    # thing to install: an application that brings both is.
+    wanted = _INSTALL if bundled is None else _BUNDLED_MISSING
+    brought = (
+        ""
+        if bundled is None
+        else f"The desktop application brings no ffmpeg and ffprobe together in {bundled}, and "
+    )
     ffmpeg = programs.found("ffmpeg", search, outside)
     if ffmpeg is None:
         raise MediaUnavailableError(
-            f"no ffmpeg program was found on the search path. {_INSTALL}. A program that "
-            "lies in the working directory is not taken"
+            f"{brought}no ffmpeg program was found on the search path. {wanted}. A program "
+            "that lies in the working directory is not taken"
         )
     beside = programs.found("ffprobe", str(Path(ffmpeg).parent), outside)
     if beside is None:
         raise MediaUnavailableError(
-            f"there is no ffprobe beside the ffmpeg program {ffmpeg}. The two come from one "
-            f"build, and neither is used without the other. {_INSTALL}"
+            f"{brought}there is no ffprobe beside the ffmpeg program {ffmpeg}. The two come "
+            f"from one build, and neither is used without the other. {wanted}"
         )
-    return ffmpeg, beside, tuple(Path(os.path.realpath(place)) for place in outside)
+    return ffmpeg, beside, apart

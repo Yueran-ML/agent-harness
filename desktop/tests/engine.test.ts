@@ -99,7 +99,7 @@ function engineHarness(system: {
   );
   const events: any[] = [];
   const env = system.env ?? { PATH: 'C:\\Windows' };
-  const open = () => module.openEngine({ program: PROGRAM, project: PROJECT, env, logFile: LOG, kill, onEvent: (event: unknown) => events.push(event) });
+  const open = () => module.openEngine({ program: PROGRAM, project: PROJECT, env, logFile: LOG, kill, version: '0.2.0', onEvent: (event: unknown) => events.push(event) });
   const lock = (address: unknown) => files.set(path.join(PROJECT, 'engine.lock'), JSON.stringify({ pid: 9, address, started: '2026-10-27T00:00:00Z' }));
   /** The connections that reached an engine, the main one first. */
   const reached = () => world.sockets.filter(socket => socket.server !== null);
@@ -320,6 +320,42 @@ describe('starting the engine of a project', () => {
     const failed = expect(engine.open()).rejects.toThrow('has another project open');
     await vi.advanceTimersByTimeAsync(10_500);
     await failed;
+  });
+
+  it('refuses an engine that it started that is older than the application, with both versions, and ends it', async () => {
+    for (const features of [undefined, 0, '1']) {
+      const engine = engineHarness();
+      // One built before 0.2.0 tells no features at all.
+      engine.world.version = '0.1.0';
+      engine.world.features = features;
+      const told = features === undefined ? 'features 0' : `features ${JSON.stringify(features)}`;
+      await expect(engine.open()).rejects.toThrow(
+        `The engine 0.1.0 is older than this application 0.2.0 (it tells ${told}, and the application needs ${engine.module.FEATURES}). `
+        + 'Update the engine with the application, or build engine/ of the repository again.',
+      );
+      expect(engine.world.children[0].stdin.end).toHaveBeenCalledOnce();
+      expect(engine.spawn).toHaveBeenCalledOnce();
+    }
+    // A newer one than it needs is used.
+    const newer = engineHarness();
+    newer.world.features = 2;
+    await expect(newer.open()).resolves.toMatchObject({ owned: true });
+  });
+
+  it('refuses at once an older engine that holds the project, and has an older headless one yield it all the same', async () => {
+    const engine = engineHarness({ starts: [{ held: PIPE_B }] });
+    engine.world.serve(PIPE_B, PROJECT, 31).features = undefined;
+    const began = Date.now();
+    await expect(engine.open()).rejects.toThrow('is older than this application 0.2.0 (it tells features 0');
+    // Not tried again for ten seconds: an older program does not become newer.
+    expect(Date.now() - began).toBeLessThan(1_000);
+    expect(engine.spawn).toHaveBeenCalledOnce();
+    const agents = engineHarness({ starts: [{ held: PIPE_B }] });
+    const old = agents.world.headless(PIPE_B, PROJECT, 31, agents.running);
+    old.features = undefined;
+    const session = await agents.open();
+    expect(old.sockets[0].methods()).toEqual(['hello', 'engine.yield']);
+    expect(session.owned).toBe(true);
   });
 
   it('on macOS takes the project that an engine names as the disk keeps it for the one that it was asked for in other letters', async () => {

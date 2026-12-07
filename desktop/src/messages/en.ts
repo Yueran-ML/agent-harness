@@ -868,6 +868,14 @@ export const en = {
       builtin: { moon: 'Little Moon', cat: 'Little Cat', star: 'Little Star' },
       mine: 'yours',
     },
+    /** The terms of the DirectX Shader Compiler that the engine brings on Windows, asked at the first start and in the settings. */
+    dxc: {
+      title: 'DirectX Shader Compiler',
+      accept: 'Accept',
+      decline: 'Decline',
+      use: 'Accept the terms and let the engine use the DirectX Shader Compiler',
+      terms: 'Terms',
+    },
 
     /** The application as a whole: the credits and licences of what it is made with, their labels here and their sentences among the hints. */
     app: { credits: creditsLabelsEn },
@@ -1711,6 +1719,15 @@ export const en = {
       stateFile: (file: string) => `While Columbina works here, the state of the task and the name of a tool are written to ${file}, and a pet program of your own can follow it. Nothing of the conversation is written.`,
       own: 'A pet of your own is a folder with pet.json and a sheet of frames, in the layout of the pets of Codex. Put it in the folder, and it can be chosen here.',
       none: 'No pet can be shown.',
+    },
+    /** The terms of the DirectX Shader Compiler that the engine brings on Windows, as `label.dxc` names them. */
+    dxc: {
+      ask: 'The engine of Columbina comes with the DirectX Shader Compiler of Microsoft, which it can use to compile its shaders. '
+        + 'The terms of Microsoft for it are below, and the engine uses it only if you accept them. '
+        + 'If you decline, the engine compiles its shaders with FXC, which is part of the system, and works as before.',
+      about: 'Without it the engine compiles its shaders with FXC, which is part of the system. You can change this at any time.',
+      restart: 'A change applies the next time the engine starts.',
+      unreadable: 'The terms could not be read, so the engine compiles its shaders with FXC.',
     },
     /** The themes of the user's own. */
     themeEditor: {

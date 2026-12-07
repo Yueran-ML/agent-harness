@@ -242,6 +242,7 @@ try {
     };
     const hello = await ask('hello', { client: 'cli', protocol: 2 });
     if (hello.headless !== false) fail(`the engine of the desktop said hello with ${JSON.stringify(hello)}`);
+    if (!Number.isSafeInteger(hello.features) || hello.features < 1) fail(`the engine of the package tells no features of 0.2.0 in hello: ${JSON.stringify(hello)}`);
     const { added: [media] } = await ask('media.import', { paths: [film] });
     // No desktop tells this engine of its user, so it makes no proxy unasked (PROTOCOL.md, "Work done unasked"): this one is asked for.
     await ask('media.make_proxy', { media });

@@ -186,6 +186,9 @@ contextBridge.exposeInMainWorld('columbina', {
   // Whether the agent of a project may use the tools of video and photo. Only a yes turns them on.
   videoTools: () => ipcRenderer.invoke('columbina:video-tools'),
   setVideoTools: (on) => ipcRenderer.invoke('columbina:set-video-tools', on === true),
+  // The terms of the DirectX Shader Compiler that the engine brings: only the two answers are handed on.
+  dxc: () => ipcRenderer.invoke('columbina:dxc'),
+  setDxc: (choice) => ipcRenderer.invoke('columbina:set-dxc', choice === 'accepted' ? 'accepted' : 'declined'),
   // The settings of workflows. The shell checks all of what the page hands over, and refuses any other key.
   workflowSettings: () => ipcRenderer.invoke('columbina:workflow-settings'),
   setWorkflowSettings: (settings) => ipcRenderer.invoke('columbina:set-workflow-settings', settings),

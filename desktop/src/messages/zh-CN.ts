@@ -751,6 +751,13 @@ export const zhCN: Messages = {
       builtin: { moon: '小月亮', cat: '小猫', star: '小星灵' },
       mine: '自制',
     },
+    dxc: {
+      title: 'DirectX 着色器编译器',
+      accept: '接受',
+      decline: '拒绝',
+      use: '接受条款，让引擎使用 DirectX 着色器编译器',
+      terms: '条款',
+    },
 
     // The credits and licences of what the application is made with: their labels here, and their sentences among the hints.
     app: { credits: creditsLabelsZh },
@@ -1442,6 +1449,13 @@ export const zhCN: Messages = {
       stateFile: (file: string) => `Columbina 在这里工作时，任务状态和工具名会写到 ${file}，你自己的桌宠程序可以跟着它走。不写对话内容。`,
       own: '自制桌宠是一个文件夹，里面有 pet.json 和一张帧图，布局与 Codex 的桌宠相同。放进这个文件夹，就能在这里选。',
       none: '没有可以显示的桌宠。',
+    },
+    dxc: {
+      ask: 'Columbina 的引擎附带微软的 DirectX 着色器编译器，可以用它编译着色器。微软为它定的条款见下文，只有你接受之后引擎才会使用它。'
+        + '如果拒绝，引擎会用系统自带的 FXC 编译着色器，照常工作。',
+      about: '不使用它时，引擎用系统自带的 FXC 编译着色器。你可以随时更改。',
+      restart: '更改在引擎下次启动时生效。',
+      unreadable: '读取不到条款，所以引擎用 FXC 编译着色器。',
     },
     themeEditor: {
       about: '自定义主题以 Moonveil 或 Moonwhite 为底色，只写要改的颜色，用十六进制表示。它是主题文件夹里的一个文件，可以分享给别人。',

@@ -471,6 +471,13 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
         return text;
       },
       writeFileSync,
+      // COPYFILE_EXCL (1) never writes over a file that is there.
+      copyFileSync: vi.fn((from: string, to: string, mode?: number) => {
+        const text = files.get(path.resolve(from));
+        if (text === undefined) throw missing(from);
+        if (mode === 1 && files.has(path.resolve(to))) throw Object.assign(new Error(`EEXIST: ${to}`), { code: 'EEXIST' });
+        files.set(path.resolve(to), text);
+      }),
       renameSync: (from: string, to: string) => {
         const text = files.get(path.resolve(from));
         if (text === undefined) throw missing(from);
@@ -1504,9 +1511,13 @@ describe('the service of a package', () => {
   const added = `${finder}:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin`;
   // The service is told where to write what its task does, for the pet.
   const pet = { COLUMBINA_PET_STATE: path.resolve('/columbina-test/userData/pet-state.json') };
-  // And the engine of the studio that the package brings, which its agent reaches the studio through.
-  const windowsEngine = { COLUMBINA_ENGINE: path.join(resources, 'engine', 'columbina-engine.exe') };
-  const macEngine = { COLUMBINA_ENGINE: path.join(resources, 'engine', 'columbina-engine') };
+  // And the engine of the studio that the package brings, which its agent reaches the studio through, with the ffmpeg beside it;
+  // on Windows, where the terms of the DirectX Shader Compiler beside it were not accepted, compiling with FXC.
+  const windowsEngine = {
+    COLUMBINA_ENGINE: path.join(resources, 'engine', 'columbina-engine.exe'), COLUMBINA_FFMPEG_DIR: path.join(resources, 'engine'),
+    COLUMBINA_DX12_COMPILER: 'fxc',
+  };
+  const macEngine = { COLUMBINA_ENGINE: path.join(resources, 'engine', 'columbina-engine'), COLUMBINA_FFMPEG_DIR: path.join(resources, 'engine') };
 
   it('runs the Python that the package brings, and adds nothing for that Python to the environment', async () => {
     const env = { PATH: 'C:\\Windows', PYTHONPATH: 'C:\\elsewhere', USERPROFILE: 'C:\\Users\\a' };
@@ -1919,7 +1930,7 @@ describe('what the shell keeps from one start to the next', () => {
     expect(shell.preferences()).toEqual({
       theme: 'moonwhite', recent: [], githubSkipped: false, feishuOn: false, feishuLanguage: null,
       wecomOn: false, wecomLanguage: null, qqOn: false, qqLanguage: null, language: null,
-      petOn: false, pet: 'builtin/moon', petAt: null, videoTools: false,
+      petOn: false, pet: 'builtin/moon', petAt: null, videoTools: false, dxc: null, version: '0.1.2',
     });
     expect(() => shell.invoke('set-theme', 'frostlight')).toThrow('Unknown application theme.');
     expect(shell.preferences().theme).toBe('moonwhite');
@@ -7783,6 +7794,81 @@ describe('the engine of the studio', () => {
     expect(packaged.engines.children[0].options.env.PATH).toBe(`${path.dirname(brought)}${path.delimiter}C:\\Windows`);
     // A package's engine finds the ffmpeg beside itself, and is told of none.
     expect(packaged.engines.children[0].options.env).not.toHaveProperty('COLUMBINA_PROXY_FFMPEG');
+  });
+
+  it('starts every engine with FXC until the terms of the DirectX Shader Compiler beside it are accepted, and asks for them once', async () => {
+    const terms = path.resolve(path.dirname(mainPath), '..', 'THIRD_PARTY_DXC.md');
+    const written = '<!--\nFor maintainers.\n-->\n\n## DirectX Shader Compiler\n\n- **Terms for you.** As Microsoft asks.\n';
+    const shell = await shellHarness(undefined, { PATH: 'C:\\Windows' }, { packaged: true });
+    shell.files.set(terms, written);
+    // Nothing was chosen: the terms are shown without the note for maintainers and the heading, and engines compile with FXC.
+    expect(shell.invoke('dxc')).toEqual({ brought: true, choice: null, terms: '- **Terms for you.** As Microsoft asks.' });
+    await shell.invoke('start', { cwd: await shell.select('/film') });
+    expect(shell.spawn.mock.calls.at(-1)![2].env.COLUMBINA_DX12_COMPILER).toBe('fxc');
+    await openIn(shell);
+    expect(shell.engines.children[0].options.env.COLUMBINA_DX12_COMPILER).toBe('fxc');
+    // Accepted, it is kept, and the next start of the service hands its engines no word of FXC.
+    expect(shell.invoke('set-dxc', 'accepted')).toEqual({ brought: true, choice: 'accepted', terms: '- **Terms for you.** As Microsoft asks.' });
+    expect(shell.preferences().dxc).toBe('accepted');
+    await shell.invoke('start', { cwd: await shell.select('/film') });
+    expect(shell.spawn.mock.calls.at(-1)![2].env).not.toHaveProperty('COLUMBINA_DX12_COMPILER');
+    // Declined, engines compile with FXC again.
+    expect(shell.invoke('set-dxc', 'declined')).toMatchObject({ choice: 'declined' });
+    await shell.invoke('start', { cwd: await shell.select('/film') });
+    expect(shell.spawn.mock.calls.at(-1)![2].env.COLUMBINA_DX12_COMPILER).toBe('fxc');
+    // Only the two answers are taken, and only from the page.
+    expect(() => shell.invoke('set-dxc', 'yes')).toThrow('can only be accepted or declined');
+    expect(() => shell.handlers.get('columbina:set-dxc')!(shell.unrelated, 'accepted')).toThrow('IPC sender');
+    expect(shell.preferences().dxc).toBe('declined');
+    // What was kept holds at the next start; an engine of an accepted choice finds the compiler beside itself.
+    const accepted = await shellHarness(JSON.stringify({ dxc: 'accepted' }), { PATH: 'C:\\Windows' }, { packaged: true });
+    await openIn(accepted);
+    expect(accepted.engines.children[0].options.env).not.toHaveProperty('COLUMBINA_DX12_COMPILER');
+    expect((await shellHarness(JSON.stringify({ dxc: 'yes' }), {}, { packaged: true })).invoke('dxc')).toMatchObject({ choice: null });
+    // Terms that cannot be read are none to show.
+    expect(accepted.invoke('dxc')).toEqual({ brought: true, choice: 'accepted', terms: null });
+    // Without both of its files beside the engine, or on a Mac, there is nothing to ask and nothing to tell an engine.
+    const without = await shellHarness(undefined, { PATH: 'C:\\Windows' }, { packaged: true });
+    without.absent.add(path.join(resources, 'engine', 'dxil.dll'));
+    expect(without.invoke('dxc')).toEqual({ brought: false, choice: null, terms: null });
+    await openIn(without);
+    expect(without.engines.children[0].options.env).not.toHaveProperty('COLUMBINA_DX12_COMPILER');
+    const mac = await shellHarness(undefined, {}, { platform: 'darwin', packaged: true });
+    expect(mac.invoke('dxc')).toMatchObject({ brought: false });
+  });
+
+  it('gives the agent of a package the ffmpeg beside its engine, and in development only what the environment names', async () => {
+    const packaged = await shellHarness(undefined, {}, { packaged: true });
+    await packaged.invoke('start', { cwd: await packaged.select('/film') });
+    expect(packaged.spawn.mock.calls.at(-1)![2].env.COLUMBINA_FFMPEG_DIR).toBe(path.join(resources, 'engine'));
+    const development = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python });
+    await development.invoke('start', { cwd: await development.select('/film') });
+    expect(development.spawn.mock.calls.at(-1)![2].env).not.toHaveProperty('COLUMBINA_FFMPEG_DIR');
+    const named = path.resolve('/tools/ffmpeg');
+    const told = await shellHarness(undefined, { COLUMBINA_SERVICE_EXECUTABLE: python, COLUMBINA_FFMPEG_DIR: named });
+    await told.invoke('start', { cwd: await told.select('/film') });
+    expect(told.spawn.mock.calls.at(-1)![2].env.COLUMBINA_FFMPEG_DIR).toBe(named);
+  });
+
+  it('keeps once a copy of the preferences that a version before 0.2.0 wrote, and never writes over it', async () => {
+    const older = path.resolve('/columbina-test/userData/preferences.0.1.10.json');
+    const kept = JSON.stringify({ theme: 'moonwhite', recent: [], petOn: true });
+    const shell = await shellHarness(kept);
+    expect(shell.files.get(older)).toBe(kept);
+    // A version that wrote its own version into them is this one or newer: nothing is copied.
+    shell.invoke('set-theme', 'moonveil');
+    expect(shell.preferences().version).toBe('0.1.2');
+    shell.files.delete(older);
+    shell.inShell('backUpOlderPreferences()');
+    expect(shell.files.has(older)).toBe(false);
+    // A copy that is there already stays as it is.
+    shell.files.set(preferencesFile, kept);
+    shell.files.set(older, 'the first copy');
+    shell.inShell('backUpOlderPreferences()');
+    expect(shell.files.get(older)).toBe('the first copy');
+    // Without preferences, as at the first start of all, there is nothing to copy.
+    const first = await shellHarness();
+    expect(first.files.has(older)).toBe(false);
   });
 
   it('tells a page that was loaded again how the view stands, and hides the view until it says where the viewer is', async () => {

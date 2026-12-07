@@ -5,7 +5,7 @@ members = ["crates/model", "crates/store", "crates/server", "crates/media", "cra
 [workspace.package]
 edition = "2021"
 license = "MIT"
-version = "0.1.0"
+version = "0.2.0"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

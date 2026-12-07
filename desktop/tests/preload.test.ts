@@ -181,6 +181,9 @@ describe('the bridge of the main window', () => {
       .toEqual(['columbina:set-pet', { on: true, chosen: 'builtin/cat' }]);
     expect(handed('setPet')).toEqual(['columbina:set-pet', { on: undefined, chosen: undefined }]);
     expect(handed('setVideoTools', true, more)).toEqual(['columbina:set-video-tools', true]);
+    // The terms of the DirectX Shader Compiler are accepted only in so many words.
+    expect(handed('setDxc', 'accepted', more)).toEqual(['columbina:set-dxc', 'accepted']);
+    for (const asked of ['declined', 'yes', true, undefined]) expect(handed('setDxc', asked)).toEqual(['columbina:set-dxc', 'declined']);
     // The settings of workflows go as the page gave them, with any key too much: the shell refuses those.
     expect(handed('setWorkflowSettings', { enabled: false, more: 1 }))
       .toEqual(['columbina:set-workflow-settings', { enabled: false, more: 1 }]);
@@ -204,7 +207,7 @@ describe('the bridge of the main window', () => {
       'feishuStatus', 'feishuStop', 'feishuForget', 'feishuLog', 'openFeishuFolder',
       'wecomStatus', 'wecomStop', 'wecomForget', 'wecomLog', 'openWecomFolder',
       'qqStatus', 'qqStop', 'qqForget', 'qqLog', 'openQqFolder', 'pets', 'openPetsFolder', 'workflowSettings',
-      'videoTools',
+      'videoTools', 'dxc',
     ]) {
       expect(handed(call, more), call).toHaveLength(1);
     }

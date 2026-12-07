@@ -638,8 +638,9 @@ async fn the_engine_says_where_it_listens_and_answers_hello() {
     assert_eq!(
         hello,
         json!({
-            "engine": "0.1.0",
+            "engine": "0.2.0",
             "protocol": 2,
+            "features": 1,
             "revision": 0,
             "project": written(dir.path()),
             "pid": engine.pid,

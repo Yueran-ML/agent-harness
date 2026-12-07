@@ -407,7 +407,8 @@ check() { # <option of ffmpeg> <marks of a line> <names>
 # -muxers with three (D, E, and d of a device), those of -filters with three (T.C).
 check -decoders '[A-Z.]{6}' "$ffmpeg_decoders"
 check -encoders '[A-Z.]{6}' "$ffmpeg_encoders"
-check -demuxers 'D[ E][ d]' "$ffmpeg_demuxers"
+# ffmpeg -demuxers names a demuxer by its format, not by its name in configure (ffmpeg-pins.sh).
+check -demuxers 'D[ E][ d]' "$(printf '%s\n' $ffmpeg_demuxers | sed 's/^image_//; s/^mpegps$/mpeg/' | tr '\n' ' ')"
 check -muxers '[ D]E[ d]' "$ffmpeg_muxers"
 check -filters '[A-Z.]{3}' "$filters"
 "$ffmpeg" -hide_banner -decoders | grep -Eiw 'evc|libxevd' && fail "$ffmpeg has a decoder of EVC, and a file of EVC is to be refused"

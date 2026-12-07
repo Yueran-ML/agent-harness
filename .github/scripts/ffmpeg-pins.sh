@@ -119,9 +119,10 @@ ffmpeg_lib_options_macos="--enable-libdav1d --enable-libsvtav1 --enable-libopus 
 
 # What the build of Windows enables, from --disable-everything: what the engine, the ffmpeg of its
 # proxies and the agent (ffmpeg and ffprobe) use, and the decoders that the studio promises
-# (release-plan §1). No decoder of EVC: a file of EVC is to be refused as unsupported.
+# (release-plan §1). No decoder of EVC: a file of EVC is to be refused as unsupported. These are
+# the names of configure; ffmpeg -demuxers lists mpegps as mpeg, and image_<x>_pipe as <x>_pipe.
 ffmpeg_protocols="file pipe"
-ffmpeg_demuxers="mov matroska avi mpegts mpeg mxf wav mp3 flac ogg aac png_pipe jpeg_pipe webp_pipe tiff_pipe exr_pipe rawvideo"
+ffmpeg_demuxers="mov matroska avi mpegts mpegps mxf wav mp3 flac ogg aac image_png_pipe image_jpeg_pipe image_webp_pipe image_tiff_pipe image_exr_pipe rawvideo"
 ffmpeg_muxers="mp4 mov mxf wav ipod flac mp3 opus null"
 ffmpeg_decoders="h264 hevc av1 libdav1d vp8 vp9 mpeg1video mpeg2video mpeg4 mjpeg prores prores_raw dnxhd dvvideo ffv1 theora png webp tiff exr rawvideo aac aac_latm ac3 eac3 mp2 mp2float mp3 mp3float flac alac opus vorbis pcm_s16le pcm_s16be pcm_s24le pcm_s24be pcm_s32le pcm_f32le pcm_dvd pcm_bluray"
 ffmpeg_encoders="libsvtav1 prores_ks dnxhd aac pcm_s16le pcm_s24le pcm_f32le flac libmp3lame libopus h264_nvenc hevc_nvenc av1_nvenc h264_qsv hevc_qsv av1_qsv h264_amf hevc_amf av1_amf h264_mf hevc_mf"

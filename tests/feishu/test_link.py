@@ -528,6 +528,8 @@ async def test_a_connection_that_is_closed_is_opened_again(socket: FakeSocket) -
         ("connected", None),
     ]
     assert len(feishu.asked) == 2
+    # The second connection is told before it pauses to ping, which it does in its own time.
+    await until(lambda: len(run.pauses.taken) == 3)
     # The first pause is drawn at random, at most as long as Feishu says.
     assert run.pauses.taken == [LONG, 15.0, LONG]
     await run.stop()

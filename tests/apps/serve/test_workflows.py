@@ -79,6 +79,9 @@ from workflows.test_service import SOURCE, Runner, SlowCleanup
 
 # Guessed scheduling guard, not a product timing requirement; ordering uses rendezvous.
 GUARD_SECONDS = 10
+# How long a wait looks away between two looks: a loop that only yields keeps the threads the
+# runner works in from the interpreter, which under coverage on a slow runner outlasts the guard.
+LOOK_SECONDS = 0.001
 # Guessed: long enough for a request that would not wait to have been answered.
 SETTLE_SECONDS = 0.1
 LOGGER = "columbina.apps.serve.server"
@@ -1346,7 +1349,7 @@ async def test_a_person_steers_a_running_agent_and_reads_its_session_over_the_wi
     far = rig.served.far
     async with asyncio.timeout(GUARD_SECONDS):
         while run.rows()[0].session_id is None:  # noqa: ASYNC110 - the runner starts it
-            await asyncio.sleep(0)
+            await asyncio.sleep(LOOK_SECONDS)
     row = run.rows()[0]
     assert row.session_id is not None
     child = await harness.agents.create(
@@ -1390,7 +1393,7 @@ async def test_a_person_says_and_prompts_over_the_wire_no_more_than_a_script_may
     await asyncio.wait_for(rig.runner.delegate.entered.get(), GUARD_SECONDS)
     async with asyncio.timeout(GUARD_SECONDS):
         while len(run.rows()) < 2 or run.rows()[0].session_id is None:  # noqa: ASYNC110
-            await asyncio.sleep(0)
+            await asyncio.sleep(LOOK_SECONDS)
     working, queued = run.rows()
     assert working.session_id is not None
     child = await harness.agents.create(

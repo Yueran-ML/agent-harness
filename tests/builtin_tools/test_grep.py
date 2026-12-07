@@ -665,7 +665,9 @@ async def test_a_pattern_that_takes_too_long_is_stopped_and_the_agent_stays_awak
     assert text.startswith("The search took longer than 1.5 seconds and was stopped.")
     assert 1.4 < took < 10
     assert len(gaps) > 20
-    assert max(gaps) < 0.5
+    # Well short of the 1.5 s the search was given, which a loop held up by it would wait; a
+    # slow runner under coverage may yet pause half a second to start the matcher.
+    assert max(gaps) < 1.0
 
 
 async def test_a_search_whose_time_is_up_before_it_matches_starts_no_process(

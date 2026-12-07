@@ -168,8 +168,13 @@ export interface ColumbinaBridge {
    */
   setUpService(asked: { service: string | null; language: string }): Promise<{ changed: boolean }>;
   openExternal(url: string): Promise<void>;
-  /** The version of the application that runs, and whether it looks for newer ones: a package does, and a checkout does not. */
+  /**
+   * The version of the application that runs, and whether it looks for newer ones: a package does, and a checkout does not;
+   * with the folder of its licences and what it brings, which a package has and a checkout does not.
+   */
   about(): Promise<unknown>;
+  /** Open the folder of the licences and notices of the package in the files of the system. */
+  openLicences(): Promise<void>;
   /**
    * Ask which release of the application is the newest: the version that comes after the one that
    * runs, with the page of its release, or none, or why that is not known. The shell takes an

@@ -3366,23 +3366,44 @@ describe('newer versions of the application', () => {
 
   it('says the version that runs, and looks for newer ones only in a package', async () => {
     const source = await shellHarness();
-    expect(source.invoke('about')).toEqual({ version: '0.1.2', checks: false });
+    expect(source.invoke('about')).toEqual({ version: '0.1.2', checks: false, licences: null, bundled: null });
     await expect(source.invoke('updates', { now: true })).rejects.toThrow('does not look for newer versions');
     expect(source.net.fetch).not.toHaveBeenCalled();
     const packaged = await packageWith([], { version: '0.3.1' });
-    expect(packaged.invoke('about')).toEqual({ version: '0.3.1', checks: true });
+    expect(packaged.invoke('about')).toEqual({ version: '0.3.1', checks: true, licences: path.join(resources, 'licenses'), bundled: null });
+  });
+
+  it('says what the package brings, as the credits.json of its licences says, and opens the folder of its licences', async () => {
+    const licences = path.join(resources, 'licenses');
+    const packaged = await packageWith([]);
+    packaged.files.set(path.join(licences, 'credits.json'), JSON.stringify({ ffmpeg: 'LGPL-2.1-or-later', dxc: true, lensfun: false, onnxruntime: true }));
+    expect(packaged.invoke('about').bundled).toEqual({ ffmpeg: 'LGPL-2.1-or-later', dxc: true, lensfun: false, onnxruntime: true });
+    // What cannot be read says nothing.
+    for (const said of ['{', JSON.stringify({ dxc: true }), JSON.stringify({ ffmpeg: 'LGPL 2.1; and more' })]) {
+      packaged.files.set(path.join(licences, 'credits.json'), said);
+      expect(packaged.invoke('about').bundled).toBeNull();
+    }
+    await packaged.invoke('open-licences');
+    expect(packaged.system.openPath).toHaveBeenCalledWith(licences);
+    packaged.system.openPath.mockResolvedValueOnce('No application opens it.');
+    await expect((async () => packaged.invoke('open-licences'))()).rejects.toThrow('No application opens it.');
+    // From the checkout there is no folder of licences to open.
+    const source = await shellHarness();
+    await expect((async () => source.invoke('open-licences'))()).rejects.toThrow('has no folder of licences');
+    expect(source.system.openPath).not.toHaveBeenCalled();
+    await expect((async () => packaged.handlers.get('columbina:open-licences')!(packaged.unrelated))()).rejects.toThrow('IPC sender');
   });
 
   it('asks where the environment names from source, which the walks through the window use, and only there', async () => {
     const feed = 'http://127.0.0.1:8123/releases';
     const named = await shellHarness(undefined, { COLUMBINA_UPDATE_FEED: feed });
     named.net.fetch.mockResolvedValue(answered([release('desktop-v0.1.3')]));
-    expect(named.invoke('about')).toEqual({ version: '0.1.2', checks: true });
+    expect(named.invoke('about')).toEqual({ version: '0.1.2', checks: true, licences: null, bundled: null });
     await expect(named.invoke('updates', { now: false })).resolves.toEqual({ newer: '0.1.3', page: pageOf('0.1.3'), failure: null });
     expect(named.net.fetch.mock.calls[0][0]).toBe(feed);
     for (const other of ['', 'file:///C:/releases.json', 'ftp://127.0.0.1/releases', 'http://', 'http://127.0.0.1/a b', 'releases']) {
       const shell = await shellHarness(undefined, { COLUMBINA_UPDATE_FEED: other });
-      expect(shell.invoke('about')).toEqual({ version: '0.1.2', checks: false });
+      expect(shell.invoke('about')).toEqual({ version: '0.1.2', checks: false, licences: null, bundled: null });
     }
     // A package asks GitHub, whatever the environment names.
     const packaged = await shellHarness(undefined, { COLUMBINA_UPDATE_FEED: feed }, { packaged: true });

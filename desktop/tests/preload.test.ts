@@ -200,7 +200,7 @@ describe('the bridge of the main window', () => {
     }
     // What needs no word of the page is asked for without one.
     for (const call of [
-      'getLocalMusic', 'stop', 'serviceTail', 'showLog', 'recentProjects', 'services', 'about',
+      'getLocalMusic', 'stop', 'serviceTail', 'showLog', 'recentProjects', 'services', 'about', 'openLicences',
       'feishuStatus', 'feishuStop', 'feishuForget', 'feishuLog', 'openFeishuFolder',
       'wecomStatus', 'wecomStop', 'wecomForget', 'wecomLog', 'openWecomFolder',
       'qqStatus', 'qqStop', 'qqForget', 'qqLog', 'openQqFolder', 'pets', 'openPetsFolder', 'workflowSettings',

@@ -17,9 +17,23 @@ const page = 'https://github.com/Yueran-ML/agent-harness/releases/tag/desktop-v0
 
 describe('what the shell says of the application', () => {
   it('is the version that runs, and whether it looks for newer ones', () => {
-    expect(aboutOf({ version: '0.1.2', checks: true })).toEqual({ version: '0.1.2', checks: true });
-    expect(aboutOf({ version: '0.1.2-dev', checks: false, more: 1 })).toEqual({ version: '0.1.2-dev', checks: false });
-    expect(aboutOf({ version: 'x'.repeat(40), checks: true })).toEqual({ version: 'x'.repeat(40), checks: true });
+    const plain = { licences: null, bundled: null };
+    expect(aboutOf({ version: '0.1.2', checks: true })).toEqual({ version: '0.1.2', checks: true, ...plain });
+    expect(aboutOf({ version: '0.1.2-dev', checks: false, more: 1 })).toEqual({ version: '0.1.2-dev', checks: false, ...plain });
+    expect(aboutOf({ version: 'x'.repeat(40), checks: true })).toEqual({ version: 'x'.repeat(40), checks: true, ...plain });
+  });
+
+  it('is, in a package, the folder of its licences and what it brings', () => {
+    const bundled = { ffmpeg: 'LGPL-2.1-or-later', dxc: true, lensfun: true, onnxruntime: false };
+    expect(aboutOf({ version: '0.2.0', checks: true, licences: 'C:\\Columbina\\resources\\licenses', bundled }))
+      .toEqual({ version: '0.2.0', checks: true, licences: 'C:\\Columbina\\resources\\licenses', bundled });
+    // What is not true is false, and what cannot be read is nothing.
+    expect(aboutOf({ version: '0.2.0', checks: true, licences: null, bundled: { ffmpeg: 'LGPL-2.1-or-later', dxc: 'yes' } })?.bundled)
+      .toEqual({ ffmpeg: 'LGPL-2.1-or-later', dxc: false, lensfun: false, onnxruntime: false });
+    for (const unread of [null, 'LGPL', {}, { ffmpeg: '' }, { ffmpeg: 'LGPL 2.1' }, { ffmpeg: 7 }]) {
+      expect(aboutOf({ version: '0.2.0', checks: true, bundled: unread })?.bundled).toBeNull();
+    }
+    for (const unread of [7, '', 'x'.repeat(1001)]) expect(aboutOf({ version: '0.2.0', checks: true, licences: unread })?.licences).toBeNull();
   });
 
   it('is nothing where it is not said in so many words', () => {

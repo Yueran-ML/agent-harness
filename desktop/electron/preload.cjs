@@ -143,6 +143,7 @@ contextBridge.exposeInMainWorld('columbina', {
   setUpService: (asked) => ipcRenderer.invoke('columbina:set-up-service', { service: asked?.service, language: asked?.language }),
   openExternal: (url) => ipcRenderer.invoke('columbina:open-external', url),
   about: () => ipcRenderer.invoke('columbina:about'),
+  openLicences: () => ipcRenderer.invoke('columbina:open-licences'),
   updates: (asked) => ipcRenderer.invoke('columbina:updates', { now: asked?.now === true }),
   githubStatus: () => ipcRenderer.invoke('columbina:github-status'),
   githubSignIn: () => ipcRenderer.invoke('columbina:github-sign-in'),

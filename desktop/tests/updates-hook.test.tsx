@@ -51,7 +51,7 @@ describe('newer versions of the application', () => {
     const shell = shellOfUpdates();
     const { result } = renderHook(() => useUpdates(true));
     await wait(0);
-    expect(result.current.about).toEqual({ version: '0.1.2', checks: true });
+    expect(result.current.about).toEqual({ version: '0.1.2', checks: true, licences: null, bundled: null });
     await wait(UPDATE_FIRST_MS - 1);
     expect(shell.updates).not.toHaveBeenCalled();
     await wait(1);

@@ -8,10 +8,23 @@
 export const updateFailures = ['network', 'busy', 'unreadable'] as const;
 export type UpdateFailure = typeof updateFailures[number];
 
-/** The version of the application that runs, and whether it looks for newer ones. */
+/** What a package brings that the credits name or not: the licence of the FFmpeg of its engine, and whether DXC, the database of Lensfun and ONNX Runtime are in it. */
+export interface Bundled {
+  ffmpeg: string;
+  dxc: boolean;
+  lensfun: boolean;
+  onnxruntime: boolean;
+}
+
+/**
+ * The version of the application that runs, whether it looks for newer ones, the folder of its
+ * licences and what it brings: a package has both, and a checkout neither.
+ */
 export interface About {
   version: string;
   checks: boolean;
+  licences: string | null;
+  bundled: Bundled | null;
 }
 
 /** A newer version, and the page of its release. */
@@ -39,7 +52,15 @@ const fields = (answer: unknown) => (answer !== null && typeof answer === 'objec
 export function aboutOf(answer: unknown): About | null {
   const given = fields(answer);
   if (typeof given.version !== 'string' || !/^\S{1,40}$/.test(given.version) || typeof given.checks !== 'boolean') return null;
-  return { version: given.version, checks: given.checks };
+  const licences = typeof given.licences === 'string' && given.licences.length > 0 && given.licences.length <= 1000 ? given.licences : null;
+  return { version: given.version, checks: given.checks, licences, bundled: bundledOf(given.bundled) };
+}
+
+/** Read what the shell says that the package brings. Null for nothing that can be read. */
+export function bundledOf(answer: unknown): Bundled | null {
+  const given = fields(answer);
+  if (typeof given.ffmpeg !== 'string' || !/^[A-Za-z0-9.+-]{1,40}$/.test(given.ffmpeg)) return null;
+  return { ffmpeg: given.ffmpeg, dxc: given.dxc === true, lensfun: given.lensfun === true, onnxruntime: given.onnxruntime === true };
 }
 
 /** Read what a question for a newer version found. What cannot be read is a list that did not come. */

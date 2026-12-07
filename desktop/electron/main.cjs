@@ -979,6 +979,29 @@ function macPath() {
   return [...places, ...MAC_PROGRAMS.filter((place) => !places.includes(place))].join(':');
 }
 /**
+ * The folder of the licences and notices of a package (`resources/licenses`, which
+ * scripts/package-licences.mjs fills), or null in development.
+ */
+function licencesFolder() {
+  return app.isPackaged ? path.join(process.resourcesPath, 'licenses') : null;
+}
+/**
+ * What the package brings, as the credits.json of its folder of licences says: the licence of the
+ * FFmpeg of its engine, and whether DXC, the database of Lensfun and ONNX Runtime are in it. Null
+ * in development, or where it says nothing that can be read.
+ */
+function packageCredits() {
+  const folder = licencesFolder();
+  if (folder === null) return null;
+  try {
+    const said = JSON.parse(readFileSync(path.join(folder, 'credits.json'), 'utf8'));
+    if (typeof said?.ffmpeg !== 'string' || !/^[A-Za-z0-9.+-]{1,40}$/.test(said.ffmpeg)) return null;
+    return { ffmpeg: said.ffmpeg, dxc: said.dxc === true, lensfun: said.lensfun === true, onnxruntime: said.onnxruntime === true };
+  } catch {
+    return null;
+  }
+}
+/**
  * The Python that a package brings, with Columbina in it, or null in development.
  * It lies in `resources/python`, the way the packaging puts it there.
  */
@@ -3814,8 +3837,16 @@ function installHandlers() {
   });
   ipcMain.handle('columbina:about', (event) => {
     checkSender(event);
-    // The version that runs, and whether this application asks for newer ones at all.
-    return { version: app.getVersion(), checks: releasesFeed() !== null };
+    // The version that runs, whether this application asks for newer ones at all, the folder of its
+    // licences and what the package brings (none of either in development).
+    return { version: app.getVersion(), checks: releasesFeed() !== null, licences: licencesFolder(), bundled: packageCredits() };
+  });
+  ipcMain.handle('columbina:open-licences', async (event) => {
+    checkSender(event);
+    const folder = licencesFolder();
+    if (folder === null) throw new Error('This application runs from its checkout, and has no folder of licences.');
+    const failed = await shell.openPath(folder);
+    if (failed) throw new Error(failed);
   });
   ipcMain.handle('columbina:updates', async (event, asked) => {
     checkSender(event);

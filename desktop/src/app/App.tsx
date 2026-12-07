@@ -55,6 +55,7 @@ import {
 import { storeChecking, storedChecking, storedSkipped, storeSkipped, toldOf } from './updates';
 import { Clapperboard } from 'lucide-react';
 import { useVideoTools, videoToolsWaiting } from './videoTools';
+import { DxcPrompt } from './Dxc';
 import { sameFolder } from './work';
 
 const tellingKey = 'columbina-tell-me';
@@ -1150,6 +1151,9 @@ export default function App() {
         onOpenScheduled={openScheduled}
         onClose={() => { setSettings(null); setNotKept(null); }}
       />}
+
+      {/* The terms of the DirectX Shader Compiler that the engine brings, asked once nothing was chosen, after the opening. */}
+      {!showOpening && <DxcPrompt onLink={setLink} />}
 
       {pendingPermission && <Sheet
         title={pendingPermission.preset === 'full-access' ? words.label.confirmFullAccess : words.label.confirmWrite}

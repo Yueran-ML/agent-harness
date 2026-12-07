@@ -2,7 +2,8 @@ const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeIma
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const {
-  constants, createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync,
+  constants, copyFileSync, createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync,
+  writeFileSync,
 } = require('node:fs');
 const { copyFile, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } = require('node:fs/promises');
 // The disk as it is. The `fs` of Electron takes an archive (`.asar`), which is a file, for a folder, and keeps to what it first
@@ -550,7 +551,7 @@ let lastWords = { lines: [], rest: '' };
 let preferences = {
   theme: 'moonveil', recent: [], githubSkipped: false, feishuOn: false, feishuLanguage: null,
   wecomOn: false, wecomLanguage: null, qqOn: false, qqLanguage: null, language: null,
-  petOn: false, pet: 'builtin/moon', petAt: null,
+  petOn: false, pet: 'builtin/moon', petAt: null, videoTools: false, dxc: null, version: null,
 };
 // What the windows wear, as the theme that was chosen looks: its base and the colours of a theme
 // of the user's own. And the watch over the folder of the themes, once the page has listed them.
@@ -662,7 +663,26 @@ function readPreferences() {
     petAt: Number.isInteger(given.petAt?.x) && Number.isInteger(given.petAt?.y) ? { x: given.petAt.x, y: given.petAt.y } : null,
     // Whether the agent of a project is given the tools of video and photo (COLUMBINA_VIDEO). Off unless the user turned it on.
     videoTools: given.videoTools === true,
+    // Whether the user accepted the terms of the DirectX Shader Compiler that the engine brings, or declined them; null where
+    // they were not asked yet (see `dxcEnvironment`).
+    dxc: given.dxc === 'accepted' || given.dxc === 'declined' ? given.dxc : null,
+    // The version of the application that writes the file: one of 0.1.10 or before wrote none (see `backUpOlderPreferences`).
+    version: app.getVersion(),
   };
+}
+/** The copy of the preferences that the first start of this version keeps of those of an older one. */
+const OLDER_PREFERENCES = 'preferences.0.1.10.json';
+/**
+ * Keep a copy of the preferences of a version of the application that wrote no version into them (0.1.10 and before), once, as
+ * that version wrote them, beside them: going back to it can begin from the copy. That version reads the file of this one all
+ * the same, as it takes the keys that it knows and leaves out the others. A copy that is there already is never written over.
+ */
+function backUpOlderPreferences() {
+  const file = preferencesPath();
+  let kept = null;
+  try { kept = JSON.parse(readFileSync(file, 'utf8')); } catch { return; }
+  if (kept === null || typeof kept !== 'object' || Array.isArray(kept) || typeof kept.version === 'string') return;
+  try { copyFileSync(file, path.join(path.dirname(file), OLDER_PREFERENCES), constants.COPYFILE_EXCL); } catch { /* It is there already, or cannot be made. */ }
 }
 /** Write down what is kept. It is written beside its place and moved there, so that a start never finds half of it. */
 function keepPreferences() {
@@ -1088,13 +1108,45 @@ function engineEnvironment(program) {
     const database = path.resolve(env.COLUMBINA_LENSFUN_DB, 'data', 'db');
     if (existsSync(database)) env.COLUMBINA_LENSFUN = database;
   }
-  return env;
+  return { ...env, ...dxcEnvironment(program) };
+}
+/** The files of the DirectX Shader Compiler that a package for Windows brings beside its engine. */
+const DXC_FILES = ['dxcompiler.dll', 'dxil.dll'];
+/**
+ * Whether the engine finds the DirectX Shader Compiler beside itself, as a package for Windows brings it, both of its files: the
+ * engine then compiles its shaders with it, once the user has accepted its terms (`preferences.dxc`).
+ */
+function dxcBrought(program = engineProgram()) {
+  return process.platform === 'win32' && typeof program === 'string'
+    && DXC_FILES.every((name) => existsSync(path.join(path.dirname(program), name)));
+}
+/**
+ * What an engine is started with where it would find the DirectX Shader Compiler and the user has not accepted its terms, not yet
+ * or not at all: it compiles its shaders with FXC, which is part of Windows, and does not load the files of that compiler. The
+ * engine reads it as it starts, so a choice counts from the next start of an engine, the agent's too.
+ */
+function dxcEnvironment(program) {
+  return dxcBrought(program) && preferences.dxc !== 'accepted' ? { COLUMBINA_DX12_COMPILER: 'fxc' } : {};
+}
+/**
+ * The terms of the DirectX Shader Compiler as the application shows them before they are accepted: those of THIRD_PARTY_DXC.md,
+ * which the notices of the engine bring too, without its note for maintainers and its heading. Null where it cannot be read.
+ */
+function dxcTerms() {
+  try {
+    const text = readFileSync(path.join(__dirname, '..', 'THIRD_PARTY_DXC.md'), 'utf8');
+    return text.replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*## DirectX Shader Compiler[^\n]*\n/, '').trim() || null;
+  } catch {
+    return null;
+  }
 }
 /** What the service is told of the engine: the program of the window's, and in development the FFmpeg it is built with. */
 function engineOfTheService() {
   const program = engineProgram();
-  const told = program ? { COLUMBINA_ENGINE: program } : {};
+  const told = program ? { COLUMBINA_ENGINE: program, ...dxcEnvironment(program) } : {};
   if (!app.isPackaged && process.env.FFMPEG_DIR) told.FFMPEG_DIR = process.env.FFMPEG_DIR;
+  // The agent runs the ffmpeg and the ffprobe that a package brings beside its engine, before any on the PATH.
+  if (app.isPackaged && program) told.COLUMBINA_FFMPEG_DIR = path.dirname(program);
   return told;
 }
 /**
@@ -3356,6 +3408,26 @@ function installHandlers() {
     }
     return videoTools();
   });
+  // Whether the engine brings the DirectX Shader Compiler, what the user chose of its terms (null: not asked yet), and the terms
+  // to show where it brings it. Until they are accepted, engines compile their shaders with FXC; a choice counts from the next
+  // start of an engine.
+  const dxcState = () => {
+    const brought = dxcBrought();
+    return { brought, choice: preferences.dxc, terms: brought ? dxcTerms() : null };
+  };
+  ipcMain.handle('columbina:dxc', (event) => {
+    checkSender(event);
+    return dxcState();
+  });
+  ipcMain.handle('columbina:set-dxc', (event, choice) => {
+    checkSender(event);
+    if (choice !== 'accepted' && choice !== 'declined') throw new Error('The terms of the DirectX Shader Compiler can only be accepted or declined.');
+    if (preferences.dxc !== choice) {
+      preferences.dxc = choice;
+      keepPreferences();
+    }
+    return dxcState();
+  });
   ipcMain.handle('columbina:open-pets-folder', async (event) => {
     checkSender(event);
     mkdirSync(userPets(), { recursive: true });
@@ -5304,6 +5376,7 @@ app.whenReady().then(() => {
   if (!existsSync(indexPath)) throw new Error('Build the desktop client before starting Electron: npm run build');
   installHandlers();
   clearingPasted = rm(pastedFolder(), { recursive: true, force: true }).catch(() => undefined);
+  backUpOlderPreferences();
   preferences = readPreferences();
   // The window opens in the theme that was chosen last, so that it does not begin in another one.
   // A theme of the user's own whose file is gone, or cannot be used, gives way to its base.

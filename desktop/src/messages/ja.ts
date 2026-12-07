@@ -796,6 +796,13 @@ export const ja: Messages = {
       builtin: { moon: 'ちいさな月', cat: 'ちいさな猫', star: 'ちいさな星' },
       mine: '自作',
     },
+    dxc: {
+      title: 'DirectX シェーダーコンパイラー',
+      accept: '同意する',
+      decline: '同意しない',
+      use: '条項に同意して、エンジンに DirectX シェーダーコンパイラーを使わせる',
+      terms: '条項',
+    },
 
     // The credits and licences of what the application is made with: their labels here, and their sentences among the hints.
     app: { credits: creditsLabelsJa },
@@ -1494,6 +1501,14 @@ export const ja: Messages = {
       stateFile: (file: string) => `Columbina がここで作業している間、タスクの状態とツール名を ${file} に書き込みます。自作のペットのプログラムがこれに合わせて動けます。会話の内容は書き込みません。`,
       own: '自作ペットは、pet.json とフレームを並べた画像を入れたフォルダーです。並べ方は Codex のペットと同じです。このフォルダーに入れると、ここで選べます。',
       none: '表示できるペットがありません。',
+    },
+    dxc: {
+      ask: 'Columbina のエンジンには Microsoft の DirectX シェーダーコンパイラーが付いていて、シェーダーのコンパイルに使えます。'
+        + 'Microsoft の条項は下のとおりで、同意した場合にだけエンジンが使います。'
+        + '同意しない場合、エンジンはシステムに含まれる FXC でシェーダーをコンパイルし、これまでどおり動きます。',
+      about: '使わない場合、エンジンはシステムに含まれる FXC でシェーダーをコンパイルします。いつでも変更できます。',
+      restart: '変更はエンジンの次の起動から反映されます。',
+      unreadable: '条項を読み込めなかったため、エンジンは FXC でシェーダーをコンパイルします。',
     },
     themeEditor: {
       about: '自分のテーマは、Moonveil か Moonwhite をベースに、変える色だけを 16 進数で書いたものです。テーマのフォルダーにあるファイルなので、ほかの人と共有できます。',

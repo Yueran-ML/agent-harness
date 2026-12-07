@@ -29,6 +29,7 @@ import { reasoningChoices, type ReasoningChoice } from './reasoning';
 import { loginItemOf, onMac, type LoginItem } from './system';
 import { anotherServiceChosen, presetOf, presets, servicesToSwitchTo, servicesToTell, serviceTitle } from './tell';
 import { videoToolsWaiting } from './videoTools';
+import { DxcSettings } from './Dxc';
 
 /** The part of the settings that a way into them leads to. */
 export type SettingsPart = 'appearance' | 'model' | 'account' | 'permissions';
@@ -477,6 +478,8 @@ export function Settings({
         </button>
       </div>}
     </section>}
+
+    <DxcSettings onLink={onOpen} />
 
     <section className="setting" ref={at('permissions')}>
       <h3>{words.label.permissions}</h3>

@@ -219,6 +219,6 @@ def test_the_engine_itself_says_how_a_project_stands(
     answered = json.loads(said(capsys))
     gone(talk / "film" / "engine.lock")
 
-    assert answered["engine"] == "0.1.0"
+    assert answered["engine"] == "0.2.0"
     assert answered["pid"] != pid
     assert (answered["revision"], answered["media"], answered["timelines"]) == (0, 1, 1)

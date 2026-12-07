@@ -14,8 +14,10 @@ from typing import Any
 
 import pytest
 
+import columbina
 from columbina.video import edits, engine
 from columbina.video.engine import (
+    FEATURES,
     NOT_FOUND,
     UNEXPECTED,
     UNREACHABLE,
@@ -1811,6 +1813,35 @@ async def test_an_engine_of_another_project_or_protocol_is_not_used(tmp_path: Pa
             -32600,
             {"reason": "protocol", "supported": [3]},
         )
+
+
+async def test_an_engine_older_than_the_agent_is_said_to_be_so(tmp_path: Path) -> None:
+    async with served(tmp_path / "film") as fake:
+        # An engine before 0.2.0 tells no features: it is of features 0.
+        fake.features = None
+        with pytest.raises(EngineError) as silent:
+            await attached(tmp_path / "film")
+        fake.features = FEATURES - 1
+        with pytest.raises(EngineError) as fewer:
+            await attached(tmp_path / "film")
+        fake.features = "1"  # pyright: ignore[reportAttributeAccessIssue]
+        with pytest.raises(EngineError) as odd:
+            await attached(tmp_path / "film")
+        await until(lambda: not fake.connections)
+        # A newer engine than the agent needs is used.
+        fake.features = FEATURES + 1
+        async with await attached(tmp_path / "film") as connected:
+            assert connected.revision == 0
+
+        assert str(silent.value) == (
+            f"the engine 0.1.0-fake is older than this agent {columbina.__version__} (it tells "
+            f"features 0, and the agent needs {FEATURES}): build engine/ of the repository "
+            "again, or update the desktop application whose engine it is"
+        )
+        assert silent.value.code == fewer.value.code == odd.value.code == UNEXPECTED
+        assert f"features {FEATURES - 1}," in str(fewer.value)
+        assert str(odd.value) == "the engine answered with no features"
+        assert FEATURES >= 1
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="named pipes are of Windows")

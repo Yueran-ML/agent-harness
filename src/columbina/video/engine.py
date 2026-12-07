@@ -71,10 +71,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any, Literal, NotRequired, Self, TypedDict, cast
 
+import columbina
 from columbina import programs
 
 __all__ = [
     "FAILED",
+    "FEATURES",
     "NOT_FOUND",
     "NOT_HERE",
     "PROTOCOL",
@@ -183,6 +185,12 @@ __all__ = [
 
 PROTOCOL = 2
 """The version of the protocol that is spoken."""
+
+FEATURES = 1
+"""The least ``features`` that an engine must tell in ``hello`` for this agent to speak with it
+(``PROTOCOL.md``, ``hello``). An engine that does not tell it, one built before 0.2.0, is of
+features 0, and is said to be older than this agent instead of failing later on a method or a field
+that it does not know."""
 
 UNREACHABLE = -1
 """The code of an :class:`EngineError` when no engine could be reached, or the connection to it
@@ -6770,6 +6778,7 @@ class Engine:
         """
         self._fetching = True
         hello = await self._asked_on(wire, "hello", {"client": self._client, "protocol": PROTOCOL})
+        _check_features(hello)
         project = hello.get("project")
         if not isinstance(project, str) or not await asyncio.to_thread(
             _same, Path(project), self.directory
@@ -6965,6 +6974,27 @@ def _utc_offset() -> int:
     """The minutes that the clock of this computer is ahead of UTC."""
     ahead = datetime.now(UTC).astimezone().utcoffset()
     return round(ahead.total_seconds() / 60) if ahead is not None else 0
+
+
+def _check_features(hello: dict[str, Any]) -> None:
+    """Raise if the engine that answered ``hello`` is older than this agent needs.
+
+    Raises:
+        EngineError: It tells fewer ``features`` than :data:`FEATURES` (none is 0), or what it
+            tells is no whole number.
+    """
+    features = _whole(hello, "features") if "features" in hello else 0
+    if features >= FEATURES:
+        return
+    engine = hello.get("engine")
+    version = engine if isinstance(engine, str) and engine else "of an unknown version"
+    raise EngineError(
+        f"the engine {version} is older than this agent {columbina.__version__} (it tells "
+        f"features {features}, and the agent needs {FEATURES}): build engine/ of the repository "
+        "again, or update the desktop application whose engine it is",
+        code=UNEXPECTED,
+        data=hello,
+    )
 
 
 def _whole(said: dict[str, Any], key: str) -> int:

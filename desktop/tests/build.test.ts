@@ -72,6 +72,15 @@ describe('fonts in the built page', () => {
     // A `data:` address is as long as the font, so only its beginning is shown.
     expect(elsewhere.map(({ stylesheet, address }) => `${stylesheet}: ${address.slice(0, 60)}`)).toEqual([]);
   });
+
+  it('writes the notices of the packages of npm that it bundles, and not of those that are only installed', () => {
+    const notices = files.find(file => file.name === 'THIRD-PARTY-NOTICES.txt');
+    expect(notices).toBeDefined();
+    const named = [...notices!.text.matchAll(/^-{78}\n(\S+) \S+\nLicence: /gm)].map(match => match[1]);
+    expect(named).toEqual(expect.arrayContaining(['react', 'react-dom', 'scheduler', 'vite']));
+    for (const tool of ['vitest', 'electron', 'typescript', '@electron/packager']) expect(named).not.toContain(tool);
+    expect(notices!.text).toContain(`Packages: ${named.length}\n`);
+  });
 });
 
 describe('the content security policy', () => {

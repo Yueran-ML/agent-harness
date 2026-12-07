@@ -467,7 +467,7 @@ version_of() { "$@" 2>&1 | sed -n 1p | tr -d '\r'; }
   echo "  pkgconf $(version_of pkgconf --version)"
   echo "  $(version_of make --version)"
   echo "  $(version_of ld --version)"
-  echo "  $(version_of uname -a)"
+  echo "  $(version_of uname -srmo)"
   echo
   echo "Packages of MSYS2 (pacman -Q):"
   pacman -Q | sed 's/^/  /'

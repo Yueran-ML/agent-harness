@@ -18,7 +18,7 @@ export type Credit = {
 
 /** The software and the data that the application brings, in the order in which they are listed. */
 export const SOFTWARE: readonly Credit[] = [
-  { name: 'FFmpeg', licence: 'LGPL-3.0-or-later', page: 'https://ffmpeg.org', use: 'Reads, writes and converts video and sound.' },
+  { name: 'FFmpeg', licence: 'LGPL-2.1-or-later', page: 'https://ffmpeg.org', use: 'Reads, writes and converts video and sound.' },
   { name: 'OpenColorIO', licence: 'BSD-3-Clause', page: 'https://opencolorio.org', use: 'Manages colour, with the ACES configs that are built into it.' },
   { name: 'LibRaw', licence: 'CDDL-1.0', page: 'https://www.libraw.org', use: 'Reads the raw files of cameras.' },
   {

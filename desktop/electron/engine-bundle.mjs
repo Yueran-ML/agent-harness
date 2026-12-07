@@ -4,10 +4,13 @@
 //
 // Where they are taken from, each named by an argument of package.mjs or else by a variable:
 //   --engine-build=<dir>  COLUMBINA_ENGINE_BUILD  the build of engine/, by default engine/target/release
-//   --ffmpeg=<dir>        COLUMBINA_FFMPEG_LGPL   the LGPL shared build of FFmpeg 9.0 (with bin/ and
-//                                                 LICENSE.txt, as BtbN's; on macOS with lib/ too, as
-//                                                 .github/scripts/ffmpeg-lgpl-macos.sh makes it), by
-//                                                 default FFMPEG_DIR
+//   --ffmpeg=<dir>        COLUMBINA_FFMPEG_LGPL   Columbina's LGPL shared build of FFmpeg 9.0.3, by
+//                                                 default FFMPEG_DIR: on Windows the folder
+//                                                 columbina-ffmpeg-<version>-<build> that
+//                                                 .github/scripts/ffmpeg-lgpl-windows.sh writes (the
+//                                                 zip of the release ffmpeg-build-<build>, unpacked),
+//                                                 on macOS the prefix of
+//                                                 .github/scripts/ffmpeg-lgpl-macos.sh
 //   --dxc=<dir>           COLUMBINA_DXC           a folder with dxcompiler.dll and dxil.dll, by default
 //                                                 Redist\D3D\x64 of the Windows SDK; `none` for none
 //                                                 (Windows only: macOS has no Direct3D)
@@ -64,21 +67,32 @@
 // runtime statically (engine/.cargo/config.toml): an engine that imports a VC runtime is refused.
 //
 // Which license: every library of FFmpeg says its own in a string that configure builds into it,
-// `libavcodec license: LGPL version 3 or later`; a library without one, or with any other license
-// (`GPL version …`, `nonfree and unredistributable`) is refused, and so is an ffmpeg whose
-// `-buildconf` has --enable-gpl or --enable-nonfree, or whose `-L` is not the LGPL's.
+// `libavcodec license: LGPL version 2.1 or later`; a library without one, or with any other license
+// (`LGPL version 3 …`, `GPL version …`, `nonfree and unredistributable`) is refused, and so is an
+// ffmpeg whose `-buildconf` has --enable-gpl, --enable-nonfree, --enable-version3 (or the options of
+// CUDA that are not free, --enable-cuda-nvcc and --enable-libnpp), any --enable-lib… but those of the
+// libraries whose notices the package brings (FFMPEG_LIBRARIES of scripts/engine-notices.mjs), or
+// whose `-L` is not the LGPL's. The license files of FFmpeg and of each of those libraries are in
+// share/licenses/<name>/ of the build, both systems alike, and go into licenses/FFmpeg/<name>/;
+// one missing ends the packaging.
+//
+// Which build, on Windows: the one that .github/scripts/ffmpeg-lgpl-windows.sh makes from the pins of
+// .github/scripts/ffmpeg-pins.sh, and no other. Its MANIFEST.sha256 names every file of the folder
+// with its SHA-256, and each is checked against it, so that nothing was added, left out or changed
+// since it was built; its BUILD.txt says that it is that build (FFMPEG_WINDOWS_NAME); its NOTICES.txt,
+// BUILD.txt and changes.diff go into licenses/FFmpeg/ with the license files. The ffmpeg and ffprobe
+// of the build go beside the engine: ffmpeg makes the proxies, and the agent runs both.
 //
 // macOS. The package of macOS on Apple silicon brings the engine in Columbina.app/Contents/
-// Resources/engine, with the LGPL shared build of FFmpeg 9.0 that it is built against: BtbN makes
-// none for macOS and the ffmpeg of Homebrew is configured with --enable-gpl, so
-// .github/scripts/ffmpeg-lgpl-macos.sh builds it from the source of its release, linking nothing
+// Resources/engine, with the LGPL shared build of FFmpeg 9.0 that it is built against: the ffmpeg
+// of Homebrew is configured with --enable-gpl, so .github/scripts/ffmpeg-lgpl-macos.sh builds it from the source of its release, linking nothing
 // but macOS and the libraries of others that it builds statically into those of FFmpeg, as the
-// LGPL build of Windows has them (dav1d, SVT-AV1, Opus and LAME: FFMPEG_MACOS_LIBRARIES, whose
+// LGPL build of Windows has them (dav1d, SVT-AV1, Opus and LAME: FFMPEG_LIBRARIES of darwin, whose
 // license files it puts into share/licenses/<name>/ and the packaging into licenses/FFmpeg/<name>/).
-// The folder holds `columbina-engine`, `ffmpeg`, and libavcodec.63.dylib,
+// The folder holds `columbina-engine`, `ffmpeg`, `ffprobe`, and libavcodec.63.dylib,
 // libavformat.63.dylib, libavutil.61.dylib, libswscale.10.dylib and libswresample.7.dylib (with
-// libavfilter.12.dylib and libavdevice.63.dylib for ffmpeg): those that the engine and ffmpeg
-// load (the load commands of their Mach-O files, read here) and what those load in turn, each
+// libavfilter.12.dylib and libavdevice.63.dylib for ffmpeg and ffprobe): those that the engine,
+// ffmpeg and ffprobe load (the load commands of their Mach-O files, read here) and what those load in turn, each
 // the library of the FFmpeg build that has the install name that it is loaded by. Everything else
 // that they load must be of macOS itself, in /usr/lib or /System/Library/Frameworks, which the
 // system keeps sealed. Every file is to be made for Apple silicon and to run on macOS 12, as the
@@ -94,23 +108,25 @@
 // On Linux (no package is made yet) the same names end in .so.<major>, found with `readelf -d`,
 // with an RPATH of $ORIGIN.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import {
-  FFMPEG_MACOS_LIBRARIES, FFMPEG_MACOS_SCRIPT, FFMPEG_MACOS_VERSION, ffmpegMacNotice, hostTarget, locateLibraw, locateOcio, rustCrates, shippedText, writeCrateNotices,
+  FFMPEG_FORBIDDEN, FFMPEG_MACOS_SCRIPT, FFMPEG_OWN_LICENSES, FFMPEG_VERSION, FFMPEG_WINDOWS_NAME, FFMPEG_WINDOWS_RECORDS, FFMPEG_WINDOWS_SCRIPT,
+  ffmpegBuildNotice, ffmpegLibOptions, ffmpegLibraries, hostTarget, locateLibraw, locateOcio, rustCrates, shippedText, writeCrateNotices,
   writeLensfunNotices, writeLibrawNotices, writeOcioNotices, writeOrtNotices, writeVendoredNotices,
 } from '../scripts/engine-notices.mjs';
 
 /**
- * The files of the engine's folder on each system, as far as they are known: the engine, and the
- * ffmpeg of its proxies, which is in the folder `programs` of the FFmpeg build, and whose libraries
- * are in its folder `libraries`.
+ * The files of the engine's folder on each system, as far as they are known: the engine, the
+ * ffmpeg of its proxies and the ffprobe beside it (which the agent runs with that ffmpeg), which are
+ * in the folder `programs` of the FFmpeg build, and whose libraries are in its folder `libraries`.
  */
 export const LAYOUT = {
-  win32: { engine: 'columbina-engine.exe', ffmpeg: 'ffmpeg.exe', programs: 'bin', libraries: 'bin' },
-  darwin: { engine: 'columbina-engine', ffmpeg: 'ffmpeg', programs: 'bin', libraries: 'lib' },
-  linux: { engine: 'columbina-engine', ffmpeg: 'ffmpeg', programs: 'bin', libraries: 'lib', todo: 'Linux' },
+  win32: { engine: 'columbina-engine.exe', ffmpeg: 'ffmpeg.exe', ffprobe: 'ffprobe.exe', programs: 'bin', libraries: 'bin' },
+  darwin: { engine: 'columbina-engine', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', programs: 'bin', libraries: 'lib' },
+  linux: { engine: 'columbina-engine', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe', programs: 'bin', libraries: 'lib', todo: 'Linux' },
 };
 
 /** The C runtime of Microsoft: not a part of Windows. The engine is not to need it. */
@@ -136,7 +152,7 @@ const WINDOWS_LIBRARIES = new Set([
  */
 const FFMPEG_NAMES = 'avcodec|avformat|avutil|avfilter|avdevice|swscale|swresample|postproc';
 const FFMPEG_LIBRARY = new RegExp(`^(?:(${FFMPEG_NAMES})-\\d+\\.dll|lib(${FFMPEG_NAMES})\\.\\d+\\.dylib)$`, 'i');
-const LGPL = new Set(['LGPL version 2.1 or later', 'LGPL version 3 or later']);
+const LGPL = new Set(['LGPL version 2.1 or later']);
 
 /** The value of --name=value among the arguments, or of the variable. */
 function named(args, flag, variable) {
@@ -485,23 +501,81 @@ export function checkMacFolder(folder, names) {
   if (problems.length > 0) throw new Error(`The files of ${folder} are not as macOS is to load them: ${problems.join('; ')}.`);
 }
 
+/** The script that makes the FFmpeg of a system for the package. */
+const ffmpegScript = (platform) => (platform === 'darwin' ? FFMPEG_MACOS_SCRIPT : FFMPEG_WINDOWS_SCRIPT);
+
 /**
- * The license files of the libraries of others linked into the FFmpeg of macOS at `root`, configured with `options`: it is to
- * enable those that FFMPEG_MACOS_LIBRARIES names, and no other, and to have their license files in share/licenses/<name>/, as
- * ffmpeg-lgpl-macos.sh makes it. Answers [name, file] of each, or ends the packaging, saying why.
+ * The license files of the FFmpeg at `root` of a system (win32 or darwin), configured with `options`: it is to enable the
+ * libraries of others that FFMPEG_LIBRARIES names for that system by --enable-lib…, and no other, and to have the license
+ * files of FFmpeg and of each of those libraries in share/licenses/<name>/, as ffmpeg-lgpl-windows.sh and
+ * ffmpeg-lgpl-macos.sh make it. Answers [name, file] of each, or ends the packaging, saying why.
  */
-export function macCodecLicenses(root, options) {
+export function ffmpegLicenseFiles(root, options, platform) {
+  const script = ffmpegScript(platform);
   const linked = [...new Set(options.filter((option) => option.startsWith('--enable-lib')))].sort();
-  const named = FFMPEG_MACOS_LIBRARIES.map((one) => one.option).sort();
+  const named = ffmpegLibOptions(platform);
   if (linked.join(' ') !== named.join(' ')) {
-    throw new Error(`The FFmpeg of ${root} is configured with ${linked.length > 0 ? linked.join(', ') : 'no --enable-lib… option'}, and the notices of the package name the libraries of ${named.join(', ')}, as ${FFMPEG_MACOS_SCRIPT} builds it.`);
+    throw new Error(`The FFmpeg of ${root} is configured with ${linked.length > 0 ? linked.join(', ') : 'no --enable-lib… option'}, and the notices of the package name the libraries of ${named.join(', ')}, as ${script} builds it: it is not to be shipped.`);
   }
-  const files = FFMPEG_MACOS_LIBRARIES.flatMap((one) => one.files.map((file) => [one.name, path.join(root, 'share', 'licenses', one.name, file)]));
+  const files = [
+    ...FFMPEG_OWN_LICENSES.map((file) => ['FFmpeg', path.join(root, 'share', 'licenses', 'FFmpeg', file)]),
+    ...ffmpegLibraries(platform).flatMap((one) => one.files.map((file) => [one.name, path.join(root, 'share', 'licenses', one.name, file)])),
+  ];
   const missing = files.filter(([, file]) => !existsSync(file)).map(([, file]) => path.relative(root, file));
   if (missing.length > 0) {
-    throw new Error(`The FFmpeg of ${root} has no ${missing.join(', ')}: ${FFMPEG_MACOS_SCRIPT} puts the license files of the libraries that it links in there.`);
+    throw new Error(`The FFmpeg of ${root} has no ${missing.join(', ')}: ${script} puts the license files of FFmpeg and of the libraries that it links in there, and the package is not made without them.`);
   }
   return files;
+}
+
+/** The license files of the FFmpeg of macOS (ffmpegLicenseFiles of darwin). */
+export function macCodecLicenses(root, options) {
+  return ffmpegLicenseFiles(root, options, 'darwin');
+}
+
+/** The SHA-256 of a file, in lowercase hexadecimal. */
+function sha256Of(file) {
+  return createHash('sha256').update(readFileSync(file)).digest('hex');
+}
+
+/** Every file under a folder, by its path in it with forward slashes. */
+function filesUnder(root, at = '') {
+  return readdirSync(path.join(root, at), { withFileTypes: true }).flatMap((entry) => {
+    const inside = at ? `${at}/${entry.name}` : entry.name;
+    return entry.isDirectory() ? filesUnder(root, inside) : [inside];
+  });
+}
+
+/**
+ * Check that the FFmpeg of Windows at `root` is Columbina's build, as ffmpeg-lgpl-windows.sh wrote it: its BUILD.txt says that
+ * it is FFMPEG_WINDOWS_NAME, it has its NOTICES.txt and changes.diff, and every file of the folder is one that its MANIFEST.sha256
+ * names, with that SHA-256, and none that it names is missing. Answers the first line of BUILD.txt, or ends the packaging.
+ */
+export function checkWindowsBuild(root) {
+  const made = `Columbina's build of FFmpeg ${FFMPEG_VERSION} (${FFMPEG_WINDOWS_NAME}), which ${FFMPEG_WINDOWS_SCRIPT} makes and the release ffmpeg-build-<n> of the repository holds`;
+  const missing = FFMPEG_WINDOWS_RECORDS.filter((name) => !existsSync(path.join(root, name)));
+  if (missing.length > 0) throw new Error(`The FFmpeg of ${root} has no ${missing.join(', ')}: it is to be ${made}.`);
+  const built = readFileSync(path.join(root, 'BUILD.txt'), 'utf8').split(/\r?\n/)[0];
+  const expected = `Columbina's build of FFmpeg ${FFMPEG_VERSION} for Windows on x64: ${FFMPEG_WINDOWS_NAME} `;
+  if (!built.startsWith(expected)) throw new Error(`The BUILD.txt of the FFmpeg of ${root} says "${built}", and the package brings ${FFMPEG_WINDOWS_NAME}: it is to be ${made}.`);
+  const named = new Map();
+  for (const line of readFileSync(path.join(root, 'MANIFEST.sha256'), 'utf8').split(/\r?\n/)) {
+    if (line.trim() === '') continue;
+    const said = /^([0-9a-f]{64}) {2}(.+)$/.exec(line);
+    if (!said) throw new Error(`The MANIFEST.sha256 of the FFmpeg of ${root} has a line that is not "<SHA-256>  <file>": ${line}`);
+    named.set(said[2], said[1]);
+  }
+  const problems = [];
+  const present = new Set(filesUnder(root).filter((file) => file !== 'MANIFEST.sha256'));
+  for (const [file, sha256] of named) {
+    if (!present.has(file)) problems.push(`${file} is missing`);
+    else if (sha256Of(path.join(root, file)) !== sha256) problems.push(`${file} is not as it was built`);
+  }
+  for (const file of present) if (!named.has(file)) problems.push(`${file} is not of the build`);
+  if (problems.length > 0) {
+    throw new Error(`The FFmpeg of ${root} is not as its MANIFEST.sha256 says, and is not to be shipped: ${problems.slice(0, 8).join('; ')}${problems.length > 8 ? `; and ${problems.length - 8} more` : ''}.`);
+  }
+  return built;
 }
 
 /** The configuration of an ffmpeg, which must be that of an LGPL build. */
@@ -510,45 +584,14 @@ export function lgplConfiguration(ffmpeg) {
   // One option a line, mostly; some lines hold two.
   const options = [...said.matchAll(/(?:^|\s)(--\S+)/g)].map((match) => match[1]);
   if (options.length === 0) throw new Error(`${ffmpeg} -buildconf names no options:\n${said}`);
-  const forbidden = options.filter((option) => option === '--enable-gpl' || option === '--enable-nonfree');
-  if (forbidden.length > 0) throw new Error(`${ffmpeg} is not an LGPL build: it is configured with ${forbidden.join(' and ')}, and is not to be shipped.`);
+  const forbidden = options.filter((option) => option === '--enable-gpl' || option === '--enable-nonfree' || FFMPEG_FORBIDDEN.includes(option));
+  if (forbidden.length > 0) throw new Error(`${ffmpeg} is not an LGPL build of version 2.1 or later: it is configured with ${forbidden.join(' and ')}, and is not to be shipped.`);
   // What the program says of its own license (fftools of a GPL build say the GPL's).
   const license = ffmpegSays(ffmpeg, '-L');
   if (!/GNU Lesser General Public License/.test(license) || /nonfree|unredistributable/i.test(license)) {
     throw new Error(`${ffmpeg} -L does not say that it is under the GNU Lesser General Public License, and it is not to be shipped:\n${license}`);
   }
   return options;
-}
-
-/** The notice of FFmpeg that only the build can tell: its version, where its source is, how it was configured. */
-function ffmpegNotice(versionLine, options) {
-  // n9.0.2-62-gac1c6e003f-20261123: the release tag n9.0.2, 62 commits after it, at commit ac1c6e003f.
-  const described = /^ffmpeg version (\S+)/.exec(versionLine)?.[1] ?? 'unknown';
-  const revision = /^(n[\d.]+)(?:-(\d+)-g([0-9a-f]+))?/.exec(described);
-  const where = revision
-    ? revision[3]
-      ? `commit \`${revision[3]}\`, ${revision[2]} commits after the tag \`${revision[1]}\` on its release branch: https://github.com/FFmpeg/FFmpeg/commit/${revision[3]} (the same as git://source.ffmpeg.org/ffmpeg.git)`
-      : `the tag \`${revision[1]}\`: https://github.com/FFmpeg/FFmpeg/tree/${revision[1]}`
-    : 'the revision in the version line above, in https://git.ffmpeg.org/ffmpeg.git';
-  // The release branch of BtbN's build: 9.0 of n9.0.2.
-  const branch = /^n(\d+\.\d+)/.exec(described)?.[1];
-  const extra = options.find((option) => option.startsWith('--extra-version='))?.slice('--extra-version='.length);
-  return [
-    '## This build of FFmpeg',
-    '',
-    `\`ffmpeg -version\` of the files in this folder says: \`${versionLine.trim()}\``,
-    '',
-    `- The source of FFmpeg that it is built from is ${where}.`,
-    `- It is the \`win64-lgpl-shared${branch ? `-${branch}` : ''}\` build of BtbN${extra ? ` made on ${extra.slice(0, 4)}-${extra.slice(4, 6)}-${extra.slice(6, 8)}` : ''}: the scripts that`,
-    '  built it, and with them the sources and versions of the libraries that its `--enable-lib…` options',
-    '  link into the DLLs, are https://github.com/BtbN/FFmpeg-Builds (`scripts.d/`), as they were on that day.',
-    '- It is configured (`ffmpeg -hide_banner -buildconf`) with:',
-    '',
-    '```',
-    ...options,
-    '```',
-    '',
-  ].join('\n');
 }
 
 /** The files of DXC that go beside the engine, and the least version of them. */
@@ -879,33 +922,38 @@ export function locateEngine({ desktop, args = process.argv.slice(2), platform =
     throw new Error(`There is no engine at ${engine}. Build it (cargo build --release --locked --package columbina-server --bin columbina-engine in engine/), or name its folder with --engine-build= or COLUMBINA_ENGINE_BUILD.`);
   }
   if (!ffmpegRoot) {
-    throw new Error('There is no FFmpeg to bring with the engine: name the LGPL shared build of FFmpeg 9.0 that it is built with by --ffmpeg=, COLUMBINA_FFMPEG_LGPL or FFMPEG_DIR.');
+    throw new Error(`There is no FFmpeg to bring with the engine: name the LGPL shared build of FFmpeg ${FFMPEG_VERSION} that it is built with by --ffmpeg=, COLUMBINA_FFMPEG_LGPL or FFMPEG_DIR.`);
   }
   const root = path.resolve(ffmpegRoot);
   const ffmpegBin = path.join(root, layout.libraries);
   const ffmpeg = path.join(root, layout.programs, layout.ffmpeg);
+  const ffprobe = path.join(root, layout.programs, layout.ffprobe);
   const ffmpegLicense = path.join(root, 'LICENSE.txt');
-  const made = platform === 'darwin' ? `an LGPL shared build that ${FFMPEG_MACOS_SCRIPT} makes` : 'an LGPL shared build of BtbN';
-  for (const file of [ffmpeg, ffmpegLicense]) {
+  const made = platform === 'darwin'
+    ? `an LGPL shared build that ${FFMPEG_MACOS_SCRIPT} makes`
+    : `Columbina's LGPL shared build ${FFMPEG_WINDOWS_NAME}, which ${FFMPEG_WINDOWS_SCRIPT} makes (the zip of the release ffmpeg-build-<n>, unpacked)`;
+  for (const file of [ffmpeg, ffprobe, ffmpegLicense]) {
     if (!existsSync(file)) throw new Error(`The FFmpeg of ${root} has no ${path.relative(root, file)}: it is to be ${made}.`);
   }
+  // On Windows, that very build, every file as it was built.
+  const ffmpegBuild = platform === 'win32' ? checkWindowsBuild(root) : null;
   // Not even copied if it is not an LGPL build: the program, and each of its libraries.
   const options = lgplConfiguration(ffmpeg);
   const libraries = readdirSync(ffmpegBin).filter((name) => FFMPEG_LIBRARY.test(name));
   if (libraries.length === 0) throw new Error(`${ffmpegBin} has no libraries of FFmpeg: it is to be a shared build.`);
   for (const name of libraries) libraryLicense(path.join(ffmpegBin, name));
+  // Of the release whose source its notices name.
+  const versionLine = ffmpegSays(ffmpeg, '-version').split(/\r?\n/)[0];
+  if (!versionLine.startsWith(`ffmpeg version ${FFMPEG_VERSION} `)) {
+    throw new Error(`The FFmpeg of ${root} says "${versionLine}", and the notices of the package are of FFmpeg ${FFMPEG_VERSION} as ${ffmpegScript(platform)} builds it.`);
+  }
+  // With the libraries of others that its notices name, and the license files of FFmpeg and of each.
+  const licenseFiles = ffmpegLicenseFiles(root, options, platform);
   let loaded = null;
   if (platform === 'darwin') {
-    // Of the release whose source its notices name.
-    const versionLine = ffmpegSays(ffmpeg, '-version').split(/\r?\n/)[0];
-    if (!versionLine.startsWith(`ffmpeg version ${FFMPEG_MACOS_VERSION} `)) {
-      throw new Error(`The FFmpeg of ${root} says "${versionLine}", and the notices of the package are of FFmpeg ${FFMPEG_MACOS_VERSION} as ${FFMPEG_MACOS_SCRIPT} builds it.`);
-    }
-    // With the libraries of others that its notices name, and their license files.
-    macCodecLicenses(root, options);
     // Nor is an engine that loads anything but the libraries of that build and macOS itself, or
     // that is made for another processor or a later macOS.
-    loaded = macLibraries([engine, ffmpeg], ffmpegBin);
+    loaded = macLibraries([engine, ffmpeg, ffprobe], ffmpegBin);
   } else {
     // Nor is an engine that needs a VC runtime, or the C runtime of Windows, which it is to have in itself.
     const runtime = runtimeImports(engine);
@@ -922,7 +970,7 @@ export function locateEngine({ desktop, args = process.argv.slice(2), platform =
   // The database of Lensfun that its lens corrections read, and the ONNX Runtime that its models run with.
   const lensfun = locateLensfun({ args });
   const ort = platform === 'darwin' ? locateMacOrt({ args }) : locateOrt({ args });
-  return { platform, layout, repository, engine, ffmpegBin, ffmpeg, ffmpegLicense, loaded, dxc, ocio, libraw, lensfun, ort };
+  return { platform, layout, repository, engine, ffmpegBin, ffmpeg, ffprobe, ffmpegRoot: root, ffmpegLicense, licenseFiles, ffmpegBuild, loaded, dxc, ocio, libraw, lensfun, ort };
 }
 
 /** What the notices of `folder` say of the database of Lensfun brought (its licence copied there), or that none is. */
@@ -963,11 +1011,11 @@ export async function bundleEngine({ resources, desktop, located }) {
     console.warn(`The package has no engine of the studio: ${located.skipped}`);
     return located;
   }
-  const { platform, layout, repository, engine, ffmpegBin, ffmpeg, ffmpegLicense, dxc, lensfun, ort } = located;
+  const { platform, layout, repository, engine, ffmpegBin, ffmpeg, ffprobe, ffmpegRoot, ffmpegLicense, licenseFiles, dxc, lensfun, ort } = located;
   const mac = platform === 'darwin';
   const system = mac ? 'macOS' : 'Windows';
-  // What the engine and ffmpeg load: the libraries of FFmpeg that are brought, and those of the system.
-  const { brought, ofSystem } = located.loaded ?? await windowsLibraries([engine, ffmpeg], ffmpegBin);
+  // What the engine, ffmpeg and ffprobe load: the libraries of FFmpeg that are brought, and those of the system.
+  const { brought, ofSystem } = located.loaded ?? await windowsLibraries([engine, ffmpeg, ffprobe], ffmpegBin);
   const folder = path.join(resources, 'engine');
   await rm(folder, { recursive: true, force: true });
   await mkdir(folder, { recursive: true });
@@ -975,14 +1023,14 @@ export async function bundleEngine({ resources, desktop, located }) {
   const ortFile = `onnxruntime/${mac ? ORT_MAC_LIBRARY : ORT_DLL}`;
   const withDxc = Boolean(dxc && !dxc.skipped);
   const files = [
-    [layout.engine, engine], [layout.ffmpeg, ffmpeg], ...[...brought.values()].map((from) => [path.basename(from), from]),
+    [layout.engine, engine], [layout.ffmpeg, ffmpeg], [layout.ffprobe, ffprobe], ...[...brought.values()].map((from) => [path.basename(from), from]),
     ...(withDxc ? dxc.files : []),
     ...(ort.skipped ? [] : [[ortFile, ort.dll]]),
   ];
   if (!ort.skipped) await mkdir(path.join(folder, 'onnxruntime'), { recursive: true });
   for (const [name, from] of files) await copyFile(from, path.join(folder, name));
   // The files of code that are signed with the application on macOS: all but the notices.
-  const machOs = mac ? [layout.engine, layout.ffmpeg, ...brought.keys()] : [];
+  const machOs = mac ? [layout.engine, layout.ffmpeg, layout.ffprobe, ...brought.keys()] : [];
   if (mac) {
     // Each loads the others beside itself, wherever the application lies, and nothing of the machine
     // that built it; signed again where it was changed.
@@ -1027,16 +1075,26 @@ export async function bundleEngine({ resources, desktop, located }) {
   const bundledFfmpeg = path.join(folder, layout.ffmpeg);
   const options = lgplConfiguration(bundledFfmpeg);
   const versionLine = ffmpegSays(bundledFfmpeg, '-version').split(/\r?\n/)[0];
+  // And the ffprobe beside it starts too.
+  ffmpegSays(path.join(folder, layout.ffprobe), '-version');
 
   // The notices: the one of the repository, then what only this build can tell.
   const licenses = path.join(folder, 'licenses');
   await mkdir(path.join(licenses, 'FFmpeg'), { recursive: true });
   await copyFile(ffmpegLicense, path.join(licenses, 'FFmpeg', 'LICENSE.txt'));
-  await copyFile(path.join(desktop, 'licenses', 'GPL-3.0.txt'), path.join(licenses, 'FFmpeg', 'GPL-3.0.txt'));
-  if (mac) {
-    for (const [name, file] of macCodecLicenses(path.dirname(ffmpegLicense), options)) {
-      await mkdir(path.join(licenses, 'FFmpeg', name), { recursive: true });
-      await copyFile(file, path.join(licenses, 'FFmpeg', name, path.basename(file)));
+  // The license files of FFmpeg and of the libraries linked into it, as checked; the ffmpeg brought
+  // is still configured as the one that was checked.
+  if (JSON.stringify(ffmpegLicenseFiles(ffmpegRoot, options, platform)) !== JSON.stringify(licenseFiles)) {
+    throw new Error(`The ffmpeg brought beside the engine is not configured as the one of ${ffmpegRoot} that was checked.`);
+  }
+  for (const [name, file] of licenseFiles) {
+    await mkdir(path.join(licenses, 'FFmpeg', name), { recursive: true });
+    await copyFile(file, path.join(licenses, 'FFmpeg', name, path.basename(file)));
+  }
+  // On Windows, what the build says of itself: its notices, how it was built, and what was changed in its sources.
+  if (!mac) {
+    for (const name of FFMPEG_WINDOWS_RECORDS.filter((one) => one !== 'MANIFEST.sha256')) {
+      await copyFile(path.join(ffmpegRoot, name), path.join(licenses, 'FFmpeg', name));
     }
   }
   // What is written for one system only (<!-- darwin --> … <!-- /darwin -->) is kept in the package
@@ -1058,7 +1116,7 @@ export async function bundleEngine({ resources, desktop, located }) {
   const notice = await withoutComments('THIRD_PARTY_ENGINE.md');
   await writeFile(path.join(folder, 'THIRD_PARTY_ENGINE.md'), [
     notice.trimEnd(), '',
-    mac ? ffmpegMacNotice(versionLine, options) : ffmpegNotice(versionLine, options),
+    ffmpegBuildNotice(versionLine, options, platform),
     ...(dxcTerms ? [dxcTerms, dxcNotice(dxc)] : []),
     '## OpenColorIO and the libraries linked with it', '',
     ocioList,

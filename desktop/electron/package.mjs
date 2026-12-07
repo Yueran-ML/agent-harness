@@ -6,8 +6,9 @@
 // The engine of the studio comes along too, with the LGPL FFmpeg that it is built with (see
 // engine-bundle.mjs): its build is engine/target/release, or --engine-build=<dir>, and the
 // FFmpeg is --ffmpeg=<dir>, else COLUMBINA_FFMPEG_LGPL, else FFMPEG_DIR, as in
-// `npm run package -- --ffmpeg=F:\toolchain\ffmpeg-lgpl-9.0`: on Windows the LGPL shared build of
-// BtbN, on macOS the one that .github/scripts/ffmpeg-lgpl-macos.sh makes. On Windows, beside it go
+// `npm run package -- --ffmpeg=F:\toolchain\columbina-ffmpeg-9.0.3-1`: on Windows the unpacked zip of
+// Columbina's own build (.github/scripts/ffmpeg-lgpl-windows.sh), on macOS the one that
+// .github/scripts/ffmpeg-lgpl-macos.sh makes. On Windows, beside it go
 // dxcompiler.dll and dxil.dll of Microsoft's DXC, of the Windows SDK installed, else of --dxc=<dir>
 // or COLUMBINA_DXC (--dxc=none for none: the engine then compiles its shaders with FXC). The
 // OpenColorIO that the engine is linked with is named by OCIO_DIR, as for its build, or

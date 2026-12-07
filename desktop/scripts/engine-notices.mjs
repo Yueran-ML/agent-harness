@@ -34,11 +34,12 @@
 // writeLensfunNotices() and writeOrtNotices(): their licence files, copied unchanged from the
 // checkout of Lensfun and the zip of ONNX Runtime, and what of them is brought.
 //
-// The FFmpeg of the package of macOS is built from the tarball of its release by
-// .github/scripts/ffmpeg-lgpl-macos.sh: FFMPEG_MACOS_VERSION, FFMPEG_MACOS_SOURCE and
-// FFMPEG_MACOS_SHA256 below are what its notices name, and FFMPEG_MACOS_LIBRARIES the libraries of
-// others that the script links into it, written by ffmpegMacNotice();
-// tests/engine-bundle-macos.test.ts holds them to that script. THIRD_PARTY_ENGINE.md has a few
+// The FFmpeg of each package is built from the tarballs of the releases that
+// .github/scripts/ffmpeg-pins.sh pins: by .github/scripts/ffmpeg-lgpl-windows.sh for Windows and
+// .github/scripts/ffmpeg-lgpl-macos.sh for macOS. FFMPEG_VERSION, FFMPEG_SOURCE and FFMPEG_SHA256
+// below are what its notices name, and FFMPEG_LIBRARIES the libraries of others linked into it,
+// written by ffmpegBuildNotice(); tests/engine-bundle-macos.test.ts and
+// tests/engine-bundle-windows.test.ts hold them to the pins and the scripts. THIRD_PARTY_ENGINE.md has a few
 // passages for one system only, which forSystem() keeps in the package of that system alone
 // (shippedText() also drops the comments for those who keep the repository).
 import { spawnSync } from 'node:child_process';
@@ -169,72 +170,148 @@ export async function writeOcioNotices({ out, from = OCIO_LICENSES }) {
 }
 
 /**
- * The FFmpeg of the package of macOS, which .github/scripts/ffmpeg-lgpl-macos.sh builds from the
- * tarball of its release, checked against its SHA-256: an LGPL shared build that links nothing but
- * macOS. electron/engine-bundle.mjs checks that the ffmpeg it brings says this version.
+ * The FFmpeg of the packages, which Columbina builds from the tarballs of the releases that
+ * .github/scripts/ffmpeg-pins.sh pins, each checked against its SHA-256: on Windows once, by
+ * .github/scripts/ffmpeg-lgpl-windows.sh, as the build FFMPEG_WINDOWS_BUILD whose zip and source are the
+ * assets of the release ffmpeg-build-<build> of the repository; on macOS by .github/scripts/ffmpeg-lgpl-macos.sh,
+ * in CI. Both are LGPL shared builds, under the LGPL version 2.1 or later (neither --enable-gpl,
+ * --enable-nonfree nor --enable-version3), that link nothing but the system and the libraries of
+ * FFMPEG_LIBRARIES. electron/engine-bundle.mjs checks that the ffmpeg it brings says this version.
+ * tests/engine-bundle-*.test.ts hold these to ffmpeg-pins.sh and the two scripts.
  */
-export const FFMPEG_MACOS_VERSION = '9.0.3';
-export const FFMPEG_MACOS_SHA256 = 'ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da';
-export const FFMPEG_MACOS_SOURCE = `https://ffmpeg.org/releases/ffmpeg-${FFMPEG_MACOS_VERSION}.tar.xz`;
+export const FFMPEG_VERSION = '9.0.3';
+export const FFMPEG_SHA256 = 'ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da';
+export const FFMPEG_SOURCE = `https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz`;
+export const FFMPEG_PINS = '.github/scripts/ffmpeg-pins.sh';
+export const FFMPEG_LICENSE = 'GNU Lesser General Public License, version 2.1 or later';
+/** The license files of FFmpeg itself that each build puts into share/licenses/FFmpeg/, from its source. */
+export const FFMPEG_OWN_LICENSES = ['COPYING.LGPLv2.1', 'LICENSE.md'];
 export const FFMPEG_MACOS_SCRIPT = '.github/scripts/ffmpeg-lgpl-macos.sh';
+export const FFMPEG_WINDOWS_SCRIPT = '.github/scripts/ffmpeg-lgpl-windows.sh';
+/** The build of Windows that the package brings (ffmpeg_build of ffmpeg-pins.sh): its folder, its zip and its source. */
+export const FFMPEG_WINDOWS_BUILD = 1;
+export const FFMPEG_WINDOWS_NAME = `columbina-ffmpeg-${FFMPEG_VERSION}-${FFMPEG_WINDOWS_BUILD}`;
+export const FFMPEG_WINDOWS_RELEASE = `ffmpeg-build-${FFMPEG_WINDOWS_BUILD}`;
+export const FFMPEG_WINDOWS_SOURCE = `${FFMPEG_WINDOWS_NAME}-source.tar.xz`;
+/** The files of the root of the build of Windows besides bin/, lib/, include/ and share/, which the packaging checks and ships. */
+export const FFMPEG_WINDOWS_RECORDS = ['MANIFEST.sha256', 'BUILD.txt', 'NOTICES.txt', 'changes.diff'];
+/** What the packaging refuses in the configuration of an FFmpeg that it brings, besides --enable-gpl and --enable-nonfree. */
+export const FFMPEG_FORBIDDEN = ['--enable-version3', '--enable-cuda-nvcc', '--enable-libnpp'];
 
 /**
- * The libraries of others that ffmpeg-lgpl-macos.sh builds as static libraries, each from the tarball of its release checked
- * against its SHA-256, and links into the libraries of FFmpeg, as the LGPL build of Windows links them: `key` is the prefix of
- * their lines in the script, `option` the option of configure that enables each, `files` its license files, which the script
- * puts into share/licenses/<name>/ of its prefix and the packaging into licenses/FFmpeg/<name>/.
- * tests/engine-bundle-macos.test.ts holds them to that script.
+ * The libraries of others in the FFmpeg of each system, as ffmpeg-pins.sh pins them: `key` is the prefix of their lines there,
+ * `option` the option of configure that enables each (those of --enable-lib… are the only ones that the build is configured with),
+ * `files` its license files, which the builds put into share/licenses/<name>/ and the packaging into licenses/FFmpeg/<name>/,
+ * `systems` the packages that bring it. Each is built from its tarball as a static library and linked into the files of FFmpeg;
+ * nv-codec-headers and AMF are headers, whose code loads the driver of the graphics card where there is one.
  */
-export const FFMPEG_MACOS_LIBRARIES = [
+export const FFMPEG_LIBRARIES = [
   {
-    name: 'dav1d', key: 'dav1d', option: '--enable-libdav1d', use: 'decodes AV1', version: '1.5.3',
-    source: 'https://downloads.videolan.org/pub/videolan/dav1d/1.5.3/dav1d-1.5.3.tar.xz',
-    sha256: '732010aa5ef461fa93355ed2c6c5fedb48ddc4b74e697eaabe8907eaeb943011',
-    license: 'BSD 2-Clause', files: ['COPYING'],
+    name: 'dav1d', key: 'dav1d', option: '--enable-libdav1d', use: 'decodes AV1', version: '1.5.5',
+    source: 'https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz',
+    sha256: 'ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e',
+    license: 'BSD 2-Clause', files: ['COPYING'], systems: ['win32', 'darwin'],
   },
   {
-    name: 'SVT-AV1', key: 'svtav1', option: '--enable-libsvtav1', use: 'encodes AV1', version: '4.1.0',
-    source: 'https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.1.0/SVT-AV1-v4.1.0.tar.gz',
-    sha256: '6c4c0c44ff0ba3d136d6f57f3a707f9de8e9c866f50f809c1d22a43f0d8c9583',
+    name: 'SVT-AV1', key: 'svtav1', option: '--enable-libsvtav1', use: 'encodes AV1', version: '4.3.0',
+    source: 'https://github.com/AOMediaCodec/SVT-AV1/archive/refs/tags/v4.3.0.tar.gz',
+    sha256: '687da7bc19b7f1bc8a18325d4ce2a468ecb41e3e59a807a5bd3393c537c95363',
     license: 'BSD 3-Clause Clear and BSD 2-Clause, with the Alliance for Open Media Patent License 1.0',
-    files: ['LICENSE.md', 'LICENSE-BSD2.md', 'PATENTS.md'],
+    files: ['LICENSE.md', 'LICENSE-BSD2.md', 'PATENTS.md'], systems: ['win32', 'darwin'],
   },
   {
     name: 'Opus', key: 'opus', option: '--enable-libopus', use: 'encodes Opus', version: '1.6.1',
     source: 'https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz',
     sha256: '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1',
-    license: 'BSD 3-Clause', files: ['COPYING'],
+    license: 'BSD 3-Clause', files: ['COPYING'], systems: ['win32', 'darwin'],
   },
   {
     name: 'LAME', key: 'lame', option: '--enable-libmp3lame', use: 'encodes MP3', version: '3.100',
     source: 'https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz',
     sha256: 'ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e',
-    license: 'LGPL version 2 or later', files: ['COPYING', 'LICENSE'],
+    license: 'LGPL version 2 or later', files: ['COPYING', 'LICENSE'], systems: ['win32', 'darwin'],
+  },
+  {
+    name: 'zlib', key: 'zlib', option: '--enable-zlib', use: 'compresses in PNG, TIFF, OpenEXR, MOV and Matroska', version: '1.4',
+    source: 'https://zlib.net/zlib-1.4.tar.gz',
+    sha256: '02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584',
+    license: 'zlib License', files: ['LICENSE'], systems: ['win32'],
+  },
+  {
+    name: 'nv-codec-headers', key: 'nvcodec', option: '--enable-ffnvcodec', use: 'loads NVENC, NVDEC and CUDA of an NVIDIA driver', version: '13.0.19.1',
+    source: 'https://github.com/FFmpeg/nv-codec-headers/releases/download/n13.0.19.1/nv-codec-headers-13.0.19.1.tar.gz',
+    sha256: 'eab9d02d461035a4baded23d4f2e2834e5b17934820b79cea45baaf0c85383eb',
+    license: 'MIT', files: ['LICENSE'], systems: ['win32'],
+  },
+  {
+    name: 'AMF', key: 'amf', option: '--enable-amf', use: 'loads AMF of an AMD driver', version: '1.5.3',
+    source: 'https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v1.5.3/AMF-headers-v1.5.3.tar.gz',
+    sha256: '0f521ad98041f8001147cded4a660127f18b1c27a801a5cd691bda1fa48381be',
+    license: 'MIT', files: ['LICENSE'], systems: ['win32'],
+  },
+  {
+    name: 'libvpl', key: 'libvpl', option: '--enable-libvpl', use: 'loads the Intel VPL runtime of an Intel graphics', version: '2.17.0',
+    source: 'https://github.com/intel/libvpl/archive/refs/tags/v2.17.0.tar.gz',
+    sha256: '4de3e2faf1e8307fb282e4a43f443191810f6a6b0a484fffa7995ba1c814c6ec',
+    license: 'MIT', files: ['LICENSE', 'third-party-programs.txt'], systems: ['win32'],
   },
 ];
 
-/** The notice of the FFmpeg of the package of macOS that only the build can tell: its version, its source, how it was configured. */
-export function ffmpegMacNotice(versionLine, options) {
+/** The libraries of others in the FFmpeg of a system (win32 or darwin). */
+export function ffmpegLibraries(platform) {
+  return FFMPEG_LIBRARIES.filter((one) => one.systems.includes(platform));
+}
+
+/** The --enable-lib… options that the FFmpeg of a system is configured with, and no other. */
+export function ffmpegLibOptions(platform) {
+  return ffmpegLibraries(platform).map((one) => one.option).filter((option) => option.startsWith('--enable-lib')).sort();
+}
+
+/** The FFmpeg of macOS, as it was named before both systems shared one list (kept for what imports these names). */
+export const FFMPEG_MACOS_VERSION = FFMPEG_VERSION;
+export const FFMPEG_MACOS_SHA256 = FFMPEG_SHA256;
+export const FFMPEG_MACOS_SOURCE = FFMPEG_SOURCE;
+export const FFMPEG_MACOS_LIBRARIES = ffmpegLibraries('darwin');
+
+/**
+ * The notice of the FFmpeg of a package that only the build can tell: its version, its source, the libraries linked into it,
+ * how it was configured. `platform` is win32 or darwin.
+ */
+export function ffmpegBuildNotice(versionLine, options, platform) {
+  const mac = platform === 'darwin';
+  const script = mac ? FFMPEG_MACOS_SCRIPT : FFMPEG_WINDOWS_SCRIPT;
   return [
     '## This build of FFmpeg',
     '',
     `\`ffmpeg -version\` of the files in this folder says: \`${versionLine.trim()}\``,
     '',
-    `- The source of FFmpeg that it is built from is the tarball of its release ${FFMPEG_MACOS_VERSION},`,
-    `  ${FFMPEG_MACOS_SOURCE} (SHA-256 \`${FFMPEG_MACOS_SHA256}\`),`,
-    `  whose files are those of the tag \`n${FFMPEG_MACOS_VERSION}\`: https://github.com/FFmpeg/FFmpeg/tree/n${FFMPEG_MACOS_VERSION}`,
+    `- The source of FFmpeg that it is built from is the tarball of its release ${FFMPEG_VERSION},`,
+    `  ${FFMPEG_SOURCE} (SHA-256 \`${FFMPEG_SHA256}\`),`,
+    `  whose files are those of the tag \`n${FFMPEG_VERSION}\`: https://github.com/FFmpeg/FFmpeg/tree/n${FFMPEG_VERSION}`,
     '  (the same as https://git.ffmpeg.org/ffmpeg.git). No file of it is changed.',
-    `- It is built by \`${FFMPEG_MACOS_SCRIPT}\` of Columbina's repository, which checks the tarball`,
-    '  against that SHA-256, as a shared build that links no library but those of macOS itself and the',
-    '  libraries below. The install names of its libraries are then changed to `@loader_path/<name>`, so',
-    '  that each finds the others beside it.',
+    `- It is built by \`${script}\` of Columbina's repository, from the versions that \`${FFMPEG_PINS}\``,
+    '  pins, which checks each tarball against its SHA-256, as a shared build under the',
+    `  ${FFMPEG_LICENSE}, that links no library but those of ${mac ? 'macOS' : 'Windows'} itself and the libraries below.`,
+    ...(mac
+      ? [
+        '  The install names of its libraries are then changed to `@loader_path/<name>`, so',
+        '  that each finds the others beside it.',
+      ]
+      : [
+        `  It is the build \`${FFMPEG_WINDOWS_NAME}\`: its zip and the archive of all of its source,`,
+        `  \`${FFMPEG_WINDOWS_SOURCE}\` (every tarball unchanged, with the scripts that built it), are the`,
+        `  assets of the release \`${FFMPEG_WINDOWS_RELEASE}\` of Columbina's repository and of each release of Columbina`,
+        '  that brings it. How it was configured and built, with which tools, is `licenses/FFmpeg/BUILD.txt`;',
+        '  its own notices are `licenses/FFmpeg/NOTICES.txt`.',
+      ]),
     '- The libraries of others linked into it are built by the same script as static libraries, each from',
     '  the tarball of its release, checked against its SHA-256, unchanged. None is a file of its own in',
-    '  this folder. Their license files are copied unchanged into `licenses/FFmpeg/<name>/`.',
+    '  this folder. Their license files are copied unchanged into `licenses/FFmpeg/<name>/`, and those of',
+    '  FFmpeg itself into `licenses/FFmpeg/FFmpeg/`.',
     '',
     '| Library | Version | What it does | License | Source (SHA-256) | License files |',
     '| --- | --- | --- | --- | --- | --- |',
-    ...FFMPEG_MACOS_LIBRARIES.map((one) => `| ${one.name} | ${one.version} | ${one.use} (\`${one.option}\`) | ${one.license} | ${one.source} (\`${one.sha256}\`) | ${one.files.map((file) => `\`licenses/FFmpeg/${one.name}/${file}\``).join(', ')} |`),
+    ...ffmpegLibraries(platform).map((one) => `| ${one.name} | ${one.version} | ${one.use} (\`${one.option}\`) | ${one.license} | ${one.source} (\`${one.sha256}\`) | ${one.files.map((file) => `\`licenses/FFmpeg/${one.name}/${file}\``).join(', ')} |`),
     '',
     '- It is configured (`ffmpeg -hide_banner -buildconf`) with:',
     '',
@@ -243,6 +320,11 @@ export function ffmpegMacNotice(versionLine, options) {
     '```',
     '',
   ].join('\n');
+}
+
+/** The notice of the FFmpeg of the package of macOS (ffmpegBuildNotice of darwin). */
+export function ffmpegMacNotice(versionLine, options) {
+  return ffmpegBuildNotice(versionLine, options, 'darwin');
 }
 
 /**

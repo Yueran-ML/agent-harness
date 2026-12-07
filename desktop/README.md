@@ -482,8 +482,9 @@ and the host of the view is signed, built for the processor, and loads.
 The package brings the engine of the studio too, built before for release (`cargo build
 --release --locked -p columbina-server --bin columbina-engine` in `engine/`), with the LGPL
 shared build of FFmpeg 9.0 that it is built with, named by `--ffmpeg=` or `FFMPEG_DIR`: on
-Windows that of BtbN, on macOS the one that `.github/scripts/ffmpeg-lgpl-macos.sh --prefix
-<dir>` builds from the source of its release, against which the engine is built with
+Windows the unpacked zip of Columbina's own build (`.github/scripts/ffmpeg-lgpl-windows.sh`,
+an asset of the release `ffmpeg-build-1`), on macOS the one that
+`.github/scripts/ffmpeg-lgpl-macos.sh --prefix <dir>` builds from the source of its release, against which the engine is built with
 `MACOSX_DEPLOYMENT_TARGET=12.0`. `electron/package.mjs` says what else it takes.
 `node scripts/try-engine.mjs` then tries that engine with nothing but the system on PATH.
 

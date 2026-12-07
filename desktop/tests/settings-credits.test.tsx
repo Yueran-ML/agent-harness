@@ -71,7 +71,7 @@ describe('the credits and licences', () => {
   it('name the software that the application brings, each with its licence and what it is used for', () => {
     render(sheet());
     expect(rows('credits-software').map(row => [row.name, row.licence])).toEqual([
-      ['FFmpeg', 'LGPL-3.0-or-later'],
+      ['FFmpeg', 'LGPL-2.1-or-later'],
       ['OpenColorIO', 'BSD-3-Clause'],
       ['LibRaw', 'CDDL-1.0'],
       ['Lensfun', 'CC BY-SA 3.0'],

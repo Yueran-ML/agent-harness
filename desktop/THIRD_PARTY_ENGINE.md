@@ -2,12 +2,11 @@
 
 <!--
 For maintainers (this comment is not shipped: electron/engine-bundle.mjs drops it).
-Do not tag desktop-v* for public release until FFmpeg is built from pinned sources with complete
-notices (see plans): CI bundles, on Windows, BtbN's build of 2026-10-31, whose SHA-256 is pinned
-(.github/scripts/ffmpeg.sh) but whose sources are not, and the libraries that it links into the
-DLLs have no notices of their own here yet. The FFmpeg of macOS is built from the pinned tarball of
-its release (.github/scripts/ffmpeg-lgpl-macos.sh), and so are the four libraries of others that it
-links in, whose notices the packaging writes (FFMPEG_MACOS_LIBRARIES of scripts/engine-notices.mjs).
+FFmpeg is built from the tarballs that .github/scripts/ffmpeg-pins.sh pins, on Windows by
+.github/scripts/ffmpeg-lgpl-windows.sh (whose zip CI fetches from the release ffmpeg-build-1 by
+its SHA-256, .github/scripts/ffmpeg.sh) and on macOS by .github/scripts/ffmpeg-lgpl-macos.sh, and
+so are the libraries of others that it links in, whose notices the packaging writes
+(FFMPEG_LIBRARIES of scripts/engine-notices.mjs).
 The passages between the comments `win32` and `/win32` (or `darwin` and `/darwin`), each on a
 line of its own, are shipped in the package of that system alone (forSystem() of
 scripts/engine-notices.mjs).
@@ -35,72 +34,76 @@ and the build of ONNX Runtime that the package brings, and the Rust crates in th
 
 <!-- win32 -->
 `avcodec-63.dll`, `avformat-63.dll`, `avutil-61.dll`, `swresample-7.dll`, `swscale-10.dll`,
-`avfilter-12.dll`, `avdevice-63.dll` and `ffmpeg.exe` are FFmpeg (https://ffmpeg.org),
-copyright (c) 2000-2026 the FFmpeg developers. FFmpeg is a trademark of Fabrice Bellard.
+`avfilter-12.dll`, `ffmpeg.exe` and `ffprobe.exe` are FFmpeg (https://ffmpeg.org), copyright (c)
+2000-2026 the FFmpeg developers. FFmpeg is a trademark of Fabrice Bellard.
 
-- **Which build.** The `win64-lgpl-shared` build of FFmpeg 9.0 made by BtbN
-  (https://github.com/BtbN/FFmpeg-Builds). It is configured with `--enable-version3` and with
-  neither `--enable-gpl` nor `--enable-nonfree`. The packaging checks that its `ffmpeg
-  -buildconf` says so.
+- **Which build.** FFmpeg 9.0, built for Windows on x64 from the source of its release by
+  `.github/scripts/ffmpeg-lgpl-windows.sh` of Columbina's repository, as a shared build with only
+  the parts that Columbina uses. It is configured with neither `--enable-gpl`,
+  `--enable-version3` nor `--enable-nonfree`. It links no library but those of Windows itself and
+  the libraries of others that the same script builds as static libraries from the tarballs of
+  their releases and links into the files of FFmpeg: dav1d (AV1 decoding), SVT-AV1 (AV1
+  encoding), Opus, LAME (MP3 encoding), zlib and libvpl (Intel Quick Sync Video), and the headers
+  of nv-codec-headers (NVIDIA NVENC and NVDEC) and of AMF (AMD). *This build of FFmpeg* below names
+  their versions, sources and licenses. The packaging checks that its `ffmpeg -buildconf` says so.
 <!-- /win32 -->
 <!-- darwin -->
 `libavcodec.63.dylib`, `libavformat.63.dylib`, `libavutil.61.dylib`, `libswresample.7.dylib`,
-`libswscale.10.dylib`, `libavfilter.12.dylib`, `libavdevice.63.dylib` and `ffmpeg` are FFmpeg
-(https://ffmpeg.org), copyright (c) 2000-2026 the FFmpeg developers. FFmpeg is a trademark of
-Fabrice Bellard.
+`libswscale.10.dylib`, `libavfilter.12.dylib`, `libavdevice.63.dylib`, `ffmpeg` and `ffprobe` are
+FFmpeg (https://ffmpeg.org), copyright (c) 2000-2026 the FFmpeg developers. FFmpeg is a trademark
+of Fabrice Bellard.
 
 - **Which build.** FFmpeg 9.0, built for macOS on Apple silicon from the source of its release by
   `.github/scripts/ffmpeg-lgpl-macos.sh` of Columbina's repository, as a shared build. It is
-  configured with `--enable-version3` and with neither `--enable-gpl` nor `--enable-nonfree`. It
-  links no library but those of macOS itself and four libraries of others, which the same script
-  builds as static libraries from the tarballs of their releases and links into the files of
-  FFmpeg: dav1d (AV1 decoding), SVT-AV1 (AV1 encoding), Opus and LAME (MP3 encoding). *This build
-  of FFmpeg* below names their versions, sources and licenses. The packaging checks that its
-  `ffmpeg -buildconf` says so.
+  configured with neither `--enable-gpl`, `--enable-version3` nor `--enable-nonfree`. It links no
+  library but those of macOS itself and four libraries of others, which the same script builds as
+  static libraries from the tarballs of their releases and links into the files of FFmpeg: dav1d
+  (AV1 decoding), SVT-AV1 (AV1 encoding), Opus and LAME (MP3 encoding). *This build of FFmpeg*
+  below names their versions, sources and licenses. The packaging checks that its `ffmpeg
+  -buildconf` says so.
 <!-- /darwin -->
-- **License.** These files are licensed under the GNU Lesser General Public License, version 3 or
-  (at your option) any later version. Its text is `licenses/FFmpeg/LICENSE.txt`, and the GNU
-  General Public License version 3, on which it builds, is `licenses/FFmpeg/GPL-3.0.txt`. FFmpeg
-  comes with no warranty.
+- **License.** These files are under the GNU Lesser General Public License, version 2.1 or (at
+  your option) any later version. Its text is `licenses/FFmpeg/LICENSE.txt`; FFmpeg's own
+  `COPYING.LGPLv2.1` and `LICENSE.md` are in `licenses/FFmpeg/FFmpeg/`. FFmpeg comes with no
+  warranty.
 <!-- win32 -->
 - **How the engine uses them.** The engine is linked dynamically against the five libraries
   `avcodec`, `avformat`, `avutil`, `swresample` and `swscale`. Windows loads them by name from this
-  folder when the engine starts. `ffmpeg.exe` is a separate program that the engine runs to make
-  proxies of media; it also loads `avfilter` and `avdevice`.
+  folder when the engine starts. `ffmpeg.exe` and `ffprobe.exe` are separate programs that the
+  engine runs to make proxies of media and to look into media; they also load `avfilter`.
 <!-- /win32 -->
 <!-- darwin -->
 - **How the engine uses them.** The engine is linked dynamically against the five libraries
   `avcodec`, `avformat`, `avutil`, `swresample` and `swscale`. macOS loads them from this folder
   when the engine starts: each file names the libraries that it loads by `@loader_path/<name>`,
-  the folder of the file itself. `ffmpeg` is a separate program that the engine runs to make
-  proxies of media; it also loads `avfilter` and `avdevice`.
+  the folder of the file itself. `ffmpeg` and `ffprobe` are separate programs that the engine
+  runs to make proxies of media and to look into media; they also load `avfilter` and `avdevice`.
 <!-- /darwin -->
 - **Replacing them.** You may replace these files with your own build of FFmpeg 9.0, modified or
   not, as long as it keeps the same names and interface (libavcodec 63, libavformat 63, libavutil
   61, libswresample 7, libswscale 10). The engine uses whatever libraries lie in this folder. The
   `ffmpeg` that makes proxies may also be named by its full path with the variable
   `COLUMBINA_PROXY_FFMPEG`.
+<!-- win32 -->
+  The import libraries (`.lib`, `.def`), headers and `pkg-config` files of this build, to build
+  against it, are in its zip, named below.
+<!-- /win32 -->
 <!-- darwin -->
   A library that replaces one of these is to load the others by `@loader_path/<name>` too
   (`install_name_tool -change`), and to be signed, ad hoc at least (`codesign --sign -`), since
   Apple silicon runs no code that is not signed.
 <!-- /darwin -->
-<!-- win32 -->
-- **Source.** The exact revision of FFmpeg is given below under *This build of FFmpeg*. Its source
-  is in the FFmpeg repository (https://git.ffmpeg.org/ffmpeg.git, mirrored at
-  https://github.com/FFmpeg/FFmpeg). The scripts that configured and built it are at
-  https://github.com/BtbN/FFmpeg-Builds. Those scripts also fetch the sources of the libraries
-  that the build links into the DLLs, one for each `--enable-lib…` option of its configuration.
-  These libraries are under their own licenses.
-<!-- /win32 -->
-<!-- darwin -->
 - **Source.** The tarball of the release that it is built from, and the tag of the FFmpeg
   repository (https://git.ffmpeg.org/ffmpeg.git, mirrored at https://github.com/FFmpeg/FFmpeg)
   whose files it holds, are given below under *This build of FFmpeg*, with the tarballs of the
   libraries linked into it. No file of FFmpeg or of those libraries is changed. The script that
-  configured and built them is `.github/scripts/ffmpeg-lgpl-macos.sh` of Columbina's repository.
+  configured and built them, and the file `.github/scripts/ffmpeg-pins.sh` that pins their
+  versions and SHA-256, are in Columbina's repository.
+<!-- win32 -->
+  The archive of all of that source, with those scripts, is an asset of the release of this build
+  named below; what was changed in the sources, which is nothing, is `licenses/FFmpeg/changes.diff`.
+<!-- /win32 -->
   These libraries are under their own licenses, whose files are in `licenses/FFmpeg/<name>/`.
-<!-- /darwin -->
 - **The Independent JPEG Group.** This software is based in part on the work of the Independent
   JPEG Group: the discrete cosine transforms of libavcodec (`jfdctfst.c`, `jfdctint_template.c`
   and `jrevdct.c` of FFmpeg) come from libjpeg, as FFmpeg's `LICENSE.md` says.

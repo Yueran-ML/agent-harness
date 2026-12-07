@@ -10,7 +10,14 @@ import pytest
 
 from columbina import process, programs
 from columbina.process import Completed
-from columbina.video.media import MediaUnavailableError, Tools, checked, located, versions
+from columbina.video.media import (
+    BUNDLED,
+    MediaUnavailableError,
+    Tools,
+    checked,
+    located,
+    versions,
+)
 from support import media as real_media
 from support.links import link_file
 
@@ -118,7 +125,10 @@ async def test_ffmpeg_on_the_search_path_and_ffprobe_beside_it_are_found(root: P
     assert tools.avfilter >= 9
 
 
-async def test_without_ffmpeg_it_says_how_to_install_it(root: Path) -> None:
+async def test_without_ffmpeg_it_says_how_to_install_it(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(BUNDLED, raising=False)
     (root / "empty").mkdir()
 
     with pytest.raises(MediaUnavailableError, match="no ffmpeg program was found") as raised:
@@ -126,6 +136,80 @@ async def test_without_ffmpeg_it_says_how_to_install_it(root: Path) -> None:
 
     assert "winget install Gyan.FFmpeg" in str(raised.value)
     assert "brew install ffmpeg" in str(raised.value)
+
+
+async def test_the_ffmpeg_and_ffprobe_of_the_desktop_application_come_first(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answering(monkeypatch, EIGHT)
+    programs_in(root / "engine", "ffmpeg", "ffprobe")
+    programs_in(root / "system", "ffmpeg", "ffprobe")
+    monkeypatch.setenv(BUNDLED, str(root / "engine"))
+
+    tools = await located(str(root / "system"), [], cwd=root)
+
+    assert (tools.ffmpeg, tools.ffprobe) == (
+        str(root / "engine" / f"ffmpeg{EXE}"),
+        str(root / "engine" / f"ffprobe{EXE}"),
+    )
+
+
+async def test_an_application_that_brings_ffmpeg_alone_leaves_it_to_the_search_path(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran = answering(monkeypatch, EIGHT)
+    programs_in(root / "engine", "ffmpeg")
+    programs_in(root / "system", "ffmpeg", "ffprobe")
+    monkeypatch.setenv(BUNDLED, str(root / "engine"))
+
+    tools = await located(str(root / "system"), [], cwd=root)
+    (root / "empty").mkdir()
+    with pytest.raises(MediaUnavailableError, match="no ffmpeg program was found") as nowhere:
+        await located(str(root / "empty"), [], cwd=root)
+    programs_in(root / "alone", "ffmpeg")
+    with pytest.raises(
+        MediaUnavailableError, match="no ffprobe beside the ffmpeg program"
+    ) as alone:
+        await located(str(root / "alone"), [], cwd=root)
+
+    assert tools.ffmpeg == str(root / "system" / f"ffmpeg{EXE}")
+    assert ran == [[tools.ffmpeg, "-hide_banner", "-version"]]
+    for said in (str(nowhere.value), str(alone.value)):
+        assert said.startswith(
+            f"The desktop application brings no ffmpeg and ffprobe together in {root / 'engine'}"
+        )
+        # What to do first is to update the application, not to install a build of one's own.
+        assert "Update the desktop application to one that brings both" in said
+        assert "winget" not in said
+
+
+@pytest.mark.parametrize("named", ["", "engine", "relative"])
+async def test_a_folder_of_the_application_that_is_no_whole_path_is_not_looked_in(
+    root: Path, monkeypatch: pytest.MonkeyPatch, named: str
+) -> None:
+    answering(monkeypatch, EIGHT)
+    programs_in(root / "engine", "ffmpeg", "ffprobe")
+    monkeypatch.chdir(root)
+    monkeypatch.setenv(BUNDLED, named)
+    (root / "empty").mkdir()
+
+    with pytest.raises(MediaUnavailableError, match="no ffmpeg program was found") as raised:
+        await located(str(root / "empty"), [], cwd=root)
+
+    assert str(raised.value).startswith("no ffmpeg program was found")
+    assert "winget install Gyan.FFmpeg" in str(raised.value)
+
+
+async def test_the_folder_of_the_application_is_held_to_the_working_directory_too(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answering(monkeypatch, EIGHT)
+    programs_in(root / "work", "ffmpeg", "ffprobe")
+    monkeypatch.setenv(BUNDLED, str(root / "work"))
+    (root / "empty").mkdir()
+
+    with pytest.raises(MediaUnavailableError, match="lies in the working directory is not taken"):
+        await located(str(root / "empty"), [root / "work"], cwd=root)
 
 
 async def test_an_ffmpeg_in_a_working_directory_is_not_taken(

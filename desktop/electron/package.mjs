@@ -21,13 +21,15 @@
 // of its release for Apple silicon, or of its NuGet package, which runs the graphics card too; the package of macOS brings
 // besides the host of the studio's view (build/view-host, which scripts/build-view-host.mjs builds
 // here), and the files of code of its engine, of its ONNX Runtime and of that host are signed with
-// the application.
+// the application. The licences and notices of all of it are gathered in resources/licenses
+// (scripts/package-licences.mjs); on Windows the LICENSE.txt at the top of the package is Columbina's.
 import { packager } from '@electron/packager';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkPackageAssets } from '../scripts/check-package-assets.mjs';
+import { gatherLicences } from '../scripts/package-licences.mjs';
 import { bundleEngine, locateEngine } from './engine-bundle.mjs';
 
 const systems = {
@@ -118,6 +120,8 @@ const resources = process.platform === 'darwin' ? path.join(application, 'Conten
 await cp(python, path.join(resources, 'python'), { recursive: true, verbatimSymlinks: true });
 // The engine of the studio, its libraries and their notices, in resources/engine.
 const bundled = await bundleEngine({ resources, desktop, located: engine });
+// The licences and notices, gathered in resources/licenses, which the settings open (scripts/package-licences.mjs).
+await gatherLicences({ desktop, folder, resources, bundled, version: manifest.version });
 // Why the application reaches the local network, in Japanese and in Chinese, as a strings file of UTF-8 in each folder of the
 // language (JSON writes a quote and a backslash in a string as such a file does).
 if (process.platform === 'darwin') {

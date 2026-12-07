@@ -204,7 +204,10 @@ make -C "$work/build/nvcodec" PREFIX="$deps_m" install
 # AMF: its headers, as configure looks for them (AMF/core/Version.h).
 cp -r "$(src amf)/AMF" "$deps/include/AMF"
 
-# libvpl: the dispatcher, static.
+# libvpl: the dispatcher, static. Outside MSVC it makes wcscpy_s a macro of its own, which breaks
+# an inline function of the stralign.h of MinGW that windows.h brings in later; windows.h is read
+# first, so that its functions are declared before the macro is (its source is not changed).
+CXXFLAGS="-O2 -include windows.h" \
 cmake -S "$(src libvpl)" -B "$work/build/libvpl" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$deps_m" -DCMAKE_INSTALL_LIBDIR=lib \
   -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DINSTALL_EXAMPLES=OFF

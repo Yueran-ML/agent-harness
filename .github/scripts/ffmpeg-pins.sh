@@ -128,4 +128,6 @@ ffmpeg_decoders="h264 hevc av1 libdav1d vp8 vp9 mpeg1video mpeg2video mpeg4 mjpe
 ffmpeg_encoders="libsvtav1 prores_ks dnxhd aac pcm_s16le pcm_s24le pcm_f32le flac libmp3lame libopus h264_nvenc hevc_nvenc av1_nvenc h264_qsv hevc_qsv av1_qsv h264_amf hevc_amf av1_amf h264_mf hevc_mf"
 ffmpeg_parsers="h264 hevc av1 vp8 vp9 mpegvideo mpeg4video mjpeg png webp dnxhd aac aac_latm ac3 mpegaudio flac opus vorbis"
 ffmpeg_hwaccels="h264_d3d11va h264_d3d11va2 hevc_d3d11va hevc_d3d11va2 av1_d3d11va av1_d3d11va2 vp9_d3d11va vp9_d3d11va2 mpeg2_d3d11va mpeg2_d3d11va2 h264_nvdec hevc_nvdec av1_nvdec vp9_nvdec mpeg2_nvdec"
-ffmpeg_filters="scale scale_cuda format null realtime aresample aformat anull silencedetect ametadata"
+# amovie is never used: configure links libavfilter against libavformat only when movie or amovie
+# is enabled, and ametadata (which writes with avio) needs libavformat.
+ffmpeg_filters="scale scale_cuda format null realtime aresample aformat anull silencedetect ametadata amovie"

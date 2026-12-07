@@ -129,14 +129,14 @@ describe('the credits and licences', () => {
   });
 
   it('say the copyright of Columbina as its LICENSE does', () => {
-    const licence = readFileSync(new URL('../../LICENSE', import.meta.url), 'utf8');
+    const licence = readFileSync('../LICENSE', 'utf8');
     expect(licence.split(/\r?\n/)).toContain(COLUMBINA_COPYRIGHT);
   });
 
   it('name the models of the registry that can be downloaded, and no other', () => {
     // A model can be downloaded only where every one of its files is pinned by its SHA-256.
     type Entry = { id: string; licence: string; files: { sha256: string | null }[] };
-    const registry: { models: Entry[] } = JSON.parse(readFileSync(new URL('../../engine/crates/infer/src/models.json', import.meta.url), 'utf8'));
+    const registry: { models: Entry[] } = JSON.parse(readFileSync('../engine/crates/infer/src/models.json', 'utf8'));
     const pinned = registry.models.filter(model => model.files.every(file => typeof file.sha256 === 'string'));
     expect(MODELS.map(credit => credit.id)).toEqual(pinned.map(model => model.id));
     for (const credit of MODELS) {

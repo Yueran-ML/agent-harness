@@ -484,7 +484,11 @@ describe('the catalogues', () => {
   it('name nothing of Windows in what they say on both systems', () => {
     // What has words of a Mac beside it is said on Windows alone. Of the rest, one names both systems, and one names the windows
     // of a grade, which are shapes and not the system. A sentence that is given the name of a key is tried with the keys of a Mac.
-    const kept = new Set(['hint.studio.notHere', 'label.studio.colorPage.windowControls.list']);
+    // The credit of the DirectX Shader Compiler is shown only where the package brings it, which is on Windows alone.
+    const kept = new Set([
+      'hint.studio.notHere', 'label.studio.colorPage.windowControls.list',
+      'hint.app.credits.It comes from the Windows SDK of Microsoft, whose terms for it are in the notices of the engine.',
+    ]);
     for (const [, messages] of catalogues) {
       const paths = new Set(everythingSaid(messages).map(({ path }) => path));
       const hasMacWords = (path: string) => path.split('.').some((_part, at, parts) =>

@@ -249,11 +249,12 @@ export class EngineWorld {
     running.add(pid);
     server.answers.set('engine.yield', () => {
       server.notify('engine.yielding', { to: 'desktop' });
-      queueMicrotask(() => {
+      // After the answer, which is told a microtask from now: one that closed first would never answer.
+      queueMicrotask(() => queueMicrotask(() => {
         this.servers.delete(address);
         server.close();
         running.delete(pid);
-      });
+      }));
       return { result: {} };
     });
     return server;

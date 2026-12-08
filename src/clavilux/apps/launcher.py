@@ -76,7 +76,7 @@ import yaml
 from pydantic import ValidationError
 
 import clavilux
-from clavilux import files
+from clavilux import files, former
 from clavilux.apps import FRONTEND, schedules_command, search_key, video_command, worktrees_command
 from clavilux.apps import doctor as health
 from clavilux.apps import hooks as written_hooks
@@ -2301,8 +2301,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         # Text goes out as UTF-8 also where the system would choose something else.
         with contextlib.suppress(AttributeError, ValueError):
             stream.reconfigure(encoding="utf-8", errors="replace")  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    log = logging.getLogger("clavilux")
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(_Fit("clavilux: %(message)s"))
+    # A conversation shows what is logged above its prompt, and keeps it from here for as
+    # long as the prompt is there. Before and after that, the log goes here for it too.
+    # It begins before the home is found: renaming the home of Columbina may have to be told.
+    log.addHandler(handler)
     env = dict(os.environ)
-    env.setdefault("CLAVILUX_HOME", str(Path.home() / ".clavilux"))
+    env["CLAVILUX_HOME"] = str(former.home(env))
     # The directory of the assistant in Feishu, apart from the home of the program.
     env[feishu_store.ASSISTANT_HOME] = str(feishu_store.directory(Path(env["CLAVILUX_HOME"]), env))
     # And that of the assistant in WeCom.
@@ -2311,12 +2318,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     env[qq_store.ASSISTANT_HOME] = str(qq_store.directory(Path(env["CLAVILUX_HOME"]), env))
     # Where the user keeps what several tools read, skills for one.
     env.setdefault("CLAVILUX_AGENTS_HOME", str(Path.home() / ".agents"))
-    log = logging.getLogger("clavilux")
-    handler = logging.StreamHandler(sys.stderr)
-    handler.setFormatter(_Fit("clavilux: %(message)s"))
-    # A conversation shows what is logged above its prompt, and keeps it from here for as
-    # long as the prompt is there. Before and after that, the log goes here for it too.
-    log.addHandler(handler)
     try:
         home = Path(env["CLAVILUX_HOME"])
         if args.command == _SESSIONS:

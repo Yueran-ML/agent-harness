@@ -25,7 +25,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from clavilux import files
+from clavilux import files, former
 from clavilux.apps.thinking import Effort
 from clavilux.feishu.app import Domain, FeishuError, Host
 from clavilux.llm import credentials
@@ -105,9 +105,11 @@ def directory(home: Path, env: Mapping[str, str]) -> Path:
 
     It is the one that :data:`ASSISTANT_HOME` names, and else ``Clavilux/feishu`` beside the
     home of the program, so ``~/Clavilux/feishu`` where the home is ``~/.clavilux``.
+    Where only ``Columbina`` is there, as the program was called before, it is renamed
+    first, see :func:`clavilux.former.beside`.
     """
     named = env.get(ASSISTANT_HOME)
-    return Path(named) if named else home.parent / "Clavilux" / "feishu"
+    return Path(named) if named else former.beside(home) / "feishu"
 
 
 def within(path: Path, folder: Path) -> bool:

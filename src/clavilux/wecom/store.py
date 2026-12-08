@@ -24,7 +24,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from clavilux import files
+from clavilux import files, former
 from clavilux.apps.thinking import Effort
 from clavilux.llm import credentials
 from clavilux.llm.credentials import CredentialsError, Kept, origin_of
@@ -103,9 +103,11 @@ def directory(home: Path, env: Mapping[str, str]) -> Path:
 
     It is the one that :data:`ASSISTANT_HOME` names, and else ``Clavilux/wecom`` beside the
     home of the program, so ``~/Clavilux/wecom`` where the home is ``~/.clavilux``.
+    Where only ``Columbina`` is there, as the program was called before, it is renamed
+    first, see :func:`clavilux.former.beside`.
     """
     named = env.get(ASSISTANT_HOME)
-    return Path(named) if named else home.parent / "Clavilux" / "wecom"
+    return Path(named) if named else former.beside(home) / "wecom"
 
 
 State = Literal["connecting", "connected", "stopped", "failed"]

@@ -244,7 +244,12 @@ async def attempted(
         loaded.task.prompt,
     ]  # fmt: skip
     env = {
-        **{name: value for name, value in os.environ.items() if not name.startswith("CLAVILUX_")},
+        # Nor those of Columbina, as the program was called before: they would stand for these.
+        **{
+            name: value
+            for name, value in os.environ.items()
+            if not name.startswith(("CLAVILUX_", "COLUMBINA_"))
+        },
         "CLAVILUX_HOME": str(place / "home"),
         # A directory that is not there: the skills and agents of the user are not looked at.
         "CLAVILUX_AGENTS_HOME": str(place / "agents"),

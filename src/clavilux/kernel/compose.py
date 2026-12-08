@@ -33,9 +33,11 @@ from pydantic import (
     PrivateAttr,
     Tag,
     ValidationError,
+    field_validator,
     model_validator,
 )
 
+from clavilux import former
 from clavilux.kernel.context import Context
 from clavilux.kernel.errors import CompositionError, InvalidPluginError
 from clavilux.kernel.fiber import Fiber, FiberState
@@ -61,6 +63,13 @@ class Entry(BaseModel):
     config: Any = None
     disabled: bool = False
 
+    # A profile that Columbina, as the program was called before, read names its plugins
+    # in the package of that name.
+    @field_validator("plugin", mode="before")
+    @classmethod
+    def _renamed(cls, value: object) -> object:
+        return former.plugin_named(value)
+
 
 class Insert(BaseModel):
     """An operation that adds entries."""
@@ -83,6 +92,11 @@ class Change(BaseModel):
     plugin: str | None = None
     config: Any = None
     disabled: bool | None = None
+
+    @field_validator("plugin", mode="before")
+    @classmethod
+    def _renamed(cls, value: object) -> object:
+        return former.plugin_named(value)
 
     @model_validator(mode="after")
     def _only_config_may_be_null(self) -> Change:
@@ -267,6 +281,10 @@ def interpolate(value: Any, env: Mapping[str, str]) -> Any:
                 return "$"
             if name in env:
                 return env[name]
+            # A profile of Columbina, as the program was called before, names its variables.
+            renamed = former.variable(name)
+            if renamed in env:
+                return env[renamed]
             default = match["default"]
             if default is None:
                 raise CompositionError(f"environment variable {name!r} is not set")

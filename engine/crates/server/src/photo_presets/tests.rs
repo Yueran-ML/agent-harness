@@ -222,6 +222,23 @@ fn a_file_that_is_not_one_of_presets_imports_nothing() {
     );
 }
 
+#[test]
+fn a_file_of_presets_that_an_older_version_exported_under_its_former_name_is_imported() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let file = dir.path().join("in.json");
+    let good = json!({"name": "Good", "look": {"basic": {"exposure": 1.0}}});
+    fs::write(
+        &file,
+        json!({"format": legacy::PHOTO_PRESETS_FORMAT, "version": 1, "presets": [good]})
+            .to_string(),
+    )
+    .unwrap();
+    let kept = import(&root, &file).unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].name, "Good");
+}
+
 /// A project with photo p1 whose grade has the node of the Photo tab and a corrector of its own.
 fn project_with_photo() -> Project {
     let mut project = Project::new();

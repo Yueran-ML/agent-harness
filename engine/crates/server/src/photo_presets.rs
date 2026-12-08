@@ -47,6 +47,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
 
+use crate::legacy;
 use crate::log::log;
 use crate::rpc::{self, Fault};
 use crate::session::{self, Connection, Engine, Reply};
@@ -603,7 +604,8 @@ pub fn import(root: &Path, path: &Path) -> Result<Vec<Saved>, Fault> {
     let bytes = fs::read(path).map_err(|error| not_one(&error.to_string()))?;
     let value: Value =
         serde_json::from_slice(&bytes).map_err(|error| not_one(&error.to_string()))?;
-    if value["format"] != FILE_FORMAT {
+    // An older version wrote its own name (`legacy`).
+    if value["format"] != FILE_FORMAT && value["format"] != legacy::PHOTO_PRESETS_FORMAT {
         return Err(not_one(&format!(
             "it does not say that it is {FILE_FORMAT}"
         )));

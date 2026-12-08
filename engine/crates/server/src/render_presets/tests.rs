@@ -298,6 +298,30 @@ fn the_user_s_presets_are_kept_one_file_each_and_updated_renamed_and_removed() {
 }
 
 #[test]
+fn presets_that_an_older_version_wrote_under_its_former_name_are_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("render-presets");
+    save(&root, mine("Mine"), None).unwrap();
+    // A preset of the library.
+    let mut file: Value =
+        serde_json::from_slice(&fs::read(root.join("Mine.json")).unwrap()).unwrap();
+    file["format"] = json!(legacy::RENDER_PRESET_FORMAT);
+    file["name"] = json!("Older");
+    fs::write(root.join("Older.json"), file.to_string()).unwrap();
+    let (listed, unusable) = list(&root).unwrap();
+    assert_eq!(unusable, [] as [serde_json::Value; 0]);
+    assert!(listed.iter().any(|preset| preset.id == "Older"));
+    // A file of presets, exported.
+    let path = dir.path().join("presets.json");
+    export(&root, &["Mine".to_owned()], &path, false).unwrap();
+    let mut exported: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    exported["format"] = json!(legacy::RENDER_PRESETS_FORMAT);
+    fs::write(&path, exported.to_string()).unwrap();
+    let kept = import(&dir.path().join("other-library"), &path).unwrap();
+    assert_eq!(kept.len(), 1);
+}
+
+#[test]
 fn a_file_that_is_no_preset_is_listed_as_unusable_and_the_others_are_listed() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("render-presets");

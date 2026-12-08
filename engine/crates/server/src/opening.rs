@@ -18,12 +18,19 @@
 //! media away, gives the one that was there back in its inverse, which is let go once the
 //! record is done. And where media is checked again, its proxy and its scaled file are checked
 //! by what each says alone, as they were when they were set or read.
+//!
+//! Before that, the paths of media, proxies and scaled files that an older version wrote in the
+//! folder of the workspace that it named `.columbina` are written where the files are now, in
+//! `.clavilux`, the folder that it is renamed ([`crate::legacy`]): only where the file is no
+//! longer at the old path and is at the new one, which is the same whichever way the project
+//! is read and however often it is done.
 
 use std::path::Path;
 
 use clavilux_model::Project;
 use serde_json::{json, Value};
 
+use crate::legacy;
 use crate::log::log;
 use crate::proxy;
 use crate::video_ai::made::super_scale;
@@ -34,6 +41,7 @@ use crate::video_ai::scaled_file;
 /// keeps them, in `dir`, the directory of the project; and log each. One that names no path, or
 /// one that is not absolute, which the project could not be read with, is taken away too.
 pub fn owned_files_only_json(project: &mut Value, dir: &Path) {
+    renamed_folder_json(project, dir);
     proxy::owned_only(project, &proxy::proxy_dir(dir));
     let generated = dir.join(super_scale::FOLDER);
     let Some(media) = project.get_mut("media").and_then(Value::as_array_mut) else {
@@ -66,6 +74,7 @@ pub fn owned_files_only_json(project: &mut Value, dir: &Path) {
 /// [`owned_files_only_json`] takes away from the JSON of a project, and log each as it does.
 /// `dir` is the directory of the project.
 pub fn owned_files_only(project: &mut Project, dir: &Path) {
+    renamed_folder(project, dir);
     let proxies = proxy::proxy_dir(dir);
     let generated = dir.join(super_scale::FOLDER);
     for media in &mut project.media {
@@ -91,6 +100,102 @@ pub fn owned_files_only(project: &mut Project, dir: &Path) {
             }
         }
     }
+}
+
+/// Write in the JSON of a project the paths of its media, its proxies and its scaled files that
+/// an older version wrote in the folder of the workspace that it named `.columbina`, and that are
+/// now in `.clavilux`, the folder of `dir`, as that folder was renamed ([`legacy::moved`]); and
+/// log each. They are then the engine's own again, where they are.
+fn renamed_folder_json(project: &mut Value, dir: &Path) {
+    let Some((old, new)) = legacy::renamed_folder(dir) else {
+        return;
+    };
+    let Some(media) = project.get_mut("media").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for media in media {
+        let id = media.get("id").cloned().unwrap_or_default();
+        move_path(media.get_mut("path"), &id, (&old, &new));
+        move_path(
+            media
+                .get_mut("proxy")
+                .and_then(|proxy| proxy.get_mut("path")),
+            &id,
+            (&old, &new),
+        );
+        move_path(
+            media
+                .get_mut("ai")
+                .and_then(|ai| ai.get_mut("scaled"))
+                .and_then(|scaled| scaled.get_mut("path")),
+            &id,
+            (&old, &new),
+        );
+    }
+}
+
+/// [`renamed_folder_json`], for a project that is read straight.
+fn renamed_folder(project: &mut Project, dir: &Path) {
+    let Some((old, new)) = legacy::renamed_folder(dir) else {
+        return;
+    };
+    let folders = (old.as_path(), new.as_path());
+    for media in &mut project.media {
+        let id = json!(media.id);
+        if let Some(moved) = legacy::moved(&media.path, folders) {
+            log_moved(&id, &media.path, &moved);
+            media.path = moved;
+        }
+        if let Some(moved) = media
+            .proxy
+            .as_ref()
+            .and_then(|proxy| legacy::moved(&proxy.path, folders))
+        {
+            if let Some(proxy) = &mut media.proxy {
+                log_moved(&id, &proxy.path, &moved);
+                proxy.path = moved;
+            }
+        }
+        if let Some(moved) = media
+            .ai
+            .scaled
+            .as_ref()
+            .and_then(|scaled| legacy::moved(&scaled.path, folders))
+        {
+            if let Some(scaled) = &mut media.ai.scaled {
+                log_moved(&id, &scaled.path, &moved);
+                scaled.path = moved;
+            }
+        }
+    }
+}
+
+/// Write the path in `field`, of the media `id`, where it moved from `old` to `new`.
+fn move_path(field: Option<&mut Value>, id: &Value, (old, new): (&Path, &Path)) {
+    let Some(field) = field else {
+        return;
+    };
+    let Some(moved) = field
+        .as_str()
+        .and_then(|path| legacy::moved(path, (old, new)))
+    else {
+        return;
+    };
+    log_moved(id, field.as_str().unwrap_or_default(), &moved);
+    *field = Value::String(moved);
+}
+
+/// Log that a path of the media `id` was written where its file is now.
+fn log_moved(id: &Value, from: &str, to: &str) {
+    log(
+        "path_moved",
+        &json!({
+            "media": id,
+            "from": from,
+            "to": to,
+            "message": "the folder .columbina of the workspace is now .clavilux",
+        }),
+    );
 }
 
 /// Log that the scaled file at `path` was taken away from the media `id`.
@@ -289,6 +394,65 @@ mod tests {
             let opened = folders.open();
             assert_eq!(held(&opened), kept);
             assert_eq!(opened, expected);
+        }
+    }
+
+    #[test]
+    fn the_files_that_an_older_version_named_in_its_folder_are_found_in_the_folder_renamed() {
+        let workspace = tempfile::tempdir().unwrap();
+        let dir = workspace.path().join(legacy::FOLDER).join("studio");
+        let old_dir = workspace.path().join(legacy::PROJECT_FOLDER).join("studio");
+        let (proxies, generated) = (proxy::proxy_dir(&dir), dir.join(super_scale::FOLDER));
+        for folder in [&proxies, &generated] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let (old_proxies, old_generated) = (
+            proxy::proxy_dir(&old_dir),
+            old_dir.join(super_scale::FOLDER),
+        );
+        // The files, moved with the folder: those of m1, and none of m2.
+        std::fs::write(proxy(&proxies, "m1").path, b"proxy").unwrap();
+        std::fs::write(scaled(&generated, "m1").path, b"scaled").unwrap();
+        std::fs::write(generated.join("still.png"), b"png").unwrap();
+        let mut project = Project::sample();
+        project.next_id = 100;
+        let mut first = media(
+            "m1",
+            Some(proxy(&old_proxies, "m1")),
+            Some(scaled(&old_generated, "m1")),
+        );
+        first.path = old_generated.join("still.png").to_str().unwrap().to_owned();
+        let second = media(
+            "m2",
+            Some(proxy(&old_proxies, "m2")),
+            Some(scaled(&old_generated, "m2")),
+        );
+        let elsewhere = second.path.clone();
+        project.media = vec![first.into(), second.into()];
+
+        for bytes in both_ways(&project) {
+            std::fs::write(dir.join(PROJECT_FILE), bytes).unwrap();
+            let (_, opened) = Store::open_with(
+                &dir,
+                |project| owned_files_only_json(project, &dir),
+                |project| owned_files_only(project, &dir),
+            )
+            .unwrap();
+            let [first, second] = opened.media.as_slice() else {
+                panic!("two media");
+            };
+            assert_eq!(first.path, generated.join("still.png").to_str().unwrap());
+            assert_eq!(
+                first.proxy.as_ref().map(|proxy| proxy.path.as_str()),
+                Some(proxy(&proxies, "m1").path.as_str())
+            );
+            assert_eq!(
+                first.ai.scaled.as_ref().map(|scaled| scaled.path.as_str()),
+                Some(scaled(&generated, "m1").path.as_str())
+            );
+            // What is not in the renamed folder is left as it was, or taken away as before.
+            assert_eq!(second.path, elsewhere);
+            assert_eq!(held(&opened)[1], (false, false));
         }
     }
 

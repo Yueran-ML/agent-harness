@@ -60,6 +60,7 @@ mod gallery;
 mod gpu;
 mod grading;
 mod highlight;
+mod legacy;
 mod log;
 mod lut_export;
 mod lut_preview;
@@ -308,6 +309,9 @@ fn exit(code: i32) -> ! {
 }
 
 fn main() {
+    // Before any thread: the variables of an older version, `COLUMBINA_<X>`, read as
+    // `CLAVILUX_<X>` by the engine and by what it starts.
+    legacy::copy_environment();
     // The reaper of the processes that an engine starts is its program again (`reaper`).
     #[cfg(target_os = "macos")]
     if std::env::args_os()

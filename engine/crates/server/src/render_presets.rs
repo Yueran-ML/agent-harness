@@ -54,6 +54,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Map, Value};
 
+use crate::legacy;
 use crate::render_queue::names::safe;
 use crate::render_queue::{blocking, params_or_default};
 use crate::rpc::{self, Fault};
@@ -448,7 +449,9 @@ fn read_file(path: &Path) -> Result<Preset, String> {
     let Some(members) = value.as_object_mut() else {
         return Err("it is not an object".to_owned());
     };
-    if members.remove("format") != Some(json!(PRESET_FORMAT)) {
+    // An older version wrote its own name (`legacy`).
+    let format = members.remove("format");
+    if format != Some(json!(PRESET_FORMAT)) && format != Some(json!(legacy::RENDER_PRESET_FORMAT)) {
         return Err(format!("it does not say that it is {PRESET_FORMAT}"));
     }
     let version = members.remove("version");
@@ -772,7 +775,8 @@ pub fn import(root: &Path, path: &Path) -> Result<Vec<Listed>, Fault> {
     let bytes = fs::read(path).map_err(|error| not_a_file(&error.to_string()))?;
     let value: Value =
         serde_json::from_slice(&bytes).map_err(|error| not_a_file(&error.to_string()))?;
-    if value["format"] != FILE_FORMAT {
+    // An older version wrote its own name (`legacy`).
+    if value["format"] != FILE_FORMAT && value["format"] != legacy::RENDER_PRESETS_FORMAT {
         return Err(not_a_file(&format!(
             "it does not say that it is {FILE_FORMAT}"
         )));
